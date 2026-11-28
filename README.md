@@ -70,7 +70,7 @@ Every page in the [wiki](wiki/Home.md) has its own animation. Click one to open 
 <a href="wiki/Neuron-Mesh.md"><img src="docs/media/wiki/neuron-mesh.svg" alt="Neuron Mesh: Neurons link through hubs that relay signals" width="400"></a>
 <a href="wiki/Hyperdimensional.md"><img src="docs/media/wiki/hyperdimensional.svg" alt="Hyper-Dimensional Thinking: Each neuron carries several internal states at once" width="400"></a>
 <a href="wiki/Zip-IO.md"><img src="docs/media/wiki/zip-io.svg" alt="Zip I/O Loop: Compressed input and output run as circular buffers" width="400"></a>
-<a href="wiki/Quantum-Net.md"><img src="docs/media/wiki/quantum-net.svg" alt="Quantum Neural Net: Phase-aligned neurons reinforce each other" width="400"></a>
+<a href="wiki/Quantum-Net.md"><img src="docs/media/wiki/quantum-net.svg" alt="Quantum Neural Net: Gates entangle qubits, then a measurement reads them" width="400"></a>
 <a href="wiki/Prompt-Memory.md"><img src="docs/media/wiki/prompt-memory.svg" alt="Prompt Memory: A small stand-in makes the mesh say the same thing" width="400"></a>
 <a href="wiki/Zip-Workspace.md"><img src="docs/media/wiki/zip-workspace.svg" alt="Zip Workspace (draft): Design draft: the agent works through the Zip Loop doorway" width="400"></a>
 <a href="wiki/Yes-No-Questions.md"><img src="docs/media/wiki/yes-no-questions.svg" alt="Yes/No Questions: Teach examples, then answer yes or no with a probability" width="400"></a>

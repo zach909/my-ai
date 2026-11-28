@@ -39,6 +39,7 @@ This is the direct implementation of "Save projects without quantization. Instal
 
 ## Net Search & Code-to-Net
 
+- **Net Search lives here.** The builder is its home: `GET /api/builder/netsearch-generate?q=` and the CLI's `builder nsearch <query>` (the old `/api/netsearch-generate` and `nsearch` still work as aliases). The engine itself is `NetSearchEngine` in `models && skills/core/net-search.ts`, which the builder owns.
 - **Net Search** (`netSearch` / `netSearchGenerate` in TS, `NetSearchManager` in Python's `neurolang.py`): semantic search across neural definitions, then trains a small retrieval net and wires a new `netsearch`-type neuron to each match with a weighted edge.
 - **Code-to-Net** (`importCodeToNet` in TS, `train_codenet` in Python's `neurolang.py`): imports source or binary code and converts it into an equivalent neural network — function approximation when the code defines a numeric function.
 

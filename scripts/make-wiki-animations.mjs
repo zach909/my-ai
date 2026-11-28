@@ -48,7 +48,7 @@ const PAGES = [
   ['Neuron-Mesh.md', 'Foreground', 'hubs', 'Neuron Mesh', ['hub'], 'Neurons link through hubs that relay signals'],
   ['Hyperdimensional.md', 'Foreground', 'states', 'Hyper-Dimensional Thinking', ['state A', 'state B', 'state C'], 'Each neuron carries several internal states at once'],
   ['Zip-IO.md', 'Foreground', 'cycle', 'Zip I/O Loop', ['zipped in', 'mesh', 'zipped out'], 'Compressed input and output run as circular buffers'],
-  ['Quantum-Net.md', 'Foreground', 'interfere', 'Quantum Neural Net', ['wave 1', 'wave 2', 'interference'], 'Phase-aligned neurons reinforce each other'],
+  ['Quantum-Net.md', 'Foreground', 'circuit', 'Quantum Neural Net', ['qubits', 'gates', 'measure'], 'Gates entangle qubits, then a measurement reads them'],
   ['Prompt-Memory.md', 'Foreground', 'shrink', 'Prompt Memory', ['big archive', 'stand-in'], 'A small stand-in makes the mesh say the same thing'],
   ['Zip-Workspace.md', 'Foreground', 'bits', 'Zip Workspace (draft)', ['three output neurons', '0 · 1 · ramp'], 'Design draft: the agent works through the Zip Loop doorway'],
   ['Yes-No-Questions.md', 'Foreground', 'sort', 'Yes/No Questions', ['Your text', 'yes', 'no'], 'Teach examples, then answer yes or no with a probability'],
@@ -322,6 +322,32 @@ const MOTIFS = {
     return { css: '', body };
   },
 
+  /** Qubit wires with rotation gates, entangling links, then a measurement; a state pulse runs along each wire. */
+  circuit(L) {
+    const ys = [112, 154, 196];
+    let body = legend(L);
+    ys.forEach((y, k) => {
+      body += `<line x1="60" y1="${y}" x2="420" y2="${y}" stroke="rgba(201,206,216,.45)" stroke-width="1.5"/>`
+        + `<text class="cap" x="40" y="${y + 4}" text-anchor="middle">q${k}</text>`;
+    });
+    // entangling links between neighbouring wires (CZ), then rotation gates on each wire
+    [[190, 0], [250, 1]].forEach(([x, k]) => {
+      body += `<line x1="${x}" y1="${ys[k]}" x2="${x}" y2="${ys[k + 1]}" stroke="rgba(238,241,245,.8)" stroke-width="2"/>`
+        + `<circle cx="${x}" cy="${ys[k]}" r="4.5" fill="#eef1f5"/><circle cx="${x}" cy="${ys[k + 1]}" r="4.5" fill="#eef1f5"/>`;
+    });
+    ys.forEach((y, k) => {
+      [110, 310].forEach((x, j) => {
+        body += `<rect x="${x - 14}" y="${y - 12}" width="28" height="24" rx="12" fill="#141418"/>`
+          + `<rect class="pill" x="${x - 14}" y="${y - 12}" width="28" height="24" rx="12" style="transform-origin:${x}px ${y}px;${A('shrink', 3, (k + j * 3) * 0.4)}"/>`
+          + `<text class="cap" x="${x}" y="${y + 3}" text-anchor="middle">RY</text>`;
+      });
+      // measurement meter
+      body += `<rect x="372" y="${y - 12}" width="30" height="24" rx="12" fill="rgba(201,206,216,.16)" stroke="rgba(201,206,216,.5)" stroke-width="1.5"/>`
+        + `<circle class="dot" cx="64" cy="${y}" r="4.5" style="--dx:300px;--dy:0px;${A('go', 3.2, k * 0.7, 'linear')}"/>`;
+    });
+    return { css: '', body };
+  },
+
   /** A root branches into several leaves, drawing its branches and sending a dot out along each. */
   tree(L) {
     const kids = L.slice(1), m = kids.length;
@@ -397,24 +423,6 @@ const MOTIFS = {
       body += `<g transform="rotate(${i * 60} ${cx} ${cy})"><ellipse class="fb" cx="${cx}" cy="${cy}" rx="86" ry="86" fill="none" stroke="${c}" stroke-width="3" opacity=".9" style="${A('tilt', 3.2 + i * 1.1, i * 0.9)}"/></g>`;
     });
     body += `<circle cx="${cx}" cy="${cy}" r="16" fill="#eef1f5"/><circle cx="${cx}" cy="${cy}" r="26" fill="none" stroke="#eef1f5" stroke-opacity=".3" class="fb" style="${A('pulse', 3)}"/>`;
-    return { css, body };
-  },
-
-  /** Two sources send out rings; where the rings meet in step they add up, so the meeting point glows. */
-  interfere(L) {
-    const src = [[60, 112], [60, 172]], zx = 350, zy = 142;
-    let css = '@keyframes ripple{0%{transform:scale(.1);opacity:.9}100%{transform:scale(3.8);opacity:0}}';
-    let body = `<clipPath id="qclip"><rect x="12" y="56" width="456" height="170" rx="20"/></clipPath><g clip-path="url(#qclip)">`;
-    src.forEach(([x, y], s) => {
-      for (let k = 0; k < 3; k++) {
-        body += `<circle class="fb" cx="${x}" cy="${y}" r="60" fill="none" stroke="${s ? '#eef1f5' : '#c9ced8'}" stroke-width="2.5" style="${A('ripple', 4.5, k * 1.5, 'linear')}"/>`;
-      }
-    });
-    body += '</g>';
-    src.forEach(([x, y], s) => { body += `<circle cx="${x}" cy="${y}" r="7" fill="${s ? '#eef1f5' : '#c9ced8'}"/>`; });
-    body += `<circle class="fb" cx="${zx}" cy="${zy}" r="30" fill="rgba(238,241,245,.18)" stroke="#eef1f5" stroke-width="2" style="${A('pulse', 2.2)}"/>`
-      + `<circle cx="${zx}" cy="${zy}" r="9" fill="#eef1f5"/>`;
-    body += pill(60, 82, L[0], { w: 76 }) + pill(60, 202, L[1], { w: 76 }) + pill(zx, 200, L[2], { w: 124 });
     return { css, body };
   },
 

@@ -3531,7 +3531,13 @@ export class WebServer {
             throw new HttpClientError(err instanceof Error ? err.message : String(err), 400);
           }
         }
-        if (body?.quantumBackend) system.llm.setQuantumBackend(body.quantumBackend as 'pqc' | 'waves');
+        if (body?.quantumBackend) {
+          try {
+            system.llm.setQuantumBackend(body.quantumBackend as 'pqc' | 'waves');
+          } catch (err) {
+            throw new HttpClientError(err instanceof Error ? err.message : String(err), 400);
+          }
+        }
         this.sendJson(res, {
           quantumEnabled: system.llm.isQuantumEnabled(),
           quantumBackend: system.llm.getQuantumBackend(),
@@ -5507,7 +5513,9 @@ export class WebServer {
     // neuron against the query and generates a new neuron wired to the best
     // matches with similarity-weighted edges. LLM.netSearchGenerate() was
     // fully built (extension-builder/builder.js) but had no live caller.
-    if (pathname === '/api/netsearch-generate' && method === 'GET') {
+    // Net search now lives in the extension builder: /api/builder/netsearch-generate
+    // is its home; /api/netsearch-generate stays as an alias so nothing breaks.
+    if ((pathname === '/api/builder/netsearch-generate' || pathname === '/api/netsearch-generate') && method === 'GET') {
       const q = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q') ?? '';
       const result = this.runner.getLLM().netSearchGenerate(q);
       this.sendJson(res, { result });
