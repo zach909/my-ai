@@ -1,0 +1,96 @@
+{
+ "commit": "bdba84a4b74233c6b24d2d0f8c9f0f2b2392ff78",
+ "benchmarkSourceSha256": "da70ea89f911",
+ "dirtyBenchmarkFiles": true,
+ "node": "v22.23.5",
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+ "cores": 4,
+ "runs": [],
+ "sweeps": [
+  {
+   "cfgName": "attn",
+   "lr": 0.001,
+   "valLoss": 2.805477446404057,
+   "steps": 1500
+  },
+  {
+   "cfgName": "attn",
+   "lr": 0.003,
+   "valLoss": 2.6168548312526174,
+   "steps": 1500
+  },
+  {
+   "cfgName": "attn",
+   "lr": 0.01,
+   "valLoss": 2.607634212921948,
+   "steps": 1500
+  },
+  {
+   "cfgName": "attn",
+   "lr": 0.02,
+   "valLoss": 2.6860804429999128,
+   "steps": 1500
+  },
+  {
+   "cfgName": "attn",
+   "lr": 0.03,
+   "valLoss": 2.7961651671690193,
+   "steps": 1500
+  },
+  {
+   "cfgName": "mesh",
+   "lr": 0.001,
+   "valLoss": 2.673269187563336,
+   "steps": 1500
+  },
+  {
+   "cfgName": "mesh",
+   "lr": 0.003,
+   "valLoss": 2.4839239196722374,
+   "steps": 1500
+  },
+  {
+   "cfgName": "mesh",
+   "lr": 0.01,
+   "valLoss": 2.3292023158805484,
+   "steps": 1500
+  },
+  {
+   "cfgName": "mesh",
+   "lr": 0.02,
+   "valLoss": 2.291764161557436,
+   "steps": 1500
+  },
+  {
+   "cfgName": "mesh",
+   "lr": 0.03,
+   "valLoss": 2.3042395055483698,
+   "steps": 1500
+  }
+ ],
+ "model": {
+  "V": 256,
+  "d": 32,
+  "T": 64,
+  "hidden": 128,
+  "heads": 4
+ },
+ "data": {
+  "files": {
+   "train": 78,
+   "val": 10,
+   "test": 10
+  },
+  "bytes": {
+   "train": 1392608,
+   "val": 97035,
+   "test": 111681
+  },
+  "overlap32": {
+   "n": 32,
+   "windows": 3490,
+   "inTrain": 28,
+   "fraction": 0.008022922636103151
+  }
+ }
+}
