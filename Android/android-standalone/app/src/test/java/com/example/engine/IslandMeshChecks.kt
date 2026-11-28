@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 // Dependency-free checks for the island mesh (the project takes no third-party code, so no JUnit).
 // Pure Kotlin, no Android types. Run from the repo root with any Kotlin compiler, for example:
-//   kotlinc mobile/android-standalone/app/src/main/java/com/example/engine/HDVector.kt mobile/android-standalone/app/src/main/java/com/example/engine/IslandMesh.kt \
+//   kotlinc Android/android-standalone/app/src/main/java/com/example/engine/HDVector.kt Android/android-standalone/app/src/main/java/com/example/engine/IslandMesh.kt \
 //     app/src/test/java/com/example/engine/IslandMeshChecks.kt -include-runtime -d /tmp/island-checks.jar \
 //     && java -jar /tmp/island-checks.jar
 // Exits non-zero if any check fails.

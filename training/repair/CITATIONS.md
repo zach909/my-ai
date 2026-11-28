@@ -17,5 +17,5 @@ No external text corpus was added for this work. The repair exam measures whethe
 prose cannot change that: the character-level trainer already reproduces the repo's recorded next-character scores
 (58.0% unseen, 63.5% seen) on the existing cited corpus (`training_data/open_corpus/CITATIONS.md`), and its repair
 score stays at zero however much text it reads. The repo also asks for the smallest possible footprint
-(`CLAUDE.md`, repository size). If you want more cited open text anyway, `scripts/fetch-open-corpus.mjs` adds it with
+(`AGENT.md`, repository size). If you want more cited open text anyway, `scripts/fetch-open-corpus.mjs` adds it with
 its manifest and licences. Say so and I will run it and report the size it adds.

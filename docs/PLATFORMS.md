@@ -28,7 +28,7 @@ and what is still unfinished. The two matrices below are generated from `interfa
 
  Platform packaging      browser-extension/            Chrome / ChromeOS            scripts/release/package-linux.mjs   .deb .tar.gz
    layer                 scripts/desktop-launcher.mjs  the double-click launcher    scripts/release/package-windows.mjs .exe .zip
-                         mobile/android, mobile/ios    native phone apps            scripts/release/package-macos.mjs   .app .dmg
+                         Android/android, mobile/ios    native phone apps            scripts/release/package-macos.mjs   .app .dmg
 
  Automated delivery      .github/workflows/ci.yml      plan -> verify -> build per platform -> summary -> draft release
    layer                 scripts/release/              version, manifest, changed-targets, summary, smoke-package
@@ -161,7 +161,7 @@ and publishes it, and each artifact carries its application version, source comm
  push / PR / tag
       |
    plan ----- scripts/release/changed-targets.mjs: which of extension, linux, windows, macos, android, ios does it affect?
-      |         shared engine or interface -> desktop packages;  browser-extension/ -> extension;  mobile/android -> android;
+      |         shared engine or interface -> desktop packages;  browser-extension/ -> extension;  Android/android -> android;
       |         mobile/ios -> ios;  package.json, workflows, release scripts -> everything;  docs or tests alone -> nothing
    verify --- version drift, type check, backend build, look and icons in step, node --test "test/platform/*.test.mjs", engine smoke test,
       |         the older vitest suite if vitest is installed (otherwise reported as NOT RUN, never as passed)

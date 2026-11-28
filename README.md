@@ -349,7 +349,7 @@ The full per-file list is in [docs/FILE-LIST.md](docs/FILE-LIST.md).
 
 - [What every file and folder does](docs/FILE_GUIDE.md)
 - [Features and engine deep-dives](docs/DEEP_DIVES.md): the neural architecture, learning, the core API, training, parallel computing, developer quick start and tests
-- [Android standalone](mobile/android-standalone/README.md): runs OneBrain fully on the phone, built from source for now
+- [Android standalone](Android/android-standalone/README.md): runs OneBrain fully on the phone, built from source for now
 - [Platforms, install and update](docs/PLATFORMS.md)
 - [More documentation](docs/) and the [wiki](wiki/)
 

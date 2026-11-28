@@ -7,7 +7,7 @@
  * Live captions, defined precisely:
  *   - a caption track is part of the video sample (`packVideo`): the frame bytes, then one length-prefixed UTF-8 caption
  *     per frame. The captions are written by the generator from what it knows. They are NOT speech-to-text, and no
- *     recogniser or outside model makes them (CLAUDE.md bans those).
+ *     recogniser or outside model makes them (AGENT.md bans those).
  *   - "live" means causal: caption(t) may use frames 0..t only, never a later one. Frame 0 can only say what colour it
  *     sees; from frame 1 there is motion to read. `causalityCheck` proves it by changing the future and confirming the
  *     caption does not move.
