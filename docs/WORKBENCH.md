@@ -24,7 +24,7 @@ neuroclaw wb status                                                            #
 | Hooks and formatters | `hooks.ts` | `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PreCompact`, `Stop`. Exit 2 blocks. Clean environment, time limit, output cap. Formatters run as an argv list with no shell. |
 | Checkpoints | `checkpoints.ts` | One per turn, content-addressed, bounded. `undo`, `redo`, `rewind ID [code\|conversation\|both]`. Refuses to overwrite a file you changed by hand unless forced. Every write by the file plugin is recorded. |
 | Sessions | `sessions.ts` | Resume, fork, rename, search, truncate. Share links are read-only, redacted, expiring and revocable. |
-| Instruction files | `instructions.ts` | `AGENTS.md`, else `NEUROCLAW.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, in layers from the managed folder, the user, the project root and nested folders. `@file.md` imports. |
+| Instruction files | `instructions.ts` | `AGENTS.md`, else `NEUROCLAW.md`, `AGENT.md`, `CLAUDE.md`, `.cursorrules`, `.github/copilot-instructions.md`, in layers from the managed folder, the user, the project root and nested folders. `@file.md` imports. |
 | Auto-memory | `instructions.ts` | Short, de-duplicated, bounded, secrets refused. |
 | Compaction | `compaction.ts` | Counted in characters (there is no tokenizer). Keeps the task, pinned messages, recent turns and diffs; summarises the rest with the deterministic compressor. |
 | Sub-agents and teams | `teams.ts` | Parallel, own context, only a summary returns; depth and count capped. Teams share a task list (one claimant per task) and a mailbox. |

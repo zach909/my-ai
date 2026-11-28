@@ -229,7 +229,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'mobile-apps', title: 'Phone apps', description: 'Native Android and iOS apps: on-phone brain, setup screen, and the shared interface (home chat and Settings) in a web view.',
-    implementation: ['mobile/android/app/src/main/java/ai/neuroclaw/app/WebActivity.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/MainActivity.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/Look.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/Pages.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/PromptButtons.kt', 'mobile/ios/NeuroClaw/WebAppView.swift', 'mobile/ios/NeuroClaw/ContentView.swift'],
+    implementation: ['Android/android/app/src/main/java/ai/neuroclaw/app/WebActivity.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/MainActivity.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/Look.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/Pages.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/PromptButtons.kt', 'mobile/ios/NeuroClaw/WebAppView.swift', 'mobile/ios/NeuroClaw/ContentView.swift'],
     routes: [],
     needs: [['localEngine'], ['remoteEngine']], tests: [n('test/platform/mobile-native.test.mjs'), n('test/platform/mobile-ui.test.mjs')], onlyOn: ['android', 'ios'],
   },
@@ -247,7 +247,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'system-assistant', title: 'Default digital assistant (Android)', description: 'NeuroClaw can be chosen under Settings > Default apps > Digital assistant app, the role Gemini holds, and then opens as a chat sheet from the power-button long press and the home gesture. Only the person can make the choice; there is no "Hey ..." wake word, which Android reserves for the phone\'s maker.',
-    implementation: ['mobile/android/app/src/main/java/ai/neuroclaw/app/AssistantService.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/AssistActivity.kt', 'mobile/android/app/src/main/res/xml/voice_interaction_service.xml', 'mobile/android/app/src/main/AndroidManifest.xml'],
+    implementation: ['Android/android/app/src/main/java/ai/neuroclaw/app/AssistantService.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/AssistActivity.kt', 'Android/android/app/src/main/res/xml/voice_interaction_service.xml', 'Android/android/app/src/main/AndroidManifest.xml'],
     routes: [],
     needs: [['localEngine']], tests: [n('test/platform/mobile-native.test.mjs')], onlyOn: ['android'],
   },

@@ -13,13 +13,13 @@
 #   ./scripts/build-android-apk.sh [--android-home /path/to/sdk] [--debug]
 #
 # Output:
-#   mobile/android/app/build/outputs/apk/debug/app-debug.apk
+#   Android/android/app/build/outputs/apk/debug/app-debug.apk
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-ANDROID_DIR="$PROJECT_ROOT/mobile/android"
+ANDROID_DIR="$PROJECT_ROOT/Android/android"
 
 # Defaults
 DEBUG=true

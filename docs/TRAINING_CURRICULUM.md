@@ -192,7 +192,7 @@ also where the mesh studies the generators and exams it was itself trained with.
 (`docs/EXTENSION_BUILDER_SPEC.md`): describe a capability, build it, train it until the builder's own
 constraint loss converges, register it. Closing the loop means it can build extensions that improve itself.
 My firm view: **that loop must not run unattended.** Anything it builds goes through the one permission gate
-(`CLAUDE.md`), must pass every earlier stage's exam again before it can replace anything live (the forgetting
+(`AGENT.md`), must pass every earlier stage's exam again before it can replace anything live (the forgetting
 check), and the owner approves the promotion. A system that rewrites itself with no human in the path is the
 one part of this plan I would not build, even though everything before it is fine.
 
@@ -407,7 +407,7 @@ expectation, timing and a shared picture of the world, all at once. Under the gr
 
 ## Ground rules (they decide how everything below is built)
 
-- **No third-party code, no outside models, no tokenizer.** See `CLAUDE.md` and `AGENTS.md`. Every
+- **No third-party code, no outside models, no tokenizer.** See `AGENT.md` and `AGENTS.md`. Every
   generator below is written with Node built-ins only. Every sample enters the mesh as raw bits
   through the Zip Loop. No Whisper, no Vosk, no outside embeddings, no pretrained audio or image
   model, and nothing that "just decodes a file for us". If a step seems to need a library (WAV,

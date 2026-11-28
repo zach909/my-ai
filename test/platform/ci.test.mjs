@@ -20,7 +20,7 @@ test('a change rebuilds only what it affects', () => {
   assert.deepEqual(on(affectedTargets(['wiki/home.md'])), ['linux', 'macos', 'windows'], 'wiki pages ship inside the desktop packages');
   assert.deepEqual(on(affectedTargets(['test/platform/x.test.mjs'])), [], 'tests alone rebuild nothing');
   assert.deepEqual(on(affectedTargets(['browser-extension/app.js'])), ['extension']);
-  assert.deepEqual(on(affectedTargets(['mobile/android/app/src/main/java/ai/neuroclaw/app/WebActivity.kt'])), ['android']);
+  assert.deepEqual(on(affectedTargets(['Android/android/app/src/main/java/ai/neuroclaw/app/WebActivity.kt'])), ['android']);
   assert.deepEqual(on(affectedTargets(['mobile/ios/NeuroClaw/ContentView.swift'])), ['ios']);
   assert.deepEqual(on(affectedTargets(['interface/web-server.ts'])), ['android', 'linux', 'macos', 'windows'], 'engine and shared UI flow into every desktop package and the Android app, which runs the same server');
   assert.deepEqual(on(affectedTargets(['mobile/server/src/shims/fs.ts'])), ['android'], 'the phone server\'s own shims rebuild the Android app only');
