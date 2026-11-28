@@ -328,7 +328,7 @@ jobs:
       - name: Bundle NeuroClaw's own server for the phone (the engine and web server the computer runs)
         run: node scripts/release/build-mobile-server.mjs
       - name: Build the debug APK
-        working-directory: mobile/android
+        working-directory: Android/android
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           gradle assembleDebug --no-daemon
@@ -336,7 +336,7 @@ jobs:
         run: |
           v="$(node -p "require('./package.json').version")"
           mkdir -p release-artifacts
-          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk "release-artifacts/neuroclaw-${v}-android-any.apk"
+          cp Android/android/app/build/outputs/apk/debug/app-debug.apk "release-artifacts/neuroclaw-${v}-android-any.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: release-android

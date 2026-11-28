@@ -30,7 +30,7 @@ Click a button. Open it like any other app: no terminal, no browser.
 <tr>
 <td><b>Android</b><br><sub>sideload</sub></td>
 <td><a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-any.apk"><img src="docs/media/btn-android-apk.svg" alt="Download .apk" width="224"></a></td>
-<td></td>
+<td><sub>Other Android builds: <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-website.apk">website wrapper (.apk)</a></sub></td>
 </tr>
 <tr>
 <td><b>Chrome / Chromebook</b><br><sub>extension</sub></td>
@@ -349,7 +349,7 @@ The full per-file list is in [docs/FILE-LIST.md](docs/FILE-LIST.md).
 
 - [What every file and folder does](docs/FILE_GUIDE.md)
 - [Features and engine deep-dives](docs/DEEP_DIVES.md): the neural architecture, learning, the core API, training, parallel computing, developer quick start and tests
-- [Android standalone](mobile/android-standalone/README.md): runs OneBrain fully on the phone, built from source for now
+- [Android standalone](Android/android-standalone/README.md): runs OneBrain fully on the phone, built from source for now
 - [Platforms, install and update](docs/PLATFORMS.md)
 - [More documentation](docs/) and the [wiki](wiki/)
 

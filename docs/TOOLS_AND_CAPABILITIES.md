@@ -1,6 +1,6 @@
 # Tools and Capabilities Reference
 
-A reference list of the tools and capabilities available to the Claude agent working in this repository's sandbox. This describes the agent's tooling, not the project's own code. Everything here is a tool the agent calls. None of it is vendored or imported into the project, so the no-third-party rule in `CLAUDE.md` is unaffected.
+A reference list of the tools and capabilities available to the Claude agent working in this repository's sandbox. This describes the agent's tooling, not the project's own code. Everything here is a tool the agent calls. None of it is vendored or imported into the project, so the no-third-party rule in `AGENT.md` is unaffected.
 
 ## Workspace (Linux sandbox)
 - Bash, Read, Write, Edit, NotebookEdit

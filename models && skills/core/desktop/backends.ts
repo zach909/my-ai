@@ -14,7 +14,7 @@
  *   phone     Android and iOS. A phone has no display server to connect to; the
  *             operating system only lets an app act through its own first-party
  *             APIs, so the NeuroClaw app on the phone exposes a small HTTP
- *             bridge (mobile/android, mobile/ios) and this talks to it.
+ *             bridge (Android/android, mobile/ios) and this talks to it.
  *   windows   Native: PowerShell and the .NET and Win32 calls Windows itself
  *   macos     ships (native.ts); macOS uses osascript (System Events and the
  *             CoreGraphics calls it can reach) and screencapture. Only windows

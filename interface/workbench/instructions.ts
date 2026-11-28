@@ -7,7 +7,7 @@
  *   managed (administrator)  ->  user (data folder)  ->  project root  ->  each folder down to the working one
  *
  * In every folder the first of these that exists is used, so a project written for another tool still works:
- * AGENTS.md, NEUROCLAW.md, CLAUDE.md, .cursorrules, .github/copilot-instructions.md.
+ * AGENTS.md, AGENT.md, NEUROCLAW.md, CLAUDE.md, .cursorrules, .github/copilot-instructions.md.
  * A line `@relative/path.md` pulls in another file (inside the project, four levels deep, no loops).
  * Folders below the working one load when a file in them is touched (`forPath`), not all up front.
  *
@@ -22,7 +22,7 @@ import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { confine, isInside, managedFile, projectId, workbenchRoot } from './paths.js';
 import { looksSecret } from './text-utils.js';
 
-export const INSTRUCTION_NAMES = ['AGENTS.md', 'NEUROCLAW.md', 'CLAUDE.md', '.cursorrules', '.github/copilot-instructions.md'];
+export const INSTRUCTION_NAMES = ['AGENTS.md', 'AGENT.md', 'NEUROCLAW.md', 'CLAUDE.md', '.cursorrules', '.github/copilot-instructions.md'];
 const MAX_FILE = 64 * 1024;
 const MAX_TOTAL = 160 * 1024;
 const MAX_IMPORT_DEPTH = 4;

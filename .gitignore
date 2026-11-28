@@ -36,11 +36,14 @@ __pycache__/
 
 # Gradle caches and build output (the standalone Android app is built, never committed).
 .gradle/
-mobile/android-standalone/**/build/
-mobile/android-standalone/local.properties
+Android/android-standalone/**/build/
+Android/android-standalone/local.properties
 
 # Rating framework output (training/rating): ledgers rebuild on each run; never committed.
 training/rating/out/
 
 # Physics walking sim: trained checkpoints are rebuilt with `npm run train:walk`.
 training/physics/out/
+
+# Local copy of the uploaded repo snapshot (23 MB); not part of the repo history.
+Android/*.zip

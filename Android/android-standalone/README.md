@@ -1,6 +1,6 @@
 # NeuroClaw Android (Kotlin + Jetpack Compose)
 
-> **Where this lives:** `mobile/android-standalone/`. The standalone, fully on-device app (package `com.example`, no server needed), generated in Google AI Studio. The PC-companion app (package `ai.neuroclaw.app`) is in [`../android`](../android) and is the one CI and `scripts/build-android-apk.sh` build.
+> **Where this lives:** `Android/android-standalone/`. The standalone, fully on-device app (package `com.example`, no server needed), generated in Google AI Studio. The PC-companion app (package `ai.neuroclaw.app`) is in [`../android`](../android) and is the one CI and `scripts/build-android-apk.sh` build.
 
 ## Build
 

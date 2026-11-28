@@ -69,12 +69,12 @@ test('iOS claims match what iOS allows and what the app contains', () => {
 test('Android claims match the app: voice, overlay, accessibility bridge, camera, and its own brain', () => {
   const android = A.adapterFor('android');
   assert.equal(android.capabilities.voiceInput.status, 'supported');
-  const kt = sources('mobile/android/app/src/main', '.kt');
+  const kt = sources('Android/android/app/src/main', '.kt');
   assert.match(kt, /SpeechRecognizer/);
-  assert.ok(existsSync(path.join(ROOT, 'mobile/android/app/src/main/java/ai/neuroclaw/app/OverlayService.kt')));
-  assert.ok(existsSync(path.join(ROOT, 'mobile/android/app/src/main/java/ai/neuroclaw/app/AgentBridgeService.kt')));
+  assert.ok(existsSync(path.join(ROOT, 'Android/android/app/src/main/java/ai/neuroclaw/app/OverlayService.kt')));
+  assert.ok(existsSync(path.join(ROOT, 'Android/android/app/src/main/java/ai/neuroclaw/app/AgentBridgeService.kt')));
   assert.ok(existsSync(path.join(ROOT, 'mobile/brain/bundle/neuroclaw-brain.js')), 'the on-phone brain it claims');
-  assert.match(text('mobile/android/app/src/main/AndroidManifest.xml'), /android\.permission\.CAMERA/);
+  assert.match(text('Android/android/app/src/main/AndroidManifest.xml'), /android\.permission\.CAMERA/);
 });
 
 test('desktop platforms: no tray is claimed; Windows and macOS desktop control is limited (never run on real hardware here), and the macOS entitlements did not grow', () => {
