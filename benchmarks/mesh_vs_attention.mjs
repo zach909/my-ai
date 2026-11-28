@@ -237,6 +237,7 @@ async function selfcheck() {
   gradcheck('GRU', { mix: 'gru', gruH: 8 });
   gradcheck('plain RNN', { mix: 'rnn', rnnH: 8 });
   gradcheck('mesh, learned-taps layer in place of the QIL proxy', { mix: 'mesh', mesh: { N: 4, SD: 4, qil: 'learned' } });
+  gradcheck('mesh, learned vale (per-neuron sigmoid parameter, exact gradient)', { mix: 'mesh', mesh: { N: 4, SD: 4, vale: 'learned' } });
   gradcheck('mesh, trainer defaults', { mix: 'mesh', mesh: { N: 4, SD: 4 } });
   gradcheck('mesh, everything on (moe + qil + density .5 + static vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, moe: true, qil: true, density: 0.5 } });
   gradcheck('mesh, no flag, no carry, drive 3 neurons, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, flag: false, carry: false, drive: 3, K: 3, vale: 'off' } });
