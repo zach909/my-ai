@@ -85,7 +85,7 @@ async function worker(spec) {
   const SG_HIGH = 0.5, SG_DECAY = 0.005, SG_PRUNE_REL = 0.1;
   let sg = null;
   if (pr && pr.mode === 'synapse-fade') {
-    const { N, SD } = m.mesh, blk = SD * SD; sg = { N, SD, blk, alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
+    const { N, SD } = m.mesh, blk = SD * SD; sg = { N, SD, blk, activity: pr.activity === 'global' ? 'global' : 'layer', alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
     pmask = new Uint8Array(m.mW.n);
     for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]); sg.alive[t * N + u] = 1; sg.init[t * N + u] = s / blk; pmask.fill(1, b, b + blk); }
     m.maskBlocks = N * (N - 1); m.elemKept = m.maskBlocks * blk;
@@ -93,7 +93,10 @@ async function worker(spec) {
   const sgStep = (step) => {
     const { N, SD, blk } = sg, K = m.mesh.K, NS = N * SD, T = m.cfg.T, S = m.cache.S, act = new Float64Array(N); let peak = 0;
     for (let n = 0; n < N; n++) { let s = 0; for (let t = 0; t < T; t++) { const o = (t * (K + 1) + K) * NS + n * SD; for (let i = 0; i < SD; i++) s += Math.abs(S[o + i]); } act[n] = s / (T * SD); if (act[n] > peak) peak = act[n]; }
-    if (peak > 0) for (let n = 0; n < N; n++) act[n] /= peak;
+    if (sg.activity === 'global') { if (peak > 0) for (let n = 0; n < N; n++) act[n] /= peak; } // literal variant: relative to the busiest neuron of ALL
+    else { // layer-relative, as SynapseGraph.activity(): inputs (the driven neurons) = 1, the others relative to the busiest of their own layer
+      let hp = 0; for (let n = 0; n < N; n++) if (!m.isDriven[n] && act[n] > hp) hp = act[n];
+      for (let n = 0; n < N; n++) act[n] = m.isDriven[n] ? 1 : (hp > 0 ? act[n] / hp : 0); }
     let alive = 0;
     for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) { const c = t * N + u; if (!sg.alive[c]) continue;
       if (act[t] >= SG_HIGH && act[u] >= SG_HIGH) sg.confirmed++;
@@ -317,6 +320,7 @@ async function phaseAbl(art) {
   for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
   await runAll(art, specs);
 }
+const SGG = 'synapse-fade-global'; // variant: activity relative to the global peak (not SynapseGraph's rule); expected to collapse
 const SG = 'synapse-fade'; // arm name of the SynapseGraph port (see the worker); a port, not the owner's own mechanism
 async function phasePrune(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
@@ -324,7 +328,8 @@ async function phasePrune(art) {
     specs.push(specOf('prune', 'dense', MESH_L3, seed, lr, PREC));
     for (const keep of [0.3, 0.1]) for (const mode of ['magnitude', 'random-at', 'random-init'])
       specs.push({ ...specOf('prune', `${mode}@${keep}`, MESH_L3, seed, lr, PREC), prune: { mode, keep, at: 0.5 } });
-    specs.push({ ...specOf('prune', SG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade' } });
+    specs.push({ ...specOf('prune', SG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade', activity: 'layer' } });
+    specs.push({ ...specOf('prune', SGG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade', activity: 'global' } });
   }
   await runAll(art, specs);
   // equal-count controls: once the SynapseGraph port has run, magnitude and random sparsity keep EXACTLY the number of weights it ended with, per seed
@@ -424,11 +429,11 @@ function report(art) {
     console.log('\n=== Pruning: dense vs magnitude pruning vs random sparsity at the SAME kept connection count, same seeds ===');
     console.log('arm                      n  kept entries  complexity_bits  test loss mean ± sd      paired diff vs dense [95% CI]   verdict');
     console.log('NOTE: the owner\'s own pruning mechanism was not found in the repo. `synapse-fade` is a labelled PORT of the fade/delete rule of SynapseGraph (Android, claude/youthful-franklin-llrb97), not that code; magnitude / random arms are generic proxies. @sg arms keep exactly the SynapseGraph port\'s final weight count, per seed.');
-    for (const n of ['dense', SG, ...['magnitude', 'random-at', 'random-init'].map((m) => `${m}@sg`), ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
+    for (const n of ['dense', SG, SGG, ...['magnitude', 'random-at', 'random-init'].map((m) => `${m}@sg`), ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
       console.log(`${n.padEnd(24)} ${r.length}  ${String(r[0].keptConnections ?? 'all').padStart(11)}  ${String(r[0].complexityBits).padStart(10)}  ${mean(r.map((x) => x.testLoss)).toFixed(4)} ± ${sd(r.map((x) => x.testLoss)).toFixed(4)}   ${p ? `${p.mean >= 0 ? '+' : ''}${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(r.map((x) => x.testLoss)), sd(base.map((x) => x.testLoss)))}` : '(reference)'}`); }
     for (const c of ['magnitude@sg', 'random-at@sg', 'random-init@sg']) { const a = PR(SG), b = PR(c); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
       console.log(`  same count as the SynapseGraph port: ${SG} - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
-    const sgr = PR(SG); if (sgr.length) console.log(`  ${SG}: final kept blocks ${sgr.map((r) => r.keptBlocks).join('/')} of 56; deleted ${sgr.map((r) => r.synapseFade.deleted).join('/')}; first deletion at step ${sgr.map((r) => Math.min(...(r.synapseFade.deletedAtStep.length ? r.synapseFade.deletedAtStep : [NaN]))).join('/')}; dense cost is paid until each block is deleted`);
+    for (const nm of [SG, SGG]) { const sgr = PR(nm); if (sgr.length) console.log(`  ${nm}: final kept blocks ${sgr.map((r) => r.keptBlocks).join('/')} of 56; deleted ${sgr.map((r) => r.synapseFade.deleted).join('/')}; first deletion at step ${sgr.map((r) => Math.min(...(r.synapseFade.deletedAtStep.length ? r.synapseFade.deletedAtStep : [NaN]))).join('/')}; dense cost is paid until each block is deleted`); }
     console.log('magnitude pruning vs the random controls at the same count (negative = magnitude better):');
     for (const k of [0.3, 0.1]) for (const c of ['random-at', 'random-init']) { const a = PR(`magnitude@${k}`), b = PR(`${c}@${k}`); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
       console.log(`  keep ${k}: magnitude - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
