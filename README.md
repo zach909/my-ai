@@ -29,8 +29,8 @@ Click a button. Open it like any other app: no terminal, no browser.
 </tr>
 <tr>
 <td><b>Android</b><br><sub>sideload</sub></td>
-<td><a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-any.apk"><img src="docs/media/btn-android-apk.svg" alt="Download .apk" width="224"></a></td>
-<td><sub>Other Android builds: <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-website.apk">website wrapper (.apk)</a></sub></td>
+<td><a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk"><img src="docs/media/btn-android-apk.svg" alt="Download .apk" width="224"></a></td>
+<td><sub>Other Android builds: <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">website wrapper (.apk)</a></sub></td>
 </tr>
 <tr>
 <td><b>Chrome / Chromebook</b><br><sub>extension</sub></td>
