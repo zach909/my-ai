@@ -424,7 +424,7 @@ const MOTIFS = {
     let body = f.body + pill(130, 206, L[5], { w: 120 }) + pill(350, 206, L[6], { w: 120 });
     for (let k = 0; k < 6; k++) {
       const side = k % 2 ? 1 : -1;
-      body += `<circle class="dot" cx="240" cy="126" r="4.5" style="--dx:${side * 110}px;--dy:80px;${A('go', 3, k * 0.5, 'linear')}"/>`;
+      body += `<circle class="dot" cx="240" cy="126" r="7" style="--dx:${side * 110}px;--dy:80px;${A('go', 3, k * 0.5, 'linear')}"/>`;
     }
     return { css: '', body };
   },
