@@ -653,7 +653,6 @@ function reportExtra(art) {
 // ---------------------------------------------------------------- main
 async function main() {
   if (has('worker-timing')) { const spec = JSON.parse(Buffer.from(opt('worker-timing'), 'base64').toString()); process.stdout.write(JSON.stringify(await timingWorker(spec)) + '\n'); return; }
-  if (has('worker')) { const spec = JSON.parse(Buffer.from(opt('worker'), 'base64').toString()); process.stdout.write(JSON.stringify(await worker(spec)) + '\n'); return; }
   if (has('worker')) { const spec = JSON.parse(Buffer.from(opt('worker'), 'base64').toString()); const r = await worker(spec); r.provenance = provenance(); process.stdout.write(JSON.stringify(r) + '\n'); return; }
   const ph = opt('phase', 'report');
   if (ph === 'flops') { UTIL = await loadUtil(); await phaseFlops(); return; }
