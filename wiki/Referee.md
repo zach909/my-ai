@@ -30,8 +30,8 @@ The quarantine shelf is bounded (200 claims, 14 days). `releaseProven()` judges 
 
 Whether a sentence agrees with or opposes a claim is decided by cue words (negation, opposite words, mismatched numbers), not understanding. That is why a lone opposing source is only ever `disputed`, why nothing is `supported` without two independent origins, and why anything the referee cannot judge is held and not accepted. It is a filter that fails safe, not an oracle. `Referee.stats()` counts verdicts so a referee that rejects or accepts everything is visible.
 
-## Not wired in yet
+## Where it is wired in
 
-The module and `refereedLearn()` exist; nothing calls them from the live learn path or from curiosity's web search yet, because that changes what the system stores. See `Ideas.md`.
+`NeuroclawSystem.learn()` asks the referee before anything is stored. `supported` is learned at the earned reliability, `contradicted` and `mistake` are dropped, `disputed` and `unconfirmed` go to the quarantine shelf (`heldClaims()`, `releaseHeldClaims()`), and what it cannot judge (a procedure, a question, or no evidence source answered) is taught as before. Curiosity's web search judges each snippet against the other pages found for the topic, so one page is never enough. The referee's own web check is off unless `NEUROCLAW_REFEREE_WEB=1`, because a claim is sent to SearXNG as a query. The shelf is in memory only, and nothing rechecks it on a timer yet.
 
 Related: [[Knowledge-Training]], [[Self-Improvement]], [[Net-Search]].
