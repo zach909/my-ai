@@ -60,8 +60,20 @@ node benchmarks/harness.mjs --phase exp3      # size sweep (small scale)
 node benchmarks/harness.mjs --phase exp4      # quantisation (8 / 4 bit) at fixed parameters and at fixed complexity
 node benchmarks/harness.mjs --phase abl       # feature ablations (Vale, QIL proxy vs learned taps, MoE, input flag, growth)
 node benchmarks/harness.mjs --phase prune     # dense vs magnitude pruning vs random sparsity at the same connection count
+node benchmarks/harness.mjs --phase timing    # serial single-core timing: pinned to core 0 (taskset), one run at a time, JIT warm-up excluded
+node benchmarks/harness.mjs --phase flops     # cross-check of the FLOPs estimate against lib/flops.mjs (no training)
 node benchmarks/harness.mjs --phase report    # tables from the stored JSON
 ```
+
+**One harness, one GRU.** `resource_compare.mjs`, `resource_report.mjs` and `lib/res-lm.mjs` are the earlier, second harness with its
+own GRU. They are kept (with their stored results) and marked LEGACY; their numbers must not be compared with `harness.mjs` numbers.
+`node --test benchmarks/one-gru.test.mjs` fails if a second GRU appears outside the legacy files or the harness imports a legacy file.
+
+**Provenance per run.** Every run stored by `harness.mjs` carries its own `provenance` (commit, branch, dirty flag and the dirty paths,
+the `dist` build it used with its trainer's mtime, load average at start, timestamp), taken inside the worker when the run executes.
+The report prints which commits the runs came from and says MIXED when they differ. The file-level `commit` only says when the file
+was created. Throughput runs (`--jobs N`) and timing runs (`--phase timing`) are separate runs with separate keys; only the timing
+runs are used for cost comparisons. Run timing with nothing else on the machine.
 
 Results go to `benchmarks/results/harness/<commit>.json` (or `--file NAME`); runs are resumable, failed runs are kept with their
 error. Older result files (`results/mesh_vs_attention`, `results/ablation`, `results/shipped_trainer`) are kept as they were.
