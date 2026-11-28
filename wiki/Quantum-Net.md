@@ -29,6 +29,29 @@ Each of the `n` generated candidates gets an amplitude (its rescaled confidence)
 
 **A previously-hidden bug** in this project's history: `NeuronMesh._last_settled` was declared but never actually assigned during `forward()`, so `state_phase()` always returned phase `0.0` for every candidate — silently degrading interference selection down to plain amplitude weighting with no real phase consensus happening at all. Fixed at the source in `mesh.py`; `select_by_interference` has worked as designed since.
 
+## In OneBrain (TypeScript, `models && skills/core/quantum-pqc.ts`)
+
+The same quantum circuits are inside the live brain's quantum stage, as an addition: `UnifiedBrain` runs that stage on either engine, and the stage itself stays on whichever you pick.
+
+| Backend | What runs | Notes |
+|---|---|---|
+| `pqc` (default) | `QuantumLayer`: the first 16 mesh values become rotation angles, are evolved and entangled, and each qubit's P(1) is a hidden value | Deterministic for a given seed. `quantumConsensus` = mean \|2p - 1\| (how decisively the qubits measured) |
+| `waves` | The earlier `QuantumNeuralNet` (wave signatures, interference, Grover, Born-rule collapse) | Unchanged, still in `onebrain.ts` |
+
+Switch it:
+
+```ts
+brain.setQuantumBackend('waves');          // or 'pqc'; takes effect on the next think()
+brain.configurePqc({ depth: 3, shots: 256 }); // validated first, circuits rebuilt
+brain.quantumStatus();                     // backend, settings, circuit runs, physical limits
+```
+- Web: `GET/POST /api/settings/brain` with `quantumBackend` (`"pqc"` or `"waves"`) and `pqc` settings; a bad value answers 400 and changes nothing. `quantumEnabled` stays the old always-on field.
+- Start-up: `NEUROCLAW_QUANTUM_BACKEND=waves` starts the brain on the wave net.
+- The circuits are built on first use, so a brain on `waves` pays nothing for them.
+- The `pqc` backend feeds only the mesh values; the hyperdimensional output still runs and still sets `noveltyScore`, but it no longer enters the quantum hidden state the way the wave net's `[mesh, hyper]` superposition did.
+- The circuit parameters are not trained inside the brain yet (they start near identity from a fixed seed). `QuantumBlock.train` and `gradients` exist and are tested.
+- Cost of the stage alone, 16 neurons: waves 16 us, `pqc` default 35 us, 256 shots 52 us, noise 189 us. That is under 1% of a `think()` (about 3.5 ms).
+
 ## Full QNN backend (switchable, Python `asi_core/quantum_net.py`)
 
 An optional replacement for the classical neuron activation, **off by default**. Pure standard library: the "quantum hardware" is an exact state-vector simulator in this repo (complex numbers in a list, `2**n` amplitudes).

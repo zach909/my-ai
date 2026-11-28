@@ -3487,12 +3487,20 @@ export class WebServer {
     // vestigial: isQuantumEnabled() always returns true and
     // setQuantumEnabled() is a no-op (see unified-brain.ts), so POSTing
     // it has no effect and GET always reports true.
+    //
+    // quantumBackend is the real switch: "pqc" (parameterised quantum
+    // circuits, the default) or "waves" (the wave-interference net). The
+    // quantum stage is on either way. `pqc` carries settings (maxQubits,
+    // depth, encoding, entangler, shots, noise ...); a bad value answers 400 and
+    // nothing changes.
     if (pathname === '/api/settings/brain' && method === 'GET') {
       try {
         const { getNeuroclawSystem } = await import('../src/index.js');
         const system = await getNeuroclawSystem();
         this.sendJson(res, {
           quantumEnabled: system.llm.isQuantumEnabled(),
+          quantumBackend: system.llm.getQuantumBackend(),
+          quantum: system.llm.quantumStatus(),
         });
       } catch (err) {
         this.sendError(res, err);
@@ -3501,14 +3509,33 @@ export class WebServer {
     }
     if (pathname === '/api/settings/brain' && method === 'POST') {
       try {
-        const body = await this.parseBody(req) as { quantumEnabled?: unknown } | null;
+        const body = await this.parseBody(req) as { quantumEnabled?: unknown; quantumBackend?: unknown; pqc?: unknown } | null;
         const { getNeuroclawSystem } = await import('../src/index.js');
         const system = await getNeuroclawSystem();
         if (typeof body?.quantumEnabled === 'boolean') {
           system.llm.setQuantumEnabled(body.quantumEnabled);
         }
+        // A bad value answers 400 and changes nothing: the backend name is
+        // checked first, then configurePqc() validates its settings before it
+        // changes any, and the backend only switches after both pass.
+        if (body?.quantumBackend !== undefined && body.quantumBackend !== 'pqc' && body.quantumBackend !== 'waves') {
+          throw new HttpClientError('quantumBackend must be "pqc" or "waves"', 400);
+        }
+        if (body?.pqc !== undefined && (typeof body.pqc !== 'object' || body.pqc === null || Array.isArray(body.pqc))) {
+          throw new HttpClientError('pqc must be an object of settings', 400);
+        }
+        if (body?.pqc) {
+          try {
+            system.llm.configurePqc(body.pqc as Record<string, unknown>);
+          } catch (err) {
+            throw new HttpClientError(err instanceof Error ? err.message : String(err), 400);
+          }
+        }
+        if (body?.quantumBackend) system.llm.setQuantumBackend(body.quantumBackend as 'pqc' | 'waves');
         this.sendJson(res, {
           quantumEnabled: system.llm.isQuantumEnabled(),
+          quantumBackend: system.llm.getQuantumBackend(),
+          quantum: system.llm.quantumStatus(),
         });
       } catch (err) {
         this.sendError(res, err);

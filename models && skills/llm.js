@@ -194,6 +194,11 @@ export class NeuroclawLLM {
      */
     setQuantumEnabled(enabled) { this.brain.setQuantumEnabled(enabled); }
     isQuantumEnabled() { return this.brain.isQuantumEnabled(); }
+    /** Which engine runs the quantum stage: "pqc" (quantum circuits) or "waves" (wave interference). */
+    getQuantumBackend() { return this.brain.getQuantumBackend(); }
+    setQuantumBackend(backend) { this.brain.setQuantumBackend(backend); }
+    configurePqc(changes) { return this.brain.configurePqc(changes); }
+    quantumStatus() { return this.brain.quantumStatus(); }
     /**
      * Builds the extension-builder project that backs this model. Its neuron
      * baseline is real, not synthetic filler:
