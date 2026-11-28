@@ -19,8 +19,11 @@ import { APP_URL } from './packaging.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const check = process.argv.includes('--check');
 
-const C = { bg1: '#1b1216', bg0: '#110c0e', text: '#f8ede9', dim: 'rgba(248,237,233,.62)', coral: '#e3a99d', soft: '#efd0c8', deep: '#c98476', line: 'rgba(255,228,218,.2)', green: '#8fe3a8', yellow: '#f2d56b' };
+const C = { bg1: '#1a1a1e', bg0: '#0d0d10', text: '#f4f5f7', dim: 'rgba(244,245,247,.62)', coral: '#c9ced8', soft: '#eef1f5', deep: '#7d8593', line: 'rgba(235,238,244,.2)', green: '#8fe3a8', yellow: '#f2d56b' };
 const FONT = "ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif";
+
+/** Halves every animation time in a card: the motion is twice as quick. */
+function fastCss(css) { return css.replace(/(\d+(?:\.\d+)?)s (ease|linear|steps)/g, (m, n, t) => `${(parseFloat(n) / 2).toFixed(2)}s ${t}`); }
 
 /** One animated card: 480x300, glass panel, caption underneath the drawing. */
 function card({ id, title, caption, css = '', body, defs = '' }) {
@@ -36,7 +39,7 @@ text{font-family:${FONT};fill:${C.text}}
 .dim{fill:${C.dim}}
 .line{fill:none;stroke:${C.line};stroke-width:1.5}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
-${css}
+${fastCss(css)}
 </style>
 <rect width="480" height="300" rx="32" fill="url(#bg-${id})"/>
 <rect x=".75" y=".75" width="478.5" height="298.5" rx="31.5" fill="none" stroke="${C.line}"/>
@@ -60,44 +63,78 @@ ${eye(-0.62, -0.5, 0.17)}${eye(0.66, -0.36, 0.14)}${eye(-0.74, 0.12, 0.11)}${eye
 <path d="M ${x - r * 0.26} ${y + r * 0.16} Q ${x} ${y + r * 0.42} ${x + r * 0.26} ${y + r * 0.16}" fill="none" stroke="#33201a" stroke-width="${Math.max(1.4, r * 0.05)}" stroke-linecap="round"/></g>`;
 }
 
-/** The coral cord: one smooth closed wave, six rises and six dips, seen at a tilt. */
-function ring(cx, cy, R, width) {
-  const pts = [];
-  for (let n = 0; n <= 360; n++) {
-    const th = (n / 360) * Math.PI * 2;
-    const rad = R * (1.04 - 0.14 * (0.5 + 0.5 * Math.cos(12 * th)));
-    pts.push([cx + rad * Math.cos(th), cy + rad * Math.sin(th) * 0.5 + R * 0.085 * Math.cos(6 * th) * 0.8]);
+/** The real cord (the same formulas as interface/ambient.ts): one closed wave, six rises and six dips, a 3D bead chain.
+ *  It turns about its horizontal axis in perspective; frames are drawn in plain SVG, split into the half behind the
+ *  sphere and the half in front, so the sphere hides exactly what is behind it. */
+function cordFrames(frames, samples) {
+  const STEP = (2 * Math.PI) / 24, R0 = 22 / (Math.SQRT2 * Math.sin(STEP));
+  const RISE = R0 * Math.sqrt(2 * Math.cos(STEP) * (1 - Math.cos(STEP)));
+  const DIST = 237, PX = 150 / R0, CX = 240, CY = 180; /* DIST = 4.8 world units, the ambient camera */
+  const out = [];
+  for (let f = 0; f < frames; f++) {
+    const a = (f / frames) * Math.PI * 2, b = 0.5 + 0.18 * Math.sin(2 * a), c = 0.12 * Math.cos(a);
+    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cc = Math.cos(c), sc = Math.sin(c);
+    const m = [[cb * cc, -cb * sc, sb], [ca * sc - sa * (-sb * cc), ca * cc - sa * (sb * sc), -sa * cb], [sa * sc + ca * (-sb * cc), sa * cc + ca * (sb * sc), ca * cb]];
+    const back = [], front = [];
+    let prev = null;
+    for (let n = 0; n <= samples; n++) {
+      const th = (n / samples) * Math.PI * 2;
+      const rad = R0 * (1.04 - 0.14 * (0.5 + 0.5 * Math.cos(12 * th)));
+      const x = rad * Math.cos(th), y = RISE * Math.cos(6 * th), z = -rad * Math.sin(th);
+      const X = m[0][0] * x + m[0][1] * y + m[0][2] * z, Y = m[1][0] * x + m[1][1] * y + m[1][2] * z, Z = m[2][0] * x + m[2][1] * y + m[2][2] * z;
+      const k = DIST / (DIST - Z);
+      const p = [CX + X * k * PX, CY - Y * k * PX, Z];
+      if (prev) { const bucket = (prev[2] + p[2]) / 2 < 0 ? back : front; bucket.push([prev, p]); }
+      prev = p;
+    }
+    out.push({ back: pathOf(back), front: pathOf(front) });
   }
-  return 'M' + pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L') + 'Z';
+  return out;
+}
+/** Joins consecutive segments into runs of one path string. */
+function pathOf(segs) {
+  let d = '', last = null;
+  for (const [p, q] of segs) {
+    if (last !== p) d += `M${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+    d += `L${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+    last = q;
+  }
+  return d || 'M0 0';
 }
 
 const files = {};
 
-// ---- hero: the cord flipping end over end around the glowing sphere, the agent inside ----
-files['docs/media/hero.svg'] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360" role="img" aria-labelledby="t-hero">
-<title id="t-hero">NeuroClaw: a coral cord turning around a glowing sphere with a small green agent inside</title>
+// ---- hero: the real cord turning end over end in 3D around the sphere, the agent inside ----
+{
+  const FRAMES = 36, DUR = 4; /* one full turn every 4 s, 9 frames a second */
+  const frames = cordFrames(FRAMES, 180);
+  const values = (key) => frames.map((f) => f[key]).join(';');
+  const layer = (key, stroke) => `<path fill="none" stroke="${stroke}" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" d="${frames[0][key]}"><animate attributeName="d" calcMode="discrete" dur="${DUR}s" repeatCount="indefinite" values="${values(key)}"/></path>`;
+  files['docs/media/hero.svg'] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360" role="img" aria-labelledby="t-hero">
+<title id="t-hero">NeuroClaw: a cord of beads turning end over end around a glowing sphere with a small green agent inside</title>
 <defs>
 <linearGradient id="bgh-hero" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.bg1}"/><stop offset="1" stop-color="${C.bg0}"/></linearGradient>
-<radialGradient id="g-hero"><stop offset="0" stop-color="${C.coral}" stop-opacity=".45"/><stop offset="1" stop-color="${C.coral}" stop-opacity="0"/></radialGradient>
-<radialGradient id="s-hero" cx=".38" cy=".32"><stop offset="0" stop-color="#5c2e36"/><stop offset="1" stop-color="#1c0e12"/></radialGradient>
-<linearGradient id="c-hero" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.soft}"/><stop offset=".5" stop-color="${C.coral}"/><stop offset="1" stop-color="${C.deep}"/></linearGradient>
+<radialGradient id="g-hero"><stop offset="0" stop-color="${C.coral}" stop-opacity=".28"/><stop offset="1" stop-color="${C.coral}" stop-opacity="0"/></radialGradient>
+<radialGradient id="s-hero" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#3a3a42"/><stop offset=".6" stop-color="#17171c"/><stop offset="1" stop-color="#0a0a0c"/></radialGradient>
+<linearGradient id="c-front" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#b4bac5"/><stop offset="1" stop-color="#6b7280"/></linearGradient>
+<linearGradient id="c-back" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b717c"/><stop offset="1" stop-color="#2c2f36"/></linearGradient>
 </defs>
 <style>
-@keyframes flip{0%{transform:scale(1,.9) rotate(-4deg)}25%{transform:scale(1,.22) rotate(0)}50%{transform:scale(1,-.9) rotate(4deg)}75%{transform:scale(1,-.22) rotate(0)}100%{transform:scale(1,.9) rotate(-4deg)}}
-@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
-@keyframes breathe{0%,100%{opacity:.7}50%{opacity:1}}
-.ring{transform-origin:240px 180px;animation:flip 12s ease-in-out infinite}
-.agent{animation:bob 4s ease-in-out infinite}
-.glow{animation:breathe 4s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes breathe{0%,100%{opacity:.55}50%{opacity:1}}
+.agent{animation:bob 1.6s ease-in-out infinite}
+.glow{animation:breathe 1.6s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 <rect width="480" height="360" rx="44" fill="url(#bgh-hero)"/><rect x=".75" y=".75" width="478.5" height="358.5" rx="43.5" fill="none" stroke="${C.line}"/>
 <circle class="glow" cx="240" cy="180" r="150" fill="url(#g-hero)"/>
-<circle cx="240" cy="180" r="74" fill="url(#s-hero)" stroke="${C.coral}" stroke-opacity=".55" stroke-width="2"/>
-<g class="agent">${agent(240, 182, 38)}</g>
-<g class="ring"><path d="${ring(240, 180, 168)}" fill="none" stroke="url(#c-hero)" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/><path d="${ring(240, 180, 168)}" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="3" stroke-linejoin="round"/></g>
+<g>${layer('back', 'url(#c-back)')}</g>
+<circle cx="240" cy="180" r="113" fill="url(#s-hero)" stroke="#ffffff" stroke-opacity=".18" stroke-width="1.5"/>
+<g class="agent">${agent(240, 182, 62)}</g>
+<g>${layer('front', 'url(#c-front)')}</g>
 </svg>
 `;
+}
 
 // ---- 1. neural mesh ----
 {
@@ -260,7 +297,7 @@ h1,h2,h3{line-height:1.15;margin:0}
 h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:64px 0 20px;text-align:center}
 .dim{color:var(--dim)}
 .hero{display:grid;justify-items:center;text-align:center;padding:40px 0 8px}
-.hero img{width:min(420px,86vw);height:auto;filter:drop-shadow(0 20px 50px rgba(227,169,157,.2))}
+.hero img{width:min(420px,86vw);height:auto;filter:drop-shadow(0 20px 50px rgba(200,205,215,.16))}
 .hero h1{font-size:clamp(2.2rem,6vw,3.4rem);margin-top:4px}
 .hero p{max-width:640px;margin:14px 0 0}
 .card{background:rgba(255,240,232,.07);border:1px solid var(--line);border-radius:32px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 24px 60px rgba(0,0,0,.35),0 0 40px rgba(227,169,157,.06);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5)}
@@ -292,7 +329,7 @@ code{background:rgba(255,238,230,.09);border-radius:999px;padding:2px 10px}
 <body>
 <main>
 <section class="hero">
-<img src="media/hero.svg" alt="A coral cord turning around a glowing sphere with a small green agent inside" width="480" height="360">
+<img src="media/hero.svg" alt="A cord of beads turning end over end around a glowing sphere with a small green agent inside" width="480" height="360">
 <h1>NeuroClaw</h1>
 <p class="dim">A local-first AI agent on your own computer, powered by OneBrain, a neural mesh engine. No account, no cloud, no tokenizer.</p>
 </section>
