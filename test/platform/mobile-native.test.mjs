@@ -170,8 +170,8 @@ test('Android: the ring behind the native screens is the generated copy of the s
   // browser-extension/ambient.* are pinned to interface/ambient.ts by test/core/ambient-copies.test.ts.
   assert.equal(text(`${dir}/ambient.css`), text('browser-extension/ambient.css'), 'run: node scripts/sync-ambient.mjs');
   assert.equal(text(`${dir}/ambient.js`), text('browser-extension/ambient.js'), 'run: node scripts/sync-ambient.mjs');
-  assert.match(text('scripts/sync-ambient.mjs'), /'mobile\/android\/app\/src\/main\/assets\/look'/);
-  assert.match(text('test/core/ambient-copies.test.ts'), /'mobile\/android\/app\/src\/main\/assets\/look'/);
+  assert.match(text('scripts/sync-ambient.mjs'), /'Android\/android\/app\/src\/main\/assets\/look'/);
+  assert.match(text('test/core/ambient-copies.test.ts'), /'Android\/android\/app\/src\/main\/assets\/look'/);
   const look = text(`${KT}/Look.kt`);
   assert.match(look, /look\/ambient\.css/);
   assert.match(look, /look\/ambient\.js/);
