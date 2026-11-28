@@ -36,6 +36,7 @@ const mesh = (o) => ({ mix: 'mesh', mesh: o });
 export const CONFIGS = {
   // phase 1
   attn: { mix: 'attn' },
+  gru: { mix: 'gru' },
   mesh: mesh({}), // the mesh as the repo trains it today: static vale, input flag, neuron 0 driven, no routing, no QIL
   // floors and controls
   none: { mix: 'none' },
@@ -106,7 +107,7 @@ function shingleOverlap(train, test, n = 32) {
 }
 
 // ---------------------------------------------------------------- training + evaluation
-function evaluate(m, data, maxWindows = 2500) {
+export function evaluate(m, data, maxWindows = 2500) {
   const { T } = m.cfg; let sum = 0, count = 0;
   const toks = new Uint8Array(T), tg = new Uint8Array(T);
   for (let w = 0, i = 0; w < maxWindows && i + T + 1 <= data.length; w++, i += T) {
@@ -233,6 +234,7 @@ async function selfcheck() {
   console.log('== 1. back-propagation vs finite differences (tiny model, float64) ==');
   gradcheck('attention', { mix: 'attn' });
   gradcheck('no mixing', { mix: 'none' });
+  gradcheck('GRU', { mix: 'gru', gruH: 8 });
   gradcheck('mesh, trainer defaults', { mix: 'mesh', mesh: { N: 4, SD: 4 } });
   gradcheck('mesh, everything on (moe + qil + density .5 + static vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, moe: true, qil: true, density: 0.5 } });
   gradcheck('mesh, no flag, no carry, drive 3 neurons, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, flag: false, carry: false, drive: 3, K: 3, vale: 'off' } });
