@@ -395,14 +395,16 @@ async function phasePrune(art) {
 // ---------------------------------------------------------------- capacity-fair attention, LR-shift check, serial timing
 const gridNeighbours = (lr) => { const i = LRS.indexOf(lr); const j = i < 0 ? 1 : i; return LRS.slice(Math.max(0, j - 1), Math.min(LRS.length, j + 2)); };
 /** Attention at a given width and head count, hidden size solved so complexity_bits matches the mesh (heads add no parameters, so width is what trades capacity). */
-function attnVariant(d, heads, bits, precision) {
-  const { V, T } = BASE, others = V * d + T * d + 7 * d + 4 * d * d, hidden = Math.round((bits / precision - others) / (2 * d + 1) / 4) * 4;
-  return hidden < 4 ? null : { ...BASE, d, hidden, heads, mix: 'attn' };
+function attnVariant(d, heads, bits, precision, layers = 1) {
+  const { V, T } = BASE, others = V * d + T * d + 7 * d + 4 * d * d + (layers - 1) * (4 * d * d + 5 * d), hidden = Math.round((bits / precision - others) / ((2 * d + 1) * layers) / 4) * 4;
+  return hidden < 4 ? null : { ...BASE, d, hidden, heads, mix: 'attn', ...(layers > 1 ? { layers } : {}) };
 }
-const CAP_VARIANTS = { 'attn-d32-h1': [32, 1], 'attn-d32-h2': [32, 2], 'attn-d32-h8': [32, 8], 'attn-d24-h4': [24, 4], 'attn-d40-h4': [40, 4], 'attn-d16-h2': [16, 2] };
+// [width d, heads, layers]; layers > 1 = stacked full pre-LN attention blocks (lib/tiny-lm.mjs `layers`, gradient-checked in attn-layers.test.mjs)
+const CAP_VARIANTS = { 'attn-d32-h1': [32, 1], 'attn-d32-h2': [32, 2], 'attn-d32-h8': [32, 8], 'attn-d24-h4': [24, 4], 'attn-d40-h4': [40, 4], 'attn-d16-h2': [16, 2],
+  'attn-d32-L2-h4': [32, 4, 2], 'attn-d24-L2-h4': [24, 4, 2], 'attn-d24-L3-h4': [24, 4, 3], 'attn-d16-L4-h2': [16, 2, 4] };
 async function phaseCap(art) {
   const bits = bitsOf(MESH_L3, PREC, UTIL), cfgs = {};
-  for (const [n, [d, h]] of Object.entries(CAP_VARIANTS)) { const c = attnVariant(d, h, bits, PREC); if (c) cfgs[n] = c; }
+  for (const [n, [d, h, L]] of Object.entries(CAP_VARIANTS)) { const c = attnVariant(d, h, bits, PREC, L); if (c) cfgs[n] = c; }
   art.capSizes = Object.fromEntries(Object.entries(cfgs).map(([n, c]) => [n, { cfg: c, bits: bitsOf(c, PREC, UTIL) }]));
   const grid = gridNeighbours(lrFor(art, 'L3:attn:p' + PREC)), lrSpecs = [];
   for (const [n, c] of Object.entries(cfgs)) for (const lr of grid) lrSpecs.push(specOf('lrcap', n, c, 100, lr, PREC));
@@ -423,7 +425,7 @@ async function phaseLRShift(art) {
 }
 
 // Serial single-core timing: one model at a time, pinned to one core, JIT warm-up excluded, repeated; refuses to run if the machine is not idle.
-const analyticCfg = (c) => ({ fam: c.mix, d: c.d, hidden: c.hidden, T: c.T, L: 1, heads: c.heads, V: c.V, H: c.mix === 'gru' ? c.gruH : c.rnnH, mesh: c.mesh });
+const analyticCfg = (c) => ({ fam: c.mix, d: c.d, hidden: c.hidden, T: c.T, L: c.layers ?? 1, heads: c.heads, V: c.V, H: c.mix === 'gru' ? c.gruH : c.rnnH, mesh: c.mesh });
 async function timingWorker(spec) {
   const util = await loadUtil(), data = loadData();
   if (global.gc) global.gc();
@@ -455,6 +457,7 @@ async function phaseTiming(art) {
   if (busy > 0.05 && !has('force-busy')) { console.error(`REFUSING to time: machine is ${(busy * 100).toFixed(0)}% busy (other jobs running). Timing needs an idle machine.`); process.exitCode = 3; return; }
   const s = modelSet(MESH_L3, PREC), A = ABL(MESH_L3), models = { ...s.models, 'mesh-all-off': A['all-off'], 'mesh-no-moe': A['moe-off'], 'mesh-no-qil': A['qil-off'], 'mesh-vale-off': A['vale-off'], 'mesh-grow-N10': A['grow-N10'], 'no-mixing': CONTROLS(MESH_L3)['no-mixing'] };
   if (art.exp5Sizes) for (const [k, v] of Object.entries(art.exp5Sizes)) models[k + '@compute'] = v.cfg;
+  if (art.capSizes) for (const n of ['attn-d32-L2-h4', 'attn-d24-L3-h4']) if (art.capSizes[n]) models[n] = art.capSizes[n].cfg;
   const core = opt('core', String(os.cpus().length - 1)); art.timing = art.timing || [];
   for (const [name, cfg] of Object.entries(models)) {
     const spec = { name, cfg, seed: 1, batch: BATCH, lr: 0.004, precision: PREC, warm: QUICK ? 3 : 15, steps: QUICK ? 4 : 20, reps: QUICK ? 2 : 5 };
@@ -605,7 +608,7 @@ function reportExtra(art) {
   // ---- attention at several widths / head counts
   const caps = Object.keys(art.capSizes || {});
   if (caps.length) {
-    console.log('\n=== Attention capacity sweep (complexity_bits matched to the mesh; layers: 1 only, see report) — test nats/byte, 5 seeds ===');
+    console.log('\n=== Attention capacity sweep (complexity_bits matched to the mesh; 1 to 4 stacked layers) — test nats/byte, 5 seeds ===');
     console.log('variant          n  params  bits     lr     val loss mean   test loss mean ± sd [95% CI]        paired vs mesh [95% CI]');
     const rows = [['attn', R('exp1', 'attn')], ...caps.map((n) => [n, R('cap', n)])], meshR = R('exp1', 'mesh');
     for (const [n, r] of rows) { if (!r.length) continue; const p = meshR.length ? paired(r, meshR, (x) => x.testLoss) : null;
