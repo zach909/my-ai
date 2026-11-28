@@ -10,6 +10,9 @@
 //   node benchmarks/harness.mjs --phase exp4      fixed-complexity quantisation runs (fixed-params comes free from exp1)
 //   node benchmarks/harness.mjs --phase abl       feature ablations: each mechanism against its own off-switch
 //   node benchmarks/harness.mjs --phase prune     dense vs magnitude pruning vs random sparsity at the same connection count
+//   node benchmarks/harness.mjs --phase cap       attention capacity sweep at fixed complexity_bits (shape trade-offs; layered variants after the attention-layers merge)
+//   node benchmarks/harness.mjs --phase lrshift   learning-rate-vs-budget check (does the tuned LR still win at other step budgets?)
+//   node benchmarks/harness.mjs --phase timing-runs  same serial timing as spec runs through runAll (one at a time, taskset core 0); never part of 'all'
 //   node benchmarks/harness.mjs --phase timing    serial single-core timing (pinned to core 0, one run at a time, warm-up excluded; --timing-seeds 3)
 //   node benchmarks/harness.mjs --phase flops     cross-check of the FLOPs estimate against lib/flops.mjs (no training)
 //   node benchmarks/harness.mjs --phase report    tables from the stored JSON
@@ -84,23 +87,23 @@ async function worker(spec) {
   // (SynapseGraph: PRUNE_BELOW 0.02 / INITIAL_WEIGHT 0.2 = 0.1). Neurons are never deleted. Not ported: hub routing, low-rank
   // compression, growth of new connections (so deletion is permanent here; SynapseGraph can regrow).
   const SG_HIGH = 0.5, SG_DECAY = 0.005, SG_PRUNE_REL = 0.1;
-  let sg = null;
+  let sf = null;
   if (pr && pr.mode === 'synapse-fade') {
-    const { N, SD } = m.mesh, blk = SD * SD; sg = { N, SD, blk, alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
+    const { N, SD } = m.mesh, blk = SD * SD; sf = { N, SD, blk, alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
     pmask = new Uint8Array(m.mW.n);
-    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]); sg.alive[t * N + u] = 1; sg.init[t * N + u] = s / blk; pmask.fill(1, b, b + blk); }
+    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]); sf.alive[t * N + u] = 1; sf.init[t * N + u] = s / blk; pmask.fill(1, b, b + blk); }
     m.maskBlocks = N * (N - 1); m.elemKept = m.maskBlocks * blk;
   }
   const sgStep = (step) => {
-    const { N, SD, blk } = sg, K = m.mesh.K, NS = N * SD, T = m.cfg.T, S = m.cache.S, act = new Float64Array(N); let peak = 0;
+    const { N, SD, blk } = sf, K = m.mesh.K, NS = N * SD, T = m.cfg.T, S = m.cache.S, act = new Float64Array(N); let peak = 0;
     for (let n = 0; n < N; n++) { let s = 0; for (let t = 0; t < T; t++) { const o = (t * (K + 1) + K) * NS + n * SD; for (let i = 0; i < SD; i++) s += Math.abs(S[o + i]); } act[n] = s / (T * SD); if (act[n] > peak) peak = act[n]; }
     if (peak > 0) for (let n = 0; n < N; n++) act[n] /= peak;
     let alive = 0;
-    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) { const c = t * N + u; if (!sg.alive[c]) continue;
-      if (act[t] >= SG_HIGH && act[u] >= SG_HIGH) sg.confirmed++;
-      else { const b = c * blk; for (let i = 0; i < blk; i++) m.mW.w[b + i] *= 1 - SG_DECAY; sg.faded++; }
+    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) { const c = t * N + u; if (!sf.alive[c]) continue;
+      if (act[t] >= SG_HIGH && act[u] >= SG_HIGH) sf.confirmed++;
+      else { const b = c * blk; for (let i = 0; i < blk; i++) m.mW.w[b + i] *= 1 - SG_DECAY; sf.faded++; }
       const b = c * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]);
-      if (s / blk < SG_PRUNE_REL * sg.init[c]) { sg.alive[c] = 0; sg.deleted++; sg.deletedAtStep.push(step); pmask.fill(0, b, b + blk); } else alive++; }
+      if (s / blk < SG_PRUNE_REL * sf.init[c]) { sf.alive[c] = 0; sf.deleted++; sf.deletedAtStep.push(step); pmask.fill(0, b, b + blk); } else alive++; }
     m.maskBlocks = alive; m.elemKept = alive * blk;
   };
   // PORT of SynapseGraph.kt (Android/app engine, unmerged PR #961), NOT the original: fade / delete / regrow on the mesh's neuron-to-neuron
@@ -138,7 +141,6 @@ async function worker(spec) {
     }
     if ((step + 1) % 100 === 0) { let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i]; sg.trace.push({ step: step + 1, kept, formed: sg.formed, pruned: sg.pruned }); }
   };
-  const pruneStep = pr ? (pr.mode === 'random-init' ? 0 : Math.round((pr.at ?? 0.5) * spec.steps)) : -1;
   for (let step = 0; step < spec.steps; step++) {
     if (pr && step === pruneStep) doPrune(pr.mode === 'magnitude' ? 'magnitude' : 'random');
     const ts = process.hrtime.bigint(); let ls = 0;
@@ -149,7 +151,7 @@ async function worker(spec) {
       if (m.ledger) ledgerFeedbackSeq(m, T);
     }
     applyStep(m, lrAt(step, spec.steps, spec.lr), step);
-    if (sg) sgStep(step);
+    if (sf) sgStep(step);
     if (pmask) applyMask();
     if (sg) synapseStep(step);
     stepNs += process.hrtime.bigint() - ts;
@@ -189,7 +191,7 @@ async function worker(spec) {
     msPerStep: Number(stepNs) / 1e6 / spec.steps, warmupSteps: WARM, msPerStepAfterWarmup: Number(warmNs) / 1e6 / Math.max(1, spec.steps - WARM), flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
     latencyMsPerByte, peakRssMB: process.resourceUsage().maxRSS / 1024, ptqTestLoss: ptq, packedBytes: disk, curve,
     keptConnections: m.elemKept ?? null, keptBlocks: m.maskBlocks ?? null, totalConnections: m.mesh ? m.mesh.N * (m.mesh.N - 1) * m.mesh.SD * m.mesh.SD : null,
-    synapseFade: sg ? { faded: sg.faded, confirmed: sg.confirmed, deleted: sg.deleted, deletedAtStep: sg.deletedAtStep } : null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
+    synapseFade: sf ? { faded: sf.faded, confirmed: sf.confirmed, deleted: sf.deleted, deletedAtStep: sf.deletedAtStep } : null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
     keptConnections: m.elemKept ?? null, synapse: sg ? { formed: sg.formed, pruned: sg.pruned, keptBlocks: m.mask.reduce((x, y) => x + y, 0), trace: sg.trace } : null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
   };
 }
@@ -237,9 +239,8 @@ async function runAll(art, specs, jobs = JOBS) {
   console.error(`${specs.length} runs, ${specs.length - todo.length} already stored, ${todo.length} to run (jobs ${jobs})`);
   todo.sort((a, b) => trainFlopsPerStep(b.cfg, b.batch) * b.steps - trainFlopsPerStep(a.cfg, a.batch) * a.steps); // longest first
   let i = 0, done = 0;
-  await Promise.all(Array.from({ length: JOBS }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
-    r.commit = commit; r.dirty = isDirty(); r.finishedAt = new Date().toISOString();
   await Promise.all(Array.from({ length: jobs }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
+    r.commit = commit; r.dirty = isDirty(); r.finishedAt = new Date().toISOString();
     art.runs = art.runs.filter((x) => key(x) !== key(s)); art.runs.push(r); save(art);
     console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : 'test ' + r.testLoss.toFixed(4) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
 }
@@ -370,6 +371,9 @@ async function phasePrune(art) {
     for (const keep of [0.3, 0.1]) for (const mode of ['magnitude', 'random-at', 'random-init'])
       specs.push({ ...specOf('prune', `${mode}@${keep}`, MESH_L3, seed, lr, PREC), prune: { mode, keep, at: 0.5 } });
     specs.push({ ...specOf('prune', SG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade' } });
+    specs.push({ ...specOf('prune', 'port-synapse', MESH_L3, seed, lr, PREC), synapse: {} });                    // PORT of SynapseGraph.kt, constants unchanged
+    specs.push({ ...specOf('prune', 'port-synapse-nohebb', MESH_L3, seed, lr, PREC), synapse: { hebb: 0 } });
+    specs.push({ ...specOf('prune', 'port-synapse-globalpeak', MESH_L3, seed, lr, PREC), synapse: { norm: 'global' } }); // activity relative to the single busiest neuron (the driven one): literal, and it empties the mesh   // same port with the Hebbian strengthening off (fade/delete/regrow only)
   }
   await runAll(art, specs);
   // equal-count controls: once the SynapseGraph port has run, magnitude and random sparsity keep EXACTLY the number of weights it ended with, per seed
@@ -377,11 +381,6 @@ async function phasePrune(art) {
   for (const seed of SEEDS) { const sgr = art.runs.find((r) => r.tag === 'prune' && r.name === SG && r.seed === seed && !r.error); if (!sgr) continue;
     for (const mode of ['magnitude', 'random-at', 'random-init']) eq.push({ ...specOf('prune', `${mode}@sg`, MESH_L3, seed, lr, PREC), prune: { mode, keepCount: sgr.keptConnections, at: 0.5 } }); }
   await runAll(art, eq);
-    specs.push({ ...specOf('prune', 'port-synapse', MESH_L3, seed, lr, PREC), synapse: {} });                    // PORT of SynapseGraph.kt, constants unchanged
-    specs.push({ ...specOf('prune', 'port-synapse-nohebb', MESH_L3, seed, lr, PREC), synapse: { hebb: 0 } });
-    specs.push({ ...specOf('prune', 'port-synapse-globalpeak', MESH_L3, seed, lr, PREC), synapse: { norm: 'global' } }); // activity relative to the single busiest neuron (the driven one): literal, and it empties the mesh   // same port with the Hebbian strengthening off (fade/delete/regrow only)
-  }
-  await runAll(art, specs);
   // equal-final-connection-count proxies for the port arms: same kept blocks as that seed's port run, chosen by magnitude / at random after half the steps
   const N = MESH_L3.mesh.N, specs2 = [];
   for (const arm of ['port-synapse', 'port-synapse-nohebb', 'port-synapse-globalpeak']) for (const seed of SEEDS) {
@@ -469,7 +468,7 @@ const median = (a) => { const b = a.slice().sort((x, y) => x - y), n = b.length;
 /** Serial single-core timing (ported from resource_compare.mjs `timing`): one run at a time, pinned to core 0, nothing else of ours running.
  *  Kept apart from the parallel throughput runs (tag `timing`, spec.serial = true, a different run key). Losses from these runs are not used
  *  for comparisons; only msPerStepAfterWarmup / latency. Run it with nothing else on the machine: each run records loadavg1 at its start. */
-async function phaseTiming(art) {
+async function phaseTimingRuns(art) {
   const s = modelSet(MESH_L3, PREC), specs = [];
   if (!Object.keys(art.lrChoice).some((k) => k.startsWith('L3:'))) console.error('WARNING: no tuned learning rates stored (run --phase lr first); timing does not depend on lr, but the stored losses will not be comparable.');
   for (const seed of SEEDS.slice(0, +opt('timing-seeds', 3))) for (const [n, cfg] of Object.entries(s.models)) specs.push({ ...specOf('timing', n, cfg, seed, lrFor(art, `L3:${n}:p${PREC}`), PREC), serial: true });
@@ -660,7 +659,6 @@ async function main() {
   if (ph === 'flops') { UTIL = await loadUtil(); await phaseFlops(); return; }
   UTIL = await loadUtil(); selfcheck(UTIL);
   const art = load();
-  if (ph === 'timing') await phaseTiming(art);
   if (ph === 'sizes' || ph === 'all') await phaseSizes(art);
   if (ph === 'lr') await phaseLR(art, [3]);
   if (ph === 'exp1' || ph === 'all') await phaseExp1(art);
@@ -672,9 +670,9 @@ async function main() {
   if (ph === 'cap' || ph === 'all') await phaseCap(art);
   if (ph === 'lrshift' || ph === 'all') await phaseLRShift(art);
   if (ph === 'timing') await phaseTiming(art);   // never part of 'all': it must run alone
+  if (ph === 'timing-runs') await phaseTimingRuns(art);   // the spec-based variant (tag 'timing' runs through runAll, one at a time); also never part of 'all'
   save(art);
-  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune|cap|lrshift|timing)$/.test(ph)) { report(art); reportExtra(art); }
-  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune|timing)$/.test(ph)) report(art);
+  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune|cap|lrshift|timing|timing-runs)$/.test(ph)) { report(art); reportExtra(art); }
   console.error('artifact: ' + file.slice(ROOT.length + 1));
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
