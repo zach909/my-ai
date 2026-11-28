@@ -40,6 +40,7 @@ export function mechanismOf(name) {
   if (name === 'qil.taps') return 'QIL layer taps (learned)';
   if (name === 'mesh.w') return 'mesh: mixing weights';
   if (name === 'mesh.b') return 'mesh: biases';
+  if (name === 'mesh.vale') return 'mesh: learned vale';
   if (name === 'mesh.in' || name === 'mesh.out') return 'mesh: input/output projections';
   return 'other: ' + name;
 }
@@ -71,7 +72,8 @@ export function itemsOfModel(m, opts = {}) {
   if (m.mesh) {
     const { N, SD, d } = { ...m.mesh, d: m.cfg.d };
     const P = N * (N - 1); let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i];
-    if (m.elemKept !== undefined) items.push({ mechanism: 'mesh: connection mask (which entries exist)', kind: 'discrete', bits: log2Choose(P * SD * SD, m.elemKept) });
+    if (m.maskBlocks !== undefined) items.push({ mechanism: 'mesh: connection mask (which blocks exist; structured, SynapseGraph port)', kind: 'discrete', bits: log2Choose(P, m.maskBlocks) });
+    else if (m.elemKept !== undefined) items.push({ mechanism: 'mesh: connection mask (which entries exist)', kind: 'discrete', bits: log2Choose(P * SD * SD, m.elemKept) });
     else if (kept < P) items.push({ mechanism: 'mesh: connection mask (which pairs exist)', kind: 'discrete', bits: log2Choose(P, kept) });
     if (m.mesh.vale === 'ledger') items.push({ mechanism: 'Vale ledger (zero-sum values)', kind: 'numeric', count: N - 1 });
     if (m.mesh.moe && frozenRandom === 'count') items.push({ mechanism: 'MoE router signatures (frozen random)', kind: 'numeric', count: 2 * (d - 1) });

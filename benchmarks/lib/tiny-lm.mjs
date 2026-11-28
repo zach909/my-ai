@@ -96,6 +96,7 @@ export function createLM(cfg, seed, util = {}) {
     m.mB = add('mesh.b', N * SD, false);
     m.mIn = add('mesh.in', d * SD, true);          // input projection  [inputDim][stateDim]
     m.mOut = add('mesh.out', SD * d, true);        // output projection [stateDim][outputDim]
+    if (mesh.vale === 'learned') m.valeP = add('mesh.vale', N, false); // per-neuron vale logit, trained by exact gradient (sigmoid -> vale)
     const scale = Math.sqrt(1 / Math.max(1, N * SD)); // ElasticCoreBlock's default weightScale
     for (let i = 0; i < m.mB.n; i++) m.mB.w[i] = (own() * 2 - 1) * 0.05;
     for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) {
@@ -113,6 +114,8 @@ export function createLM(cfg, seed, util = {}) {
     m.vale = new Float64Array(N);
     m.driven = []; for (let i = 0; i < Math.min(mesh.drive, N); i++) m.driven.push(i);
     m.isDriven = new Uint8Array(N); for (const i of m.driven) m.isDriven[i] = 1;
+    if (mesh.vale === 'static') for (let n = 0; n < N; n++) m.vale[n] = n === 1 ? 0.9 : 0.1; // trainer.ts
+    if (mesh.vale === 'learned') for (let n = 0; n < N; n++) { const v0 = n === 1 ? 0.9 : 0.1; m.vale[n] = v0; m.valeP.w[n] = Math.log(v0 / (1 - v0)); } // starts at the trainer's static values
     if (mesh.vale === 'static') for (let n = 0; n < N; n++) m.vale[n] = n === (mesh.valeHot ?? 1) ? 0.9 : 0.1; // trainer.ts (valeHot moves the 0.9 neuron: a control for 'is the hard-coding arbitrary?')
     if (mesh.vale === 'uniform') m.vale.fill(mesh.valeUniform ?? 0.5); // control: every neuron the same (no budget structure)
     if (mesh.vale === 'ledger') {
@@ -401,6 +404,7 @@ function meshRoute(m, hrow, t) {
 export function meshFwd(m, T, wantStats) {
   const { N, SD, K, flag, carry } = m.mesh, d = m.cfg.d, C = m.cache, invN = 1 / Math.sqrt(Math.max(1, N));
   const NS = N * SD, W = m.mW.w, B = m.mB.w, vale = m.vale, mask = m.mask;
+  if (m.valeP) for (let n = 0; n < N; n++) vale[n] = 1 / (1 + Math.exp(-m.valeP.w[n])); // learned vale: follow the parameter
   for (let t = 0; t < T; t++) {
     const hrow = C.h1.subarray(t * d, (t + 1) * d);
     const s0 = C.S.subarray((t * (K + 1)) * NS, (t * (K + 1) + 1) * NS);
@@ -505,11 +509,12 @@ export function meshBwd(m, T) {
       for (let tg = 0; tg < N; tg++) {
         const off = tg * SD;
         if (m.isDriven[tg] || C.frozen[t * N + tg]) { for (let i = 0; i < SD; i++) dcur[off + i] += dnext[off + i]; continue; }
-        const v = vale[tg];
+        const v = vale[tg]; let gv = 0;
         for (let od = 0; od < SD; od++) {
           const g = dnext[off + od];
           dcur[off + od] += v * g;
           const y = Y[off + od], dpre = (1 - v) * (1 - y * y) * g;
+          gv += g * (cur[off + od] - y); // d(v*cur + (1-v)*y)/dv
           gB[off + od] += dpre;
           const dd = dpre * invN;
           for (let s = 0; s < N; s++) {
@@ -518,6 +523,7 @@ export function meshBwd(m, T) {
             for (let id = 0; id < SD; id++) { gW[wo + id] += dd * cur[so + id]; dcur[so + id] += dd * W[wo + id]; }
           }
         }
+        if (m.valeP) m.valeP.g[tg] += gv * v * (1 - v); // through the sigmoid
       }
       dnext.set(dcur);
     }
