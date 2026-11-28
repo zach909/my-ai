@@ -121,7 +121,7 @@ async function worker(spec) {
 const key = (s) => JSON.stringify([s.tag, s.name, s.cfg, s.seed, s.steps, s.batch, s.lr, s.precision]);
 function runOne(spec) {
   return new Promise((res) => {
-    const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', Buffer.from(JSON.stringify(spec)).toString('base64')], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', Buffer.from(JSON.stringify(spec)).toString('base64'), '--dist', resolve(ROOT, opt('dist', 'dist'))], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = ''; p.stdout.on('data', (c) => (out += c)); p.stderr.on('data', (c) => (err += c));
     p.on('close', (code) => { try { res(JSON.parse(out.trim().split('\n').pop())); } catch { res({ ...spec, error: `worker exit ${code}: ${err.slice(-300)}` }); } });
   });
