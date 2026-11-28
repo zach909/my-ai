@@ -1,3 +1,7 @@
+// LEGACY, NOT COMPARABLE with benchmarks/harness.mjs (kept, not deleted; its stored results stay as they were).
+// harness.mjs + lib/tiny-lm.mjs is the source of truth. This file has its own training loop, its own GRU (lib/res-lm.mjs), its own
+// data split / schedule / learning-rate choice and its own cost model, so a number from here must not be put in a table next to a
+// harness.mjs number. test: benchmarks/one-gru.test.mjs fails if harness.mjs ever reaches a second GRU or this banner is removed.
 // Mesh vs attention vs GRU vs RNN, compared BY RESOURCES (training FLOPs, wall-clock, memory, inference cost, state), not parameters.
 //
 //   node benchmarks/resource_compare.mjs selfcheck              gradient checks (multi-layer attn / gru / rnn / mesh) + cost-model sanity

@@ -1,3 +1,7 @@
+// LEGACY, NOT COMPARABLE with benchmarks/harness.mjs (kept, not deleted; its stored results stay as they were).
+// harness.mjs + lib/tiny-lm.mjs is the source of truth. This file has its own training loop, its own GRU (lib/res-lm.mjs), its own
+// data split / schedule / learning-rate choice and its own cost model, so a number from here must not be put in a table next to a
+// harness.mjs number. test: benchmarks/one-gru.test.mjs fails if harness.mjs ever reaches a second GRU or this banner is removed.
 // Multi-layer byte-level language model for the resource-matched comparison (benchmarks/resource_compare.mjs).
 //
 // Same skeleton as tiny-lm.mjs (embeddings + positions, pre-LN blocks, GELU MLP, tied output head, AdamW), now with
