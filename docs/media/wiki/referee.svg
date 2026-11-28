@@ -9,7 +9,7 @@ text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',
 .code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#efd0c8}
 .pill{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.22);stroke-width:1.5}
 .ln{fill:none;stroke:rgba(255,228,218,.22);stroke-width:1.5}
-.draw{fill:none;stroke:rgba(255,228,218,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 6s ease-in-out 0s infinite both}
+.draw{fill:none;stroke:rgba(255,228,218,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 3s ease-in-out 0s infinite both}
 .dot{fill:#efd0c8;opacity:0}
 .node{fill:#c98476}
 .stage{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.3);stroke-width:1.5}
@@ -40,6 +40,6 @@ text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',
 <rect width="480" height="270" rx="32" fill="url(#bg-referee)"/>
 <rect x=".75" y=".75" width="478.5" height="268.5" rx="31.5" fill="none" stroke="rgba(255,228,218,.2)"/>
 <text class="ttl" x="26" y="38">Referee</text>
-<text class="lbl" x="84" y="100">claim in</text><text class="lbl" x="396" y="100">verified out</text><rect x="226" y="72" width="28" height="150" rx="14" fill="rgba(227,169,157,.16)" stroke="rgba(227,169,157,.5)" stroke-width="1.5"/><text class="cap" x="240" y="240" text-anchor="middle">gate</text><circle class="dot" cx="60" cy="120" r="4.5" style="--dx:164px;animation:block 3.2s linear 0s infinite both"/><circle class="dot" cx="60" cy="140" r="4.5" style="--dx:164px;animation:block 3.2s linear 0.8s infinite both"/><circle class="dot" cx="60" cy="160" r="4.5" style="--dx:164px;animation:block 3.2s linear 1.6s infinite both"/><circle class="dot" cx="60" cy="180" r="4.5" style="--dx:164px;animation:block 3.2s linear 2.4s infinite both"/><circle class="dot" cx="254" cy="130" r="4.5" style="--dx:180px;--dy:0px;animation:go 3.2s linear 1.6s infinite both"/><circle class="dot" cx="254" cy="160" r="4.5" style="--dx:180px;--dy:0px;animation:go 3.2s linear 3.2s infinite both"/>
+<text class="lbl" x="84" y="100">claim in</text><text class="lbl" x="396" y="100">verified out</text><rect x="226" y="72" width="28" height="150" rx="14" fill="rgba(227,169,157,.16)" stroke="rgba(227,169,157,.5)" stroke-width="1.5"/><text class="cap" x="240" y="240" text-anchor="middle">gate</text><circle class="dot" cx="60" cy="120" r="4.5" style="--dx:164px;animation:block 1.6s linear 0s infinite both"/><circle class="dot" cx="60" cy="140" r="4.5" style="--dx:164px;animation:block 1.6s linear 0.4s infinite both"/><circle class="dot" cx="60" cy="160" r="4.5" style="--dx:164px;animation:block 1.6s linear 0.8s infinite both"/><circle class="dot" cx="60" cy="180" r="4.5" style="--dx:164px;animation:block 1.6s linear 1.2s infinite both"/><circle class="dot" cx="254" cy="130" r="4.5" style="--dx:180px;--dy:0px;animation:go 1.6s linear 0.8s infinite both"/><circle class="dot" cx="254" cy="160" r="4.5" style="--dx:180px;--dy:0px;animation:go 1.6s linear 1.6s infinite both"/>
 <text class="cap" x="240" y="257" text-anchor="middle">An independent check that never trusts the wording</text>
 </svg>
