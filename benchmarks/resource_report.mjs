@@ -1,3 +1,7 @@
+// LEGACY, NOT COMPARABLE with benchmarks/harness.mjs (kept, not deleted; its stored results stay as they were).
+// harness.mjs + lib/tiny-lm.mjs is the source of truth. This file has its own training loop, its own GRU (lib/res-lm.mjs), its own
+// data split / schedule / learning-rate choice and its own cost model, so a number from here must not be put in a table next to a
+// harness.mjs number. test: benchmarks/one-gru.test.mjs fails if harness.mjs ever reaches a second GRU or this banner is removed.
 // LEGACY (kept, not deleted): reports for the superseded second harness; see the header of benchmarks/resource_compare.mjs.
 // Tables for benchmarks/resource_compare.mjs (reads runs.jsonl records; computes nothing it did not measure or count).
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;

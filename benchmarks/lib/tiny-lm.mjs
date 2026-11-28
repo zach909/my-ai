@@ -46,7 +46,7 @@ export class Param {
 /** Default mesh options = what the trainer's elastic path already does (static vale, input flag, neuron 0 driven). */
 export const MESH_DEFAULTS = {
   N: 8, SD: 8, K: 2,
-  vale: 'static',   // 'off' | 'static' (trainer.ts: neuron 1 = 0.9, rest 0.1) | 'ledger' (real ValueRangeAllocator)
+  vale: 'static',   // 'off' | 'static' (trainer.ts: neuron 1 = 0.9, rest 0.1; valeHot picks the neuron) | 'uniform' (all valeUniform, default 0.5) | 'ledger' (real ValueRangeAllocator)
   flag: true,       // input-source flag dimension (inputFlagDim 0) written into driven neurons
   density: 1.0,     // fraction of source->target blocks kept (ElasticCoreBlock itself is always 1.0)
   moe: false,       // net-skill / MoE routing proxy: activeGroups holds the state of the unselected group
@@ -112,7 +112,8 @@ export function createLM(cfg, seed, util = {}) {
     m.vale = new Float64Array(N);
     m.driven = []; for (let i = 0; i < Math.min(mesh.drive, N); i++) m.driven.push(i);
     m.isDriven = new Uint8Array(N); for (const i of m.driven) m.isDriven[i] = 1;
-    if (mesh.vale === 'static') for (let n = 0; n < N; n++) m.vale[n] = n === 1 ? 0.9 : 0.1; // trainer.ts
+    if (mesh.vale === 'static') for (let n = 0; n < N; n++) m.vale[n] = n === (mesh.valeHot ?? 1) ? 0.9 : 0.1; // trainer.ts (valeHot moves the 0.9 neuron: a control for 'is the hard-coding arbitrary?')
+    if (mesh.vale === 'uniform') m.vale.fill(mesh.valeUniform ?? 0.5); // control: every neuron the same (no budget structure)
     if (mesh.vale === 'ledger') {
       if (!util.ValueRangeAllocator) throw new Error('vale=ledger needs util.ValueRangeAllocator (the real class)');
       m.ledger = new util.ValueRangeAllocator({ enabled: true, totalPoints: N * 10, minLearningRate: 0.0001, maxLearningRate: 0.01, redistributionInterval: 100, decayFactor: 0.01 }) // pipeline.ts config;
@@ -633,3 +634,14 @@ export function ledgerFeedbackSeq(m, T) {
 
 /** Run only the mesh block over the rows already in cache.h1 (used by the equivalence check against ElasticCoreBlock). */
 export function meshForwardForCheck(m, T) { meshFwd(m, T, false); }
+
+/** Bytes of every typed array a model holds, by role (a measurement of what this implementation allocates, not an estimate).
+ *  weights = param.w; optimiser = grads + Adam moments; activations = the per-window caches. */
+export function allocatedBytes(m) {
+  let weights = 0, optimiser = 0, activations = 0, other = 0;
+  for (const p of m.params) { weights += p.w.byteLength; optimiser += p.g.byteLength + p.m.byteLength + p.v.byteLength + (p.plast ? p.plast.byteLength : 0); }
+  for (const a of Object.values(m.cache)) if (ArrayBuffer.isView(a)) activations += a.byteLength;
+  for (const k of ['mask', 'vale', 'group', 'isDriven', 'qa', 'qCos', 'qSin', 'qaK', 'qbK', 'flat']) if (m[k]) other += m[k].byteLength;
+  if (m.sig) for (const s of m.sig) other += s.byteLength;
+  return { weights, optimiser, activations, other, total: weights + optimiser + activations + other };
+}
