@@ -5,6 +5,7 @@
 //   mix = 'mesh'  the elastic mesh: the same maths as ElasticCoreBlock.forward in
 //                 "models && skills/core/onebrain.ts", made differentiable (back-propagation through
 //                 the settle ticks and through the state that carries from one byte to the next)
+//   mix = 'gru'   a GRU layer (hidden size cfg.gruH) in the same residual slot, with BPTT (h0 = 0 per sequence)
 //   mix = 'none'  no mixing at all (floor: each byte is predicted from itself only)
 //
 // Everything else is identical between variants: embeddings, positions, layer norms, MLP, tied output head,
@@ -55,7 +56,7 @@ export const MESH_DEFAULTS = {
 };
 
 export function createLM(cfg, seed, util = {}) {
-  const { V = 256, d = 32, T = 64, hidden = 128, heads = 4, mix = 'attn' } = cfg;
+  const { V = 256, d = 32, T = 64, hidden = 128, heads = 4, mix = 'attn', gruH = d } = cfg;
   const mesh = mix === 'mesh' ? { ...MESH_DEFAULTS, ...(cfg.mesh || {}) } : null;
   const shared = mulberry32(seed * 7919 + 1);   // shared parts: identical for every variant at a given seed
   const own = mulberry32(seed * 104729 + 17);   // block-specific parts
@@ -73,12 +74,16 @@ export function createLM(cfg, seed, util = {}) {
   const W2 = add('mlp.w2', hidden * d, true), b2 = add('mlp.b2', d, false);
   fill(W1, shared, 1 / Math.sqrt(d)); fill(W2, shared, 0.5 / Math.sqrt(hidden));
 
-  const m = { cfg: { V, d, T, hidden, heads, mix }, mesh, params, E, P, ln1g, ln1b, ln2g, ln2b, lnfg, lnfb, W1, b1, W2, b2, util };
+  const m = { cfg: { V, d, T, hidden, heads, mix, gruH }, mesh, params, E, P, ln1g, ln1b, ln2g, ln2b, lnfg, lnfb, W1, b1, W2, b2, util };
   if (mix === 'attn') {
     m.Wq = add('attn.wq', d * d, true); m.Wk = add('attn.wk', d * d, true);
     m.Wv = add('attn.wv', d * d, true); m.Wo = add('attn.wo', d * d, true);
     for (const p of [m.Wq, m.Wk, m.Wv]) fill(p, own, 1 / Math.sqrt(d));
     fill(m.Wo, own, 0.5 / Math.sqrt(d));
+  } else if (mix === 'gru') {
+    const H = gruH;
+    m.gWx = add('gru.wx', d * 3 * H, true); m.gUh = add('gru.uh', H * 3 * H, true); m.gB = add('gru.b', 3 * H, false); m.gWo = add('gru.wo', H * d, true);
+    fill(m.gWx, own, 1 / Math.sqrt(d)); fill(m.gUh, own, 1 / Math.sqrt(H)); fill(m.gWo, own, 0.5 / Math.sqrt(H));
   } else if (mix === 'mesh') {
     const { N, SD } = mesh;
     m.mW = add('mesh.w', N * N * SD * SD, true);   // [target][source][outDim][inDim] as in ElasticCoreBlock
@@ -139,6 +144,10 @@ export function createLM(cfg, seed, util = {}) {
   if (mix === 'attn') {
     Object.assign(C, { q: new Float64Array(T * d), k: new Float64Array(T * d), v: new Float64Array(T * d), o: new Float64Array(T * d), att: new Float64Array(heads * T * T),
       dq: new Float64Array(T * d), dk: new Float64Array(T * d), dv: new Float64Array(T * d), do: new Float64Array(T * d) });
+  } else if (mix === 'gru') {
+    const H = gruH;
+    Object.assign(C, { gA: new Float64Array(T * 3 * H), gR: new Float64Array(T * H), gZ: new Float64Array(T * H), gN: new Float64Array(T * H), gUn: new Float64Array(T * H),
+      gH: new Float64Array((T + 1) * H), gDh: new Float64Array(H), gDnext: new Float64Array(H), gDa: new Float64Array(3 * H), gDu: new Float64Array(3 * H), gDhout: new Float64Array(H) });
   } else if (mix === 'mesh') {
     const { N, SD, K } = mesh;
     Object.assign(C, { S: new Float64Array(T * (K + 1) * N * SD), Y: new Float64Array(T * K * N * SD), inj: new Float64Array(T * SD), mean: new Float64Array(T * SD),
@@ -159,6 +168,7 @@ export function countParams(m) {
     total += n; effective += eff; detail[p.name] = n;
   }
   const block = m.cfg.mix === 'attn' ? 4 * m.cfg.d * m.cfg.d
+    : m.cfg.mix === 'gru' ? (() => { const { d, gruH: H } = m.cfg; return d * 3 * H + H * 3 * H + 3 * H + H * d; })()
     : m.cfg.mix === 'mesh' ? (() => { const { N, SD } = m.mesh; return N * (N - 1) * SD * SD + N * SD + m.cfg.d * SD * 2; })() : 0;
   return { total, effective, block, detail };
 }
@@ -266,6 +276,48 @@ function attnBwd(m, T) {
   matmulBwd(C.h1, m.Wq.w, C.dq, m.Wq.g, C.dh, T, d, d, true);
   matmulBwd(C.h1, m.Wk.w, C.dk, m.Wk.g, C.dh, T, d, d, true);
   matmulBwd(C.h1, m.Wv.w, C.dv, m.Wv.g, C.dh, T, d, d, true);
+}
+
+// ---------- GRU block ----------
+const sig = (x) => 1 / (1 + Math.exp(-x));
+function gruFwd(m, T) {
+  const { d, gruH: H } = m.cfg, C = m.cache, Wx = m.gWx.w, Uh = m.gUh.w, B = m.gB.w, Wo = m.gWo.w, H3 = 3 * H;
+  C.gH.fill(0, 0, H);
+  for (let t = 0; t < T; t++) {
+    const a = C.gA.subarray(t * H3, (t + 1) * H3);
+    for (let j = 0; j < H3; j++) a[j] = B[j];
+    for (let i = 0; i < d; i++) { const x = C.h1[t * d + i], wo = i * H3; for (let j = 0; j < H3; j++) a[j] += x * Wx[wo + j]; }
+    const u = C.gDu; u.fill(0);
+    for (let i = 0; i < H; i++) { const hv = C.gH[t * H + i], wo = i * H3; for (let j = 0; j < H3; j++) u[j] += hv * Uh[wo + j]; }
+    for (let j = 0; j < H; j++) {
+      const r = sig(a[j] + u[j]), z = sig(a[H + j] + u[H + j]), un = u[2 * H + j], n = Math.tanh(a[2 * H + j] + r * un);
+      C.gR[t * H + j] = r; C.gZ[t * H + j] = z; C.gN[t * H + j] = n; C.gUn[t * H + j] = un;
+      C.gH[(t + 1) * H + j] = (1 - z) * n + z * C.gH[t * H + j];
+    }
+  }
+  for (let t = 0; t < T; t++) for (let o = 0; o < d; o++) { let s = 0; for (let i = 0; i < H; i++) s += C.gH[(t + 1) * H + i] * Wo[i * d + o]; C.mix[t * d + o] = s; }
+}
+function gruBwd(m, T) {
+  const { d, gruH: H } = m.cfg, C = m.cache, Wx = m.gWx.w, Uh = m.gUh.w, Wo = m.gWo.w, H3 = 3 * H;
+  C.dh.fill(0, 0, T * d); C.gDnext.fill(0);
+  for (let t = T - 1; t >= 0; t--) {
+    const dm = C.dmix.subarray(t * d, (t + 1) * d), dh = C.gDh;
+    for (let i = 0; i < H; i++) {
+      let s = 0; for (let o = 0; o < d; o++) { m.gWo.g[i * d + o] += C.gH[(t + 1) * H + i] * dm[o]; s += dm[o] * Wo[i * d + o]; }
+      dh[i] = s + C.gDnext[i];
+    }
+    const da = C.gDa, du = C.gDu; C.gDnext.fill(0);
+    for (let j = 0; j < H; j++) {
+      const r = C.gR[t * H + j], z = C.gZ[t * H + j], n = C.gN[t * H + j], un = C.gUn[t * H + j], hp = C.gH[t * H + j], g = dh[j];
+      const dn = g * (1 - z), dz = g * (hp - n), dpn = dn * (1 - n * n), dr = dpn * un;
+      C.gDnext[j] += g * z;
+      da[j] = dr * r * (1 - r); da[H + j] = dz * z * (1 - z); da[2 * H + j] = dpn;
+      du[j] = da[j]; du[H + j] = da[H + j]; du[2 * H + j] = dpn * r;
+    }
+    for (let j = 0; j < H3; j++) m.gB.g[j] += da[j];
+    for (let i = 0; i < d; i++) { const x = C.h1[t * d + i], wo = i * H3; let s = 0; for (let j = 0; j < H3; j++) { m.gWx.g[wo + j] += x * da[j]; s += da[j] * Wx[wo + j]; } C.dh[t * d + i] += s; }
+    for (let i = 0; i < H; i++) { const hv = C.gH[t * H + i], wo = i * H3; let s = 0; for (let j = 0; j < H3; j++) { m.gUh.g[wo + j] += hv * du[j]; s += du[j] * Uh[wo + j]; } C.gDnext[i] += s; }
+  }
 }
 
 // ---------- elastic mesh block ----------
@@ -419,7 +471,7 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
   const { V, d, T, hidden, mix } = m.cfg, C = m.cache, util = m.util;
   for (let t = 0; t < T; t++) { const e = toks[t] * d, pp = t * d, o = t * d; for (let i = 0; i < d; i++) C.x0[o + i] = m.E.w[e + i] + m.P.w[pp + i]; }
   lnFwd(C.x0, m.ln1g.w, m.ln1b.w, C.h1, C.xh1, C.rs1, T, d);
-  if (mix === 'attn') attnFwd(m, T); else if (mix === 'mesh') meshFwd(m, T, wantStats); else C.mix.fill(0, 0, T * d);
+  if (mix === 'attn') attnFwd(m, T); else if (mix === 'gru') gruFwd(m, T); else if (mix === 'mesh') meshFwd(m, T, wantStats); else C.mix.fill(0, 0, T * d);
   for (let i = 0; i < T * d; i++) C.x1[i] = C.x0[i] + C.mix[i];
   lnFwd(C.x1, m.ln2g.w, m.ln2b.w, C.h2, C.xh2, C.rs2, T, d);
   for (let t = 0; t < T; t++) for (let j = 0; j < hidden; j++) {
@@ -470,7 +522,7 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
   C.dmix.set(C.dx1.subarray(0, T * d));
   C.dx0.set(C.dx1.subarray(0, T * d));
   if (mix !== 'none') {
-    if (mix === 'attn') attnBwd(m, T); else meshBwd(m, T);
+    if (mix === 'attn') attnBwd(m, T); else if (mix === 'gru') gruBwd(m, T); else meshBwd(m, T);
     lnBwd(C.dh, C.xh1, C.rs1, m.ln1g.w, m.ln1g.g, m.ln1b.g, C.dx0, T, d, true);
   }
   for (let t = 0; t < T; t++) { const e = toks[t] * d; for (let i = 0; i < d; i++) { const g = C.dx0[t * d + i]; m.E.g[e + i] += g; m.P.g[t * d + i] += g; } }
