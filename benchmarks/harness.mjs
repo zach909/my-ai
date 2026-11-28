@@ -68,13 +68,40 @@ async function worker(spec) {
   const doPrune = (mode) => {
     const { N, SD } = m.mesh, blk = SD * SD, cand = [];
     for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; for (let i = 0; i < blk; i++) cand.push(b + i); }
-    const k = Math.round(pr.keep * cand.length); let order;
+    const k = pr.keepCount ?? Math.round(pr.keep * cand.length); let order; // keepCount: exact kept-weight count (equal to the SynapseGraph port's final count)
     if (mode === 'magnitude') order = cand.slice().sort((a, b) => Math.abs(m.mW.w[b]) - Math.abs(m.mW.w[a]));
     else { const r = mulberry32(spec.seed * 7717 + 3); order = cand.slice(); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
     pmask = new Uint8Array(m.mW.n); for (let i = 0; i < k; i++) pmask[order[i]] = 1;
     m.elemKept = k; applyMask();
   };
-  const pruneStep = pr ? (pr.mode === 'random-init' ? 0 : Math.round((pr.at ?? 0.5) * spec.steps)) : -1;
+  const pruneStep = pr && pr.mode !== 'synapse-fade' ? (pr.mode === 'random-init' ? 0 : Math.round((pr.at ?? 0.5) * spec.steps)) : -1;
+  // PORT OF SynapseGraph (Android, branch claude/youthful-franklin-llrb97, SynapseGraph.kt), fade/delete rule only. NOT the owner's own
+  // code: a port of its minimal logic onto the mesh, labelled as such everywhere. A "connection" is a source->target block of the mesh.
+  // Each step: a connection whose two ends are both active (activity >= HIGH, activity = mean |final state| of the neuron over the last
+  // sequence, relative to the busiest neuron) is confirmed and left to the optimiser (SynapseGraph strengthens it by Hebb); every other
+  // connection loses DECAY of its weight; one whose mean |weight| falls below PRUNE_REL of its initial value is deleted for good
+  // (SynapseGraph: PRUNE_BELOW 0.02 / INITIAL_WEIGHT 0.2 = 0.1). Neurons are never deleted. Not ported: hub routing, low-rank
+  // compression, growth of new connections (so deletion is permanent here; SynapseGraph can regrow).
+  const SG_HIGH = 0.5, SG_DECAY = 0.005, SG_PRUNE_REL = 0.1;
+  let sg = null;
+  if (pr && pr.mode === 'synapse-fade') {
+    const { N, SD } = m.mesh, blk = SD * SD; sg = { N, SD, blk, alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
+    pmask = new Uint8Array(m.mW.n);
+    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]); sg.alive[t * N + u] = 1; sg.init[t * N + u] = s / blk; pmask.fill(1, b, b + blk); }
+    m.maskBlocks = N * (N - 1); m.elemKept = m.maskBlocks * blk;
+  }
+  const sgStep = (step) => {
+    const { N, SD, blk } = sg, K = m.mesh.K, NS = N * SD, T = m.cfg.T, S = m.cache.S, act = new Float64Array(N); let peak = 0;
+    for (let n = 0; n < N; n++) { let s = 0; for (let t = 0; t < T; t++) { const o = (t * (K + 1) + K) * NS + n * SD; for (let i = 0; i < SD; i++) s += Math.abs(S[o + i]); } act[n] = s / (T * SD); if (act[n] > peak) peak = act[n]; }
+    if (peak > 0) for (let n = 0; n < N; n++) act[n] /= peak;
+    let alive = 0;
+    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) { const c = t * N + u; if (!sg.alive[c]) continue;
+      if (act[t] >= SG_HIGH && act[u] >= SG_HIGH) sg.confirmed++;
+      else { const b = c * blk; for (let i = 0; i < blk; i++) m.mW.w[b + i] *= 1 - SG_DECAY; sg.faded++; }
+      const b = c * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]);
+      if (s / blk < SG_PRUNE_REL * sg.init[c]) { sg.alive[c] = 0; sg.deleted++; sg.deletedAtStep.push(step); pmask.fill(0, b, b + blk); } else alive++; }
+    m.maskBlocks = alive; m.elemKept = alive * blk;
+  };
   for (let step = 0; step < spec.steps; step++) {
     if (pr && step === pruneStep) doPrune(pr.mode === 'magnitude' ? 'magnitude' : 'random');
     const ts = process.hrtime.bigint(); let ls = 0;
@@ -85,6 +112,7 @@ async function worker(spec) {
       if (m.ledger) ledgerFeedbackSeq(m, T);
     }
     applyStep(m, lrAt(step, spec.steps, spec.lr), step);
+    if (sg) sgStep(step);
     if (pmask) applyMask();
     const dt = process.hrtime.bigint() - ts; stepNs += dt; if (step >= WARM) warmNs += dt;
     const l = ls / (spec.batch * T);
@@ -121,7 +149,8 @@ async function worker(spec) {
     valLoss, testLoss, uniLoss, heldOutBytes: ub, effectiveBits: effective_complexity(testLoss, uniLoss, ub), trainLossLast50: tail.reduce((x, y) => x + y, 0) / tail.length,
     msPerStep: Number(stepNs) / 1e6 / spec.steps, warmupSteps: WARM, msPerStepAfterWarmup: Number(warmNs) / 1e6 / Math.max(1, spec.steps - WARM), flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
     latencyMsPerByte, peakRssMB: process.resourceUsage().maxRSS / 1024, ptqTestLoss: ptq, packedBytes: disk, curve,
-    keptConnections: m.elemKept ?? null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
+    keptConnections: m.elemKept ?? null, keptBlocks: m.maskBlocks ?? null, totalConnections: m.mesh ? m.mesh.N * (m.mesh.N - 1) * m.mesh.SD * m.mesh.SD : null,
+    synapseFade: sg ? { faded: sg.faded, confirmed: sg.confirmed, deleted: sg.deleted, deletedAtStep: sg.deletedAtStep } : null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
   };
 }
 
@@ -148,7 +177,9 @@ function provenance() {
   const st = git('status', '--porcelain', '--', '.', ':(exclude)benchmarks/results').split('\n').filter(Boolean);
   const dist = resolve(ROOT, opt('dist', 'dist')); let distTrainerMtime = null;
   try { distTrainerMtime = statSync(join(dist, 'models && skills', 'trainer.js')).mtime.toISOString(); } catch { /* no dist */ }
-  return { commit: git('rev-parse', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), dirty: st.length > 0, dirtyPaths: st.slice(0, 20), dist, distTrainerMtime,
+  // codeCommit = the last commit that changed anything outside benchmarks/results. Pushing result files moves HEAD but not the code,
+  // so the MIXED check compares codeCommit (falling back to commit for runs stored before this field existed).
+  return { commit: git('rev-parse', 'HEAD'), codeCommit: git('log', '-1', '--format=%H', '--', '.', ':(exclude)benchmarks/results'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), dirty: st.length > 0, dirtyPaths: st.slice(0, 20), dist, distTrainerMtime,
     loadavg1: os.loadavg()[0], at: new Date().toISOString() };
 }
 const commit = git('rev-parse', 'HEAD'), file = join(OUT, (FILE || (commit.slice(0, 10) || 'nogit')) + (QUICK ? '.quick' : '') + '.json');
@@ -276,7 +307,7 @@ const ABL = (mc) => { const m = mc.mesh, w = (o) => ({ ...mc, mesh: { ...m, ...o
   return {
     'full': mc,
     'all-off': w({ vale: 'off', flag: false, moe: false, qil: false }),
-    'vale-off': w({ vale: 'off' }), 'vale-static': w({ vale: 'static' }),
+    'vale-off': w({ vale: 'off' }), 'vale-static': w({ vale: 'static' }), 'vale-learned': w({ vale: 'learned' }),
     'qil-off': w({ qil: false }), 'qil-learned': w({ qil: 'learned' }),
     'moe-off': w({ moe: false }), 'flag-off': w({ flag: false }),
     'grow-N10': w({ N: m.N + 2 }), 'drive-3': w({ drive: 3 }),
@@ -286,14 +317,21 @@ async function phaseAbl(art) {
   for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
   await runAll(art, specs);
 }
+const SG = 'synapse-fade'; // arm name of the SynapseGraph port (see the worker); a port, not the owner's own mechanism
 async function phasePrune(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
   for (const seed of SEEDS) {
     specs.push(specOf('prune', 'dense', MESH_L3, seed, lr, PREC));
     for (const keep of [0.3, 0.1]) for (const mode of ['magnitude', 'random-at', 'random-init'])
       specs.push({ ...specOf('prune', `${mode}@${keep}`, MESH_L3, seed, lr, PREC), prune: { mode, keep, at: 0.5 } });
+    specs.push({ ...specOf('prune', SG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade' } });
   }
   await runAll(art, specs);
+  // equal-count controls: once the SynapseGraph port has run, magnitude and random sparsity keep EXACTLY the number of weights it ended with, per seed
+  const eq = [];
+  for (const seed of SEEDS) { const sgr = art.runs.find((r) => r.tag === 'prune' && r.name === SG && r.seed === seed && !r.error); if (!sgr) continue;
+    for (const mode of ['magnitude', 'random-at', 'random-init']) eq.push({ ...specOf('prune', `${mode}@sg`, MESH_L3, seed, lr, PREC), prune: { mode, keepCount: sgr.keptConnections, at: 0.5 } }); }
+  await runAll(art, eq);
 }
 
 /** Serial single-core timing (ported from resource_compare.mjs `timing`): one run at a time, pinned to core 0, nothing else of ours running.
@@ -336,7 +374,7 @@ function report(art) {
   const R = (tag, name, extra = () => true) => art.runs.filter((r) => r.tag === tag && r.name === name && !r.error && extra(r));
   const L3 = (n) => R('exp1', n);
   // provenance: every run carries the commit and dirty flag it ran on; say so plainly when they differ
-  const prov = new Map(); for (const r of art.runs) { const p = r.provenance; const k = p ? `${p.commit.slice(0, 10)}${p.dirty ? ' (dirty)' : ' (clean)'}` : 'no provenance (older run)'; prov.set(k, (prov.get(k) ?? 0) + 1); }
+  const prov = new Map(); for (const r of art.runs) { const p = r.provenance; const k = p ? `${(p.codeCommit || p.commit).slice(0, 10)}${p.dirty ? ' (dirty)' : ' (clean)'}` : 'no provenance (older run)'; prov.set(k, (prov.get(k) ?? 0) + 1); }
   console.log(`runs by the commit they ran on: ${[...prov].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}${prov.size > 1 ? '  <-- MIXED: results come from more than one commit / tree state' : ''}`);
   console.log(
 `\n=== Experiment 1 + controls (${PREC}-bit, level 3, steps ${STEPS}) — held-out = test split (800 windows = 51,200 bytes), nats/byte ===`);
@@ -385,8 +423,12 @@ function report(art) {
   if (PR('dense').length) {
     console.log('\n=== Pruning: dense vs magnitude pruning vs random sparsity at the SAME kept connection count, same seeds ===');
     console.log('arm                      n  kept entries  complexity_bits  test loss mean ± sd      paired diff vs dense [95% CI]   verdict');
-    for (const n of ['dense', ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
+    console.log('NOTE: the owner\'s own pruning mechanism was not found in the repo. `synapse-fade` is a labelled PORT of the fade/delete rule of SynapseGraph (Android, claude/youthful-franklin-llrb97), not that code; magnitude / random arms are generic proxies. @sg arms keep exactly the SynapseGraph port\'s final weight count, per seed.');
+    for (const n of ['dense', SG, ...['magnitude', 'random-at', 'random-init'].map((m) => `${m}@sg`), ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
       console.log(`${n.padEnd(24)} ${r.length}  ${String(r[0].keptConnections ?? 'all').padStart(11)}  ${String(r[0].complexityBits).padStart(10)}  ${mean(r.map((x) => x.testLoss)).toFixed(4)} ± ${sd(r.map((x) => x.testLoss)).toFixed(4)}   ${p ? `${p.mean >= 0 ? '+' : ''}${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(r.map((x) => x.testLoss)), sd(base.map((x) => x.testLoss)))}` : '(reference)'}`); }
+    for (const c of ['magnitude@sg', 'random-at@sg', 'random-init@sg']) { const a = PR(SG), b = PR(c); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
+      console.log(`  same count as the SynapseGraph port: ${SG} - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
+    const sgr = PR(SG); if (sgr.length) console.log(`  ${SG}: final kept blocks ${sgr.map((r) => r.keptBlocks).join('/')} of 56; deleted ${sgr.map((r) => r.synapseFade.deleted).join('/')}; first deletion at step ${sgr.map((r) => Math.min(...(r.synapseFade.deletedAtStep.length ? r.synapseFade.deletedAtStep : [NaN]))).join('/')}; dense cost is paid until each block is deleted`);
     console.log('magnitude pruning vs the random controls at the same count (negative = magnitude better):');
     for (const k of [0.3, 0.1]) for (const c of ['random-at', 'random-init']) { const a = PR(`magnitude@${k}`), b = PR(`${c}@${k}`); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
       console.log(`  keep ${k}: magnitude - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
