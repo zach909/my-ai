@@ -239,11 +239,10 @@ files['docs/media/private.svg'] = card({
 }
 
 // ---- download buttons: images, because GitHub cannot style a link in README.md ----
+// Only files that really exist get a button. Desktop and Chrome installers are not published yet (the GitHub
+// releases hold the three Android .apk files only); add their buttons back when a release carries them.
 const BUTTONS = [
-  ['linux-deb', 'Download .deb', true], ['linux-tar', 'Download .tar.gz', false],
-  ['windows-exe', 'Download .exe', true], ['windows-zip', 'Download .zip', false],
-  ['macos-dmg', 'Download .dmg', true], ['macos-zip', 'Download .zip', false],
-  ['android-apk', 'Download .apk', true], ['chrome-zip', 'Download .zip', true],
+  ['android-apk', 'Download .apk', true],
   ['source-zip', 'Source code .zip', false],
 ];
 for (const [id, label, primary] of BUTTONS) {
@@ -259,13 +258,12 @@ for (const [id, label, primary] of BUTTONS) {
 }
 
 // ---- the HTML README ----
-const DL = `${APP_URL}/releases/latest/download`;
+// Real files only (checked against the repository's releases): the three Android .apk files and the source archive.
+const REL = `${APP_URL}/releases/download`;
 const downloads = [
-  ['Linux', 'Debian, Ubuntu, Chromebook Linux', [['.deb', 'neuroclaw-linux-x64.deb'], ['.tar.gz', 'neuroclaw-linux-x64.tar.gz']], true],
-  ['Windows', 'Installs for your user only', [['.exe', 'neuroclaw-windows-x64.exe'], ['.zip', 'neuroclaw-windows-x64.zip']]],
-  ['macOS', 'Apple silicon', [['.dmg', 'neuroclaw-macos-arm64.dmg'], ['.zip', 'neuroclaw-macos-arm64.zip']]],
-  ['Android', 'Sideload the .apk', [['.apk', 'neuroclaw-android-any.apk']]],
-  ['Chrome', 'Chrome extension', [['.zip', 'neuroclaw-chrome-extension.zip']]],
+  ['Android', 'Sideload the .apk', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`], ['older build .apk', `${REL}/neuroclaw-android-old.apk/old.apk`], ['website wrapper .apk', `${REL}/neuroclaw-android-website.apk/website.apk`]]],
+  ['Source code', 'Run it with npm run app on Linux (Debian)', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
+  ['Linux, Windows, macOS, Chrome', 'No installer is published yet. Run it from source.', []],
 ];
 const features = [
   ['mesh', 'Neural mesh', 'Fully connected neurons that talk to each other, with signals you can watch travel.'],
@@ -275,7 +273,7 @@ const features = [
   ['private', 'Local-first and private', 'One engine on your computer in its own window. No account, no cloud, no open network port.'],
   ['extensions', 'Extensions and skills', 'Plug a skill in, change it or combine it without touching the core.'],
 ];
-const dlHtml = downloads.map(([os, note, links, primary]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${DL}/${f}" download>Download ${label}</a>`).join('')}</div></div>`).join('\n');
+const dlHtml = downloads.map(([os, note, links, primary]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${f}">Download ${label}</a>`).join('')}</div></div>`).join('\n');
 const featHtml = features.map(([f, h, p]) => `<article class="card feat reveal"><img src="media/${f}.svg" alt="${h}" width="480" height="300" loading="lazy"><h3>${h}</h3><p class="dim">${p}</p></article>`).join('\n');
 
 files['docs/index.html'] = `<!doctype html>
@@ -338,7 +336,7 @@ code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 <section class="downloads" aria-label="Downloads">
 ${dlHtml}
 </section>
-<p class="dim" style="text-align:center;margin-top:14px">Each button takes the newest published release. On iPhone and iPad it is not available yet.</p>
+<p class="dim" style="text-align:center;margin-top:14px">Every button points at a file that exists today. Desktop installers and the Chrome extension are not published yet, and iPhone and iPad are not available.</p>
 
 <h2>What it does</h2>
 <section class="features">
