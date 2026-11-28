@@ -1,17 +1,23 @@
-// Complexity-matched comparison: TinyGPT-style attention vs plain GRU vs the elastic mesh (all mechanisms on).
+// THE benchmark harness (one entry point, one data split, one GRU, one training loop, one result file).
+// Replaces benchmarks/complexity_matched.mjs (renamed, history kept). mesh_vs_attention.mjs stays as the library of
+// record (data loader, evaluate, the gradient / equivalence / wiring self-check) and for the results it already stored.
 //
-//   node benchmarks/complexity_matched.mjs --phase sizes            ladder of matched sizes (no training)
-//   node benchmarks/complexity_matched.mjs --phase lr               learning-rate sweeps on the validation split (seed 100)
-//   node benchmarks/complexity_matched.mjs --phase exp1             Exp 1 + controls + Exp 2 numbers (5 seeds)
-//   node benchmarks/complexity_matched.mjs --phase exp3             size sweep, two budgets per level
-//   node benchmarks/complexity_matched.mjs --phase exp4             fixed-complexity quantisation runs (fixed-params comes free from exp1)
-//   node benchmarks/complexity_matched.mjs --phase report           tables from the stored JSON
-//   node benchmarks/complexity_matched.mjs --phase all              everything, in order
+//   node benchmarks/harness.mjs --phase sizes     ladder of complexity-matched sizes (no training)
+//   node benchmarks/harness.mjs --phase lr        learning-rate sweeps on the validation split (seed 100)
+//   node benchmarks/harness.mjs --phase exp1      mesh vs attention vs GRU vs RNN (matched complexity_bits) + controls (5 seeds)
+//   node benchmarks/harness.mjs --phase exp5      the same models matched on training FLOPs instead of complexity_bits
+//   node benchmarks/harness.mjs --phase exp3      size sweep (small scale; --levels 1,2,3 --budgets 100,400)
+//   node benchmarks/harness.mjs --phase exp4      fixed-complexity quantisation runs (fixed-params comes free from exp1)
+//   node benchmarks/harness.mjs --phase abl       feature ablations: each mechanism against its own off-switch
+//   node benchmarks/harness.mjs --phase prune     dense vs magnitude pruning vs random sparsity at the same connection count
+//   node benchmarks/harness.mjs --phase report    tables from the stored JSON
+//   node benchmarks/harness.mjs --phase all       everything, in order
 //
-// Options: --precision 8  --seeds 1,2,3,4,5  --steps 1500  --batch 8  --jobs 4  --quick (tiny budgets, for smoke tests)
+// Options: --precision 8  --seeds 1,2,3,4,5  --steps 1500  --batch 8  --jobs 4  --file NAME  --quick (tiny budgets, smoke tests)
 // Same data split, batches per seed, optimiser (AdamW, warmup+cosine, clip 1), schedule and step budget for every model.
 // LR is chosen per model on the VALIDATION split at a seed not used for results; held-out = the test split.
-// Results: benchmarks/results/complexity_matched/<commit>.json (one file per commit, runs are appended / replaced by spec).
+// Results: benchmarks/results/harness/<commit>.json, or <NAME>.json with --file (runs are appended / replaced by spec).
+// Every number is from a run stored in that file; nothing is deleted, failed runs are kept with their error.
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -20,7 +26,7 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { createLM, seqLoss, applyStep, lrAt, ledgerFeedbackSeq, mulberry32 } from './lib/tiny-lm.mjs';
 import { complexity_bits, effective_complexity } from './lib/complexity.mjs';
-import { meshCfg, matchBaseline, analyticBits, bitsOf, trainFlopsPerStep, macsPerWindow, selfcheck, BASE, MESH_ALL_ON } from './lib/sizing.mjs';
+import { meshCfg, matchBaseline, matchBaselineFlops, analyticBits, bitsOf, trainFlopsPerStep, macsPerWindow, selfcheck, BASE, MESH_ALL_ON } from './lib/sizing.mjs';
 import { quantizeParams, restoreParams, packedBytes } from './lib/quant.mjs';
 import { loadData, loadUtil, evaluate } from './mesh_vs_attention.mjs';
 
@@ -35,7 +41,8 @@ const STEPS = +opt('steps', QUICK ? 40 : 1500), BATCH = +opt('batch', QUICK ? 4 
 const JOBS = +opt('jobs', Math.min(4, os.cpus().length));
 const LRS = QUICK ? [0.003, 0.01] : [0.001, 0.003, 0.01, 0.02];
 const PRECISIONS = [4, 8, 16, 32];
-const OUT = resolve(ROOT, opt('out', 'benchmarks/results/complexity_matched'));
+const OUT = resolve(ROOT, opt('out', 'benchmarks/results/harness'));
+const FILE = opt('file', null);
 
 // ---------------------------------------------------------------- worker: one training run
 async function worker(spec) {
@@ -46,7 +53,22 @@ async function worker(spec) {
   const w0 = m.mW ? Float64Array.from(m.mW.w) : null;
   const ckpt = new Set(); for (let i = 1; i <= 8; i++) ckpt.add(Math.max(1, Math.round(spec.steps * i / 8)));
   const curve = []; let stepNs = 0n, tail = [];
+  // pruning (spec.prune = { mode: 'magnitude' | 'random-at' | 'random-init', keep, at }): element-level mask over the mesh's
+  // source->target weights; masked entries (and their Adam moments) are zeroed and stay zero. Same kept count for every mode.
+  const pr = spec.prune || null; let pmask = null;
+  const applyMask = () => { const w = m.mW.w, mm = m.mW.m, vv = m.mW.v; for (let i = 0; i < w.length; i++) if (!pmask[i]) { w[i] = 0; mm[i] = 0; vv[i] = 0; } };
+  const doPrune = (mode) => {
+    const { N, SD } = m.mesh, blk = SD * SD, cand = [];
+    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; for (let i = 0; i < blk; i++) cand.push(b + i); }
+    const k = Math.round(pr.keep * cand.length); let order;
+    if (mode === 'magnitude') order = cand.slice().sort((a, b) => Math.abs(m.mW.w[b]) - Math.abs(m.mW.w[a]));
+    else { const r = mulberry32(spec.seed * 7717 + 3); order = cand.slice(); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
+    pmask = new Uint8Array(m.mW.n); for (let i = 0; i < k; i++) pmask[order[i]] = 1;
+    m.elemKept = k; applyMask();
+  };
+  const pruneStep = pr ? (pr.mode === 'random-init' ? 0 : Math.round((pr.at ?? 0.5) * spec.steps)) : -1;
   for (let step = 0; step < spec.steps; step++) {
+    if (pr && step === pruneStep) doPrune(pr.mode === 'magnitude' ? 'magnitude' : 'random');
     const ts = process.hrtime.bigint(); let ls = 0;
     for (let b = 0; b < spec.batch; b++) {
       const s = Math.floor(rng() * (data.train.length - T - 1));
@@ -55,6 +77,7 @@ async function worker(spec) {
       if (m.ledger) ledgerFeedbackSeq(m, T);
     }
     applyStep(m, lrAt(step, spec.steps, spec.lr), step);
+    if (pmask) applyMask();
     stepNs += process.hrtime.bigint() - ts;
     const l = ls / (spec.batch * T);
     if (!Number.isFinite(l)) return { ...spec, error: 'non-finite loss at step ' + step };
@@ -90,7 +113,7 @@ async function worker(spec) {
     valLoss, testLoss, uniLoss, heldOutBytes: ub, effectiveBits: effective_complexity(testLoss, uniLoss, ub), trainLossLast50: tail.reduce((x, y) => x + y, 0) / tail.length,
     msPerStep: Number(stepNs) / 1e6 / spec.steps, flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
     latencyMsPerByte, peakRssMB: process.resourceUsage().maxRSS / 1024, ptqTestLoss: ptq, packedBytes: disk, curve,
-    meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
+    keptConnections: m.elemKept ?? null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
   };
 }
 
@@ -104,13 +127,13 @@ function runOne(spec) {
   });
 }
 function git(...a) { try { return execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { return ''; } }
-const commit = git('rev-parse', 'HEAD'), file = join(OUT, (commit.slice(0, 10) || 'nogit') + (QUICK ? '.quick' : '') + '.json');
+const commit = git('rev-parse', 'HEAD'), file = join(OUT, (FILE || (commit.slice(0, 10) || 'nogit')) + (QUICK ? '.quick' : '') + '.json');
 function load() {
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
   return { commit, node: process.version, cpu: os.cpus()[0].model, cores: os.cpus().length, jobs: JOBS, runs: [], lrChoice: {}, ladder: [] };
 }
 function save(art) { mkdirSync(OUT, { recursive: true }); art.dirtyBenchmarkFiles = git('status', '--porcelain', '--', 'benchmarks').length > 0;
-  art.sourceSha256 = createHash('sha256').update(['complexity_matched.mjs', 'lib/complexity.mjs', 'lib/sizing.mjs', 'lib/quant.mjs', 'lib/tiny-lm.mjs'].map((f) => readFileSync(join(HERE, f))).join('')).digest('hex').slice(0, 12);
+  art.sourceSha256 = createHash('sha256').update(['harness.mjs', 'lib/complexity.mjs', 'lib/sizing.mjs', 'lib/quant.mjs', 'lib/tiny-lm.mjs'].map((f) => readFileSync(join(HERE, f))).join('')).digest('hex').slice(0, 12);
   writeFileSync(file, JSON.stringify(art)); }
 async function runAll(art, specs) {
   const have = new Map(art.runs.map((r) => [key(r), r])), todo = specs.filter((s) => !have.has(key(s)) || have.get(key(s)).error);
@@ -128,8 +151,8 @@ const MESH_L3 = meshCfg(32, 8, 8, 128);
 const LADDER = [meshCfg(8, 4, 4, 32), meshCfg(16, 6, 6, 64), MESH_L3, meshCfg(64, 12, 12, 256), meshCfg(96, 16, 16, 384), meshCfg(128, 20, 20, 512)];
 function modelSet(meshConfig, precision, name = '') {
   const bits = bitsOf(meshConfig, precision, UTIL);
-  const a = matchBaseline('attn', bits, precision, UTIL, meshConfig.d), g = matchBaseline('gru', bits, precision, UTIL, meshConfig.d);
-  return { bits, models: { attn: a.cfg, gru: g.cfg, mesh: meshConfig }, err: { attn: a.err, gru: g.err } };
+  const a = matchBaseline('attn', bits, precision, UTIL, meshConfig.d), g = matchBaseline('gru', bits, precision, UTIL, meshConfig.d), r = matchBaseline('rnn', bits, precision, UTIL, meshConfig.d);
+  return { bits, models: { attn: a.cfg, gru: g.cfg, rnn: r.cfg, mesh: meshConfig }, err: { attn: a.err, gru: g.err, rnn: r.err } };
 }
 const specOf = (tag, name, cfg, seed, lr, precision, steps = STEPS, batch = BATCH) => ({ tag, name, cfg, seed, steps, batch, lr, precision });
 const lrFor = (art, id) => art.lrChoice[id] ?? 0.003;
@@ -140,9 +163,9 @@ async function phaseSizes(art) {
   art.ladder = [];
   for (const [i, mc] of LADDER.entries()) {
     const s = modelSet(mc, PREC); art.ladder.push({ level: i + 1, precision: PREC, bits: s.bits, models: s.models, err: s.err });
-    const f = (c) => c.mix === 'mesh' ? `mesh d${c.d} N${c.mesh.N} SD${c.mesh.SD} h${c.hidden}` : c.mix === 'attn' ? `attn d${c.d} h${c.hidden}` : `gru d${c.d} h${c.hidden} H${c.gruH}`;
-    console.log(`L${i + 1}  bits ${s.bits}  | ${f(s.models.mesh)} | ${f(s.models.attn)} (${(s.err.attn * 100).toFixed(2)}%) | ${f(s.models.gru)} (${(s.err.gru * 100).toFixed(2)}%) | train MFLOP/step@b${BATCH}: ${['mesh', 'attn', 'gru'].map((k) => (trainFlopsPerStep(s.models[k], BATCH) / 1e6).toFixed(0)).join('/')}`);
-    if (Math.max(s.err.attn, s.err.gru) > 0.05) console.log('   WARNING: baseline not within 5%');
+    const f = (c) => c.mix === 'mesh' ? `mesh d${c.d} N${c.mesh.N} SD${c.mesh.SD} h${c.hidden}` : c.mix === 'attn' ? `attn d${c.d} h${c.hidden}` : c.mix === 'rnn' ? `rnn d${c.d} h${c.hidden} H${c.rnnH}` : `gru d${c.d} h${c.hidden} H${c.gruH}`;
+    console.log(`L${i + 1}  bits ${s.bits}  | ${f(s.models.mesh)} | ${f(s.models.attn)} (${(s.err.attn * 100).toFixed(2)}%) | ${f(s.models.gru)} (${(s.err.gru * 100).toFixed(2)}%) | ${f(s.models.rnn)} (${(s.err.rnn * 100).toFixed(2)}%) | train MFLOP/step@b${BATCH}: ${['mesh', 'attn', 'gru', 'rnn'].map((k) => (trainFlopsPerStep(s.models[k], BATCH) / 1e6).toFixed(0)).join('/')}`);
+    if (Math.max(s.err.attn, s.err.gru, s.err.rnn) > 0.05) console.log('   WARNING: baseline not within 5%');
   }
 }
 
@@ -151,7 +174,7 @@ async function phaseLR(art, levels = [3]) {
   for (const lv of levels) { const s = modelSet(LADDER[lv - 1], PREC);
     for (const [n, cfg] of Object.entries(s.models)) for (const lr of LRS) specs.push(specOf('lr', n, cfg, 100, lr, PREC, lv === 3 ? STEPS : Math.min(STEPS, 150), lv === 3 ? BATCH : 4)); }
   await runAll(art, specs);
-  for (const lv of levels) for (const n of ['attn', 'gru', 'mesh']) {
+  for (const lv of levels) for (const n of ['attn', 'gru', 'rnn', 'mesh']) {
     const rs = art.runs.filter((r) => r.tag === 'lr' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(modelSet(LADDER[lv - 1], PREC).models[n]));
     if (!rs.length) continue; rs.sort((a, b) => a.valLoss - b.valLoss); art.lrChoice[`L${lv}:${n}:p${PREC}`] = rs[0].lr;
     console.log(`LR L${lv} ${n}: ` + rs.sort((a, b) => a.lr - b.lr).map((r) => `${r.lr}->${r.valLoss.toFixed(4)}`).join('  ') + `  chosen ${art.lrChoice[`L${lv}:${n}:p${PREC}`]}`);
@@ -177,18 +200,18 @@ async function phaseExp1(art) {
 const TARGETS = { 2: [100, 400, 1600], 3: [100, 400, 1600], 1: [100, 400, 1600], 4: [100, 400], 5: [100, 400], 6: [100, 400] };
 async function phaseExp3(art) {
   const lrGrid = QUICK ? [0.003, 0.01] : [0.002, 0.006, 0.015];
-  const levels = [1, 2, 3, 4, 5, 6], specs = [];
+  const levels = opt('levels', '1,2,3,4,5,6').split(',').map(Number), specs = [], BUD = opt('budgets', null);
   for (const lv of levels) { const s = modelSet(LADDER[lv - 1], PREC);
     for (const [n, cfg] of Object.entries(s.models)) for (const lr of lrGrid) specs.push(specOf('lr3', n, cfg, 100, lr, PREC, QUICK ? 20 : 150, 4)); }
   await runAll(art, specs);
-  for (const lv of levels) for (const n of ['attn', 'gru', 'mesh']) {
+  for (const lv of levels) for (const n of ['attn', 'gru', 'rnn', 'mesh']) {
     const c = modelSet(LADDER[lv - 1], PREC).models[n];
     const rs = art.runs.filter((r) => r.tag === 'lr3' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(c)).sort((a, b) => a.valLoss - b.valLoss);
     art.lrChoice[`sweep:L${lv}:${n}:p${PREC}`] = rs[0]?.lr ?? 0.006;
   }
   save(art); specs.length = 0;
   for (const lv of levels) { const s = modelSet(LADDER[lv - 1], PREC);
-    for (const steps of (QUICK ? [20, 40] : TARGETS[lv])) for (const seed of [1, 2]) for (const [n, cfg] of Object.entries(s.models))
+    for (const steps of (QUICK ? [20, 40] : BUD ? BUD.split(',').map(Number) : TARGETS[lv])) for (const seed of [1, 2]) for (const [n, cfg] of Object.entries(s.models))
       specs.push({ ...specOf('exp3', n, cfg, seed, art.lrChoice[`sweep:L${lv}:${n}:p${PREC}`], PREC, steps, 4), level: lv }); }
   await runAll(art, specs);
 }
@@ -206,6 +229,46 @@ async function phaseExp4(art) {
     for (const seed of SEEDS.slice(0, 3)) for (const [n, cfg] of Object.entries(s.models)) specs.push({ ...specOf('exp4', n, cfg, seed, lrFor(art, `L3:${n}:p8`), b), fixedC: C });
   }
   art.exp4Sizes = sizesFile;
+  await runAll(art, specs);
+}
+
+// ---------------------------------------------------------------- matched compute, feature ablations, pruning
+const verdict = (p, sdA, sdB) => { const ex = p.ci[0] > 0 || p.ci[1] < 0, big = Math.abs(p.mean) > Math.max(sdA, sdB); return ex && big ? (p.mean < 0 ? 'HELPS (beats seed noise)' : 'HURTS (beats seed noise)') : ex ? 'CI excludes 0 but gap <= seed sd' : 'within noise'; };
+
+/** Baselines sized to the mesh's training cost (forward MACs per window) instead of its complexity_bits. */
+async function phaseExp5(art) {
+  const macs = macsPerWindow(MESH_L3), models = {};
+  for (const k of ['attn', 'gru', 'rnn']) { const r = matchBaselineFlops(k, macs, MESH_L3.d); models[k] = r.cfg; }
+  art.exp5Sizes = Object.fromEntries(Object.entries(models).map(([k, c]) => [k, { cfg: c, macsPerWindow: macsPerWindow(c), targetMacsPerWindow: macs, bits: bitsOf(c, PREC, UTIL) }]));
+  const lrSpecs = []; for (const [n, cfg] of Object.entries(models)) for (const lr of LRS) lrSpecs.push(specOf('lr5', n, cfg, 100, lr, PREC));
+  await runAll(art, lrSpecs);
+  for (const n of Object.keys(models)) { const rs = art.runs.filter((r) => r.tag === 'lr5' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(models[n])).sort((a, b) => a.valLoss - b.valLoss); art.lrChoice['L3F:' + n] = rs[0]?.lr ?? 0.003; }
+  save(art);
+  const specs = []; for (const seed of SEEDS) for (const [n, cfg] of Object.entries(models)) specs.push(specOf('exp5', n, cfg, seed, art.lrChoice['L3F:' + n], PREC));
+  await runAll(art, specs);
+}
+
+const ABL = (mc) => { const m = mc.mesh, w = (o) => ({ ...mc, mesh: { ...m, ...o } });
+  return {
+    'full': mc,
+    'all-off': w({ vale: 'off', flag: false, moe: false, qil: false }),
+    'vale-off': w({ vale: 'off' }), 'vale-static': w({ vale: 'static' }),
+    'qil-off': w({ qil: false }), 'qil-learned': w({ qil: 'learned' }),
+    'moe-off': w({ moe: false }), 'flag-off': w({ flag: false }),
+    'grow-N10': w({ N: m.N + 2 }), 'drive-3': w({ drive: 3 }),
+  }; };
+async function phaseAbl(art) {
+  const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
+  for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
+  await runAll(art, specs);
+}
+async function phasePrune(art) {
+  const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
+  for (const seed of SEEDS) {
+    specs.push(specOf('prune', 'dense', MESH_L3, seed, lr, PREC));
+    for (const keep of [0.3, 0.1]) for (const mode of ['magnitude', 'random-at', 'random-init'])
+      specs.push({ ...specOf('prune', `${mode}@${keep}`, MESH_L3, seed, lr, PREC), prune: { mode, keep, at: 0.5 } });
+  }
   await runAll(art, specs);
 }
 
@@ -229,44 +292,77 @@ function report(art) {
   const L3 = (n) => R('exp1', n);
   console.log(`\n=== Experiment 1 + controls (${PREC}-bit, level 3, steps ${STEPS}) — held-out = test split (800 windows = 51,200 bytes), nats/byte ===`);
   console.log('model'.padEnd(20) + 'n  params  complexity_bits  test loss mean ± sd [95% CI]                 ms/step  peakMB  effective bits (held-out)');
-  for (const n of ['attn', 'gru', 'mesh', 'mesh-nocarry', 'mesh-frozen-mixing', 'no-mixing']) { const r = L3(n); if (!r.length) continue;
+  for (const n of ['attn', 'gru', 'rnn', 'mesh', 'mesh-nocarry', 'mesh-frozen-mixing', 'no-mixing']) { const r = L3(n); if (!r.length) continue;
     console.log(`${n.padEnd(20)}${r.length}  ${String(r[0].params).padStart(6)}  ${String(r[0].complexityBits).padStart(10)}      ${ms(r.map((x) => x.testLoss))}   ${mean(r.map((x) => x.msPerStep)).toFixed(0).padStart(6)}  ${mean(r.map((x) => x.peakRssMB)).toFixed(0).padStart(5)}  ${mean(r.map((x) => x.effectiveBits)).toFixed(0)}  (unigram ${mean(r.map((x) => x.uniLoss)).toFixed(4)})`); }
   console.log('\nper-mechanism complexity bits (mesh, all on):'); const mr = L3('mesh')[0]; if (mr) for (const [k, v] of Object.entries(mr.perMechanism)) console.log(`  ${k.padEnd(44)} ${String(Math.round(v)).padStart(9)}  ${(100 * v / mr.complexityBits).toFixed(3)}%`);
-  for (const n of ['attn', 'gru']) { const r = L3(n)[0]; if (r) { console.log(`per-mechanism (${n}):`); for (const [k, v] of Object.entries(r.perMechanism)) console.log(`  ${k.padEnd(44)} ${String(Math.round(v)).padStart(9)}  ${(100 * v / r.complexityBits).toFixed(3)}%`); } }
+  for (const n of ['attn', 'gru', 'rnn']) { const r = L3(n)[0]; if (r) { console.log(`per-mechanism (${n}):`); for (const [k, v] of Object.entries(r.perMechanism)) console.log(`  ${k.padEnd(44)} ${String(Math.round(v)).padStart(9)}  ${(100 * v / r.complexityBits).toFixed(3)}%`); } }
   console.log('\npaired test-loss differences (same seed = same batches); negative = first is better');
-  for (const [a, b] of [['mesh', 'attn'], ['mesh', 'gru'], ['gru', 'attn'], ['mesh', 'mesh-nocarry'], ['mesh', 'mesh-frozen-mixing'], ['mesh', 'no-mixing']]) { if (!L3(a).length || !L3(b).length) continue; const p = paired(L3(a), L3(b), (r) => r.testLoss);
+  for (const [a, b] of [['mesh', 'attn'], ['mesh', 'gru'], ['mesh', 'rnn'], ['gru', 'attn'], ['gru', 'rnn'], ['mesh', 'mesh-nocarry'], ['mesh', 'mesh-frozen-mixing'], ['mesh', 'no-mixing']]) { if (!L3(a).length || !L3(b).length) continue; const p = paired(L3(a), L3(b), (r) => r.testLoss);
     console.log(`  ${a} - ${b}: ${p.mean.toFixed(4)}  95% CI [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  n=${p.n}  ${p.ci[0] > 0 || p.ci[1] < 0 ? 'CI excludes 0' : 'within noise'}`); }
   const dr = L3('mesh').map((r) => r.meshWeightDrift), fr = L3('mesh-frozen-mixing').map((r) => r.meshWeightDrift);
   if (dr.length) console.log(`wiring: mesh mixing-weight relative drift ${mean(dr).toExponential(2)} (learned), frozen control ${fr.length ? mean(fr).toExponential(2) : 'n/a'}; router gated fraction ${mean(L3('mesh').map((r) => r.gatedFraction ?? 0)).toFixed(3)}`);
 
   console.log('\n=== Experiment 2: resource cost at matched size ===');
   console.log('model   trainFLOPs(est)  ms/step  inference ms/byte  peakMB  | packed MB-equivalent bytes at 4/8/16/32 bit');
-  for (const n of ['attn', 'gru', 'mesh']) { const r = L3(n); if (!r.length) continue;
+  for (const n of ['attn', 'gru', 'rnn', 'mesh']) { const r = L3(n); if (!r.length) continue;
     console.log(`${n.padEnd(7)} ${r[0].totalTrainFlopsEstimated.toExponential(2)}      ${mean(r.map((x) => x.msPerStep)).toFixed(1).padStart(6)}  ${mean(r.map((x) => x.latencyMsPerByte)).toFixed(4).padStart(10)}        ${mean(r.map((x) => x.peakRssMB)).toFixed(0).padStart(4)}   | ${PRECISIONS.map((b) => r[0].packedBytes[b]).join(' / ')}`); }
   console.log('held-out (val subset) loss vs cumulative training FLOPs, mean over seeds:');
-  for (const n of ['attn', 'gru', 'mesh']) { const r = L3(n); if (!r.length) continue; console.log(`  ${n.padEnd(5)} ` + r[0].curve.map((c, i) => `${c.trainFlops.toExponential(1)}:${mean(r.map((x) => x.curve[i].valLoss)).toFixed(3)}`).join('  ')); }
+  for (const n of ['attn', 'gru', 'rnn', 'mesh']) { const r = L3(n); if (!r.length) continue; console.log(`  ${n.padEnd(5)} ` + r[0].curve.map((c, i) => `${c.trainFlops.toExponential(1)}:${mean(r.map((x) => x.curve[i].valLoss)).toFixed(3)}`).join('  ')); }
 
+
+  // ---- matched compute
+  if (art.exp5Sizes) {
+    console.log('\n=== Matched COMPUTE (baselines sized to the mesh\'s forward MACs per window; same seeds, data and schedule) — test nats/byte ===');
+    console.log('model  n  params  complexity_bits  MACs/window   test loss mean ± sd [95% CI]');
+    for (const n of ['mesh', 'attn', 'gru', 'rnn']) { const r = n === 'mesh' ? L3('mesh') : R('exp5', n); if (!r.length) continue;
+      console.log(`${n.padEnd(6)} ${r.length}  ${String(r[0].params).padStart(6)}  ${String(r[0].complexityBits).padStart(10)}  ${String(n === 'mesh' ? Math.round(macsPerWindow(MESH_L3)) : Math.round(art.exp5Sizes[n].macsPerWindow)).padStart(11)}   ${ms(r.map((x) => x.testLoss))}`); }
+    for (const n of ['attn', 'gru', 'rnn']) { const a = L3('mesh'), b = R('exp5', n); if (!a.length || !b.length) continue; const p = paired(a, b, (r) => r.testLoss);
+      console.log(`  mesh - ${n}@compute: ${p.mean.toFixed(4)}  95% CI [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  n=${p.n}  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
+  }
+  // ---- feature ablations
+  const AB = (n) => R('abl', n);
+  if (AB('full').length) {
+    console.log('\n=== Feature ablations: each variant vs the full mesh (all mechanisms on), same seeds; negative = variant better ===');
+    console.log('variant        n  params  complexity_bits  test loss mean ± sd     paired diff vs full [95% CI]   verdict');
+    for (const n of Object.keys(ABL(MESH_L3))) { const r = AB(n); if (!r.length) continue; const base = AB('full'); const p = n === 'full' ? null : paired(r, base, (x) => x.testLoss);
+      console.log(`${n.padEnd(14)} ${r.length}  ${String(r[0].params).padStart(6)}  ${String(r[0].complexityBits).padStart(10)}  ${mean(r.map((x) => x.testLoss)).toFixed(4)} ± ${sd(r.map((x) => x.testLoss)).toFixed(4)}   ${p ? `${p.mean >= 0 ? '+' : ''}${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(r.map((x) => x.testLoss)), sd(base.map((x) => x.testLoss)))}` : '(reference)'}`); }
+    const pa = AB('all-off'); if (pa.length) { const p = paired(AB('full'), pa, (x) => x.testLoss); console.log(`  full - all-off (every mechanism together): ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(AB('full').map((x) => x.testLoss)), sd(pa.map((x) => x.testLoss)))}`); }
+    const q = AB('qil-learned'), q0 = AB('qil-off'), qf = AB('full');
+    if (q.length && q0.length) { const p = paired(qf, q, (x) => x.testLoss); console.log(`  QIL proxy (fixed phases) - learned taps of the same size: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(qf.map((x) => x.testLoss)), sd(q.map((x) => x.testLoss)))}`); }
+    const vf = AB('vale-off'); if (vf.length) console.log(`  Vale wiring: ledger updates per run ${mean(AB('full').map((r) => r.stats?.ledgerUpdates ?? 0)).toFixed(0)}; mesh weight drift full ${mean(AB('full').map((r) => r.meshWeightDrift)).toExponential(2)} vs vale-off ${mean(vf.map((r) => r.meshWeightDrift)).toExponential(2)}`);
+  }
+  // ---- pruning
+  const PR = (n) => R('prune', n);
+  if (PR('dense').length) {
+    console.log('\n=== Pruning: dense vs magnitude pruning vs random sparsity at the SAME kept connection count, same seeds ===');
+    console.log('arm                      n  kept entries  complexity_bits  test loss mean ± sd      paired diff vs dense [95% CI]   verdict');
+    for (const n of ['dense', ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
+      console.log(`${n.padEnd(24)} ${r.length}  ${String(r[0].keptConnections ?? 'all').padStart(11)}  ${String(r[0].complexityBits).padStart(10)}  ${mean(r.map((x) => x.testLoss)).toFixed(4)} ± ${sd(r.map((x) => x.testLoss)).toFixed(4)}   ${p ? `${p.mean >= 0 ? '+' : ''}${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(r.map((x) => x.testLoss)), sd(base.map((x) => x.testLoss)))}` : '(reference)'}`); }
+    console.log('magnitude pruning vs the random controls at the same count (negative = magnitude better):');
+    for (const k of [0.3, 0.1]) for (const c of ['random-at', 'random-init']) { const a = PR(`magnitude@${k}`), b = PR(`${c}@${k}`); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
+      console.log(`  keep ${k}: magnitude - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
+  }
   console.log('\n=== Experiment 3: size sweep (test loss, mean of 2 seeds) ===');
   const lv = [...new Set(art.runs.filter((r) => r.tag === 'exp3').map((r) => r.level))].sort();
-  const pts = { attn: [], gru: [], mesh: [] };
-  for (const l of lv) { for (const n of ['attn', 'gru', 'mesh']) for (const steps of [...new Set(art.runs.filter((r) => r.tag === 'exp3' && r.level === l).map((r) => r.steps))].sort((a, b) => a - b)) {
+  const pts = { attn: [], gru: [], rnn: [], mesh: [] };
+  for (const l of lv) { for (const n of ['attn', 'gru', 'rnn', 'mesh']) for (const steps of [...new Set(art.runs.filter((r) => r.tag === 'exp3' && r.level === l).map((r) => r.steps))].sort((a, b) => a - b)) {
     const r = R('exp3', n, (x) => x.level === l && x.steps === steps); if (r.length) pts[n].push({ l, steps, bits: r[0].complexityBits, loss: mean(r.map((x) => x.testLoss)), flops: r[0].totalTrainFlopsEstimated, params: r[0].params }); } }
   console.log('level model  steps  params  complexity_bits  train FLOPs   test loss');
   for (const n of Object.keys(pts)) for (const p of pts[n]) console.log(`L${p.l}    ${n.padEnd(5)} ${String(p.steps).padStart(5)} ${String(p.params).padStart(7)} ${String(p.bits).padStart(10)}  ${p.flops.toExponential(2)}  ${p.loss.toFixed(4)}`);
   const fixedSteps = QUICK ? 40 : 400, fits = {};
   for (const n of Object.keys(pts)) { const q = pts[n].filter((p) => p.steps === fixedSteps).sort((a, b) => a.bits - b.bits); if (q.length >= 3) { fits[n] = fitPower(q.map((p) => p.bits), q.map((p) => p.loss)); console.log(`fixed budget (${fixedSteps} steps) ${n}: pure power law alpha ${fits[n].pure.alpha.toFixed(4)} (A ${fits[n].pure.A.toFixed(3)}, resid ${fits[n].pure.res.toExponential(2)}); with offset E=${fits[n].offset.E.toFixed(3)} alpha ${fits[n].offset.alpha.toFixed(4)} (resid ${fits[n].offset.res.toExponential(2)})`); } }
   if (fits.mesh && fits.attn) { const f = (n, C) => fits[n].pure.A * C ** -fits[n].pure.alpha; const xs = Array.from({ length: 400 }, (_, i) => Math.exp(Math.log(1e4) + i * (Math.log(1e9) - Math.log(1e4)) / 399));
-    for (const o of ['attn', 'gru']) if (fits[o]) { const cr = xs.filter((C, i) => i && (f('mesh', C) - f(o, C)) * (f('mesh', xs[i - 1]) - f(o, xs[i - 1])) < 0); console.log(`pure-power-law crossing mesh vs ${o} (fitted, extrapolated beyond data if outside ${Math.min(...pts.mesh.map((p) => p.bits))}..${Math.max(...pts.mesh.map((p) => p.bits))} bits): ${cr.length ? cr.map((c) => c.toExponential(2)).join(', ') : 'none in 1e4..1e9 bits'}`); } }
+    for (const o of ['attn', 'gru', 'rnn']) if (fits[o]) { const cr = xs.filter((C, i) => i && (f('mesh', C) - f(o, C)) * (f('mesh', xs[i - 1]) - f(o, xs[i - 1])) < 0); console.log(`pure-power-law crossing mesh vs ${o} (fitted, extrapolated beyond data if outside ${Math.min(...pts.mesh.map((p) => p.bits))}..${Math.max(...pts.mesh.map((p) => p.bits))} bits): ${cr.length ? cr.map((c) => c.toExponential(2)).join(', ') : 'none in 1e4..1e9 bits'}`); } }
   console.log('compute frontier: best test loss at train FLOPs <= C (over all levels and budgets)');
   const allF = [...new Set(Object.values(pts).flat().map((p) => p.flops))].sort((a, b) => a - b);
   for (const C of allF) console.log(`  C=${C.toExponential(2)}  ` + Object.keys(pts).map((n) => { const c = pts[n].filter((p) => p.flops <= C * 1.0001).sort((a, b) => a.loss - b.loss)[0]; return c ? `${n} ${c.loss.toFixed(4)} (L${c.l},${c.steps}st)` : `${n} -`; }).join('   '));
 
   console.log('\n=== Experiment 4: quantisation (post-training, per-64 group symmetric) — test loss ===');
   console.log('fixed PARAMETERS (the 8-bit matched models, quantised after training); loss mean over seeds, and increase vs 32-bit:');
-  for (const n of ['attn', 'gru', 'mesh']) { const r = L3(n); if (!r.length) continue; const b32 = mean(r.map((x) => x.ptqTestLoss[32]));
+  for (const n of ['attn', 'gru', 'rnn', 'mesh']) { const r = L3(n); if (!r.length) continue; const b32 = mean(r.map((x) => x.ptqTestLoss[32]));
     console.log(`  ${n.padEnd(5)} ` + PRECISIONS.slice().reverse().map((b) => `${b}b ${mean(r.map((x) => x.ptqTestLoss[b])).toFixed(4)} (${(mean(r.map((x) => x.ptqTestLoss[b])) - b32 >= 0 ? '+' : '') + (mean(r.map((x) => x.ptqTestLoss[b])) - b32).toFixed(4)})`).join('   ')); }
   console.log('fixed COMPLEXITY (same complexity_bits as level 3 at 8-bit; params = C/b; model trained at fp then quantised to b; 8-bit = exp1):');
-  for (const b of [32, 16, 8, 4]) for (const n of ['attn', 'gru', 'mesh']) { const r = b === 8 ? L3(n) : R('exp4', n, (x) => x.precision === b); if (!r.length) continue;
+  for (const b of [32, 16, 8, 4]) for (const n of ['attn', 'gru', 'rnn', 'mesh']) { const r = b === 8 ? L3(n) : R('exp4', n, (x) => x.precision === b); if (!r.length) continue;
     console.log(`  ${String(b).padStart(2)}b ${n.padEnd(5)} n=${r.length} params ${r[0].params} bits ${r[0].complexityBits}  fp-test ${mean(r.map((x) => x.ptqTestLoss[32])).toFixed(4)}  quantised-to-${b} test ${ms(r.map((x) => x.ptqTestLoss[b]))}`); }
 }
 
@@ -280,8 +376,11 @@ async function main() {
   if (ph === 'exp1' || ph === 'all') await phaseExp1(art);
   if (ph === 'exp3' || ph === 'all') await phaseExp3(art);
   if (ph === 'exp4' || ph === 'all') await phaseExp4(art);
+  if (ph === 'exp5' || ph === 'all') await phaseExp5(art);
+  if (ph === 'abl' || ph === 'all') await phaseAbl(art);
+  if (ph === 'prune' || ph === 'all') await phasePrune(art);
   save(art);
-  if (ph === 'report' || ph === 'all' || ph === 'exp1' || ph === 'exp3' || ph === 'exp4') report(art);
+  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune)$/.test(ph)) report(art);
   console.error('artifact: ' + file.slice(ROOT.length + 1));
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
