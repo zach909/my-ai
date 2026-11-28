@@ -971,5 +971,109 @@ class TestCreateMeshFactory(unittest.TestCase):
         self.assertEqual(mesh.n_neurons, 64)
 
 
+class TestHubTopology(unittest.TestCase):
+    """Hubs: one per group, spokes link only to their hub, hubs link to each other."""
+
+    def make(self, **kw):
+        cfg = dict(n_neurons=32, n_dimensions=4, n_input=4, n_groups=4,
+                   settle_ticks=4, seed=7, hub_topology=True)
+        cfg.update(kw)
+        return NeuralMesh(**cfg)
+
+    def test_default_is_still_all_to_all(self):
+        mesh = NeuralMesh(n_neurons=16, n_input=4, n_groups=2, seed=1)
+        self.assertEqual(len(mesh.connections), 16 * 15)
+        self.assertEqual(mesh.hub_ids(), [])
+        self.assertFalse(mesh.hub_topology)
+
+    def test_default_weights_unchanged_by_the_option(self):
+        a = NeuralMesh(n_neurons=16, n_input=4, n_groups=2, seed=3)
+        b = NeuralMesh(n_neurons=16, n_input=4, n_groups=2, seed=3, hub_topology=False)
+        self.assertEqual(a.connections[(2, 5)].weight_matrix, b.connections[(2, 5)].weight_matrix)
+
+    def test_one_hub_per_group_and_far_fewer_connections(self):
+        mesh = self.make()
+        self.assertEqual(len(mesh.hub_ids()), 4)
+        self.assertEqual({mesh.neurons[h].group for h in mesh.hub_ids()}, {0, 1, 2, 3})
+        # 4 hubs fully linked (12) + 28 spokes x 2 directions = 68, versus 32*31 = 992
+        self.assertEqual(len(mesh.connections), 12 + 28 * 2)
+
+    def test_spokes_only_talk_to_their_own_hub(self):
+        mesh = self.make()
+        for (src, tgt) in mesh.connections:
+            s, t = mesh.neurons[src], mesh.neurons[tgt]
+            if s.is_hub and t.is_hub:
+                continue
+            hub = s if s.is_hub else t
+            spoke = t if s.is_hub else s
+            self.assertTrue(hub.is_hub)
+            self.assertFalse(spoke.is_hub)
+            self.assertEqual(hub.group, spoke.group)
+
+    def test_route_goes_through_hubs(self):
+        mesh = self.make()
+        a = next(n for n in mesh.neurons.values() if n.group == 0 and not n.is_hub)
+        b = next(n for n in mesh.neurons.values() if n.group == 2 and not n.is_hub)
+        route = mesh.hub_route(a.neuron_id, b.neuron_id)
+        self.assertEqual(route, [a.neuron_id, mesh.hub_of_group(0), mesh.hub_of_group(2), b.neuron_id])
+        for src, tgt in zip(route, route[1:]):
+            self.assertIn((src, tgt), mesh.connections)
+
+    def test_route_same_group_uses_one_hub(self):
+        mesh = self.make()
+        spokes = [n.neuron_id for n in mesh.neurons.values() if n.group == 1 and not n.is_hub]
+        self.assertEqual(mesh.hub_route(spokes[0], spokes[1]),
+                         [spokes[0], mesh.hub_of_group(1), spokes[1]])
+
+    def test_route_refused_without_hubs(self):
+        mesh = NeuralMesh(n_neurons=16, n_input=4, n_groups=2, seed=1)
+        with self.assertRaises(ValueError):
+            mesh.hub_route(0, 1)
+
+    def test_information_crosses_groups_through_hubs(self):
+        mesh = self.make(settle_ticks=4)
+        out = mesh.activate([1.0, 0.5, -0.5, 0.25])
+        self.assertTrue(any(abs(v) > 0 for v in out))
+        # Output neurons that sit in another group than the input still move.
+        self.assertTrue(all(math.isfinite(n.activation) for n in mesh.neurons.values()))
+
+    def test_new_expert_group_gets_a_hub_wired_to_other_hubs(self):
+        mesh = self.make()
+        before = len(mesh.connections)
+        gid, ids = mesh.add_expert_group("Maths", 5)
+        hub = mesh.hub_of_group(gid)
+        self.assertEqual(hub, ids[0])
+        self.assertEqual(len(mesh.hub_ids()), 5)
+        # 4 other hubs x 2 directions + 4 spokes x 2 directions
+        self.assertEqual(len(mesh.connections) - before, 4 * 2 + 4 * 2)
+
+    def test_merge_links_only_hubs(self):
+        a, b = self.make(seed=1), self.make(seed=2)
+        before = len(a.connections)
+        a.merge_from(b)
+        self.assertEqual(len(a.hub_ids()), 8)
+        self.assertEqual(len(a.connections), before + len(b.connections) + 4 * 4 * 2)
+
+    def test_merge_refuses_mixed_topologies(self):
+        a = self.make()
+        b = NeuralMesh(n_neurons=16, n_input=4, n_groups=2, seed=1)
+        with self.assertRaises(ValueError):
+            a.merge_from(b)
+
+    def test_save_and_load_keep_hubs(self):
+        mesh = self.make()
+        mesh.activate([1.0, 0.0, 0.0, 0.0])
+        state = mesh.save_state()
+        fresh = self.make(seed=99)
+        fresh.load_state(state)
+        self.assertEqual(sorted(fresh.hub_ids()), sorted(mesh.hub_ids()))
+        self.assertEqual(state['config']['hub_topology'], True)
+        with self.assertRaises(ValueError):
+            NeuralMesh(n_neurons=32, n_input=4, n_groups=4, seed=7).load_state(state)
+
+    def test_statistics_report_hubs(self):
+        self.assertEqual(self.make().get_statistics()['hubs'], 4)
+
+
 if __name__ == '__main__':
     unittest.main()
