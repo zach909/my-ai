@@ -73,7 +73,7 @@ function ensureBuild() {
   } catch (e) { /* tsc exits non-zero on the @types/node errors; the files below are what matters */ }
   if (!existsSync(trainer) || !existsSync(one)) throw new Error('build failed: no tsc, or the compile emitted nothing');
 }
-async function loadUtil() {
+export async function loadUtil() {
   ensureBuild();
   const t = await import(pathToFileURL(join(dist, 'models && skills', 'trainer.js')).href);
   const o = await import(pathToFileURL(join(dist, 'models && skills', 'core', 'onebrain.js')).href);

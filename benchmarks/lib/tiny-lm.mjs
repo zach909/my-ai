@@ -25,13 +25,13 @@ export function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-function normal(rng) {
+export function normal(rng) {
   let u = 0;
   while (u === 0) u = rng();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng());
 }
 
-class Param {
+export class Param {
   constructor(name, n, decay) {
     this.name = name; this.n = n; this.decay = decay;
     this.w = new Float64Array(n); this.g = new Float64Array(n);
@@ -163,7 +163,7 @@ export function countParams(m) {
   return { total, effective, block, detail };
 }
 
-function refreshPlasticity(m) {
+export function refreshPlasticity(m) {
   if (!m.mesh) return;
   const { N, SD } = m.mesh; const d = m.cfg.d;
   const pl = new Float64Array(N); let mean = 0;
@@ -175,13 +175,13 @@ function refreshPlasticity(m) {
   m.mOut.plast = m.mOut.plast || new Float64Array(m.mOut.n); m.mOut.plast.fill(mean);
   m.plastMean = mean;
 }
-function syncLedger(m) {
+export function syncLedger(m) {
   const fr = m.ledger.getValeFractions();
   for (let n = 0; n < m.mesh.N; n++) m.vale[n] = fr.get('n' + n) ?? 0;
 }
 
 // ---------- building blocks ----------
-function lnFwd(x, g, b, y, xhat, rstd, T, d) {
+export function lnFwd(x, g, b, y, xhat, rstd, T, d) {
   for (let t = 0; t < T; t++) {
     const o = t * d; let mu = 0;
     for (let i = 0; i < d; i++) mu += x[o + i];
@@ -191,7 +191,7 @@ function lnFwd(x, g, b, y, xhat, rstd, T, d) {
     for (let i = 0; i < d; i++) { const xh = (x[o + i] - mu) * rs; xhat[o + i] = xh; y[o + i] = xh * g[i] + b[i]; }
   }
 }
-function lnBwd(dy, xhat, rstd, g, dg, db, dx, T, d, accumulate) {
+export function lnBwd(dy, xhat, rstd, g, dg, db, dx, T, d, accumulate) {
   for (let t = 0; t < T; t++) {
     const o = t * d; let s1 = 0, s2 = 0;
     for (let i = 0; i < d; i++) { const dxh = dy[o + i] * g[i]; s1 += dxh; s2 += dxh * xhat[o + i]; dg[i] += dy[o + i] * xhat[o + i]; db[i] += dy[o + i]; }
@@ -203,11 +203,11 @@ function lnBwd(dy, xhat, rstd, g, dg, db, dx, T, d, accumulate) {
   }
 }
 const GK = 0.7978845608028654;
-function gelu(x) { const u = GK * (x + 0.044715 * x * x * x); return 0.5 * x * (1 + Math.tanh(u)); }
-function geluD(x) { const u = GK * (x + 0.044715 * x * x * x), th = Math.tanh(u); return 0.5 * (1 + th) + 0.5 * x * (1 - th * th) * GK * (1 + 3 * 0.044715 * x * x); }
+export function gelu(x) { const u = GK * (x + 0.044715 * x * x * x); return 0.5 * x * (1 + Math.tanh(u)); }
+export function geluD(x) { const u = GK * (x + 0.044715 * x * x * x), th = Math.tanh(u); return 0.5 * (1 + th) + 0.5 * x * (1 - th * th) * GK * (1 + 3 * 0.044715 * x * x); }
 
 // y[t][o] = sum_i x[t][i] * W[i][o]
-function matmul(x, W, y, T, din, dout) {
+export function matmul(x, W, y, T, din, dout) {
   for (let t = 0; t < T; t++) {
     const xo = t * din, yo = t * dout;
     for (let o = 0; o < dout; o++) y[yo + o] = 0;
@@ -215,7 +215,7 @@ function matmul(x, W, y, T, din, dout) {
   }
 }
 // dW += x^T dy ; dx (+)= dy W^T
-function matmulBwd(x, W, dy, dW, dx, T, din, dout, accumulate) {
+export function matmulBwd(x, W, dy, dW, dx, T, din, dout, accumulate) {
   for (let t = 0; t < T; t++) {
     const xo = t * din, yo = t * dout;
     for (let i = 0; i < din; i++) {
@@ -227,7 +227,7 @@ function matmulBwd(x, W, dy, dW, dx, T, din, dout, accumulate) {
 }
 
 // ---------- attention block ----------
-function attnFwd(m, T) {
+export function attnFwd(m, T) {
   const { d, heads } = m.cfg, hd = d / heads, C = m.cache, sc = 1 / Math.sqrt(hd);
   matmul(C.h1, m.Wq.w, C.q, T, d, d); matmul(C.h1, m.Wk.w, C.k, T, d, d); matmul(C.h1, m.Wv.w, C.v, T, d, d);
   C.o.fill(0, 0, T * d);
@@ -245,7 +245,7 @@ function attnFwd(m, T) {
   }
   matmul(C.o, m.Wo.w, C.mix, T, d, d);
 }
-function attnBwd(m, T) {
+export function attnBwd(m, T) {
   const { d, heads } = m.cfg, hd = d / heads, C = m.cache, sc = 1 / Math.sqrt(hd);
   C.do.fill(0, 0, T * d); C.dq.fill(0, 0, T * d); C.dk.fill(0, 0, T * d); C.dv.fill(0, 0, T * d);
   matmulBwd(C.o, m.Wo.w, C.dmix, m.Wo.g, C.do, T, d, d, false);
@@ -281,7 +281,7 @@ function meshRoute(m, hrow, t) {
   return gated;
 }
 
-function meshFwd(m, T, wantStats) {
+export function meshFwd(m, T, wantStats) {
   const { N, SD, K, flag, carry } = m.mesh, d = m.cfg.d, C = m.cache, invN = 1 / Math.sqrt(Math.max(1, N));
   const NS = N * SD, W = m.mW.w, B = m.mB.w, vale = m.vale, mask = m.mask;
   for (let t = 0; t < T; t++) {
@@ -338,7 +338,7 @@ function meshFwd(m, T, wantStats) {
   }
 }
 
-function meshBwd(m, T) {
+export function meshBwd(m, T) {
   const { N, SD, K, flag, carry } = m.mesh, d = m.cfg.d, C = m.cache, invN = 1 / Math.sqrt(Math.max(1, N));
   const NS = N * SD, W = m.mW.w, vale = m.vale, mask = m.mask, gW = m.mW.g, gB = m.mB.g;
   const dS = C.dS; dS.fill(0, 0, T * NS);
