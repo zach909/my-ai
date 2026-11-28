@@ -45,6 +45,33 @@ bun run bench:moe
 ```
 Benchmarks the Mixture-of-Experts router with configurable expert count and dimensions.
 
+## The benchmark harness (`harness.mjs`): one entry point for the model comparisons
+
+`benchmarks/harness.mjs` is the single harness for comparing the elastic mesh with attention, a GRU and a plain RNN, and for
+testing each mesh feature against its own off-switch. Everything runs in Node built-ins; the models are hand-written with
+hand-derived gradients in `lib/tiny-lm.mjs` (one GRU, one RNN, one attention, one mesh) and checked against finite differences
+by `node benchmarks/mesh_vs_attention.mjs --selfcheck` (needs a built backend: `node scripts/build-backend.mjs`).
+
+```bash
+node benchmarks/harness.mjs --phase sizes     # complexity-matched sizes, no training
+node benchmarks/harness.mjs --phase exp1      # mesh vs attention vs GRU vs RNN at matched complexity_bits, 5 seeds, + controls
+node benchmarks/harness.mjs --phase exp5      # the same models matched on training FLOPs
+node benchmarks/harness.mjs --phase exp3      # size sweep (small scale)
+node benchmarks/harness.mjs --phase exp4      # quantisation (8 / 4 bit) at fixed parameters and at fixed complexity
+node benchmarks/harness.mjs --phase abl       # feature ablations (Vale, QIL proxy vs learned taps, MoE, input flag, growth)
+node benchmarks/harness.mjs --phase prune     # dense vs magnitude pruning vs random sparsity at the same connection count
+node benchmarks/harness.mjs --phase report    # tables from the stored JSON
+```
+
+Results go to `benchmarks/results/harness/<commit>.json` (or `--file NAME`); runs are resumable, failed runs are kept with their
+error. Older result files (`results/mesh_vs_attention`, `results/ablation`, `results/shipped_trainer`) are kept as they were.
+`node --test benchmarks/complexity.test.mjs benchmarks/elastic_grad.test.mjs` runs the unit tests (the second one needs
+`ELASTIC_DIST=<built dist>`).
+
+`shipped_trainer_exact.mjs` tests the shipped trainer (`models && skills/trainer.ts`) with its new opt-in `exactGradients` mode
+(real back-propagation through the mesh, `models && skills/core/elastic-grad.ts`) and with `predictMode` `'blend'` / `'elastic'`
+so `predict()` can use the trained head. The defaults (`exactGradients: false`, `predictMode: 'ngram'`) are the shipped behaviour.
+
 ## Optimization Techniques Applied
 
 The codebase implements several performance optimizations:

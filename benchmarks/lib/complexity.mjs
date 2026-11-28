@@ -36,6 +36,8 @@ export function mechanismOf(name) {
   if (name.startsWith('mlp')) return 'MLP';
   if (name.startsWith('attn.')) return 'attention mixer';
   if (name.startsWith('gru.')) return 'GRU mixer';
+  if (name.startsWith('rnn.')) return 'RNN mixer';
+  if (name === 'qil.taps') return 'QIL layer taps (learned)';
   if (name === 'mesh.w') return 'mesh: mixing weights';
   if (name === 'mesh.b') return 'mesh: biases';
   if (name === 'mesh.in' || name === 'mesh.out') return 'mesh: input/output projections';
@@ -60,7 +62,7 @@ export function itemsOfModel(m, opts = {}) {
     let n = p.n;
     if (p.name === 'mesh.w') { // diagonal blocks are hard-wired zero; masked blocks are dead
       const { N, SD } = m.mesh; let kept = 0; for (let t = 0; t < N * N; t++) kept += m.mask[t];
-      n = kept * SD * SD;
+      n = m.elemKept !== undefined ? m.elemKept : kept * SD * SD;
     }
     const mech = mechanismOf(p.name);
     if (p.frozen && frozenRandom === 'exclude') { items.push({ mechanism: mech, kind: 'numeric', count: 0, note: 'frozen, excluded' }); continue; }
@@ -69,10 +71,11 @@ export function itemsOfModel(m, opts = {}) {
   if (m.mesh) {
     const { N, SD, d } = { ...m.mesh, d: m.cfg.d };
     const P = N * (N - 1); let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i];
-    if (kept < P) items.push({ mechanism: 'mesh: connection mask (which pairs exist)', kind: 'discrete', bits: log2Choose(P, kept) });
+    if (m.elemKept !== undefined) items.push({ mechanism: 'mesh: connection mask (which entries exist)', kind: 'discrete', bits: log2Choose(P * SD * SD, m.elemKept) });
+    else if (kept < P) items.push({ mechanism: 'mesh: connection mask (which pairs exist)', kind: 'discrete', bits: log2Choose(P, kept) });
     if (m.mesh.vale === 'ledger') items.push({ mechanism: 'Vale ledger (zero-sum values)', kind: 'numeric', count: N - 1 });
     if (m.mesh.moe && frozenRandom === 'count') items.push({ mechanism: 'MoE router signatures (frozen random)', kind: 'numeric', count: 2 * (d - 1) });
-    if (m.mesh.qil && frozenRandom === 'count') items.push({ mechanism: 'QIL proxy phases (frozen random)', kind: 'numeric', count: 3 * d });
+    if (m.mesh.qil && m.mesh.qil !== 'learned' && frozenRandom === 'count') items.push({ mechanism: 'QIL proxy phases (frozen random)', kind: 'numeric', count: 3 * d });
   }
   return items;
 }
@@ -83,6 +86,7 @@ export function complexity_bits(model, precision, opts = {}) {
   if (model.mesh) sym = log2Fact(model.mesh.N - 1); // neurons 1..N-1 are interchangeable only if vale/driven/group do not tell them apart: upper bound
   if (model.cfg.mix === 'attn') sym = log2Fact(model.cfg.heads);
   if (model.cfg.mix === 'gru') sym = log2Fact(model.cfg.gruH);
+  if (model.cfg.mix === 'rnn') sym = log2Fact(model.cfg.rnnH);
   return { precision, bits: r.bits, perMechanism: r.perMechanism, symmetryBitsIgnored: sym };
 }
 

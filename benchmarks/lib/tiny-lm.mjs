@@ -6,6 +6,7 @@
 //                 "models && skills/core/onebrain.ts", made differentiable (back-propagation through
 //                 the settle ticks and through the state that carries from one byte to the next)
 //   mix = 'gru'   a GRU layer (hidden size cfg.gruH) in the same residual slot, with BPTT (h0 = 0 per sequence)
+//   mix = 'rnn'   a plain tanh RNN layer (hidden size cfg.rnnH) in the same residual slot, with BPTT (h0 = 0 per sequence)
 //   mix = 'none'  no mixing at all (floor: each byte is predicted from itself only)
 //
 // Everything else is identical between variants: embeddings, positions, layer norms, MLP, tied output head,
@@ -56,7 +57,7 @@ export const MESH_DEFAULTS = {
 };
 
 export function createLM(cfg, seed, util = {}) {
-  const { V = 256, d = 32, T = 64, hidden = 128, heads = 4, mix = 'attn', gruH = d } = cfg;
+  const { V = 256, d = 32, T = 64, hidden = 128, heads = 4, mix = 'attn', gruH = d, rnnH = d } = cfg;
   const mesh = mix === 'mesh' ? { ...MESH_DEFAULTS, ...(cfg.mesh || {}) } : null;
   const shared = mulberry32(seed * 7919 + 1);   // shared parts: identical for every variant at a given seed
   const own = mulberry32(seed * 104729 + 17);   // block-specific parts
@@ -74,7 +75,7 @@ export function createLM(cfg, seed, util = {}) {
   const W2 = add('mlp.w2', hidden * d, true), b2 = add('mlp.b2', d, false);
   fill(W1, shared, 1 / Math.sqrt(d)); fill(W2, shared, 0.5 / Math.sqrt(hidden));
 
-  const m = { cfg: { V, d, T, hidden, heads, mix, gruH }, mesh, params, E, P, ln1g, ln1b, ln2g, ln2b, lnfg, lnfb, W1, b1, W2, b2, util };
+  const m = { cfg: { V, d, T, hidden, heads, mix, gruH, rnnH }, mesh, params, E, P, ln1g, ln1b, ln2g, ln2b, lnfg, lnfb, W1, b1, W2, b2, util };
   if (mix === 'attn') {
     m.Wq = add('attn.wq', d * d, true); m.Wk = add('attn.wk', d * d, true);
     m.Wv = add('attn.wv', d * d, true); m.Wo = add('attn.wo', d * d, true);
@@ -84,6 +85,10 @@ export function createLM(cfg, seed, util = {}) {
     const H = gruH;
     m.gWx = add('gru.wx', d * 3 * H, true); m.gUh = add('gru.uh', H * 3 * H, true); m.gB = add('gru.b', 3 * H, false); m.gWo = add('gru.wo', H * d, true);
     fill(m.gWx, own, 1 / Math.sqrt(d)); fill(m.gUh, own, 1 / Math.sqrt(H)); fill(m.gWo, own, 0.5 / Math.sqrt(H));
+  } else if (mix === 'rnn') {
+    const H = rnnH;
+    m.rWx = add('rnn.wx', d * H, true); m.rUh = add('rnn.uh', H * H, true); m.rB = add('rnn.b', H, false); m.rWo = add('rnn.wo', H * d, true);
+    fill(m.rWx, own, 1 / Math.sqrt(d)); fill(m.rUh, own, 0.5 / Math.sqrt(H)); fill(m.rWo, own, 0.5 / Math.sqrt(H));
   } else if (mix === 'mesh') {
     const { N, SD } = mesh;
     m.mW = add('mesh.w', N * N * SD * SD, true);   // [target][source][outDim][inDim] as in ElasticCoreBlock
@@ -129,6 +134,9 @@ export function createLM(cfg, seed, util = {}) {
       m.qCos[i * 3 + j] = Math.cos(ph); m.qSin[i * 3 + j] = Math.sin(ph); m.qa[i * 3 + j] = Math.cos(ph) / 3;
       m.qaK[k] += Math.cos(ph); m.qbK[k] += Math.sin(ph);
     }
+    if (mesh.qil === 'learned') {   // plain learned layer of the same size as the QIL proxy: 3 free taps per output, started at the proxy's values
+      m.qL = add('qil.taps', d * 3, false); for (let i = 0; i < d * 3; i++) m.qL.w[i] = m.qa[i];
+    }
     if (mesh.freeze) m.mW.frozen = true;
     m.stats = { gatedTicks: 0, ticks: 0, bytes: 0, valeMean: 0 };
     refreshPlasticity(m);
@@ -148,6 +156,9 @@ export function createLM(cfg, seed, util = {}) {
     const H = gruH;
     Object.assign(C, { gA: new Float64Array(T * 3 * H), gR: new Float64Array(T * H), gZ: new Float64Array(T * H), gN: new Float64Array(T * H), gUn: new Float64Array(T * H),
       gH: new Float64Array((T + 1) * H), gDh: new Float64Array(H), gDnext: new Float64Array(H), gDa: new Float64Array(3 * H), gDu: new Float64Array(3 * H), gDhout: new Float64Array(H) });
+  } else if (mix === 'rnn') {
+    const H = rnnH;
+    Object.assign(C, { rH: new Float64Array((T + 1) * H), rDh: new Float64Array(H), rDnext: new Float64Array(H), rDp: new Float64Array(H) });
   } else if (mix === 'mesh') {
     const { N, SD, K } = mesh;
     Object.assign(C, { S: new Float64Array(T * (K + 1) * N * SD), Y: new Float64Array(T * K * N * SD), inj: new Float64Array(T * SD), mean: new Float64Array(T * SD),
@@ -163,12 +174,13 @@ export function countParams(m) {
     let n = p.n, eff = p.n;
     if (p.name === 'mesh.w') {
       const { N, SD } = m.mesh; n = N * (N - 1) * SD * SD;
-      let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i]; eff = kept * SD * SD;
+      let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i]; eff = m.elemKept !== undefined ? m.elemKept : kept * SD * SD;
     }
     total += n; effective += eff; detail[p.name] = n;
   }
   const block = m.cfg.mix === 'attn' ? 4 * m.cfg.d * m.cfg.d
     : m.cfg.mix === 'gru' ? (() => { const { d, gruH: H } = m.cfg; return d * 3 * H + H * 3 * H + 3 * H + H * d; })()
+    : m.cfg.mix === 'rnn' ? (() => { const { d, rnnH: H } = m.cfg; return d * H + H * H + H + H * d; })()
     : m.cfg.mix === 'mesh' ? (() => { const { N, SD } = m.mesh; return N * (N - 1) * SD * SD + N * SD + m.cfg.d * SD * 2; })() : 0;
   return { total, effective, block, detail };
 }
@@ -320,6 +332,33 @@ function gruBwd(m, T) {
   }
 }
 
+function rnnFwd(m, T) {
+  const { d, rnnH: H } = m.cfg, C = m.cache, Wx = m.rWx.w, Uh = m.rUh.w, B = m.rB.w, Wo = m.rWo.w;
+  C.rH.fill(0, 0, H);
+  for (let t = 0; t < T; t++) {
+    const a = C.rDp; for (let j = 0; j < H; j++) a[j] = B[j];
+    for (let i = 0; i < d; i++) { const x = C.h1[t * d + i], wo = i * H; for (let j = 0; j < H; j++) a[j] += x * Wx[wo + j]; }
+    for (let i = 0; i < H; i++) { const hv = C.rH[t * H + i], wo = i * H; for (let j = 0; j < H; j++) a[j] += hv * Uh[wo + j]; }
+    for (let j = 0; j < H; j++) C.rH[(t + 1) * H + j] = Math.tanh(a[j]);
+  }
+  for (let t = 0; t < T; t++) for (let o = 0; o < d; o++) { let s = 0; for (let i = 0; i < H; i++) s += C.rH[(t + 1) * H + i] * Wo[i * d + o]; C.mix[t * d + o] = s; }
+}
+function rnnBwd(m, T) {
+  const { d, rnnH: H } = m.cfg, C = m.cache, Wx = m.rWx.w, Uh = m.rUh.w, Wo = m.rWo.w;
+  C.dh.fill(0, 0, T * d); C.rDnext.fill(0);
+  for (let t = T - 1; t >= 0; t--) {
+    const dm = C.dmix.subarray(t * d, (t + 1) * d), dp = C.rDp;
+    for (let i = 0; i < H; i++) {
+      let s = 0; for (let o = 0; o < d; o++) { m.rWo.g[i * d + o] += C.rH[(t + 1) * H + i] * dm[o]; s += dm[o] * Wo[i * d + o]; }
+      const hh = C.rH[(t + 1) * H + i]; dp[i] = (s + C.rDnext[i]) * (1 - hh * hh);
+    }
+    C.rDnext.fill(0);
+    for (let j = 0; j < H; j++) m.rB.g[j] += dp[j];
+    for (let i = 0; i < d; i++) { const x = C.h1[t * d + i], wo = i * H; let s = 0; for (let j = 0; j < H; j++) { m.rWx.g[wo + j] += x * dp[j]; s += dp[j] * Wx[wo + j]; } C.dh[t * d + i] += s; }
+    for (let i = 0; i < H; i++) { const hv = C.rH[t * H + i], wo = i * H; let s = 0; for (let j = 0; j < H; j++) { m.rUh.g[wo + j] += hv * dp[j]; s += dp[j] * Uh[wo + j]; } C.rDnext[i] += s; }
+  }
+}
+
 // ---------- elastic mesh block ----------
 function meshRoute(m, hrow, t) {
   // net-skill router: cosine of the input against each region's fixed signature, top-1, ungated below MIN_SCORE.
@@ -376,7 +415,14 @@ export function meshFwd(m, T, wantStats) {
     const raw = C.raw.subarray(t * d, (t + 1) * d);
     for (let o = 0; o < d; o++) { let s = 0; for (let i = 0; i < SD; i++) s += mean[i] * m.mOut.w[i * d + o]; raw[o] = s; }
     const out = C.mix.subarray(t * d, (t + 1) * d);
-    if (m.mesh.qil) {
+    if (m.mesh.qil === 'learned') {
+      const qa = m.qL.w;
+      for (let i = 0; i < d; i++) {
+        let s = raw[i];
+        for (let j = 0; j < 3; j++) s += qa[i * 3 + j] * raw[((i + j - 1) % d + d) % d];
+        out[i] = s;
+      }
+    } else if (m.mesh.qil) {
       let zr = 0, zi = 0;
       for (let k2 = 0; k2 < d; k2++) { zr += m.qaK[k2] * raw[k2]; zi += m.qbK[k2] * raw[k2]; }
       const mag = Math.sqrt(zr * zr + zi * zi + 1e-12); C.qz[t * 2] = zr; C.qz[t * 2 + 1] = zi;
@@ -402,7 +448,14 @@ export function meshBwd(m, T) {
   for (let t = T - 1; t >= 0; t--) {
     const dm = C.dmix.subarray(t * d, (t + 1) * d);
     // QIL backward
-    if (m.mesh.qil) {
+    if (m.mesh.qil === 'learned') {
+      const qa = m.qL.w, gq = m.qL.g;
+      draw.set(dm);
+      for (let i = 0; i < d; i++) for (let j = 0; j < 3; j++) {
+        const k2 = ((i + j - 1) % d + d) % d;
+        draw[k2] += qa[i * 3 + j] * dm[i]; gq[i * 3 + j] += dm[i] * C.raw[t * d + k2];
+      }
+    } else if (m.mesh.qil) {
       let sdo = 0; for (let i = 0; i < d; i++) sdo += dm[i];
       const zr = C.qz[t * 2], zi = C.qz[t * 2 + 1], mag = Math.sqrt(zr * zr + zi * zi + 1e-12);
       draw.set(dm);
@@ -471,7 +524,7 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
   const { V, d, T, hidden, mix } = m.cfg, C = m.cache, util = m.util;
   for (let t = 0; t < T; t++) { const e = toks[t] * d, pp = t * d, o = t * d; for (let i = 0; i < d; i++) C.x0[o + i] = m.E.w[e + i] + m.P.w[pp + i]; }
   lnFwd(C.x0, m.ln1g.w, m.ln1b.w, C.h1, C.xh1, C.rs1, T, d);
-  if (mix === 'attn') attnFwd(m, T); else if (mix === 'gru') gruFwd(m, T); else if (mix === 'mesh') meshFwd(m, T, wantStats); else C.mix.fill(0, 0, T * d);
+  if (mix === 'attn') attnFwd(m, T); else if (mix === 'gru') gruFwd(m, T); else if (mix === 'rnn') rnnFwd(m, T); else if (mix === 'mesh') meshFwd(m, T, wantStats); else C.mix.fill(0, 0, T * d);
   for (let i = 0; i < T * d; i++) C.x1[i] = C.x0[i] + C.mix[i];
   lnFwd(C.x1, m.ln2g.w, m.ln2b.w, C.h2, C.xh2, C.rs2, T, d);
   for (let t = 0; t < T; t++) for (let j = 0; j < hidden; j++) {
@@ -522,7 +575,7 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
   C.dmix.set(C.dx1.subarray(0, T * d));
   C.dx0.set(C.dx1.subarray(0, T * d));
   if (mix !== 'none') {
-    if (mix === 'attn') attnBwd(m, T); else if (mix === 'gru') gruBwd(m, T); else meshBwd(m, T);
+    if (mix === 'attn') attnBwd(m, T); else if (mix === 'gru') gruBwd(m, T); else if (mix === 'rnn') rnnBwd(m, T); else meshBwd(m, T);
     lnBwd(C.dh, C.xh1, C.rs1, m.ln1g.w, m.ln1g.g, m.ln1b.g, C.dx0, T, d, true);
   }
   for (let t = 0; t < T; t++) { const e = toks[t] * d; for (let i = 0; i < d; i++) { const g = C.dx0[t * d + i]; m.E.g[e + i] += g; m.P.g[t * d + i] += g; } }
