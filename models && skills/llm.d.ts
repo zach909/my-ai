@@ -86,6 +86,13 @@ export declare class NeuroclawLLM {
     get hyperEngine(): HyperDimensionalEngine;
     setQuantumEnabled(enabled: boolean): void;
     isQuantumEnabled(): boolean;
+    /** Which engine runs the quantum stage: "pqc" (quantum circuits, default) or "waves" (wave interference). */
+    getQuantumBackend(): 'pqc' | 'waves';
+    /** Throws unless `backend` is "pqc" or "waves". Takes effect on the next think(). */
+    setQuantumBackend(backend: 'pqc' | 'waves'): void;
+    /** Validated before anything changes; throws on a bad value. Rebuilds the circuits. */
+    configurePqc(changes: Record<string, unknown>): Record<string, unknown>;
+    quantumStatus(): { backend: 'pqc' | 'waves'; pqc: Record<string, unknown>; circuits: Record<string, unknown> | null; limits: Record<string, string> };
     build(code?: string): Promise<void>;
     buildFromCode(code: string): Promise<void>;
     trainOnText(text: string): Promise<void>;

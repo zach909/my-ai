@@ -451,10 +451,13 @@ class NeuralCore:
             )
             self.layers[layer_id] = layer
             
-            # Quantum replacement: off unless the config (or NEUROCLAW_QUANTUM=1) says so
+            # Quantum replacement: ON by default. Turn it off with
+            # {'quantum': {'enabled': False}} in the config, NEUROCLAW_QUANTUM=0,
+            # or core.set_quantum(False).
             quantum_cfg = self.config.get('quantum')
-            if quantum_cfg is None and os.environ.get('NEUROCLAW_QUANTUM') == '1':
-                quantum_cfg = {'enabled': True}
+            if quantum_cfg is None:
+                off = os.environ.get('NEUROCLAW_QUANTUM', '').strip().lower() in ('0', 'false', 'off', 'no')
+                quantum_cfg = {'enabled': not off}
             if quantum_cfg and quantum_cfg.get('enabled'):
                 settings = {k: v for k, v in quantum_cfg.items() if k != 'enabled'}
                 layer.set_quantum(True, **settings)
