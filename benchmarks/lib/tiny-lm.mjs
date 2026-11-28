@@ -57,7 +57,8 @@ export const MESH_DEFAULTS = {
 };
 
 export function createLM(cfg, seed, util = {}) {
-  const { V = 256, d = 32, T = 64, hidden = 128, heads = 4, mix = 'attn', gruH = d, rnnH = d } = cfg;
+  const { V = 256, d = 32, T = 64, hidden = 128, heads = 4, mix = 'attn', gruH = d, rnnH = d, layers = 1 } = cfg;
+  if (layers !== 1 && mix !== 'attn') throw new Error('layers > 1 is implemented for attention only');
   const mesh = mix === 'mesh' ? { ...MESH_DEFAULTS, ...(cfg.mesh || {}) } : null;
   const shared = mulberry32(seed * 7919 + 1);   // shared parts: identical for every variant at a given seed
   const own = mulberry32(seed * 104729 + 17);   // block-specific parts
@@ -75,7 +76,7 @@ export function createLM(cfg, seed, util = {}) {
   const W2 = add('mlp.w2', hidden * d, true), b2 = add('mlp.b2', d, false);
   fill(W1, shared, 1 / Math.sqrt(d)); fill(W2, shared, 0.5 / Math.sqrt(hidden));
 
-  const m = { cfg: { V, d, T, hidden, heads, mix, gruH, rnnH }, mesh, params, E, P, ln1g, ln1b, ln2g, ln2b, lnfg, lnfb, W1, b1, W2, b2, util };
+  const m = { cfg: { V, d, T, hidden, heads, mix, gruH, rnnH, layers }, mesh, params, E, P, ln1g, ln1b, ln2g, ln2b, lnfg, lnfb, W1, b1, W2, b2, util };
   if (mix === 'attn') {
     m.Wq = add('attn.wq', d * d, true); m.Wk = add('attn.wk', d * d, true);
     m.Wv = add('attn.wv', d * d, true); m.Wo = add('attn.wo', d * d, true);
@@ -165,6 +166,27 @@ export function createLM(cfg, seed, util = {}) {
     Object.assign(C, { S: new Float64Array(T * (K + 1) * N * SD), Y: new Float64Array(T * K * N * SD), inj: new Float64Array(T * SD), mean: new Float64Array(T * SD),
       frozen: new Uint8Array(T * N), raw: new Float64Array(T * d), qz: new Float64Array(T * 2), dS: new Float64Array(T * N * SD), tmpA: new Float64Array(N * SD), tmpB: new Float64Array(N * SD) });
   }
+  // Extra attention layers (layers > 1, attention only): full pre-LN blocks (LN, attention, residual, LN, MLP, residual) stacked AFTER
+  // the first block and before the final LN + tied head. Created last, from the same `own` stream, so layers = 1 is bit-identical to before.
+  if (mix === 'attn' && layers > 1) {
+    m.extra = [];
+    for (let i = 2; i <= layers; i++) {
+      const L = `l${i}`, blk = { C: {} };
+      blk.ln1g = add(`ln.${L}.1g`, d, false); blk.ln1b = add(`ln.${L}.1b`, d, false); blk.ln2g = add(`ln.${L}.2g`, d, false); blk.ln2b = add(`ln.${L}.2b`, d, false);
+      blk.ln1g.w.fill(1); blk.ln2g.w.fill(1);
+      blk.Wq = add(`attn.${L}.wq`, d * d, true); blk.Wk = add(`attn.${L}.wk`, d * d, true); blk.Wv = add(`attn.${L}.wv`, d * d, true); blk.Wo = add(`attn.${L}.wo`, d * d, true);
+      for (const p of [blk.Wq, blk.Wk, blk.Wv]) fill(p, own, 1 / Math.sqrt(d));
+      fill(blk.Wo, own, 0.5 / Math.sqrt(d));
+      blk.W1 = add(`mlp.${L}.w1`, d * hidden, true); blk.b1 = add(`mlp.${L}.b1`, hidden, false); blk.W2 = add(`mlp.${L}.w2`, hidden * d, true); blk.b2 = add(`mlp.${L}.b2`, d, false);
+      fill(blk.W1, own, 1 / Math.sqrt(d)); fill(blk.W2, own, 0.5 / Math.sqrt(hidden));
+      const f = (n) => new Float64Array(n), Cb = blk.C;
+      for (const k of ['h1', 'xh1', 'mix', 'x1', 'h2', 'xh2', 'out', 'dout', 'dx1', 'dh', 'dmix', 'q', 'k', 'v', 'o', 'dq', 'dk', 'dv', 'do']) Cb[k] = f(T * d);
+      for (const k of ['rs1', 'rs2']) Cb[k] = f(T);
+      for (const k of ['u', 'a', 'du']) Cb[k] = f(T * hidden);
+      Cb.att = f(heads * T * T);
+      m.extra.push(blk);
+    }
+  }
   return m;
 }
 
@@ -250,9 +272,11 @@ export function matmulBwd(x, W, dy, dW, dx, T, din, dout, accumulate) {
 }
 
 // ---------- attention block ----------
-export function attnFwd(m, T) {
-  const { d, heads } = m.cfg, hd = d / heads, C = m.cache, sc = 1 / Math.sqrt(hd);
-  matmul(C.h1, m.Wq.w, C.q, T, d, d); matmul(C.h1, m.Wk.w, C.k, T, d, d); matmul(C.h1, m.Wv.w, C.v, T, d, d);
+export function attnFwd(m, T) { attnFwdX(m.cfg, m, m.cache, T); }
+/** Attention over the rows in C.h1 with the weights held by W ({Wq,Wk,Wv,Wo}); writes C.mix. */
+export function attnFwdX(cfg, W, C, T) {
+  const { d, heads } = cfg, hd = d / heads, sc = 1 / Math.sqrt(hd);
+  matmul(C.h1, W.Wq.w, C.q, T, d, d); matmul(C.h1, W.Wk.w, C.k, T, d, d); matmul(C.h1, W.Wv.w, C.v, T, d, d);
   C.o.fill(0, 0, T * d);
   for (let h = 0; h < heads; h++) for (let i = 0; i < T; i++) {
     const ab = (h * T + i) * T; let mx = -Infinity;
@@ -266,12 +290,13 @@ export function attnFwd(m, T) {
       for (let c = 0; c < hd; c++) C.o[i * d + h * hd + c] += a * C.v[j * d + h * hd + c];
     }
   }
-  matmul(C.o, m.Wo.w, C.mix, T, d, d);
+  matmul(C.o, W.Wo.w, C.mix, T, d, d);
 }
-export function attnBwd(m, T) {
-  const { d, heads } = m.cfg, hd = d / heads, C = m.cache, sc = 1 / Math.sqrt(hd);
+export function attnBwd(m, T) { attnBwdX(m.cfg, m, m.cache, T); }
+export function attnBwdX(cfg, W, C, T) {
+  const { d, heads } = cfg, hd = d / heads, sc = 1 / Math.sqrt(hd);
   C.do.fill(0, 0, T * d); C.dq.fill(0, 0, T * d); C.dk.fill(0, 0, T * d); C.dv.fill(0, 0, T * d);
-  matmulBwd(C.o, m.Wo.w, C.dmix, m.Wo.g, C.do, T, d, d, false);
+  matmulBwd(C.o, W.Wo.w, C.dmix, W.Wo.g, C.do, T, d, d, false);
   for (let h = 0; h < heads; h++) for (let i = 0; i < T; i++) {
     const ab = (h * T + i) * T; let dot = 0;
     const da = C.tmpDa || (C.tmpDa = new Float64Array(T));
@@ -286,9 +311,9 @@ export function attnBwd(m, T) {
     }
   }
   C.dh.fill(0, 0, T * d);
-  matmulBwd(C.h1, m.Wq.w, C.dq, m.Wq.g, C.dh, T, d, d, true);
-  matmulBwd(C.h1, m.Wk.w, C.dk, m.Wk.g, C.dh, T, d, d, true);
-  matmulBwd(C.h1, m.Wv.w, C.dv, m.Wv.g, C.dh, T, d, d, true);
+  matmulBwd(C.h1, W.Wq.w, C.dq, W.Wq.g, C.dh, T, d, d, true);
+  matmulBwd(C.h1, W.Wk.w, C.dk, W.Wk.g, C.dh, T, d, d, true);
+  matmulBwd(C.h1, W.Wv.w, C.dv, W.Wv.g, C.dh, T, d, d, true);
 }
 
 // ---------- GRU block ----------
@@ -521,6 +546,44 @@ export function meshBwd(m, T) {
 // ---------- forward / backward over one sequence ----------
 // toks: Uint8Array length T (inputs), tgts: Uint8Array length T. Returns summed cross-entropy over the T targets.
 // If `gradScale` is a number, gradients are accumulated into each Param.g scaled by it.
+/** One extra pre-LN attention block: out = x1 + MLP(LN2(x1)), x1 = xin + attn(LN1(xin)). Mirrors the first block in seqLoss line for line. */
+function blkFwd(m, blk, xin, T) {
+  const { d, hidden } = m.cfg, C = blk.C;
+  lnFwd(xin, blk.ln1g.w, blk.ln1b.w, C.h1, C.xh1, C.rs1, T, d);
+  attnFwdX(m.cfg, blk, C, T);
+  for (let i = 0; i < T * d; i++) C.x1[i] = xin[i] + C.mix[i];
+  lnFwd(C.x1, blk.ln2g.w, blk.ln2b.w, C.h2, C.xh2, C.rs2, T, d);
+  for (let t = 0; t < T; t++) for (let j = 0; j < hidden; j++) {
+    let s = blk.b1.w[j]; for (let i = 0; i < d; i++) s += C.h2[t * d + i] * blk.W1.w[i * hidden + j];
+    C.u[t * hidden + j] = s; C.a[t * hidden + j] = gelu(s);
+  }
+  for (let t = 0; t < T; t++) for (let o = 0; o < d; o++) {
+    let s = blk.b2.w[o]; for (let j = 0; j < hidden; j++) s += C.a[t * hidden + j] * blk.W2.w[j * d + o];
+    C.out[t * d + o] = C.x1[t * d + o] + s;
+  }
+}
+/** Backward of blkFwd: dout = gradient of the loss w.r.t. out; writes the gradient w.r.t. xin into dxin (assigned, not accumulated). */
+function blkBwd(m, blk, dout, dxin, T) {
+  const { d, hidden } = m.cfg, C = blk.C;
+  C.du.fill(0, 0, T * hidden); C.dh.fill(0, 0, T * d);
+  for (let t = 0; t < T; t++) {
+    for (let o = 0; o < d; o++) blk.b2.g[o] += dout[t * d + o];
+    for (let j = 0; j < hidden; j++) {
+      let s = 0; for (let o = 0; o < d; o++) { const g = dout[t * d + o]; blk.W2.g[j * d + o] += C.a[t * hidden + j] * g; s += g * blk.W2.w[j * d + o]; }
+      C.du[t * hidden + j] = s * geluD(C.u[t * hidden + j]);
+    }
+    for (let j = 0; j < hidden; j++) {
+      const g = C.du[t * hidden + j]; blk.b1.g[j] += g;
+      for (let i = 0; i < d; i++) { blk.W1.g[i * hidden + j] += C.h2[t * d + i] * g; C.dh[t * d + i] += g * blk.W1.w[i * hidden + j]; }
+    }
+  }
+  C.dx1.set(dout.subarray(0, T * d));
+  lnBwd(C.dh, C.xh2, C.rs2, blk.ln2g.w, blk.ln2g.g, blk.ln2b.g, C.dx1, T, d, true);
+  C.dmix.set(C.dx1.subarray(0, T * d)); dxin.set(C.dx1.subarray(0, T * d));
+  attnBwdX(m.cfg, blk, C, T);
+  lnBwd(C.dh, C.xh1, C.rs1, blk.ln1g.w, blk.ln1g.g, blk.ln1b.g, dxin, T, d, true);
+}
+
 export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
   const { V, d, T, hidden, mix } = m.cfg, C = m.cache, util = m.util;
   for (let t = 0; t < T; t++) { const e = toks[t] * d, pp = t * d, o = t * d; for (let i = 0; i < d; i++) C.x0[o + i] = m.E.w[e + i] + m.P.w[pp + i]; }
@@ -536,7 +599,9 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
     let s = m.b2.w[o]; for (let j = 0; j < hidden; j++) s += C.a[t * hidden + j] * m.W2.w[j * d + o];
     C.x2[t * d + o] = C.x1[t * d + o] + s;
   }
-  lnFwd(C.x2, m.lnfg.w, m.lnfb.w, C.f, C.xhf, C.rsf, T, d);
+  let top = C.x2;
+  if (m.extra) for (const blk of m.extra) { blkFwd(m, blk, top, T); top = blk.C.out; }
+  lnFwd(top, m.lnfg.w, m.lnfb.w, C.f, C.xhf, C.rsf, T, d);
   let loss = 0;
   const Ew = m.E.w;
   if (gradScale) { C.dfin.fill(0, 0, T * d); }
@@ -555,8 +620,14 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
   }
   if (!gradScale) return loss;
   // backward
-  C.dx2.fill(0, 0, T * d);
-  lnBwd(C.dfin, C.xhf, C.rsf, m.lnfg.w, m.lnfg.g, m.lnfb.g, C.dx2, T, d, false);
+  if (m.extra) {
+    const E = m.extra, last = E[E.length - 1].C.dout; last.fill(0, 0, T * d);
+    lnBwd(C.dfin, C.xhf, C.rsf, m.lnfg.w, m.lnfg.g, m.lnfb.g, last, T, d, false);
+    for (let i = E.length - 1; i >= 0; i--) blkBwd(m, E[i], E[i].C.dout, i === 0 ? C.dx2 : E[i - 1].C.dout, T);
+  } else {
+    C.dx2.fill(0, 0, T * d);
+    lnBwd(C.dfin, C.xhf, C.rsf, m.lnfg.w, m.lnfg.g, m.lnfb.g, C.dx2, T, d, false);
+  }
   // MLP: x2 = x1 + a W2 + b2
   C.du.fill(0, 0, T * hidden); C.dh.fill(0, 0, T * d);
   for (let t = 0; t < T; t++) {
@@ -641,6 +712,7 @@ export function allocatedBytes(m) {
   let weights = 0, optimiser = 0, activations = 0, other = 0;
   for (const p of m.params) { weights += p.w.byteLength; optimiser += p.g.byteLength + p.m.byteLength + p.v.byteLength + (p.plast ? p.plast.byteLength : 0); }
   for (const a of Object.values(m.cache)) if (ArrayBuffer.isView(a)) activations += a.byteLength;
+  if (m.extra) for (const blk of m.extra) for (const a of Object.values(blk.C)) if (ArrayBuffer.isView(a)) activations += a.byteLength;
   for (const k of ['mask', 'vale', 'group', 'isDriven', 'qa', 'qCos', 'qSin', 'qaK', 'qbK', 'flat']) if (m[k]) other += m[k].byteLength;
   if (m.sig) for (const s of m.sig) other += s.byteLength;
   return { weights, optimiser, activations, other, total: weights + optimiser + activations + other };

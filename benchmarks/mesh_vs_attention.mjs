@@ -233,6 +233,8 @@ async function selfcheck() {
   };
   console.log('== 1. back-propagation vs finite differences (tiny model, float64) ==');
   gradcheck('attention', { mix: 'attn' });
+  gradcheck('attention, 2 layers', { mix: 'attn', layers: 2 });
+  gradcheck('attention, 3 layers, 4 heads (d=8, T=6)', { mix: 'attn', layers: 3, heads: 4 });
   gradcheck('no mixing', { mix: 'none' });
   gradcheck('GRU', { mix: 'gru', gruH: 8 });
   gradcheck('plain RNN', { mix: 'rnn', rnnH: 8 });
