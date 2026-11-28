@@ -1,3 +1,8 @@
+// LEGACY (kept, not deleted): superseded by benchmarks/harness.mjs, which is the one harness (one GRU, per-run commit + dirty flag,
+// serial timing via `--phase timing`, cost cross-check via `--phase flops`). This file has its own GRU (lib/res-lm.mjs) and its
+// own training loop and data handling, so NUMBERS FROM IT MUST NOT BE COMPARED WITH harness.mjs RESULTS. It records no commit per run.
+// Existing results under benchmarks/results/resource_compare/ stay where they are.
+//
 // Mesh vs attention vs GRU vs RNN, compared BY RESOURCES (training FLOPs, wall-clock, memory, inference cost, state), not parameters.
 //
 //   node benchmarks/resource_compare.mjs selfcheck              gradient checks (multi-layer attn / gru / rnn / mesh) + cost-model sanity
