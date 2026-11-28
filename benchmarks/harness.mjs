@@ -10,7 +10,13 @@
 //   node benchmarks/harness.mjs --phase exp4      fixed-complexity quantisation runs (fixed-params comes free from exp1)
 //   node benchmarks/harness.mjs --phase abl       feature ablations: each mechanism against its own off-switch
 //   node benchmarks/harness.mjs --phase prune     dense vs magnitude pruning vs random sparsity at the same connection count
+//   node benchmarks/harness.mjs --phase timing    serial single-core timing (pinned to core 0, one run at a time, warm-up excluded; --timing-seeds 3)
+//   node benchmarks/harness.mjs --phase flops     cross-check of the FLOPs estimate against lib/flops.mjs (no training)
 //   node benchmarks/harness.mjs --phase report    tables from the stored JSON
+//
+// Provenance: every stored run carries its own `provenance` ({commit, branch, dirty, dirtyPaths, dist, distTrainerMtime, loadavg1, at}),
+// taken inside the worker when the run executes. The file-level `commit` / `dirtyBenchmarkFiles` only describe when the file was created.
+// The report prints the commits the runs came from and says MIXED when they differ. One GRU: lib/tiny-lm.mjs (benchmarks/one-gru.test.mjs).
 //   node benchmarks/harness.mjs --phase all       everything, in order
 //
 // Options: --precision 8  --seeds 1,2,3,4,5  --steps 1500  --batch 8  --jobs 4  --file NAME  --quick (tiny budgets, smoke tests)
@@ -19,7 +25,7 @@
 // Results: benchmarks/results/harness/<commit>.json, or <NAME>.json with --file (runs are appended / replaced by spec).
 // Every number is from a run stored in that file; nothing is deleted, failed runs are kept with their error.
 import { spawn, execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
@@ -52,7 +58,9 @@ async function worker(spec) {
   const flopsPerStep = trainFlopsPerStep(spec.cfg, spec.batch);
   const w0 = m.mW ? Float64Array.from(m.mW.w) : null;
   const ckpt = new Set(); for (let i = 1; i <= 8; i++) ckpt.add(Math.max(1, Math.round(spec.steps * i / 8)));
-  const curve = []; let stepNs = 0n, tail = [];
+  // JIT warm-up is excluded from the timing figure msPerStepAfterWarmup: the first WARM steps are timed (msPerStep keeps them) but not averaged in.
+  const WARM = Math.min(25, Math.floor(spec.steps / 4));
+  const curve = []; let stepNs = 0n, warmNs = 0n, tail = [];
   // pruning (spec.prune = { mode: 'magnitude' | 'random-at' | 'random-init', keep, at }): element-level mask over the mesh's
   // source->target weights; masked entries (and their Adam moments) are zeroed and stay zero. Same kept count for every mode.
   const pr = spec.prune || null; let pmask = null;
@@ -78,7 +86,7 @@ async function worker(spec) {
     }
     applyStep(m, lrAt(step, spec.steps, spec.lr), step);
     if (pmask) applyMask();
-    stepNs += process.hrtime.bigint() - ts;
+    const dt = process.hrtime.bigint() - ts; stepNs += dt; if (step >= WARM) warmNs += dt;
     const l = ls / (spec.batch * T);
     if (!Number.isFinite(l)) return { ...spec, error: 'non-finite loss at step ' + step };
     if (step >= spec.steps - 50) tail.push(l);
@@ -111,22 +119,38 @@ async function worker(spec) {
     ...spec, params: m.params.reduce((s, p) => s + (p.name === 'mesh.w' ? m.mesh.N * (m.mesh.N - 1) * m.mesh.SD * m.mesh.SD : p.n), 0),
     complexityBits: cx.bits, complexityBitsExcludingFrozenRandom: cxEx.bits, perMechanism: cx.perMechanism, symmetryBitsIgnored: cx.symmetryBitsIgnored,
     valLoss, testLoss, uniLoss, heldOutBytes: ub, effectiveBits: effective_complexity(testLoss, uniLoss, ub), trainLossLast50: tail.reduce((x, y) => x + y, 0) / tail.length,
-    msPerStep: Number(stepNs) / 1e6 / spec.steps, flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
+    msPerStep: Number(stepNs) / 1e6 / spec.steps, warmupSteps: WARM, msPerStepAfterWarmup: Number(warmNs) / 1e6 / Math.max(1, spec.steps - WARM), flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
     latencyMsPerByte, peakRssMB: process.resourceUsage().maxRSS / 1024, ptqTestLoss: ptq, packedBytes: disk, curve,
     keptConnections: m.elemKept ?? null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
   };
 }
 
 // ---------------------------------------------------------------- pool + storage
-const key = (s) => JSON.stringify([s.tag, s.name, s.cfg, s.seed, s.steps, s.batch, s.lr, s.precision]);
+const key = (s) => JSON.stringify([s.tag, s.name, s.cfg, s.seed, s.steps, s.batch, s.lr, s.precision, !!s.serial]);
+// Serial runs (spec.serial, phase `timing`) are pinned to core 0 with taskset (util-linux, a system tool) and run one at a time.
+// If taskset is missing the run is NOT silently treated as pinned: the record says pinned:false.
+let TASKSET = null; const canPin = () => (TASKSET ??= (() => { try { execFileSync('taskset', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })());
 function runOne(spec) {
   return new Promise((res) => {
-    const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', Buffer.from(JSON.stringify(spec)).toString('base64'), '--dist', resolve(ROOT, opt('dist', 'dist'))], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const a = [fileURLToPath(import.meta.url), '--worker', Buffer.from(JSON.stringify(spec)).toString('base64'), '--dist', resolve(ROOT, opt('dist', 'dist'))];
+    const pin = !!spec.serial && canPin();
+    const p = pin ? spawn('taskset', ['-c', '0', process.execPath, ...a], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(process.execPath, a, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = ''; p.stdout.on('data', (c) => (out += c)); p.stderr.on('data', (c) => (err += c));
-    p.on('close', (code) => { try { res(JSON.parse(out.trim().split('\n').pop())); } catch { res({ ...spec, error: `worker exit ${code}: ${err.slice(-300)}` }); } });
+    p.on('close', (code) => { let r; try { r = JSON.parse(out.trim().split('\n').pop()); } catch { r = { ...spec, error: `worker exit ${code}: ${err.slice(-300)}` }; }
+      if (spec.serial) r.pinnedToCore0 = pin; res(r); });
   });
 }
 function git(...a) { try { return execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { return ''; } }
+/** Provenance of ONE run, taken inside the worker at the moment it runs (not once per result file). `dirty` = any uncommitted or
+ *  untracked change outside benchmarks/results; dirtyPaths lists up to 20 of them. distTrainerMtime tells which build the run used
+ *  (dist/ is gitignored, so its commit is unknowable; the mtime lets a reader compare it with the commit date). */
+function provenance() {
+  const st = git('status', '--porcelain', '--', '.', ':(exclude)benchmarks/results').split('\n').filter(Boolean);
+  const dist = resolve(ROOT, opt('dist', 'dist')); let distTrainerMtime = null;
+  try { distTrainerMtime = statSync(join(dist, 'models && skills', 'trainer.js')).mtime.toISOString(); } catch { /* no dist */ }
+  return { commit: git('rev-parse', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), dirty: st.length > 0, dirtyPaths: st.slice(0, 20), dist, distTrainerMtime,
+    loadavg1: os.loadavg()[0], at: new Date().toISOString() };
+}
 const commit = git('rev-parse', 'HEAD'), file = join(OUT, (FILE || (commit.slice(0, 10) || 'nogit')) + (QUICK ? '.quick' : '') + '.json');
 function load() {
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
@@ -135,12 +159,12 @@ function load() {
 function save(art) { mkdirSync(OUT, { recursive: true }); art.dirtyBenchmarkFiles = git('status', '--porcelain', '--', 'benchmarks').length > 0;
   art.sourceSha256 = createHash('sha256').update(['harness.mjs', 'lib/complexity.mjs', 'lib/sizing.mjs', 'lib/quant.mjs', 'lib/tiny-lm.mjs'].map((f) => readFileSync(join(HERE, f))).join('')).digest('hex').slice(0, 12);
   writeFileSync(file, JSON.stringify(art)); }
-async function runAll(art, specs) {
+async function runAll(art, specs, jobs = JOBS) {
   const have = new Map(art.runs.map((r) => [key(r), r])), todo = specs.filter((s) => !have.has(key(s)) || have.get(key(s)).error);
-  console.error(`${specs.length} runs, ${specs.length - todo.length} already stored, ${todo.length} to run (jobs ${JOBS})`);
+  console.error(`${specs.length} runs, ${specs.length - todo.length} already stored, ${todo.length} to run (jobs ${jobs})`);
   todo.sort((a, b) => trainFlopsPerStep(b.cfg, b.batch) * b.steps - trainFlopsPerStep(a.cfg, a.batch) * a.steps); // longest first
   let i = 0, done = 0;
-  await Promise.all(Array.from({ length: JOBS }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
+  await Promise.all(Array.from({ length: jobs }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
     art.runs = art.runs.filter((x) => key(x) !== key(s)); art.runs.push(r); save(art);
     console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : 'test ' + r.testLoss.toFixed(4) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
 }
@@ -272,6 +296,27 @@ async function phasePrune(art) {
   await runAll(art, specs);
 }
 
+/** Serial single-core timing (ported from resource_compare.mjs `timing`): one run at a time, pinned to core 0, nothing else of ours running.
+ *  Kept apart from the parallel throughput runs (tag `timing`, spec.serial = true, a different run key). Losses from these runs are not used
+ *  for comparisons; only msPerStepAfterWarmup / latency. Run it with nothing else on the machine: each run records loadavg1 at its start. */
+async function phaseTiming(art) {
+  const s = modelSet(MESH_L3, PREC), specs = [];
+  if (!Object.keys(art.lrChoice).some((k) => k.startsWith('L3:'))) console.error('WARNING: no tuned learning rates stored (run --phase lr first); timing does not depend on lr, but the stored losses will not be comparable.');
+  for (const seed of SEEDS.slice(0, +opt('timing-seeds', 3))) for (const [n, cfg] of Object.entries(s.models)) specs.push({ ...specOf('timing', n, cfg, seed, lrFor(art, `L3:${n}:p${PREC}`), PREC), serial: true });
+  await runAll(art, specs, 1);
+}
+
+/** Cross-check of the harness's cost estimate (6 x forward MACs x batch) against the finer analytic model in lib/flops.mjs. No training, no GRU of its own. */
+async function phaseFlops(art) {
+  const { trainStepFlops } = await import('./lib/flops.mjs');
+  const fam = (c) => ({ cfg: { fam: c.mix, d: c.d, hidden: c.hidden, T: c.T ?? BASE.T, L: 1, heads: c.heads ?? 4, H: c.gruH ?? c.rnnH ?? c.d, V: BASE.V, mesh: c.mesh } });
+  console.log(`training FLOPs per step at batch ${BATCH}: harness estimate (6 x MACs) vs lib/flops.mjs analytic model (different conventions; neither is a measurement)`);
+  console.log('level model  complexity_bits   6xMACs        flops.mjs     ratio');
+  for (const [i, mc] of LADDER.entries()) { const s = modelSet(mc, PREC);
+    for (const [n, c] of Object.entries(s.models)) { const e = trainFlopsPerStep(c, BATCH), a = trainStepFlops(fam(c).cfg, BATCH).total;
+      console.log(`L${i + 1}    ${n.padEnd(5)} ${String(s.bits).padStart(10)}   ${e.toExponential(2)}   ${a.toExponential(2)}   ${(a / e).toFixed(2)}`); } }
+}
+
 // ---------------------------------------------------------------- statistics + report
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 const sd = (a) => a.length < 2 ? 0 : Math.sqrt(a.reduce((s, x) => s + (x - mean(a)) ** 2, 0) / (a.length - 1));
@@ -290,7 +335,11 @@ function fitPower(xs, ys) { // L = A * C^-alpha by least squares in log-log; and
 function report(art) {
   const R = (tag, name, extra = () => true) => art.runs.filter((r) => r.tag === tag && r.name === name && !r.error && extra(r));
   const L3 = (n) => R('exp1', n);
-  console.log(`\n=== Experiment 1 + controls (${PREC}-bit, level 3, steps ${STEPS}) — held-out = test split (800 windows = 51,200 bytes), nats/byte ===`);
+  // provenance: every run carries the commit and dirty flag it ran on; say so plainly when they differ
+  const prov = new Map(); for (const r of art.runs) { const p = r.provenance; const k = p ? `${p.commit.slice(0, 10)}${p.dirty ? ' (dirty)' : ' (clean)'}` : 'no provenance (older run)'; prov.set(k, (prov.get(k) ?? 0) + 1); }
+  console.log(`runs by the commit they ran on: ${[...prov].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}${prov.size > 1 ? '  <-- MIXED: results come from more than one commit / tree state' : ''}`);
+  console.log(
+`\n=== Experiment 1 + controls (${PREC}-bit, level 3, steps ${STEPS}) — held-out = test split (800 windows = 51,200 bytes), nats/byte ===`);
   console.log('model'.padEnd(20) + 'n  params  complexity_bits  test loss mean ± sd [95% CI]                 ms/step  peakMB  effective bits (held-out)');
   for (const n of ['attn', 'gru', 'rnn', 'mesh', 'mesh-nocarry', 'mesh-frozen-mixing', 'no-mixing']) { const r = L3(n); if (!r.length) continue;
     console.log(`${n.padEnd(20)}${r.length}  ${String(r[0].params).padStart(6)}  ${String(r[0].complexityBits).padStart(10)}      ${ms(r.map((x) => x.testLoss))}   ${mean(r.map((x) => x.msPerStep)).toFixed(0).padStart(6)}  ${mean(r.map((x) => x.peakRssMB)).toFixed(0).padStart(5)}  ${mean(r.map((x) => x.effectiveBits)).toFixed(0)}  (unigram ${mean(r.map((x) => x.uniLoss)).toFixed(4)})`); }
@@ -342,6 +391,13 @@ function report(art) {
     for (const k of [0.3, 0.1]) for (const c of ['random-at', 'random-init']) { const a = PR(`magnitude@${k}`), b = PR(`${c}@${k}`); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
       console.log(`  keep ${k}: magnitude - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
   }
+  const TM = (n) => R('timing', n);
+  if (TM('mesh').length) {
+    console.log('\n=== Serial single-core timing (pinned to core 0, one run at a time, JIT warm-up excluded) ===');
+    console.log('model   n  ms/step after warm-up mean ± sd   inference ms/byte   pinned  max loadavg1 at start');
+    for (const n of ['attn', 'gru', 'rnn', 'mesh']) { const r = TM(n); if (!r.length) continue;
+      console.log(`${n.padEnd(7)} ${r.length}  ${mean(r.map((x) => x.msPerStepAfterWarmup)).toFixed(2)} ± ${sd(r.map((x) => x.msPerStepAfterWarmup)).toFixed(2)}            ${mean(r.map((x) => x.latencyMsPerByte)).toFixed(4)}            ${r.every((x) => x.pinnedToCore0) ? 'yes' : 'NO'}      ${Math.max(...r.map((x) => x.provenance?.loadavg1 ?? NaN)).toFixed(2)}`); }
+  }
   console.log('\n=== Experiment 3: size sweep (test loss, mean of 2 seeds) ===');
   const lv = [...new Set(art.runs.filter((r) => r.tag === 'exp3').map((r) => r.level))].sort();
   const pts = { attn: [], gru: [], rnn: [], mesh: [] };
@@ -368,9 +424,12 @@ function report(art) {
 
 // ---------------------------------------------------------------- main
 async function main() {
-  if (has('worker')) { const spec = JSON.parse(Buffer.from(opt('worker'), 'base64').toString()); process.stdout.write(JSON.stringify(await worker(spec)) + '\n'); return; }
+  if (has('worker')) { const spec = JSON.parse(Buffer.from(opt('worker'), 'base64').toString()); const r = await worker(spec); r.provenance = provenance(); process.stdout.write(JSON.stringify(r) + '\n'); return; }
+  const ph = opt('phase', 'report');
+  if (ph === 'flops') { UTIL = await loadUtil(); await phaseFlops(); return; }
   UTIL = await loadUtil(); selfcheck(UTIL);
-  const art = load(), ph = opt('phase', 'report');
+  const art = load();
+  if (ph === 'timing') await phaseTiming(art);
   if (ph === 'sizes' || ph === 'all') await phaseSizes(art);
   if (ph === 'lr') await phaseLR(art, [3]);
   if (ph === 'exp1' || ph === 'all') await phaseExp1(art);
@@ -380,7 +439,7 @@ async function main() {
   if (ph === 'abl' || ph === 'all') await phaseAbl(art);
   if (ph === 'prune' || ph === 'all') await phasePrune(art);
   save(art);
-  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune)$/.test(ph)) report(art);
+  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune|timing)$/.test(ph)) report(art);
   console.error('artifact: ' + file.slice(ROOT.length + 1));
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

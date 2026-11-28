@@ -1,3 +1,6 @@
+// LEGACY (kept, not deleted): the second GRU in this repo. benchmarks/harness.mjs uses lib/tiny-lm.mjs only; do not import this file
+// from it (benchmarks/one-gru.test.mjs enforces that). Numbers from models built here are not comparable with harness.mjs numbers.
+//
 // Multi-layer byte-level language model for the resource-matched comparison (benchmarks/resource_compare.mjs).
 //
 // Same skeleton as tiny-lm.mjs (embeddings + positions, pre-LN blocks, GELU MLP, tied output head, AdamW), now with
