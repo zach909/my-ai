@@ -8,7 +8,7 @@
  * (extension-builder/extensions/<name>.kx.json). Nothing can come back out of that file without its citation:
  * searchKnowledgeExtension() returns the passage and the formatted citation together.
  *
- * Rules this file keeps (see CLAUDE.md / AGENTS.md):
+ * Rules this file keeps (see AGENT.md / AGENTS.md):
  *   - Node built-ins only (node:crypto, node:fs, node:path). No third-party code.
  *   - No tokenizer. Passages are exact slices of the source text; search compares character 3-grams of the
  *     raw string. No word or subword vocabulary anywhere.

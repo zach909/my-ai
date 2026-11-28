@@ -43,7 +43,7 @@ This directory contains all project documentation organized by category.
 - CODE_TO_NET_SPEC.md - Code-to-Net compiler implementation specification (compiler pipeline, parsing, intermediate representation, graph generation, optimization, validation, execution, debugging, APIs, testing)
 
 ### Configuration & Guidelines
-- CLAUDE.md - Claude-specific configuration
+- AGENT.md - Claude-specific configuration
 - SECURITY.md - Security policies and guidelines
 - TESTING_GUIDE.md - Testing procedures and best practices
 - README.md - This file (project structure overview)

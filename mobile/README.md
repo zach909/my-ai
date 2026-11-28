@@ -98,7 +98,7 @@ Photos you send arrive on the PC in `~/.neuroclaw/captures/`: each one is a `.jp
 Build the APK:
 
 ```sh
-cd mobile/android
+cd Android/android
 echo "sdk.dir=/path/to/Android/sdk" > local.properties   # or set ANDROID_HOME
 gradle assembleDebug   # needs Gradle installed; this repo carries no wrapper (the wrapper jar is Gradle's own third-party binary)
 # -> app/build/outputs/apk/debug/app-debug.apk

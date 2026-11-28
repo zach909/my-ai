@@ -206,10 +206,6 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [v('test/core/neuro-build.test.ts'), v('test/core/weight-editor.test.ts'), v('test/core/task-training.test.ts')],
   },
   {
-    id: 'self-improvement', title: 'Self-improvement', description: 'Background agents that tune and create skills on this computer.',
-    implementation: ['scripts/self-improve.mjs', 'scripts/skill-agent.mjs', 'interface/self-improvement-data.ts', 'interface/platform/self-improvement-page.ts'],
-    routes: ['GET /api/self-improvement', 'GET /api/self-improvement/history', 'GET /api/self-improvement/server-status', 'POST /api/self-improvement/server/start', 'POST /api/self-improvement/server/stop'],
-    needs: [['localEngine', 'backgroundService']], tests: [v('test/core/self-improvement-server.test.ts'), n('test/platform/self-improvement-page.test.mjs')],
     id: 'self-improvement', title: 'Self-improvement', description: 'Background agents that tune and create skills on this computer. Self-debug: the AI finds what goes wrong in a net, looks at the weights behind it and their history, edits them a little through the weight editor, has a critic check whether it got better or worse, keeps or undoes the change and goes on; when weights cannot fix a wrong answer it makes a skill with the Extension Builder, and after enough skills proposes a plugin that is installed off until the owner approves it.',
     implementation: ['scripts/self-improve.mjs', 'scripts/skill-agent.mjs', 'models && skills/core/self-debug.ts', 'interface/self-debug-routes.ts', 'interface/platform/self-improvement-page.ts'],
     routes: ['GET /api/self-improvement/server-status', 'POST /api/self-improvement/server/start', 'POST /api/self-improvement/server/stop', 'GET /api/self-improvement/self-debug', 'GET /api/self-improvement/self-debug/sessions/:id', 'POST /api/self-improvement/self-debug/run', 'POST /api/self-improvement/self-debug/auto', 'POST /api/self-improvement/self-debug/plugins/:id'],
@@ -229,7 +225,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'mobile-apps', title: 'Phone apps', description: 'Native Android and iOS apps: on-phone brain, setup screen, and the shared interface (home chat and Settings) in a web view.',
-    implementation: ['mobile/android/app/src/main/java/ai/neuroclaw/app/WebActivity.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/MainActivity.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/Look.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/Pages.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/PromptButtons.kt', 'mobile/ios/NeuroClaw/WebAppView.swift', 'mobile/ios/NeuroClaw/ContentView.swift'],
+    implementation: ['Android/android/app/src/main/java/ai/neuroclaw/app/WebActivity.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/MainActivity.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/Look.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/Pages.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/PromptButtons.kt', 'mobile/ios/NeuroClaw/WebAppView.swift', 'mobile/ios/NeuroClaw/ContentView.swift'],
     routes: [],
     needs: [['localEngine'], ['remoteEngine']], tests: [n('test/platform/mobile-native.test.mjs'), n('test/platform/mobile-ui.test.mjs')], onlyOn: ['android', 'ios'],
   },
@@ -247,7 +243,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'system-assistant', title: 'Default digital assistant (Android)', description: 'NeuroClaw can be chosen under Settings > Default apps > Digital assistant app, the role Gemini holds, and then opens as a chat sheet from the power-button long press and the home gesture. Only the person can make the choice; there is no "Hey ..." wake word, which Android reserves for the phone\'s maker.',
-    implementation: ['mobile/android/app/src/main/java/ai/neuroclaw/app/AssistantService.kt', 'mobile/android/app/src/main/java/ai/neuroclaw/app/AssistActivity.kt', 'mobile/android/app/src/main/res/xml/voice_interaction_service.xml', 'mobile/android/app/src/main/AndroidManifest.xml'],
+    implementation: ['Android/android/app/src/main/java/ai/neuroclaw/app/AssistantService.kt', 'Android/android/app/src/main/java/ai/neuroclaw/app/AssistActivity.kt', 'Android/android/app/src/main/res/xml/voice_interaction_service.xml', 'Android/android/app/src/main/AndroidManifest.xml'],
     routes: [],
     needs: [['localEngine']], tests: [n('test/platform/mobile-native.test.mjs')], onlyOn: ['android'],
   },

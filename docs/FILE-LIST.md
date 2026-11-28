@@ -311,7 +311,7 @@ Pure-Python, stdlib-only implementation of the brain. Run the tests with `python
 | `docs/AI_NEURAL_NETWORK_BASICS.md` | Plain-language primer on neural networks, with each idea mapped to the file that implements it. |
 | `docs/ARCHITECTURE.md` | Main NeuroClaw / NeuroLang architecture document (≈1,700 lines). |
 | `docs/ASI_REQUIREMENTS.md` | List of the capabilities an ASI would need. |
-| `docs/CLAUDE.md` | Git workflow policy: `main` only, one branch per PR, no direct pushes. |
+| `docs/AGENT.md` | Git workflow policy: `main` only, one branch per PR, no direct pushes. |
 | `docs/CODE_TO_NET_SPEC.md` | Spec for the Code-to-Net compiler, which turns code into an equivalent neural net. |
 | `docs/COMPLETION_SUMMARY.md` | Phase-1 completion summary (historical status report). |
 | `docs/CONVERSATION_TRAINING_LOG.md` | Log of a real train-by-conversation session: what was tested, what broke, and what was fixed. |
@@ -463,7 +463,7 @@ Historical directory containing legacy configuration and data files. Most of the
 | File | What it does |
 |---|---|
 | `model && skills manager/AGENTS.md` | Agent instructions for the old `tinygpt/` Python training stack. The commands it lists refer to files that were removed. |
-| `model && skills manager/CLAUDE.md` | One-line pointer to `AGENTS.md`. |
+| `model && skills manager/AGENT.md` | One-line pointer to `AGENTS.md`. |
 | `model && skills manager/README.md` | README for the former TinyGPT/mesh Python model stack (mostly historical). |
 | `model && skills manager/main.py` | CLI entry point: `build` a NeuroLang program, `code2net`, or `netsearch`. |
 | `model && skills manager/example_experts.nl` | Sample NeuroLang program that declares code-analysis, search, and skill experts. |
