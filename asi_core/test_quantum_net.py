@@ -179,18 +179,33 @@ class BarrenPlateauTests(unittest.TestCase):
 
 
 class ToggleTests(unittest.TestCase):
+    # Explicitly off so each test starts classical; the default is tested separately.
     CORE = {"layers": [{"id": "a", "size": 8, "type": "SENSORY"}, {"id": "b", "size": 8, "type": "INTERNEURON"}],
-            "connection_probability": 0.3, "recurrent_connections": False}
+            "connection_probability": 0.3, "recurrent_connections": False,
+            "quantum": {"enabled": False}}
 
     def drive(self, core, steps=30):
         for _ in range(steps):
             core.update({"a": {f"a_n{i}": 1.0 for i in range(8)}}, dt=0.001)
 
-    def test_off_by_default(self):
+    def test_on_by_default(self):
         os.environ.pop("NEUROCLAW_QUANTUM", None)
-        core = NeuralCore(dict(self.CORE))
-        self.assertFalse(core.quantum_status()["enabled"])
-        self.assertTrue(all(l.quantum is None for l in core.layers.values()))
+        bare = {k: v for k, v in self.CORE.items() if k != "quantum"}
+        status = NeuralCore(bare).quantum_status()
+        self.assertTrue(status["enabled"])
+        self.assertEqual(set(status["layers"]), {"a", "b"})
+
+    def test_env_zero_turns_default_off(self):
+        bare = {k: v for k, v in self.CORE.items() if k != "quantum"}
+        for value in ("0", "false", "OFF"):
+            os.environ["NEUROCLAW_QUANTUM"] = value
+            try:
+                self.assertFalse(NeuralCore(dict(bare)).quantum_status()["enabled"])
+            finally:
+                del os.environ["NEUROCLAW_QUANTUM"]
+
+    def test_config_false_beats_default(self):
+        self.assertFalse(NeuralCore(dict(self.CORE)).quantum_status()["enabled"])
 
     def test_classical_path_unchanged_by_refactor(self):
         from asi_core import Neuron
@@ -227,14 +242,9 @@ class ToggleTests(unittest.TestCase):
             core.set_quantum(True, layers=["nope"])
         self.assertFalse(core.quantum_status()["enabled"])
 
-    def test_config_and_env_switch(self):
+    def test_config_settings_applied(self):
         core = NeuralCore({**self.CORE, "quantum": {"enabled": True, "max_qubits": 4}})
-        self.assertTrue(core.quantum_status()["enabled"])
-        os.environ["NEUROCLAW_QUANTUM"] = "1"
-        try:
-            self.assertTrue(NeuralCore(dict(self.CORE)).quantum_status()["enabled"])
-        finally:
-            del os.environ["NEUROCLAW_QUANTUM"]
+        self.assertEqual(core.layers["a"].quantum.config.max_qubits, 4)
 
 
 if __name__ == "__main__":
