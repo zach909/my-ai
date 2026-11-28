@@ -68,3 +68,9 @@ Status: ✅ done · 🔨 in progress · ⏳ to do
 
 - ✅ **Wake-sleep islands in the main code** (owner asked 2026-11-28 to move what only Android had into the main folder). `asi_core/island_mesh.py` is a stdlib-only port of the phone engine's `IslandMesh.kt` (growing islands, wake/sleep, pruning, dreaming, sense of self, save/load), with `asi_core/test_island_mesh.py` (15 tests). The Kotlin original is untouched. Not wired into the web server or chat yet.
 - ✅ **Hubs** (owner asked 2026-11-28). `NeuralMesh(hub_topology=True)` in `asi_core/neural_mesh.py`: one hub per expert group, spokes link only to their hub, information between groups travels through hubs. Opt-in; the default mesh is unchanged. Hubs are static (lowest-id hidden neuron per group); adaptive hubs are not built.
+- ✅ **Net search, quantum, hyperdimensional, animation** (owner asked 2026-11-28; nothing removed).
+  - Net search is homed in the extension builder: `/api/builder/netsearch-generate`, CLI `builder nsearch`; old routes stay as aliases.
+  - Quantum waves are behind `NEUROCLAW_QUANTUM_WAVES=1`; the quantum circuit (`pqc`) is the only engine otherwise.
+  - Hyperdimensional: `full_connections=True`, `connection_vector` / `decode_connections` and `prune()` in `asi_core/hyperdim_thinking.py` (opt-in, default sparse).
+  - Quantum wiki animation now shows qubit wires, gates, entangling links and a measurement instead of two waves.
+  - Hubs: already opt-in in Python (`hub_topology=True`); left as is, as asked. The live TypeScript mesh is still all-to-all.
