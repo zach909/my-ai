@@ -9,7 +9,7 @@ text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',
 .code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#efd0c8}
 .pill{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.22);stroke-width:1.5}
 .ln{fill:none;stroke:rgba(255,228,218,.22);stroke-width:1.5}
-.draw{fill:none;stroke:rgba(255,228,218,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 6s ease-in-out 0s infinite both}
+.draw{fill:none;stroke:rgba(255,228,218,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 3s ease-in-out 0s infinite both}
 .dot{fill:#efd0c8;opacity:0}
 .node{fill:#c98476}
 .stage{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.3);stroke-width:1.5}
@@ -40,6 +40,6 @@ text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',
 <rect width="480" height="270" rx="32" fill="url(#bg-ai-os-mode)"/>
 <rect x=".75" y=".75" width="478.5" height="268.5" rx="31.5" fill="none" stroke="rgba(255,228,218,.2)"/>
 <text class="ttl" x="26" y="38">AI OS mode</text>
-<rect class="pill" x="20" y="111" width="136" height="58" rx="29" style="animation:lit 2.4s ease-in-out 0s infinite both"/><text class="lbl" style="font-size:13px" x="88" y="140">Sign in</text><line class="ln" x1="156" y1="140" x2="172" y2="140"/><circle class="dot" cx="160" cy="140" r="4.5" style="--dx:8px;--dy:0px;animation:go 2.4s linear 0s infinite both"/><rect class="pill" x="172" y="111" width="136" height="58" rx="29" style="animation:lit 2.4s ease-in-out 0.8s infinite both"/><text class="lbl" style="font-size:13px" x="240" y="140">Engine starts</text><line class="ln" x1="308" y1="140" x2="324" y2="140"/><circle class="dot" cx="312" cy="140" r="4.5" style="--dx:8px;--dy:0px;animation:go 2.4s linear 0.8s infinite both"/><rect class="pill" x="324" y="111" width="136" height="58" rx="29" style="animation:lit 2.4s ease-in-out 1.6s infinite both"/><text class="lbl" style="font-size:13px" x="392" y="140">Window opens</text>
+<rect class="pill" x="20" y="111" width="136" height="58" rx="29" style="animation:lit 1.2s ease-in-out 0s infinite both"/><text class="lbl" style="font-size:13px" x="88" y="140">Sign in</text><line class="ln" x1="156" y1="140" x2="172" y2="140"/><circle class="dot" cx="160" cy="140" r="4.5" style="--dx:8px;--dy:0px;animation:go 1.2s linear 0s infinite both"/><rect class="pill" x="172" y="111" width="136" height="58" rx="29" style="animation:lit 1.2s ease-in-out 0.4s infinite both"/><text class="lbl" style="font-size:13px" x="240" y="140">Engine starts</text><line class="ln" x1="308" y1="140" x2="324" y2="140"/><circle class="dot" cx="312" cy="140" r="4.5" style="--dx:8px;--dy:0px;animation:go 1.2s linear 0.4s infinite both"/><rect class="pill" x="324" y="111" width="136" height="58" rx="29" style="animation:lit 1.2s ease-in-out 0.8s infinite both"/><text class="lbl" style="font-size:13px" x="392" y="140">Window opens</text>
 <text class="cap" x="240" y="257" text-anchor="middle">The engine is already running before you open a window</text>
 </svg>
