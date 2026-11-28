@@ -136,18 +136,20 @@ const files = {};
 `;
 }
 
-// ---- 1. neural mesh ----
+// ---- 1. neural mesh: neurons link through hubs, not to every other neuron ----
 {
-  const N = [[90, 90], [90, 170], [150, 130], [200, 70], [200, 190], [260, 130], [320, 80], [320, 180], [390, 130], [240, 40], [240, 220]];
-  const E = [[0, 2], [1, 2], [2, 3], [2, 4], [3, 5], [4, 5], [5, 6], [5, 7], [6, 8], [7, 8], [3, 9], [4, 10], [9, 6], [10, 7], [0, 3], [1, 4]];
-  const edges = E.map(([a, b], i) => `<line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="line"/><line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="sig" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`).join('');
-  const nodes = N.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" class="node" style="animation-delay:${(i * 0.31).toFixed(2)}s"/>`).join('');
+  const hubs = [{ x: 165, a: [100, 140, 180, 220, 260] }, { x: 315, a: [80, 40, 0, -40, -80] }], hy = 122;
+  const leaves = hubs.flatMap((h) => h.a.map((d) => [h.x, h.x + 84 * Math.cos((d * Math.PI) / 180), hy + 66 * Math.sin((d * Math.PI) / 180)]));
+  const edge = (x1, y1, x2, y2, i, w = '') => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="line"${w}/><line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="sig" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`;
+  const edges = leaves.map(([hx, x, y], i) => edge(x, y, hx, hy, i)).join('') + edge(165, hy, 315, hy, 3, ' style="stroke-width:3"');
+  const nodes = leaves.map(([, x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" class="node" style="animation-delay:${(i * 0.31).toFixed(2)}s"/>`).join('')
+    + hubs.map((h) => `<circle cx="${h.x}" cy="${hy}" r="18" fill="${C.coral}" stroke="${C.soft}" stroke-width="2"/>`).join('');
   files['docs/media/mesh.svg'] = card({
-    id: 'mesh', title: 'Neural mesh: every neuron talks to its neighbours and signals flow between them', caption: 'Neural mesh: every neuron talks to every other',
-    css: `@keyframes flow{to{stroke-dashoffset:-24}}@keyframes pulse{0%,100%{fill:${C.deep};r:8}50%{fill:${C.soft};r:11}}
+    id: 'mesh', title: 'Neural mesh: neurons link through hubs that relay their signals', caption: 'Neural mesh: neurons link through hubs',
+    css: `@keyframes flow{to{stroke-dashoffset:-24}}@keyframes pulse{0%,100%{fill:${C.deep};r:7}50%{fill:${C.soft};r:10}}
 .sig{fill:none;stroke:${C.coral};stroke-width:2.5;stroke-dasharray:4 20;stroke-linecap:round;animation:flow 1.6s linear infinite}
 .node{fill:${C.deep};animation:pulse 3s ease-in-out infinite}`,
-    body: `<g transform="translate(0,-8)">${edges}${nodes}</g>`,
+    body: `<g transform="translate(0,8)">${edges}${nodes}</g>`,
   });
 }
 
@@ -239,11 +241,10 @@ files['docs/media/private.svg'] = card({
 }
 
 // ---- download buttons: images, because GitHub cannot style a link in README.md ----
+// Only files that really exist get a button. Desktop and Chrome installers are not published yet (the GitHub
+// releases hold the three Android .apk files only); add their buttons back when a release carries them.
 const BUTTONS = [
-  ['linux-deb', 'Download .deb', true], ['linux-tar', 'Download .tar.gz', false],
-  ['windows-exe', 'Download .exe', true], ['windows-zip', 'Download .zip', false],
-  ['macos-dmg', 'Download .dmg', true], ['macos-zip', 'Download .zip', false],
-  ['android-apk', 'Download .apk', true], ['chrome-zip', 'Download .zip', true],
+  ['android-apk', 'Download .apk', true],
   ['source-zip', 'Source code .zip', false],
 ];
 for (const [id, label, primary] of BUTTONS) {
@@ -259,23 +260,22 @@ for (const [id, label, primary] of BUTTONS) {
 }
 
 // ---- the HTML README ----
-const DL = `${APP_URL}/releases/latest/download`;
+// Real files only (checked against the repository's releases): the three Android .apk files and the source archive.
+const REL = `${APP_URL}/releases/download`;
 const downloads = [
-  ['Linux', 'Debian, Ubuntu, Chromebook Linux', [['.deb', 'neuroclaw-linux-x64.deb'], ['.tar.gz', 'neuroclaw-linux-x64.tar.gz']], true],
-  ['Windows', 'Installs for your user only', [['.exe', 'neuroclaw-windows-x64.exe'], ['.zip', 'neuroclaw-windows-x64.zip']]],
-  ['macOS', 'Apple silicon', [['.dmg', 'neuroclaw-macos-arm64.dmg'], ['.zip', 'neuroclaw-macos-arm64.zip']]],
-  ['Android', 'Sideload the .apk', [['.apk', 'neuroclaw-android-any.apk']]],
-  ['Chrome', 'Chrome extension', [['.zip', 'neuroclaw-chrome-extension.zip']]],
+  ['Android', 'Sideload the .apk', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`], ['older build .apk', `${REL}/neuroclaw-android-old.apk/old.apk`], ['website wrapper .apk', `${REL}/neuroclaw-android-website.apk/website.apk`]]],
+  ['Source code', 'Run it with npm run app on Linux (Debian)', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
+  ['Linux, Windows, macOS, Chrome', 'No installer is published yet. Run it from source.', []],
 ];
 const features = [
-  ['mesh', 'Neural mesh', 'Fully connected neurons that talk to each other, with signals you can watch travel.'],
+  ['mesh', 'Neural mesh', 'Neurons linked through hubs that relay each signal, which you can watch travel.'],
   ['experts', 'Mixture of experts', 'A router wakes only the specialist that fits the request, so it stays fast and small.'],
   ['bits', 'Raw bits, no tokenizer', 'Text, audio and images all enter the mesh as the bits they already are.'],
   ['learning', 'Self-improving', 'Patterns that keep repeating are promoted to permanent skills; repeated mistakes are penalised.'],
   ['private', 'Local-first and private', 'One engine on your computer in its own window. No account, no cloud, no open network port.'],
   ['extensions', 'Extensions and skills', 'Plug a skill in, change it or combine it without touching the core.'],
 ];
-const dlHtml = downloads.map(([os, note, links, primary]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${DL}/${f}" download>Download ${label}</a>`).join('')}</div></div>`).join('\n');
+const dlHtml = downloads.map(([os, note, links, primary]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${f}">Download ${label}</a>`).join('')}</div></div>`).join('\n');
 const featHtml = features.map(([f, h, p]) => `<article class="card feat reveal"><img src="media/${f}.svg" alt="${h}" width="480" height="300" loading="lazy"><h3>${h}</h3><p class="dim">${p}</p></article>`).join('\n');
 
 files['docs/index.html'] = `<!doctype html>
@@ -338,7 +338,7 @@ code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 <section class="downloads" aria-label="Downloads">
 ${dlHtml}
 </section>
-<p class="dim" style="text-align:center;margin-top:14px">Each button takes the newest published release. On iPhone and iPad it is not available yet.</p>
+<p class="dim" style="text-align:center;margin-top:14px">Every button points at a file that exists today. Desktop installers and the Chrome extension are not published yet, and iPhone and iPad are not available.</p>
 
 <h2>What it does</h2>
 <section class="features">

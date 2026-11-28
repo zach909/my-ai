@@ -9,33 +9,15 @@
 
 ## Download
 
-Click a button. Open it like any other app: no terminal, no browser.
-
-<p><b>Linux</b><br><sub>Debian, Ubuntu, Chromebook Linux</sub><br>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-linux-x64.deb"><img src="docs/media/btn-linux-deb.svg" alt="Download .deb" width="224"></a>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-linux-x64.tar.gz"><img src="docs/media/btn-linux-tar.svg" alt="Download .tar.gz" width="224"></a>
-</p>
-
-<p><b>Windows</b><br><sub>installs for you only</sub><br>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-windows-x64.exe"><img src="docs/media/btn-windows-exe.svg" alt="Download .exe" width="224"></a>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-windows-x64.zip"><img src="docs/media/btn-windows-zip.svg" alt="Download .zip" width="224"></a>
-</p>
-
-<p><b>macOS</b><br><sub>Apple silicon</sub><br>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-macos-arm64.dmg"><img src="docs/media/btn-macos-dmg.svg" alt="Download .dmg" width="224"></a>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-macos-arm64.zip"><img src="docs/media/btn-macos-zip.svg" alt="Download .zip" width="224"></a>
-</p>
+Android has a ready download. For everything else, run it from source (Linux, particularly Debian, is the main target).
 
 <p><b>Android</b><br><sub>sideload</sub><br>
-<a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk"><img src="docs/media/btn-android-apk.svg" alt="Download .apk" width="224"></a>
-<br><sub>Other Android builds: <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">website wrapper (.apk)</a></sub>
-</p>
+<a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk"><img src="docs/media/btn-android-apk.svg" alt="Download .apk" width="224"></a><br>
+<sub>Other Android builds: <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">website wrapper (.apk)</a></sub></p>
 
-<p><b>Chrome / Chromebook</b><br><sub>extension</sub><br>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-chrome-extension.zip"><img src="docs/media/btn-chrome-zip.svg" alt="Download .zip" width="224"></a>
-</p>
+<p><b>Linux, Windows, macOS and Chrome</b><br><sub>No installer is published yet, so there is no download button. Run it from the source below.</sub></p>
 
-<p>No installer yet? <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>npm run app</code>)</p>
+<p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>npm run app</code>)</p>
 
 iPhone and iPad: not available yet. All platforms and what each can do: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
@@ -85,7 +67,7 @@ Every page in the [wiki](wiki/Home.md) has its own animation. Click one to open 
 <p align="center">
 <a href="wiki/MoE.md"><img src="docs/media/wiki/moe.svg" alt="Net-Skill Routing: Only the regions that match the input switch on" width="400"></a>
 <a href="wiki/Auto-Route.md"><img src="docs/media/wiki/auto-route.svg" alt="Auto Route: Picks effort, where to answer and how many islands run" width="400"></a>
-<a href="wiki/Neuron-Mesh.md"><img src="docs/media/wiki/neuron-mesh.svg" alt="Neuron Mesh: Every neuron can reach every other in a few settle ticks" width="400"></a>
+<a href="wiki/Neuron-Mesh.md"><img src="docs/media/wiki/neuron-mesh.svg" alt="Neuron Mesh: Neurons link through hubs that relay signals" width="400"></a>
 <a href="wiki/Hyperdimensional.md"><img src="docs/media/wiki/hyperdimensional.svg" alt="Hyper-Dimensional Thinking: Each neuron carries several internal states at once" width="400"></a>
 <a href="wiki/Zip-IO.md"><img src="docs/media/wiki/zip-io.svg" alt="Zip I/O Loop: Compressed input and output run as circular buffers" width="400"></a>
 <a href="wiki/Quantum-Net.md"><img src="docs/media/wiki/quantum-net.svg" alt="Quantum Neural Net: Gates entangle qubits, then a measurement reads them" width="400"></a>
