@@ -66,3 +66,32 @@ is smaller than the seed standard deviation (the harness's `verdict`).
 | shipped hand-set head vs unigram | within +/-0.02 (it barely moves) | 80% |
 | predict() n-gram vs blend | blend better than n-gram alone | 85% |
 | blend vs blend-with-unigram control | at least 70% of the blend's gain also appears with the unigram control | 55% |
+
+---
+
+# Addendum: arms added by the consolidation session (written 2026-11-28, committed before any of these arms was run)
+
+**What I had seen when writing this (not blind):** a 40-step smoke run of the harness (all models within 0.06 of each other at 3.33-3.41, i.e.
+nothing learned yet, uninformative); the gradient/equivalence/wiring selfcheck (all pass, including "vale is in the learning path");
+and, from debugging the SynapseGraph port on 120-600 steps, the activity profile of the mesh: the driven neuron sits at its maximum
+and the other seven neurons sit at 0.05-0.15 of it (0.7-1.0 once normalised within their own layer). No loss numbers from these arms.
+
+| Quantity | Prediction | Confidence |
+|---|---|---|
+| attention capacity sweep (widths 16-40, heads 1-8, complexity matched) | best variant by validation loss is within noise of the baseline attention (|diff| < 0.02) | 60% |
+| attention head count (1, 2, 4, 8 at d=32) | no effect beyond noise (heads add no parameters) | 65% |
+| mesh vs best attention variant | same verdict as mesh vs baseline attention (the capacity sweep does not change who wins) | 75% |
+| best LR vs budget | best rate at 3,000 steps is <= the best rate at 150 steps for every model | 70% |
+| regret of the 150-step rate at 3,000 steps | < 0.02 validation nats for every model | 55% |
+| Vale: uniform 0.5 vs full (ledger) | within noise | 60% |
+| Vale: hot neuron moved from 1 to 5 (static) vs hot at 1 | within noise (the hard-coded index is arbitrary; if so the static-Vale ablation is not testing anything specific to neuron 1) | 70% |
+| Vale: static vs off | within noise | 55% |
+| SynapseGraph port, layer-relative activity (primary arm) | deletes 2-20 of the 56 blocks in 1,500 steps | 60% |
+| port vs dense (test loss) | within noise | 65% |
+| port vs magnitude / random pruning at the same final block count | within noise | 70% |
+| port, literal global-peak activity | collapses: fewer than 10 blocks kept at the end and test loss moves toward the no-mixing floor | 85% |
+| port without Hebbian strengthening vs with | within noise | 60% |
+| cost, serial single core, level 3 | mesh trains slower per step than GRU and RNN by more than 20% | 70% |
+| analytic FLOPs vs measured time | analytic FLOP ratios predict the measured time ratios between models to within 40% | 50% |
+| persistent inference state | mesh needs ~8x less than attention at T=64 (520 vs 4,096 f32 elements) | 95% (it is arithmetic) |
+| complexity_bits vs parameter count | equal to parameters x precision to within 1%; the structure terms are well under 1% | 90% |

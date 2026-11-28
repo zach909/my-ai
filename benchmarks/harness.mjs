@@ -165,7 +165,7 @@ function runOne(spec) {
 }
 function git(...a) { try { return execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { return ''; } }
 // a run is 'dirty' if any tracked or new source file outside benchmarks/results differs from the commit it records
-function isDirty() { return git('status', '--porcelain', '--untracked-files=normal').split('\n').some((l) => l.trim() && !/benchmarks\/results\//.test(l)); }
+function isDirty() { return git('status', '--porcelain', '--untracked-files=normal').split('\n').some((l) => l.trim() && !/benchmarks\/(results\/|REPORT\.md)/.test(l)); }
 const commit = git('rev-parse', 'HEAD'), file = join(OUT, (FILE || (commit.slice(0, 10) || 'nogit')) + (QUICK ? '.quick' : '') + '.json');
 function load() {
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
