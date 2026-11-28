@@ -136,18 +136,20 @@ const files = {};
 `;
 }
 
-// ---- 1. neural mesh ----
+// ---- 1. neural mesh: neurons link through hubs, not to every other neuron ----
 {
-  const N = [[90, 90], [90, 170], [150, 130], [200, 70], [200, 190], [260, 130], [320, 80], [320, 180], [390, 130], [240, 40], [240, 220]];
-  const E = [[0, 2], [1, 2], [2, 3], [2, 4], [3, 5], [4, 5], [5, 6], [5, 7], [6, 8], [7, 8], [3, 9], [4, 10], [9, 6], [10, 7], [0, 3], [1, 4]];
-  const edges = E.map(([a, b], i) => `<line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="line"/><line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="sig" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`).join('');
-  const nodes = N.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" class="node" style="animation-delay:${(i * 0.31).toFixed(2)}s"/>`).join('');
+  const hubs = [{ x: 165, a: [100, 140, 180, 220, 260] }, { x: 315, a: [80, 40, 0, -40, -80] }], hy = 122;
+  const leaves = hubs.flatMap((h) => h.a.map((d) => [h.x, h.x + 84 * Math.cos((d * Math.PI) / 180), hy + 66 * Math.sin((d * Math.PI) / 180)]));
+  const edge = (x1, y1, x2, y2, i, w = '') => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="line"${w}/><line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="sig" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`;
+  const edges = leaves.map(([hx, x, y], i) => edge(x, y, hx, hy, i)).join('') + edge(165, hy, 315, hy, 3, ' style="stroke-width:3"');
+  const nodes = leaves.map(([, x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" class="node" style="animation-delay:${(i * 0.31).toFixed(2)}s"/>`).join('')
+    + hubs.map((h) => `<circle cx="${h.x}" cy="${hy}" r="18" fill="${C.coral}" stroke="${C.soft}" stroke-width="2"/>`).join('');
   files['docs/media/mesh.svg'] = card({
-    id: 'mesh', title: 'Neural mesh: every neuron talks to its neighbours and signals flow between them', caption: 'Neural mesh: every neuron talks to every other',
-    css: `@keyframes flow{to{stroke-dashoffset:-24}}@keyframes pulse{0%,100%{fill:${C.deep};r:8}50%{fill:${C.soft};r:11}}
+    id: 'mesh', title: 'Neural mesh: neurons link through hubs that relay their signals', caption: 'Neural mesh: neurons link through hubs',
+    css: `@keyframes flow{to{stroke-dashoffset:-24}}@keyframes pulse{0%,100%{fill:${C.deep};r:7}50%{fill:${C.soft};r:10}}
 .sig{fill:none;stroke:${C.coral};stroke-width:2.5;stroke-dasharray:4 20;stroke-linecap:round;animation:flow 1.6s linear infinite}
 .node{fill:${C.deep};animation:pulse 3s ease-in-out infinite}`,
-    body: `<g transform="translate(0,-8)">${edges}${nodes}</g>`,
+    body: `<g transform="translate(0,8)">${edges}${nodes}</g>`,
   });
 }
 
@@ -266,7 +268,7 @@ const downloads = [
   ['Linux, Windows, macOS, Chrome', 'No installer is published yet. Run it from source.', []],
 ];
 const features = [
-  ['mesh', 'Neural mesh', 'Fully connected neurons that talk to each other, with signals you can watch travel.'],
+  ['mesh', 'Neural mesh', 'Neurons linked through hubs that relay each signal, which you can watch travel.'],
   ['experts', 'Mixture of experts', 'A router wakes only the specialist that fits the request, so it stays fast and small.'],
   ['bits', 'Raw bits, no tokenizer', 'Text, audio and images all enter the mesh as the bits they already are.'],
   ['learning', 'Self-improving', 'Patterns that keep repeating are promoted to permanent skills; repeated mistakes are penalised.'],

@@ -45,17 +45,17 @@ const PAGES = [
 
   ['MoE.md', 'Foreground', 'split', 'Net-Skill Routing', ['Input', 'Skill A', 'Skill B', 'Skill C'], 'Only the regions that match the input switch on'],
   ['Auto-Route.md', 'Foreground', 'dial', 'Auto Route', ['Instant', 'Optimize'], 'Picks effort, where to answer and how many islands run'],
-  ['Neuron-Mesh.md', 'Foreground', 'mesh', 'Neuron Mesh', ['every neuron'], 'Every neuron can reach every other in a few settle ticks'],
-  ['Hyperdimensional.md', 'Foreground', 'wave', 'Hyper-Dimensional Thinking', ['state A', 'state B', 'state C'], 'Each neuron carries several internal states at once'],
+  ['Neuron-Mesh.md', 'Foreground', 'hubs', 'Neuron Mesh', ['hub'], 'Neurons link through hubs that relay signals'],
+  ['Hyperdimensional.md', 'Foreground', 'states', 'Hyper-Dimensional Thinking', ['state A', 'state B', 'state C'], 'Each neuron carries several internal states at once'],
   ['Zip-IO.md', 'Foreground', 'cycle', 'Zip I/O Loop', ['zipped in', 'mesh', 'zipped out'], 'Compressed input and output run as circular buffers'],
-  ['Quantum-Net.md', 'Foreground', 'wave', 'Quantum Neural Net', ['wave 1', 'wave 2', 'interference'], 'Phase-aligned neurons reinforce each other'],
+  ['Quantum-Net.md', 'Foreground', 'interfere', 'Quantum Neural Net', ['wave 1', 'wave 2', 'interference'], 'Phase-aligned neurons reinforce each other'],
   ['Prompt-Memory.md', 'Foreground', 'shrink', 'Prompt Memory', ['big archive', 'stand-in'], 'A small stand-in makes the mesh say the same thing'],
   ['Zip-Workspace.md', 'Foreground', 'bits', 'Zip Workspace (draft)', ['three output neurons', '0 · 1 · ramp'], 'Design draft: the agent works through the Zip Loop doorway'],
   ['Yes-No-Questions.md', 'Foreground', 'sort', 'Yes/No Questions', ['Your text', 'yes', 'no'], 'Teach examples, then answer yes or no with a probability'],
-  ['Net-Search.md', 'Foreground', 'sort', 'Net Search', ['definition', 'match', 'no match'], 'Search the mesh, then train a small net to reproduce it'],
+  ['Net-Search.md', 'Foreground', 'flow', 'Net Search', ['definition', 'search', 'train', 'reproduce'], 'Search the mesh, then train a small net to reproduce it'],
   ['Referee.md', 'Foreground', 'gate', 'Referee', ['claim in', 'verified out'], 'An independent check that never trusts the wording'],
 
-  ['Builder.md', 'Extension system', 'flow', 'Extension Builder', ['Spec', 'Train', 'Save', 'Quantize', 'Install'], 'Save without quantization, install with it'],
+  ['Builder.md', 'Extension system', 'build', 'Extension Builder', ['Spec', 'Train', 'Save', 'Quantize', 'Install', 'match', 'no match'], 'Save without quantization, install with it'],
   ['Plugins.md', 'Extension system', 'hub', 'Plugins', ['Plugins', 'Hardware', 'Apps', 'Data', 'Services'], 'API connections that drop in without rewiring the mesh'],
   ['Skills.md', 'Extension system', 'grow', 'Skills', ['Coding', 'Math', 'Writing', 'Search'], 'Expert modules that join the mixture when they are needed'],
   ['Code-to-Net.md', 'Extension system', 'typing', 'Code-to-Net', ['for (i) sum += x', 'learn the function', 'a neuron to call'], 'Code is learned as a function, then called like a neuron'],
@@ -114,8 +114,8 @@ const legend = (items, sep = '  ·  ') => `<text class="cap" x="240" y="62" text
 // ---- motifs: each returns { css, body } --------------------------------------
 const MOTIFS = {
   /** A row of labelled stages; a signal runs from each stage to the next. */
-  flow(L) {
-    const n = L.length, gap = 16, pw = (440 - gap * (n - 1)) / n, cy = 140, ph = 58, size = n >= 5 ? 12 : 13;
+  flow(L, o = {}) {
+    const n = L.length, gap = 16, pw = (440 - gap * (n - 1)) / n, cy = o.cy ?? 140, ph = o.ph ?? 58, size = n >= 5 ? 12 : 13;
     let body = '';
     for (let i = 0; i < n; i++) {
       const x = 20 + i * (pw + gap);
@@ -360,6 +360,72 @@ const MOTIFS = {
     [130, 160].forEach((y, k) => {
       body += `<circle class="dot" cx="254" cy="${y}" r="4.5" style="--dx:180px;--dy:0px;${A('go', 3.2, 1.6 + k * 1.6, 'linear')}"/>`;
     });
+    return { css: '', body };
+  },
+
+  /** Two hubs joined to each other; each relays the signals of the neurons around it. No neuron is wired to every other. */
+  hubs(L) {
+    const hubs = [{ x: 165, a: [100, 140, 180, 220, 260] }, { x: 315, a: [80, 40, 0, -40, -80] }], cy = 140;
+    let body = `<line class="ln" x1="165" y1="${cy}" x2="315" y2="${cy}" style="stroke-width:3"/>`;
+    let k = 0;
+    for (const h of hubs) {
+      for (const deg of h.a) {
+        const lx = h.x + 82 * Math.cos(rad(deg)), ly = cy + 62 * Math.sin(rad(deg));
+        body += `<line class="ln" x1="${r1(h.x)}" y1="${cy}" x2="${r1(lx)}" y2="${r1(ly)}"/>`
+          + `<circle class="dot" cx="${r1(lx)}" cy="${r1(ly)}" r="3.5" style="--dx:${r1(h.x - lx)}px;--dy:${r1(cy - ly)}px;${A('go', 2.6, k * 0.5, 'linear')}"/>`
+          + `<circle class="node fb" cx="${r1(lx)}" cy="${r1(ly)}" r="6" style="${A('pulse', 3, k * 0.4)}"/>`;
+        k++;
+      }
+    }
+    body += `<circle class="dot" cx="165" cy="${cy}" r="4.5" style="--dx:150px;--dy:0px;${A('go', 2.6, 0.4, 'linear')}"/>`
+      + `<circle class="dot" cx="315" cy="${cy}" r="4.5" style="--dx:-150px;--dy:0px;${A('go', 2.6, 1.7, 'linear')}"/>`;
+    for (const h of hubs) body += `<circle cx="${h.x}" cy="${cy}" r="17" fill="#c9ced8" stroke="#eef1f5" stroke-width="2"/>`;
+    body += `<text class="cap" x="240" y="${cy - 14}" text-anchor="middle">${esc(L[0])}</text>`;
+    return { css: '', body };
+  },
+
+  /** One neuron holding several internal states: three rings tilt and turn around it, each ring one state. */
+  states(L) {
+    const cx = 330, cy = 140, cols = ['#c9ced8', '#eef1f5', '#7d8593'];
+    let css = '@keyframes tilt{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.22)}}';
+    let body = '';
+    L.forEach((t, i) => {
+      const ly = 104 + i * 36;
+      body += `<circle cx="38" cy="${ly}" r="6" fill="${cols[i]}"/><text x="54" y="${ly + 4}" style="font-size:14px">${esc(t)}</text>`;
+    });
+    cols.forEach((c, i) => {
+      body += `<g transform="rotate(${i * 60} ${cx} ${cy})"><ellipse class="fb" cx="${cx}" cy="${cy}" rx="86" ry="86" fill="none" stroke="${c}" stroke-width="3" opacity=".9" style="${A('tilt', 3.2 + i * 1.1, i * 0.9)}"/></g>`;
+    });
+    body += `<circle cx="${cx}" cy="${cy}" r="16" fill="#eef1f5"/><circle cx="${cx}" cy="${cy}" r="26" fill="none" stroke="#eef1f5" stroke-opacity=".3" class="fb" style="${A('pulse', 3)}"/>`;
+    return { css, body };
+  },
+
+  /** Two sources send out rings; where the rings meet in step they add up, so the meeting point glows. */
+  interfere(L) {
+    const src = [[60, 112], [60, 172]], zx = 350, zy = 142;
+    let css = '@keyframes ripple{0%{transform:scale(.1);opacity:.9}100%{transform:scale(3.8);opacity:0}}';
+    let body = `<clipPath id="qclip"><rect x="12" y="56" width="456" height="170" rx="20"/></clipPath><g clip-path="url(#qclip)">`;
+    src.forEach(([x, y], s) => {
+      for (let k = 0; k < 3; k++) {
+        body += `<circle class="fb" cx="${x}" cy="${y}" r="60" fill="none" stroke="${s ? '#eef1f5' : '#c9ced8'}" stroke-width="2.5" style="${A('ripple', 4.5, k * 1.5, 'linear')}"/>`;
+      }
+    });
+    body += '</g>';
+    src.forEach(([x, y], s) => { body += `<circle cx="${x}" cy="${y}" r="7" fill="${s ? '#eef1f5' : '#c9ced8'}"/>`; });
+    body += `<circle class="fb" cx="${zx}" cy="${zy}" r="30" fill="rgba(238,241,245,.18)" stroke="#eef1f5" stroke-width="2" style="${A('pulse', 2.2)}"/>`
+      + `<circle cx="${zx}" cy="${zy}" r="9" fill="#eef1f5"/>`;
+    body += pill(60, 82, L[0], { w: 76 }) + pill(60, 202, L[1], { w: 76 }) + pill(zx, 200, L[2], { w: 124 });
+    return { css, body };
+  },
+
+  /** Extension Builder: the build stages run along the top and a match / no-match check sorts results below them. */
+  build(L) {
+    const f = MOTIFS.flow(L.slice(0, 5), { cy: 96, ph: 50 });
+    let body = f.body + pill(130, 206, L[5], { w: 120 }) + pill(350, 206, L[6], { w: 120 });
+    for (let k = 0; k < 6; k++) {
+      const side = k % 2 ? 1 : -1;
+      body += `<circle class="dot" cx="240" cy="126" r="4.5" style="--dx:${side * 110}px;--dy:80px;${A('go', 3, k * 0.5, 'linear')}"/>`;
+    }
     return { css: '', body };
   },
 

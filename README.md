@@ -67,7 +67,7 @@ Every page in the [wiki](wiki/Home.md) has its own animation. Click one to open 
 <p align="center">
 <a href="wiki/MoE.md"><img src="docs/media/wiki/moe.svg" alt="Net-Skill Routing: Only the regions that match the input switch on" width="400"></a>
 <a href="wiki/Auto-Route.md"><img src="docs/media/wiki/auto-route.svg" alt="Auto Route: Picks effort, where to answer and how many islands run" width="400"></a>
-<a href="wiki/Neuron-Mesh.md"><img src="docs/media/wiki/neuron-mesh.svg" alt="Neuron Mesh: Every neuron can reach every other in a few settle ticks" width="400"></a>
+<a href="wiki/Neuron-Mesh.md"><img src="docs/media/wiki/neuron-mesh.svg" alt="Neuron Mesh: Neurons link through hubs that relay signals" width="400"></a>
 <a href="wiki/Hyperdimensional.md"><img src="docs/media/wiki/hyperdimensional.svg" alt="Hyper-Dimensional Thinking: Each neuron carries several internal states at once" width="400"></a>
 <a href="wiki/Zip-IO.md"><img src="docs/media/wiki/zip-io.svg" alt="Zip I/O Loop: Compressed input and output run as circular buffers" width="400"></a>
 <a href="wiki/Quantum-Net.md"><img src="docs/media/wiki/quantum-net.svg" alt="Quantum Neural Net: Phase-aligned neurons reinforce each other" width="400"></a>
