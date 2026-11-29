@@ -3747,7 +3747,98 @@ export class WebServer {
 
     // ── Ports: the numbered neurons and inputs (core/ports.ts) ──────────
     if (pathname === '/api/ports' && method === 'GET') {
-      this.sendJson(res, { ports: ALL_PORTS });
+      // Ports 1-9 are always there; each installed port skill adds a lane of six more (10 and up).
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        this.sendJson(res, { ports: ALL_PORTS, lanes: system.ports.list(), pump: system.ports.stats() });
+      } catch {
+        this.sendJson(res, { ports: ALL_PORTS, lanes: [] });
+      }
+      return;
+    }
+
+    // ── Port skills: install one, get six more ports (core/port-skill.ts, core/port-lanes.ts) ──
+    // Every lane is its own Zip Loop on its own place in the zip (`ports/<name>/`), and all of them work at once.
+    // Bytes are base64 on the wire; nothing here makes tokens out of anything.
+    if (pathname === '/api/ports/install' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { name?: unknown; confirm?: unknown } | null;
+        if (typeof body?.name !== 'string') {
+          this.sendJson(res, { error: 'Expected { name: string, confirm: true }.' }, 400);
+          return;
+        }
+        // Grafting changes the live AI, so it needs a yes, like /api/nets does for a skill.
+        if (body.confirm !== true) {
+          this.sendJson(res, { error: 'Installing a port skill adds six neurons to the live AI. Send "confirm": true to do it.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const engine = system.pipeline.ensureBrain();
+        if (!engine) { this.sendJson(res, { error: 'The mesh has not been built yet.' }, 503); return; }
+        const { installPortSkill } = await import('../models && skills/core/port-skill.js');
+        const result = installPortSkill(engine, system.ports, body.name);
+        this.sendJson(res, result, result.ok ? 200 : 400);
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    if (pathname === '/api/ports/send' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { lane?: unknown; data?: unknown } | null;
+        if (typeof body?.lane !== 'string' || typeof body?.data !== 'string') {
+          this.sendJson(res, { error: 'Expected { lane: string, data: base64 string }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        this.sendJson(res, await system.ports.send(body.lane, new Uint8Array(Buffer.from(body.data, 'base64'))));
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    if (pathname === '/api/ports/receive' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { lane?: unknown; bytes?: unknown } | null;
+        if (typeof body?.lane !== 'string' || typeof body?.bytes !== 'number') {
+          this.sendJson(res, { error: 'Expected { lane: string, bytes: number }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const out = await system.ports.receive(body.lane, body.bytes);
+        this.sendJson(res, { bytes: out.length, data: Buffer.from(out).toString('base64') });
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    // Several lanes at once: [{ lane, data?: base64, receive?: number }]. Each comes back when its own lane is done.
+    if (pathname === '/api/ports/run' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { work?: unknown } | null;
+        const work = Array.isArray(body?.work) ? body.work as Array<{ lane?: unknown; data?: unknown; receive?: unknown }> : null;
+        if (!work || work.some(w => typeof w?.lane !== 'string' || (w.data !== undefined && typeof w.data !== 'string') || (w.receive !== undefined && typeof w.receive !== 'number'))) {
+          this.sendJson(res, { error: 'Expected { work: [{ lane: string, data?: base64 string, receive?: number }] }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const results = await system.ports.run(work.map(w => ({
+          lane: w.lane as string,
+          send: w.data === undefined ? undefined : new Uint8Array(Buffer.from(w.data as string, 'base64')),
+          receive: w.receive as number | undefined,
+        })));
+        this.sendJson(res, { results: results.map(r => ({ lane: r.lane, sent: r.sent, error: r.error, ...(r.received ? { bytes: r.received.length, data: Buffer.from(r.received).toString('base64') } : {}) })), pump: system.ports.stats() });
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
       return;
     }
 
