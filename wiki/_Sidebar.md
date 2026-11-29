@@ -24,6 +24,7 @@
 - [[Hyperdimensional|Hyperdimensional]]
 - [[Zip I/O|Zip-IO]]
 - [[Quantum Net|Quantum-Net]]
+- [[How well will the AI predict?|Self-Forecast]] - The mesh's forecast of its own accuracy
 
 ## Extension System
 - [[Builder|Builder]]
