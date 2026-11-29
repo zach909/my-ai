@@ -16,6 +16,7 @@
 - [[Extensions|Extensions]]
 - [[RLM|RLM]]
 - [[Empathy Engine|Empathy-Engine]]
+- [[Creativity Checklist|Creativity-Checklist]] - Creativity, communication, coping, compassion, cooperation
 
 ### Foreground (Processing)
 - [[MoE|MoE]]
