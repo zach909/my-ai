@@ -99,6 +99,11 @@ export const ZIP_FOLDERS = {
    * holding" indistinguishable to anything reading it back.
    */
   state: "state/",
+  /**
+   * Port lanes: one folder each, `ports/<lane>/`, the place in the archive that a port skill's own Zip Loop reads
+   * and writes (core/port-lanes.ts). Every lane works on its own place at the same time as the others.
+   */
+  ports: "ports/",
   /** What it produced. */
   output: "output/",
 } as const;

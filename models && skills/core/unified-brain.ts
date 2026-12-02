@@ -66,6 +66,8 @@ export interface UnifiedBrainConfig {
    * ("waves" or "pqc") overrides the default at start-up.
    */
   quantumBackend?: QuantumBackend;
+  /** Flag: allow the older wave-interference backend. Off by default; the quantum circuit is the default engine. */
+  quantumWaves?: boolean;
   /** Settings for the "pqc" backend (qubits per block, depth, shots, noise ...). */
   pqc?: Partial<PqcConfig>;
   /** Where InfiniteZipLoop spills its ring buffer / checkpoints to disk. */
@@ -186,9 +188,12 @@ export class UnifiedBrain {
 
     this.quantum = new QuantumNeuralNet();
     const envBackend = process.env.NEUROCLAW_QUANTUM_BACKEND?.trim().toLowerCase();
-    this.quantumBackend = envBackend === 'waves' || envBackend === 'pqc'
+    const asked = envBackend === 'waves' || envBackend === 'pqc'
       ? envBackend
       : (this.config.quantumBackend ?? 'pqc');
+    // The wave net is behind a flag (NEUROCLAW_QUANTUM_WAVES=1 or
+    // config.quantumWaves). Without it the quantum circuit is the only engine.
+    this.quantumBackend = asked === 'waves' && !this.wavesAllowed() ? 'pqc' : asked;
     this.pqcSettings = resolvePqcConfig(this.config.pqc ?? {});
 
     this.zipIO = new ZipIOSystem(50000, this.config.persistDir);
@@ -234,6 +239,11 @@ export class UnifiedBrain {
     return true;
   }
 
+  /** True when the wave-interference net may be selected (the flag). */
+  wavesAllowed(): boolean {
+    return process.env.NEUROCLAW_QUANTUM_WAVES === '1' || this.config.quantumWaves === true;
+  }
+
   /** Which engine runs the quantum stage right now. */
   getQuantumBackend(): QuantumBackend { return this.quantumBackend; }
 
@@ -244,6 +254,9 @@ export class UnifiedBrain {
   setQuantumBackend(backend: QuantumBackend): void {
     if (backend !== 'pqc' && backend !== 'waves') {
       throw new Error(`quantum backend must be "pqc" or "waves", got ${String(backend)}`);
+    }
+    if (backend === 'waves' && !this.wavesAllowed()) {
+      throw new Error('the "waves" quantum backend is behind a flag: set NEUROCLAW_QUANTUM_WAVES=1 (or config.quantumWaves)');
     }
     this.quantumBackend = backend;
   }

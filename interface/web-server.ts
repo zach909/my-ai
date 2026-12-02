@@ -13,6 +13,7 @@ import { ChatHistoryStore, type ChatSource } from '../models && skills/core/chat
 import { exportChats, importChats } from '../models && skills/core/chat-archive.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from './response-bundle.js';
 import { ORB_CLIENT_JS, ORB_CSS, orbMedia } from './voice-orb.js';
+import { pillPage } from './pill-page.js';
 import { ZipError, readZip } from '../models && skills/core/zip-archive.js';
 import { resolvePrediction, scorePrediction } from './response-prediction.js';
 import { UserProfileStore, type ProfileList } from '../models && skills/core/user-profile-store.js';
@@ -1080,15 +1081,18 @@ ${UPLOAD_CSS}
     }
     return { message: question, response: text, details: entry && entry.details };
   }
-  // Alt+Space opens the orb on the latest reply, and closes it again.
-  document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    e.preventDefault();
+  // Ctrl+Alt+Space, with this page focused, opens the orb on the latest reply, and closes it again.
+  function toggleOrb() {
     ncOrb.toggleOpen(() => {
       let last = null;
       for (let i = chatHistory.length - 1; i >= 0; i--) { if (chatHistory[i].role === 'assistant') { last = chatHistory[i]; break; } }
       ncOrb.openReply(last ? orbBody(last, last.content) : null);
     });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || !e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    toggleOrb();
   });
 
   function addMessage(type, text, time, entry) {
@@ -1217,7 +1221,7 @@ ${UPLOAD_CSS}
       const orb = document.createElement('button');
       orb.className = 'dots-btn orb-btn';
       orb.textContent = 'Orb';
-      orb.title = 'Hear this reply on the voice orb (Alt+Space)';
+      orb.title = 'Hear this reply on the voice orb (Ctrl+Alt+Space)';
       orb.setAttribute('aria-label', 'Play this reply on the voice orb');
       orb.onclick = () => ncOrb.openReply(orbBody(entry, current));
       ts.appendChild(orb);
@@ -3374,6 +3378,12 @@ export class WebServer {
       return;
     }
 
+    // The popup that Ctrl+Alt+Space brings up on the desktop (scripts/popup.mjs): the LED pill and a box to ask.
+    if (pathname === '/pill' && (method === 'GET' || method === 'HEAD')) {
+      this.sendHtml(res, pillPage());
+      return;
+    }
+
     if (pathname === '/login' && method === 'GET') {
       // Once there is an admin, everyone logs in with an account.
       this.sendHtml(res, getAccounts().hasAdmin() ? ACCOUNTS_PAGE : this.loginPage());
@@ -3531,7 +3541,13 @@ export class WebServer {
             throw new HttpClientError(err instanceof Error ? err.message : String(err), 400);
           }
         }
-        if (body?.quantumBackend) system.llm.setQuantumBackend(body.quantumBackend as 'pqc' | 'waves');
+        if (body?.quantumBackend) {
+          try {
+            system.llm.setQuantumBackend(body.quantumBackend as 'pqc' | 'waves');
+          } catch (err) {
+            throw new HttpClientError(err instanceof Error ? err.message : String(err), 400);
+          }
+        }
         this.sendJson(res, {
           quantumEnabled: system.llm.isQuantumEnabled(),
           quantumBackend: system.llm.getQuantumBackend(),
@@ -3741,7 +3757,98 @@ export class WebServer {
 
     // ── Ports: the numbered neurons and inputs (core/ports.ts) ──────────
     if (pathname === '/api/ports' && method === 'GET') {
-      this.sendJson(res, { ports: ALL_PORTS });
+      // Ports 1-9 are always there; each installed port skill adds a lane of six more (10 and up).
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        this.sendJson(res, { ports: ALL_PORTS, lanes: system.ports.list(), pump: system.ports.stats() });
+      } catch {
+        this.sendJson(res, { ports: ALL_PORTS, lanes: [] });
+      }
+      return;
+    }
+
+    // ── Port skills: install one, get six more ports (core/port-skill.ts, core/port-lanes.ts) ──
+    // Every lane is its own Zip Loop on its own place in the zip (`ports/<name>/`), and all of them work at once.
+    // Bytes are base64 on the wire; nothing here makes tokens out of anything.
+    if (pathname === '/api/ports/install' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { name?: unknown; confirm?: unknown } | null;
+        if (typeof body?.name !== 'string') {
+          this.sendJson(res, { error: 'Expected { name: string, confirm: true }.' }, 400);
+          return;
+        }
+        // Grafting changes the live AI, so it needs a yes, like /api/nets does for a skill.
+        if (body.confirm !== true) {
+          this.sendJson(res, { error: 'Installing a port skill adds six neurons to the live AI. Send "confirm": true to do it.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const engine = system.pipeline.ensureBrain();
+        if (!engine) { this.sendJson(res, { error: 'The mesh has not been built yet.' }, 503); return; }
+        const { installPortSkill } = await import('../models && skills/core/port-skill.js');
+        const result = installPortSkill(engine, system.ports, body.name);
+        this.sendJson(res, result, result.ok ? 200 : 400);
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    if (pathname === '/api/ports/send' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { lane?: unknown; data?: unknown } | null;
+        if (typeof body?.lane !== 'string' || typeof body?.data !== 'string') {
+          this.sendJson(res, { error: 'Expected { lane: string, data: base64 string }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        this.sendJson(res, await system.ports.send(body.lane, new Uint8Array(Buffer.from(body.data, 'base64'))));
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    if (pathname === '/api/ports/receive' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { lane?: unknown; bytes?: unknown } | null;
+        if (typeof body?.lane !== 'string' || typeof body?.bytes !== 'number') {
+          this.sendJson(res, { error: 'Expected { lane: string, bytes: number }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const out = await system.ports.receive(body.lane, body.bytes);
+        this.sendJson(res, { bytes: out.length, data: Buffer.from(out).toString('base64') });
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    // Several lanes at once: [{ lane, data?: base64, receive?: number }]. Each comes back when its own lane is done.
+    if (pathname === '/api/ports/run' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { work?: unknown } | null;
+        const work = Array.isArray(body?.work) ? body.work as Array<{ lane?: unknown; data?: unknown; receive?: unknown }> : null;
+        if (!work || work.some(w => typeof w?.lane !== 'string' || (w.data !== undefined && typeof w.data !== 'string') || (w.receive !== undefined && typeof w.receive !== 'number'))) {
+          this.sendJson(res, { error: 'Expected { work: [{ lane: string, data?: base64 string, receive?: number }] }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const results = await system.ports.run(work.map(w => ({
+          lane: w.lane as string,
+          send: w.data === undefined ? undefined : new Uint8Array(Buffer.from(w.data as string, 'base64')),
+          receive: w.receive as number | undefined,
+        })));
+        this.sendJson(res, { results: results.map(r => ({ lane: r.lane, sent: r.sent, error: r.error, ...(r.received ? { bytes: r.received.length, data: Buffer.from(r.received).toString('base64') } : {}) })), pump: system.ports.stats() });
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
       return;
     }
 
@@ -5507,7 +5614,9 @@ export class WebServer {
     // neuron against the query and generates a new neuron wired to the best
     // matches with similarity-weighted edges. LLM.netSearchGenerate() was
     // fully built (extension-builder/builder.js) but had no live caller.
-    if (pathname === '/api/netsearch-generate' && method === 'GET') {
+    // Net search now lives in the extension builder: /api/builder/netsearch-generate
+    // is its home; /api/netsearch-generate stays as an alias so nothing breaks.
+    if ((pathname === '/api/builder/netsearch-generate' || pathname === '/api/netsearch-generate') && method === 'GET') {
       const q = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q') ?? '';
       const result = this.runner.getLLM().netSearchGenerate(q);
       this.sendJson(res, { result });
