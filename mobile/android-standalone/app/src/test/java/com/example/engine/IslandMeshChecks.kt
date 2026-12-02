@@ -49,6 +49,8 @@ class IslandMeshChecks {
         "fullMeshWithNothingForgettableRefusesToGrow" to ::fullMeshWithNothingForgettableRefusesToGrow,
         "dreamingIsMeasuredOnCuesItNeverRehearsedAndIsDeterministic" to ::dreamingIsMeasuredOnCuesItNeverRehearsedAndIsDeterministic,
         "dreamingTouchesOnlyLearnedIslands" to ::dreamingTouchesOnlyLearnedIslands,
+        "dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall" to ::dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall,
+        "dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource" to ::dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource,
         "selfIslandTracksWhatHasBeenLearnedAndDescribesIt" to ::selfIslandTracksWhatHasBeenLearnedAndDescribesIt,
         "selfWithNothingLearnedSaysSo" to ::selfWithNothingLearnedSaysSo,
         "valeStaysConservedThroughGrowthPruningAndUse" to ::valeStaysConservedThroughGrowthPruningAndUse
@@ -246,6 +248,34 @@ class IslandMeshChecks {
         assertEquals(a, b)
         assertTrue(a.cues == 9 && a.rehearsed > 0)
         assertTrue("before=${a.recallBefore} after=${a.recallAfter}", a.recallAfter >= a.recallBefore)
+    }
+
+    fun dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall() {
+        val m = IslandMesh()
+        m.learnNow("skill:a", IslandKind.SKILL, "Black holes", listOf(topics[0], "event horizon escape velocity"), "t", 1, 1L)
+        m.learnNow("skill:b", IslandKind.SKILL, "Quantum", listOf(topics[1], "qubit measurement grover"), "t", 2, 2L)
+        val d = m.sleep(10, 10L).dream!!
+        assertTrue("recall fell: ${d.recallBefore} -> ${d.recallAfter}", d.recallAfter >= d.recallBefore)
+        val g = m.groundingReport()
+        assertEquals(2, g.total)
+        assertEquals(2, g.grounded)
+        assertTrue(m.describeSelf(0.2f).contains("still matches the text it was taught from"))
+    }
+
+    fun dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource() {
+        val m = IslandMesh()
+        m.learnNow("skill:a", IslandKind.SKILL, "Real", listOf(topics[0]), "t", 1, 1L)
+        // An island whose neurons were never trained on the text it claims as its source.
+        val fake = Island(
+            "mem:fake", IslandKind.MEMORY, "Invented", "the moon is made of green cheese and sings at dawn", 2, 2L, "test",
+            mutableListOf(Neuron(HDVector.random(64, seed = 99L), 1f), Neuron(HDVector.random(64, seed = 98L), 1f))
+        )
+        assertTrue(m.restoreIsland(fake))
+        val g = m.groundingReport()
+        assertEquals(2, g.total)
+        assertEquals(1, g.grounded)
+        assertEquals("Invented", g.weakest)
+        assertTrue(m.describeSelf(0.2f).contains("no longer match their source text"))
     }
 
     fun dreamingTouchesOnlyLearnedIslands() {

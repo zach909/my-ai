@@ -25,6 +25,17 @@ New skills (a grafted extension) and corrections skip the waiting room: delibera
 
 Each unfamiliar experience adds its novelty (1 minus how well the best island recognised it, so anything under 0.42 similarity counts as new) to a pressure counter. At **3.0** it sleeps on its own, which is roughly three fully new messages, and the reply ends with `[slept] ...`. Familiar messages add nothing. You can also say **"sleep"** (or "go to sleep" / "consolidate") in chat, or call `OneBrainEngine.sleepNow()`.
 
+## Dream Guard
+
+Dreaming invents cues from the mesh's own text, so it adds no new information and could slowly bend an island toward its own shuffled echoes. Dream Guard (`IslandMesh.dreamGuard`, on by default) keeps dreamed content from becoming memory:
+
+- **Snapshot and rollback.** Before rehearsal each learned island's neurons are saved. After it, any island whose match to its real source text (`groundedness()`) fell by more than `DRIFT_TOLERANCE` (0.05) is restored.
+- **Recall floor.** If held-out recall would end lower than it started, the whole dream is undone.
+- **Audit.** `groundingReport()` counts learned islands that still recognise their own source text (at least `GROUNDED_MIN`, the "familiar" line). `describeSelf()` says so, and names the weakest island when one has drifted, instead of speaking as if every memory were sound.
+- **Reported.** The sleep summary says how many islands were rolled back; the count is saved with the sleep history.
+
+Source text is the island's saved `content` (what it was taught or lived through), never a dreamed cue. Dream Guard does not change what dreaming measures; it only stops dreaming from leaving things worse. Checks: `dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall` and `dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource` in `IslandMeshChecks.kt`. Not yet compiled or run: no Kotlin compiler was available when this was written.
+
 ## The sense of self
 
 Ask "who are you", "what have you learned" or "describe yourself". It answers from its own state: how many neurons and islands, how many are frozen base, the newest and oldest thing it learned and why, what it reaches for most, how it last slept (and its dream recall), what is waiting for sleep, and how up to date its self island is. Example:

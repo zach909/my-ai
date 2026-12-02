@@ -92,8 +92,13 @@ data class DreamReport(
     val recallBefore: Float,
     /** The same cues after rehearsal. Rehearsal used a different set of cues, so this is not memorisation. */
     val recallAfter: Float,
-    val rehearsed: Int
+    val rehearsed: Int,
+    /** Islands Dream Guard rolled back because rehearsal pulled them away from their recorded source text. */
+    val reverted: Int = 0
 )
+
+/** Dream Guard audit: how many learned islands still match the real text they were taught from. */
+data class GroundingReport(val total: Int, val grounded: Int, val weakest: String?)
 
 data class SleepReport(
     val cycle: Int,
@@ -116,6 +121,7 @@ data class SleepReport(
         if (dream != null) {
             append(" Dreamed ${dream.rehearsed} rehearsals; held-out recall ")
             append("${(dream.recallBefore * 100).toInt()}% -> ${(dream.recallAfter * 100).toInt()}%.")
+            if (dream.reverted > 0) append(" Dream Guard rolled back ${dream.reverted} island(s) that drifted from their source.")
         }
         append(" Mesh is now $neuronCount neurons.")
     }
@@ -180,6 +186,12 @@ class IslandMesh(
         const val FORGET_AFTER_CYCLES = 20
         const val DREAM_CUES_PER_ISLAND = 3
         const val DREAM_ROUNDS_MAX = 24
+
+        /** Dream Guard: an island whose match to its own source text falls by more than this during dreaming is rolled back. */
+        const val DRIFT_TOLERANCE = 0.05f
+
+        /** An island is grounded when it still recognises its own source text at the same line as "familiar". */
+        const val GROUNDED_MIN = FAMILIAR_SIM
         private const val CONTENT_CAP = 2000
 
         fun centroidOf(states: List<HDVector>, dimensions: Int): HDVector {
@@ -195,6 +207,14 @@ class IslandMesh(
     val lifeLog = ArrayList<SleepReport>()
     var sleeps = 0
         private set
+
+    /**
+     * Dream Guard. Dreaming invents cues from the mesh's own text, so it carries no new information and could
+     * slowly bend an island toward its own shuffled echoes. With the guard on, any island whose match to its real
+     * source text drops during dreaming is restored, and if overall held-out recall would fall, the whole dream is
+     * undone. Only recorded experience, skills and corrections ever persist. Off only for A/B measurement.
+     */
+    var dreamGuard = true
 
     private var clock = 0
     private val forgottenSinceSleep = ArrayList<String>()
@@ -578,6 +598,15 @@ class IslandMesh(
         val trainSeed = probeSeed + 17L
         val (before, _) = probe(probeSeed)
         val islandsL = learned()
+        // Dream Guard snapshot: neuron states are immutable vectors, so keeping the references is a full backup.
+        val snapshot: Map<Island, List<HDVector>> =
+            if (dreamGuard) islandsL.associateWith { i -> i.neurons.map { it.state } } else emptyMap()
+        val groundBefore: Map<Island, Float> =
+            if (dreamGuard) islandsL.associateWith { groundedness(it) } else emptyMap()
+        fun restore(i: Island) {
+            val saved = snapshot[i] ?: return
+            for ((k, n) in i.neurons.withIndex()) if (k < saved.size) n.state = saved[k]
+        }
         val rng = Random(trainSeed)
         val rounds = min(DREAM_ROUNDS_MAX, DREAM_CUES_PER_ISLAND * islandsL.size)
         repeat(rounds) {
@@ -587,14 +616,47 @@ class IslandMesh(
             val neuron = target.neurons.maxByOrNull { HDVector.cosineSimilarity(v, it.state) } ?: return@repeat
             pull(neuron, v, gain)
         }
-        val (after, per) = probe(probeSeed)
+        var reverted = 0
+        if (dreamGuard) {
+            for (i in islandsL) {
+                if (groundedness(i) < (groundBefore[i] ?: 0f) - DRIFT_TOLERANCE) { restore(i); reverted++ }
+            }
+        }
+        var (after, per) = probe(probeSeed)
+        if (dreamGuard && after < before) {
+            // Dreaming made recall worse overall: undo all of it. The probe is deterministic, so this equals "before".
+            islandsL.forEach(::restore)
+            reverted = islandsL.size
+            val again = probe(probeSeed)
+            after = again.first
+            per = again.second
+        }
         for ((island, r) in per) island.dreamRecall = r
         return DreamReport(
             cues = islandsL.size * DREAM_CUES_PER_ISLAND,
             recallBefore = before,
             recallAfter = after,
-            rehearsed = rounds
+            rehearsed = rounds,
+            reverted = reverted
         )
+    }
+
+    /**
+     * How well [island] still recognises the real text it was taught from (mean best-neuron match over its source
+     * lines, 0 to 1). Source text is the island's own saved content, never a dreamed cue.
+     */
+    fun groundedness(island: Island): Float {
+        val lines = island.content.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return 0f
+        return lines.fold(0f) { a, line -> a + island.score(encode(line)) } / lines.size
+    }
+
+    /** Dream Guard audit over every learned island. Read-only. */
+    fun groundingReport(): GroundingReport {
+        val l = learned()
+        val scored = l.map { it to groundedness(it) }
+        val weak = scored.filter { it.second < GROUNDED_MIN }
+        return GroundingReport(l.size, l.size - weak.size, weak.minByOrNull { it.second }?.first?.label)
     }
 
     // ---------------------------------------------------------------- SELF
@@ -657,6 +719,11 @@ class IslandMesh(
             }
             val last = lifeLog.lastOrNull()
             if (last != null) append(last.summary() + " ") else append("I have not slept yet. ")
+            val g = groundingReport()
+            if (g.total > 0) {
+                if (g.grounded == g.total) append("Every learned island still matches the text it was taught from. ")
+                else append("${g.total - g.grounded} of ${g.total} learned island(s) no longer match their source text (weakest: \"${g.weakest}\"). ")
+            }
             append("${shortTerm.size} new experience(s) are waiting for sleep (pressure ${"%.1f".format(pressure)}/$SLEEP_PRESSURE). ")
             append("Average surprise ${"%.2f".format(avgSurprise)}; my self-model is ${(selfAccuracy() * 100).toInt()}% up to date with what I contain. ")
             append("This is a readout of my own state, not a claim to be aware.")
