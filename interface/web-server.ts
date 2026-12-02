@@ -13,6 +13,7 @@ import { ChatHistoryStore, type ChatSource } from '../models && skills/core/chat
 import { exportChats, importChats } from '../models && skills/core/chat-archive.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from './response-bundle.js';
 import { ORB_CLIENT_JS, ORB_CSS, orbMedia } from './voice-orb.js';
+import { pillPage } from './pill-page.js';
 import { ZipError, readZip } from '../models && skills/core/zip-archive.js';
 import { resolvePrediction, scorePrediction } from './response-prediction.js';
 import { UserProfileStore, type ProfileList } from '../models && skills/core/user-profile-store.js';
@@ -1080,15 +1081,18 @@ ${UPLOAD_CSS}
     }
     return { message: question, response: text, details: entry && entry.details };
   }
-  // Alt+Space opens the orb on the latest reply, and closes it again.
-  document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    e.preventDefault();
+  // Ctrl+Alt+Space, with this page focused, opens the orb on the latest reply, and closes it again.
+  function toggleOrb() {
     ncOrb.toggleOpen(() => {
       let last = null;
       for (let i = chatHistory.length - 1; i >= 0; i--) { if (chatHistory[i].role === 'assistant') { last = chatHistory[i]; break; } }
       ncOrb.openReply(last ? orbBody(last, last.content) : null);
     });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || !e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    toggleOrb();
   });
 
   function addMessage(type, text, time, entry) {
@@ -1217,7 +1221,7 @@ ${UPLOAD_CSS}
       const orb = document.createElement('button');
       orb.className = 'dots-btn orb-btn';
       orb.textContent = 'Orb';
-      orb.title = 'Hear this reply on the voice orb (Alt+Space)';
+      orb.title = 'Hear this reply on the voice orb (Ctrl+Alt+Space)';
       orb.setAttribute('aria-label', 'Play this reply on the voice orb');
       orb.onclick = () => ncOrb.openReply(orbBody(entry, current));
       ts.appendChild(orb);
@@ -3371,6 +3375,12 @@ export class WebServer {
     // The net maker, net skill maker, weight editor and compiler: one page, same gate.
     if (pathname === '/weights' && method === 'GET') {
       this.sendHtml(res, WEIGHTS_PAGE);
+      return;
+    }
+
+    // The popup that Ctrl+Alt+Space brings up on the desktop (scripts/popup.mjs): the LED pill and a box to ask.
+    if (pathname === '/pill' && (method === 'GET' || method === 'HEAD')) {
+      this.sendHtml(res, pillPage());
       return;
     }
 

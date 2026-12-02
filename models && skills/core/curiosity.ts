@@ -310,6 +310,33 @@ export class CuriosityDrive {
     return [...raised.values()];
   }
 
+  /**
+   * A prediction missed: the user said something the mesh did not see coming. That is a reason to want to learn,
+   * so the unfamiliar words of what they really said become questions, pulled harder the worse the miss.
+   *
+   * This is the reward for a bad guess, and it never touches the mesh's weights (the owner does not want a
+   * comparison to train it): the drive only decides WHAT to go and find out, and the finding still goes through the
+   * learner's checks. The reward that matters is still learning progress, not surprise, so a topic that stays
+   * surprising without being understood decays like any other (no "noisy TV" trap). Same safety as noticeText:
+   * a message that reads like a secret is not mined, and path/link/address-shaped tokens never are.
+   * Guesses at or under `minSurprise` (default 0.5) were good enough and raise nothing.
+   */
+  noticeSurprise(actualMessage: string, surprise: number, minSurprise = 0.5): Interest[] {
+    const raised: Interest[] = [];
+    const t = (actualMessage ?? "").trim();
+    const s = clamp01(surprise);
+    if (!t || s <= minSurprise || SECRET_WORDS.test(t)) return raised;
+    const plain = t.replace(/\S*[\\/@]\S*|https?:\S*|www\.\S*/gi, " ");
+    for (const w of new Set(plain.toLowerCase().split(/[^a-z]+/))) {
+      if (raised.length >= 2) break;
+      if (w.length < 5 || STOP.has(w) || this.knowledge.getConcept(w)) continue;
+      if (this.coverage(w) > 0.3) continue;
+      const i = this.wonder(w, "surprise", 0.3 + 0.5 * s);
+      if (i) raised.push(i);
+    }
+    return raised;
+  }
+
   /** Hear what the learner decided about a fact: a disagreement or an unfamiliar object becomes a question. */
   noticeLearned(result: LearnResult, depth = 0): void {
     if (result.decision === "conflict-preserved" && result.subject) this.wonder(result.subject, "contradiction", 0.8, depth);
