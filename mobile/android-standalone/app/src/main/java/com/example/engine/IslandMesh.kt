@@ -100,6 +100,23 @@ data class DreamReport(
 /** Dream Guard audit: how many learned islands still match the real text they were taught from. */
 data class GroundingReport(val total: Int, val grounded: Int, val weakest: String?)
 
+/** A dream the mesh made on purpose. Synthetic by construction: it is returned to the caller, never stored or learned. */
+data class LucidDream(
+    val text: String,
+    /** What the dream was steered toward, or null when the mesh chose for itself. */
+    val intent: String?,
+    /** Labels of the islands whose source text it was made from. */
+    val sources: List<String>,
+    /** Cosine between the dream and the blend of its sources (and intent), 0 to 1. */
+    val resonance: Float,
+    /** False when the dream is a verbatim copy of recorded text rather than a recombination of it. */
+    val novel: Boolean
+) {
+    fun summary(): String =
+        "[dream, not a memory] $text\n(made from: ${sources.joinToString(", ")}; resonance ${"%.2f".format(resonance)}; " +
+            (if (novel) "recombined" else "verbatim from source") + ")"
+}
+
 data class SleepReport(
     val cycle: Int,
     val episodes: Int,
@@ -192,6 +209,12 @@ class IslandMesh(
 
         /** An island is grounded when it still recognises its own source text at the same line as "familiar". */
         const val GROUNDED_MIN = FAMILIAR_SIM
+
+        /** Lucid dreaming: candidates tried per dream, length limits, and the preference for recombined over copied text. */
+        const val LUCID_CANDIDATES = 12
+        const val LUCID_MAX_BYTES = 160
+        const val LUCID_MIN_CHARS = 16
+        const val LUCID_NOVEL_BONUS = 0.15f
         private const val CONTENT_CAP = 2000
 
         fun centroidOf(states: List<HDVector>, dimensions: Int): HDVector {
@@ -657,6 +680,100 @@ class IslandMesh(
         val scored = l.map { it to groundedness(it) }
         val weak = scored.filter { it.second < GROUNDED_MIN }
         return GroundingReport(l.size, l.size - weak.size, weak.minByOrNull { it.second }?.first?.label)
+    }
+
+    // ---------------------------------------------------------------- LUCID DREAMING
+
+    /**
+     * Context in, neurons out. Splits [context] at sentence ends and line breaks, lets the mesh read each piece
+     * awake (only what is new to it is kept), then sleeps so the new material becomes islands. If more than
+     * [SHORT_TERM_CAP] pieces arrive, it sleeps part-way (without dreaming) so none are dropped.
+     */
+    fun absorb(context: String, cycle: Int, nowMs: Long, dream: Boolean = true): SleepReport {
+        val pieces = context.split(Regex("(?<=[.!?])\\s+|\\n+")).map { it.trim() }.filter { it.length >= MIN_EXPERIENCE_CHARS }
+        for (piece in pieces) {
+            wake(piece, cycle, nowMs)
+            if (shortTerm.size >= SHORT_TERM_CAP) sleep(cycle, nowMs, dream = false)
+        }
+        return sleep(cycle, nowMs, dream)
+    }
+
+    /**
+     * Context out of neurons, on purpose. The neurons themselves cannot be turned back into text (the island encoder
+     * is a lossy hash), so a dream is generated from the recorded source text of the islands it is about:
+     *
+     * 1. Choose what to dream about: the islands that recognise [intent], or two the mesh picks itself.
+     * 2. Blend those islands' neuron centroids (and the intent) into one target vector.
+     * 3. Generate candidates with a byte-level order-3 model over those islands' source text (raw UTF-8 bytes, no
+     *    tokenizer), and keep the one whose own encoding is closest to the target. Recombinations score above
+     *    verbatim copies, so a dream is not simply a replay.
+     *
+     * Lucid means it is steerable, labelled synthetic, and kept apart from memory: this changes no neuron, no vale and
+     * nothing waiting for sleep, and the dream is never learned. Deterministic for a given [seed]. Returns null when
+     * nothing has been learned yet.
+     */
+    fun lucidDream(intent: String? = null, maxBytes: Int = LUCID_MAX_BYTES, seed: Long = dreamSeed * 31L + sleeps): LucidDream? {
+        val l = learned().filter { it.content.isNotBlank() }
+        if (l.isEmpty()) return null
+        val rng = Random(seed)
+        val about = intent?.trim()?.takeIf { it.isNotEmpty() }
+        val picked: List<Island> = if (about != null) {
+            val v = encode(about)
+            // Islands that recognise the intent; if none clears the routing line, the closest one still steers it.
+            route(v, 2).map { it.first }.filter { it.content.isNotBlank() }
+                .ifEmpty { listOf(l.maxByOrNull { it.score(v) }!!) }
+        } else {
+            val a = l[rng.nextInt(l.size)]
+            val rest = l.filter { it !== a }
+            if (rest.isEmpty()) listOf(a) else listOf(a, rest[rng.nextInt(rest.size)])
+        }
+        val parts = picked.map { it.centroid(dimensions) } + listOfNotNull(about?.let { encode(it) })
+        val target = centroidOf(parts, dimensions)
+
+        val source = picked.joinToString("\n") { it.content }
+        val bytes = source.toByteArray(Charsets.UTF_8)
+        // Order-3 byte model: the last three bytes (packed into an Int) -> the bytes that followed them in the source.
+        val next = LinkedHashMap<Int, MutableList<Byte>>()
+        for (i in 0 until bytes.size - 3) {
+            val key = ((bytes[i].toInt() and 0xFF) shl 16) or ((bytes[i + 1].toInt() and 0xFF) shl 8) or (bytes[i + 2].toInt() and 0xFF)
+            next.getOrPut(key) { ArrayList() }.add(bytes[i + 3])
+        }
+        if (next.isEmpty()) return null
+        // Start where a sentence starts (an upper-case ASCII letter) when the source has one.
+        val starts = next.keys.filter { (it shr 16) in 65..90 }.ifEmpty { next.keys.toList() }
+
+        var best: LucidDream? = null
+        var bestScore = -2f
+        repeat(LUCID_CANDIDATES) {
+            var k = starts[rng.nextInt(starts.size)]
+            val out = java.io.ByteArrayOutputStream()
+            out.write(k shr 16); out.write((k shr 8) and 0xFF); out.write(k and 0xFF)
+            while (out.size() < maxBytes) {
+                val options = next[k] ?: break
+                val b = options[rng.nextInt(options.size)].toInt() and 0xFF
+                out.write(b)
+                k = ((k shl 8) or b) and 0xFFFFFF
+            }
+            var text = String(out.toByteArray(), Charsets.UTF_8).replace("�", "").trim()
+            if (text.length > 20) {
+                val end = max(text.lastIndexOf('.'), max(text.lastIndexOf('!'), text.lastIndexOf('?')))
+                val space = text.lastIndexOf(' ')
+                text = when {
+                    end >= text.length / 2 -> text.substring(0, end + 1)
+                    space > text.length / 2 -> text.substring(0, space)
+                    else -> text
+                }
+            }
+            if (text.length < LUCID_MIN_CHARS) return@repeat
+            val novel = !source.contains(text)
+            val resonance = HDVector.cosineSimilarity(encode(text), target)
+            val score = resonance + if (novel) LUCID_NOVEL_BONUS else 0f
+            if (score > bestScore) {
+                bestScore = score
+                best = LucidDream(text, about, picked.map { it.label }, resonance.coerceIn(0f, 1f), novel)
+            }
+        }
+        return best
     }
 
     // ---------------------------------------------------------------- SELF
