@@ -14,10 +14,12 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { accessSync, constants, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.NEUROCLAW_WEB_PORT) || 7861;
 const URL_ = `http://127.0.0.1:${PORT}/pill`;
 const DATA = process.env.CORONA_DATA_DIR ? path.resolve(process.env.CORONA_DATA_DIR) : path.join(homedir(), '.neuroclaw');
@@ -56,6 +58,38 @@ async function engineUp() {
   } catch { return false; }
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Makes sure an engine answers on PORT. If none does, starts the plain web engine from this checkout (the same
+ * command AI OS mode runs, with the startup git pull off), builds dist/ first if it is missing, and waits for it.
+ * Returns an empty string on success, or a sentence saying what is missing.
+ */
+async function ensureEngine() {
+  if (await engineUp()) return '';
+  const main = path.join(ROOT, 'dist', 'interface', 'main.js');
+  if (!existsSync(main)) {
+    say('Building NeuroClaw first (one time)...');
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-backend.mjs')], { cwd: ROOT, stdio: 'inherit' });
+    if (r.status !== 0 || !existsSync(main)) return 'The build did not finish (is `npm install` done?), so there is no engine to start. Run `node scripts/build-backend.mjs` and read its output.';
+  }
+  say(`Starting NeuroClaw on port ${PORT}...`);
+  mkdirSync(path.join(DATA, 'logs'), { recursive: true });
+  const logFile = path.join(DATA, 'logs', 'popup-engine.log');
+  const log = openSync(logFile, 'a');
+  const engine = spawn(process.execPath, [main, 'web', String(PORT)], {
+    cwd: ROOT, detached: true, stdio: ['ignore', log, log], env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' },
+  });
+  engine.on('error', () => { /* reported by the wait below */ });
+  engine.unref();
+  closeSync(log);
+  for (let i = 0; i < 60; i++) {
+    if (await engineUp()) return '';
+    await sleep(500);
+  }
+  return `The engine did not come up on port ${PORT} in 30 seconds. See ${logFile}.`;
+}
+
 const USAGE = `Usage: node scripts/popup.mjs [--open | --close | --toggle]    (or: npm run popup)
 
   (no flag), --toggle   open the popup, or close it if it is already up (what Ctrl+Alt+Space does)
@@ -83,7 +117,8 @@ async function main() {
 
   const browser = findBrowser();
   if (!browser) { say('No Chromium-based browser (Chrome, Chromium, Edge or Brave) was found, so there is nothing to draw the popup in.'); process.exitCode = 1; return; }
-  if (!(await engineUp())) { say(`The engine is not answering on port ${PORT}. Turn on AI OS mode or start NeuroClaw, then try again.`); process.exitCode = 1; return; }
+  const problem = await ensureEngine();
+  if (problem) { say(problem); process.exitCode = 1; return; }
 
   mkdirSync(PROFILE, { recursive: true });
   const child = spawn(browser, [
