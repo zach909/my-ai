@@ -1,0 +1,30 @@
+{
+  "dist": "/home/user/my-ai/dist",
+  "neurons": 64,
+  "dimensions": 64,
+  "seed": 1,
+  "connectionsPerDimension": 4032,
+  "connectionsTotal": 262080,
+  "weightsHeld": 798720,
+  "settleIterationsPerBit": 2,
+  "msPerBit": {
+    "median": 1.9726748124999993,
+    "min": 1.9584968125000017,
+    "max": 7.4288623750000005
+  },
+  "msPerByte": 15.781398499999995,
+  "bytesPerSecond": 63.36574036832036,
+  "rssMB": 67,
+  "heapUsedMB": 6,
+  "rssGrowthMB": 28,
+  "stateChecksum": 262.92602359669854,
+  "stateHead": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "bytesPerRun": 2,
+  "repeats": 5,
+  "node": "v22.23.5"
+}
