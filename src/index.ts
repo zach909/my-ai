@@ -1359,15 +1359,22 @@ export class NeuroclawSystem {
     details.zipBytes = packZip({ files: { "prompt.txt": input } }).length;
 
     // Continuous learning: compares whatever the mesh predicted the user
-    // would say against what they actually just said, trains on the gap,
-    // then predicts the next one. Same reasoning as promptFeed.feed() just
-    // above -- fire-and-forget, never awaited, for the same measured cost.
-    // Shares promptFeed's own doorway lock (see continuousLearner's
-    // construction above) so the two can never drive the engine's settle()
-    // loop at the same time.
+    // would say against what they actually just said, then predicts the next
+    // one. The comparison does not train the mesh's weights (owner's rule);
+    // a poor guess instead makes curiosity want to learn what was really
+    // said (curiosity.noticeSurprise), the bigger the miss the stronger the
+    // pull. Same reasoning as promptFeed.feed() just above -- fire-and-forget,
+    // never awaited, for the same measured cost. Shares promptFeed's own
+    // doorway lock (see continuousLearner's construction above) so the two
+    // can never drive the engine's settle() loop at the same time.
     const engineForLearning = this.pipeline.getHyperEngine();
     if (engineForLearning) {
-      void this.continuousLearner.onUserMessage(engineForLearning, "", input).catch(() => {});
+      void this.continuousLearner.onUserMessage(engineForLearning, "", input)
+        .then(cmp => {
+          if (!cmp) return;
+          try { this.curiosity.noticeSurprise(input, cmp.surprise); } catch { /* wondering is never allowed to break answering */ }
+        })
+        .catch(() => {});
     }
 
     // Prompting Skills enter here, as information.
