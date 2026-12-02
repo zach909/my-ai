@@ -44,6 +44,24 @@ describe('factsAbout', () => {
 });
 
 describe('what it wonders about', () => {
+  it('a badly predicted message makes it want to learn those words; a good guess does not; the worse the miss the stronger the pull', () => {
+    const { drive } = build(async () => []);
+    expect(drive.noticeSurprise('please tell me stromatolites', 0.2)).toEqual([]);
+    expect(drive.noticeSurprise('please tell me stromatolites', 0.5)).toEqual([]);
+    const mild = drive.noticeSurprise('please tell me stromatolites', 0.6);
+    expect(mild.map(i => i.topic)).toEqual(['stromatolites']);
+    expect(mild[0].source).toBe('surprise');
+    const { drive: d2 } = build(async () => []);
+    const big = d2.noticeSurprise('please tell me stromatolites', 1);
+    expect(big[0].gap).toBeGreaterThan(mild[0].gap);
+  });
+
+  it('a miss never mines a secret, a path or a link', () => {
+    const { drive } = build(async () => []);
+    expect(drive.noticeSurprise('my password is hunter2zebra', 1)).toEqual([]);
+    expect(drive.noticeSurprise('read /home/zach/mortgage_statement and https://bank.example/accounts', 1)).toEqual([]);
+  });
+
   it('a question it cannot answer is a strong pull; a question it can answer is not', () => {
     const { kg, drive } = build(async () => []);
     const raised = drive.noticeText('What is photosynthesis?');

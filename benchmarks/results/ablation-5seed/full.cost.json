@@ -1,0 +1,30 @@
+{
+  "dist": "/tmp/claude-0/-home-user-my-ai/f44282e8-953f-5d3f-aa24-1a511abf2f4b/scratchpad/dist",
+  "neurons": 64,
+  "dimensions": 64,
+  "seed": 1,
+  "connectionsPerDimension": 4032,
+  "connectionsTotal": 262080,
+  "weightsHeld": 798720,
+  "settleIterationsPerBit": 2,
+  "msPerBit": {
+    "median": 2.3637643750000024,
+    "min": 2.2879366875000002,
+    "max": 12.300205312500001
+  },
+  "msPerByte": 18.91011500000002,
+  "bytesPerSecond": 52.881751380147556,
+  "rssMB": 72,
+  "heapUsedMB": 7,
+  "rssGrowthMB": 31,
+  "stateChecksum": 262.92602359669854,
+  "stateHead": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "bytesPerRun": 2,
+  "repeats": 5,
+  "node": "v22.23.5"
+}
