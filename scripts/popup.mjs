@@ -4,6 +4,8 @@
  * interface/platform/ai-os.ts). It pops up the LED-pill window (the engine's /pill page) in its own chromeless
  * window, on top of whatever you were doing. Press the shortcut again and it closes the popup.
  *
+ * Run by hand with `npm run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default).
+ *
  * The window is the system's own Chromium-based browser in app mode, with a private profile folder under the data
  * directory, so it never touches your browser's tabs or sign-ins. Nothing is installed and nothing is downloaded.
  * Written on Node built-ins only.
@@ -54,20 +56,34 @@ async function engineUp() {
   } catch { return false; }
 }
 
+const USAGE = `Usage: node scripts/popup.mjs [--open | --close | --toggle]    (or: npm run popup)
+
+  (no flag), --toggle   open the popup, or close it if it is already up (what Ctrl+Alt+Space does)
+  --open                open the popup; leave it alone if it is already up
+  --close               close the popup if it is up
+`;
+
 async function main() {
-  // A second press closes the popup that is already up.
+  const flag = process.argv[2] ?? '--toggle';
+  if (flag === '--help' || flag === '-h') { process.stdout.write(USAGE); return; }
+  if (!['--toggle', '--open', '--close'].includes(flag)) { process.stderr.write(`Unknown option ${flag}\n${USAGE}`); process.exitCode = 2; return; }
+
+  // Is a popup already up? Then --open leaves it, and the other two close it.
+  let up = false;
   try {
     const old = Number(readFileSync(PID_FILE, 'utf8'));
     if (Number.isInteger(old) && old > 1 && isOurPopup(old)) {
+      up = true;
+      if (flag === '--open') return;
       try { process.kill(-old, 'SIGTERM'); } catch { process.kill(old, 'SIGTERM'); }
       rmSync(PID_FILE, { force: true });
-      return;
     }
   } catch { /* no popup open */ }
+  if (up || flag === '--close') return;
 
   const browser = findBrowser();
   if (!browser) { say('No Chromium-based browser (Chrome, Chromium, Edge or Brave) was found, so there is nothing to draw the popup in.'); process.exitCode = 1; return; }
-  if (!(await engineUp())) { say(`The engine is not answering on port ${PORT}. Turn on AI OS mode or start NeuroClaw, then press the shortcut again.`); process.exitCode = 1; return; }
+  if (!(await engineUp())) { say(`The engine is not answering on port ${PORT}. Turn on AI OS mode or start NeuroClaw, then try again.`); process.exitCode = 1; return; }
 
   mkdirSync(PROFILE, { recursive: true });
   const child = spawn(browser, [
