@@ -13,7 +13,7 @@ import { ChatHistoryStore, type ChatSource } from '../models && skills/core/chat
 import { exportChats, importChats } from '../models && skills/core/chat-archive.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from './response-bundle.js';
 import { ORB_CLIENT_JS, ORB_CSS, orbMedia } from './voice-orb.js';
-import { LED_PILL_CSS, LED_PILL_JS } from './led-pill.js';
+import { pillPage } from './pill-page.js';
 import { ZipError, readZip } from '../models && skills/core/zip-archive.js';
 import { resolvePrediction, scorePrediction } from './response-prediction.js';
 import { UserProfileStore, type ProfileList } from '../models && skills/core/user-profile-store.js';
@@ -783,7 +783,6 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
   }
 ${VISUAL_CSS}
 ${ORB_CSS}
-${LED_PILL_CSS}
 ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
@@ -822,7 +821,6 @@ ${UPLOAD_CSS}
 </div>
 <script>${VISUAL_CLIENT_JS}</script>
 <script>${ORB_CLIENT_JS}</script>
-<script>${LED_PILL_JS}</script>
 <script>${PROMPT_BUTTON_CLIENT_JS}</script>
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
@@ -1083,7 +1081,7 @@ ${UPLOAD_CSS}
     }
     return { message: question, response: text, details: entry && entry.details };
   }
-  // Ctrl+Alt+Space (or the LED pill at the bottom) opens the orb on the latest reply, and closes it again.
+  // Ctrl+Alt+Space, with this page focused, opens the orb on the latest reply, and closes it again.
   function toggleOrb() {
     ncOrb.toggleOpen(() => {
       let last = null;
@@ -1091,7 +1089,6 @@ ${UPLOAD_CSS}
       ncOrb.openReply(last ? orbBody(last, last.content) : null);
     });
   }
-  window.ncToggleOrb = toggleOrb;
   document.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || !e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
@@ -3378,6 +3375,12 @@ export class WebServer {
     // The net maker, net skill maker, weight editor and compiler: one page, same gate.
     if (pathname === '/weights' && method === 'GET') {
       this.sendHtml(res, WEIGHTS_PAGE);
+      return;
+    }
+
+    // The popup that Ctrl+Alt+Space brings up on the desktop (scripts/popup.mjs): the LED pill and a box to ask.
+    if (pathname === '/pill' && (method === 'GET' || method === 'HEAD')) {
+      this.sendHtml(res, pillPage());
       return;
     }
 

@@ -226,6 +226,22 @@ test('GNOME: enabling twice does not duplicate the entry', () => {
   assert.deepEqual(g.list, [OURS]);
 });
 
+test('GNOME: with the popup script present, Ctrl+Alt+Space is bound too, and disable removes both', () => {
+  const POPUP = '/srv/nc/scripts/popup.mjs';
+  const POPUP_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/neuroclaw-popup/';
+  const g = fakeGsettings([]);
+  const io = fakeIo({ present: [...CHECKOUT, POPUP], handler: g.handler });
+  const env = { ...baseEnv, platform: 'linux', ...gnomeEnv };
+  assert.equal(AI.enableAiOs(env, io).ok, true);
+  assert.deepEqual(g.list, [OURS, POPUP_PATH]);
+  assert.ok(g.writes.some((w) => w.endsWith("binding '<Primary><Alt>space'")), 'Ctrl+Alt+Space in GNOME notation');
+  assert.ok(g.writes.some((w) => w.endsWith("command '/usr/bin/node /srv/nc/scripts/popup.mjs'")), 'it runs the popup launcher');
+  AI.enableAiOs(env, io);
+  assert.deepEqual(g.list, [OURS, POPUP_PATH], 'twice does not duplicate');
+  assert.equal(AI.disableAiOs(env, io).ok, true);
+  assert.deepEqual(g.list, [], 'both entries are taken off');
+});
+
 test('GNOME: disabling removes only NeuroClaw\'s entry and resets its keys', () => {
   const theirs = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/';
   const g = fakeGsettings([theirs, OURS]);
