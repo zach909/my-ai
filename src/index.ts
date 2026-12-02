@@ -56,6 +56,7 @@ import { dataRoot } from "../interface/platform/app-paths.js";
 import { searxngSearch } from "../plugins/searxng.js";
 import { PredictionEngine } from "../models && skills/core/prediction-engine.js";
 import { DoorwayRegistry } from "../models && skills/core/doorways.js";
+import { PortLanes } from "../models && skills/core/port-lanes.js";
 import { LiveStreams, PreNeedCache } from "../models && skills/core/live-content.js";
 import { ReplayStore, compressContext, primeWithReplay, zipLoopProbe } from "../models && skills/core/context-replay.js";
 import { ThreadContext, activityOf, type FrozenActivity } from "../models && skills/core/thread-context.js";
@@ -225,6 +226,8 @@ export class NeuroclawSystem {
   promptFeed: PromptMeshFeed;
   /** Doorways into the mesh besides the Zip Loop, declared by extensions (doorways.ts). */
   doorways: DoorwayRegistry;
+  /** Port skills' lanes: more Zip Loops, each on its own place in the zip, all working at once (core/port-lanes.ts). */
+  ports: PortLanes;
   /** Short prompts that give the mesh an old conversation's context through the Zip Loop (context-replay.ts). */
   contextReplay: ReplayStore;
   /**
@@ -414,6 +417,8 @@ export class NeuroclawSystem {
     this.continuousLearner = new ContinuousLearner(this.promptFeed.lock());
     // Every other doorway shares that same lock: they all drive the one engine.
     this.doorways = new DoorwayRegistry(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
+    // Lanes drive the same engine too, so they share the same lock.
+    this.ports = new PortLanes(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
     // The two the avatar uses (interface/avatar.ts). Sound goes in and comes out as the
     // raw bytes it is; pictures the mesh makes come out as raw pixels. Nothing is transcribed.
     this.doorways.declare({ name: "voice", kind: "audio", direction: "both", source: "avatar" });

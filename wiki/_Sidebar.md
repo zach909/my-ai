@@ -23,6 +23,7 @@
 - [[Neuron Mesh|Neuron-Mesh]]
 - [[Hyperdimensional|Hyperdimensional]]
 - [[Zip I/O|Zip-IO]]
+- [[Ports and port skills|Ports]]
 - [[Quantum Net|Quantum-Net]]
 
 ## Extension System
