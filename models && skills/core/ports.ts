@@ -23,6 +23,11 @@
  * onebrain.ts). A doorway (core/doorways.ts) is the same six ports on six fresh neurons, so its ports are numbered
  * 1 to 6 the same way and `portsOfDoorway` maps its neuron ids onto them.
  *
+ * More ports come from port skills (core/port-lanes.ts, core/port-skill.ts): each one is a net skill that brings six
+ * neurons of its own, a lane. Its six ports are numbered on from 10, in install order, six to a lane, in the same
+ * order as ports 1-6 (bit 0 in, bit 1 in, send in, bit 0 out, bit 1 out, send out). Lane 0 is Ports 10-15, lane 1 is
+ * Ports 16-21, and so on.
+ *
  * Pure data and counting: no I/O, nothing from outside the repo.
  */
 
@@ -76,6 +81,16 @@ export const ALL_PORTS: readonly PortSpec[] = Object.freeze([...ZIP_LOOP_PORTS, 
 
 export const PORT_COUNT = ALL_PORTS.length;
 
+/** The first port number a port skill's lane gets: the one after the nine built-in ports. */
+export const LANE_PORT_BASE = PORT_COUNT + 1;
+/** Every lane has the Zip Loop's six: bit 0 and 1 in, send in, bit 0 and 1 out, send out. */
+export const PORTS_PER_LANE = ZIP_LOOP_PORTS.length;
+
+/** The port number of one of a lane's six (`local` 1 to 6, as in Ports 1-6), for the lane in install slot `slot` (0, 1, 2...). */
+export function lanePortNumber(slot: number, local: number): number {
+  return LANE_PORT_BASE + slot * PORTS_PER_LANE + (local - 1);
+}
+
 /** The port with this number, or undefined. */
 export function portByNumber(port: number): PortSpec | undefined {
   return ALL_PORTS.find(p => p.port === port);
@@ -110,6 +125,19 @@ export function portsOfDoorway(neurons: readonly number[]): Array<PortSpec & { n
   const portForSlot = [1, 2, 4, 5, 3, 6];
   return portForSlot.map((port, slot) => ({ ...(portByNumber(port) as PortSpec), neuron: neurons[slot] }))
     .sort((a, b) => a.port - b.port);
+}
+
+/**
+ * A lane's six neuron ids (in DOORWAY_NEURON_ORDER) laid out as ports, numbered from the lane's slot: the lane in slot 0
+ * has Ports 10-15, in the same order as Ports 1-6. `local` is the matching port 1-6, so the counts a PortTracker keeps
+ * for any six-neuron loop line up with it.
+ */
+export function portsOfLane(slot: number, neurons: readonly number[]): Array<PortSpec & { neuron: number; local: number }> {
+  if (!Number.isInteger(slot) || slot < 0) return [];
+  return portsOfDoorway(neurons).map(p => {
+    const port = lanePortNumber(slot, p.port);
+    return { ...p, port, name: `Port ${port}`, local: p.port };
+  });
 }
 
 export interface PortActivity {

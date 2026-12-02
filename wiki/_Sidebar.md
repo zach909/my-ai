@@ -23,6 +23,7 @@
 - [[Neuron Mesh|Neuron-Mesh]]
 - [[Hyperdimensional|Hyperdimensional]]
 - [[Zip I/O|Zip-IO]]
+- [[Ports and port skills|Ports]]
 - [[Quantum Net|Quantum-Net]]
 - [[How well will the AI predict?|Self-Forecast]] - The mesh's forecast of its own accuracy
 
