@@ -190,12 +190,12 @@ function runWorker(cfgName, seed, o) {
     });
   });
 }
-async function pool(tasks, jobs, o) {
+async function pool(tasks, jobs, o, onResult = () => {}) {
   const results = []; let next = 0;
   const lane = async () => {
     while (next < tasks.length) {
       const [c, s] = tasks[next++]; const t = Date.now();
-      const r = await runWorker(c, s, o); results.push(r);
+      const r = await runWorker(c, s, o); results.push(r); onResult(r);
       console.error(`[${results.length}/${tasks.length}] ${c} seed ${s}: ${r.error ? 'ERROR ' + r.error : `test ${r.testLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`}`);
     }
   };
@@ -357,8 +357,11 @@ async function main() {
   } else {
     console.error(`configs ${configs.join(', ')}; seeds ${seeds.join(',')}; steps ${o.steps}, batch ${o.batch}, lr ${o.lr}, jobs ${jobs}`);
     const tasks = []; for (const c of configs) for (const s of seeds) tasks.push([c, s]);
-    const res = await pool(tasks, jobs, o);
-    art.runs = art.runs.filter((r) => !(configs.includes(r.cfgName) && seeds.includes(r.seed) && r.steps === o.steps && r.lr === o.lr)).concat(res);
+    // resume: skip runs already in the artifact; save after every run so an interrupted session loses nothing
+    const done = (r) => art.runs.some((x) => x.cfgName === r[0] && x.seed === r[1] && x.steps === o.steps && x.lr === o.lr && !x.error);
+    const todo = tasks.filter((t) => !done(t));
+    mkdirSync(outDir, { recursive: true });
+    await pool(todo, jobs, o, (r) => { if (r.error) return; art.runs.push(r); writeFileSync(file, JSON.stringify(art, null, 1)); });
     report(art, configs, o);
   }
   mkdirSync(outDir, { recursive: true }); writeFileSync(file, JSON.stringify(art, null, 1));
