@@ -367,7 +367,7 @@ function hardModels() {
   return { mesh: mc, 'mesh-moe-off': ABL(mc)['moe-off'], gru: s.models.gru, rnn: s.models.rnn };
 }
 async function phaseHard(art) {
-  const M = hardModels(), lrs = opt('hard-lrs', '0.002,0.004,0.008').split(',').map(Number), specs = [];
+  const M = hardModels(), lrs = opt('hard-lrs', '0.002,0.004,0.008,0.016,0.03').split(',').map(Number), specs = [];
   for (const [n, cfg] of Object.entries(M)) for (const lr of lrs) specs.push(specOf('hardlr', n, cfg, 100, lr, PREC, HARD_TUNE_STEPS, BATCH));
   await runAll(art, specs);
   for (const [n, cfg] of Object.entries(M)) {

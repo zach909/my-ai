@@ -14,7 +14,9 @@ undertrained. The brutal version removes every excuse I could think of and asks 
 - **Bigger:** level 4, about 75k parameters, 8-bit complexity-matched (mesh 599,752 bits, GRU 602,064, RNN 600,912: within 0.4%).
 - **Longer:** 6,000 steps at batch 8 (4x the earlier budget; about 3.1M training bytes, about 2.2 passes over the 1.4 MB training split).
 - **Best mesh setting:** the full mesh and the mesh with MoE routing off (the only flag that clearly hurt at level 3).
-- **Each model tuned:** learning rate from {0.002, 0.004, 0.008}, chosen on the validation split with tuning seed 100.
+- **Each model tuned:** learning rate from {0.002, 0.004, 0.008, 0.016, 0.03}, chosen on the validation split with tuning seed 100.
+  (The grid first stopped at 0.008. Both mesh variants chose 0.008, the edge of the grid, so I stopped before any evaluation run
+  finished and widened it for every model, so the mesh is not held back by an untested higher rate.)
 - **Held out:** scored on the test split (112,609 bytes of docs/wiki files the models never trained on), nats per byte.
 - **5 evaluation seeds (1-5), paired**, t-based 95% CI.
 
