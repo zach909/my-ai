@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The popup launcher: what Ctrl+Alt+Space runs (a GNOME custom shortcut that AI OS mode adds, see
- * interface/platform/ai-os.ts). It pops up the LED-pill window (the engine's /pill page) in its own chromeless
+ * The popup launcher: what Ctrl+Alt+Space runs (a shortcut AI OS mode adds on GNOME, KDE, Xfce, Cinnamon, MATE,
+ * sway, i3 or Hyprland, see interface/platform/desktop-shortcuts.ts). It pops up the LED-pill window (the engine's /pill page) in its own chromeless
  * window, on top of whatever you were doing. Press the shortcut again and it closes the popup.
  *
  * Run by hand with `npm run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default).

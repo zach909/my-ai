@@ -213,9 +213,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'desktop-control', title: 'Desktop control', description: 'See and drive windows through the OS, natively on each: X11 and Wayland on Linux, PowerShell with user32 on Windows, osascript and screencapture on macOS. Only windows of programs the agent started itself can be driven.',
-    implementation: ['models && skills/core/desktop-control.ts', 'models && skills/core/desktop/native.ts', 'plugins/desktop.ts'],
+    implementation: ['models && skills/core/desktop-control.ts', 'models && skills/core/desktop/native.ts', 'models && skills/core/desktop/workspaces.ts', 'plugins/desktop.ts'],
     routes: ['GET /api/apps/list'],
-    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), n('test/platform/native-desktop.test.mjs')],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), v('test/core/workspaces.test.ts'), n('test/platform/native-desktop.test.mjs')],
   },
   {
     id: 'phone-sync', title: 'Phone sync', description: 'Phone apps sync conversations, photos and learned examples with the server.',
@@ -236,8 +236,8 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/packaging.test.mjs'), n('test/platform/embedded.test.mjs'), n('test/platform/launcher-window.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
-    id: 'ai-os', title: 'AI OS mode (start with the computer)', description: 'Makes the engine part of the computer\'s sign-in, so the AI is running before any window is opened: a systemd user service or autostart entry on Linux, a LaunchAgent on macOS, a hidden per-user startup script on Windows. Per-user, undone with one switch, and it grants the agent no extra access. Also adds an assistant entry point where the OS has one to offer: a Start menu shortcut with a Ctrl+Alt+N hotkey on Windows, an application-menu entry and a GNOME Ctrl+Alt+N shortcut on Debian and other Linux. It cannot replace Copilot or Siri, which those systems do not allow.',
-    implementation: ['interface/platform/ai-os.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/os-commands.ts', 'interface/platform/kos-apps.ts', 'plugins/os-commands.ts', 'interface/platform/routes.ts', 'interface/platform/settings-page.ts', 'scripts/ai-os.mjs', 'scripts/osai.mjs'],
+    id: 'ai-os', title: 'AI OS mode (start with the computer)', description: 'Makes the engine part of the computer\'s sign-in, so the AI is running before any window is opened: a systemd user service or autostart entry on Linux, a LaunchAgent on macOS, a hidden per-user startup script on Windows. Per-user, undone with one switch, and it grants the agent no extra access. Also adds an assistant entry point where the OS has one to offer: a Start menu shortcut with a Ctrl+Alt+N hotkey on Windows, an application-menu entry plus Ctrl+Alt+N (and Ctrl+Alt+Space for the popup) on Debian and other Linux, written through whichever desktop is running: GNOME, KDE Plasma, Xfce, Cinnamon, MATE, sway, i3 or Hyprland. It cannot replace Copilot or Siri, which those systems do not allow.',
+    implementation: ['interface/platform/ai-os.ts', 'interface/platform/desktop-shortcuts.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/os-commands.ts', 'interface/platform/kos-apps.ts', 'plugins/os-commands.ts', 'interface/platform/routes.ts', 'interface/platform/settings-page.ts', 'scripts/ai-os.mjs', 'scripts/osai.mjs'],
     routes: ['GET /api/ai-os', 'POST /api/ai-os', 'GET /api/ai-os/layer', 'POST /api/ai-os/layer', 'GET /api/ai-os/apps', 'POST /api/ai-os/apps'],
     needs: [['localEngine', 'backgroundService']], tests: [n('test/platform/ai-os.test.mjs'), n('test/platform/ai-os-layers.test.mjs'), n('test/platform/os-commands.test.mjs'), n('test/platform/osai.test.mjs'), n('test/platform/kos-apps.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },

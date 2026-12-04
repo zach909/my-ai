@@ -29,10 +29,11 @@
  * Node built-ins only.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { codeRoot, dataRoot } from './app-paths.js';
+import { applyDesktopShortcut, DESKTOP_LABEL, SHORTCUT_DESKTOPS, shortcutDesktop, type DesktopShortcut, type ShortcutDesktop } from './desktop-shortcuts.js';
 
 export type AiOsMechanism = 'systemd-user' | 'xdg-autostart' | 'launch-agent' | 'run-key';
 
@@ -95,11 +96,18 @@ export type AiOsPlan =
       installed: string[][];
       /** Windows: the registry value that must also exist. */
       registry?: { key: string; value: string };
-      /** Linux/GNOME: a keyboard shortcut that opens the assistant, set through the desktop's own settings tool. */
-      shortcut?: { command: string; binding: string; gnome: boolean };
-      /** Linux/GNOME: Ctrl+Alt+Space, which pops up the small LED-pill window (scripts/popup.mjs). Only planned when that script is there. */
-      popupShortcut?: { command: string; binding: string; gnome: boolean; path: string; name: string };
+      /** Linux: Ctrl+Alt+N, which opens the assistant, set through the desktop's own settings (any desktop; see desktop-shortcuts.ts). */
+      shortcut?: PlannedShortcut;
+      /** Linux: Ctrl+Alt+Space, which pops up the small LED-pill window (scripts/popup.mjs). Only planned when that script is there. */
+      popupShortcut?: PlannedShortcut;
     };
+
+/** A shortcut as planned: the desktop it is for, GNOME's notation and path (GNOME keeps its own writer), and the generic description. */
+export interface PlannedShortcut extends DesktopShortcut {
+  desktop: ShortcutDesktop;
+  binding: string;
+  path: string;
+}
 
 /** A type guard: with the repo's non-strict tsconfig a boolean discriminant does not narrow on its own. */
 export const isUnsupported = (plan: AiOsPlan): plan is AiOsUnsupported => plan.supported === false;
@@ -111,7 +119,7 @@ const RUN_VALUE = 'NeuroClawAiOs';
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 /** The key combination Windows attaches to the Start menu shortcut. Ctrl+Alt+letter is the form a shortcut's Hotkey accepts. */
 export const SUMMON_HOTKEY = 'CTRL+ALT+N';
-/** The same combination in GNOME's notation. */
+/** The same combination in GNOME's notation (Cinnamon, MATE and Xfce use it too). */
 export const GNOME_BINDING = '<Primary><Alt>n';
 const GNOME_KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
 const GNOME_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/neuroclaw/';
@@ -188,12 +196,14 @@ export function planAiOs(e: AiOsEnv, exists: (p: string) => boolean = existsSync
       'Keywords=ai;assistant;neuroclaw;',
       '',
     ].join('\n');
-    const gnome = /(^|:)GNOME(:|$)/i.test(String(e.env.XDG_CURRENT_DESKTOP ?? ''));
+    const desktop = shortcutDesktop(e.env);
+    // Every desktop this knows gets the shortcut; 'other' gets a step saying what to bind by hand.
+    const knownDesktop = desktop !== 'other';
     const shellWord = (w: string): string => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`);
-    const shortcut = { gnome, binding: GNOME_BINDING, command: open.map(shellWord).join(' ') };
+    const shortcut: PlannedShortcut = { desktop, id: 'assistant', key: 'n', name: 'NeuroClaw Assistant', binding: GNOME_BINDING, path: GNOME_PATH, command: open.map(shellWord).join(' '), configHome, dataHome };
     const popupScript = P.join(e.root, 'scripts', 'popup.mjs');
-    const popupShortcut = gnome && exists(popupScript)
-      ? { gnome, binding: GNOME_POPUP_BINDING, command: [e.node, popupScript].map(shellWord).join(' '), path: GNOME_POPUP_PATH, name: 'NeuroClaw Popup' }
+    const popupShortcut: PlannedShortcut | undefined = desktop !== 'other' && exists(popupScript)
+      ? { desktop, id: 'popup', key: 'space', binding: GNOME_POPUP_BINDING, command: [e.node, popupScript].map(shellWord).join(' '), path: GNOME_POPUP_PATH, name: 'NeuroClaw Popup', configHome, dataHome }
       : undefined;
     const unitText = [
       '[Unit]',
@@ -234,7 +244,7 @@ export function planAiOs(e: AiOsEnv, exists: (p: string) => boolean = existsSync
     if (e.systemdUser && systemdCanTakeThesePaths) {
       return {
         supported: true, mechanism: 'systemd-user', engine, installed,
-        summary: `Starts the engine when you sign in, through a systemd user service, and restarts it if it stops. Adds a "NeuroClaw Assistant" entry to the application menu${gnome ? ' and the keyboard shortcut Ctrl+Alt+N' : ''}.`,
+        summary: `Starts the engine when you sign in, through a systemd user service, and restarts it if it stops. Adds a "NeuroClaw Assistant" entry to the application menu${knownDesktop ? ` and the keyboard shortcut Ctrl+Alt+N (${DESKTOP_LABEL[desktop]})` : ''}.`,
         files: [{ path: unit, content: unitText, mode: 0o644 }, { path: menu, content: menuText, mode: 0o644 }],
         shortcut,
         popupShortcut,
@@ -250,7 +260,7 @@ export function planAiOs(e: AiOsEnv, exists: (p: string) => boolean = existsSync
     }
     return {
       supported: true, mechanism: 'xdg-autostart', engine, installed,
-      summary: `Starts the engine when you sign in, through an autostart entry${gnome ? ', adds an application-menu entry and the keyboard shortcut Ctrl+Alt+N' : ' and adds an application-menu entry'}. ${e.systemdUser ? 'A path here has a character systemd cannot take' : 'This session has no systemd user manager'}, so it is not restarted if it stops.`,
+      summary: `Starts the engine when you sign in, through an autostart entry${knownDesktop ? `, adds an application-menu entry and the keyboard shortcut Ctrl+Alt+N (${DESKTOP_LABEL[desktop]})` : ' and adds an application-menu entry'}. ${e.systemdUser ? 'A path here has a character systemd cannot take' : 'This session has no systemd user manager'}, so it is not restarted if it stops.`,
       files: [{ path: autostart, content: desktopText, mode: 0o644 }, { path: menu, content: menuText, mode: 0o644 }],
       shortcut,
       popupShortcut,
@@ -376,6 +386,8 @@ export interface RunResult { status: number | null; stdout: string; stderr: stri
 
 export interface AiOsIo {
   writeFile(file: string, content: string, mode?: number): void;
+  /** The file's text, or null when it is not there. Optional: without it, config files are never edited. */
+  readFile?(file: string): string | null;
   /** Removes the file or link if it is there (a dangling link too); not an error when it is not. */
   removeFile(file: string): void;
   exists(file: string): boolean;
@@ -390,6 +402,7 @@ export const realIo: AiOsIo = {
     renameSync(tmp, file);
   },
   removeFile(file) { rmSync(file, { force: true }); },
+  readFile(file) { try { return readFileSync(file, 'utf8'); } catch { return null; } },
   exists: (file) => existsSync(file),
   run(file, args) {
     const r = spawnSync(file, args, { encoding: 'utf8', timeout: 10_000, windowsHide: true });
@@ -420,7 +433,20 @@ export function currentEnv(io: AiOsIo = realIo): AiOsEnv {
 
 const detailOf = (r: RunResult): string => (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ').slice(0, 300);
 
-/* ---------- the GNOME keyboard shortcut (Debian's default desktop) ---------- */
+/* ---------- the keyboard shortcuts: GNOME here (Debian's default desktop), every other desktop in desktop-shortcuts.ts ---------- */
+
+/** Add or remove one shortcut on the desktop it was planned for. */
+function applyShortcut(sc: PlannedShortcut, io: AiOsIo, on: boolean, home: string): StepResult[] {
+  return sc.desktop === 'gnome' ? applyGnomeShortcut(sc, io, on) : applyDesktopShortcut(sc.desktop, sc, io, on, home);
+}
+
+/**
+ * Take a shortcut off every desktop family, not just the current one, so a shortcut set under one desktop is not
+ * orphaned when AI OS mode is turned off from another. Each writer is a no-op where its entry is not there.
+ */
+function removeShortcutEverywhere(sc: PlannedShortcut, io: AiOsIo, home: string): StepResult[] {
+  return SHORTCUT_DESKTOPS.flatMap((d) => applyShortcut({ ...sc, desktop: d }, io, false, home));
+}
 
 /** A GVariant string literal, as `gsettings set` reads it. */
 const gv = (s: string): string => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
@@ -437,7 +463,7 @@ export function parseGsettingsList(out: string): string[] | null {
 }
 
 /** Add (on) or remove (off) NeuroClaw's own entry in GNOME's custom shortcuts, touching nothing else. Never throws; failures are steps. */
-export function applyGnomeShortcut(sc: { command: string; binding: string; path?: string; name?: string }, io: AiOsIo, on: boolean): StepResult[] {
+export function applyGnomeShortcut(sc: { command: string; binding: string; path?: string; name?: string; id?: string }, io: AiOsIo, on: boolean): StepResult[] {
   const gpath = sc.path ?? GNOME_PATH;
   const gname = sc.name ?? 'NeuroClaw Assistant';
   const label = on ? `Add the keyboard shortcut${sc.name ? ` (${sc.name})` : ''}` : `Remove the keyboard shortcut${sc.name ? ` (${sc.name})` : ''}`;
@@ -521,8 +547,8 @@ export function enableAiOs(e: AiOsEnv = currentEnv(), io: AiOsIo = realIo, opts:
       return fail(`"${c.label}" failed (${step.detail}). Nothing was left turned on.`);
     }
   }
-  if (plan.shortcut?.gnome) steps.push(...applyGnomeShortcut(plan.shortcut, io, true));
-  if (plan.popupShortcut?.gnome) steps.push(...applyGnomeShortcut(plan.popupShortcut, io, true));
+  if (plan.shortcut) steps.push(...applyShortcut(plan.shortcut, io, true, e.home));
+  if (plan.popupShortcut) steps.push(...applyShortcut(plan.popupShortcut, io, true, e.home));
   const when = opts.startNow && plan.startNow.length ? 'It is running now and will start at every sign-in.' : 'The engine you have open now keeps running; the computer starts it from your next sign-in.';
   const shortcutFailed = steps.some((x) => !x.ok);
   return { ok: true, enabled: true, mechanism: plan.mechanism, steps, message: `AI OS mode is on. ${plan.summary} ${when}${shortcutFailed ? ' The keyboard shortcut could not be set; see the steps.' : ''}` };
@@ -550,15 +576,13 @@ export function disableAiOs(e: AiOsEnv = currentEnv(), io: AiOsIo = realIo): AiO
     }
   }
   if (plan.shortcut) {
-    const st = applyGnomeShortcut(plan.shortcut, io, false);
+    const st = removeShortcutEverywhere(plan.shortcut, io, e.home);
     steps.push(...st);
     if (st.some((x) => !x.ok)) ok = false;
-  }
-  // Always taken off, even when this checkout no longer has the popup script, so nothing is left bound to a missing file.
-  {
-    const st = applyGnomeShortcut({ command: '', binding: GNOME_POPUP_BINDING, path: GNOME_POPUP_PATH, name: 'NeuroClaw Popup' }, io, false);
-    steps.push(...st);
-    if (st.some((x) => !x.ok)) ok = false;
+    // Always taken off, even when this checkout no longer has the popup script, so nothing is left bound to a missing file.
+    const pop = removeShortcutEverywhere(plan.popupShortcut ?? { ...plan.shortcut, id: 'popup', key: 'space', binding: GNOME_POPUP_BINDING, path: GNOME_POPUP_PATH, name: 'NeuroClaw Popup', command: '' }, io, e.home);
+    steps.push(...pop);
+    if (pop.some((x) => !x.ok)) ok = false;
   }
   if (plan.mechanism === 'systemd-user') runCommand(io, { file: 'systemctl', args: ['--user', 'daemon-reload'], label: 'Reload systemd', optional: true });
   if (ok) return { ok: true, enabled: false, mechanism: plan.mechanism, steps, message: 'AI OS mode is off. NeuroClaw will no longer start when you sign in.' };
