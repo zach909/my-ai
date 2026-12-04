@@ -15,12 +15,12 @@ mod gtk;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let title = args.iter().position(|a| a == "--title").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "NeuroClaw".to_string());
+    let options = common::window_options(&args);
     #[cfg(target_os = "linux")]
-    gtk::run(&title);
+    gtk::run(&options);
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = title;
+        let _ = options;
         eprintln!("this window program is for Linux only; macOS uses NeuroClaw.app's own window, and Windows is not covered yet");
         std::process::exit(2);
     }

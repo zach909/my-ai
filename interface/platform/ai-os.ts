@@ -172,11 +172,12 @@ export function planAiOs(e: AiOsEnv, exists: (p: string) => boolean = existsSync
     const autostart = P.join(configHome, 'autostart', `${NAME}-ai-os.desktop`);
     const dataHome = e.env.XDG_DATA_HOME && P.isAbsolute(e.env.XDG_DATA_HOME) ? e.env.XDG_DATA_HOME : P.join(e.home, '.local', 'share');
     const menu = P.join(dataHome, 'applications', `${NAME}-assistant.desktop`);
-    // What the menu entry and the shortcut run: an installed build's launcher (which attaches to the running engine and
-    // shows its own window), else the engine's page in the default browser.
+    // What the menu entry and the shortcut run: the desktop launcher, which attaches to the running engine and shows
+    // NeuroClaw's own window. Never a browser (AGENTS.md, "NO BROWSER"). A source checkout runs the launcher from the
+    // checkout itself (its window program is native/target/neuroclaw-window, built by `npm run app`).
     const open = engine.kind === 'launcher'
       ? [engine.file, P.join(e.root, 'scripts', 'desktop-launcher.mjs')]
-      : ['xdg-open', `http://127.0.0.1:${DEFAULT_PORT}/`];
+      : ['env', `NEUROCLAW_APP_HOME=${e.root}`, 'NEUROCLAW_AUTO_UPDATE=0', engine.file, P.join(e.root, 'scripts', 'desktop-launcher.mjs')];
     const menuText = [
       '[Desktop Entry]',
       'Type=Application',

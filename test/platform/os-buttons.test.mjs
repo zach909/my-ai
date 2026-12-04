@@ -16,14 +16,15 @@ ensureBuilt();
 const O = await import(dist('models && skills/core/os-buttons.js'));
 const P = await import(dist('interface/prompt-buttons.js'));
 const mkHome = () => mkdtempSync(path.join(tmpdir(), 'nc-home-'));
-const sys = (platform, home) => ({ platform, home, env: {} });
+const sys = (platform, home) => ({ platform, home, env: {}, appRoot: '/srv/nc', node: '/usr/bin/node' });
 
 test('each system gets one launcher file per place, with a marker, and nothing from the label that could run', () => {
   const home = '/home/zed';
   const b = { id: 'tidy', label: 'Tidy up' };
   const menu = O.planOsButton(b, 'menu', 'http://127.0.0.1:7861/', sys('linux', home));
   assert.equal(menu.path, '/home/zed/.local/share/applications/neuroclaw-ask-tidy.desktop');
-  assert.match(menu.content, /^Exec=xdg-open http:\/\/127\.0\.0\.1:7861\/ask\/tidy$/m);
+  assert.match(menu.content, /^Exec="env" "NEUROCLAW_APP_HOME=\/srv\/nc" "NEUROCLAW_AUTO_UPDATE=0" "\/usr\/bin\/node" "\/srv\/nc\/scripts\/desktop-launcher\.mjs" "--page" "\/ask\/tidy"$/m, 'opens in NeuroClaw\'s own window, never a browser');
+  assert.doesNotMatch(menu.content, /xdg-open/);
   const desk = O.planOsButton(b, 'desktop', 'http://127.0.0.1:7861', sys('linux', home));
   assert.equal(desk.path, '/home/zed/Desktop/Tidy up.desktop');
   assert.equal(O.planOsButton(b, 'desktop', 'http://x', { platform: 'linux', home, env: { XDG_DESKTOP_DIR: '/mnt/d' } }).path, '/mnt/d/Tidy up.desktop');
