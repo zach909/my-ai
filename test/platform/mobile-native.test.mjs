@@ -12,10 +12,10 @@ import { ROOT } from './helpers.mjs';
 
 const text = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 const walk = (dir) => readdirSync(dir).flatMap((n) => { const p = path.join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
-const KT = 'mobile/android/app/src/main/java/ai/neuroclaw/app';
+const KT = 'Android/android/app/src/main/java/ai/neuroclaw/app';
 
 test('neither app points people at the old dev-server port; the server is on 7861', () => {
-  for (const f of [...walk(path.join(ROOT, 'mobile/android/app/src')), ...walk(path.join(ROOT, 'mobile/ios/NeuroClaw'))]) {
+  for (const f of [...walk(path.join(ROOT, 'Android/android/app/src')), ...walk(path.join(ROOT, 'mobile/ios/NeuroClaw'))]) {
     if (!/\.(kt|swift|xml)$/.test(f)) continue;
     assert.doesNotMatch(readFileSync(f, 'utf8'), /:3000\b/, `${path.relative(ROOT, f)} mentions port 3000`);
   }
@@ -54,20 +54,20 @@ test('iOS: addresses are normalised, the web view opens the shared interface and
 
 test('both apps carry the one application version from package.json', () => {
   const v = JSON.parse(text('package.json')).version;
-  assert.match(text('mobile/android/app/build.gradle.kts'), new RegExp(`versionName = "${v.replace(/\./g, '\\.')}"`));
+  assert.match(text('Android/android/app/build.gradle.kts'), new RegExp(`versionName = "${v.replace(/\./g, '\\.')}"`));
   assert.match(text('mobile/ios/project.yml'), new RegExp(`MARKETING_VERSION: "${v.replace(/\./g, '\\.')}"`));
   assert.match(text('mobile/ios/project.yml'), /CFBundleShortVersionString: "\$\(MARKETING_VERSION\)"/);
 });
 
 test('the phone apps only request the platform permission prompts they document, and declare no third-party libraries', () => {
-  const gradle = text('mobile/android/app/build.gradle.kts');
+  const gradle = text('Android/android/app/build.gradle.kts');
   const deps = [...gradle.matchAll(/implementation\(["']([^"']+)["']\)/g)].map((m) => m[1]);
   for (const d of deps) assert.ok(d.startsWith('androidx.core:core-ktx'), `unexpected dependency ${d}`);
   assert.match(text('mobile/ios/project.yml'), /NSMicrophoneUsageDescription/);
 });
 
 test('Android: NeuroClaw can be chosen as the default digital assistant, and only the system can bind to it', () => {
-  const manifest = text('mobile/android/app/src/main/AndroidManifest.xml');
+  const manifest = text('Android/android/app/src/main/AndroidManifest.xml');
   // Both services must demand the system-only permission, or any app could bind to them.
   for (const name of ['NeuroVoiceInteractionService', 'NeuroSessionService']) {
     const tag = new RegExp(`<service[^>]*android:name="\\.${name}"[\\s\\S]*?(?:/>|</service>)`).exec(manifest);
@@ -76,7 +76,7 @@ test('Android: NeuroClaw can be chosen as the default digital assistant, and onl
   }
   assert.match(manifest, /android\.service\.voice\.VoiceInteractionService/);
   assert.match(manifest, /android:name="android\.voice_interaction" android:resource="@xml\/voice_interaction_service"/);
-  const meta = text('mobile/android/app/src/main/res/xml/voice_interaction_service.xml');
+  const meta = text('Android/android/app/src/main/res/xml/voice_interaction_service.xml');
   assert.match(meta, /<voice-interaction-service/);
   assert.match(meta, /android:sessionService="ai\.neuroclaw\.app\.NeuroSessionService"/);
   assert.match(meta, /android:supportsAssist="true"/);
@@ -89,7 +89,7 @@ test('Android: NeuroClaw can be chosen as the default digital assistant, and onl
 });
 
 test('Android: invoking the assistant opens the chat sheet, which has a way out and a real height', () => {
-  const manifest = text('mobile/android/app/src/main/AndroidManifest.xml');
+  const manifest = text('Android/android/app/src/main/AndroidManifest.xml');
   const activity = /<activity[^>]*android:name="\.AssistActivity"[\s\S]*?<\/activity>/.exec(manifest)?.[0] ?? '';
   assert.match(activity, /android\.intent\.action\.ASSIST/, 'the assist action opens the sheet');
   assert.match(activity, /android:exported="true"/);
@@ -143,7 +143,7 @@ test('Android: the native screens use the one look: the palette from interface/a
     assert.ok(look.toLowerCase().includes(hex), `Look.kt carries ${hex}`);
   }
   // No blue anywhere in the app's own colours: no hex colour whose blue channel is its strongest.
-  const files = [...walk(path.join(ROOT, 'mobile/android/app/src/main/java')), ...walk(path.join(ROOT, 'mobile/android/app/src/main/res'))]
+  const files = [...walk(path.join(ROOT, 'Android/android/app/src/main/java')), ...walk(path.join(ROOT, 'Android/android/app/src/main/res'))]
     .filter((f) => /\.(kt|xml)$/.test(f));
   for (const f of files) {
     for (const m of readFileSync(f, 'utf8').matchAll(/#(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})\b/g)) {
@@ -151,10 +151,10 @@ test('Android: the native screens use the one look: the palette from interface/a
       assert.ok(!(b > r && b > g), `${path.relative(ROOT, f)} has a blue colour ${m[0]}`);
     }
   }
-  const manifest = text('mobile/android/app/src/main/AndroidManifest.xml');
+  const manifest = text('Android/android/app/src/main/AndroidManifest.xml');
   assert.match(manifest, /android:theme="@style\/Theme\.NeuroClaw"/);
   assert.doesNotMatch(manifest, /Theme\.Material\.Light/);
-  const themes = text('mobile/android/app/src/main/res/values/themes.xml');
+  const themes = text('Android/android/app/src/main/res/values/themes.xml');
   assert.match(themes, /parent="@android:style\/Theme\.Material\.NoActionBar"/);
   assert.match(themes, /android:colorAccent">@color\/nc_accent</);
   // Round and soft: buttons are pills, inputs are pills, panels are big-radius glass.
@@ -166,12 +166,12 @@ test('Android: the native screens use the one look: the palette from interface/a
 });
 
 test('Android: the ring behind the native screens is the generated copy of the shared one, and the page it runs in has no file or network access', () => {
-  const dir = 'mobile/android/app/src/main/assets/look';
+  const dir = 'Android/android/app/src/main/assets/look';
   // browser-extension/ambient.* are pinned to interface/ambient.ts by test/core/ambient-copies.test.ts.
   assert.equal(text(`${dir}/ambient.css`), text('browser-extension/ambient.css'), 'run: node scripts/sync-ambient.mjs');
   assert.equal(text(`${dir}/ambient.js`), text('browser-extension/ambient.js'), 'run: node scripts/sync-ambient.mjs');
-  assert.match(text('scripts/sync-ambient.mjs'), /'mobile\/android\/app\/src\/main\/assets\/look'/);
-  assert.match(text('test/core/ambient-copies.test.ts'), /'mobile\/android\/app\/src\/main\/assets\/look'/);
+  assert.match(text('scripts/sync-ambient.mjs'), /'Android\/android\/app\/src\/main\/assets\/look'/);
+  assert.match(text('test/core/ambient-copies.test.ts'), /'Android\/android\/app\/src\/main\/assets\/look'/);
   const look = text(`${KT}/Look.kt`);
   assert.match(look, /look\/ambient\.css/);
   assert.match(look, /look\/ambient\.js/);
@@ -320,7 +320,7 @@ test('Android: the phone\'s storage is the app\'s own private folders, and the s
   assert.match(ps, /the app's own files are read-only/);
   assert.match(ps, /"outside the app"/, 'any other path is not visible');
   // The engine\'s files ship in the APK beside the bundle.
-  const gradle = text('mobile/android/app/build.gradle.kts');
+  const gradle = text('Android/android/app/build.gradle.kts');
   assert.match(gradle, /copyPhoneServer/);
   assert.match(gradle, /neuroclaw-server\.js/);
   assert.match(gradle, /models && skills\/onebrain/);

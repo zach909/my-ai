@@ -1,0 +1,45 @@
+{
+ "commit": "1566c1e18b1c5761ee403bded0d306734c93d61a",
+ "config": {
+  "contextWindow": 8,
+  "learningRate": 0.08,
+  "epochs": 2,
+  "ngramOrder": 4,
+  "hiddenDim": 48,
+  "useElasticCore": true,
+  "elasticNeurons": 16,
+  "elasticStateDim": 16
+ },
+ "trainChars": 6000,
+ "testChars": 3000,
+ "trainSeconds": 3.284,
+ "parameterGroups": {
+  "weights": {
+   "count": 65536,
+   "changedEntries": 0,
+   "relativeChangeL1": 0
+  },
+  "biases": {
+   "count": 256,
+   "changedEntries": 256,
+   "relativeChangeL1": 0.10196175877477173
+  },
+  "inputProjection": {
+   "count": 768,
+   "changedEntries": 0,
+   "relativeChangeL1": 0
+  },
+  "outputProjection": {
+   "count": 768,
+   "changedEntries": 768,
+   "relativeChangeL1": 0.026899068285011568
+  }
+ },
+ "heldOutNatsPerChar": {
+  "shippedElasticPath": 3.3348456986390254,
+  "unigram": 3.3449963432549494,
+  "trainSliceReplay": 3.364607737733604
+ },
+ "trainerReportedTrainingLoss": 3.3938966684109806,
+ "samplesProcessed": 23970
+}

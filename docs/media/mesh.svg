@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-labelledby="t-mesh">
+<title id="t-mesh">Neural mesh: neurons link through hubs that relay their signals</title>
+<defs>
+<linearGradient id="bg-mesh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1a1e"/><stop offset="1" stop-color="#0d0d10"/></linearGradient>
+<radialGradient id="glow-mesh"><stop offset="0" stop-color="#c9ced8" stop-opacity=".35"/><stop offset="1" stop-color="#c9ced8" stop-opacity="0"/></radialGradient>
+
+</defs>
+<style>
+text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;fill:#f4f5f7}
+.dim{fill:rgba(244,245,247,.62)}
+.line{fill:none;stroke:rgba(235,238,244,.2);stroke-width:1.5}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+@keyframes flow{to{stroke-dashoffset:-24}}@keyframes pulse{0%,100%{fill:#7d8593;r:7}50%{fill:#eef1f5;r:10}}
+.sig{fill:none;stroke:#c9ced8;stroke-width:2.5;stroke-dasharray:4 20;stroke-linecap:round;animation:flow 0.80s linear infinite}
+.node{fill:#7d8593;animation:pulse 1.50s ease-in-out infinite}
+</style>
+<rect width="480" height="300" rx="32" fill="url(#bg-mesh)"/>
+<rect x=".75" y=".75" width="478.5" height="298.5" rx="31.5" fill="none" stroke="rgba(235,238,244,.2)"/>
+<g transform="translate(0,8)"><line x1="150.4" y1="187.0" x2="165.0" y2="122.0" class="line"/><line x1="150.4" y1="187.0" x2="165.0" y2="122.0" class="sig" style="animation-delay:0.00s"/><line x1="100.7" y1="164.4" x2="165.0" y2="122.0" class="line"/><line x1="100.7" y1="164.4" x2="165.0" y2="122.0" class="sig" style="animation-delay:0.23s"/><line x1="81.0" y1="122.0" x2="165.0" y2="122.0" class="line"/><line x1="81.0" y1="122.0" x2="165.0" y2="122.0" class="sig" style="animation-delay:0.46s"/><line x1="100.7" y1="79.6" x2="165.0" y2="122.0" class="line"/><line x1="100.7" y1="79.6" x2="165.0" y2="122.0" class="sig" style="animation-delay:0.69s"/><line x1="150.4" y1="57.0" x2="165.0" y2="122.0" class="line"/><line x1="150.4" y1="57.0" x2="165.0" y2="122.0" class="sig" style="animation-delay:0.92s"/><line x1="329.6" y1="187.0" x2="315.0" y2="122.0" class="line"/><line x1="329.6" y1="187.0" x2="315.0" y2="122.0" class="sig" style="animation-delay:1.15s"/><line x1="379.3" y1="164.4" x2="315.0" y2="122.0" class="line"/><line x1="379.3" y1="164.4" x2="315.0" y2="122.0" class="sig" style="animation-delay:1.38s"/><line x1="399.0" y1="122.0" x2="315.0" y2="122.0" class="line"/><line x1="399.0" y1="122.0" x2="315.0" y2="122.0" class="sig" style="animation-delay:1.61s"/><line x1="379.3" y1="79.6" x2="315.0" y2="122.0" class="line"/><line x1="379.3" y1="79.6" x2="315.0" y2="122.0" class="sig" style="animation-delay:1.84s"/><line x1="329.6" y1="57.0" x2="315.0" y2="122.0" class="line"/><line x1="329.6" y1="57.0" x2="315.0" y2="122.0" class="sig" style="animation-delay:2.07s"/><line x1="165.0" y1="122.0" x2="315.0" y2="122.0" class="line" style="stroke-width:3"/><line x1="165.0" y1="122.0" x2="315.0" y2="122.0" class="sig" style="animation-delay:0.69s"/><circle cx="150.4" cy="187.0" r="8" class="node" style="animation-delay:0.00s"/><circle cx="100.7" cy="164.4" r="8" class="node" style="animation-delay:0.31s"/><circle cx="81.0" cy="122.0" r="8" class="node" style="animation-delay:0.62s"/><circle cx="100.7" cy="79.6" r="8" class="node" style="animation-delay:0.93s"/><circle cx="150.4" cy="57.0" r="8" class="node" style="animation-delay:1.24s"/><circle cx="329.6" cy="187.0" r="8" class="node" style="animation-delay:1.55s"/><circle cx="379.3" cy="164.4" r="8" class="node" style="animation-delay:1.86s"/><circle cx="399.0" cy="122.0" r="8" class="node" style="animation-delay:2.17s"/><circle cx="379.3" cy="79.6" r="8" class="node" style="animation-delay:2.48s"/><circle cx="329.6" cy="57.0" r="8" class="node" style="animation-delay:2.79s"/><circle cx="165" cy="122" r="18" fill="#c9ced8" stroke="#eef1f5" stroke-width="2"/><circle cx="315" cy="122" r="18" fill="#c9ced8" stroke="#eef1f5" stroke-width="2"/></g>
+<text x="240" y="276" text-anchor="middle" font-size="15" class="dim">Neural mesh: neurons link through hubs</text>
+</svg>

@@ -29,6 +29,68 @@ Each of the `n` generated candidates gets an amplitude (its rescaled confidence)
 
 **A previously-hidden bug** in this project's history: `NeuronMesh._last_settled` was declared but never actually assigned during `forward()`, so `state_phase()` always returned phase `0.0` for every candidate — silently degrading interference selection down to plain amplitude weighting with no real phase consensus happening at all. Fixed at the source in `mesh.py`; `select_by_interference` has worked as designed since.
 
+## In OneBrain (TypeScript, `models && skills/core/quantum-pqc.ts`)
+
+The same quantum circuits are inside the live brain's quantum stage, as an addition: `UnifiedBrain` runs that stage on either engine, and the stage itself stays on whichever you pick.
+
+| Backend | What runs | Notes |
+|---|---|---|
+| `pqc` (quantum circuit, default) | `QuantumLayer`: the first 16 mesh values become rotation angles, are evolved and entangled, and each qubit's P(1) is a hidden value | Deterministic for a given seed. `quantumConsensus` = mean \|2p - 1\| (how decisively the qubits measured) |
+| `waves` (behind a flag) | The earlier `QuantumNeuralNet` (wave signatures, interference, Grover, Born-rule collapse) | Unchanged, still in `onebrain.ts` |
+
+Switch it:
+
+```ts
+brain.setQuantumBackend('waves');          // or 'pqc'; takes effect on the next think()
+brain.configurePqc({ depth: 3, shots: 256 }); // validated first, circuits rebuilt
+brain.quantumStatus();                     // backend, settings, circuit runs, physical limits
+```
+- Web: `GET/POST /api/settings/brain` with `quantumBackend` (`"pqc"` or `"waves"`) and `pqc` settings; a bad value answers 400 and changes nothing. `quantumEnabled` stays the old always-on field.
+- Start-up: `NEUROCLAW_QUANTUM_BACKEND=waves` starts the brain on the wave net.
+- The circuits are built on first use, so a brain on `waves` pays nothing for them.
+- The `pqc` backend feeds only the mesh values; the hyperdimensional output still runs and still sets `noveltyScore`, but it no longer enters the quantum hidden state the way the wave net's `[mesh, hyper]` superposition did.
+- The circuit parameters are not trained inside the brain yet (they start near identity from a fixed seed). `QuantumBlock.train` and `gradients` exist and are tested.
+- Cost of the stage alone, 16 neurons: waves 16 us, `pqc` default 35 us, 256 shots 52 us, noise 189 us. That is under 1% of a `think()` (about 3.5 ms).
+
+## Full QNN backend (switchable, Python `asi_core/quantum_net.py`)
+
+A replacement for the classical neuron activation in `NeuralCore`, **on by default** and switchable. Pure standard library: the "quantum hardware" is an exact state-vector simulator in this repo (complex numbers in a list, `2**n` amplitudes).
+
+| Classical | Quantum backend |
+|---|---|
+| neuron | qubit |
+| scalar weight | rotation-gate angle (RY, RZ) |
+| matrix multiply | unitary evolution + entangling ring |
+| activation function | measurement (Born rule, exact or sampled `shots`) |
+| backprop | parameter-shift rule (two extra circuit runs per angle) |
+
+```python
+core = NeuralCore()
+core.set_quantum(True, max_qubits=6, depth=2, encoding="reupload", shots=0, noise=0.0)
+core.quantum_status()           # which layers, circuit runs, and the physical limits
+core.set_quantum(False)         # back to the classical activations (it starts ON)
+core.set_quantum(True, layers=["hidden1"])   # one layer only
+```
+
+Other switches: `NeuralLayer.set_quantum(...)`, a `"quantum": {"enabled": false}` key in the core config to start classical, or `NEUROCLAW_QUANTUM=0` (also `false`/`off`/`no`) to turn the default off. This covers the Python `NeuralCore` only; the TypeScript brain is separate and its `quantumEnabled` setting is still the always-on one. Bad settings raise `ValueError` before anything changes. Membrane integration, refractory period, threshold adaptation and spiking stay classical; only the scalar activation is replaced.
+
+**Pipeline.** Inputs are encoded as rotation angles (`angle`, or `reupload` which re-encodes every layer) or as state amplitudes (`amplitude`, via `QuantumBlock.distribution`). Trainable RY/RZ rotations plus a ring of two-qubit gates (CZ by default, `entangler="cnot"` optional) evolve the state; amplitudes interfere; qubits are read out as `P(qubit = 1)` in [0, 1]. Wider layers are split into independent blocks of `max_qubits`, because simulating n qubits costs `O(2**n)` per gate.
+
+**The four physical limits, and what the code does**
+
+| Limit | Handling |
+|---|---|
+| Linearity | No ReLU. Non-linearity comes from angle encoding (`sin`/`cos`), data re-uploading and measurement. |
+| No-cloning | Activations are never cached. `QuantumBlock.gradients` uses parameter-shift; `train` fits by MSE. |
+| Barren plateaus | Near-identity init (`init_scale`), shallow depth, local readout. `barren_plateau_probe()` measures gradient variance against width (global cost shrinks fastest). |
+| Decoherence | `noise` = depolarising probability per qubit per gate layer, averaged over `trajectories` runs. |
+
+**Entangler choice.** A CNOT ring XORs each qubit with its neighbour; at rest every qubit reads 0.5, so a single neuron's input is masked. CZ leaves Z-basis probabilities alone, so at identity init each neuron reads `(1 + sin x) / 2`, a sigmoid-like baseline, and entanglement acts through later rotations.
+
+**Cost** (default 352-neuron core, per `update`): classical 30 ms; quantum 4 qubits/depth 1 33 ms; 6 qubits/depth 2 62 ms; with 256 shots 80 ms; with `noise=0.01` (8 trajectories) 197 ms. The default roughly doubles update time, so turn it off (`NEUROCLAW_QUANTUM=0`) when idle or on battery.
+
+Tests: `python3 -m pytest asi_core/test_quantum_net.py`.
+
 ## Using it
 
 ```bash
@@ -47,3 +109,5 @@ python core.py --ckpt checkpoints/gpt.pt --select interference
 ---
 
 *The quantum layer runs in the canonical mesh today, on classical hardware, with no external dependency — a bridge to future quantum backends, not a requirement for one.*
+
+**The flag.** `waves` is off unless you set `NEUROCLAW_QUANTUM_WAVES=1` (or `quantumWaves: true` in the brain config). Without it, asking for `waves` (env, config, `setQuantumBackend`, or `POST` with `quantumBackend`) falls back to the circuit at start-up or is refused with a 400, so the quantum circuit is the only engine by default.
