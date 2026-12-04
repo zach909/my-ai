@@ -61,6 +61,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/workbench-core.test.mjs'), n('test/platform/workbench-clients.test.mjs'), n('test/platform/workbench-turn.test.mjs')],
   },
   {
+    id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a typing bubble, read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
+    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/chat-kit.test.mjs')],
+  },
+  {
     id: 'uploads', title: 'Attach a file or a folder', description: 'File and Folder buttons (and drag and drop) beside the message box. Each file goes up as raw bytes into the user\'s own data folder; the chat turn carries small text files whole and lists the rest by name and size.',
     implementation: ['interface/uploads.ts', 'interface/web-server.ts'],
     routes: ['POST /api/uploads'],

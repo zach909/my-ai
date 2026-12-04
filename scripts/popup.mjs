@@ -6,38 +6,25 @@
  *
  * Run by hand with `npm run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default).
  *
- * The window is the system's own Chromium-based browser in app mode, with a private profile folder under the data
- * directory, so it never touches your browser's tabs or sign-ins. Nothing is installed and nothing is downloaded.
+ * The window is NeuroClaw's own native window (native/host, the same program as the main window, run through
+ * scripts/desktop-launcher.mjs with --page /pill), never a browser (AGENTS.md, "NO BROWSER"). If the window program
+ * has not been built yet it is built once with rustc. Nothing is installed and nothing is downloaded.
  * Written on Node built-ins only.
  *
  * Environment: NEUROCLAW_WEB_PORT (default 7861), CORONA_DATA_DIR (default ~/.neuroclaw).
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.NEUROCLAW_WEB_PORT) || 7861;
-const URL_ = `http://127.0.0.1:${PORT}/pill`;
+const PAGE = '/pill';
 const DATA = process.env.CORONA_DATA_DIR ? path.resolve(process.env.CORONA_DATA_DIR) : path.join(homedir(), '.neuroclaw');
 const PID_FILE = path.join(DATA, 'popup.pid');
-const PROFILE = path.join(DATA, 'popup-profile');
-const BROWSERS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser'];
-
-/** The first of the Chromium-based browsers found on PATH, or null. */
-function findBrowser() {
-  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-    for (const name of BROWSERS) {
-      const file = path.join(dir, name);
-      try { accessSync(file, constants.X_OK); return file; } catch { /* next */ }
-    }
-  }
-  return null;
-}
-
 /** True only for a live process that really is our popup: a recycled pid must never be killed by mistake. */
 function isOurPopup(pid) {
   try {
@@ -53,9 +40,24 @@ function say(text) {
 
 async function engineUp() {
   try {
-    const r = await fetch(`http://127.0.0.1:${PORT}/pill`, { method: 'HEAD', signal: AbortSignal.timeout(1500) });
+    const r = await fetch(`http://127.0.0.1:${PORT}${PAGE}`, { method: 'HEAD', signal: AbortSignal.timeout(1500) });
     return r.status < 500;
   } catch { return false; }
+}
+
+/** Builds the native window program (native/target/neuroclaw-window) if it is missing. Empty string when it is there. */
+async function ensureWindowProgram() {
+  if (process.platform !== 'linux') return 'The popup window is for Linux only.';
+  const { windowHostPath } = await import(new URL('./desktop-launcher.mjs', import.meta.url).href);
+  if (windowHostPath()) return '';
+  say('Building the NeuroClaw window program first (one time)...');
+  try {
+    const { buildWindowHost } = await import(new URL('./build-window-host.mjs', import.meta.url).href);
+    buildWindowHost();
+    return '';
+  } catch (e) {
+    return `The window program could not be built (${e.message}). Run \`node scripts/build-window-host.mjs\` and read its output.`;
+  }
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -115,16 +117,15 @@ async function main() {
   } catch { /* no popup open */ }
   if (up || flag === '--close') return;
 
-  const browser = findBrowser();
-  if (!browser) { say('No Chromium-based browser (Chrome, Chromium, Edge or Brave) was found, so there is nothing to draw the popup in.'); process.exitCode = 1; return; }
-  const problem = await ensureEngine();
+  const problem = (await ensureWindowProgram()) || (await ensureEngine());
   if (problem) { say(problem); process.exitCode = 1; return; }
 
-  mkdirSync(PROFILE, { recursive: true });
-  const child = spawn(browser, [
-    `--app=${URL_}`, `--user-data-dir=${PROFILE}`, '--window-size=340,210',
-    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
-  ], { detached: true, stdio: 'ignore' });
+  // The launcher attaches the window to the engine on PORT and ends when the window closes. Detached, so the next
+  // Ctrl+Alt+Space can close the launcher and its window together (they share one process group).
+  const child = spawn(process.execPath, [
+    path.join(ROOT, 'scripts', 'desktop-launcher.mjs'), '--port', String(PORT),
+    '--page', PAGE, '--title', 'NeuroClaw Popup', '--size', '340x210', '--keep-above',
+  ], { cwd: ROOT, detached: true, stdio: 'ignore', env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0' } });
   child.on('error', (err) => say(`Could not open the popup: ${err.message}`));
   if (child.pid) writeFileSync(PID_FILE, String(child.pid));
   child.unref();

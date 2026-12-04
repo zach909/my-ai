@@ -12,6 +12,16 @@ The owner has said this many times and it must never need saying again.
 **Accepted baseline (owner's decision).** The third-party findings the check reports today are accepted as they are (the owner's own code). Do not remove or rewrite them, and do not plan other work around them or around Android. Nothing new may be added: a change must not raise the number of findings.
 - Already present and not to be added to: `typescript`, `@types/node` and `vitest` as build and test tools. Known leftovers still to be removed: `torch` imports in `model && skills manager/neurolang.py` and the `torch`, `numpy`, `sentencepiece` lines in that folder's `requirements.txt`.
 
+# NO BROWSER (standing rule from the owner, 2026-12-04)
+
+NeuroClaw must never need a web browser. When the app is turned on, it does not use the browser.
+
+- **Every NeuroClaw window is its own window**, never a browser: the main app (`scripts/desktop-launcher.mjs`, which shows `native/host`'s GTK + WebKitGTK window on Linux), the Ctrl+Alt+Space popup (`scripts/popup.mjs` runs the launcher with `--page /pill`), the AI OS menu entry and shortcut (`interface/platform/ai-os.ts`), the desktop launchers NeuroClaw writes for OS buttons and visual apps (`models && skills/core/app-window.ts`), and the live USB (`live-usb/`, full screen with `--fullscreen --undecorated`). A new way to show a page uses `desktop-launcher.mjs --page </path>`, not `xdg-open`, Chrome's `--app=`, a kiosk browser or a web-link shortcut. Errors are shown in a desktop dialog (`tellUser`), never as a page opened in the browser.
+- **The only exception is a feature whose job is to open something in the browser**: a link to a page outside NeuroClaw (the window hands it to the system browser), the launcher's explicit `--browser` flag, the browser extension, and the browser plugin the AI drives when asked (`plugins/plugin_browser.py`). Each such line carries a `browser-ok: <why>` comment. Nothing else gets one.
+- **The system web view is not a browser.** WebKitGTK is a library NeuroClaw's own window draws its pages with; it opens no browser, tab or profile.
+- **Enforced:** `node scripts/check-no-browser.mjs` (also `npm run check:no-browser`, part of `npm run lint`, a step in CI, and `test/platform/no-browser.test.mjs`) fails on any new line in the app's code that starts, finds or drives a browser. `.no-browser-baseline.json` lists what is left (all Windows or macOS only, which the owner has set aside; see TARGET PLATFORM). Counts may go down, never up. Fix the code; do not raise a count, add a file to the baseline, or add a `browser-ok:` marker to anything that is not an open-in-browser feature.
+- Tests may drive a browser to check a page (`test/platform/browser.mjs`); that is not the app needing one.
+
 # VISUAL STYLE (standing rule from the owner: this is the look for everything)
 
 The owner chose the look of the terminal page at `/` (`HTML_TEMPLATE` in `interface/web-server.ts`) plus the ring behind it, and wants it on every page and every new page. The code is the source of truth; this is what it currently is. Do not drift from it, and do not restyle a page in another look.

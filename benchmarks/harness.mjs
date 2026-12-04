@@ -361,6 +361,40 @@ const ABL = (mc) => { const m = mc.mesh, w = (o) => ({ ...mc, mesh: { ...m, ...o
     'vale-uniform': w({ vale: 'uniform' }), 'vale-static-hot5': w({ vale: 'static', valeHot: 5 }),
     'grow-N10': w({ N: m.N + 2 }), 'drive-3': w({ drive: 3 }),
   }; };
+/** The hard rematch: the plan's decisive control (mesh vs GRU) at level 4 (about 4x the level-3 size) and 4x the training budget,
+ *  with the mesh's best flag setting from the level-3 ablations (MoE off) next to the full mesh. LRs tuned on validation with seed 100;
+ *  evaluation seeds are SEEDS. Attention is left out (it lost at level 3 and does not decide anything). */
+const HARD_LV = +opt('hard-level', 4), HARD_STEPS = +opt('hard-steps', 6000), HARD_TUNE_STEPS = +opt('hard-tune-steps', 1500);
+function hardModels() {
+  const mc = LADDER[HARD_LV - 1], s = modelSet(mc, PREC);
+  return { mesh: mc, 'mesh-moe-off': ABL(mc)['moe-off'], gru: s.models.gru, rnn: s.models.rnn };
+}
+async function phaseHard(art) {
+  const M = hardModels(), lrs = opt('hard-lrs', '0.002,0.004,0.008').split(',').map(Number), specs = [];
+  for (const [n, cfg] of Object.entries(M)) for (const lr of lrs) specs.push(specOf('hardlr', n, cfg, 100, lr, PREC, HARD_TUNE_STEPS, BATCH));
+  await runAll(art, specs);
+  for (const [n, cfg] of Object.entries(M)) {
+    const rs = art.runs.filter((r) => r.tag === 'hardlr' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(cfg)).sort((a, b) => a.valLoss - b.valLoss);
+    art.lrChoice[`hard:L${HARD_LV}:${n}:p${PREC}`] = rs[0].lr;
+    console.log(`LR hard L${HARD_LV} ${n}: ` + [...rs].sort((a, b) => a.lr - b.lr).map((r) => `${r.lr}->${r.valLoss.toFixed(4)}`).join('  ') + `  chosen ${rs[0].lr}`);
+  }
+  save(art); specs.length = 0;
+  for (const seed of SEEDS) for (const [n, cfg] of Object.entries(M)) specs.push(specOf('hard', n, cfg, seed, art.lrChoice[`hard:L${HARD_LV}:${n}:p${PREC}`], PREC, HARD_STEPS, BATCH));
+  await runAll(art, specs);
+  reportHard(art);
+}
+function reportHard(art) {
+  const M = hardModels(), R = (n) => art.runs.filter((r) => r.tag === 'hard' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(M[n])).sort((a, b) => a.seed - b.seed);
+  console.log(`\n=== HARD REMATCH: level ${HARD_LV}, ${HARD_STEPS} steps, batch ${BATCH}, ${PREC}-bit complexity match — test nats/byte ===`);
+  for (const n of Object.keys(M)) { const rs = R(n); if (!rs.length) continue; const x = rs.map((r) => r.testLoss);
+    console.log(`${n.padEnd(14)} n=${rs.length}  params ${rs[0].params}  bits ${rs[0].complexityBits}  lr ${rs[0].lr}  test ${mean(x).toFixed(4)} ± ${sd(x).toFixed(4)}  train(last50) ${mean(rs.map((r) => r.trainLossLast50)).toFixed(4)}`); }
+  for (const [a, b] of [['mesh', 'gru'], ['mesh-moe-off', 'gru'], ['mesh', 'rnn'], ['mesh-moe-off', 'rnn'], ['gru', 'rnn'], ['mesh-moe-off', 'mesh']]) {
+    const A = R(a), B = R(b), seeds = A.map((r) => r.seed).filter((s) => B.some((r) => r.seed === s));
+    if (seeds.length < 2) continue; const pa = seeds.map((s) => A.find((r) => r.seed === s)), pb = seeds.map((s) => B.find((r) => r.seed === s));
+    const p = paired(pa, pb, (r) => r.testLoss);
+    console.log(`  ${a} - ${b}: ${p.mean.toFixed(4)} [${p.ci.map((v) => v.toFixed(4)).join(', ')}] (n=${seeds.length})  ${verdict(p, sd(pa.map((r) => r.testLoss)), sd(pb.map((r) => r.testLoss)))}`);
+  }
+}
 async function phaseAbl(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
   for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
@@ -676,6 +710,8 @@ async function main() {
   if (ph === 'prune' || ph === 'all') await phasePrune(art);
   if (ph === 'cap' || ph === 'all') await phaseCap(art);
   if (ph === 'lrshift' || ph === 'all') await phaseLRShift(art);
+  if (ph === 'hard') await phaseHard(art);   // never part of 'all'
+  if (ph === 'hard-report') reportHard(art);
   if (ph === 'timing') await phaseTiming(art);   // never part of 'all': it must run alone
   if (ph === 'timing-runs') await phaseTimingRuns(art);   // the spec-based variant (tag 'timing' runs through runAll, one at a time); also never part of 'all'
   save(art);
