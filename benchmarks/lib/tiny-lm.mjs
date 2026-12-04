@@ -57,6 +57,7 @@ export const MESH_DEFAULTS = {
   // Opt-in variants for the improvement rounds (benchmarks/BRUTAL.md). Defaults keep the shipped maths exactly.
   readout: 'mean',  // 'mean' (ElasticCoreBlock: average over neurons, SD values reach the output) | 'concat' (every neuron's state reaches the output)
   gate: false,      // true: each non-driven neuron's retain fraction is sigmoid(b_n + u_n . injection) per byte, learned, instead of the fixed vale
+  self: false,      // true: a neuron's own previous state also feeds its update (ElasticCoreBlock has no self blocks)
   inject: 'drive',  // 'drive' (input overwrites the driven neurons only) | 'all' (also added, through a learned SDxSD map per neuron, to every neuron's update at every tick)
 };
 
@@ -104,7 +105,7 @@ export function createLM(cfg, seed, util = {}) {
     const scale = Math.sqrt(1 / Math.max(1, N * SD)); // ElasticCoreBlock's default weightScale
     for (let i = 0; i < m.mB.n; i++) m.mB.w[i] = (own() * 2 - 1) * 0.05;
     for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) {
-      if (t === s) continue;
+      if (t === s && !mesh.self) continue;
       const base = (t * N + s) * SD * SD;
       for (let i = 0; i < SD * SD; i++) m.mW.w[base + i] = (own() * 2 - 1) * scale;
     }
@@ -113,7 +114,7 @@ export function createLM(cfg, seed, util = {}) {
     // density mask over ordered (target, source) pairs, fixed per seed
     m.mask = new Uint8Array(N * N);
     const mr = mulberry32(seed * 31337 + 5);
-    for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) m.mask[t * N + s] = t !== s && (mesh.density >= 1 || mr() < mesh.density) ? 1 : 0;
+    for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) m.mask[t * N + s] = (t !== s || mesh.self) && (mesh.density >= 1 || mr() < mesh.density) ? 1 : 0;
     // vale
     m.vale = new Float64Array(N);
     m.driven = []; for (let i = 0; i < Math.min(mesh.drive, N); i++) m.driven.push(i);
@@ -210,7 +211,7 @@ export function countParams(m) {
   for (const p of m.params) {
     let n = p.n, eff = p.n;
     if (p.name === 'mesh.w') {
-      const { N, SD } = m.mesh; n = N * (N - 1) * SD * SD;
+      const { N, SD } = m.mesh; n = (m.mesh.self ? N * N : N * (N - 1)) * SD * SD;
       let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i]; eff = m.elemKept !== undefined ? m.elemKept : kept * SD * SD;
     }
     total += n; effective += eff; detail[p.name] = n;
@@ -218,7 +219,7 @@ export function countParams(m) {
   const block = m.cfg.mix === 'attn' ? 4 * m.cfg.d * m.cfg.d
     : m.cfg.mix === 'gru' ? (() => { const { d, gruH: H } = m.cfg; return d * 3 * H + H * 3 * H + 3 * H + H * d; })()
     : m.cfg.mix === 'rnn' ? (() => { const { d, rnnH: H } = m.cfg; return d * H + H * H + H + H * d; })()
-    : m.cfg.mix === 'mesh' ? (() => { const { N, SD } = m.mesh; return N * (N - 1) * SD * SD + N * SD + m.cfg.d * SD * 2; })() : 0;
+    : m.cfg.mix === 'mesh' ? (() => { const { N, SD } = m.mesh; return (m.mesh.self ? N * N : N * (N - 1)) * SD * SD + N * SD + m.cfg.d * SD * 2; })() : 0;
   return { total, effective, block, detail };
 }
 

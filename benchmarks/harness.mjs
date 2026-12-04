@@ -185,7 +185,7 @@ async function worker(spec) {
   let drift = null;
   if (w0) { let x = 0, y = 0; for (let i = 0; i < w0.length; i++) { x += (m.mW.w[i] - w0[i]) ** 2; y += w0[i] ** 2; } drift = Math.sqrt(x / Math.max(1e-30, y)); }
   return {
-    ...spec, params: m.params.reduce((s, p) => s + (p.name === 'mesh.w' ? m.mesh.N * (m.mesh.N - 1) * m.mesh.SD * m.mesh.SD : p.n), 0),
+    ...spec, params: m.params.reduce((s, p) => s + (p.name === 'mesh.w' ? (m.mesh.self ? m.mesh.N : m.mesh.N - 1) * m.mesh.N * m.mesh.SD * m.mesh.SD : p.n), 0),
     complexityBits: cx.bits, complexityBitsExcludingFrozenRandom: cxEx.bits, perMechanism: cx.perMechanism, symmetryBitsIgnored: cx.symmetryBitsIgnored,
     valLoss, testLoss, uniLoss, heldOutBytes: ub, effectiveBits: effective_complexity(testLoss, uniLoss, ub), trainLossLast50: tail.reduce((x, y) => x + y, 0) / tail.length,
     msPerStep: Number(stepNs) / 1e6 / spec.steps, warmupSteps: WARM, msPerStepAfterWarmup: Number(warmNs) / 1e6 / Math.max(1, spec.steps - WARM), flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
@@ -397,7 +397,11 @@ function reportHard(art) {
 const ROUNDS = {
   1: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
     return { base: b, concat: w({ readout: 'concat' }), gate: w({ gate: true }), 'inject-all': w({ inject: 'all' }), 'concat+gate+inject': w({ readout: 'concat', gate: true, inject: 'all' }) }; },
+  // round 2: inject-all was the only clear gain in round 1; add the gate and self blocks on top of it (2 tuning seeds to cut noise)
+  2: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { ia: w({ inject: 'all' }), 'ia+gate': w({ inject: 'all', gate: true }), 'ia+self': w({ inject: 'all', self: true }), 'ia+gate+self': w({ inject: 'all', gate: true, self: true }), self: w({ self: true }) }; },
 };
+const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
   const r = +opt('round', 1), lv = +opt('improve-level', 3), mc = LADDER[lv - 1], meshArms = ROUNDS[r](mc), arms = {};
   for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; arms['gru@' + n] = modelSet(cfg, PREC).models.gru; }
@@ -406,14 +410,18 @@ function roundArms() {
 async function phaseImprove(art) {
   const { r, arms } = roundArms(), specs = [];
   const mLR = opt('mesh-lrs', '0.008,0.016,0.03').split(',').map(Number), gLR = opt('gru-lrs', '0.004,0.008,0.016').split(',').map(Number);
-  for (const [n, cfg] of Object.entries(arms)) for (const lr of n.startsWith('gru') ? gLR : mLR) specs.push(specOf('improve' + r, n, cfg, 100, lr, PREC, STEPS, BATCH));
+  for (const [n, cfg] of Object.entries(arms)) for (const lr of n.startsWith('gru') ? gLR : mLR) for (const sd of TUNE_SEEDS) specs.push(specOf('improve' + r, n, cfg, sd, lr, PREC, STEPS, BATCH));
   await runAll(art, specs);
   reportImprove(art);
 }
 function reportImprove(art) {
   const { r, lv, arms, meshNames } = roundArms();
-  const best = (n) => art.runs.filter((x) => x.tag === 'improve' + r && x.name === n && !x.error && JSON.stringify(x.cfg) === JSON.stringify(arms[n])).sort((a, b) => a.valLoss - b.valLoss)[0];
-  console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (seed 100, best LR per arm); test split not used ===`);
+  const best = (n) => { // per LR, mean validation loss over the tuning seeds present; best LR wins
+    const rs = art.runs.filter((x) => x.tag === 'improve' + r && x.name === n && !x.error && JSON.stringify(x.cfg) === JSON.stringify(arms[n]));
+    const by = new Map(); for (const x of rs) { if (!by.has(x.lr)) by.set(x.lr, []); by.get(x.lr).push(x); }
+    let out = null; for (const [lr, xs] of by) { const v = mean(xs.map((x) => x.valLoss)); if (!out || v < out.valLoss) out = { ...xs[0], lr, valLoss: v, nSeeds: xs.length }; }
+    return out; };
+  console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (mean over tuning seeds ${TUNE_SEEDS.join(',')}, best LR per arm); test split not used ===`);
   for (const n of meshNames) { const a = best('mesh:' + n), g = best('gru@' + n); if (!a || !g) continue;
     console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`); }
 }
