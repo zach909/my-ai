@@ -249,6 +249,11 @@ class OneBrainEngine(private val context: Context) {
         val inputVec = HDVector.encodeBytes(rawBytes, PHONE_DIMENSIONS)
         val mesh = brain.mesh
         val lower = message.trim().lowercase()
+        // "dream" / "dream about X" / "lucid dream (about X)": generate a labelled dream. It is a command, not an
+        // experience, so it is never offered to the islands as something to learn.
+        val askedToDream = lower == "dream" || lower == "lucid dream" ||
+            lower.startsWith("dream about ") || lower.startsWith("lucid dream about ")
+        val dreamIntent = if (askedToDream) lower.substringAfter("about ", "").trim().ifEmpty { null } else null
 
         // Keeps the low-power governor's battery history current (it backs [isLowPower]). Nothing is mixed into any
         // neuron here any more: awake, chat only reads and routes, and learning happens in sleep.
@@ -256,13 +261,13 @@ class OneBrainEngine(private val context: Context) {
 
         // WAKE: the islands that recognise this message are routed to, and anything new to me is remembered for
         // sleep. No neuron changes while awake, so a chat can never overwrite what the mesh already knows.
-        val routed = mesh.wake(message, brain.cyclesRun, System.currentTimeMillis())
+        val routed = if (askedToDream) emptyList<Pair<Island, Float>>() else mesh.wake(message, brain.cyclesRun, System.currentTimeMillis())
         val islandVec = mesh.encode(message)
 
         // Surprise = how unfamiliar this is to everything learned so far (1.0 until anything has been learned).
         val surprise = mesh.novelty(islandVec).coerceIn(0.02f, 0.98f)
         brain.lastSurpriseAvg = brain.lastSurpriseAvg * INFLUENCE_DECAY + surprise * (1f - INFLUENCE_DECAY)
-        if (surprise > 0.28f || brain.memoryTraces.size < 4) {
+        if (!askedToDream && (surprise > 0.28f || brain.memoryTraces.size < 4)) {
             if (brain.memoryTraces.size >= 64) brain.memoryTraces.removeAt(0)
             brain.memoryTraces.add(MemoryTrace(inputVec, message.trim(), surprise, System.currentTimeMillis()))
         }
@@ -298,6 +303,7 @@ class OneBrainEngine(private val context: Context) {
             mesh.sleep(brain.cyclesRun, System.currentTimeMillis()).also { persistIslands() }
         } else null
 
+        val lucid = if (askedToDream) mesh.lucidDream(dreamIntent) else null
         val reply = synthesizeReply(
             message = message,
             matchedRegions = matchedRegions,
@@ -309,7 +315,9 @@ class OneBrainEngine(private val context: Context) {
             hiveVotes = hiveVotes,
             routed = routed,
             sleepReport = sleepReport,
-            askedToSleep = askedToSleep
+            askedToSleep = askedToSleep,
+            askedToDream = askedToDream,
+            lucid = lucid
         )
         val elapsedMs = max(1L, (System.nanoTime() - started) / 1_000_000L)
 
@@ -341,6 +349,14 @@ class OneBrainEngine(private val context: Context) {
             )
         }
     }
+
+    /** Context in, neurons out: reads [context] awake, then sleeps so what was new becomes islands. Saved like any sleep. */
+    fun absorbContext(context: String): SleepReport = synchronized(lock) {
+        brain.mesh.absorb(context, brain.cyclesRun, System.currentTimeMillis()).also { persistIslands() }
+    }
+
+    /** A labelled, never-stored dream made from what the mesh has learned; null until something has been learned. */
+    fun lucidDream(intent: String? = null): LucidDream? = synchronized(lock) { brain.mesh.lucidDream(intent) }
 
     /** Sleep on demand: consolidate what is waiting into islands, prune, dream, and refresh the self-model. */
     fun sleepNow(): SleepReport = synchronized(lock) {
@@ -426,7 +442,9 @@ class OneBrainEngine(private val context: Context) {
         hiveVotes: List<HiveVote>,
         routed: List<Pair<Island, Float>> = emptyList(),
         sleepReport: SleepReport? = null,
-        askedToSleep: Boolean = false
+        askedToSleep: Boolean = false,
+        askedToDream: Boolean = false,
+        lucid: LucidDream? = null
     ): String {
         val lower = message.trim().lowercase()
         val isSelfQuestion = listOf(
@@ -449,6 +467,13 @@ class OneBrainEngine(private val context: Context) {
             }
         }
 
+        if (askedToDream) {
+            return if (lucid != null) {
+                lucid.summary() + "\n\n[[ask: Dream again | dream]] [[ask: Go to sleep | sleep]]"
+            } else {
+                "I have nothing to dream from yet: teach me something, then ask again."
+            }
+        }
         if (askedToSleep && sleepReport != null) {
             return buildString {
                 append(sleepReport.summary())
