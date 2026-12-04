@@ -339,7 +339,7 @@ class OneBrainModel {
                 .apply {
                     last.dream?.let { d ->
                         put("dream", JSONObject().put("cues", d.cues).put("before", d.recallBefore.toDouble())
-                            .put("after", d.recallAfter.toDouble()).put("rehearsed", d.rehearsed))
+                            .put("after", d.recallAfter.toDouble()).put("rehearsed", d.rehearsed).put("reverted", d.reverted))
                     }
                 })
         }
@@ -355,7 +355,7 @@ class OneBrainModel {
                 neuronsAdded = l.optInt("neuronsAdded"), neuronsPruned = l.optInt("neuronsPruned"),
                 islandsForgotten = strings(l.optJSONArray("islandsForgotten")),
                 dream = l.optJSONObject("dream")?.let { d ->
-                    DreamReport(d.optInt("cues"), d.optDouble("before").toFloat(), d.optDouble("after").toFloat(), d.optInt("rehearsed"))
+                    DreamReport(d.optInt("cues"), d.optDouble("before").toFloat(), d.optDouble("after").toFloat(), d.optInt("rehearsed"), d.optInt("reverted"))
                 },
                 neuronCount = l.optInt("neuronCount")
             )

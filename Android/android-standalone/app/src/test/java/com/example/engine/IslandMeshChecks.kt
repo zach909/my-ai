@@ -49,6 +49,11 @@ class IslandMeshChecks {
         "fullMeshWithNothingForgettableRefusesToGrow" to ::fullMeshWithNothingForgettableRefusesToGrow,
         "dreamingIsMeasuredOnCuesItNeverRehearsedAndIsDeterministic" to ::dreamingIsMeasuredOnCuesItNeverRehearsedAndIsDeterministic,
         "dreamingTouchesOnlyLearnedIslands" to ::dreamingTouchesOnlyLearnedIslands,
+        "absorbTurnsContextIntoIslandsAndSleepsOnIt" to ::absorbTurnsContextIntoIslandsAndSleepsOnIt,
+        "lucidDreamIsSteeredLabelledDeterministicAndNeverStored" to ::lucidDreamIsSteeredLabelledDeterministicAndNeverStored,
+        "lucidDreamWithNothingLearnedIsNull" to ::lucidDreamWithNothingLearnedIsNull,
+        "dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall" to ::dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall,
+        "dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource" to ::dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource,
         "selfIslandTracksWhatHasBeenLearnedAndDescribesIt" to ::selfIslandTracksWhatHasBeenLearnedAndDescribesIt,
         "selfWithNothingLearnedSaysSo" to ::selfWithNothingLearnedSaysSo,
         "valeStaysConservedThroughGrowthPruningAndUse" to ::valeStaysConservedThroughGrowthPruningAndUse,
@@ -252,6 +257,77 @@ class IslandMeshChecks {
         assertEquals(a, b)
         assertTrue(a.cues == 9 && a.rehearsed > 0)
         assertTrue("before=${a.recallBefore} after=${a.recallAfter}", a.recallAfter >= a.recallBefore)
+    }
+
+    fun dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall() {
+        val m = IslandMesh()
+        m.learnNow("skill:a", IslandKind.SKILL, "Black holes", listOf(topics[0], "event horizon escape velocity"), "t", 1, 1L)
+        m.learnNow("skill:b", IslandKind.SKILL, "Quantum", listOf(topics[1], "qubit measurement grover"), "t", 2, 2L)
+        val d = m.sleep(10, 10L).dream!!
+        assertTrue("recall fell: ${d.recallBefore} -> ${d.recallAfter}", d.recallAfter >= d.recallBefore)
+        val g = m.groundingReport()
+        assertEquals(2, g.total)
+        assertEquals(2, g.grounded)
+        assertTrue(m.describeSelf(0.2f).contains("still matches the text it was taught from"))
+    }
+
+    fun dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource() {
+        val m = IslandMesh()
+        m.learnNow("skill:a", IslandKind.SKILL, "Real", listOf(topics[0]), "t", 1, 1L)
+        // An island whose neurons were never trained on the text it claims as its source.
+        val fake = Island(
+            "mem:fake", IslandKind.MEMORY, "Invented", "the moon is made of green cheese and sings at dawn", 2, 2L, "test",
+            mutableListOf(Neuron(HDVector.random(64, seed = 99L), 1f), Neuron(HDVector.random(64, seed = 98L), 1f))
+        )
+        assertTrue(m.restoreIsland(fake))
+        val g = m.groundingReport()
+        assertEquals(2, g.total)
+        assertEquals(1, g.grounded)
+        assertEquals("Invented", g.weakest)
+        assertTrue(m.describeSelf(0.2f).contains("no longer match their source text"))
+    }
+
+    fun absorbTurnsContextIntoIslandsAndSleepsOnIt() {
+        val m = IslandMesh()
+        val report = m.absorb(topics.take(3).joinToString(". ") + ".", 5, 5L)
+        assertTrue("no new islands: ${report.summary()}", m.learned().isNotEmpty())
+        assertTrue(m.neuronCount > 34)
+        assertEquals(0, m.shortTerm.size)
+        assertValeConserved(m)
+        val islandRecognisesIt = m.route(m.encode(topics[0])).isNotEmpty()
+        assertTrue("absorbed text is not recognised", islandRecognisesIt)
+    }
+
+    fun lucidDreamIsSteeredLabelledDeterministicAndNeverStored() {
+        val m = IslandMesh()
+        m.learnNow("skill:a", IslandKind.SKILL, "Black holes", listOf(topics[0], "The event horizon marks the point of no escape from a black hole"), "t", 1, 1L)
+        m.learnNow("skill:b", IslandKind.SKILL, "Quantum", listOf(topics[1], "A qubit measurement collapses the state into zero or one"), "t", 2, 2L)
+        val before = m.neurons.map { it.state.data.copyOf() to it.vale }
+        val waiting = m.shortTerm.size
+        val islands = m.learned().size
+
+        val d = m.lucidDream("black hole event horizon")
+        assertNotNull(d)
+        assertTrue(d!!.text.length >= IslandMesh.LUCID_MIN_CHARS)
+        assertTrue("sources=${d.sources}", d.sources.contains("Black holes"))
+        assertEquals("black hole event horizon", d.intent)
+        assertTrue(d.summary().startsWith("[dream, not a memory]"))
+        assertEquals(d, m.lucidDream("black hole event horizon"))
+        assertNotNull(m.lucidDream())
+
+        val after = m.neurons.map { it.state.data to it.vale }
+        assertEquals(before.size, after.size)
+        for (i in before.indices) {
+            assertTrue(before[i].first.contentEquals(after[i].first))
+            assertEquals(before[i].second, after[i].second, 0f)
+        }
+        assertEquals(waiting, m.shortTerm.size)
+        assertEquals(islands, m.learned().size)
+    }
+
+    fun lucidDreamWithNothingLearnedIsNull() {
+        assertNull(IslandMesh().lucidDream())
+        assertNull(IslandMesh().lucidDream("anything at all"))
     }
 
     fun dreamingTouchesOnlyLearnedIslands() {

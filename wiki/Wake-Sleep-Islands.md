@@ -25,6 +25,35 @@ New skills (a grafted extension) and corrections skip the waiting room: delibera
 
 Each unfamiliar experience adds its novelty (1 minus how well the best island recognised it, so anything under 0.42 similarity counts as new) to a pressure counter. At **3.0** it sleeps on its own, which is roughly three fully new messages, and the reply ends with `[slept] ...`. Familiar messages add nothing. You can also say **"sleep"** (or "go to sleep" / "consolidate") in chat, or call `OneBrainEngine.sleepNow()`.
 
+## Dream Guard
+
+Dreaming invents cues from the mesh's own text, so it adds no new information and could slowly bend an island toward its own shuffled echoes. Dream Guard (`IslandMesh.dreamGuard`, on by default) keeps dreamed content from becoming memory:
+
+- **Snapshot and rollback.** Before rehearsal each learned island's neurons are saved. After it, any island whose match to its real source text (`groundedness()`) fell by more than `DRIFT_TOLERANCE` (0.05) is restored.
+- **Recall floor.** If held-out recall would end lower than it started, the whole dream is undone.
+- **Audit.** `groundingReport()` counts learned islands that still recognise their own source text (at least `GROUNDED_MIN`, the "familiar" line). `describeSelf()` says so, and names the weakest island when one has drifted, instead of speaking as if every memory were sound.
+- **Reported.** The sleep summary says how many islands were rolled back; the count is saved with the sleep history.
+
+Source text is the island's saved `content` (what it was taught or lived through), never a dreamed cue. Dream Guard does not change what dreaming measures; it only stops dreaming from leaving things worse. Checks: `dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall` and `dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource` in `IslandMeshChecks.kt`. Not yet compiled or run: no Kotlin compiler was available when this was written.
+
+## Lucid dreaming
+
+Two calls turn the mesh from something that only recognises into something that can also produce, on purpose.
+
+**Context in: `absorb(context)`.** Splits the context at sentence ends and line breaks, wakes on each piece (only what is new is kept), then sleeps, so new material becomes islands. If more than `SHORT_TERM_CAP` pieces arrive it sleeps part-way so none are dropped. `OneBrainEngine.absorbContext()` does the same and saves.
+
+**Context out: `lucidDream(intent?)`.** The neurons cannot be decoded back into text: the island encoder is a lossy hash of 4-byte windows into 64 dimensions. So a dream is made from the recorded source text of the islands it is about:
+
+1. Pick the islands that recognise the intent (the closest one if none clears the routing line), or two the mesh picks itself.
+2. Blend their neuron centroids, and the intent, into one target vector.
+3. Generate candidates with a byte-level order-3 model over those islands' source text (raw UTF-8, no tokenizer), and keep the candidate whose encoding is closest to the target. Recombinations get a bonus over verbatim copies.
+
+"Lucid" here means three things: it is steerable (the intent), it is labelled (`LucidDream` carries its sources, resonance and whether it is a recombination, and the summary starts `[dream, not a memory]`), and it is kept apart from memory. A dream changes no neuron, no vale and nothing waiting for sleep, and is never learned. Dream Guard's rule (only recorded experience persists) holds.
+
+In chat: `dream`, `dream about <topic>`, `lucid dream`. These are commands, not experiences: they are not offered to the islands as something to learn and are not added to episodic memory.
+
+**Limits, plainly.** This is a recombiner, not a language model. A byte-level order-3 model over a small amount of text mostly follows its source and only recombines where two passages share three bytes, so with little context dreams are often near-copies (`novel = false`). It cannot invent a fact that was never taught, which is the point. Not compiled or run: no Kotlin compiler was available. Checks: `absorbTurnsContextIntoIslandsAndSleepsOnIt`, `lucidDreamIsSteeredLabelledDeterministicAndNeverStored`, `lucidDreamWithNothingLearnedIsNull`.
+
 ## The sense of self
 
 Ask "who are you", "what have you learned" or "describe yourself". It answers from its own state: how many neurons and islands, how many are frozen base, the newest and oldest thing it learned and why, what it reaches for most, how it last slept (and its dream recall), what is waiting for sleep, and how up to date its self island is. Example:
