@@ -341,7 +341,7 @@ test('Xfce: the keys are set through xfconf-query, and a key that runs something
   const io = fakeIo({ present: [...CHECKOUT, POPUP_SCRIPT], handler });
   const env = linuxOn({ XDG_CURRENT_DESKTOP: 'XFCE' });
   AI.enableAiOs(env, io);
-  assert.equal(props.get('/commands/custom/<Primary><Alt>n'), 'xdg-open http://127.0.0.1:7861/');
+  assert.equal(props.get('/commands/custom/<Primary><Alt>n'), 'env NEUROCLAW_APP_HOME=/srv/nc NEUROCLAW_AUTO_UPDATE=0 /usr/bin/node /srv/nc/scripts/desktop-launcher.mjs');
   assert.equal(props.get('/commands/custom/<Primary><Alt>space'), '/usr/bin/node /srv/nc/scripts/popup.mjs');
   AI.disableAiOs(env, io);
   assert.equal(props.size, 0);
@@ -381,7 +381,7 @@ test('Cinnamon: its own custom-list, with a list value for the key', () => {
 test('sway, i3 and Hyprland: a marked block in the person\'s own config, removed exactly, and never a config they do not have', () => {
   for (const [envd, file, line, reload] of [
     [{ XDG_CURRENT_DESKTOP: 'sway', SWAYSOCK: '/s' }, '/home/me/.config/sway/config', 'bindsym Ctrl+Mod1+space exec /usr/bin/node /srv/nc/scripts/popup.mjs', 'swaymsg reload'],
-    [{ XDG_CURRENT_DESKTOP: 'i3' }, '/home/me/.config/i3/config', 'bindsym Ctrl+Mod1+n exec xdg-open http://127.0.0.1:7861/', 'i3-msg reload'],
+    [{ XDG_CURRENT_DESKTOP: 'i3' }, '/home/me/.config/i3/config', 'bindsym Ctrl+Mod1+n exec env NEUROCLAW_APP_HOME=/srv/nc NEUROCLAW_AUTO_UPDATE=0 /usr/bin/node /srv/nc/scripts/desktop-launcher.mjs', 'i3-msg reload'],
     [{ HYPRLAND_INSTANCE_SIGNATURE: 'x' }, '/home/me/.config/hypr/hyprland.conf', 'bind = CTRL ALT, space, exec, /usr/bin/node /srv/nc/scripts/popup.mjs', null],
   ]) {
     const theirs = 'set $mod Mod4\nbindsym $mod+Return exec foot\n';
@@ -410,7 +410,7 @@ test('a desktop this does not know gets a step that says what to bind, and nothi
   const io = fakeIo();
   const r = AI.enableAiOs(linuxOn({ XDG_CURRENT_DESKTOP: 'LXQt' }), io);
   assert.equal(r.ok, true);
-  assert.ok(r.steps.some((x) => /bind Ctrl\+Alt\+N to: xdg-open/.test(x.detail ?? '')));
+  assert.ok(r.steps.some((x) => /bind Ctrl\+Alt\+N to: env NEUROCLAW_APP_HOME=/.test(x.detail ?? '')));
   assert.ok(!io.calls.some((c) => /^(gsettings|xfconf-query|kwriteconfig)/.test(c) && !/--version|--help| get /.test(c)));
 });
 
