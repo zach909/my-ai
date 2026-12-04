@@ -1,0 +1,75 @@
+{
+ "trainBytes": 1405248,
+ "testBytes": 112609,
+ "trainSha": "f669fb3bc34bda94",
+ "testSha": "a87ecd0b0f9472fb",
+ "rows": [
+  {
+   "name": "gzip -9, test alone",
+   "natsPerByte": 2.1957837066911896,
+   "bitsPerByte": 3.1678462645081655,
+   "note": "includes header bytes"
+  },
+  {
+   "name": "gzip -9, train as context",
+   "natsPerByte": 2.1431924439084264,
+   "bitsPerByte": 3.091973110497385,
+   "note": "deflate window is 32 KiB, so little of train helps"
+  },
+  {
+   "name": "brotli q11, test alone",
+   "natsPerByte": 1.8847664634927517,
+   "bitsPerByte": 2.7191432301148226,
+   "note": "brotli also carries a built-in English dictionary"
+  },
+  {
+   "name": "brotli q11 win 16 MiB, train as context",
+   "natsPerByte": 1.723890381553344,
+   "bitsPerByte": 2.4870481045031925,
+   "note": ""
+  },
+  {
+   "name": "byte 1-gram (order 0), Witten-Bell, counts from train",
+   "natsPerByte": 3.3325634522019283,
+   "bitsPerByte": 4.807872765939526,
+   "note": "order 0 = unigram"
+  },
+  {
+   "name": "byte 2-gram (order 1), Witten-Bell, counts from train",
+   "natsPerByte": 2.69979303278797,
+   "bitsPerByte": 3.8949780198297788,
+   "note": ""
+  },
+  {
+   "name": "byte 3-gram (order 2), Witten-Bell, counts from train",
+   "natsPerByte": 2.1991425325655434,
+   "bitsPerByte": 3.172692025940305,
+   "note": ""
+  },
+  {
+   "name": "byte 4-gram (order 3), Witten-Bell, counts from train",
+   "natsPerByte": 1.855801985728431,
+   "bitsPerByte": 2.677356321682298,
+   "note": ""
+  },
+  {
+   "name": "byte 5-gram (order 4), Witten-Bell, counts from train",
+   "natsPerByte": 1.7553684601647381,
+   "bitsPerByte": 2.5324613724125635,
+   "note": ""
+  },
+  {
+   "name": "byte 6-gram (order 5), Witten-Bell, counts from train",
+   "natsPerByte": 1.8045168039102066,
+   "bitsPerByte": 2.6033674442020573,
+   "note": ""
+  },
+  {
+   "name": "byte 7-gram (order 6), Witten-Bell, counts from train",
+   "natsPerByte": 1.8957612456755162,
+   "bitsPerByte": 2.735005347845551,
+   "note": ""
+  }
+ ],
+ "at": "2026-12-04T21:18:36.656Z"
+}

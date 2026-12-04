@@ -58,6 +58,8 @@ node benchmarks/harness.mjs --phase exp1      # mesh vs attention vs GRU vs RNN 
 node benchmarks/harness.mjs --phase exp5      # the same models matched on training FLOPs
 node benchmarks/harness.mjs --phase exp3      # size sweep (small scale)
 node benchmarks/harness.mjs --phase exp4      # quantisation (8 / 4 bit) at fixed parameters and at fixed complexity
+node benchmarks/harness.mjs --phase hard --file hard   # the hard rematch: mesh (full, MoE off) vs GRU vs RNN at level 4, 6,000 steps, 5 seeds (--hard-level, --hard-steps, --hard-lrs)
+node benchmarks/reference_points.mjs                    # same-data references: gzip, brotli, byte n-grams (see REFERENCES.md)
 node benchmarks/harness.mjs --phase abl       # feature ablations (Vale, QIL proxy vs learned taps, MoE, input flag, growth)
 node benchmarks/harness.mjs --phase prune     # dense vs magnitude pruning vs random sparsity at the same connection count
 node benchmarks/harness.mjs --phase timing    # serial single-core timing: pinned to core 0 (taskset), one run at a time, JIT warm-up excluded
