@@ -395,6 +395,31 @@ function reportHard(art) {
     console.log(`  ${a} - ${b}: ${p.mean.toFixed(4)} [${p.ci.map((v) => v.toFixed(4)).join(', ')}] (n=${seeds.length})  ${verdict(p, sd(pa.map((r) => r.testLoss)), sd(pb.map((r) => r.testLoss)))}`);
   }
 }
+/** Improvement rounds (BRUTAL.md): opt-in mesh flags screened on the VALIDATION split only (tuning seed 100, LR grid per arm),
+ *  each against a GRU matched to that arm's own complexity_bits. The test split is never read to choose anything here. */
+const ROUNDS = {
+  1: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { base: b, concat: w({ readout: 'concat' }), gate: w({ gate: true }), 'inject-all': w({ inject: 'all' }), 'concat+gate+inject': w({ readout: 'concat', gate: true, inject: 'all' }) }; },
+};
+function roundArms() {
+  const r = +opt('round', 1), lv = +opt('improve-level', 3), mc = LADDER[lv - 1], meshArms = ROUNDS[r](mc), arms = {};
+  for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; arms['gru@' + n] = modelSet(cfg, PREC).models.gru; }
+  return { r, lv, arms, meshNames: Object.keys(meshArms) };
+}
+async function phaseImprove(art) {
+  const { r, arms } = roundArms(), specs = [];
+  const mLR = opt('mesh-lrs', '0.008,0.016,0.03').split(',').map(Number), gLR = opt('gru-lrs', '0.004,0.008,0.016').split(',').map(Number);
+  for (const [n, cfg] of Object.entries(arms)) for (const lr of n.startsWith('gru') ? gLR : mLR) specs.push(specOf('improve' + r, n, cfg, 100, lr, PREC, STEPS, BATCH));
+  await runAll(art, specs);
+  reportImprove(art);
+}
+function reportImprove(art) {
+  const { r, lv, arms, meshNames } = roundArms();
+  const best = (n) => art.runs.filter((x) => x.tag === 'improve' + r && x.name === n && !x.error && JSON.stringify(x.cfg) === JSON.stringify(arms[n])).sort((a, b) => a.valLoss - b.valLoss)[0];
+  console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (seed 100, best LR per arm); test split not used ===`);
+  for (const n of meshNames) { const a = best('mesh:' + n), g = best('gru@' + n); if (!a || !g) continue;
+    console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`); }
+}
 async function phaseAbl(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
   for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
@@ -710,6 +735,8 @@ async function main() {
   if (ph === 'prune' || ph === 'all') await phasePrune(art);
   if (ph === 'cap' || ph === 'all') await phaseCap(art);
   if (ph === 'lrshift' || ph === 'all') await phaseLRShift(art);
+  if (ph === 'improve') await phaseImprove(art);   // never part of 'all'
+  if (ph === 'improve-report') reportImprove(art);
   if (ph === 'hard') await phaseHard(art);   // never part of 'all'
   if (ph === 'hard-report') reportHard(art);
   if (ph === 'timing') await phaseTiming(art);   // never part of 'all': it must run alone

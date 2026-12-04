@@ -242,6 +242,10 @@ async function selfcheck() {
   gradcheck('mesh, learned vale (per-neuron sigmoid parameter, exact gradient)', { mix: 'mesh', mesh: { N: 4, SD: 4, vale: 'learned' } });
   gradcheck('mesh, trainer defaults', { mix: 'mesh', mesh: { N: 4, SD: 4 } });
   gradcheck('mesh, everything on (moe + qil + density .5 + static vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, moe: true, qil: true, density: 0.5 } });
+  gradcheck('mesh, concat readout', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat' } });
+  gradcheck('mesh, learned input-dependent gate', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: true } });
+  gradcheck('mesh, input into every neuron', { mix: 'mesh', mesh: { N: 4, SD: 4, inject: 'all' } });
+  gradcheck('mesh, concat + gate + inject all + moe + qil, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat', gate: true, inject: 'all', moe: true, qil: true, K: 3 } });
   gradcheck('mesh, no flag, no carry, drive 3 neurons, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, flag: false, carry: false, drive: 3, K: 3, vale: 'off' } });
 
   console.log('\n== 2. my mesh forward == the real ElasticCoreBlock.forward ==');
