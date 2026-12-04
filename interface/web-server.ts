@@ -45,6 +45,7 @@ import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS, askPage, promptButtonSkills
 import { IMAGE_SOURCE_CSP, SOURCE_CLIENT_JS, SOURCE_CSS, extractPageText, looksLikeImage, parseSourceQuery, sourceErrorPage, sourceImagePage, sourceSkillsFor, sourceTextPage } from './sources.js';
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonError, OsButtonStore, isUnavailable as osButtonUnavailable } from '../models && skills/core/os-buttons.js';
+import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS, parseVisualEvent, plainText, visualAppPage, visualEventMessage, visualSkillsFor } from './visuals.js';
 import { OS_REQUEST_MAX, OS_TOOLS, VisualAppError, VisualAppStore, isUnavailable } from '../models && skills/core/visual-apps.js';
@@ -585,6 +586,16 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     backdrop-filter: blur(10px);
   }
 
+  textarea#input {
+    resize: none;
+    line-height: 20px;
+    height: 46px;
+    max-height: 160px;
+    overflow-y: hidden;
+    display: block;
+  }
+  textarea#input.multi { border-radius: 22px; overflow-y: auto; }
+
   #input:focus {
     border-color: var(--primary);
     background: rgba(11, 13, 16, 0.7);
@@ -597,7 +608,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     cursor: not-allowed;
   }
 
-  #send-btn, #clear-btn {
+  #send-btn, #clear-btn, #search-btn {
     border: none;
     cursor: pointer;
     font-family: inherit;
@@ -684,7 +695,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     transform: translateY(-1px);
   }
 
-  #send-btn, #clear-btn, #settings-link { min-height: 44px; }
+  #send-btn, #clear-btn, #search-btn, #settings-link { min-height: 44px; }
 
   .message { overflow-wrap: anywhere; }
 
@@ -698,7 +709,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     .message { max-width: 94%; }
   }
 
-  #clear-btn {
+  #clear-btn, #search-btn {
     background: rgba(255, 238, 230, 0.07);
     color: var(--text);
     padding: 8px 16px;
@@ -706,7 +717,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     opacity: 0.7;
   }
 
-  #clear-btn:hover {
+  #clear-btn:hover, #search-btn:hover, #search-btn[aria-expanded="true"] {
     background: rgba(227,169,157, 0.2);
     border-color: var(--primary);
     color: var(--primary);
@@ -786,6 +797,7 @@ ${ORB_CSS}
 ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
+${CHAT_KIT_CSS}
 </style>
 </head>
 <body>
@@ -793,14 +805,22 @@ ${UPLOAD_CSS}
   <h1><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
+    <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
     <button id="clear-btn" aria-label="Clear chat history">Clear</button>
     <div id="status-text" style="font-size:12px; color:var(--text); opacity:0.6;">Starting...</div>
   </div>
 </div>
+<div id="nc-search" role="search" hidden>
+  <label for="nc-search-input" class="sr-only">Search messages</label>
+  <input id="nc-search-input" type="search" placeholder="Search messages" autocomplete="off">
+  <output id="nc-search-count" for="nc-search-input"></output>
+  <button type="button" id="nc-search-close" aria-label="Close search">Close</button>
+</div>
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
+<div id="nc-replying" hidden></div>
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
-  <input type="text" id="input" placeholder="Type a message..." autofocus>
+  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap route-wrap" aria-expanded="true">Hide options</button>
   <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways.">
     <span class="nc-dim">Neurons</span>
@@ -824,6 +844,7 @@ ${UPLOAD_CSS}
 <script>${PROMPT_BUTTON_CLIENT_JS}</script>
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
+<script>${CHAT_KIT_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
   const input = document.getElementById('input');
@@ -1095,9 +1116,214 @@ ${UPLOAD_CSS}
     toggleOrb();
   });
 
+  // Chat-kit helpers (interface/chat-kit.ts): ids, dates between days, reactions, replies, receipts, the bar.
+  const NL = String.fromCharCode(10);
+  let lastDayKey = null;
+  let replyTo = null;
+  let unread = 0;
+  const baseTitle = document.title;
+  const replyingBar = document.getElementById('nc-replying');
+  function newId() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function ensureId(entry) { if (entry && !entry.id) entry.id = newId(); return entry; }
+  function snippet(text) { const t = ncVisuals.plain(text || '').split('[visual]').join(' ').split(NL).join(' ').trim(); return t.length > 140 ? t.slice(0, 139) + '…' : t; }
+  // What the server gets for a turn: a quoted reply goes first, as a quote, so the AI knows what you answered.
+  function wireText(e) {
+    const body = ncVisuals.plain(e.content);
+    return e.replyTo ? '> ' + e.replyTo.who + ': ' + e.replyTo.text + NL + NL + body : body;
+  }
+  function nearBottom() { return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 90; }
+  const jumpBtn = document.createElement('button');
+  jumpBtn.type = 'button';
+  jumpBtn.id = 'nc-jump';
+  jumpBtn.hidden = true;
+  jumpBtn.textContent = 'Latest ↓';
+  jumpBtn.setAttribute('aria-label', 'Jump to the latest message');
+  jumpBtn.onclick = () => { chat.scrollTop = chat.scrollHeight; jumpBtn.hidden = true; };
+  document.getElementById('input-area').appendChild(jumpBtn);
+  chat.addEventListener('scroll', () => { if (nearBottom()) jumpBtn.hidden = true; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { unread = 0; document.title = baseTitle; } });
+  function findDiv(id) { return id ? chat.querySelector('.message[data-id="' + id + '"]') : null; }
+  function showReplying() {
+    replyingBar.textContent = '';
+    replyingBar.hidden = !replyTo;
+    if (!replyTo) return;
+    const q = document.createElement('div');
+    q.className = 'nc-quote';
+    const b = document.createElement('b');
+    b.textContent = 'Replying to ' + replyTo.who;
+    q.appendChild(b);
+    q.appendChild(document.createTextNode(replyTo.text));
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.textContent = '×';
+    x.setAttribute('aria-label', 'Cancel the reply');
+    x.onclick = () => { replyTo = null; showReplying(); input.focus(); };
+    replyingBar.appendChild(q);
+    replyingBar.appendChild(x);
+  }
+  function startReply(entry) {
+    replyTo = { id: entry.id, who: entry.role === 'user' ? 'You' : 'Neuroclaw', text: snippet(entry.content) };
+    showReplying();
+    input.focus();
+  }
+  function renderReactions(box, entry) {
+    box.textContent = '';
+    (entry.reactions || []).forEach((emoji) => {
+      const r = document.createElement('button');
+      r.type = 'button';
+      r.className = 'nc-reaction';
+      r.textContent = emoji;
+      r.title = 'You reacted ' + emoji + '. Click to take it back.';
+      r.setAttribute('aria-label', 'Remove your ' + emoji + ' reaction');
+      r.onclick = () => toggleReaction(box, entry, emoji);
+      box.appendChild(r);
+    });
+  }
+  function toggleReaction(box, entry, emoji) {
+    const list = entry.reactions || [];
+    const at = list.indexOf(emoji);
+    if (at >= 0) list.splice(at, 1); else list.push(emoji);
+    entry.reactions = list;
+    if (!list.length) delete entry.reactions;
+    save();
+    renderReactions(box, entry);
+  }
+  function setReceipt(entry, status) {
+    entry.status = status;
+    save();
+    const div = findDiv(entry.id);
+    const slot = div && div.querySelector('.nc-receipt-slot');
+    if (slot) drawReceipt(slot, entry);
+  }
+  function drawReceipt(slot, entry) {
+    slot.textContent = '';
+    if (!entry.status) return;
+    const r = document.createElement('span');
+    r.className = 'nc-receipt' + (entry.status === 'failed' ? ' failed' : '');
+    r.textContent = entry.status === 'read' ? '✓✓ Read' : entry.status === 'failed' ? 'Not delivered' : '✓ Sent';
+    slot.appendChild(r);
+    if (entry.status === 'failed') {
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'nc-retry';
+      again.textContent = 'Retry';
+      again.onclick = () => {
+        if (inFlight) return;
+        const at = chatHistory.indexOf(entry);
+        if (at >= 0) chatHistory.splice(at, 1);
+        save();
+        renderAll();
+        replyTo = entry.replyTo || null;
+        sendMessage(entry.content);
+      };
+      slot.appendChild(again);
+    }
+  }
+  function deleteEntry(entry) {
+    const at = chatHistory.indexOf(entry);
+    if (at < 0) return;
+    chatHistory.splice(at, 1);
+    save();
+    renderAll();
+    ncChat.toast('Message deleted', 'Undo', () => {
+      chatHistory.splice(Math.min(at, chatHistory.length), 0, entry);
+      save();
+      renderAll();
+    });
+  }
+  // Edit one of your own messages in place. It changes the transcript (and so what the AI sees next turn); it is
+  // not sent again.
+  function editOwn(div, content, entry, done) {
+    if (div.querySelector('.edit-area')) return;
+    const area = document.createElement('textarea');
+    area.className = 'edit-area';
+    area.value = entry.content;
+    area.setAttribute('aria-label', 'Edit your message');
+    const actions = document.createElement('div');
+    actions.className = 'edit-actions';
+    const ok = document.createElement('button');
+    ok.textContent = 'Save';
+    const no = document.createElement('button');
+    no.textContent = 'Cancel';
+    actions.appendChild(ok);
+    actions.appendChild(no);
+    content.style.display = 'none';
+    content.after(area, actions);
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    const close = () => { area.remove(); actions.remove(); content.style.display = ''; };
+    no.onclick = close;
+    ok.onclick = () => {
+      const next = area.value;
+      if (!next.trim() || next === entry.content) { close(); return; }
+      entry.content = next;
+      entry.edited = true;
+      save();
+      close();
+      done(next);
+    };
+    area.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok.click(); }
+    });
+  }
+  function toolButton(bar, label, title, onClick, cls) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    if (cls) b.className = cls;
+    b.onclick = (e) => { e.stopPropagation(); onClick(b); };
+    bar.appendChild(b);
+    return b;
+  }
+  function renderAll() {
+    chat.textContent = '';
+    lastDayKey = null;
+    if (chatHistory.length) {
+      chatHistory.forEach(m => addMessage(m.role === 'user' ? 'user' : 'ai', m.content, m.time, ensureId(m)));
+    } else {
+      addMessage('system', 'Neuroclaw ready. Type a message.');
+    }
+    chat.scrollTop = chat.scrollHeight;
+    jumpBtn.hidden = true;
+  }
+
   function addMessage(type, text, time, entry) {
+    const follow = nearBottom() || type === 'user';
+    if (entry && entry.at) {
+      const key = ncChat.dayKey(entry.at);
+      if (key !== lastDayKey) {
+        lastDayKey = key;
+        const day = document.createElement('div');
+        day.className = 'nc-day';
+        day.textContent = ncChat.dayLabel(entry.at);
+        chat.appendChild(day);
+      }
+    }
     const div = document.createElement('div');
     div.className = 'message ' + type;
+    if (entry) { ensureId(entry); div.dataset.id = entry.id; }
+    if (entry && entry.replyTo) {
+      const q = document.createElement('button');
+      q.type = 'button';
+      q.className = 'nc-quote';
+      q.title = 'Show the message this replies to';
+      const b = document.createElement('b');
+      b.textContent = entry.replyTo.who;
+      q.appendChild(b);
+      q.appendChild(document.createTextNode(entry.replyTo.text));
+      q.onclick = () => {
+        const to = findDiv(entry.replyTo.id);
+        if (!to) { ncChat.toast('That message is no longer in the chat'); return; }
+        to.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        to.classList.remove('nc-flash');
+        void to.offsetWidth;
+        to.classList.add('nc-flash');
+      };
+      div.appendChild(q);
+    }
     // current is what this message says NOW -- an edit changes it, and Copy
     // and the next edit both have to pick up the change rather than the text
     // this message was first rendered with.
@@ -1134,8 +1360,49 @@ ${UPLOAD_CSS}
         if (ncButtons.has(t)) ncButtons.render(el, t, (prompt) => sendMessage(prompt)); else el.textContent = t;
       });
     } else if (hasButtons) ncButtons.render(content, proseWithButtons, (prompt) => sendMessage(prompt));
+    else if (!hasVisual && type === 'user') { content.className = 'nc-body'; ncChat.linkify(content, text); }
+    else if (!hasVisual && type === 'ai' && ncChat.hasLink(text)) ncChat.linkify(content, text);
     div.appendChild(content);
     if (hasVisual) ncVisuals.attach(div, text);
+    div.ncText = () => current;
+    // Reactions under the bubble, and the bar of quick actions above it (hover, keyboard focus, or a tap).
+    if (entry && (type === 'user' || type === 'ai')) {
+      const reactions = document.createElement('div');
+      reactions.className = 'nc-reactions';
+      renderReactions(reactions, entry);
+      const bar = document.createElement('div');
+      bar.className = 'nc-tools';
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', 'Message actions');
+      ncChat.quick.forEach((emoji) => toolButton(bar, emoji, 'React ' + emoji, () => toggleReaction(reactions, entry, emoji), 'nc-quick'));
+      toolButton(bar, '＋', 'React with another emoji', (b) => ncChat.openPicker(b, (emoji) => {
+        if (!(entry.reactions || []).includes(emoji)) toggleReaction(reactions, entry, emoji);
+      }, true), 'nc-quick');
+      const sep = document.createElement('span');
+      sep.className = 'nc-sep';
+      bar.appendChild(sep);
+      toolButton(bar, 'Reply', 'Reply to this message', () => startReply(entry));
+      if (type === 'user') {
+        toolButton(bar, 'Copy', 'Copy this message', (b) => {
+          navigator.clipboard.writeText(current).then(() => { b.textContent = 'Copied!'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => {});
+        });
+        if (!hasVisual) toolButton(bar, 'Edit', 'Edit your message', () => editOwn(div, content, entry, (next) => {
+          current = next;
+          ncChat.linkify(content, next);
+          if (!ts.querySelector('.edited-tag')) ts.appendChild(editedTag());
+        }));
+      }
+      toolButton(bar, 'Delete', 'Delete this message', () => deleteEntry(entry));
+      div.appendChild(bar);
+      div.appendChild(reactions);
+      // A tap on a phone opens the bar for this message (and closes it on the others).
+      div.addEventListener('click', (e) => {
+        if (e.target.closest('button, a, textarea, input, .nc-visual')) return;
+        const open = !div.classList.contains('nc-tools-open');
+        chat.querySelectorAll('.nc-tools-open').forEach((d) => d.classList.remove('nc-tools-open'));
+        if (open) div.classList.add('nc-tools-open');
+      });
+    }
     const ts = document.createElement('div');
     ts.className = 'timestamp';
     if (type === 'ai') {
@@ -1228,22 +1495,35 @@ ${UPLOAD_CSS}
     }
     const stamp = document.createElement('span');
     stamp.textContent = time || new Date().toLocaleTimeString();
+    if (entry && entry.at) stamp.title = ncChat.fullTime(entry.at);
     ts.appendChild(stamp);
     if (entry && entry.edited) ts.appendChild(editedTag());
+    if (type === 'user' && entry) {
+      const slot = document.createElement('span');
+      slot.className = 'nc-receipt-slot';
+      drawReceipt(slot, entry);
+      ts.appendChild(slot);
+    }
     div.appendChild(ts);
     chat.appendChild(div);
-    chat.scrollTop = chat.scrollHeight;
+    if (follow) chat.scrollTop = chat.scrollHeight;
+    else if (type === 'ai') jumpBtn.hidden = false;
   }
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
     chat.setAttribute('aria-busy', 'true');
     const div = document.createElement('div');
-    div.className = 'thinking';
+    div.className = 'thinking nc-typing';
     div.id = 'thinking-indicator';
-    div.textContent = 'Thinking...';
+    div.title = 'Neuroclaw is typing';
+    for (let i = 0; i < 3; i++) div.appendChild(document.createElement('i'));
+    const said = document.createElement('span');
+    said.className = 'sr-only';
+    said.textContent = 'Neuroclaw is typing';
+    div.appendChild(said);
     chat.appendChild(div);
-    chat.scrollTop = chat.scrollHeight;
+    if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
   function removeThinking() {
     input.disabled = false;
@@ -1285,11 +1565,14 @@ ${UPLOAD_CSS}
     if (!msg.trim() || inFlight) return;
     inFlight = true;
     ncVisuals.setBusy(true);
-    const time = new Date().toLocaleTimeString();
-    addMessage('user', msg, time);
-    chatHistory.push({role: 'user', content: msg, time});
+    const at = Date.now();
+    const time = new Date(at).toLocaleTimeString();
+    const userEntry = {role: 'user', content: msg, time, at, id: newId(), status: 'sent'};
+    if (replyTo && !visualEvent) { userEntry.replyTo = replyTo; replyTo = null; showReplying(); }
+    chatHistory.push(userEntry);
+    addMessage('user', msg, time, userEntry);
     save();
-    if (!visualEvent) input.value = '';
+    if (!visualEvent) { input.value = ''; fitInput(); saveDraft(); }
     input.disabled = true;
     sendBtn.disabled = true;
     addThinking();
@@ -1306,7 +1589,7 @@ ${UPLOAD_CSS}
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          message: ncVisuals.plain(msg),
+          message: wireText(userEntry),
           visuals: ncVisuals.enabled(),
           buttons: true,
           sources: sourceMode !== 'off',
@@ -1317,24 +1600,28 @@ ${UPLOAD_CSS}
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           visualEvent,
           attachments,
-          history: chatHistory.map(({role, content}) => ({role, content: ncVisuals.plain(content)}))
+          history: chatHistory.map((e) => ({role: e.role, content: wireText(e)}))
         })
       });
       const data = await res.json();
       removeThinking();
       if (attachments) ncUploads.clear();
       if (data.response) {
-        const aiTime = new Date().toLocaleTimeString();
+        setReceipt(userEntry, 'read');
+        const aiAt = Date.now();
+        const aiTime = new Date(aiAt).toLocaleTimeString();
         // The entry is pushed BEFORE the message is rendered, and handed to
         // it: the pen edits this object in place, so it has to be the same
         // object the transcript is saved from.
-        const entry = {role: 'assistant', content: data.response, time: aiTime, details: data.details, prediction: data.prediction};
+        const entry = {role: 'assistant', content: data.response, time: aiTime, at: aiAt, id: newId(), details: data.details, prediction: data.prediction};
         chatHistory.push(entry);
         addMessage('ai', data.response, aiTime, entry);
         save();
-      } else if (data.error) { addMessage('error', 'Error: ' + data.error); }
+        if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
+      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error); }
     } catch (e) {
       removeThinking();
+      setReceipt(userEntry, 'failed');
       addMessage('error', e && e.upload ? 'Error: ' + e.message : 'Error: Unable to reach server');
     }
     finally {
@@ -1374,6 +1661,7 @@ ${UPLOAD_CSS}
   const clearChat = () => {
     if (confirm('Clear chat history?')) {
       chat.innerHTML = '';
+      lastDayKey = null;
       chatHistory = [];
       localStorage.removeItem('nc_hist');
       addMessage('system', 'Chat cleared.');
@@ -1381,7 +1669,85 @@ ${UPLOAD_CSS}
   };
   sendBtn.addEventListener('click', () => sendMessage(input.value));
   clearBtn.addEventListener('click', clearChat);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(input.value); });
+  // Enter sends, Shift+Enter starts a new line, Escape drops a reply, Up in an empty box edits your last message.
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(input.value); return; }
+    if (e.key === 'Escape' && replyTo) { e.preventDefault(); replyTo = null; showReplying(); return; }
+    if (e.key === 'ArrowUp' && !input.value) {
+      for (let i = chatHistory.length - 1; i >= 0; i--) {
+        if (chatHistory[i].role !== 'user') continue;
+        const d = findDiv(chatHistory[i].id);
+        const edit = d && [...d.querySelectorAll('.nc-tools button')].find((b) => b.textContent === 'Edit');
+        if (edit) { e.preventDefault(); edit.click(); }
+        break;
+      }
+    }
+  });
+  // The box grows with what you type, up to a few lines, and keeps an unsent draft across reloads.
+  function fitInput() {
+    input.style.height = 'auto';
+    const h = Math.min(160, Math.max(46, input.scrollHeight + 2));
+    input.style.height = h + 'px';
+    input.classList.toggle('multi', h > 48);
+  }
+  function saveDraft() { try { if (input.value) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
+  try { const d = localStorage.getItem('nc_draft'); if (d) input.value = d; } catch (e) { /* storage blocked */ }
+  input.addEventListener('input', () => { fitInput(); saveDraft(); });
+  fitInput();
+  // Paste a picture or file straight into the box to attach it.
+  input.addEventListener('paste', (e) => {
+    const files = e.clipboardData && e.clipboardData.files;
+    if (!files || !files.length) return;
+    ncUploads.addFiles(files);
+    if (!e.clipboardData.getData('text')) e.preventDefault();
+  });
+  // The emoji button, just before Send.
+  document.getElementById('input-area').insertBefore(ncChat.emojiButton(input), sendBtn);
+  // Search the conversation: messages that do not match are hidden, matches are marked, Enter jumps between them.
+  (function () {
+    const btn = document.getElementById('search-btn');
+    const bar = document.getElementById('nc-search');
+    const box = document.getElementById('nc-search-input');
+    const count = document.getElementById('nc-search-count');
+    let hits = [], at = -1;
+    function run() {
+      const q = box.value.trim().toLowerCase();
+      hits = [];
+      at = -1;
+      chat.querySelectorAll('.message, .nc-day').forEach((d) => {
+        if (d.classList.contains('nc-day')) { d.classList.toggle('nc-search-miss', !!q); return; }
+        ncChat.unhighlight(d);
+        const text = (d.ncText ? d.ncText() : d.textContent).toLowerCase();
+        const hit = !q || text.includes(q);
+        d.classList.toggle('nc-search-miss', !hit);
+        if (q && hit) { hits.push(d); ncChat.highlight(d, q); }
+      });
+      count.textContent = q ? (hits.length ? hits.length + (hits.length === 1 ? ' match' : ' matches') : 'No matches') : '';
+    }
+    function open(show) {
+      bar.hidden = !show;
+      btn.setAttribute('aria-expanded', String(show));
+      if (show) { box.focus(); box.select(); run(); }
+      else { box.value = ''; run(); chat.scrollTop = chat.scrollHeight; }
+    }
+    btn.addEventListener('click', () => open(bar.hidden));
+    document.getElementById('nc-search-close').addEventListener('click', () => { open(false); btn.focus(); });
+    box.addEventListener('input', run);
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); open(false); btn.focus(); }
+      if (e.key === 'Enter' && hits.length) {
+        e.preventDefault();
+        at = (at + (e.shiftKey ? hits.length - 1 : 1)) % hits.length;
+        hits[at].scrollIntoView({ block: 'center', behavior: 'smooth' });
+        hits[at].classList.remove('nc-flash'); void hits[at].offsetWidth; hits[at].classList.add('nc-flash');
+        count.textContent = (at + 1) + ' of ' + hits.length;
+      }
+    });
+    // Ctrl+F (or Cmd+F) opens it while the chat page has focus.
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); open(true); }
+    });
+  })();
   // Self-scheduling, not setInterval: the gap is measured from when a check
   // FINISHES, so a slow response delays the next one instead of overlapping.
   (async function pollStatus() {
@@ -1390,11 +1756,7 @@ ${UPLOAD_CSS}
       await new Promise(r => setTimeout(r, 3000));
     }
   })();
-  if (chatHistory.length) {
-    chatHistory.forEach(m => addMessage(m.role === 'user' ? 'user' : 'ai', m.content, m.time, m));
-  } else {
-    addMessage('system', 'Neuroclaw ready. Type a message.');
-  }
+  renderAll();
 </script>
 </body>
 </html>`;
