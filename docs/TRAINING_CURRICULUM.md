@@ -55,6 +55,36 @@ likely one), and we plot the mesh's own prediction error against that knob. What
 measurable now. Whether *people* like the middle needs real listeners, so the owner would have to rate some
 clips; the mesh cannot answer that for us.
 
+### Step 0: the echo (owner, 2026-11-25; built in `training/echo/`)
+
+Before any stage's real work the model has to **repeat exactly what it is shown**, so it has a better sense of what
+it is seeing. This is a gate on every stage and level below, not a separate rung: the echo tasks must be exact before
+the stage's other tasks count. After the echo, each stage teaches its rules by prediction: given the start of a tune,
+what comes next (any rule-legal symbol passes), which symbols are legal, and finish it. For music that is theory (scale
+degrees, steps and leaps, a leap answered by a step back, a cadence), with a randomizer that can visit **every**
+rule-legal tune once, in a seeded random order. The same machinery covers art, animal calls, human speech without
+words, text, chips, coding, simulation, research and NeuroLang. What is built and what is not (rhythm, chords, 2D
+art, prosody, research and NeuroLang content) is listed in `training/echo/README.md` under "Honest limits".
+
+### Step 0b: train on tasks, not prediction (owner, 2026-11-28; built in `training/tasks/`)
+
+After the echo gate, each stage is trained on **tasks**: the input and the task's own answer, with the loss on that
+answer alone. Nothing is trained to predict the next byte, note or frame. The exam is exact-match on the task, on
+rule combinations the model never trained on (unseen keys and modes, unseen hue and direction pairs), next to a
+chance baseline and a most-common-answer baseline. Prediction tasks (`next` in the echo ladder) stay as a measurement
+of the rules, not as the way the mesh is trained.
+
+- **Audio:** `note` (one window to its MIDI note) and `tune` (a whole clip to its notes, every note right). Clips come
+  from the echo synth, so the answer key is exact.
+- **Video:** `hue`, `direction`, `speed`, and `caption`, with **live captions integrated into every video**. A caption
+  track is part of the video sample (frames, then one caption per frame). Captions are written by the generator from
+  what it knows, never by speech-to-text, which the ground rules ban. "Live" means causal: the caption for frame *t*
+  uses frames 0..*t* only, and a test rewrites the future frames to prove it.
+- **Measured (`node training/tasks/run.mjs`, about 7 s):** unseen keys and modes, 98.3% of notes and 91.7% of whole
+  tunes exact (chance 2%); with much heavier noise, 91.3% of notes and 58.3% of whole tunes. Video is 100% on unseen
+  combinations, which says the captions are exact and causal and nothing more: the tasks are easy and the front ends
+  are hand-written. Limits are in `training/tasks/README.md`.
+
 ### The order, mapped onto the existing stages
 
 | # | Owner's step | What it is | Existing spec | Status |
@@ -162,7 +192,7 @@ also where the mesh studies the generators and exams it was itself trained with.
 (`docs/EXTENSION_BUILDER_SPEC.md`): describe a capability, build it, train it until the builder's own
 constraint loss converges, register it. Closing the loop means it can build extensions that improve itself.
 My firm view: **that loop must not run unattended.** Anything it builds goes through the one permission gate
-(`CLAUDE.md`), must pass every earlier stage's exam again before it can replace anything live (the forgetting
+(`AGENT.md`), must pass every earlier stage's exam again before it can replace anything live (the forgetting
 check), and the owner approves the promotion. A system that rewrites itself with no human in the path is the
 one part of this plan I would not build, even though everything before it is fine.
 
@@ -377,7 +407,7 @@ expectation, timing and a shared picture of the world, all at once. Under the gr
 
 ## Ground rules (they decide how everything below is built)
 
-- **No third-party code, no outside models, no tokenizer.** See `CLAUDE.md` and `AGENTS.md`. Every
+- **No third-party code, no outside models, no tokenizer.** See `AGENT.md` and `AGENTS.md`. Every
   generator below is written with Node built-ins only. Every sample enters the mesh as raw bits
   through the Zip Loop. No Whisper, no Vosk, no outside embeddings, no pretrained audio or image
   model, and nothing that "just decodes a file for us". If a step seems to need a library (WAV,

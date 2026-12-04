@@ -16,7 +16,7 @@ test('package.json is the authority and every place that carries a version agree
   assert.match(v, /^\d+\.\d+\.\d+/);
   assert.deepEqual(drift(), [], 'run: node scripts/release/version.mjs sync');
   assert.equal(JSON.parse(read('browser-extension/manifest.json')).version, chromeVersion(v));
-  assert.match(read('mobile/android/app/build.gradle.kts'), new RegExp(`versionName = "${v.replace(/\./g, '\\.')}"`));
+  assert.match(read('Android/android/app/build.gradle.kts'), new RegExp(`versionName = "${v.replace(/\./g, '\\.')}"`));
   assert.match(read('mobile/ios/project.yml'), new RegExp(`MARKETING_VERSION: "${v.replace(/\./g, '\\.')}"`));
   assert.equal(appVersion(), v, 'the running engine reads the same version');
 });
@@ -43,7 +43,7 @@ test('a drifted copy is reported by name, and sync repairs it (run in a scratch 
   try {
     mkdirSync(path.join(tmp, 'scripts', 'release'), { recursive: true });
     cpSync(path.join(ROOT, 'scripts', 'release', 'version.mjs'), path.join(tmp, 'scripts', 'release', 'version.mjs'));
-    for (const f of ['package.json', 'browser-extension/manifest.json', 'mobile/android/app/build.gradle.kts', 'mobile/ios/project.yml']) {
+    for (const f of ['package.json', 'browser-extension/manifest.json', 'Android/android/app/build.gradle.kts', 'mobile/ios/project.yml']) {
       mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
       cpSync(path.join(ROOT, f), path.join(tmp, f));
     }
@@ -58,7 +58,7 @@ test('a drifted copy is reported by name, and sync repairs it (run in a scratch 
     assert.equal(run('check').status, 0);
     assert.equal(run('set', '2.3.4').status, 0);
     assert.equal(JSON.parse(readFileSync(path.join(tmp, 'mobile/../browser-extension/manifest.json'), 'utf8')).version, '2.3.4');
-    assert.match(readFileSync(path.join(tmp, 'mobile/android/app/build.gradle.kts'), 'utf8'), /versionCode = 20304/);
+    assert.match(readFileSync(path.join(tmp, 'Android/android/app/build.gradle.kts'), 'utf8'), /versionCode = 20304/);
     assert.notEqual(run('set', 'banana').status, 0, 'a bad version is refused');
   } finally { removeDir(tmp); }
 });
