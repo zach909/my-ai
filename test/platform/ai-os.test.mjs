@@ -212,7 +212,8 @@ test('GNOME: enabling adds the shortcut and keeps the shortcuts the person alrea
   assert.deepEqual(g.list, ['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/', OURS], 'theirs first, untouched; ours appended');
   assert.equal(g.values.get('name'), "'NeuroClaw Assistant'");
   assert.equal(g.values.get('binding'), "'<Primary><Alt>n'");
-  assert.match(g.values.get('command'), /^'xdg-open http:\/\/127\.0\.0\.1:7861\/'$/, 'a source checkout opens the engine page');
+  assert.match(g.values.get('command'), /^'?env'? NEUROCLAW_APP_HOME=\S+ NEUROCLAW_AUTO_UPDATE=0 \S+ \S+\/scripts\/desktop-launcher\.mjs'?$/, 'a source checkout opens its own window through the launcher, never a browser');
+  assert.doesNotMatch(g.values.get('command'), /xdg-open|http:/);
   assert.match(r.message, /Ctrl\+Alt\+N/);
   assert.equal(g.writes.filter((w) => w.includes(`set ${KEYS} custom-keybindings`)).length, 1);
 });
@@ -300,7 +301,7 @@ test('Debian: an application-menu entry is added for either mechanism, opens the
     assert.ok(p.remove.includes(menu.path));
   }
   const checkout = plan({}).files.find((f) => f.path.endsWith('neuroclaw-assistant.desktop'));
-  assert.deepEqual(parseDesktopExec(/^Exec=(.*)$/m.exec(checkout.content)[1]), ['xdg-open', 'http://127.0.0.1:7861/']);
+  assert.deepEqual(parseDesktopExec(/^Exec=(.*)$/m.exec(checkout.content)[1]), ['env', 'NEUROCLAW_APP_HOME=/srv/nc', 'NEUROCLAW_AUTO_UPDATE=0', '/usr/bin/node', '/srv/nc/scripts/desktop-launcher.mjs'], 'a source checkout opens its own window, never a browser');
   assert.equal(plan({ env: { XDG_DATA_HOME: '/data' } }).files[1].path, '/data/applications/neuroclaw-assistant.desktop');
   const io = fakeIo();
   AI.enableAiOs({ ...baseEnv, platform: 'linux' }, io);

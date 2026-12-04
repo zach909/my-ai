@@ -2,8 +2,8 @@
 # these with the target's own apt sources -- Debian stable's version of
 # each name, resolved at BUILD time, so exact versions aren't pinned here.
 
-# Minimal graphical session -- just enough to run one fullscreen browser
-# window, not a full desktop environment. openbox has no panel/taskbar of
+# Minimal graphical session -- just enough to run NeuroClaw's own window
+# full screen, not a full desktop environment. openbox has no panel/taskbar of
 # its own; the autostart script (includes.chroot/etc/skel/.config/openbox/
 # autostart) is the only thing it ever runs.
 xserver-xorg
@@ -11,13 +11,17 @@ xinit
 openbox
 xterm
 
-# The kiosk browser. chromium (not chromium-browser -- Debian's package
-# name) is used because --kiosk / --app= are first-class flags there;
-# Firefox's kiosk mode needs more manual profile setup for the same result.
-chromium
+# NeuroClaw's own window (native/host, run by scripts/desktop-launcher.mjs),
+# never a browser (AGENTS.md, "NO BROWSER"). The window program loads GTK 3
+# and WebKitGTK at run time, so those two system libraries are all it needs;
+# rustc (Debian's own Rust compiler) builds it once in the chroot hook. No
+# crates, nothing downloaded.
+libgtk-3-0
+libwebkit2gtk-4.1-0
+rustc
 
 # Used by the openbox autostart script's own wait-for-the-engine loop
-# before it ever launches chromium the first time.
+# before it opens the window the first time.
 curl
 
 # Node.js runtime NeuroClaw itself runs on. Debian stable's nodejs package
