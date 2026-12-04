@@ -403,6 +403,9 @@ const ROUNDS = {
   // round 3: on top of inject-all: every neuron to the output, a gate that starts open to memory, fewer or more settle ticks
   3: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
     return { ia: w({}), 'ia+concat': w({ readout: 'concat' }), 'ia+gate0.8': w({ gate: true, gateInit: 0.8 }), 'ia+K1': w({ K: 1 }), 'ia+K3': w({ K: 3 }) }; },
+  // round 4: per-element gates (one per state value, like a GRU's update gate), from the input only or also from the neuron's own state
+  4: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
+    return { ia: w({}), 'ia+ugate': w({ gate: 'unit' }), 'ia+sgate': w({ gate: 'unit-state' }), 'ia+sgate0.5': w({ gate: 'unit-state', gateInit: 0.5 }), 'ia+sgate0.5+self': w({ gate: 'unit-state', gateInit: 0.5, self: true }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
