@@ -403,12 +403,16 @@ const ROUNDS = {
   // round 2: inject-all was the only clear gain in round 1; add the gate and self blocks on top of it (2 tuning seeds to cut noise)
   2: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
     return { ia: w({ inject: 'all' }), 'ia+gate': w({ inject: 'all', gate: true }), 'ia+self': w({ inject: 'all', self: true }), 'ia+gate+self': w({ inject: 'all', gate: true, self: true }), self: w({ self: true }) }; },
+  // round 3: on top of inject-all: every neuron to the output, a gate that starts open to memory, fewer or more settle ticks
+  3: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
+    return { ia: w({}), 'ia+concat': w({ readout: 'concat' }), 'ia+gate0.8': w({ gate: true, gateInit: 0.8 }), 'ia+K1': w({ K: 1 }), 'ia+K3': w({ K: 3 }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
   const r = +opt('round', 1), lv = +opt('improve-level', 3), mc = LADDER[lv - 1], meshArms = ROUNDS[r](mc), arms = {};
-  for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; arms['gru@' + n] = modelSet(cfg, PREC).models.gru; }
-  return { r, lv, arms, meshNames: Object.keys(meshArms) };
+  const gname = {}; // GRUs with the same shape are trained once and shared between arms
+  for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; const g = modelSet(cfg, PREC).models.gru, gn = r >= 3 ? `gru:d${g.d}h${g.hidden}H${g.gruH}` : 'gru@' + n; arms[gn] = g; gname[n] = gn; }
+  return { r, lv, arms, gname, meshNames: Object.keys(meshArms) };
 }
 async function phaseImprove(art) {
   const { r, arms } = roundArms(), specs = [];
@@ -418,14 +422,14 @@ async function phaseImprove(art) {
   reportImprove(art);
 }
 function reportImprove(art) {
-  const { r, lv, arms, meshNames } = roundArms();
+  const { r, lv, arms, gname, meshNames } = roundArms();
   const best = (n) => { // per LR, mean validation loss over the tuning seeds present; best LR wins
     const rs = art.runs.filter((x) => x.tag === 'improve' + r && x.name === n && !x.error && JSON.stringify(x.cfg) === JSON.stringify(arms[n]));
     const by = new Map(); for (const x of rs) { if (!by.has(x.lr)) by.set(x.lr, []); by.get(x.lr).push(x); }
     let out = null; for (const [lr, xs] of by) { const v = mean(xs.map((x) => x.valLoss)); if (!out || v < out.valLoss) out = { ...xs[0], lr, valLoss: v, nSeeds: xs.length }; }
     return out; };
   console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (mean over tuning seeds ${TUNE_SEEDS.join(',')}, best LR per arm); test split not used ===`);
-  for (const n of meshNames) { const a = best('mesh:' + n), g = best('gru@' + n); if (!a || !g) continue;
+  for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue;
     console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`); }
 }
 async function phaseAbl(art) {
