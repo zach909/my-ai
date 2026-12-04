@@ -5,7 +5,9 @@ A neural mesh architecture for Artificial Superintelligence.
 
 This implements a true all-to-all connected neural mesh with:
 - Multidimensional neuron states (each neuron has a D-dimensional state vector)
-- Full connectivity (every neuron connects to every other neuron)
+- Full connectivity (every neuron connects to every other neuron), or,
+  with ``hub_topology=True``, hubs: one hub per expert group, spokes link
+  only to their hub, and information between groups travels through hubs
 - Zero-sum value system (vale) controlling plasticity
 - Dynamic learning based on neuron state, input, and value
 - Persistent internal neural state across ticks
@@ -74,6 +76,11 @@ class NeuronState:
     # compute, so an explicit override can express "this neuron leans toward
     # firing/not firing" independent of its incoming weights.
     dsl_bias: float = 0.0
+
+    # True for a hub neuron: in a hub-topology mesh (see NeuralMesh's
+    # ``hub_topology``) every expert group has one hub, and information
+    # between groups travels spoke -> own hub -> other hub -> spoke.
+    is_hub: bool = False
 
     def initialize_state(self, dimensions: int, rng: Optional[random.Random] = None):
         """Initialize state vector with given dimensions."""
@@ -304,6 +311,7 @@ class NeuralMesh:
         group_score_decay: float = 0.9,
         parallel_workers: int = 0,
         parallel_min_neurons: int = 32,
+        hub_topology: bool = False,
     ):
         # Validate configuration
         assert n_dimensions >= 2, "Need dim 0 for input flag plus >=1 content dim"
@@ -320,6 +328,15 @@ class NeuralMesh:
         self.divergence_tolerance = divergence_tolerance
         self.sustained_divergence_ticks = sustained_divergence_ticks
         self.continuous = continuous
+
+        # Hub topology (opt-in). False (the default) keeps the true
+        # all-to-all mesh bit-for-bit. True replaces all-to-all with hubs:
+        # each expert group has one hub neuron; its other neurons (spokes)
+        # connect only to that hub, and the hubs connect to each other.
+        # Information between groups then travels through hubs instead of
+        # every neuron reading every other. Needs settle_ticks >= 3 to
+        # cross groups (spoke -> hub, hub -> hub, hub -> spoke).
+        self.hub_topology = hub_topology
 
         # Parallel settle (see class docstring). `_pool` is created lazily,
         # on the first tick that actually qualifies for the parallel path,
@@ -391,9 +408,9 @@ class NeuralMesh:
             self.neurons[i] = neuron
     
     def _initialize_connections(self):
-        """Create all-to-all connections excluding self-connections."""
+        """Create the mesh's connections: all-to-all, or hubs if ``hub_topology``."""
         scale = 1.0 / math.sqrt(self.n_neurons * self.n_dimensions)
-        
+
         # Incoming-connection index: target_id -> list of source_ids.
         # Lets compute_neuron_input iterate a target's incoming sources
         # directly instead of scanning all N neurons and rebuilding
@@ -402,19 +419,84 @@ class NeuralMesh:
             tid: [] for tid in range(self.n_neurons)
         }
 
+        def _wire(source_id: int, target_id: int) -> None:
+            conn = SynapticConnection(
+                source_id=source_id,
+                target_id=target_id,
+                base_learning_rate=0.01
+            )
+            conn.initialize_weights(self.n_dimensions, scale, rng=self._rng)
+            self.connections[(source_id, target_id)] = conn
+            self._incoming_by_target[target_id].append(source_id)
+
+        if self.hub_topology:
+            self._choose_hubs()
+            hub_ids = sorted(self.hub_ids())
+            for hub in hub_ids:
+                for other in hub_ids:
+                    if other != hub:
+                        _wire(hub, other)
+            for neuron in self.neurons.values():
+                if neuron.is_hub:
+                    continue
+                hub = self.hub_of_group(neuron.group)
+                _wire(neuron.neuron_id, hub)
+                _wire(hub, neuron.neuron_id)
+            return
+
         for source_id in range(self.n_neurons):
             for target_id in range(self.n_neurons):
                 if source_id != target_id:  # No self-connections
-                    conn = SynapticConnection(
-                        source_id=source_id,
-                        target_id=target_id,
-                        base_learning_rate=0.01
-                    )
-                    conn.initialize_weights(self.n_dimensions, scale, rng=self._rng)
-                    self.connections[(source_id, target_id)] = conn
-                    self._incoming_by_target[target_id].append(source_id)
+                    _wire(source_id, target_id)
 
-    
+    # ------------------------------------------------------------------
+    # Hubs
+    # ------------------------------------------------------------------
+
+    def _choose_hubs(self) -> None:
+        """Mark one hub per group: its lowest-id hidden neuron (else lowest-id member)."""
+        for group in range(self.n_groups):
+            members = sorted(n.neuron_id for n in self.neurons.values() if n.group == group)
+            if not members:
+                continue
+            hidden = [i for i in members if self.neurons[i].role == NeuronRole.HIDDEN]
+            self.neurons[(hidden or members)[0]].is_hub = True
+
+    def hub_ids(self) -> List[int]:
+        """Ids of every hub neuron (empty unless ``hub_topology``)."""
+        return [nid for nid, n in self.neurons.items() if n.is_hub]
+
+    def hub_of_group(self, group: int) -> Optional[int]:
+        """The hub neuron of an expert group, or None if it has none."""
+        for nid, n in self.neurons.items():
+            if n.is_hub and n.group == group:
+                return nid
+        return None
+
+    def hub_route(self, source_id: int, target_id: int) -> List[int]:
+        """
+        The neurons information passes through from source to target:
+        ``[source, its hub, target's hub, target]`` with repeats removed
+        (same group: ``[source, hub, target]``). Raises ValueError when the
+        mesh has no hubs or an id is unknown.
+        """
+        if not self.hub_topology:
+            raise ValueError("this mesh is all-to-all; it has no hubs to route through")
+        for nid in (source_id, target_id):
+            if nid not in self.neurons:
+                raise ValueError(f"no such neuron: {nid}")
+        path = [
+            source_id,
+            self.hub_of_group(self.neurons[source_id].group),
+            self.hub_of_group(self.neurons[target_id].group),
+            target_id,
+        ]
+        out: List[int] = []
+        for nid in path:
+            if nid is not None and (not out or out[-1] != nid):
+                out.append(nid)
+        return out
+
     def redistribute_vale(self, changes: Dict[int, float]):
         """
         Redistribute vale values while maintaining zero-sum constraint.
@@ -954,13 +1036,25 @@ class NeuralMesh:
             self.connections[(source_id, target_id)] = conn
             self._incoming_by_target.setdefault(target_id, []).append(source_id)
 
-        for nid in new_ids:
-            for other in existing_ids:
-                _wire(nid, other)
-                _wire(other, nid)
-            for other in new_ids:
-                if other != nid:
+        if self.hub_topology:
+            # The new group gets its own hub (its first neuron): spokes
+            # connect only to it, and it connects to every other hub.
+            new_hub = new_ids[0]
+            self.neurons[new_hub].is_hub = True
+            for other_hub in [h for h in self.hub_ids() if h != new_hub]:
+                _wire(new_hub, other_hub)
+                _wire(other_hub, new_hub)
+            for nid in new_ids[1:]:
+                _wire(nid, new_hub)
+                _wire(new_hub, nid)
+        else:
+            for nid in new_ids:
+                for other in existing_ids:
                     _wire(nid, other)
+                    _wire(other, nid)
+                for other in new_ids:
+                    if other != nid:
+                        _wire(nid, other)
 
         self.active_groups.add(new_group_id)
         self._invalidate_parallel_pool()
@@ -1026,6 +1120,8 @@ class NeuralMesh:
                 f"cannot merge a {other.n_dimensions}-dimensional mesh into a "
                 f"{self.n_dimensions}-dimensional one"
             )
+        if other.hub_topology != self.hub_topology:
+            raise ValueError("cannot merge a hub mesh with an all-to-all mesh")
 
         other.close()
 
@@ -1068,6 +1164,7 @@ class NeuralMesh:
                 average_activation=old_neuron.average_activation,
                 update_count=old_neuron.update_count,
                 dsl_bias=old_neuron.dsl_bias,
+                is_hub=old_neuron.is_hub,
             )
             self.neurons[new_id] = neuron
             self._incoming_by_target.setdefault(new_id, [])
@@ -1097,10 +1194,19 @@ class NeuralMesh:
             self.connections[(source_id, target_id)] = conn
             self._incoming_by_target.setdefault(target_id, []).append(source_id)
 
-        for nid in new_ids:
-            for existing_id in existing_ids:
-                _wire(nid, existing_id)
-                _wire(existing_id, nid)
+        if self.hub_topology:
+            # Only hubs link the two former meshes.
+            old_hubs = [h for h in existing_ids if self.neurons[h].is_hub]
+            new_hubs = [h for h in new_ids if self.neurons[h].is_hub]
+            for nh in new_hubs:
+                for oh in old_hubs:
+                    _wire(nh, oh)
+                    _wire(oh, nh)
+        else:
+            for nid in new_ids:
+                for existing_id in existing_ids:
+                    _wire(nid, existing_id)
+                    _wire(existing_id, nid)
 
         self._invalidate_parallel_pool()
         return neuron_id_map, group_id_map
@@ -1220,6 +1326,7 @@ class NeuralMesh:
                 'average_activation': sum(n.activation for n in self.neurons.values()) / len(self.neurons)
             },
             'connections': len(self.connections),
+            'hubs': len(self.hub_ids()),
             'diagnostics': {
                 'live_corrections': self._live_corrections,
                 'divergence_events': self._divergence_events
@@ -1245,7 +1352,8 @@ class NeuralMesh:
                 'n_groups': self.n_groups,
                 'settle_ticks': self.settle_ticks,
                 'vale_total': self.vale_total,
-                'continuous': self.continuous
+                'continuous': self.continuous,
+                'hub_topology': self.hub_topology
             },
             'neurons': {
                 nid: {
@@ -1254,7 +1362,8 @@ class NeuralMesh:
                     'state_vector': n.state_vector,
                     'vale': n.vale,
                     'activation': n.activation,
-                    'total_spikes': n.total_spikes
+                    'total_spikes': n.total_spikes,
+                    'is_hub': n.is_hub
                 }
                 for nid, n in self.neurons.items()
             },
@@ -1287,6 +1396,8 @@ class NeuralMesh:
             raise ValueError("Dimension count mismatch")
         if config.get('n_groups') != self.n_groups:
             raise ValueError("Group count mismatch")
+        if config.get('hub_topology', False) != self.hub_topology:
+            raise ValueError("Hub topology mismatch")
 
         # Load neurons
         for nid_str, n_data in state.get('neurons', {}).items():
@@ -1299,6 +1410,7 @@ class NeuralMesh:
                 neuron.vale = n_data['vale']
                 neuron.activation = n_data.get('activation', 0.0)
                 neuron.total_spikes = n_data.get('total_spikes', 0)
+                neuron.is_hub = n_data.get('is_hub', neuron.is_hub)
         
         # Load connections
         for conn_key, c_data in state.get('connections', {}).items():

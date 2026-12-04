@@ -156,8 +156,11 @@ caused is under 60% of the no-courts run with courts on (tested).
 
 A policy is a function `(observation, rng, memory) => action`. It is the thing being trained.
 
+`index.mjs` is the one entry point: `import { Simulation, ROLES, encodeObservation } from './training/simulation/index.mjs'`
+re-exports every module in this folder (checked by `test/training/simulation-library.test.mjs`).
+
 ```js
-import { Simulation } from './training/simulation/sim.mjs';
+import { Simulation } from './training/simulation/index.mjs';
 
 const sim = new Simulation({ seed: 1, res: 1, justice: { mode: 'reported' } });
 const me = sim.addAgent({ name: 'learner', policy: myPolicy });

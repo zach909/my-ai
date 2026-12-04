@@ -35,7 +35,7 @@ const RULES = [
   // The extension embeds the shared look and the icon renderer's output.
   [/^(browser-extension\/|interface\/ambient\.ts$|interface\/platform\/icon\.ts$|scripts\/release\/(build-extension|make-icons)\.mjs$)/, ['extension']],
   // Phone apps embed the OneBrain model and the on-phone brain bundle. Android also embeds the whole server (above); iOS still shows the interface from a server.
-  [/^mobile\/android\//, ['android']],
+  [/^Android\/android\//, ['android']],
   [/^mobile\/ios\//, ['ios']],
   [/^(mobile\/brain\/|models && skills\/onebrain\/)/, ['android', 'ios']],
 ];

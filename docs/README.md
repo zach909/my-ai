@@ -14,6 +14,7 @@ This directory contains all project documentation organized by category.
 ### Start Here
 - AI_NEURAL_NETWORK_BASICS.md - Plain-language primer on neurons, weights/biases, learning, elastic value, all-to-all connectivity, hyperdimensional thinking, and the Extension Builder, with pointers to the code and deep specs for each
 - SKILL_ACQUISITION_LOOP.md - The end-to-end loop an agent runs to learn something new: check the wiki first, fall back to web research, run experiments, then push the wiki page, the skill (source + quantized binary), and the improvement algorithm that produced it
+- TOOLS_AND_CAPABILITIES.md - Reference list of the tools, skills and limits available to the Claude agent working in this repo
 
 ### Architecture
 - ARCHITECTURE.md - Main system architecture (411KB comprehensive document)
@@ -42,7 +43,7 @@ This directory contains all project documentation organized by category.
 - CODE_TO_NET_SPEC.md - Code-to-Net compiler implementation specification (compiler pipeline, parsing, intermediate representation, graph generation, optimization, validation, execution, debugging, APIs, testing)
 
 ### Configuration & Guidelines
-- CLAUDE.md - Claude-specific configuration
+- AGENT.md - Claude-specific configuration
 - SECURITY.md - Security policies and guidelines
 - TESTING_GUIDE.md - Testing procedures and best practices
 - README.md - This file (project structure overview)

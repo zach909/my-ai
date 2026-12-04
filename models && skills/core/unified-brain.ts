@@ -15,6 +15,10 @@
  *     Always on -- "add quantum interference always on" -- every think()
  *     runs this stage; there is no off switch any more (see
  *     setQuantumEnabled()'s own doc comment).
+ *   - Quantum backend (quantum-pqc.ts): the stage above can run on either
+ *     the wave-interference net ("waves") or parameterised quantum circuits
+ *     ("pqc", the default). setQuantumBackend() switches between them; the
+ *     stage itself stays on either way.
  *   - Zip I/O (ZipIOSystem/InfiniteZipLoop): binary in, binary out, as a loop
  *     that wraps back to the start once its window fills.
  *   - An autonomous run loop that keeps going instead of stopping after one
@@ -32,8 +36,11 @@ import { NeuronMesh, type MeshConfig, type MeshTopology } from './onebrain.js';
 import { HyperDimensionalEngine, type HyperConfig, type HyperNeuron } from './onebrain.js';
 import { QuantumNeuralNet, type QuantumState } from './onebrain.js';
 import { ZipIOSystem } from './zip-io.js';
+import { QuantumLayer, resolvePqcConfig, pqcLimits, DEFAULT_PQC_CONFIG, type PqcConfig } from './quantum-pqc.js';
 import { pluginExtensions } from '../../plugins/index.js';
 import { PROGRAMMING_SKILLS } from '../programming-skills.js';
+
+export type QuantumBackend = 'pqc' | 'waves';
 
 export interface UnifiedBrainConfig {
   embeddingDim: number;
@@ -52,6 +59,17 @@ export interface UnifiedBrainConfig {
    * UnifiedBrain.think()); there is nothing left to configure here.
    */
   quantumEnabled?: boolean;
+  /**
+   * Which engine runs the quantum stage: "pqc" (parameterised quantum
+   * circuits, quantum-pqc.ts; the default) or "waves" (the wave-interference
+   * QuantumNeuralNet in onebrain.ts). The NEUROCLAW_QUANTUM_BACKEND env var
+   * ("waves" or "pqc") overrides the default at start-up.
+   */
+  quantumBackend?: QuantumBackend;
+  /** Flag: allow the older wave-interference backend. Off by default; the quantum circuit is the default engine. */
+  quantumWaves?: boolean;
+  /** Settings for the "pqc" backend (qubits per block, depth, shots, noise ...). */
+  pqc?: Partial<PqcConfig>;
   /** Where InfiniteZipLoop spills its ring buffer / checkpoints to disk. */
   persistDir?: string;
   /**
@@ -80,6 +98,7 @@ const DEFAULT_CONFIG: UnifiedBrainConfig = {
   hyperDimensions: 64,
   valuePoints: 10000,
   quantumEnabled: true, // vestigial -- see the field's own doc comment
+  quantumBackend: 'pqc',
 };
 
 export interface ThinkResult {
@@ -110,6 +129,10 @@ export class UnifiedBrain {
   private mesh: NeuronMesh;
   private hyper: HyperDimensionalEngine;
   private quantum: QuantumNeuralNet;
+  private quantumBackend: QuantumBackend;
+  private pqcSettings: PqcConfig;
+  /** Built on first use so a brain that runs on "waves" pays nothing for it. */
+  private pqc: QuantumLayer | null = null;
   private zipIO: ZipIOSystem;
   private stopRequested = false;
   private running = false;
@@ -164,6 +187,14 @@ export class UnifiedBrain {
     } as Partial<HyperConfig>);
 
     this.quantum = new QuantumNeuralNet();
+    const envBackend = process.env.NEUROCLAW_QUANTUM_BACKEND?.trim().toLowerCase();
+    const asked = envBackend === 'waves' || envBackend === 'pqc'
+      ? envBackend
+      : (this.config.quantumBackend ?? 'pqc');
+    // The wave net is behind a flag (NEUROCLAW_QUANTUM_WAVES=1 or
+    // config.quantumWaves). Without it the quantum circuit is the only engine.
+    this.quantumBackend = asked === 'waves' && !this.wavesAllowed() ? 'pqc' : asked;
+    this.pqcSettings = resolvePqcConfig(this.config.pqc ?? {});
 
     this.zipIO = new ZipIOSystem(50000, this.config.persistDir);
   }
@@ -206,6 +237,48 @@ export class UnifiedBrain {
 
   isQuantumEnabled(): boolean {
     return true;
+  }
+
+  /** True when the wave-interference net may be selected (the flag). */
+  wavesAllowed(): boolean {
+    return process.env.NEUROCLAW_QUANTUM_WAVES === '1' || this.config.quantumWaves === true;
+  }
+
+  /** Which engine runs the quantum stage right now. */
+  getQuantumBackend(): QuantumBackend { return this.quantumBackend; }
+
+  /**
+   * Switch the quantum stage between "pqc" and "waves". Takes effect on the
+   * next think(); the stage itself is always on. Throws on anything else.
+   */
+  setQuantumBackend(backend: QuantumBackend): void {
+    if (backend !== 'pqc' && backend !== 'waves') {
+      throw new Error(`quantum backend must be "pqc" or "waves", got ${String(backend)}`);
+    }
+    if (backend === 'waves' && !this.wavesAllowed()) {
+      throw new Error('the "waves" quantum backend is behind a flag: set NEUROCLAW_QUANTUM_WAVES=1 (or config.quantumWaves)');
+    }
+    this.quantumBackend = backend;
+  }
+
+  /**
+   * Change the "pqc" settings. Validated before anything changes; the circuits
+   * are rebuilt (fresh parameters) on the next think().
+   */
+  configurePqc(changes: Partial<PqcConfig>): PqcConfig {
+    this.pqcSettings = resolvePqcConfig(changes, this.pqcSettings);
+    this.pqc = null;
+    return { ...this.pqcSettings };
+  }
+
+  /** Backend, settings, circuit counts and the physical limits, for the settings API. */
+  quantumStatus(): { backend: QuantumBackend; pqc: PqcConfig; circuits: ReturnType<QuantumLayer['status']> | null; limits: Record<string, string> } {
+    return {
+      backend: this.quantumBackend,
+      pqc: { ...this.pqcSettings },
+      circuits: this.pqc ? this.pqc.status() : null,
+      limits: pqcLimits(),
+    };
   }
 
   getVale(): ValueRangeAllocator { return this.vale; }
@@ -272,7 +345,22 @@ export class UnifiedBrain {
     let quantumActive = false;
     let quantumConsensus = 0;
     let hiddenSource = meshArray;
-    {
+    if (this.quantumBackend === 'pqc') {
+      // Parameterised quantum circuits: the first 16 mesh values are encoded
+      // as rotation angles, evolved, entangled and measured; each qubit's
+      // P(1) becomes one hidden value. Consensus is how decisively the qubits
+      // measured (mean |2p - 1|: 0 = every qubit a coin flip, 1 = all certain).
+      const width = Math.min(meshArray.length, 16);
+      if (width > 0) {
+        if (!this.pqc || this.pqc.width !== width) this.pqc = new QuantumLayer(width, this.pqcSettings);
+        const out = this.pqc.forward(meshArray.slice(0, width));
+        let decisive = 0;
+        for (const p of out) decisive += Math.abs(2 * p - 1);
+        quantumConsensus = decisive / out.length;
+        hiddenSource = out;
+        quantumActive = true;
+      }
+    } else {
       const quantumNeurons: string[] = [];
       for (let i = 0; i < Math.min(meshArray.length, 16); i++) {
         const neuronId = `q_${i}`;

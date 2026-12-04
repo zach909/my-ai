@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" width="480" height="270" role="img" aria-labelledby="t-hyperdimensional">
+<title id="t-hyperdimensional">Hyper-Dimensional Thinking: Each neuron carries several internal states at once</title>
+<defs><linearGradient id="bg-hyperdimensional" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1a1e"/><stop offset="1" stop-color="#0d0d10"/></linearGradient></defs>
+<style>
+text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;fill:#f4f5f7}
+.ttl{font-size:17px;font-weight:600;fill:#eef1f5}
+.cap{font-size:14px;fill:rgba(244,245,247,.62)}
+.lbl{font-size:13px;text-anchor:middle;dominant-baseline:central}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#eef1f5}
+.pill{fill:rgba(244,246,250,.08);stroke:rgba(235,238,244,.22);stroke-width:1.5}
+.ln{fill:none;stroke:rgba(235,238,244,.22);stroke-width:1.5}
+.draw{fill:none;stroke:rgba(235,238,244,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 3s ease-in-out 0s infinite both}
+.dot{fill:#eef1f5;opacity:0}
+.node{fill:#7d8593}
+.stage{fill:rgba(244,246,250,.08);stroke:rgba(235,238,244,.3);stroke-width:1.5}
+.bar{fill:rgba(201,206,216,.55);transform-box:fill-box;transform-origin:50% 100%}
+.prog{fill:#c9ced8;transform-box:fill-box;transform-origin:0 50%}
+.pieceA{fill:#7d8593}
+.pieceB{fill:#eef1f5}
+.fb{transform-box:fill-box;transform-origin:center}
+@keyframes go{0%{opacity:0;transform:translate(0,0)}12%{opacity:1}80%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
+@keyframes block{0%{opacity:0;transform:translate(0,0)}15%{opacity:1}70%{opacity:1;transform:translate(var(--dx),0)}85%,100%{opacity:0;transform:translate(var(--dx),0)}}
+@keyframes lit{0%,100%{fill:rgba(244,246,250,.08)}12%,30%{fill:rgba(201,206,216,.26)}55%{fill:rgba(244,246,250,.08)}}
+@keyframes pulse{0%,100%{opacity:.5;transform:scale(1)}50%{opacity:1;transform:scale(1.3)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes draw{0%{stroke-dashoffset:1}40%,75%{stroke-dashoffset:0}100%{stroke-dashoffset:1}}
+@keyframes appear{0%{opacity:0}20%,80%{opacity:1}100%{opacity:0}}
+@keyframes pop{0%{opacity:0;transform:scale(.2)}15%,80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@keyframes drift{to{transform:translateX(-120px)}}
+@keyframes prog{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes sweep{0%{transform:rotate(-70deg)}50%{transform:rotate(70deg)}100%{transform:rotate(-70deg)}}
+@keyframes reveal{0%{width:0}15%,85%{width:380px}100%{width:0}}
+@keyframes flip{0%,45%{opacity:1}50%,100%{opacity:0}}
+@keyframes flipB{0%,45%{opacity:0}50%,100%{opacity:1}}
+@keyframes quant{0%,30%{transform:scaleY(1)}60%,100%{transform:scaleY(var(--q))}}
+@keyframes shrink{0%,20%{transform:scale(1)}55%,100%{transform:scale(.45)}}
+@keyframes gather{0%{transform:translate(var(--dx),var(--dy))}40%,60%{transform:translate(0,0)}100%{transform:translate(var(--dx),var(--dy))}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+@keyframes tilt{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.22)}}</style>
+<rect width="480" height="270" rx="32" fill="url(#bg-hyperdimensional)"/>
+<rect x=".75" y=".75" width="478.5" height="268.5" rx="31.5" fill="none" stroke="rgba(235,238,244,.2)"/>
+<text class="ttl" x="26" y="38">Hyper-Dimensional Thinking</text>
+<circle cx="38" cy="104" r="6" fill="#c9ced8"/><text x="54" y="108" style="font-size:14px">state A</text><circle cx="38" cy="140" r="6" fill="#eef1f5"/><text x="54" y="144" style="font-size:14px">state B</text><circle cx="38" cy="176" r="6" fill="#7d8593"/><text x="54" y="180" style="font-size:14px">state C</text><g transform="rotate(0 330 140)"><ellipse class="fb" cx="330" cy="140" rx="86" ry="86" fill="none" stroke="#c9ced8" stroke-width="3" opacity=".9" style="animation:tilt 1.6s ease-in-out 0s infinite both"/></g><g transform="rotate(60 330 140)"><ellipse class="fb" cx="330" cy="140" rx="86" ry="86" fill="none" stroke="#eef1f5" stroke-width="3" opacity=".9" style="animation:tilt 2.2s ease-in-out 0.5s infinite both"/></g><g transform="rotate(120 330 140)"><ellipse class="fb" cx="330" cy="140" rx="86" ry="86" fill="none" stroke="#7d8593" stroke-width="3" opacity=".9" style="animation:tilt 2.7s ease-in-out 0.9s infinite both"/></g><circle cx="330" cy="140" r="16" fill="#eef1f5"/><circle cx="330" cy="140" r="26" fill="none" stroke="#eef1f5" stroke-opacity=".3" class="fb" style="animation:pulse 1.5s ease-in-out 0s infinite both"/>
+<text class="cap" x="240" y="240" text-anchor="middle">Each neuron carries several</text><text class="cap" x="240" y="258" text-anchor="middle">internal states at once</text>
+</svg>

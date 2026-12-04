@@ -5,6 +5,19 @@ import { NetSearchEngine } from '../models && skills/core/net-search.js';
 import { HyperDimensionalEngine, ValueRangeAllocator } from '../models && skills/core/onebrain.js';
 
 /**
+ * The trained engine of each project, kept so a trained project can be RUN (answer(), trace()) and not only saved.
+ * A WeakMap keyed by the project object: it never appears in saved JSON and is dropped with the project.
+ */
+const TRAINED = new WeakMap();
+/** The echo-layer result of each project (first training layer), kept off the saved JSON the same way. */
+const ECHO_LAYER = new WeakMap();
+const cosine = (a, b) => {
+    let d = 0, na = 0, nb = 0;
+    for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+    return na && nb ? d / Math.sqrt(na * nb) : 0;
+};
+
+/**
  * Cooperative yield: hands control back to the event loop. Defined locally
  * (mirroring, not importing, neuro-lang.ts's own helper) because this file
  * is imported directly by src/features/builder/use-builder.ts and run in
@@ -448,6 +461,37 @@ export class ExtensionBuilder {
         project.updatedAt = Date.now();
         return `Neuron "${neuron.name}" activated with value ${activated.toFixed(4)}`;
     }
+    /**
+     * The first, fastest training layer for a project: a loop of connected neurons (training/echo/neuron-loop.mjs)
+     * learns to repeat what it is shown, with its feedback one-hot (everything 0 but the byte it just said), then
+     * is examined by the echo loop (training/echo/loop.mjs): first WITH context, then from a SNAPSHOT with none.
+     * Loaded on demand so the browser build of this file never needs the training folder at import time.
+     * Records the outcome for getEchoLayer(); returns it, or null for an unknown project.
+     */
+    async trainEchoLayer(projectId, options = {}) {
+        const project = this.projects.get(projectId);
+        if (!project)
+            return null;
+        const { domains: ids = ['neurolang', 'coding'], level = 0, seed = 1, size = 32, epochs = 12, perDomain = 40, n = 16, passes = 8 } = options;
+        const T = '../training/echo/';
+        const [{ DOMAINS, byId }, { makeSample }, { NeuronLoop }, { runEchoLoops }] = await Promise.all([
+            import(T + 'domains.mjs'), import(T + 'echo.mjs'), import(T + 'neuron-loop.mjs'), import(T + 'loop.mjs'),
+        ]);
+        const domains = ids.map(byId).filter(Boolean);
+        const use = domains.length ? domains : DOMAINS;
+        const net = new NeuronLoop({ size, seed });
+        const samples = use.flatMap((d) => Array.from({ length: perDomain }, (_, i) => makeSample(d, 'echo', level, seed + 100, i)));
+        net.train(samples, { epochs });
+        const result = await runEchoLoops(net.asModel(), { domains: use, level, seed, n, passes });
+        const out = { ...result, passed: result.blockedAt === null, domains: use.map((d) => d.id), level };
+        ECHO_LAYER.set(project, out);
+        return out;
+    }
+    /** The last trainEchoLayer() result for a project, or null. */
+    getEchoLayer(projectId) {
+        const project = this.projects.get(projectId);
+        return project ? (ECHO_LAYER.get(project) ?? null) : null;
+    }
     trainNetSearch(projectId, epochs) {
         const project = this.projects.get(projectId);
         if (!project)
@@ -688,7 +732,8 @@ export class ExtensionBuilder {
         const project = this.projects.get(projectId);
         if (!project)
             return null;
-        const dims = 16;
+        // Embedding size. 16 is the long-standing default and stays so; more dimensions keep similar-looking answers apart.
+        const dims = Number.isInteger(opts.dims) && opts.dims >= 4 ? opts.dims : 16;
         // method: 'delta' (default) is the analytic tanh-derivative delta
         // rule; 'random' is genuine random-search/evolution-strategy
         // updates -- "each variable randomly changed; keep the change if
@@ -795,7 +840,50 @@ export class ExtensionBuilder {
             trainedNeurons: Array.from(project.neurons.values()).filter(n => n.trained).map(n => n.name),
         };
         project.lastTraining = trainingResult;
+        TRAINED.set(project, { engine, nameToId: result.nameToId, dims });
         return trainingResult;
+    }
+    /**
+     * Run a trained project. Clamp the question's embedding on the drive neuron, let the mesh settle, then read every
+     * neuron that has scripts and return the trained response whose embedding its readout is nearest to (Euclidean
+     * distance: the same quantity the training loss shrinks). This is the missing half of train(): without it a
+     * trained project could be fitted but never asked anything.
+     *
+     * Honest limits: the answer is always one of the responses the project was trained with. The builder's readouts are
+     * embeddings, not text, so this ranks known answers; it cannot write a new one. Cosine similarity was tried first and
+     * is useless here: every readout is nearly parallel to every target (all scores about 0.999), so it cannot rank or
+     * give a usable confidence. `margin` is (runner-up distance - best distance) / runner-up distance, in [0, 1]: near 0 is a
+     * close call a caller should refuse. Returns null if the project was never trained here.
+     */
+    answer(projectId, question) {
+        const t = this.trace(projectId, question);
+        if (!t || t.ranked.length === 0) return null;
+        const [best, next] = t.ranked;
+        const margin = next && next.distance > 0 ? (next.distance - best.distance) / next.distance : 1;
+        return { answer: best.response, neuron: best.neuron, score: best.score, distance: best.distance, margin };
+    }
+    /** Every candidate (neuron, trained response) ranked nearest first. `score` is minus the distance, so higher is better; `cosine` is kept for debugging. */
+    trace(projectId, question) {
+        const project = this.projects.get(projectId);
+        const t = project && TRAINED.get(project);
+        if (!t) return null;
+        t.engine.settle(embedText(question, t.dims), new Set([0]));
+        const ranked = [];
+        for (const n of project.neurons.values()) {
+            const id = t.nameToId.get(n.name);
+            const readout = id === undefined ? null : t.engine.neurons.find(x => x.id === id);
+            if (!readout || n.scripts.length === 0) continue;
+            const out = Array.from({ length: t.dims }, (_, d) => readout.state[d + 1]);
+            for (const s of n.scripts) {
+                const target = embedText(s.response, t.dims);
+                let sq = 0;
+                for (let d = 0; d < t.dims; d++) sq += (out[d] - target[d]) ** 2;
+                const distance = Math.sqrt(sq);
+                ranked.push({ neuron: n.name, response: s.response, score: -distance, distance, cosine: cosine(out, target) });
+            }
+        }
+        ranked.sort((a, b) => b.score - a.score);
+        return { question, ranked };
     }
     saveWithoutQuantization(projectId) {
         const project = this.projects.get(projectId);

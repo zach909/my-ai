@@ -28,6 +28,10 @@ on:
         description: Also build the Linux arm64 packages (ARM Chromebooks, Raspberry Pi). Needs a GitHub-hosted ARM runner.
         type: boolean
         default: false
+      android:
+        description: Also build the Android APK. Off by default on a manual run; the APK is published separately.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -316,7 +320,7 @@ jobs:
     # Gradle only: nothing here runs a browser or the engine, so the browser-driven checks in verify do not gate it.
     # The version check below still does.
     needs: [plan]
-    if: ${{ !cancelled() && needs.plan.outputs.android == 'true' }}
+    if: ${{ !cancelled() && needs.plan.outputs.android == 'true' && (github.event_name != 'workflow_dispatch' || inputs.android) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -328,7 +332,7 @@ jobs:
       - name: Bundle NeuroClaw's own server for the phone (the engine and web server the computer runs)
         run: node scripts/release/build-mobile-server.mjs
       - name: Build the debug APK
-        working-directory: mobile/android
+        working-directory: Android/android
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           gradle assembleDebug --no-daemon
@@ -336,7 +340,7 @@ jobs:
         run: |
           v="$(node -p "require('./package.json').version")"
           mkdir -p release-artifacts
-          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk "release-artifacts/neuroclaw-${v}-android-any.apk"
+          cp Android/android/app/build/outputs/apk/debug/app-debug.apk "release-artifacts/neuroclaw-${v}-android-any.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
@@ -427,6 +431,8 @@ jobs:
           signed=""
           if [ "${{ needs.macos.outputs.signing }}" = "developer-id" ]; then signed="macos-dmg,macos-app-zip"; fi
           node scripts/release/manifest.mjs release-artifacts --commit "${{ github.sha }}" --channel "$CHANNEL" --signed "$signed"
+      - name: Fixed-name copies for the download buttons (neuroclaw-linux-x64.deb and so on)
+        run: node scripts/release/latest-aliases.mjs release-artifacts
       - name: Create the draft release
         run: |
           v="$(node -p "require('./package.json').version")"

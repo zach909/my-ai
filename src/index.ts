@@ -50,11 +50,13 @@ import { SelfModel } from "../models && skills/core/self-model.js";
 import { SelfImprovement } from "../models && skills/core/self-improvement.js";
 import { AutonomousLearner } from "../models && skills/core/autonomous-learner.js";
 import { CuriosityDrive, factsAbout } from "../models && skills/core/curiosity.js";
+import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
 import { writeJsonAtomic } from "../models && skills/core/atomic-write.js";
 import { dataRoot } from "../interface/platform/app-paths.js";
 import { searxngSearch } from "../plugins/searxng.js";
 import { PredictionEngine } from "../models && skills/core/prediction-engine.js";
 import { DoorwayRegistry } from "../models && skills/core/doorways.js";
+import { PortLanes } from "../models && skills/core/port-lanes.js";
 import { LiveStreams, PreNeedCache } from "../models && skills/core/live-content.js";
 import { ReplayStore, compressContext, primeWithReplay, zipLoopProbe } from "../models && skills/core/context-replay.js";
 import { ThreadContext, activityOf, type FrozenActivity } from "../models && skills/core/thread-context.js";
@@ -224,6 +226,8 @@ export class NeuroclawSystem {
   promptFeed: PromptMeshFeed;
   /** Doorways into the mesh besides the Zip Loop, declared by extensions (doorways.ts). */
   doorways: DoorwayRegistry;
+  /** Port skills' lanes: more Zip Loops, each on its own place in the zip, all working at once (core/port-lanes.ts). */
+  ports: PortLanes;
   /** Short prompts that give the mesh an old conversation's context through the Zip Loop (context-replay.ts). */
   contextReplay: ReplayStore;
   /**
@@ -304,6 +308,12 @@ export class NeuroclawSystem {
   selfModel: SelfModel;
   improvement: SelfImprovement;
   learner: AutonomousLearner;
+  /**
+   * The independent check on what is true (referee.ts). Everything taught through learn() and everything curiosity
+   * reads off the web is judged here first; claims it cannot confirm wait on the quarantine shelf.
+   */
+  readonly referee: Referee;
+  readonly quarantine = new Quarantine();
   predictor: PredictionEngine;
   /** How well each net skill has predicted before, and which are switched off for it. Shared by every router below. */
   readonly skillLedger: SkillAccuracyLedger;
@@ -407,6 +417,8 @@ export class NeuroclawSystem {
     this.continuousLearner = new ContinuousLearner(this.promptFeed.lock());
     // Every other doorway shares that same lock: they all drive the one engine.
     this.doorways = new DoorwayRegistry(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
+    // Lanes drive the same engine too, so they share the same lock.
+    this.ports = new PortLanes(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
     // The two the avatar uses (interface/avatar.ts). Sound goes in and comes out as the
     // raw bytes it is; pictures the mesh makes come out as raw pixels. Nothing is transcribed.
     this.doorways.declare({ name: "voice", kind: "audio", direction: "both", source: "avatar" });
@@ -508,6 +520,15 @@ export class NeuroclawSystem {
     // recommend-skill/recommend-extension for new information, on the same
     // knowledge graph the reasoner and solve() read from.
     this.learner = new AutonomousLearner(this.knowledge);
+    // The referee's outside evidence is the owner's SearXNG, and only when the owner turned the referee's web
+    // check on: a claim is sent to that search service as a query, so it is off by default. Its other witness is
+    // what the AI already holds (half a vote, never enough alone).
+    const refereeSources: EvidenceSource[] = [];
+    if (process.env.NEUROCLAW_REFEREE_WEB === "1") {
+      refereeSources.push(async (claim) => (await searxngSearch(claim, 6))
+        .map(h => ({ origin: h.url, text: `${h.title}. ${h.snippet}`, kind: "web" as const })));
+    }
+    this.referee = new Referee({ knowledge: this.knowledge, math: this.math, mistakes: this.mistakes, sources: refereeSources });
     // Prediction & simulation (ASI §10): predict-before-act / compare-after,
     // wired into processQuery below and feeding SelfMonitor as a learning signal.
     this.predictor = new PredictionEngine();
@@ -552,6 +573,36 @@ export class NeuroclawSystem {
     this.architecture = new ArchitectureMapper();
     this.performance = new PerformanceMonitor();
     this.registerArchitecture();
+    // Map Maker: the map is always on. Map once now, then refresh in the
+    // background; the refresh does nothing when no call has been measured since
+    // the last one, so an idle app spends no CPU (and no battery) on it.
+    this.autoMapTick();
+    if (!process.env.VITEST && process.env.NEUROCLAW_AUTOMAP !== "0") {
+      const every = Number(process.env.NEUROCLAW_AUTOMAP_INTERVAL_MS) || 60_000;
+      (setInterval(() => this.autoMapTick(), every) as { unref?: () => void }).unref?.();
+    }
+  }
+
+  /** Calls measured when the map was last refreshed, and when (in memory only: no disk writes). */
+  private autoMap = { calls: -1, at: 0, refreshes: 0 };
+
+  /**
+   * Refresh the architecture map (bottlenecks and waste) if anything was
+   * measured since the last refresh. Returns true when it refreshed.
+   */
+  autoMapTick(): boolean {
+    let calls = 0;
+    for (const st of this.componentCallStats.values()) calls += st.calls;
+    if (calls === this.autoMap.calls) return false;
+    this.architecture.identifyBottlenecks();
+    this.architecture.identifyWaste();
+    this.autoMap = { calls, at: Date.now(), refreshes: this.autoMap.refreshes + 1 };
+    return true;
+  }
+
+  /** When the always-on map last refreshed, and how many times it has. */
+  mapStatus(): { lastRefreshAt: number; refreshes: number } {
+    return { lastRefreshAt: this.autoMap.at, refreshes: this.autoMap.refreshes };
   }
 
   /** Save a named, reusable prompt template -- "do this prompt again" without retyping it. */
@@ -1313,15 +1364,22 @@ export class NeuroclawSystem {
     details.zipBytes = packZip({ files: { "prompt.txt": input } }).length;
 
     // Continuous learning: compares whatever the mesh predicted the user
-    // would say against what they actually just said, trains on the gap,
-    // then predicts the next one. Same reasoning as promptFeed.feed() just
-    // above -- fire-and-forget, never awaited, for the same measured cost.
-    // Shares promptFeed's own doorway lock (see continuousLearner's
-    // construction above) so the two can never drive the engine's settle()
-    // loop at the same time.
+    // would say against what they actually just said, then predicts the next
+    // one. The comparison does not train the mesh's weights (owner's rule);
+    // a poor guess instead makes curiosity want to learn what was really
+    // said (curiosity.noticeSurprise), the bigger the miss the stronger the
+    // pull. Same reasoning as promptFeed.feed() just above -- fire-and-forget,
+    // never awaited, for the same measured cost. Shares promptFeed's own
+    // doorway lock (see continuousLearner's construction above) so the two
+    // can never drive the engine's settle() loop at the same time.
     const engineForLearning = this.pipeline.getHyperEngine();
     if (engineForLearning) {
-      void this.continuousLearner.onUserMessage(engineForLearning, "", input).catch(() => {});
+      void this.continuousLearner.onUserMessage(engineForLearning, "", input)
+        .then(cmp => {
+          if (!cmp) return;
+          try { this.curiosity.noticeSurprise(input, cmp.surprise); } catch { /* wondering is never allowed to break answering */ }
+        })
+        .catch(() => {});
     }
 
     // Prompting Skills enter here, as information.
@@ -1578,9 +1636,36 @@ export class NeuroclawSystem {
     const facts: string[] = [];
     for (const hit of this.memory.retrieve(topic, { topK: 5, minScore: 0.1 })) facts.push(...factsAbout(topic, hit.item.content));
     if (process.env.NEUROCLAW_CURIOSITY_WEB === "1") {
-      for (const hit of await searxngSearch(topic, 5)) facts.push(...factsAbout(topic, `${hit.title}. ${hit.snippet}`, 2));
+      // A web snippet is not learned on one page's word. The other pages found for the same topic are the
+      // witnesses: a fact passes only when two independent sites agree and none oppose, a page never vouches
+      // for itself, and everything the referee cannot confirm goes on the shelf instead of into knowledge.
+      const hits = await searxngSearch(topic, 5);
+      const witnesses: EvidenceSource = () => hits.map(h => ({ origin: h.url, text: `${h.title}. ${h.snippet}`, kind: "web" as const }));
+      const judge = new Referee({ knowledge: this.knowledge, math: this.math, mistakes: this.mistakes, sources: [witnesses] });
+      for (const hit of hits) {
+        for (const fact of factsAbout(topic, `${hit.title}. ${hit.snippet}`, 2)) {
+          const ruling = await judge.judge({ claim: fact, source: hit.url });
+          if (ruling.action === "accept") facts.push(fact);
+          else if (ruling.action === "hold") this.quarantine.add(ruling, hit.url);
+        }
+      }
     }
     return [...new Set(facts)];
+  }
+
+  /** Claims waiting on the shelf: possible new ideas and disputes the referee would not accept or throw away. */
+  heldClaims(): HeldClaim[] {
+    return this.quarantine.list();
+  }
+
+  /** Judge every held claim again (now that more may be known) and learn the ones that are now supported. */
+  async releaseHeldClaims(): Promise<number> {
+    let released = 0;
+    for (const r of await this.quarantine.recheck(this.referee)) {
+      this.learner.learn(r.held.claim, { reliability: r.ruling.reliability });
+      released++;
+    }
+    return released;
   }
 
   private curiosityFile(): string {
@@ -1616,7 +1701,26 @@ export class NeuroclawSystem {
   }
 
   private async learnImpl(information: string, opts?: import("../models && skills/core/autonomous-learner.js").LearnOptions) {
-    let result = this.learner.learn(information, opts);
+    // The referee rules before anything is stored (referee.ts). A caller that already decided the reliability
+    // is not second-guessed. Otherwise:
+    //   supported            -> learned at the reliability the evidence earned
+    //   contradicted/mistake -> not learned, not remembered, not taught to the language model
+    //   disputed/unconfirmed -> held on the quarantine shelf (a possible new idea waits there until corroborated)
+    //   unverifiable/unchecked -> nothing it can judge (a procedure, a question, or no evidence source answered):
+    //                            taught as before, so a mesh with no search service still learns what it is told.
+    let learnOpts = opts;
+    if (opts?.reliability === undefined) {
+      const ruling = await this.referee.judge({ claim: information });
+      if (ruling.action === "reject") {
+        return { decision: "ignored-unreliable" as const, reliability: 0, reason: `the referee rejected this (${ruling.verdict}): ${ruling.reasons.join("; ")}` };
+      }
+      if (ruling.action === "hold" && ruling.verdict !== "unchecked") {
+        this.quarantine.add(ruling);
+        return { decision: "ignored-unreliable" as const, reliability: ruling.reliability, reason: `held on the shelf, not learned (${ruling.verdict}): ${ruling.reasons.join("; ")}` };
+      }
+      if (ruling.action === "accept") learnOpts = { ...opts, reliability: ruling.reliability };
+    }
+    let result = this.learner.learn(information, learnOpts);
     // A disagreement, or a thing it has no picture of yet, is a question.
     try { this.curiosity.noticeLearned(result); } catch { /* as above */ }
 

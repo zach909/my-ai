@@ -28,7 +28,7 @@ and what is still unfinished. The two matrices below are generated from `interfa
 
  Platform packaging      browser-extension/            Chrome / ChromeOS            scripts/release/package-linux.mjs   .deb .tar.gz
    layer                 scripts/desktop-launcher.mjs  the double-click launcher    scripts/release/package-windows.mjs .exe .zip
-                         mobile/android, mobile/ios    native phone apps            scripts/release/package-macos.mjs   .app .dmg
+                         Android/android, mobile/ios    native phone apps            scripts/release/package-macos.mjs   .app .dmg
 
  Automated delivery      .github/workflows/ci.yml      plan -> verify -> build per platform -> summary -> draft release
    layer                 scripts/release/              version, manifest, changed-targets, summary, smoke-package
@@ -45,6 +45,7 @@ and the permissions each OS prompts for.
 | Feature | Windows | Linux | macOS | ChromeOS / Chromebook | Android | iOS |
 | --- | --- | --- | --- | --- | --- | --- |
 | Chat | yes | yes | yes | yes | yes | yes |
+| Coding-agent workbench | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
 | Auto route (effort, where to answer, how much network) | yes | yes | yes | yes | yes | yes |
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
@@ -67,6 +68,7 @@ and the permissions each OS prompts for.
 | Remote access password | yes | yes | yes | no | partly | partly |
 | Accounts | yes | yes | yes | no | partly | partly |
 | Commons | yes | yes | yes | no | partly | partly |
+| Editor | yes | yes | yes | no | partly | partly |
 | Net maker, net skill maker and weight editor | yes | yes | yes | no | partly | partly |
 | Self-improvement | partly | partly | partly | no | partly | no |
 | Desktop control | partly | partly | partly | no | partly | no |
@@ -87,12 +89,14 @@ and the permissions each OS prompts for.
 | Virtual workspaces | yes | yes | yes | yes | yes | yes |
 | Agent sandbox, with a tamper trap | yes | yes | yes | no | partly | partly |
 | Sandbox escape warning | yes | yes | yes | no | partly | partly |
+| Port skills and lanes | yes | yes | yes | yes | yes | yes |
 | Self-healing | yes | yes | yes | no | partly | partly |
 | Hive mind | yes | yes | yes | no | partly | partly |
 | AI monitor (judge agent) | yes | yes | yes | no | partly | partly |
 | Mind reader (reads the network’s firing) | yes | yes | yes | no | partly | partly |
 | Security model (the main model asks before it runs something) | yes | yes | yes | no | partly | partly |
 | Alignment protocol (kill switch) | yes | yes | yes | no | partly | partly |
+| Virtual laboratory | yes | yes | yes | no | no | no |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->
 
@@ -159,7 +163,7 @@ and publishes it, and each artifact carries its application version, source comm
  push / PR / tag
       |
    plan ----- scripts/release/changed-targets.mjs: which of extension, linux, windows, macos, android, ios does it affect?
-      |         shared engine or interface -> desktop packages;  browser-extension/ -> extension;  mobile/android -> android;
+      |         shared engine or interface -> desktop packages;  browser-extension/ -> extension;  Android/android -> android;
       |         mobile/ios -> ios;  package.json, workflows, release scripts -> everything;  docs or tests alone -> nothing
    verify --- version drift, type check, backend build, look and icons in step, node --test "test/platform/*.test.mjs", engine smoke test,
       |         the older vitest suite if vitest is installed (otherwise reported as NOT RUN, never as passed)
