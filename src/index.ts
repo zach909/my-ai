@@ -1,4 +1,4 @@
-import { realpathSync, readFileSync } from "node:fs";
+import { realpathSync, readFileSync, mkdirSync } from "node:fs";
 import { writeFile, readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -50,8 +50,9 @@ import { SelfModel } from "../models && skills/core/self-model.js";
 import { SelfImprovement } from "../models && skills/core/self-improvement.js";
 import { AutonomousLearner } from "../models && skills/core/autonomous-learner.js";
 import { CuriosityDrive, factsAbout } from "../models && skills/core/curiosity.js";
+import { Researcher, type Investigation, type InvestigateOptions } from "../models && skills/core/researcher.js";
 import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
-import { writeJsonAtomic } from "../models && skills/core/atomic-write.js";
+import { writeJsonAtomic, writeFileAtomic } from "../models && skills/core/atomic-write.js";
 import { dataRoot } from "../interface/platform/app-paths.js";
 import { searxngSearch } from "../plugins/searxng.js";
 import { PredictionEngine } from "../models && skills/core/prediction-engine.js";
@@ -321,6 +322,9 @@ export class NeuroclawSystem {
   /** The standing drive to find out what it does not know (curiosity.ts): wonders, explores, checks it learned, wonders more. */
   curiosity: CuriosityDrive;
   private curiosityBusy = false;
+  /** The scientist (researcher.ts): question, observe, hypothesize, predict, test on held-out evidence, conclude, write up. */
+  researcher: Researcher;
+  private researchBusy = false;
   /** Self-improvement framework Phase 1 (Steps 1-7): real component/dependency map, kept in sync with measured performance below. */
   architecture: ArchitectureMapper;
   /** Self-improvement framework Phase 3 (Steps 35-49): real latency/CPU/memory/error measurement per public entry point. */
@@ -553,6 +557,27 @@ export class NeuroclawSystem {
         return verdict.allowed && !verdict.requiresConfirmation;
       },
     });
+    // The researcher: curiosity says what to find out, this finds it out with a method. It reads only (memory, the
+    // knowledge graph, and the owner's SearXNG when a run is allowed the web), learns only what held up on held-out
+    // evidence and only when the run may learn, and passes the same veto as curiosity before it starts.
+    this.researcher = new Researcher({
+      gather: (query, { web }) => this.researchGather(query, web),
+      knowledge: this.knowledge,
+      math: this.math,
+      learn: (statement, reliability) => this.learn(statement, { reliability }),
+      wonder: (topic, source, strength) => this.curiosity.wonder(topic, source, strength),
+      allow: (question) => {
+        const verdict = this.veto.evaluate({
+          id: `research:${Date.now()}`,
+          name: `investigate ${question.slice(0, 80)}`,
+          capabilities: ["network-read"],
+          reversible: true,
+          externalEffect: false,
+        });
+        return verdict.allowed && !verdict.requiresConfirmation;
+      },
+    });
+    if (!process.env.VITEST) this.restoreResearcher();
     if (!process.env.VITEST) {
       this.restoreCuriosity();
       if (process.env.NEUROCLAW_CURIOSITY !== "0") {
@@ -644,6 +669,7 @@ export class NeuroclawSystem {
     register("discovery", "Discovery Engine", "learning", ["knowledge"], ["observation"], ["hypothesis/combination"]);
     register("learner", "Autonomous Learner", "learning", ["knowledge"], ["information"], ["learn decision"]);
     register("curiosity", "Curiosity", "learning", ["knowledge", "learner", "veto"], ["open questions"], ["exploration / what it learned"]);
+    register("researcher", "Researcher", "learning", ["knowledge", "curiosity", "learner", "veto"], ["a question"], ["investigation / write-up / what held up"]);
     register("reasoner", "Reasoning Engine", "reasoning", ["memory", "mistakes", "hive", "knowledge", "selfModel", "discovery", "predictor"], ["problem"], ["reasoning result"]);
     register("critic", "Critic", "safety", ["knowledge", "math", "mistakes"], ["claim/candidate answers"], ["verification report"]);
     // The nine public action-taking entry points (`trackCall()`'s component
@@ -1693,6 +1719,64 @@ export class NeuroclawSystem {
     } finally {
       this.curiosityBusy = false;
     }
+  }
+
+  /** Where the researcher observes. Its own memory always; the owner's SearXNG only for a run allowed the web. Reads only. */
+  private async researchGather(query: string, web: boolean): Promise<import("../models && skills/core/referee.js").Evidence[]> {
+    const out: import("../models && skills/core/referee.js").Evidence[] = [];
+    for (const hit of this.memory.retrieve(query, { topK: 5, minScore: 0.1 })) out.push({ origin: hit.item.id, text: hit.item.content, kind: "memory" });
+    if (web) {
+      for (const h of await searxngSearch(query, 6)) out.push({ origin: h.url, text: `${h.title}. ${h.snippet}`, kind: "web" });
+    }
+    return out;
+  }
+
+  private researchFile(): string {
+    return process.env.NEUROCLAW_RESEARCH_FILE ?? join(dataRoot(), "research.json");
+  }
+
+  private restoreResearcher(): void {
+    try { this.researcher.restore(JSON.parse(readFileSync(this.researchFile(), "utf8"))); } catch { /* first run: an empty notebook */ }
+  }
+
+  /** Where an investigation's write-up was saved, or null when saving failed (the investigation still stands). */
+  private saveResearch(inv: Investigation): string | null {
+    try { writeJsonAtomic(this.researchFile(), this.researcher.toJSON()); } catch { /* retried with the next investigation */ }
+    if (inv.skipped) return null;
+    try {
+      const dir = join(dataRoot(), "research");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, Researcher.fileName(inv));
+      writeFileAtomic(file, inv.writeUp);
+      return file;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Investigate a question like a scientist (researcher.ts). One at a time. A person's question may search the web
+   * (the owner's SearXNG); nothing is learned unless `learn` is true, because reading something once is not knowing it.
+   */
+  async investigate(question: string, opts: InvestigateOptions = {}): Promise<{ investigation: Investigation; file: string | null } | null> {
+    if (this.researchBusy) return null;
+    this.researchBusy = true;
+    try {
+      const investigation = await this.researcher.investigate(question, { askedBy: "person", web: true, ...opts });
+      return { investigation, file: this.saveResearch(investigation) };
+    } finally {
+      this.researchBusy = false;
+    }
+  }
+
+  /**
+   * Research the strongest open question curiosity is holding. The web is used only when the owner turned curiosity's
+   * web on (NEUROCLAW_CURIOSITY_WEB=1), and what holds up is learned, like anything curiosity finds out.
+   */
+  async investigateCuriosity(): Promise<{ investigation: Investigation; file: string | null } | null> {
+    const top = this.curiosity.status().wondering[0];
+    if (!top) return null;
+    return this.investigate(top.topic, { askedBy: "curiosity", learn: true, web: process.env.NEUROCLAW_CURIOSITY_WEB === "1" });
   }
 
   async learn(information: string, opts?: import("../models && skills/core/autonomous-learner.js").LearnOptions) {

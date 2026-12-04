@@ -6839,6 +6839,43 @@ export class WebServer {
       return;
     }
 
+    // The researcher (models && skills/core/researcher.ts): investigates a question like a scientist.
+    //   GET  /api/research          -- its notebook (recent investigations) and how well calibrated its predictions are
+    //   GET  /api/research?id=...   -- one investigation, with its write-up
+    //   POST /api/research          -- { question, learn?, web? } investigate now; or { action: 'curiosity' } to take the
+    //                                  strongest open question curiosity is holding. One at a time (409 while busy).
+    if (pathname === '/api/research') {
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        if (method === 'GET') {
+          const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id');
+          if (id) {
+            const inv = system.researcher.get(id);
+            if (!inv) { this.sendJson(res, { error: 'no investigation with that id' }, 404); return; }
+            this.sendJson(res, inv);
+            return;
+          }
+          this.sendJson(res, { ...system.researcher.status(), notebook: system.researcher.list(20).map(i => ({ id: i.id, question: i.question, askedBy: i.askedBy, answer: i.answer, conclusion: i.conclusion, finishedAt: i.finishedAt })) });
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'GET or POST required' }, 405); return; }
+        const body = await this.parseBody(req) as { question?: string; action?: string; learn?: boolean; web?: boolean } | null;
+        const run = body?.action === 'curiosity'
+          ? await system.investigateCuriosity()
+          : await system.investigate(String(body?.question ?? ''), { learn: body?.learn === true, web: body?.web !== false });
+        if (!run) {
+          this.sendJson(res, { error: body?.action === 'curiosity' ? 'busy, or curiosity has no open question' : 'busy: one investigation at a time' }, 409);
+          return;
+        }
+        if (run.investigation.skipped) { this.sendJson(res, { error: run.investigation.conclusion, investigation: run.investigation }, 400); return; }
+        this.sendJson(res, { ...run.investigation, file: run.file });
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
     // Yes/no questions with a probability (models && skills/core/yes-no.ts):
     //   GET  /api/yes-no        -- the questions taught so far
     //   POST /api/yes-no/teach  -- { question, text, answer: boolean }

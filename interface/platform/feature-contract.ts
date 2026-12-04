@@ -375,6 +375,13 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [n('test/training/lab.test.mjs'), n('test/platform/lab-routes.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
+    id: 'researcher', title: 'Researcher (the scientific method)',
+    description: 'Investigates a question like a scientist: observes what memory, knowledge and (when allowed) the owner\'s SearXNG say, forms rival hypotheses (its own beliefs about the subject included), writes down a prediction for each, tests each on held-out evidence (never the sources that suggested it, plus a search for the opposite), recomputes arithmetic, runs any wired-in experiment, iterates on what stayed inconclusive, and writes it up. Only what held up is learned, and only when the run may learn; surprises and disputes become curiosity\'s next questions. Scores its own predictions. Say "investigate ..." in chat. No browser: plain HTTP to SearXNG only.',
+    implementation: ['models && skills/core/researcher.ts', 'models && skills/core/referee.ts', 'models && skills/core/curiosity.ts', 'plugins/research.ts', 'src/index.ts', 'interface/web-server.ts'],
+    routes: ['GET /api/research', 'POST /api/research'],
+    needs: ENGINE, tests: [n('test/platform/researcher.test.mjs')],
+  },
+  {
     id: 'plugin-host', title: 'Plugin host (route groups as plugins)', description: 'The server’s route groups (platform, accounts, hosted mode, apps and compute, memory topics, safety, weights, the agent, commons) are plugins that start in dependency order and own their routes. The owner can list them and turn them off and on; the choice is kept across restarts. Plugins that guard the agent (accounts, safety, agent, and the plugin list itself) can be turned off only by the owner, never by the agent acting on its own, and turning off a plugin closes the paths it kept open past the password gate.',
     implementation: ['plugin_manager/host.ts', 'interface/server-plugins.ts', 'interface/web-server.ts'],
     routes: ['GET /api/plugin-host'],
