@@ -79,17 +79,17 @@ async function worker(spec) {
     m.elemKept = k; applyMask();
   };
   const pruneStep = pr && pr.mode !== 'synapse-fade' ? (pr.mode === 'random-init' ? 0 : Math.round((pr.at ?? 0.5) * spec.steps)) : -1;
-  // PORT OF SynapseGraph (Android, branch claude/youthful-franklin-llrb97, SynapseGraph.kt), fade/delete rule only. NOT the owner's own
-  // code: a port of its minimal logic onto the mesh, labelled as such everywhere. A "connection" is a source->target block of the mesh.
+  // PORT OF SynapseGraph (Android, branch claude/youthful-franklin-llrb97, SynapseGraph.kt), fade/delete rule only. SynapseGraph.kt is the
+  // owner's pruning mechanism (owner, 2026-12-04); this is a port of its minimal logic onto the mesh, not the Kotlin itself. A "connection" is a source->target block of the mesh.
   // Each step: a connection whose two ends are both active (activity >= HIGH, activity = mean |final state| of the neuron over the last
-  // sequence, relative to the busiest neuron) is confirmed and left to the optimiser (SynapseGraph strengthens it by Hebb); every other
+  // sequence, relative to the busiest neuron of its layer, as SynapseGraph.activity()) is confirmed and left to the optimiser (SynapseGraph strengthens it by Hebb); every other
   // connection loses DECAY of its weight; one whose mean |weight| falls below PRUNE_REL of its initial value is deleted for good
   // (SynapseGraph: PRUNE_BELOW 0.02 / INITIAL_WEIGHT 0.2 = 0.1). Neurons are never deleted. Not ported: hub routing, low-rank
   // compression, growth of new connections (so deletion is permanent here; SynapseGraph can regrow).
   const SG_HIGH = 0.5, SG_DECAY = 0.005, SG_PRUNE_REL = 0.1;
   let sf = null;
   if (pr && pr.mode === 'synapse-fade') {
-    const { N, SD } = m.mesh, blk = SD * SD; sf = { N, SD, blk, alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
+    const { N, SD } = m.mesh, blk = SD * SD; sf = { N, SD, blk, activity: pr.activity === 'global' ? 'global' : 'layer', alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
     pmask = new Uint8Array(m.mW.n);
     for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]); sf.alive[t * N + u] = 1; sf.init[t * N + u] = s / blk; pmask.fill(1, b, b + blk); }
     m.maskBlocks = N * (N - 1); m.elemKept = m.maskBlocks * blk;
@@ -97,7 +97,10 @@ async function worker(spec) {
   const sgStep = (step) => {
     const { N, SD, blk } = sf, K = m.mesh.K, NS = N * SD, T = m.cfg.T, S = m.cache.S, act = new Float64Array(N); let peak = 0;
     for (let n = 0; n < N; n++) { let s = 0; for (let t = 0; t < T; t++) { const o = (t * (K + 1) + K) * NS + n * SD; for (let i = 0; i < SD; i++) s += Math.abs(S[o + i]); } act[n] = s / (T * SD); if (act[n] > peak) peak = act[n]; }
-    if (peak > 0) for (let n = 0; n < N; n++) act[n] /= peak;
+    if (sf.activity === 'global') { if (peak > 0) for (let n = 0; n < N; n++) act[n] /= peak; } // variant, NOT SynapseGraph's rule: relative to the busiest neuron of ALL
+    else { // canonical (owner decision 2026-12-04): layer-relative, as SynapseGraph.activity(): inputs (driven neurons) = 1, the rest relative to the busiest of their own layer
+      let hp = 0; for (let n = 0; n < N; n++) if (!m.isDriven[n] && act[n] > hp) hp = act[n];
+      for (let n = 0; n < N; n++) act[n] = m.isDriven[n] ? 1 : (hp > 0 ? act[n] / hp : 0); }
     let alive = 0;
     for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) { const c = t * N + u; if (!sf.alive[c]) continue;
       if (act[t] >= SG_HIGH && act[u] >= SG_HIGH) sf.confirmed++;
@@ -363,14 +366,16 @@ async function phaseAbl(art) {
   for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
   await runAll(art, specs);
 }
-const SG = 'synapse-fade'; // arm name of the SynapseGraph port (see the worker); a port, not the owner's own mechanism
+const SG = 'synapse-fade'; // arm name of the SynapseGraph port (see the worker): the owner's mechanism, ported; layer-relative activity like the Kotlin
+const SGG = 'synapse-fade-global'; // variant, NOT SynapseGraph's rule: activity relative to the global peak. Runs stored before 2026-12-04 named 'synapse-fade' used this rule.
 async function phasePrune(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
   for (const seed of SEEDS) {
     specs.push(specOf('prune', 'dense', MESH_L3, seed, lr, PREC));
     for (const keep of [0.3, 0.1]) for (const mode of ['magnitude', 'random-at', 'random-init'])
       specs.push({ ...specOf('prune', `${mode}@${keep}`, MESH_L3, seed, lr, PREC), prune: { mode, keep, at: 0.5 } });
-    specs.push({ ...specOf('prune', SG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade' } });
+    specs.push({ ...specOf('prune', SG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade', activity: 'layer' } });
+    specs.push({ ...specOf('prune', SGG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade', activity: 'global' } });
     specs.push({ ...specOf('prune', 'port-synapse', MESH_L3, seed, lr, PREC), synapse: {} });                    // PORT of SynapseGraph.kt, constants unchanged
     specs.push({ ...specOf('prune', 'port-synapse-nohebb', MESH_L3, seed, lr, PREC), synapse: { hebb: 0 } });
     specs.push({ ...specOf('prune', 'port-synapse-globalpeak', MESH_L3, seed, lr, PREC), synapse: { norm: 'global' } }); // activity relative to the single busiest neuron (the driven one): literal, and it empties the mesh   // same port with the Hebbian strengthening off (fade/delete/regrow only)
@@ -557,8 +562,8 @@ function report(art) {
   if (PR('dense').length) {
     console.log('\n=== Pruning: dense vs magnitude pruning vs random sparsity at the SAME kept connection count, same seeds ===');
     console.log('arm                      n  kept entries  complexity_bits  test loss mean ± sd      paired diff vs dense [95% CI]   verdict');
-    console.log('NOTE: the owner\'s own pruning mechanism was not found in the repo. `synapse-fade` is a labelled PORT of the fade/delete rule of SynapseGraph (Android, claude/youthful-franklin-llrb97), not that code; magnitude / random arms are generic proxies. @sg arms keep exactly the SynapseGraph port\'s final weight count, per seed.');
-    for (const n of ['dense', SG, ...['magnitude', 'random-at', 'random-init'].map((m) => `${m}@sg`), ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
+    console.log('NOTE: the owner\'s pruning mechanism is SynapseGraph.kt (Android, claude/youthful-franklin-llrb97; owner, 2026-12-04). `synapse-fade` is a PORT of its fade/delete rule with its layer-relative activity; `synapse-fade-global` is a variant with global-peak activity, not the Kotlin rule; magnitude / random arms are generic proxies. @sg arms keep exactly the SynapseGraph port\'s final weight count, per seed.');
+    for (const n of ['dense', SG, SGG, ...['magnitude', 'random-at', 'random-init'].map((m) => `${m}@sg`), ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
       console.log(`${n.padEnd(24)} ${r.length}  ${String(r[0].keptConnections ?? 'all').padStart(11)}  ${String(r[0].complexityBits).padStart(10)}  ${mean(r.map((x) => x.testLoss)).toFixed(4)} ± ${sd(r.map((x) => x.testLoss)).toFixed(4)}   ${p ? `${p.mean >= 0 ? '+' : ''}${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(r.map((x) => x.testLoss)), sd(base.map((x) => x.testLoss)))}` : '(reference)'}`); }
     for (const c of ['magnitude@sg', 'random-at@sg', 'random-init@sg']) { const a = PR(SG), b = PR(c); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
       console.log(`  same count as the SynapseGraph port: ${SG} - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }

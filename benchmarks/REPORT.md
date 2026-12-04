@@ -21,9 +21,10 @@ small-scale; real scaling needs a GPU and is not done here.
 3. **Of the mesh features, none helps; one hurts clearly.** The MoE routing proxy hurts (turning it off improves the loss by 0.079
    [0.049, 0.110]); all mechanisms together are worse than all off by 0.077. Vale, QIL (proxy), the input flag and extra neurons are within noise or
    marginal. The closed-form wave layer does improve retention (0.941 vs 0.808), but that is a different, untrained-mesh readout test.
-4. **Pruning**: no pruning mechanism of the owner's exists in the repo (see 6). The ported fade/delete rule hurts (+0.103) even though it
-   removes only 7 of 56 blocks; a magnitude mask with the same count costs nothing (+0.001). At keep 0.3 and 0.1, magnitude beats random at the
-   same count by 0.04 and 0.10.
+4. **Pruning**: the owner's mechanism is SynapseGraph.kt (Android; owner, 2026-12-04), tested here as a port (see 6). Ported faithfully,
+   with activity relative to each neuron's own layer as the Kotlin does it, it deletes 0 to 1 of 56 blocks and is within noise of dense
+   (-0.0006), so at this scale it neither helps nor hurts because it barely prunes. A variant that measures activity against the single busiest
+   neuron (not the Kotlin rule) deletes 7 blocks and hurts (+0.103). At keep 0.3 and 0.1, magnitude beats random at the same count by 0.04 and 0.10.
 
 ## 1. What was run, from which commits (provenance)
 
@@ -137,19 +138,21 @@ Negative = variant better than the full mesh, so "variant better" means the feat
 
 ## 6. Pruning (dense vs the project's pruning vs random sparsity at the same final connection count)
 
-**No pruning mechanism of the owner's was found in the repo** (no mesh pruning in TypeScript or Python; the two branches with fade/delete/grow are Kotlin only, and `wiki/Grow-Prune-Quantize.md` is a design note). So the arms are generic proxies plus labelled ports:
+**The owner's pruning mechanism is SynapseGraph.kt** (Android, branch `claude/youthful-franklin-llrb97`; the owner confirmed this on 2026-12-04). It is Kotlin only, so the TypeScript arms below are ports of it, plus generic proxies:
 
-- `synapse-fade`: a **port** of SynapseGraph.kt's fade/delete rule on the mesh's 56 connection blocks. Not the owner's code.
+- `synapse-fade` (**canonical**): a port of SynapseGraph.kt's fade/delete rule on the mesh's 56 connection blocks, with the Kotlin's layer-relative activity (inputs count as 1, every other neuron relative to the busiest of its own layer, `SynapseGraph.activity()`).
+- `synapse-fade-global`: the same rule with activity relative to the single busiest neuron. **Not** the Kotlin rule. In `full.json`, runs stored before 2026-12-04 under the name `synapse-fade` used this rule, and the `@sg` controls in that file match its count; the layer-relative rows below come from the replication run (`postmerge-audit.json`, section 15).
 - `port-synapse`, `-nohebb`, `-globalpeak`: a second port with regrow, without Hebbian strengthening, and with the literal global-peak activity.
 - `magnitude`, `random-at` (random mask applied at the same step), `random-init` (random mask from the start), each at the same final count.
 
 | arm | kept | test loss | diff vs dense [95% CI] | verdict |
 |---|---|---|---|---|
 | dense | all | 2.3569 | | |
-| synapse-fade (port) | 49/56 blocks (3136 entries) | 2.4594 | +0.1025 [0.0898, 0.1151] | hurts |
-| magnitude @ same count | 3136 | 2.3576 | +0.0007 | within noise |
-| random-at @ same count | 3136 | 2.3596 | +0.0027 | within noise |
-| random-init @ same count | 3136 | 2.3660 | +0.0091 | within noise |
+| synapse-fade (canonical, layer-relative; replication run) | 55.6/56 blocks (0-1 deleted) | 2.3563 | -0.0006 [-0.0096, 0.0084] | within noise; barely prunes |
+| synapse-fade-global (not the Kotlin rule) | 49/56 blocks (3136 entries) | 2.4594 | +0.1025 [0.0898, 0.1151] | hurts |
+| magnitude @ same count as -global | 3136 | 2.3576 | +0.0007 | within noise |
+| random-at @ same count as -global | 3136 | 2.3596 | +0.0027 | within noise |
+| random-init @ same count as -global | 3136 | 2.3660 | +0.0091 | within noise |
 | magnitude keep 0.3 | 1075 | 2.3666 | +0.0097 [0.0061, 0.0132] | gap <= seed sd: neutral |
 | random-at keep 0.3 | 1075 | 2.4073 | +0.0504 | hurts |
 | random-init keep 0.3 | 1075 | 2.4107 | +0.0537 | hurts |
@@ -161,9 +164,10 @@ Negative = variant better than the full mesh, so "variant better" means the feat
 | port-synapse-globalpeak | 7/56 | 2.7281 | +0.3712 | collapses toward the no-mixing floor |
 
 Key controls: **magnitude beats random at the same count** (keep 0.3: -0.041 [-0.059, -0.023]; keep 0.1: -0.096 [-0.115, -0.077]), so choosing *which*
-connections to keep matters at high sparsity. The port's activity rule chooses badly: `synapse-fade` is 0.102 [0.090, 0.113] worse than a magnitude mask with the same count,
-though it removes only 7 blocks. At 3,136 entries (a mild 13% prune) any sensible mask is free.
-Dense cost is paid until a block is deleted (first deletion at step 459, all 5 seeds identical).
+connections to keep matters at high sparsity. The global-peak variant chooses badly: `synapse-fade-global` is 0.102 [0.090, 0.113] worse than a magnitude mask with the same count,
+though it removes only 7 blocks (first deletion at step 459, all 5 seeds identical). At 3,136 entries (a mild 13% prune) any sensible mask is free.
+The canonical layer-relative port keeps almost everything (deleted 0/1/1/0/0 blocks over seeds 1-5), so its equal-count controls are also effectively dense
+and that comparison carries no information: at 1,500 steps on this mesh, SynapseGraph's rule is too mild to test whether its choice of connections is good.
 
 ## 7. Resource cost (serial, single core, run alone)
 
@@ -263,7 +267,7 @@ Exact gradients are checked against finite differences (`benchmarks/elastic_grad
 | Wave layer (closed-form, untrained mesh) | **helps retention** | yes (0.941 vs 0.808) | not shown for the trained mesh |
 | Hyperdimensional term (closed-form) | neutral / at most small help | borderline (0.012) | |
 | Pruning: magnitude, same count | neutral at 0.3, hurts at 0.1 | | beats random at the same count |
-| Pruning: the SynapseGraph port | **hurts** | yes (+0.103) | a port, not the owner's code |
+| Pruning: the SynapseGraph port (layer-relative, canonical) | neutral; barely prunes | no (-0.0006) | the global-peak variant hurts (+0.103) |
 | Exact-gradient trainer head | learns, adds nothing to `predict()` | yes vs unigram | n-gram dominates |
 
 **Recommendation (the owner decides):** consider taking the MoE routing proxy out of the default path (it costs 0.08 nats/byte and does not pay for itself in this test);
@@ -272,7 +276,7 @@ do not read the mesh-vs-attention win as evidence against recurrent baselines; k
 ## 12. What is proven and what is not
 
 **Supported by the stored results:** the ordering GRU < RNN < mesh < attention at this scale and these budgets; the carry/learned-mixing dependence; MoE and the all-on stack hurting; the quantisation ordering; the pruning controls; the n-gram dominance of `predict()`; bit-exact reproducibility of two stored runs after the repairs and the merge.
-**Not shown:** anything about scale beyond ~330k parameters or beyond a few thousand steps; any effect of Vale, QIL, the input flag or skills-as-neurons; that the mesh fails or succeeds on tasks other than byte-level language modelling of this one corpus; that the owner's real pruning mechanism behaves like the ports; the sampling QIL (only the differentiable proxy is tested); results for a larger or different tokenisation (there is none by design).
+**Not shown:** anything about scale beyond ~330k parameters or beyond a few thousand steps; any effect of Vale, QIL, the input flag or skills-as-neurons; that the mesh fails or succeeds on tasks other than byte-level language modelling of this one corpus; that SynapseGraph.kt in the Android engine behaves like its TypeScript port, or that its rule prunes meaningfully at longer training; the sampling QIL (only the differentiable proxy is tested); results for a larger or different tokenisation (there is none by design).
 
 ## 13. Assumptions and limits (all of them I know of)
 
@@ -302,3 +306,31 @@ node benchmarks/harness.mjs --phase report --file full --dist <dist>
 node benchmarks/ablation.mjs --dist <dist> --seeds 1,2,3,4,5 --out benchmarks/results/ablation-5seed --jobs 4
 node benchmarks/shipped_trainer_exact.mjs --chars 60000 --epochs 3 --test-chars 3000 --seeds 1,2,3,4,5 --dist <dist>
 ```
+
+## 15. Independent replication (post-merge audit, 2026-12-04)
+
+A second session ran the whole plan again from scratch, separately from the run above (formerly `REPORT-postmerge-audit.md`, PR #1030).
+Raw runs: `benchmarks/results/harness/postmerge-audit.json`; its report output: `benchmarks/results/harness/postmerge-audit.report.txt`.
+It was produced by the harness at commit `27652981` (in this file's git history); main's `harness.mjs` now carries the same
+layer-relative `synapse-fade` arm and the `synapse-fade-global` variant. 51 runs come from `734011cb` and 330 from `27652981`; that commit
+changed only the pruning port, so only prune-phase arms differ. All trees were clean.
+
+**It agrees with this report.** At matched complexity_bits: mesh 2.357, GRU 2.134, RNN 2.151, attention 2.544; paired mesh - GRU
++0.223 [0.186, 0.260] (here: +0.227), mesh - attention -0.187 [-0.255, -0.120] (here: -0.187). Carry off = no mixing (2.727), frozen
+mixing 2.671. MoE off -0.079, all mechanisms off -0.077; learned Vale is no better than static. 8-bit is free; at 4-bit the mesh degrades
+least (+0.079 vs GRU +0.148, RNN +0.143, attention +0.167). Size sweep: the mesh beats attention at every level and trails GRU/RNN from
+level 3 up. Serial timing (core 0, 3 seeds): attention 52.3 ms/step, GRU 45.4, RNN 46.9, mesh 55.4. The live-engine ablation
+(wave layer 0.941 vs 0.808) reproduced to the last digit; its duplicate folder was dropped and `results/ablation-5seed/` is the copy kept.
+
+**Where it adds something:** the pruning port. The replication ran SynapseGraph's rule with the Kotlin's layer-relative activity, which
+this report's first run did not; that is the canonical `synapse-fade` row in section 6.
+
+**Audit of the merges it checked (#1008, #1010, #1011, #1012).** #1010 added opt-in hub topology only; default behaviour is bit-identical.
+#1012 wired the referee into the default `learn()` and curiosity, which changes default behaviour; that was approved by the owner on
+2026-11-28 (`Ideas.md`) and stays. Known limit: the referee's quarantine shelf is in memory only and nothing calls `releaseHeldClaims()`
+yet, so held claims are lost on restart. Pre-existing test failures (platform, training, vitest availability) were not introduced by these
+PRs. The third-party check stays at the accepted 533-finding baseline.
+
+**Not tested by either run:** skills-as-mesh-neurons (no implementation exists), the hyperdimensional term and wave layer inside the trained
+mesh, per-arm learning-rate tuning for ablations, more than one corpus, anything at GPU scale.
+
