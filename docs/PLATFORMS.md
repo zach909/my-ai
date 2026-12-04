@@ -98,6 +98,7 @@ and the permissions each OS prompts for.
 | Security model (the main model asks before it runs something) | yes | yes | yes | no | partly | partly |
 | Alignment protocol (kill switch) | yes | yes | yes | no | partly | partly |
 | Virtual laboratory | yes | yes | yes | no | no | no |
+| Researcher (the scientific method) | yes | yes | yes | yes | yes | yes |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->
 
