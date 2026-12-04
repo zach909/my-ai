@@ -10,7 +10,7 @@ WorkingDirectory=/opt/neuroclaw
 # foreground. The backend serves the whole app itself on :7861 -- the home chat
 # at /, Settings at /settings, the API under /api -- with Node built-ins only;
 # there is no separate frontend dev server. It listens on this computer's
-# loopback address only, which is all the kiosk browser needs.
+# loopback address only, which is all the window needs.
 ExecStart=/usr/bin/npm run dev
 Restart=on-failure
 RestartSec=2

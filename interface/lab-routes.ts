@@ -42,7 +42,7 @@ interface LabLike {
   report(): unknown;
 }
 interface LabModule {
-  Lab: new (o?: { seed?: number; experiments?: string[]; credits?: number; deadline?: number }) => LabLike;
+  Lab: new (o?: { seed?: number; experiments?: string[]; credits?: number; deadline?: number; designs?: boolean }) => LabLike;
   EXPERIMENTS: Record<string, unknown>;
   POLICIES: Record<string, (door: unknown) => unknown>;
 }
@@ -126,7 +126,7 @@ async function route(ctx: LabContext): Promise<boolean> {
       }
       experiments = [...new Set(b.experiments as string[])];
     }
-    const lab = new m.Lab({ seed, credits, deadline: hours * 3600, ...(experiments ? { experiments } : {}) });
+    const lab = new m.Lab({ seed, credits, deadline: hours * 3600, designs: b.designs === true, ...(experiments ? { experiments } : {}) });
     const id = randomBytes(6).toString("hex");
     sessions.set(id, lab);
     while (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value as string);

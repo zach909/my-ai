@@ -23,4 +23,9 @@ npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
 echo "[neuroclaw-setup] building the backend once now, so first boot isn't the first compile..."
 node scripts/build-backend.mjs
 
+# The window the live session shows (native/target/neuroclaw-window). It is
+# NeuroClaw's own window around the system's WebKitGTK, not a browser.
+echo "[neuroclaw-setup] building the window program..."
+node scripts/build-window-host.mjs
+
 echo "[neuroclaw-setup] done."
