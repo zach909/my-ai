@@ -68,6 +68,7 @@ and the permissions each OS prompts for.
 | Remote access password | yes | yes | yes | no | partly | partly |
 | Accounts | yes | yes | yes | no | partly | partly |
 | Commons | yes | yes | yes | no | partly | partly |
+| Editor | yes | yes | yes | no | partly | partly |
 | Net maker, net skill maker and weight editor | yes | yes | yes | no | partly | partly |
 | Self-improvement | partly | partly | partly | no | partly | no |
 | Desktop control | partly | partly | partly | no | partly | no |
@@ -88,6 +89,7 @@ and the permissions each OS prompts for.
 | Virtual workspaces | yes | yes | yes | yes | yes | yes |
 | Agent sandbox, with a tamper trap | yes | yes | yes | no | partly | partly |
 | Sandbox escape warning | yes | yes | yes | no | partly | partly |
+| Port skills and lanes | yes | yes | yes | yes | yes | yes |
 | Self-healing | yes | yes | yes | no | partly | partly |
 | Hive mind | yes | yes | yes | no | partly | partly |
 | AI monitor (judge agent) | yes | yes | yes | no | partly | partly |

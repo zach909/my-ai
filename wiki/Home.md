@@ -28,6 +28,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 - [[Hub System|Neuron-Mesh]] - Neurons linked through hubs that relay signals
 - [[Hyper-Dimensional Thinking|Hyperdimensional]] - Multi-ball neuron states
 - [[Zip I/O Loop|Zip-IO]] - Extended context capacity through looped inputs/outputs
+- [[Ports and port skills|Ports]] - Every neuron in or out is a numbered port; install a port skill for six more, each its own Zip Loop
 - [[Quantum Neural Net|Quantum-Net]] - Quantum-ready architecture
 
 ### Extension System
