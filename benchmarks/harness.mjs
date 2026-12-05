@@ -165,7 +165,9 @@ async function worker(spec) {
     if (ckpt.has(step + 1)) curve.push({ step: step + 1, trainFlops: flopsPerStep * (step + 1), valLoss: evaluate(m, data.val, 60) });
   }
   const WV = 300, WT = 800; // held-out windows of T bytes (same for every model and level): 51,200 test bytes
-  const valLoss = evaluate(m, data.val, WV), testLoss = evaluate(m, data.test, WT);
+  // NEUROCLAW_BENCH_SEAL=1: the test split is not even evaluated except in the final phase, so no round can peek at it
+  const sealed = process.env.NEUROCLAW_BENCH_SEAL === '1' && !String(spec.tag).startsWith('final');
+  const valLoss = evaluate(m, data.val, WV), testLoss = sealed ? NaN : evaluate(m, data.test, WT);
   // unigram baseline on exactly the same held-out targets
   const cnt = new Float64Array(256).fill(1); for (let i = 0; i < data.train.length; i++) cnt[data.train[i]]++;
   const tot = cnt.reduce((a, b) => a + b, 0); let us = 0, ub = 0;
@@ -188,7 +190,7 @@ async function worker(spec) {
   let drift = null;
   if (w0) { let x = 0, y = 0; for (let i = 0; i < w0.length; i++) { x += (m.mW.w[i] - w0[i]) ** 2; y += w0[i] ** 2; } drift = Math.sqrt(x / Math.max(1e-30, y)); }
   return {
-    ...spec, params: m.params.reduce((s, p) => s + (p.name === 'mesh.w' ? m.mesh.N * (m.mesh.N - 1) * m.mesh.SD * m.mesh.SD : p.n), 0),
+    ...spec, params: m.params.reduce((s, p) => s + (p.name === 'mesh.w' ? (m.mesh.self ? m.mesh.N : m.mesh.N - 1) * m.mesh.N * m.mesh.SD * m.mesh.SD : p.n), 0),
     complexityBits: cx.bits, complexityBitsExcludingFrozenRandom: cxEx.bits, perMechanism: cx.perMechanism, symmetryBitsIgnored: cx.symmetryBitsIgnored,
     valLoss, testLoss, uniLoss, heldOutBytes: ub, effectiveBits: effective_complexity(testLoss, uniLoss, ub), trainLossLast50: tail.reduce((x, y) => x + y, 0) / tail.length,
     msPerStep: Number(stepNs) / 1e6 / spec.steps, warmupSteps: WARM, msPerStepAfterWarmup: Number(warmNs) / 1e6 / Math.max(1, spec.steps - WARM), flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
@@ -245,7 +247,7 @@ async function runAll(art, specs, jobs = JOBS) {
   await Promise.all(Array.from({ length: jobs }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
     r.commit = commit; r.dirty = isDirty(); r.finishedAt = new Date().toISOString();
     art.runs = art.runs.filter((x) => key(x) !== key(s)); art.runs.push(r); save(art);
-    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : 'test ' + r.testLoss.toFixed(4) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
+    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : (r.testLoss == null || Number.isNaN(r.testLoss) ? 'test sealed' : 'test ' + r.testLoss.toFixed(4)) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
 }
 
 // ---------------------------------------------------------------- ladders and model sets
@@ -370,7 +372,7 @@ function hardModels() {
   return { mesh: mc, 'mesh-moe-off': ABL(mc)['moe-off'], gru: s.models.gru, rnn: s.models.rnn };
 }
 async function phaseHard(art) {
-  const M = hardModels(), lrs = opt('hard-lrs', '0.002,0.004,0.008').split(',').map(Number), specs = [];
+  const M = hardModels(), lrs = opt('hard-lrs', '0.002,0.004,0.008,0.016,0.03,0.06').split(',').map(Number), specs = [];
   for (const [n, cfg] of Object.entries(M)) for (const lr of lrs) specs.push(specOf('hardlr', n, cfg, 100, lr, PREC, HARD_TUNE_STEPS, BATCH));
   await runAll(art, specs);
   for (const [n, cfg] of Object.entries(M)) {
@@ -394,6 +396,105 @@ function reportHard(art) {
     const p = paired(pa, pb, (r) => r.testLoss);
     console.log(`  ${a} - ${b}: ${p.mean.toFixed(4)} [${p.ci.map((v) => v.toFixed(4)).join(', ')}] (n=${seeds.length})  ${verdict(p, sd(pa.map((r) => r.testLoss)), sd(pb.map((r) => r.testLoss)))}`);
   }
+}
+/** Improvement rounds (BRUTAL.md): opt-in mesh flags screened on the VALIDATION split only (tuning seed 100, LR grid per arm),
+ *  each against a GRU matched to that arm's own complexity_bits. The test split is never read to choose anything here. */
+const ROUNDS = {
+  1: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { base: b, concat: w({ readout: 'concat' }), gate: w({ gate: true }), 'inject-all': w({ inject: 'all' }), 'concat+gate+inject': w({ readout: 'concat', gate: true, inject: 'all' }) }; },
+  // round 2: inject-all was the only clear gain in round 1; add the gate and self blocks on top of it (2 tuning seeds to cut noise)
+  2: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { ia: w({ inject: 'all' }), 'ia+gate': w({ inject: 'all', gate: true }), 'ia+self': w({ inject: 'all', self: true }), 'ia+gate+self': w({ inject: 'all', gate: true, self: true }), self: w({ self: true }) }; },
+  // round 3: on top of inject-all: every neuron to the output, a gate that starts open to memory, fewer or more settle ticks
+  3: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
+    return { ia: w({}), 'ia+concat': w({ readout: 'concat' }), 'ia+gate0.8': w({ gate: true, gateInit: 0.8 }), 'ia+K1': w({ K: 1 }), 'ia+K3': w({ K: 3 }) }; },
+  // round 4: per-element gates (one per state value, like a GRU's update gate), from the input only or also from the neuron's own state
+  4: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
+    return { ia: w({}), 'ia+ugate': w({ gate: 'unit' }), 'ia+sgate': w({ gate: 'unit-state' }), 'ia+sgate0.5': w({ gate: 'unit-state', gateInit: 0.5 }), 'ia+sgate0.5+self': w({ gate: 'unit-state', gateInit: 0.5, self: true }) }; },
+  // round 5 (4 tuning seeds): the best of round 4 (S = inject all + state gate from 0.5 + self blocks) without the fixed vale
+  // (vale also scales each neuron's learning rate: 0.1 for the hot neuron) and without the overwritten driven neuron
+  5: (mc) => { const b = ABL(mc)['moe-off'], S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true }, w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { ia: w({ inject: 'all' }), S: w(S), 'S+vale-off': w({ ...S, vale: 'off' }), 'S+drive0': w({ ...S, drive: 0 }), 'S+vale-off+drive0': w({ ...S, vale: 'off', drive: 0 }) }; },
+  // round 6 (4 tuning seeds): shape of S at about the same budget: fewer wide neurons, more narrow ones, one settle tick
+  6: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (N, SD, x = {}) => meshCfg(mc.d, N, SD, mc.hidden, { ...S, ...x });
+    return { S: f(mc.mesh.N, mc.mesh.SD), 'S+K1': f(mc.mesh.N, mc.mesh.SD, { K: 1 }), 'S-N4-SD16': f(4, 16), 'S-N16-SD4': f(16, 4), 'S-N12-SD6': f(12, 6) }; },
+  // round 7 (fresh split v2, test sealed): S with all neurons read out, without the input flag dimension, and S shapes that move
+  // budget from the embedding/MLP into the mesh (smaller d, wider state)
+  7: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+    return { S: f(32, 8, 8, 128), 'S+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'S+noflag': f(32, 8, 8, 128, { flag: false }), 'S-d28-SD9': f(28, 8, 9, 112), 'S-d24-SD10': f(24, 8, 10, 96) }; },
+    // Round 8: base = S+noflag (best of round 7). Opt-in GRU-style reset gate on what each neuron sends (rgate).
+    8: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { SN: f(32, 8, 8, 128), 'SN+rgate': f(32, 8, 8, 128, { rgate: true }), 'SN+rgate-SD7': f(32, 8, 7, 128, { rgate: true }), 'SN+rgate-N7': f(32, 7, 8, 128, { rgate: true }) }; },
+    // Round 9 (structural): the mesh reads the byte through SD = 8 tanh values and is read out through the SD-value mean; the GRU sees and
+    // exposes its whole state. `wide`: every neuron reads the full embedding through its own d x SD map; concat: every neuron reaches the output.
+    9: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'SN+wide': f(32, 8, 8, 128, { wide: true }), 'SN+wide-noall': f(32, 8, 8, 128, { wide: true, inject: 'drive' }), 'SN+rgate+wide': f(32, 8, 8, 128, { rgate: true, wide: true }),
+        'SN+rgate+wide+concat': f(32, 8, 8, 128, { rgate: true, wide: true, readout: 'concat' }) }; },
+    // Round 10 (mesh-only lever): sparse wiring. A mesh can drop source->target blocks (density, a random mask fixed per seed whose
+    // choice is charged log2 C(P,k) bits) and spend the saving on more neurons, so the state grows while the mixing weights do not.
+    // A GRU's recurrent matrix is dense by construction. Base B = SN + reset gate. Also one tick per byte, and B with every neuron read out.
+    10: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'B+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'B-K1': f(32, 8, 8, 128, { K: 1 }), 'B-N12-dens45': f(32, 12, 8, 128, { density: 0.45, maskExact: true }),
+        'B-N16-dens25': f(32, 16, 8, 128, { density: 0.25, maskExact: true }), 'B-N16-dens25+concat': f(32, 16, 8, 128, { density: 0.25, maskExact: true, readout: 'concat' }) }; },
+};
+const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
+function roundArms() {
+  const r = +opt('round', 1), lv = +opt('improve-level', 3), mc = LADDER[lv - 1], meshArms = ROUNDS[r](mc), arms = {};
+  const gname = {}; // GRUs with the same shape are trained once and shared between arms
+  for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; const g = modelSet(cfg, PREC).models.gru, gn = r >= 3 ? `gru:d${g.d}h${g.hidden}H${g.gruH}` : 'gru@' + n; arms[gn] = g; gname[n] = gn; }
+  return { r, lv, arms, gname, meshNames: Object.keys(meshArms) };
+}
+async function phaseImprove(art) {
+  const { r, arms } = roundArms(), specs = [];
+  const mLR = opt('mesh-lrs', '0.008,0.016,0.03').split(',').map(Number), gLR = opt('gru-lrs', '0.004,0.008,0.016').split(',').map(Number);
+  for (const [n, cfg] of Object.entries(arms)) for (const lr of n.startsWith('gru') ? gLR : mLR) for (const sd of TUNE_SEEDS) specs.push(specOf('improve' + r, n, cfg, sd, lr, PREC, STEPS, BATCH));
+  await runAll(art, specs);
+  reportImprove(art);
+}
+function reportImprove(art) {
+  const { r, lv, arms, gname, meshNames } = roundArms();
+  const best = (n) => { // per LR, mean validation loss over the tuning seeds present; best LR wins
+    const rs = art.runs.filter((x) => x.tag === 'improve' + r && x.name === n && !x.error && JSON.stringify(x.cfg) === JSON.stringify(arms[n]));
+    const by = new Map(); for (const x of rs) { if (!by.has(x.lr)) by.set(x.lr, []); by.get(x.lr).push(x); }
+    let out = null; for (const [lr, xs] of by) { const v = mean(xs.map((x) => x.valLoss)); if (!out || v < out.valLoss) out = { ...xs[0], lr, valLoss: v, nSeeds: xs.length }; }
+    return out; };
+  console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (mean over tuning seeds ${TUNE_SEEDS.join(',')}, best LR per arm); test split not used ===`);
+  // Envelope (BRUTAL.md, rounds 7-8 caveat): the best GRU of ANY shape trained in rounds 7+ on this file with the same settings, at or below the arm's bits.
+  const gAll = []; for (let rr = 7; rr <= r; rr++) { for (const x of art.runs) if (x.tag === 'improve' + rr && x.name.startsWith('gru:') && !x.error) gAll.push(x); }
+  const gBest = new Map(); for (const x of gAll) { const k = x.name + '@' + x.lr; if (!gBest.has(k)) gBest.set(k, []); gBest.get(k).push(x); }
+  const env = (bits) => { let o = null; for (const xs of gBest.values()) { if (xs.length < TUNE_SEEDS.length || xs[0].complexityBits > bits) continue; const v = mean(xs.map((x) => x.valLoss)); if (!o || v < o.v) o = { v, n: xs[0].name, p: xs[0].params }; } return o; };
+  for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue; const e = r >= 7 ? env(a.complexityBits) : null;
+    console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`);
+    if (e) console.log(`${''.padEnd(20)} best GRU at or below these bits: ${e.n} (${e.p} params) val ${e.v.toFixed(4)} | mesh - best GRU ${(a.valLoss - e.v >= 0 ? '+' : '')}${(a.valLoss - e.v).toFixed(4)}`); }
+}
+/** The final sealed test (BRUTAL.md): the improved mesh chosen on validation, at the brutal settings (level-4 width, HARD_STEPS, 5 seeds),
+ *  against a GRU matched to ITS complexity_bits, both re-tuned on validation with seed 100. Run once. */
+function finalModels() {
+  const mc = LADDER[HARD_LV - 1], fl = JSON.parse(opt('final-flags', '{"inject":"all","gate":"unit-state","gateInit":0.5,"self":true,"moe":false}'));
+  const N = +opt('final-N', mc.mesh.N), SD = +opt('final-SD', mc.mesh.SD), mesh = meshCfg(mc.d, N, SD, mc.hidden, fl);
+  return { 'mesh-final': mesh, 'gru-final': modelSet(mesh, PREC).models.gru };
+}
+async function phaseFinal(art) {
+  const M = finalModels(), specs = [], grids = { 'mesh-final': opt('final-mesh-lrs', '0.008,0.016,0.03'), 'gru-final': opt('final-gru-lrs', '0.002,0.004,0.008') };
+  for (const [n, cfg] of Object.entries(M)) for (const lr of grids[n].split(',').map(Number)) specs.push(specOf('finallr', n, cfg, 100, lr, PREC, HARD_TUNE_STEPS, BATCH));
+  await runAll(art, specs);
+  for (const [n, cfg] of Object.entries(M)) {
+    const rs = art.runs.filter((r) => r.tag === 'finallr' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(cfg)).sort((a, b) => a.valLoss - b.valLoss);
+    art.lrChoice[`final:${n}`] = rs[0].lr;
+    console.log(`LR final ${n}: ` + [...rs].sort((a, b) => a.lr - b.lr).map((r) => `${r.lr}->${r.valLoss.toFixed(4)}`).join('  ') + `  chosen ${rs[0].lr}`);
+  }
+  save(art); specs.length = 0;
+  for (const seed of SEEDS) for (const [n, cfg] of Object.entries(M)) specs.push(specOf('final', n, cfg, seed, art.lrChoice[`final:${n}`], PREC, HARD_STEPS, BATCH));
+  await runAll(art, specs);
+  reportFinal(art);
+}
+function reportFinal(art) {
+  const M = finalModels(), R = (n) => art.runs.filter((r) => r.tag === 'final' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(M[n])).sort((a, b) => a.seed - b.seed);
+  console.log(`\n=== FINAL SEALED TEST: level-${HARD_LV} width, ${HARD_STEPS} steps — test nats/byte ===`);
+  for (const n of Object.keys(M)) { const rs = R(n); if (!rs.length) continue; const x = rs.map((r) => r.testLoss);
+    console.log(`${n.padEnd(12)} n=${rs.length}  params ${rs[0].params}  bits ${rs[0].complexityBits}  lr ${rs[0].lr}  test ${mean(x).toFixed(4)} ± ${sd(x).toFixed(4)}  val ${mean(rs.map((r) => r.valLoss)).toFixed(4)}`); }
+  const A = R('mesh-final'), B = R('gru-final'); if (A.length > 1 && B.length > 1) { const p = paired(A, B, (r) => r.testLoss);
+    console.log(`  mesh-final - gru-final: ${p.mean.toFixed(4)} [${p.ci.map((v) => v.toFixed(4)).join(', ')}] (n=${p.n})  ${verdict(p, sd(A.map((r) => r.testLoss)), sd(B.map((r) => r.testLoss)))}`); }
 }
 async function phaseAbl(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
@@ -710,6 +811,10 @@ async function main() {
   if (ph === 'prune' || ph === 'all') await phasePrune(art);
   if (ph === 'cap' || ph === 'all') await phaseCap(art);
   if (ph === 'lrshift' || ph === 'all') await phaseLRShift(art);
+  if (ph === 'improve') await phaseImprove(art);   // never part of 'all'
+  if (ph === 'improve-report') reportImprove(art);
+  if (ph === 'final') await phaseFinal(art);   // never part of 'all'; run once
+  if (ph === 'final-report') reportFinal(art);
   if (ph === 'hard') await phaseHard(art);   // never part of 'all'
   if (ph === 'hard-report') reportHard(art);
   if (ph === 'timing') await phaseTiming(art);   // never part of 'all': it must run alone
