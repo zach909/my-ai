@@ -51,6 +51,9 @@ import { SelfImprovement } from "../models && skills/core/self-improvement.js";
 import { AutonomousLearner } from "../models && skills/core/autonomous-learner.js";
 import { CuriosityDrive, factsAbout } from "../models && skills/core/curiosity.js";
 import { Researcher, type Investigation, type InvestigateOptions } from "../models && skills/core/researcher.js";
+import { TaskSkills, isLearnTaskRequest, learnReply, methodReply, type LearnTaskOptions, type TaskSkillReport } from "../models && skills/core/task-skill.js";
+import { MemoryFolders } from "../models && skills/core/memory-folders.js";
+import { installPromptingSkill, uninstallPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
 import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
 import { writeJsonAtomic, writeFileAtomic } from "../models && skills/core/atomic-write.js";
 import { dataRoot } from "../interface/platform/app-paths.js";
@@ -325,6 +328,8 @@ export class NeuroclawSystem {
   /** The scientist (researcher.ts): question, observe, hypothesize, predict, test on held-out evidence, conclude, write up. */
   researcher: Researcher;
   private researchBusy = false;
+  /** Learning a task (task-skill.ts): research how it is done, report it, install the skill when something held up. */
+  private taskSkillsInstance: TaskSkills | null = null;
   /** Self-improvement framework Phase 1 (Steps 1-7): real component/dependency map, kept in sync with measured performance below. */
   architecture: ArchitectureMapper;
   /** Self-improvement framework Phase 3 (Steps 35-49): real latency/CPU/memory/error measurement per public entry point. */
@@ -1767,6 +1772,71 @@ export class NeuroclawSystem {
     } finally {
       this.researchBusy = false;
     }
+  }
+
+  /** The task learner, created on first use and restored from its saved reports. */
+  get taskSkills(): TaskSkills {
+    if (!this.taskSkillsInstance) {
+      const notes = new MemoryFolders();
+      this.taskSkillsInstance = new TaskSkills({
+        investigate: async (question, opts) => (await this.investigate(question, opts))?.investigation ?? null,
+        notes: { write: (p, c, s) => notes.write(p, c, s), remove: (p) => notes.remove(p) },
+        installSkill: (raw) => installPromptingSkill(raw),
+        uninstallSkill: (name) => uninstallPromptingSkill(name),
+      });
+      if (!process.env.VITEST) {
+        try { this.taskSkillsInstance.restore(JSON.parse(readFileSync(this.taskSkillsFile(), "utf8"))); } catch { /* first run */ }
+      }
+    }
+    return this.taskSkillsInstance;
+  }
+
+  private taskSkillsFile(): string {
+    return process.env.NEUROCLAW_TASK_SKILLS_FILE ?? join(dataRoot(), "task-skills.json");
+  }
+
+  /** Save the reports, and each report as markdown under task-skills/. Returns the report file, or null when saving failed. */
+  saveTaskSkills(report?: TaskSkillReport): string | null {
+    try { writeJsonAtomic(this.taskSkillsFile(), this.taskSkills.toJSON()); } catch { /* retried next time */ }
+    if (!report) return null;
+    try {
+      const dir = join(dataRoot(), "task-skills");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `${report.id}.md`);
+      writeFileAtomic(file, report.markdown);
+      return file;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Given a task: research how it is done, write a report the owner reads in the app (/learn-task), and install the
+   * skill when something held up (task-skill.ts). Null when another investigation is running.
+   */
+  async learnTask(task: string, opts: LearnTaskOptions = {}): Promise<{ report: TaskSkillReport; file: string | null } | null> {
+    const report = await this.taskSkills.learn(task, opts);
+    if (!report) return null;
+    return { report, file: this.saveTaskSkills(report) };
+  }
+
+  /**
+   * A chat turn about tasks, for every chat path: "learn how to X" researches, reports and installs; a message about
+   * a task with an installed skill is answered with the method that held up. Null for any other message.
+   */
+  async taskTurn(message: string): Promise<{ text: string; usedWeb: boolean } | null> {
+    if (isLearnTaskRequest(message)) {
+      try {
+        const run = await this.learnTask(message);
+        if (!run) return { text: "Already researching something; ask again when it is done.", usedWeb: false };
+        return { text: learnReply(run.report), usedWeb: run.report.web.reached };
+      } catch (err) {
+        if (err instanceof TypeError) return null;
+        throw err;
+      }
+    }
+    const hit = this.taskSkills.match(message);
+    return hit ? { text: methodReply(hit), usedWeb: hit.web.reached } : null;
   }
 
   /**
