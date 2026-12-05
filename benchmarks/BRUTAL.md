@@ -143,3 +143,11 @@ and its gap to a size-matched GRU shrank from 0.154 to 0.043 (to 0.071 against t
 Predictions: GRU wins by 0.04-0.15 with the CI excluding 0 (right, 0.0425); S beats the old mesh by at least 0.05 (right, 0.084).
 
 **This test split is now spent for choosing anything.** Any further round needs a fresh held-out set that no decision has touched.
+
+## Second sealed test (set up 2026-12-05, before any run on it)
+
+The owner asked to keep improving until the mesh wins. Because the first test split has been used for a decision, later rounds use a
+fresh split: `NEUROCLAW_BENCH_SPLIT=v2` sets the old test files aside (unused), makes files with index % 10 = 2 (under 100 KB) the new
+test set (9 files, 124,832 bytes), keeps validation unchanged (92,170 bytes) and trains on the rest (1,280,416 bytes).
+`NEUROCLAW_BENCH_SEAL=1` stops every run except the final phase from even evaluating the test split. The same three rules apply,
+with the byte 5-gram recomputed on the new split at the end.
