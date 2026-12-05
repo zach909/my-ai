@@ -410,6 +410,9 @@ const ROUNDS = {
   // (vale also scales each neuron's learning rate: 0.1 for the hot neuron) and without the overwritten driven neuron
   5: (mc) => { const b = ABL(mc)['moe-off'], S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true }, w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
     return { ia: w({ inject: 'all' }), S: w(S), 'S+vale-off': w({ ...S, vale: 'off' }), 'S+drive0': w({ ...S, drive: 0 }), 'S+vale-off+drive0': w({ ...S, vale: 'off', drive: 0 }) }; },
+  // round 6 (4 tuning seeds): shape of S at about the same budget: fewer wide neurons, more narrow ones, one settle tick
+  6: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (N, SD, x = {}) => meshCfg(mc.d, N, SD, mc.hidden, { ...S, ...x });
+    return { S: f(mc.mesh.N, mc.mesh.SD), 'S+K1': f(mc.mesh.N, mc.mesh.SD, { K: 1 }), 'S-N4-SD16': f(4, 16), 'S-N16-SD4': f(16, 4), 'S-N12-SD6': f(12, 6) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
