@@ -9,6 +9,8 @@ import { HyperDimensionalEngine, ValueRangeAllocator } from '../models && skills
  * A WeakMap keyed by the project object: it never appears in saved JSON and is dropped with the project.
  */
 const TRAINED = new WeakMap();
+/** The echo-layer result of each project (first training layer), kept off the saved JSON the same way. */
+const ECHO_LAYER = new WeakMap();
 const cosine = (a, b) => {
     let d = 0, na = 0, nb = 0;
     for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
@@ -458,6 +460,37 @@ export class ExtensionBuilder {
         neuron.value = activated;
         project.updatedAt = Date.now();
         return `Neuron "${neuron.name}" activated with value ${activated.toFixed(4)}`;
+    }
+    /**
+     * The first, fastest training layer for a project: a loop of connected neurons (training/echo/neuron-loop.mjs)
+     * learns to repeat what it is shown, with its feedback one-hot (everything 0 but the byte it just said), then
+     * is examined by the echo loop (training/echo/loop.mjs): first WITH context, then from a SNAPSHOT with none.
+     * Loaded on demand so the browser build of this file never needs the training folder at import time.
+     * Records the outcome for getEchoLayer(); returns it, or null for an unknown project.
+     */
+    async trainEchoLayer(projectId, options = {}) {
+        const project = this.projects.get(projectId);
+        if (!project)
+            return null;
+        const { domains: ids = ['neurolang', 'coding'], level = 0, seed = 1, size = 32, epochs = 12, perDomain = 40, n = 16, passes = 8 } = options;
+        const T = '../training/echo/';
+        const [{ DOMAINS, byId }, { makeSample }, { NeuronLoop }, { runEchoLoops }] = await Promise.all([
+            import(T + 'domains.mjs'), import(T + 'echo.mjs'), import(T + 'neuron-loop.mjs'), import(T + 'loop.mjs'),
+        ]);
+        const domains = ids.map(byId).filter(Boolean);
+        const use = domains.length ? domains : DOMAINS;
+        const net = new NeuronLoop({ size, seed });
+        const samples = use.flatMap((d) => Array.from({ length: perDomain }, (_, i) => makeSample(d, 'echo', level, seed + 100, i)));
+        net.train(samples, { epochs });
+        const result = await runEchoLoops(net.asModel(), { domains: use, level, seed, n, passes });
+        const out = { ...result, passed: result.blockedAt === null, domains: use.map((d) => d.id), level };
+        ECHO_LAYER.set(project, out);
+        return out;
+    }
+    /** The last trainEchoLayer() result for a project, or null. */
+    getEchoLayer(projectId) {
+        const project = this.projects.get(projectId);
+        return project ? (ECHO_LAYER.get(project) ?? null) : null;
     }
     trainNetSearch(projectId, epochs) {
         const project = this.projects.get(projectId);

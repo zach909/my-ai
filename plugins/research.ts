@@ -99,6 +99,22 @@ export class ResearchPlugin extends BasePlugin {
    */
   override async onMessage(message: unknown): Promise<unknown> {
     const input = String(message).trim();
+    // "investigate X" is a question for the scientist (models && skills/core/researcher.ts), not a search: it forms
+    // hypotheses, predicts, tests them on held-out evidence and writes the result up. Like a search, it learns
+    // nothing from a chat request.
+    const inquiry = input.match(/\binvestigate\s+(.+)/i);
+    if (inquiry?.[1]?.trim()) {
+      const { getNeuroclawSystem } = await import("../src/index.js");
+      const system = await getNeuroclawSystem();
+      const run = await system.investigate(inquiry[1].trim(), { learn: false });
+      if (!run) return "[Researcher] Already investigating something; ask again when it is done.";
+      const inv = run.investigation;
+      const lines = [`[Researcher] ${inv.conclusion}`];
+      for (const h of inv.hypotheses) lines.push(`${h.id} ${h.outcome} (predicted ${Math.round(h.prediction * 100)}%): ${h.statement}`);
+      if (inv.openQuestions.length) lines.push(`Open: ${inv.openQuestions.join(" ")}`);
+      if (run.file) lines.push(`Write-up: ${run.file}`);
+      return lines.join("\n");
+    }
     const match = input.match(/\b(?:search(?:\s+for)?|look\s*up|google|research)\s+(.+)/i);
     if (!match?.[1]) return null;
     const topic = match[1].trim();

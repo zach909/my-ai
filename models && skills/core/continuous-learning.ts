@@ -31,6 +31,7 @@ import { ZIP_FOLDERS, type ZipTree, DEFAULT_HALT, runUntilStoppedAsync } from ".
 import { tokenSimilarity } from "./prediction-engine.js";
 import type { DoorwayLock } from "./doorway-lock.js";
 import type { NextMessagePredictor } from "./next-message.js";
+import { SelfForecast, type Calibration } from "./self-forecast.js";
 
 
 /** Where a prediction is packed for the mesh to read back later. */
@@ -53,6 +54,8 @@ export interface LearnedComparison {
 interface PendingPrediction {
   predicted: string;
   madeAt: number;
+  /** The similarity the mesh expected this guess to reach, made BEFORE the real message was known. */
+  forecast: number;
 }
 
 /**
@@ -62,6 +65,13 @@ interface PendingPrediction {
  */
 export class ContinuousLearner {
   private pending: PendingPrediction | null = null;
+  /** The mesh's running forecast of its own similarity, checked against each comparison (self-forecast.ts). */
+  private readonly selfForecast = new SelfForecast();
+
+  /** How well the mesh has forecast its own guesses so far. Read-only; n = 0 until a guess has been scored. */
+  calibration(): Calibration {
+    return this.selfForecast.calibration();
+  }
 
   /**
    * @param lock  PromptMeshFeed's own DoorwayLock, shared rather than
@@ -113,6 +123,8 @@ export class ContinuousLearner {
     if (outstanding) {
       try {
         comparison = comparePrediction(outstanding.predicted, actualMessage);
+        // Score the forecast that was made before this message arrived. Never throws into the turn.
+        this.selfForecast.record(outstanding.forecast, comparison.similarity);
       } catch {
         // The comparison failing must not stop a fresh prediction from being
         // attempted below -- one bad turn should not end the whole loop.
@@ -136,7 +148,7 @@ export class ContinuousLearner {
       // real message like any other guess (very likely a high-surprise one,
       // which is itself useful signal). Only a thrown predictNext() (the
       // catch below) means no forecast happened at all.
-      this.pending = { predicted, madeAt: Date.now() };
+      this.pending = { predicted, madeAt: Date.now(), forecast: this.selfForecast.forecast() };
     } catch {
       // No forecast for next time is a smaller loss than failing this turn.
     }

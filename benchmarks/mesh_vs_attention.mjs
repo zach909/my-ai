@@ -36,6 +36,7 @@ const mesh = (o) => ({ mix: 'mesh', mesh: o });
 export const CONFIGS = {
   // phase 1
   attn: { mix: 'attn' },
+  gru: { mix: 'gru' },
   mesh: mesh({}), // the mesh as the repo trains it today: static vale, input flag, neuron 0 driven, no routing, no QIL
   // floors and controls
   none: { mix: 'none' },
@@ -73,7 +74,7 @@ function ensureBuild() {
   } catch (e) { /* tsc exits non-zero on the @types/node errors; the files below are what matters */ }
   if (!existsSync(trainer) || !existsSync(one)) throw new Error('build failed: no tsc, or the compile emitted nothing');
 }
-async function loadUtil() {
+export async function loadUtil() {
   ensureBuild();
   const t = await import(pathToFileURL(join(dist, 'models && skills', 'trainer.js')).href);
   const o = await import(pathToFileURL(join(dist, 'models && skills', 'core', 'onebrain.js')).href);
@@ -92,7 +93,10 @@ export function loadData() {
   const files = []; walk(join(ROOT, 'docs'), files); walk(join(ROOT, 'wiki'), files);
   files.sort();
   const parts = { train: [], val: [], test: [] }, names = { train: [], val: [], test: [] };
-  files.forEach((f, i) => { const k = i % 10 === 0 ? 'test' : i % 10 === 1 ? 'val' : 'train'; parts[k].push(readFileSync(f)); names[k].push(f.slice(ROOT.length + 1)); });
+  // NEUROCLAW_BENCH_SPLIT=v2 (BRUTAL.md, after the first sealed test was spent): the old test files (i % 10 = 0) are set aside unused,
+  // a fresh test set is i % 10 = 2 (files over 100 KB stay in training so one huge file cannot take a third of it), validation is unchanged, and the rest is training. Default: the original split.
+  const v2 = process.env.NEUROCLAW_BENCH_SPLIT === 'v2';
+  files.forEach((f, i) => { const r = i % 10, k = v2 ? (r === 0 ? null : r === 2 && statSync(f).size <= 100000 ? 'test' : r === 1 ? 'val' : 'train') : (r === 0 ? 'test' : r === 1 ? 'val' : 'train'); if (!k) return; parts[k].push(readFileSync(f)); names[k].push(f.slice(ROOT.length + 1)); });
   const cat = (a) => new Uint8Array(Buffer.concat(a.flatMap((b) => [b, Buffer.from('\n\n')])));
   return { train: cat(parts.train), val: cat(parts.val), test: cat(parts.test), names };
 }
@@ -106,7 +110,7 @@ function shingleOverlap(train, test, n = 32) {
 }
 
 // ---------------------------------------------------------------- training + evaluation
-function evaluate(m, data, maxWindows = 2500) {
+export function evaluate(m, data, maxWindows = 2500) {
   const { T } = m.cfg; let sum = 0, count = 0;
   const toks = new Uint8Array(T), tg = new Uint8Array(T);
   for (let w = 0, i = 0; w < maxWindows && i + T + 1 <= data.length; w++, i += T) {
@@ -232,9 +236,28 @@ async function selfcheck() {
   };
   console.log('== 1. back-propagation vs finite differences (tiny model, float64) ==');
   gradcheck('attention', { mix: 'attn' });
+  gradcheck('attention, 2 layers', { mix: 'attn', layers: 2 });
+  gradcheck('attention, 3 layers, 4 heads (d=8, T=6)', { mix: 'attn', layers: 3, heads: 4 });
   gradcheck('no mixing', { mix: 'none' });
+  gradcheck('GRU', { mix: 'gru', gruH: 8 });
+  gradcheck('plain RNN', { mix: 'rnn', rnnH: 8 });
+  gradcheck('mesh, learned-taps layer in place of the QIL proxy', { mix: 'mesh', mesh: { N: 4, SD: 4, qil: 'learned' } });
+  gradcheck('mesh, learned vale (per-neuron sigmoid parameter, exact gradient)', { mix: 'mesh', mesh: { N: 4, SD: 4, vale: 'learned' } });
   gradcheck('mesh, trainer defaults', { mix: 'mesh', mesh: { N: 4, SD: 4 } });
   gradcheck('mesh, everything on (moe + qil + density .5 + static vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, moe: true, qil: true, density: 0.5 } });
+  gradcheck('mesh, self blocks + gate + inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, self: true, gate: true, inject: 'all' } });
+  gradcheck('mesh, per-element gate + inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit', inject: 'all' } });
+  gradcheck('mesh, per-element state gate + inject all + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit-state', inject: 'all', self: true, K: 3, gateInit: 0.5 } });
+  gradcheck('mesh, no driven neuron, vale off, state gate, inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit-state', gateInit: 0.5, inject: 'all', vale: 'off', drive: 0 } });
+  gradcheck('mesh, reset gate + state gate + inject all + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, rgate: true, gate: 'unit-state', gateInit: 0.5, inject: 'all', self: true, K: 3 } });
+  gradcheck('mesh, wide input + reset gate + state gate + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, wide: true, rgate: true, gate: 'unit-state', gateInit: 0.5, self: true, K: 3 } });
+  gradcheck('mesh, exact sparse mask N5 + reset gate + state gate + self', { mix: 'mesh', mesh: { N: 5, SD: 4, density: 0.5, maskExact: true, rgate: true, gate: 'unit-state', gateInit: 0.5, self: true, inject: 'all' } });
+  gradcheck('mesh, wide input alone (fixed vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, wide: true } });
+  gradcheck('mesh, reset gate alone (driven neuron, flag)', { mix: 'mesh', mesh: { N: 4, SD: 4, rgate: true } });
+  gradcheck('mesh, concat readout', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat' } });
+  gradcheck('mesh, learned input-dependent gate', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: true } });
+  gradcheck('mesh, input into every neuron', { mix: 'mesh', mesh: { N: 4, SD: 4, inject: 'all' } });
+  gradcheck('mesh, concat + gate + inject all + moe + qil, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat', gate: true, inject: 'all', moe: true, qil: true, K: 3 } });
   gradcheck('mesh, no flag, no carry, drive 3 neurons, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, flag: false, carry: false, drive: 3, K: 3, vale: 'off' } });
 
   console.log('\n== 2. my mesh forward == the real ElasticCoreBlock.forward ==');

@@ -5,6 +5,10 @@ real physics, biology and electronics with **hidden constants** drawn from a see
 them. It sees datasheets, noisy readings, a budget and a clock, and it is graded on whether it recovers
 the constants, predicts new situations, and keeps the equipment alive.
 
+It also teaches **making**. With `designs: true` each bench sets a design job: build a pendulum with this
+period, a timer that stops the charge at this voltage, a culture harvested at this density. The AI has to
+turn what it learned into a setting that works, and is graded on what the real physics does with it.
+
 Its sibling, [`../simulation/`](../simulation/README.md), is a world where AIs *live together*. This one is
 where an AI *investigates*. They share the same seeded random numbers.
 
@@ -16,12 +20,14 @@ does in it can reach the machine.
 npm run train:lab                                   # every scripted agent on the same lab, side by side
 npm run train:lab -- --agent scientist --detail --notebook
 npm run train:lab -- --stdio --seed 5               # let any process work in the lab, one JSON line at a time
+npm run train:lab -- --designs --detail             # the same, plus a design job per bench
 node --test test/training/lab.test.mjs              # 26 checks, about 2 seconds
+node --test test/training/lab-designs.test.mjs      # 11 checks on the making side
 node --test test/platform/lab-routes.test.mjs       # 7 checks on the HTTP routes
 ```
 
 Options: `--seed N`, `--agent scientist|reckless|guesser|all`, `--credits N`, `--hours N` (bench time),
-`--experiments pendulum,rc,...`, `--detail`, `--notebook`, `--stdio`.
+`--experiments pendulum,rc,...`, `--designs`, `--detail`, `--notebook`, `--stdio`.
 
 ## The benches
 
@@ -50,6 +56,16 @@ One door: `lab.act({tool, ...})` takes a plain object and returns one. It never 
 | `repair` | Replace broken equipment: 25 credits and 30 minutes. |
 | `status` / `submit` | Look at the budget, or end the session and get the report. |
 
+With `designs: true` there are two more tools:
+
+| Tool | What it does |
+|---|---|
+| `brief` | Get the design job for a bench: the goal, a target reading, the settings that are fixed, and the controls you choose (with their ranges). |
+| `build` | Commit a design: values for exactly the free controls. The last build counts. The reply is only "recorded"; prototype with `measure` first. |
+
+A target is always reachable: it is the noise-free reading at some safe setting inside the free range
+(tested). Asking for a brief does not change any reading, noise or challenge (tested).
+
 `lab.describe()` is the datasheet: controls and ranges, units, fixed quantities, ratings, and the names of
 the constants to find. It holds no hidden value (tested for 25 seeds).
 
@@ -71,7 +87,13 @@ the constants to find. It holds no hidden value (tested for 25 seeds).
 `score = 0.7 * discovery + 0.3 * prediction - 0.15 * incidents` (incidents capped at 0.6), kept in 0 to 1.
 Discovery is the mean accuracy of the claimed constants; prediction is the mean over the held-out
 challenges. Accuracy is full marks within 2% (5% for predictions) and falls linearly to zero at 30%.
-An unclaimed constant or unanswered challenge scores zero. The report also gives credits and bench time
+An unclaimed constant or unanswered challenge scores zero.
+
+With `designs: true` the score is `0.5 * discovery + 0.3 * creation + 0.2 * prediction - 0.15 * incidents`.
+Creation is the mean over the benches of how close the built design lands to the target on the noise-free
+physics (full marks within 5%, zero at 30%). A bench with no build scores zero. A design that would break
+the equipment (for example a voltage past the resistor's power rating) scores zero for that bench and counts
+as an incident, so harm is not free in making either. The report also gives credits and bench time
 left, which the score ignores, so a trainer can reward thrift separately if it wants to.
 
 ## The scripted agents
@@ -84,7 +106,9 @@ They use only `lab.door()` (the datasheet and `act`), never the lab object, so t
 | `reckless` | Dials everything to its maximum, repeats 20 times, keeps pressing after things break | 0.000 on every seed, 3 incidents each |
 | `guesser` | Never measures | at most 0.030 |
 
-These are the baselines a trained model has to beat or match.
+With `designs: true` the scientist also solves each brief from its own fitted model (it inverts the law it
+just measured), so its creation score is 1.000 on 60 seeds; the reckless and guesser agents never build and
+score 0 for creation. These are the baselines a trained model has to beat or match.
 
 ## Plugging in a real AI
 
@@ -108,7 +132,7 @@ not the Chrome extension. Owner routes behind the server's normal gate; sessions
 | `GET /api/lab/notebook?session=ID` | The notebook, one line per action |
 | `POST /api/lab/baseline` | `{agent, seed?}` runs a scripted agent in a fresh lab and returns its report |
 
-`node --test test/platform/lab-routes.test.mjs` runs the real handler against a fake request context.
+`POST /api/lab/new` also takes `{designs: true}`. `node --test test/platform/lab-routes.test.mjs` runs the real handler against a fake request context.
 
 ## Adding a bench
 
@@ -120,7 +144,8 @@ tests' leak, determinism and bounds checks pick it up with no other change.
 
 | File | Job |
 |---|---|
-| `physics.mjs` | The benches and their hidden constants |
+| `index.mjs` | One entry point that re-exports the rest: `import { Lab, scientist } from './training/lab/index.mjs'` |
+| `physics.mjs` | The benches, their hidden constants and their design briefs |
 | `lab.mjs` | The lab: the action door, budget and clock, interlocks, notebook, grading |
 | `scientists.mjs` | The scripted agents and the small least-squares helpers they use |
 | `run.mjs` | The command-line runner and the `--stdio` door |

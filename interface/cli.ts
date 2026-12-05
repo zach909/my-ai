@@ -135,6 +135,7 @@ export class CLI {
         this.rl?.prompt(); return;
       }
       if (lower.startsWith('search ')) { this.handleSearch(trimmed.slice(7)); this.rl?.prompt(); return; }
+      if (lower.startsWith('builder nsearch ')) { this.handleNetSearchGenerate(trimmed.slice(16)); this.rl?.prompt(); return; }
       if (lower.startsWith('nsearch ')) { this.handleNetSearchGenerate(trimmed.slice(8)); this.rl?.prompt(); return; }
       if (lower.startsWith('build ')) { this.handleBuild(trimmed.slice(6)); this.rl?.prompt(); return; }
       // Async commands: queue so they run sequentially (prevents race when stdin is piped)
@@ -177,7 +178,7 @@ export class CLI {
     console.log(`    ${this.colorize(GREEN, 'trace')} ${this.colorize(YELLOW, '<id> <dim>')} ${this.colorize(GRAY, 'Symbolic trace of a hyperdimensional neuron')}`);
     console.log(`    ${this.colorize(GREEN, 'train')} ${this.colorize(YELLOW, '<text>')}    ${this.colorize(GRAY, 'Train LLM on custom text')}`);
     console.log(`    ${this.colorize(GREEN, 'search')} ${this.colorize(YELLOW, '<query>')}  ${this.colorize(GRAY, 'Search neurons by name/label')}`);
-    console.log(`    ${this.colorize(GREEN, 'nsearch')} ${this.colorize(YELLOW, '<query>')} ${this.colorize(GRAY, 'Net Search: semantic match + generate a network')}`);
+    console.log(`    ${this.colorize(GREEN, 'nsearch')} ${this.colorize(YELLOW, '<query>')} ${this.colorize(GRAY, 'Net Search (extension builder; also: builder nsearch <query>): semantic match + generate a network')}`);
     console.log(`    ${this.colorize(GREEN, 'neuri')} ${this.colorize(YELLOW, '<code>')}    ${this.colorize(GRAY, 'Run NeuriLang neuron definition')}`);
     console.log(`    ${this.colorize(GREEN, 'build')} ${this.colorize(YELLOW, '<name>')}    ${this.colorize(GRAY, 'Create a new extension project')}`);
     console.log(`    ${this.colorize(GREEN, 'plugins')}         ${this.colorize(GRAY, 'List all plugins and skills')}`);
@@ -204,13 +205,14 @@ export class CLI {
     console.log(`    ${this.colorize(GREEN, '✓')} Generations: ${stats.generationCount}`);
     if (this.multiDesktop) {
       const ws = this.multiDesktop.getAiWorkspace();
-      const gnome = this.multiDesktop.isGnomeAvailable();
+      const real = this.multiDesktop.hasRealWorkspaces();
+      const label = this.multiDesktop.getDesktopLabel();
       const xinput = this.multiDesktop.hasXinput();
       const current = this.multiDesktop.getCurrentDesktop();
       const wsActive = ws === 'active';
-      console.log(`    ${wsActive ? this.colorize(GREEN, '✓') : this.colorize(YELLOW, '○')} Multi-desktop: ${wsActive ? `AI on workspace ${current}` : 'not initialized'} ${gnome ? '(GNOME)' : '(simulated)'}`);
+      console.log(`    ${wsActive ? this.colorize(GREEN, '✓') : this.colorize(YELLOW, '○')} Multi-desktop: ${wsActive ? `AI on workspace ${current}` : 'not initialized'} (${label})`);
       console.log(`    ${xinput ? this.colorize(GREEN, '✓') : this.colorize(GRAY, '○')} Xinput: ${xinput ? 'available' : 'not available'}`);
-      if (gnome) console.log(`    ${this.colorize(GRAY, '  Current desktop:')} ${current}${current === 'ai' ? this.colorize(CYAN, ' ← AI') : ''}`);
+      if (real) console.log(`    ${this.colorize(GRAY, '  Current desktop:')} ${current}${current === 'ai' ? this.colorize(CYAN, ' ← AI') : ''}`);
     }
     // Section 26: SystemAccess is threaded through from main.ts on the live
     // path, but only getMultiDesktop() was ever called on it -- its own
