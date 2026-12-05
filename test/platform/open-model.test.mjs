@@ -30,6 +30,7 @@ const { PieceTable } = await import(dist('models && skills/core/open-model/token
 const { OpenModel } = await import(dist('models && skills/core/open-model/model.js'));
 const { chatIds } = await import(dist('models && skills/core/open-model/chat-format.js'));
 const { turnsFromHistory, cleanAppLines, chosenModel } = await import(dist('models && skills/core/open-model/open-brain.js'));
+const awaitedIslands = await import(dist('models && skills/core/open-model/islands.js'));
 
 /** Deterministic pseudo-random numbers. */
 function rng(seed) {
@@ -118,8 +119,8 @@ function byteChars() {
   return Array.from({ length: 256 }, (_, b) => (keep.includes(b) ? String.fromCharCode(b) : String.fromCharCode(256 + extra++)));
 }
 
-/** A tiny random Qwen3-shaped model, as a GGUF file. */
-function tinyModel(file) {
+/** A tiny random Qwen3-shaped model, as a GGUF file. With `moe`, the same model with its feed-forward copied into `moe.experts` identical expert islands. */
+function tinyModel(file, moe = null) {
   const r = rng(7);
   const bytes = byteChars();
   const merges = ['h e', 'l l', 'he ll', 'Ġ w', 'o r', 'Ġw or'];
@@ -134,7 +135,20 @@ function tinyModel(file) {
   ];
   for (let l = 0; l < layers; l++) {
     const b = `blk.${l}.`;
+    const gate = mat(ffn, dim), up = mat(ffn, dim), down = mat(dim, ffn);
+    const stack = (m, n) => { const out = new Float32Array(m.length * n); for (let e = 0; e < n; e++) out.set(m, e * m.length); return out; };
+    const ffnTensors = moe ? [
+      { name: `${b}ffn_gate_inp.weight`, dims: [dim, moe.experts], type: GGML_TYPE.F32, values: Float32Array.from({ length: moe.experts * dim }, (_, i) => Math.sin(i * 1.7 + l)) },
+      { name: `${b}ffn_gate_exps.weight`, dims: [dim, ffn, moe.experts], type: GGML_TYPE.Q8_0, values: stack(gate, moe.experts) },
+      { name: `${b}ffn_up_exps.weight`, dims: [dim, ffn, moe.experts], type: GGML_TYPE.Q8_0, values: stack(up, moe.experts) },
+      { name: `${b}ffn_down_exps.weight`, dims: [ffn, dim, moe.experts], type: GGML_TYPE.Q8_0, values: stack(down, moe.experts) },
+    ] : [
+      { name: `${b}ffn_gate.weight`, dims: [dim, ffn], type: GGML_TYPE.Q8_0, values: gate },
+      { name: `${b}ffn_up.weight`, dims: [dim, ffn], type: GGML_TYPE.Q8_0, values: up },
+      { name: `${b}ffn_down.weight`, dims: [ffn, dim], type: GGML_TYPE.Q8_0, values: down },
+    ];
     tensors.push(
+      ...ffnTensors,
       { name: `${b}attn_norm.weight`, dims: [dim], type: GGML_TYPE.F32, values: ones(dim) },
       { name: `${b}ffn_norm.weight`, dims: [dim], type: GGML_TYPE.F32, values: ones(dim) },
       { name: `${b}attn_q_norm.weight`, dims: [hd], type: GGML_TYPE.F32, values: ones(hd) },
@@ -143,23 +157,22 @@ function tinyModel(file) {
       { name: `${b}attn_k.weight`, dims: [dim, kv * hd], type: GGML_TYPE.Q8_0, values: mat(kv * hd, dim) },
       { name: `${b}attn_v.weight`, dims: [dim, kv * hd], type: GGML_TYPE.F32, values: mat(kv * hd, dim) },
       { name: `${b}attn_output.weight`, dims: [heads * hd, dim], type: GGML_TYPE.Q8_0, values: mat(dim, heads * hd) },
-      { name: `${b}ffn_gate.weight`, dims: [dim, ffn], type: GGML_TYPE.Q8_0, values: mat(ffn, dim) },
-      { name: `${b}ffn_up.weight`, dims: [dim, ffn], type: GGML_TYPE.Q8_0, values: mat(ffn, dim) },
-      { name: `${b}ffn_down.weight`, dims: [ffn, dim], type: GGML_TYPE.Q8_0, values: mat(dim, ffn) },
     );
   }
+  const arch = moe ? 'qwen3moe' : 'qwen3';
   const metadata = {
-    'general.architecture': 'qwen3',
+    'general.architecture': arch,
     'general.name': 'tiny',
-    'qwen3.block_count': layers,
-    'qwen3.context_length': 512,
-    'qwen3.embedding_length': dim,
-    'qwen3.feed_forward_length': ffn,
-    'qwen3.attention.head_count': heads,
-    'qwen3.attention.head_count_kv': kv,
-    'qwen3.attention.key_length': hd,
-    'qwen3.rope.freq_base': 10000.5,
-    'qwen3.attention.layer_norm_rms_epsilon': 0.000001,
+    [`${arch}.block_count`]: layers,
+    [`${arch}.context_length`]: 512,
+    [`${arch}.embedding_length`]: dim,
+    [`${arch}.feed_forward_length`]: ffn,
+    [`${arch}.attention.head_count`]: heads,
+    [`${arch}.attention.head_count_kv`]: kv,
+    [`${arch}.attention.key_length`]: hd,
+    [`${arch}.rope.freq_base`]: 10000.5,
+    [`${arch}.attention.layer_norm_rms_epsilon`]: 0.000001,
+    ...(moe ? { [`${arch}.expert_count`]: moe.experts, [`${arch}.expert_used_count`]: moe.used } : {}),
     'tokenizer.ggml.model': 'gpt2',
     'tokenizer.ggml.tokens': tokens,
     'tokenizer.ggml.token_type': types,
@@ -175,6 +188,10 @@ const ggufFile = path.join(work, 'tiny.gguf');
 const modelDir = path.join(work, 'tiny');
 const built = tinyModel(ggufFile);
 convertGgufToText(ggufFile, modelDir, 'test model');
+const moeFile = path.join(work, 'tiny-moe.gguf');
+const moeDir = path.join(work, 'tiny-moe');
+tinyModel(moeFile, { experts: 4, used: 2 });
+convertGgufToText(moeFile, moeDir, 'test moe');
 process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 
 test('the WebAssembly kernel computes exactly what plain JavaScript does', () => {
@@ -284,4 +301,30 @@ test('NEUROCLAW_OPEN_MODEL chooses the model or turns it off', () => {
     if (before === undefined) delete process.env.NEUROCLAW_OPEN_MODEL;
     else process.env.NEUROCLAW_OPEN_MODEL = before;
   }
+});
+
+test('a mixture of experts becomes islands that add into one output: identical islands answer exactly like the dense model', () => {
+  const { growIsland, listIslands } = awaitedIslands;
+  assert.ok(existsSync(path.join(moeDir, 'islands', 'blk.0', 'expert.000', 'gate.txt')), 'each expert is its own folder');
+  assert.equal(listIslands(moeDir, 1).length, 4);
+  const dense = new OpenModel(modelDir, { threads: 1 });
+  const moe = new OpenModel(moeDir, { threads: 1 });
+  const text = 'hello world hello world';
+  const a = dense.score(text), b = moe.score(text);
+  assert.ok(Math.abs(a.nll - b.nll) < 1e-3, `dense ${a.nll} vs islands ${b.nll}`);
+  const prompt = [5, 9, 40, 41, 77, 100];
+  assert.equal(moe.generate(prompt, { maxTokens: 10, temperature: 0, repeatPenalty: 1 }).text, dense.generate(prompt, { maxTokens: 10, temperature: 0, repeatPenalty: 1 }).text);
+  const uses = moe.islandUses();
+  assert.equal(uses.length, 2);
+  assert.ok(uses[0].reduce((s, i) => s + i.uses, 0) > 0, 'the router sends pieces to islands');
+  dense.close();
+  // a grown island is silent: the answers do not change at all
+  const before = moe.score(text);
+  moe.close();
+  const grown = growIsland(moeDir, 0);
+  assert.ok(existsSync(path.join(grown, 'island.txt')) && readFileSync(path.join(grown, 'island.txt'), 'utf8').includes('bias -1000000000'));
+  const after = new OpenModel(moeDir, { threads: 1 });
+  assert.equal(after.islandUses()[0].length, 5);
+  assert.equal(after.score(text).nll, before.nll);
+  after.close();
 });

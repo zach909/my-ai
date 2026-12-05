@@ -16,14 +16,24 @@ import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
 import { PieceTable } from "./tokenizer.js";
-import { matrixShape, readConfig, readMatrixInto, readMerges, readTokens, readVector, type ModelConfig } from "./text-weights.js";
+import { existsSync, readdirSync } from "node:fs";
+import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
 interface Mat { w: number; s: number; rows: number; cols: number }
+/** One expert island: its own gate+up and down matrices, its folder, and how the router reaches it. */
+interface Island { dir: string; info: IslandInfo; gateUp: Mat; down: Mat; uses: number }
 interface Layer {
   attnNorm: Float32Array; ffnNorm: Float32Array; qNorm: Float32Array | null; kNorm: Float32Array | null;
-  qkv: Mat; o: Mat; gateUp: Mat; down: Mat;
+  qkv: Mat; o: Mat;
+  /** Dense models: one feed-forward block. */
+  gateUp: Mat | null; down: Mat | null;
+  /** Mixture-of-experts models: the router (one row per island) and the islands. */
+  router: Mat | null; islands: Island[];
   kCache: Float32Array; vCache: Float32Array;
 }
+
+/** Architectures model.ts runs. */
+export const RUNNABLE = ["qwen3", "qwen3moe", "granitemoe", "granite", "llama"];
 
 export interface SampleOptions {
   maxTokens?: number;
@@ -76,8 +86,10 @@ export class OpenModel {
    */
   constructor(dir: string, opts: { threads?: number; maxContext?: number; forceJs?: boolean } = {}) {
     const c = (this.config = readConfig(dir));
-    if (c.architecture !== "qwen3") throw new Error(`architecture ${c.architecture} is not supported`);
-    this.pieces = new PieceTable(readTokens(dir), readMerges(dir), c.markerIds);
+    if (!RUNNABLE.includes(c.architecture)) throw new Error(`architecture ${c.architecture} is not supported`);
+    this.pieces = new PieceTable(readTokens(dir), readMerges(dir), c.markerIds, c.pretokenizer);
+    const moe = c.experts > 0;
+    const effn = c.expertFfnDim;
     this.maxContext = Math.min(opts.maxContext ?? 4096, c.contextLength);
     const qDim = c.heads * c.headDim;
     const kvDim = c.kvHeads * c.headDim;
@@ -86,15 +98,29 @@ export class OpenModel {
     let top = 0;
     const take = (bytes: number) => { const at = top; top += Math.ceil(bytes / 64) * 64; return at; };
     const mat = (rows: number, cols: number): Mat => ({ rows, cols, w: take(rows * cols), s: take((rows * cols / GROUP) * 4) });
-    const plan: Array<{ qkv: Mat; o: Mat; gateUp: Mat; down: Mat }> = [];
+    const plan: Array<{ qkv: Mat; o: Mat; gateUp: Mat | null; down: Mat | null; router: Mat | null; islands: Island[] }> = [];
     for (let l = 0; l < c.layers; l++) {
-      plan.push({ qkv: mat(qDim + 2 * kvDim, c.dim), o: mat(c.dim, qDim), gateUp: mat(2 * c.ffnDim, c.dim), down: mat(c.dim, c.ffnDim) });
+      const islands: Island[] = [];
+      if (moe) {
+        const root = path.join(dir, "islands", `blk.${l}`);
+        const names = existsSync(root) ? readdirSync(root).filter((n) => n.startsWith("expert.")).sort() : [];
+        for (const n of names) {
+          const idir = path.join(root, n);
+          islands.push({ dir: idir, info: readIsland(idir), gateUp: mat(2 * effn, c.dim), down: mat(c.dim, effn), uses: 0 });
+        }
+        if (islands.length === 0) throw new Error(`layer ${l} has no expert islands`);
+      }
+      plan.push({
+        qkv: mat(qDim + 2 * kvDim, c.dim), o: mat(c.dim, qDim),
+        gateUp: moe ? null : mat(2 * c.ffnDim, c.dim), down: moe ? null : mat(c.dim, c.ffnDim),
+        router: moe ? mat(c.experts, c.dim) : null, islands,
+      });
     }
     const [vocabRows] = matrixShape(dir, "token_embd.weight");
     const embed = mat(vocabRows, c.dim);
     const output = c.tiedOutput ? embed : mat(...matrixShape(dir, "output.weight"));
-    const maxCols = Math.max(c.dim, qDim, c.ffnDim);
-    const maxRows = Math.max(qDim + 2 * kvDim, 2 * c.ffnDim, c.dim);
+    const maxCols = Math.max(c.dim, qDim, c.ffnDim, effn);
+    const maxRows = Math.max(qDim + 2 * kvDim, 2 * c.ffnDim, 2 * effn, c.dim, c.experts);
     this.xq = take(PREFILL_CHUNK * maxCols);
     this.xs = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
     this.y = take(Math.max(PREFILL_CHUNK * maxRows, output.rows) * 4);
@@ -118,6 +144,14 @@ export class OpenModel {
         new Float32Array(this.kernel.memory.buffer, m.s + rowOffset * ng * 4, rows * ng));
       return rows;
     };
+    const loadFile = (m: Mat, file: string, rowOffset = 0) => {
+      const [rows, cols] = matrixFileShape(file);
+      if (cols !== m.cols) throw new Error(`${file}: ${cols} columns, expected ${m.cols}`);
+      const ng = cols / GROUP;
+      readMatrixFileInto(file,
+        new Int8Array(this.kernel.memory.buffer, m.w + rowOffset * cols, rows * cols),
+        new Float32Array(this.kernel.memory.buffer, m.s + rowOffset * ng * 4, rows * ng));
+    };
     const vec = (name: string) => readVector(dir, name);
     const has = (name: string) => { try { readVector(dir, name); return true; } catch { return false; } };
     for (let l = 0; l < c.layers; l++) {
@@ -127,9 +161,19 @@ export class OpenModel {
       load(p.qkv, `${b}attn_k.weight`, qDim);
       load(p.qkv, `${b}attn_v.weight`, qDim + kvDim);
       load(p.o, `${b}attn_output.weight`);
-      load(p.gateUp, `${b}ffn_gate.weight`, 0);
-      load(p.gateUp, `${b}ffn_up.weight`, c.ffnDim);
-      load(p.down, `${b}ffn_down.weight`);
+      if (p.gateUp && p.down) {
+        load(p.gateUp, `${b}ffn_gate.weight`, 0);
+        load(p.gateUp, `${b}ffn_up.weight`, c.ffnDim);
+        load(p.down, `${b}ffn_down.weight`);
+      } else {
+        // The router has one row per island the model came with; a grown island adds no row (its score is its bias).
+        load(p.router!, `${b}ffn_gate_inp.weight`);
+        for (const isl of p.islands) {
+          loadFile(isl.gateUp, path.join(isl.dir, "gate.txt"), 0);
+          loadFile(isl.gateUp, path.join(isl.dir, "up.txt"), effn);
+          loadFile(isl.down, path.join(isl.dir, "down.txt"));
+        }
+      }
       this.layers.push({
         ...p,
         attnNorm: vec(`${b}attn_norm.weight`),
@@ -145,9 +189,23 @@ export class OpenModel {
     this.embed = embed;
     this.output = output;
     this.outNorm = vec("output_norm.weight");
+    if (moe && c.expertsUsed < 1) throw new Error("mixture-of-experts model without an expert count per piece");
     this.ropeInv = new Float32Array(c.headDim / 2);
     for (let i = 0; i < c.headDim / 2; i++) this.ropeInv[i] = Math.pow(c.ropeBase, (-2 * i) / c.headDim);
-    void path;
+  }
+
+  /** How often each island answered since loading, per layer. */
+  islandUses(): Array<Array<{ index: number; uses: number; bias: number; origin: string }>> {
+    return this.layers.map((L) => L.islands.map((i) => ({ index: i.info.index, uses: i.info.uses + i.uses, bias: i.info.bias, origin: i.info.origin })));
+  }
+
+  /** Write the use counts into each island.txt. */
+  saveIslandUses(): void {
+    for (const L of this.layers) for (const i of L.islands) {
+      i.info = { ...i.info, uses: i.info.uses + i.uses };
+      i.uses = 0;
+      writeIsland(i.dir, i.info);
+    }
   }
 
   close(): void {
@@ -208,6 +266,16 @@ export class OpenModel {
 
   private rope(v: Float32Array, off: number, pos: number): void {
     const half = this.config.headDim / 2;
+    if (this.config.ropeStyle === "norm") {
+      for (let i = 0; i < half; i++) {
+        const a = pos * this.ropeInv[i];
+        const cos = Math.cos(a), sin = Math.sin(a);
+        const x0 = v[off + 2 * i], x1 = v[off + 2 * i + 1];
+        v[off + 2 * i] = x0 * cos - x1 * sin;
+        v[off + 2 * i + 1] = x0 * sin + x1 * cos;
+      }
+      return;
+    }
     for (let i = 0; i < half; i++) {
       const a = pos * this.ropeInv[i];
       const cos = Math.cos(a), sin = Math.sin(a);
@@ -226,9 +294,15 @@ export class OpenModel {
     const n = ids.length;
     const dim = c.dim, hd = c.headDim, qDim = c.heads * hd, kvDim = c.kvHeads * hd, ffn = c.ffnDim;
     const group = c.heads / c.kvHeads;
-    const scale = 1 / Math.sqrt(hd);
+    const scale = c.attnScale > 0 ? c.attnScale : 1 / Math.sqrt(hd);
+    const rs = c.residualScale;
     this.ensureCache(start + n);
-    const xs: Float32Array[] = ids.map((id) => { const x = new Float32Array(dim); this.embedRow(id, x); return x; });
+    const xs: Float32Array[] = ids.map((id) => {
+      const x = new Float32Array(dim);
+      this.embedRow(id, x);
+      if (c.embedScale !== 1) for (let i = 0; i < dim; i++) x[i] *= c.embedScale;
+      return x;
+    });
     const tmp = new Float32Array(Math.max(dim, qDim, ffn));
     const att = new Float32Array(qDim);
     const scores = new Float32Array(start + n);
@@ -279,25 +353,89 @@ export class OpenModel {
         this.quantizeRow(att, t, qDim);
       }
       this.mm(L.o, n);
-      for (let t = 0; t < n; t++) { const x = xs[t]; const r = y0 + t * dim; for (let i = 0; i < dim; i++) x[i] += F[r + i]; }
-      for (let t = 0; t < n; t++) { this.rmsnorm(tmp, xs[t], L.ffnNorm); this.quantizeRow(tmp, t, dim); }
-      this.mm(L.gateUp, n);
-      for (let t = 0; t < n; t++) {
-        const r = y0 + t * 2 * ffn;
-        for (let i = 0; i < ffn; i++) {
-          const g = F[r + i];
-          tmp[i] = (g / (1 + Math.exp(-g))) * F[r + ffn + i];
+      for (let t = 0; t < n; t++) { const x = xs[t]; const r = y0 + t * dim; for (let i = 0; i < dim; i++) x[i] += rs * F[r + i]; }
+      if (L.gateUp && L.down) {
+        for (let t = 0; t < n; t++) { this.rmsnorm(tmp, xs[t], L.ffnNorm); this.quantizeRow(tmp, t, dim); }
+        this.mm(L.gateUp, n);
+        for (let t = 0; t < n; t++) {
+          const r = y0 + t * 2 * ffn;
+          for (let i = 0; i < ffn; i++) {
+            const g = F[r + i];
+            tmp[i] = (g / (1 + Math.exp(-g))) * F[r + ffn + i];
+          }
+          this.quantizeRow(tmp, t, ffn);
         }
-        this.quantizeRow(tmp, t, ffn);
+        this.mm(L.down, n);
+        for (let t = 0; t < n; t++) { const x = xs[t]; const r = y0 + t * dim; for (let i = 0; i < dim; i++) x[i] += rs * F[r + i]; }
+      } else {
+        this.islandsForward(L, xs, rs);
       }
-      this.mm(L.down, n);
-      for (let t = 0; t < n; t++) { const x = xs[t]; const r = y0 + t * dim; for (let i = 0; i < dim; i++) x[i] += F[r + i]; }
     }
+    this.lastHidden = xs[n - 1];
     if (!wantLogits) return null;
     this.rmsnorm(tmp, xs[n - 1], this.outNorm);
+    this.lastNormed = tmp.slice(0, dim);
     this.quantizeRow(tmp, 0, dim);
     this.mm(this.output, 1);
-    return F.slice(y0, y0 + this.output.rows);
+    const logits = F.slice(y0, y0 + this.output.rows);
+    if (c.logitScale !== 1) for (let i = 0; i < logits.length; i++) logits[i] /= c.logitScale;
+    return logits;
+  }
+
+  /** The last piece's state after every layer (before the final norm), and after the final norm. */
+  lastHidden: Float32Array | null = null;
+  lastNormed: Float32Array | null = null;
+
+  /**
+   * The mixture-of-experts feed-forward: each piece is scored by the router,
+   * its best `expertsUsed` islands answer, and their answers are added into
+   * the same output, weighted by the router's softmax over the chosen ones.
+   * Islands never see each other; each is its own pair of matrices.
+   */
+  private islandsForward(L: Layer, xs: Float32Array[], rs: number): void {
+    const c = this.config;
+    const n = xs.length, dim = c.dim, effn = c.expertFfnDim, k = c.expertsUsed;
+    const F = this.F, y0 = this.y >> 2;
+    const normed = xs.map((x) => { const v = new Float32Array(dim); this.rmsnorm(v, x, L.ffnNorm); return v; });
+    // route
+    for (let t = 0; t < n; t++) this.quantizeRow(normed[t], t, dim);
+    this.mm(L.router!, n);
+    const routerRows = L.router!.rows;
+    const chosen: Array<Array<[number, number]>> = []; // per piece: [island, weight]
+    for (let t = 0; t < n; t++) {
+      const scores = L.islands.map((isl) => (isl.info.index < routerRows ? F[y0 + t * routerRows + isl.info.index] : 0) + isl.info.bias);
+      const order = scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).slice(0, Math.min(k, scores.length));
+      const max = scores[order[0]];
+      const e = order.map((i) => Math.exp(scores[i] - max));
+      const sum = e.reduce((a, b) => a + b, 0);
+      chosen.push(order.map((i, j) => [i, e[j] / sum]));
+    }
+    const out = xs.map(() => new Float32Array(dim));
+    const act = new Float32Array(effn);
+    for (let i = 0; i < L.islands.length; i++) {
+      const who: Array<[number, number]> = [];
+      for (let t = 0; t < n; t++) for (const [isl, w] of chosen[t]) if (isl === i) who.push([t, w]);
+      if (who.length === 0) continue;
+      const isl = L.islands[i];
+      isl.uses += who.length;
+      who.forEach(([t], row) => this.quantizeRow(normed[t], row, dim));
+      this.mm(isl.gateUp, who.length);
+      const acts: Float32Array[] = [];
+      for (let row = 0; row < who.length; row++) {
+        const r = y0 + row * 2 * effn;
+        for (let j = 0; j < effn; j++) { const g = F[r + j]; act[j] = (g / (1 + Math.exp(-g))) * F[r + effn + j]; }
+        acts.push(act.slice());
+      }
+      acts.forEach((a, row) => this.quantizeRow(a, row, effn));
+      this.mm(isl.down, who.length);
+      for (let row = 0; row < who.length; row++) {
+        const [t, w] = who[row];
+        const r = y0 + row * dim;
+        const o = out[t];
+        for (let j = 0; j < dim; j++) o[j] += w * F[r + j];
+      }
+    }
+    for (let t = 0; t < n; t++) { const x = xs[t], o = out[t]; for (let j = 0; j < dim; j++) x[j] += rs * o[j]; }
   }
 
   /**

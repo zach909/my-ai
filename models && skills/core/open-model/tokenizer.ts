@@ -43,6 +43,24 @@ const SPLIT = new RegExp(
   "gu",
 );
 
+// The GPT-2 rule (with digits cut one by one, as Granite's "refact" rule does):
+// contractions, an optional space plus letters, single digits, an optional
+// space plus punctuation, and spaces.
+const SPLIT_GPT2 = new RegExp(
+  "\\p{N}" +
+    "|'(?:s|t|re|ve|m|ll|d)" +
+    "| ?\\p{L}+" +
+    "| ?[^\\s\\p{L}\\p{N}]+" +
+    "|\\s+(?!\\S)" +
+    "|\\s+",
+  "gu",
+);
+
+/** The split rule for a model's "pretokenizer" name. */
+export function splitRule(name: string): RegExp {
+  return /^qwen/i.test(name) ? SPLIT : SPLIT_GPT2;
+}
+
 export class PieceTable {
   readonly size: number;
   private readonly ids = new Map<string, number>();
@@ -53,7 +71,10 @@ export class PieceTable {
   /** Pieces that are markers (like the start of a turn), not text. */
   private readonly markers = new Set<number>();
 
-  constructor(readonly tokens: string[], merges: string[], markerIds: number[] = []) {
+  private readonly split: RegExp;
+
+  constructor(readonly tokens: string[], merges: string[], markerIds: number[] = [], pretokenizer = "qwen2") {
+    this.split = splitRule(pretokenizer);
     this.size = tokens.length;
     tokens.forEach((t, i) => this.ids.set(t, i));
     merges.forEach((m, i) => this.ranks.set(m, i));
@@ -69,7 +90,7 @@ export class PieceTable {
   /** Text to piece ids. Markers typed inside the text are NOT honoured: they stay plain text. */
   encode(text: string): number[] {
     const out: number[] = [];
-    for (const m of text.normalize("NFC").matchAll(SPLIT)) {
+    for (const m of text.normalize("NFC").matchAll(this.split)) {
       const word = m[0];
       let pieces = this.cache.get(word);
       if (!pieces) {

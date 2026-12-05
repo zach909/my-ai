@@ -116,6 +116,19 @@ export interface ModelConfig {
   tiedOutput: boolean;
   eosIds: number[];
   markerIds: number[];
+  /** "neox" pairs dimension i with i+half (Qwen); "norm" pairs 2i with 2i+1 (Llama, Granite). */
+  ropeStyle: "neox" | "norm";
+  /** Granite's scalings (1 when the model has none). attnScale 0 means 1/sqrt(headDim). */
+  embedScale: number;
+  residualScale: number;
+  attnScale: number;
+  logitScale: number;
+  /** Mixture of experts: how many expert islands per layer (0 = a dense model) and how many answer each piece. */
+  experts: number;
+  expertsUsed: number;
+  expertFfnDim: number;
+  /** How text is cut into words before merging (tokenizer.ts): "qwen2" or "gpt2". */
+  pretokenizer: string;
 }
 
 export function writeConfig(dir: string, c: ModelConfig): void {
@@ -134,6 +147,7 @@ export function readConfig(dir: string): ModelConfig {
     if (!Number.isFinite(v)) throw new Error(`config.txt: ${k} is missing or not a number`);
     return v;
   };
+  const opt = (k: string, d: number) => (raw[k] !== undefined && Number.isFinite(Number(raw[k])) ? Number(raw[k]) : d);
   const list = (k: string) => (raw[k] ? raw[k].split(",").filter(Boolean).map(Number) : []);
   return {
     architecture: raw.architecture ?? "",
@@ -151,11 +165,28 @@ export function readConfig(dir: string): ModelConfig {
     tiedOutput: raw.tiedOutput === "true",
     eosIds: list("eosIds"),
     markerIds: list("markerIds"),
+    ropeStyle: raw.ropeStyle === "norm" ? "norm" : "neox",
+    embedScale: opt("embedScale", 1),
+    residualScale: opt("residualScale", 1),
+    attnScale: opt("attnScale", 0),
+    logitScale: opt("logitScale", 1),
+    experts: opt("experts", 0),
+    expertsUsed: opt("expertsUsed", 0),
+    expertFfnDim: opt("expertFfnDim", 0),
+    pretokenizer: raw.pretokenizer ?? "qwen2",
   };
 }
 
 /** Architectures the runner (model.ts) knows how to run. */
-export const SUPPORTED_ARCHITECTURES = ["qwen3"];
+export const SUPPORTED_ARCHITECTURES = ["qwen3", "qwen3moe", "granitemoe", "granite", "llama"];
+
+/** Mixture-of-experts tensors in a GGUF file: each holds every expert of one layer, stacked. */
+const EXPERT_TENSORS: Array<[string, string]> = [["ffn_gate_exps", "gate"], ["ffn_up_exps", "up"], ["ffn_down_exps", "down"]];
+
+/** The folder of one expert island: islands/blk.<layer>/expert.<index>/ */
+export function islandDir(modelDir: string, layer: number, index: number): string {
+  return path.join(modelDir, "islands", `blk.${layer}`, `expert.${String(index).padStart(3, "0")}`);
+}
 
 /**
  * Convert a downloaded GGUF file into a text model folder. Writes into
@@ -177,6 +208,8 @@ export function convertGgufToText(ggufPath: string, dir: string, source: string,
   const eosIds = [eos, tokens.indexOf("<|im_end|>"), tokens.indexOf("<|endoftext|>")].filter((v, i, a) => v >= 0 && a.indexOf(v) === i);
   const dim = Number(k("embedding_length"));
   const heads = Number(k("attention.head_count"));
+  const experts = Number(k("expert_count") ?? 0);
+  const firstExperts = f.tensors.get("blk.0.ffn_gate_exps.weight");
   const config: ModelConfig = {
     architecture: arch,
     name: String(md.get("general.name") ?? arch),
@@ -193,6 +226,15 @@ export function convertGgufToText(ggufPath: string, dir: string, source: string,
     tiedOutput: !f.tensors.has("output.weight"),
     eosIds,
     markerIds,
+    ropeStyle: arch.startsWith("qwen") ? "neox" : "norm",
+    embedScale: Number(k("embedding_scale") ?? 1),
+    residualScale: Number(k("residual_scale") ?? 1),
+    attnScale: Number(k("attention.scale") ?? 0),
+    logitScale: Number(k("logit_scale") ?? 1),
+    experts,
+    expertsUsed: Number(k("expert_used_count") ?? 0),
+    expertFfnDim: firstExperts ? firstExperts.dims[1] : 0,
+    pretokenizer: String(md.get("tokenizer.ggml.pre") ?? "gpt2"),
   };
 
   const partial = `${dir}.partial`;
@@ -205,6 +247,23 @@ export function convertGgufToText(ggufPath: string, dir: string, source: string,
 
   let done = 0;
   for (const t of f.tensors.values()) {
+    const exp = /^blk\.(\d+)\.(ffn_gate_exps|ffn_up_exps|ffn_down_exps)\.weight$/.exec(t.name);
+    if (exp) {
+      // One stacked tensor -> one file per expert island.
+      const layer = Number(exp[1]);
+      const part = EXPERT_TENSORS.find(([g]) => g === exp[2])![1];
+      const cols = t.dims[0];
+      const rowsPer = t.dims[1];
+      const count = t.dims[2];
+      for (let e = 0; e < count; e++) {
+        const dir = islandDir(partial, layer, e);
+        mkdirSync(dir, { recursive: true });
+        writeMatrix(dir, part, rowsPer, cols, (start, n) => readTensorF32(f, t.name, e * rowsPer + start, n));
+        if (part === "gate") writeIsland(dir, { layer, index: e, origin: `expert ${e} of ${config.name}`, bias: 0, uses: 0 });
+      }
+      done++;
+      continue;
+    }
     if (t.dims.length === 1) {
       writeVector(path.join(partial, "weights"), t.name, readTensorF32(f, t.name));
     } else {
@@ -218,6 +277,30 @@ export function convertGgufToText(ggufPath: string, dir: string, source: string,
   rmSync(dir, { recursive: true, force: true });
   renameSync(partial, dir);
   return config;
+}
+
+/** What island.txt holds: where the island sits and how it is reached. */
+export interface IslandInfo {
+  layer: number;
+  index: number;
+  origin: string;
+  /** Added to the router's score for this island. A grown island starts far below zero: silent until trained. */
+  bias: number;
+  /** How many pieces it has answered (counted by the runner, saved on request). */
+  uses: number;
+}
+
+export function writeIsland(dir: string, info: IslandInfo): void {
+  writeFileSync(path.join(dir, "island.txt"), Object.entries(info).map(([k, v]) => `${k} ${v}`).join("\n") + "\n");
+}
+
+export function readIsland(dir: string): IslandInfo {
+  const raw: Record<string, string> = {};
+  for (const line of readFileSync(path.join(dir, "island.txt"), "utf8").split("\n")) {
+    const i = line.indexOf(" ");
+    if (i > 0) raw[line.slice(0, i)] = line.slice(i + 1).trim();
+  }
+  return { layer: Number(raw.layer), index: Number(raw.index), origin: raw.origin ?? "", bias: Number(raw.bias ?? 0), uses: Number(raw.uses ?? 0) };
 }
 
 /** The header of a tensor file plus where its values start. */
@@ -253,7 +336,13 @@ export function readVector(dir: string, name: string): Float32Array {
 
 /** Shape of a matrix tensor file, from its header only. */
 export function matrixShape(dir: string, name: string): [number, number] {
-  const fd = openSync(path.join(dir, "weights", `${name}.txt`), "r");
+  return matrixFileShape(path.join(dir, "weights", `${name}.txt`));
+}
+
+/** Shape of a matrix tensor file at `file`. */
+export function matrixFileShape(file: string): [number, number] {
+  const name = path.basename(file);
+  const fd = openSync(file, "r");
   try {
     const b = Buffer.alloc(512);
     const n = readSync(fd, b, 0, b.length, 0);
@@ -271,7 +360,13 @@ export function matrixShape(dir: string, name: string): [number, number] {
  * int8 values and `scales` rows*cols/32 floats. Returns [rows, cols].
  */
 export function readMatrixInto(dir: string, name: string, q: Int8Array, scales: Float32Array): [number, number] {
-  const buf = readFileSync(path.join(dir, "weights", `${name}.txt`));
+  return readMatrixFileInto(path.join(dir, "weights", `${name}.txt`), q, scales);
+}
+
+/** readMatrixInto for a file anywhere (an island's gate.txt, up.txt, down.txt). */
+export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Array): [number, number] {
+  const name = path.basename(file);
+  const buf = readFileSync(file);
   const { header, valuesAt } = parseHeader(buf);
   if (header.encoding !== "q8g32") throw new Error(`${name}: expected q8g32, got ${header.encoding}`);
   const [rows, cols] = header.shape.split(" ").map(Number);
