@@ -57,6 +57,7 @@ export const MESH_DEFAULTS = {
   // Opt-in variants for the improvement rounds (benchmarks/BRUTAL.md). Defaults keep the shipped maths exactly.
   readout: 'mean',  // 'mean' (ElasticCoreBlock: average over neurons, SD values reach the output) | 'concat' (every neuron's state reaches the output)
   gate: false,      // 'unit': one gate per state element (input-dependent); 'unit-state': also from the neuron's own state at each tick (GRU-style). true: each non-driven neuron's retain fraction is sigmoid(b_n + u_n . injection) per byte, learned, instead of the fixed vale
+  rgate: false,     // true: GRU-style reset gate; each neuron's state is scaled per value by sigmoid(b + U.inj + R.own state) before other neurons read it
   self: false,      // true: a neuron's own previous state also feeds its update (ElasticCoreBlock has no self blocks)
   inject: 'drive',  // 'drive' (input overwrites the driven neurons only) | 'all' (also added, through a learned SDxSD map per neuron, to every neuron's update at every tick)
 };
@@ -157,6 +158,8 @@ export function createLM(cfg, seed, util = {}) {
       for (let n = 0; n < N; n++) { const v0 = Math.min(0.95, Math.max(0.05, mesh.gateInit ?? m.vale[n])); m.gtB.w[n] = Math.log(v0 / (1 - v0)); } // gateInit: start every gate at this retain fraction instead
       for (let i = 0; i < m.gtU.n; i++) m.gtU.w[i] = (own() * 2 - 1) * scale;
     }
+    if (mesh.rgate) { m.rgB = add('mesh.rgate.b', N * SD, false); m.rgU = add('mesh.rgate.u', N * SD * SD, true); m.rgR = add('mesh.rgate.r', N * SD * SD, true);
+      m.rgB.w.fill(2); for (const p of [m.rgU, m.rgR]) for (let i = 0; i < p.n; i++) p.w[i] = (own() * 2 - 1) * scale; } // starts mostly open (sigmoid(2) = 0.88)
     if (mesh.inject === 'all') { m.mInA = add('mesh.in.all', N * SD * SD, true); for (let i = 0; i < m.mInA.n; i++) m.mInA.w[i] = (own() * 2 - 1) * scale; }
     if (mesh.freeze) m.mW.frozen = true;
     m.stats = { gatedTicks: 0, ticks: 0, bytes: 0, valeMean: 0 };
@@ -184,7 +187,8 @@ export function createLM(cfg, seed, util = {}) {
     const { N, SD, K } = mesh;
     Object.assign(C, { S: new Float64Array(T * (K + 1) * N * SD), Y: new Float64Array(T * K * N * SD), inj: new Float64Array(T * SD), mean: new Float64Array(T * SD),
       frozen: new Uint8Array(T * N), raw: new Float64Array(T * d), qz: new Float64Array(T * 2), dS: new Float64Array(T * N * SD), tmpA: new Float64Array(N * SD), tmpB: new Float64Array(N * SD),
-      gv: new Float64Array(T * N), dgv: new Float64Array(N), dinj: new Float64Array(SD), G: (mesh.gate === 'unit' || mesh.gate === 'unit-state') ? new Float64Array(T * K * N * SD) : null });
+      gv: new Float64Array(T * N), dgv: new Float64Array(N), dinj: new Float64Array(SD), G: (mesh.gate === 'unit' || mesh.gate === 'unit-state') ? new Float64Array(T * K * N * SD) : null,
+      R: mesh.rgate ? new Float64Array(T * K * N * SD) : null, src: new Float64Array(N * SD), dsrc: new Float64Array(N * SD) });
   }
   // Extra attention layers (layers > 1, attention only): full pre-LN blocks (LN, attention, residual, LN, MLP, residual) stacked AFTER
   // the first block and before the final LN + tied head. Created last, from the same `own` stream, so layers = 1 is bit-identical to before.
@@ -439,6 +443,11 @@ export function meshFwd(m, T, wantStats) {
       const cur = C.S.subarray((t * (K + 1) + k) * NS, (t * (K + 1) + k + 1) * NS);
       const nxt = C.S.subarray((t * (K + 1) + k + 1) * NS, (t * (K + 1) + k + 2) * NS);
       const Y = C.Y.subarray((t * K + k) * NS, (t * K + k + 1) * NS);
+      let src = cur;
+      if (m.rgB) { src = C.src; const Rk = C.R.subarray((t * K + k) * NS, (t * K + k + 1) * NS);
+        for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) { const gi = n * SD + i, bo = gi * SD; let z = m.rgB.w[gi];
+          for (let j = 0; j < SD; j++) z += inj[j] * m.rgU.w[bo + j] + cur[n * SD + j] * m.rgR.w[bo + j];
+          const r = 1 / (1 + Math.exp(-z)); Rk[gi] = r; src[gi] = r * cur[gi]; } }
       for (let tg = 0; tg < N; tg++) {
         const off = tg * SD;
         if (m.isDriven[tg] || C.frozen[t * N + tg]) { for (let i = 0; i < SD; i++) nxt[off + i] = cur[off + i]; continue; }
@@ -449,7 +458,7 @@ export function meshFwd(m, T, wantStats) {
           for (let s = 0; s < N; s++) {
             if (!mask[tg * N + s]) continue;
             const wo = ((tg * N + s) * SD + od) * SD, so = s * SD;
-            for (let id = 0; id < SD; id++) sum += cur[so + id] * W[wo + id];
+            for (let id = 0; id < SD; id++) sum += src[so + id] * W[wo + id];
           }
           const y = Math.tanh(B[off + od] + sum * invN); Y[off + od] = y;
           if (m.guB) { const gi = tg * SD + od, bo = gi * SD; let z = m.guB.w[gi]; for (let id = 0; id < SD; id++) z += inj[id] * m.guU.w[bo + id]; if (m.guR) for (let id = 0; id < SD; id++) z += cur[off + id] * m.guR.w[bo + id];
@@ -537,6 +546,8 @@ export function meshBwd(m, T) {
       const Y = C.Y.subarray((t * K + k) * NS, (t * K + k + 1) * NS);
       if (flag) for (const n of m.driven) dnext[n * SD] = 0;
       dcur.fill(0);
+      let src = cur, dsrc = dcur, Rk = null;
+      if (m.rgB) { Rk = C.R.subarray((t * K + k) * NS, (t * K + k + 1) * NS); src = C.src; dsrc = C.dsrc; dsrc.fill(0); for (let i = 0; i < NS; i++) src[i] = Rk[i] * cur[i]; }
       for (let tg = 0; tg < N; tg++) {
         const off = tg * SD;
         if (m.isDriven[tg] || C.frozen[t * N + tg]) { for (let i = 0; i < SD; i++) dcur[off + i] += dnext[off + i]; continue; }
@@ -555,7 +566,7 @@ export function meshBwd(m, T) {
             for (let s2 = 0; s2 < N; s2++) {
               if (!mask[tg * N + s2]) continue;
               const wo = ((tg * N + s2) * SD + od) * SD, so = s2 * SD;
-              for (let id = 0; id < SD; id++) { gW[wo + id] += dd * cur[so + id]; dcur[so + id] += dd * W[wo + id]; }
+              for (let id = 0; id < SD; id++) { gW[wo + id] += dd * src[so + id]; dsrc[so + id] += dd * W[wo + id]; }
             }
             continue;
           }
@@ -568,11 +579,17 @@ export function meshBwd(m, T) {
           for (let s = 0; s < N; s++) {
             if (!mask[tg * N + s]) continue;
             const wo = ((tg * N + s) * SD + od) * SD, so = s * SD;
-            for (let id = 0; id < SD; id++) { gW[wo + id] += dd * cur[so + id]; dcur[so + id] += dd * W[wo + id]; }
+            for (let id = 0; id < SD; id++) { gW[wo + id] += dd * src[so + id]; dsrc[so + id] += dd * W[wo + id]; }
           }
         }
         if (m.valeP && !m.gtB) m.valeP.g[tg] += gv * v * (1 - v); // through the sigmoid
         if (m.gtB) C.dgv[tg] += gv;
+      }
+      if (m.rgB) for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) { // reset gate backward: src = r * cur, r = sigmoid(b + U.inj + R.own)
+        const gi = n * SD + i, bo = gi * SD, r = Rk[gi], g = dsrc[gi];
+        dcur[gi] += g * r; const dz = g * cur[gi] * r * (1 - r);
+        m.rgB.g[gi] += dz;
+        for (let j = 0; j < SD; j++) { m.rgU.g[bo + j] += dz * inj[j]; dinj[j] += dz * m.rgU.w[bo + j]; m.rgR.g[bo + j] += dz * cur[n * SD + j]; dcur[n * SD + j] += dz * m.rgR.w[bo + j]; }
       }
       dnext.set(dcur);
     }
