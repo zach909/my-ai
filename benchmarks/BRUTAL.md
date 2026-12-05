@@ -126,3 +126,20 @@ gate from 0.5, self blocks, MoE off) against a GRU matched to its complexity_bit
 
 **Prediction:** the GRU still wins, by 0.04 to 0.15 nats/byte with the CI excluding 0 (70%); the mesh wins (10%); a tie within noise (20%).
 The mesh S also beats the earlier mesh (MoE off, 1.922) by at least 0.05 (75%). Same pass rules as above.
+
+### Final sealed test results (2026-12-05, `benchmarks/results/harness/final.json`)
+
+| model | params | complexity_bits | LR (val) | test loss (5 seeds) | val loss |
+|---|---|---|---|---|---|
+| GRU matched to S | 81,744 | 653,952 | 0.004 | **1.7959 ± 0.0019** | 1.687 |
+| mesh S | 81,696 | 655,192 | 0.016 | 1.8384 ± 0.0116 | 1.722 |
+
+mesh S - GRU: **+0.0425 [0.0281, 0.0569]**, beats seed noise. **The improved mesh still loses, and fails all three rules**
+(GRU, and by extension the RNN at 1.804 and the 5-gram at 1.755).
+
+What did improve: S scores 1.838 against 1.922 for the earlier best mesh (MoE off) on the same test split and seeds, 0.084 better,
+and its gap to a size-matched GRU shrank from 0.154 to 0.043 (to 0.071 against the stronger GRU shape from the first run, 1.767).
+
+Predictions: GRU wins by 0.04-0.15 with the CI excluding 0 (right, 0.0425); S beats the old mesh by at least 0.05 (right, 0.084).
+
+**This test split is now spent for choosing anything.** Any further round needs a fresh held-out set that no decision has touched.
