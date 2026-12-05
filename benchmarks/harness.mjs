@@ -442,6 +442,35 @@ function reportImprove(art) {
   for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue;
     console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`); }
 }
+/** The final sealed test (BRUTAL.md): the improved mesh chosen on validation, at the brutal settings (level-4 width, HARD_STEPS, 5 seeds),
+ *  against a GRU matched to ITS complexity_bits, both re-tuned on validation with seed 100. Run once. */
+function finalModels() {
+  const mc = LADDER[HARD_LV - 1], fl = JSON.parse(opt('final-flags', '{"inject":"all","gate":"unit-state","gateInit":0.5,"self":true,"moe":false}'));
+  const N = +opt('final-N', mc.mesh.N), SD = +opt('final-SD', mc.mesh.SD), mesh = meshCfg(mc.d, N, SD, mc.hidden, fl);
+  return { 'mesh-final': mesh, 'gru-final': modelSet(mesh, PREC).models.gru };
+}
+async function phaseFinal(art) {
+  const M = finalModels(), specs = [], grids = { 'mesh-final': opt('final-mesh-lrs', '0.008,0.016,0.03'), 'gru-final': opt('final-gru-lrs', '0.002,0.004,0.008') };
+  for (const [n, cfg] of Object.entries(M)) for (const lr of grids[n].split(',').map(Number)) specs.push(specOf('finallr', n, cfg, 100, lr, PREC, HARD_TUNE_STEPS, BATCH));
+  await runAll(art, specs);
+  for (const [n, cfg] of Object.entries(M)) {
+    const rs = art.runs.filter((r) => r.tag === 'finallr' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(cfg)).sort((a, b) => a.valLoss - b.valLoss);
+    art.lrChoice[`final:${n}`] = rs[0].lr;
+    console.log(`LR final ${n}: ` + [...rs].sort((a, b) => a.lr - b.lr).map((r) => `${r.lr}->${r.valLoss.toFixed(4)}`).join('  ') + `  chosen ${rs[0].lr}`);
+  }
+  save(art); specs.length = 0;
+  for (const seed of SEEDS) for (const [n, cfg] of Object.entries(M)) specs.push(specOf('final', n, cfg, seed, art.lrChoice[`final:${n}`], PREC, HARD_STEPS, BATCH));
+  await runAll(art, specs);
+  reportFinal(art);
+}
+function reportFinal(art) {
+  const M = finalModels(), R = (n) => art.runs.filter((r) => r.tag === 'final' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(M[n])).sort((a, b) => a.seed - b.seed);
+  console.log(`\n=== FINAL SEALED TEST: level-${HARD_LV} width, ${HARD_STEPS} steps — test nats/byte ===`);
+  for (const n of Object.keys(M)) { const rs = R(n); if (!rs.length) continue; const x = rs.map((r) => r.testLoss);
+    console.log(`${n.padEnd(12)} n=${rs.length}  params ${rs[0].params}  bits ${rs[0].complexityBits}  lr ${rs[0].lr}  test ${mean(x).toFixed(4)} ± ${sd(x).toFixed(4)}  val ${mean(rs.map((r) => r.valLoss)).toFixed(4)}`); }
+  const A = R('mesh-final'), B = R('gru-final'); if (A.length > 1 && B.length > 1) { const p = paired(A, B, (r) => r.testLoss);
+    console.log(`  mesh-final - gru-final: ${p.mean.toFixed(4)} [${p.ci.map((v) => v.toFixed(4)).join(', ')}] (n=${p.n})  ${verdict(p, sd(A.map((r) => r.testLoss)), sd(B.map((r) => r.testLoss)))}`); }
+}
 async function phaseAbl(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
   for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
@@ -759,6 +788,8 @@ async function main() {
   if (ph === 'lrshift' || ph === 'all') await phaseLRShift(art);
   if (ph === 'improve') await phaseImprove(art);   // never part of 'all'
   if (ph === 'improve-report') reportImprove(art);
+  if (ph === 'final') await phaseFinal(art);   // never part of 'all'; run once
+  if (ph === 'final-report') reportFinal(art);
   if (ph === 'hard') await phaseHard(art);   // never part of 'all'
   if (ph === 'hard-report') reportHard(art);
   if (ph === 'timing') await phaseTiming(art);   // never part of 'all': it must run alone
