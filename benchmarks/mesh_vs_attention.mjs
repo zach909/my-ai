@@ -334,7 +334,7 @@ async function main() {
   }
   const commit = git('rev-parse', 'HEAD'), dirty = git('status', '--porcelain', '--', 'benchmarks').length > 0;
   const srcHash = createHash('sha256').update(readFileSync(join(HERE, 'lib', 'tiny-lm.mjs'))).update(readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 12);
-  const file = join(outDir, `${commit.slice(0, 10) || 'nogit'}.json`);
+  const file = join(outDir, `${opt('artifact', commit.slice(0, 10) || 'nogit')}.json`); // --artifact NAME resumes an earlier file
   const art = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { commit, benchmarkSourceSha256: srcHash, dirtyBenchmarkFiles: dirty, node: process.version, cpu: os.cpus()[0].model, cores: os.cpus().length, runs: [], sweeps: [] };
   art.benchmarkSourceSha256 = srcHash; art.dirtyBenchmarkFiles = dirty;
   art.model = MODEL; art.data = { files: Object.fromEntries(Object.entries(data.names).map(([k, v]) => [k, v.length])), bytes: { train: data.train.length, val: data.val.length, test: data.test.length }, overlap32: shingleOverlap(data.train, data.test) };
