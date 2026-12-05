@@ -422,6 +422,9 @@ const ROUNDS = {
   // budget from the embedding/MLP into the mesh (smaller d, wider state)
   7: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
     return { S: f(32, 8, 8, 128), 'S+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'S+noflag': f(32, 8, 8, 128, { flag: false }), 'S-d28-SD9': f(28, 8, 9, 112), 'S-d24-SD10': f(24, 8, 10, 96) }; },
+    // Round 8: base = S+noflag (best of round 7). Opt-in GRU-style reset gate on what each neuron sends (rgate).
+    8: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { SN: f(32, 8, 8, 128), 'SN+rgate': f(32, 8, 8, 128, { rgate: true }), 'SN+rgate-SD7': f(32, 8, 7, 128, { rgate: true }), 'SN+rgate-N7': f(32, 7, 8, 128, { rgate: true }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
