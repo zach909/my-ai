@@ -1,0 +1,200 @@
+# The brutal benchmark: does the mesh earn its place?
+
+Pre-registered 2026-12-04, before any evaluation-seed run of the `hard` phase finished. One question, one test, fixed pass/fail rules.
+
+**Honesty note on timing.** This was written after the learning-rate tuning runs (validation split, seed 100, 1,500 steps) had partly
+landed. Those showed GRU about 1.84 val and mesh-MoE-off about 2.08 val. The predictions below were made knowing that. No test-split number
+from an evaluation seed (1-5) had been seen.
+
+## The question
+
+The mesh lost to the GRU by 0.227 nats/byte at about 23k parameters and 1,500 steps (`REPORT.md`). The report also said the larger models were
+undertrained. The brutal version removes every excuse I could think of and asks again:
+
+- **Bigger:** level 4, about 75k parameters, 8-bit complexity-matched (mesh 599,752 bits, GRU 602,064, RNN 600,912: within 0.4%).
+- **Longer:** 6,000 steps at batch 8 (4x the earlier budget; about 3.1M training bytes, about 2.2 passes over the 1.4 MB training split).
+- **Best mesh setting:** the full mesh and the mesh with MoE routing off (the only flag that clearly hurt at level 3).
+- **Each model tuned:** learning rate from {0.002, 0.004, 0.008, 0.016, 0.03, 0.06}, chosen on the validation split with tuning seed 100.
+  (The grid first stopped at 0.008. Both mesh variants chose 0.008, the edge of the grid, so I stopped before any evaluation run
+  finished and widened it for every model, so the mesh is not held back by an untested higher rate. The mesh then chose 0.03, again the edge, so 0.06 was added too.)
+- **Held out:** scored on the test split (112,609 bytes of docs/wiki files the models never trained on), nats per byte.
+- **5 evaluation seeds (1-5), paired**, t-based 95% CI.
+
+And it adds a bar that does not depend on any neural baseline: **a count table.** A byte 5-gram with Witten-Bell smoothing, built from
+the same training split, scores **1.755** nats/byte on the same test split; brotli with the training split as context scores **1.724**
+(`reference_points.mjs`, `REFERENCES.md`). A learned model that cannot beat a lookup table on held-out text is not yet learning more
+than short-range statistics.
+
+## Pass / fail rules (fixed now)
+
+The mesh (its better variant by validation loss, chosen before looking at test) **passes** only if all three hold:
+
+1. **Beats the GRU:** mesh - GRU paired test difference < 0, with the 95% CI excluding 0.
+2. **Beats the RNN:** same rule against the plain RNN.
+3. **Beats the count table:** mean test loss < 1.755 (the byte 5-gram).
+
+Ties within noise count as a fail for the mesh: the burden of proof is on the new architecture. Passing 1 and 2 but not 3 is reported as
+"beats recurrent baselines, still below a lookup table".
+
+## Predictions (written before evaluation results)
+
+| quantity | prediction | confidence |
+|---|---|---|
+| GRU test loss | 1.80-1.95 | 70% |
+| mesh (better variant) test loss | 2.00-2.20 | 70% |
+| mesh - GRU | +0.10 to +0.30 (GRU better, CI excludes 0) | 85% |
+| mesh - RNN | RNN better, CI excludes 0 | 75% |
+| mesh-MoE-off vs full mesh | MoE off better by 0.02-0.10 | 60% |
+| any model beats the 5-gram (1.755) | no | 75% |
+| **mesh passes the brutal benchmark** | **no** | **90%** |
+
+## Commands
+
+```
+node benchmarks/reference_points.mjs
+node benchmarks/harness.mjs --phase hard --jobs 4 --file hard --dist <built dist>
+node benchmarks/harness.mjs --phase hard-report --file hard --dist <built dist>
+```
+
+## Results
+
+Filled in after the runs finish, below this line, without editing anything above it.
+
+### Results (2026-12-05, `benchmarks/results/harness/hard.json`)
+
+Level 4, 6,000 steps, batch 8, 5 evaluation seeds, test split (112,609 bytes), nats/byte, mean ± sd:
+
+| model | params | complexity_bits | LR (val, seed 100) | test loss | train loss (last 50 steps) |
+|---|---|---|---|---|---|
+| GRU | 75,258 | 602,064 | 0.004 | **1.7673 ± 0.0046** | 1.531 |
+| RNN | 75,114 | 600,912 | 0.004 | 1.8042 ± 0.0061 | 1.600 |
+| mesh, MoE off | 74,640 | 598,744 | 0.03 | 1.9217 ± 0.0092 | 1.733 |
+| mesh (all on) | 74,640 | 599,752 | 0.03 | 1.9987 ± 0.0097 | 1.837 |
+| byte 5-gram (count table, not trained) | - | - | - | 1.7554 | - |
+
+Paired differences (negative = first is better), 95% CI:
+
+| comparison | diff [95% CI] |
+|---|---|
+| mesh-MoE-off - GRU | **+0.1543 [0.1378, 0.1709]** |
+| mesh-MoE-off - RNN | +0.1174 [0.1043, 0.1306] |
+| mesh - GRU | +0.2314 [0.2178, 0.2450] |
+| mesh - RNN | +0.1945 [0.1829, 0.2061] |
+| GRU - RNN | -0.0369 [-0.0473, -0.0265] |
+| mesh-MoE-off - mesh | -0.0771 [-0.0972, -0.0569] |
+
+**Verdict: the mesh fails the brutal benchmark on all three rules.** Its better variant (MoE off, chosen by validation loss 1.82 vs 1.92)
+is 0.154 nats/byte behind the GRU and 0.117 behind the plain RNN, both far outside noise, and 0.166 behind the 5-gram count table.
+No model beat the count table: the GRU came closest (1.767 vs 1.755). Size and training budget did not close the gap: at level 3
+the mesh trailed the GRU by 0.227 (all on); at level 4 with 4x the training it trails by 0.231 (all on) and 0.154 (MoE off).
+MoE routing hurts again (0.077), the same size as at level 3.
+
+### Predictions scored
+
+| prediction | result | score |
+|---|---|---|
+| GRU 1.80-1.95 | 1.767 | wrong (better than predicted) |
+| mesh (better variant) 2.00-2.20 | 1.922 | wrong (better than predicted) |
+| mesh - GRU +0.10 to +0.30, CI excludes 0 | +0.154 [0.138, 0.171] | right |
+| RNN beats the mesh, CI excludes 0 | +0.117 [0.104, 0.131] | right |
+| MoE off better by 0.02-0.10 | 0.077 | right |
+| no model beats the 5-gram | GRU 1.767 vs 1.755 | right (narrowly) |
+| the mesh fails | fails all three rules | right |
+
+## Improvement rounds and the final sealed test (pre-registered before the final run)
+
+Six rounds at level 3 (1,500 steps), judged on the **validation split only** (up to 4 tuning seeds, LR grid per arm), each mesh variant
+against a GRU matched to its own complexity_bits. Every variant is an opt-in flag in `lib/tiny-lm.mjs`, off by default and
+gradient-checked; the shipped mesh maths is unchanged. Results: `results/harness/improve.json`, `--phase improve-report --round N`.
+
+| round | what was tried (on top of MoE off) | best mesh val | its matched GRU val | outcome |
+|---|---|---|---|---|
+| 1 | all-neuron readout; per-neuron gate; input into every neuron; all three | 2.167 (input to every neuron) | 2.106 | input-to-every-neuron is the one clear gain (base 2.239) |
+| 2 (2 seeds) | input-everywhere + per-neuron gate / self blocks | 2.185 (input-everywhere alone) | 2.109 | gate and self blocks on top did not help |
+| 3 (2 seeds) | + all-neuron readout; gate starting open; 1 or 3 ticks | 2.185 (unchanged) | 2.109 | none helped |
+| 4 (2 seeds) | per-value gates from the input, or from the input and the neuron's own state; + self blocks | 2.155 (state gates from 0.5 + self blocks = "S") | 2.128 | new best |
+| 5 (4 seeds) | S; S without fixed vale; S without the driven neuron | 2.161 (S) | 2.122 | S stays best |
+| 6 (4 seeds) | shapes of S: 4x16, 16x4, 12x6 neurons x state, 1 tick | 2.161 (S, 8x8) | 2.122 | S stays best; narrower neurons are much worse |
+
+**Caveat on the GRU column.** The matched GRUs differ in shape per arm, and their validation loss varies by about 0.08 between
+neighbouring sizes (2.04 to 2.13 for 24k to 27k parameters). S happened to be matched to one of the weaker GRU shapes; against the
+typical GRU at that size its gap is closer to 0.06-0.09 than to 0.04. The final test uses the same matching rule as everything before it.
+
+**Final sealed test (run once).** Mesh S at the level-4 width (d 64, 12 neurons x 12 state values, hidden 256, flags: inject all, state
+gate from 0.5, self blocks, MoE off) against a GRU matched to its complexity_bits, both re-tuned on validation with seed 100, then
+6,000 steps x 5 seeds on the test split. Command: `node benchmarks/harness.mjs --phase final --jobs 4 --file final --dist <dist>`.
+
+**Prediction:** the GRU still wins, by 0.04 to 0.15 nats/byte with the CI excluding 0 (70%); the mesh wins (10%); a tie within noise (20%).
+The mesh S also beats the earlier mesh (MoE off, 1.922) by at least 0.05 (75%). Same pass rules as above.
+
+### Final sealed test results (2026-12-05, `benchmarks/results/harness/final.json`)
+
+| model | params | complexity_bits | LR (val) | test loss (5 seeds) | val loss |
+|---|---|---|---|---|---|
+| GRU matched to S | 81,744 | 653,952 | 0.004 | **1.7959 ± 0.0019** | 1.687 |
+| mesh S | 81,696 | 655,192 | 0.016 | 1.8384 ± 0.0116 | 1.722 |
+
+mesh S - GRU: **+0.0425 [0.0281, 0.0569]**, beats seed noise. **The improved mesh still loses, and fails all three rules**
+(GRU, and by extension the RNN at 1.804 and the 5-gram at 1.755).
+
+What did improve: S scores 1.838 against 1.922 for the earlier best mesh (MoE off) on the same test split and seeds, 0.084 better,
+and its gap to a size-matched GRU shrank from 0.154 to 0.043 (to 0.071 against the stronger GRU shape from the first run, 1.767).
+
+Predictions: GRU wins by 0.04-0.15 with the CI excluding 0 (right, 0.0425); S beats the old mesh by at least 0.05 (right, 0.084).
+
+**This test split is now spent for choosing anything.** Any further round needs a fresh held-out set that no decision has touched.
+
+## Second sealed test (set up 2026-12-05, before any run on it)
+
+The owner asked to keep improving until the mesh wins. Because the first test split has been used for a decision, later rounds use a
+fresh split: `NEUROCLAW_BENCH_SPLIT=v2` sets the old test files aside (unused), makes files with index % 10 = 2 (under 100 KB) the new
+test set (9 files, 124,832 bytes), keeps validation unchanged (92,170 bytes) and trains on the rest (1,280,416 bytes).
+`NEUROCLAW_BENCH_SEAL=1` stops every run except the final phase from even evaluating the test split. The same three rules apply,
+with the byte 5-gram recomputed on the new split at the end.
+
+### Rounds 7-8 on the v2 split (validation only, test sealed, 4 tuning seeds)
+
+| round | arm | params | mesh val | its matched GRU val | mesh - matched GRU |
+|---|---|---|---|---|---|
+| 7 | S | 25,056 | 2.1954 | 2.1488 | +0.047 |
+| 7 | S + all-neuron readout | 26,848 | 2.1845 | 2.1315 | +0.053 |
+| 7 | S without the flag dimension ("SN") | 25,056 | 2.1819 | 2.1488 | +0.033 |
+| 7 | S, d 28, 9 state values | 23,316 | 2.1810 | 2.1062 | +0.075 |
+| 7 | S, d 24, 10 state values | 21,992 | 2.1901 | 2.1305 | +0.060 |
+| 8 | SN + reset gate (new flag `rgate`) | 26,144 | **2.1653** | 2.0848 | +0.081 |
+| 8 | SN + reset gate, 7 state values | 24,496 | 2.2023 | 2.1018 | +0.101 |
+| 8 | SN + reset gate, 7 neurons | 24,840 | 2.1759 | 2.1018 | +0.074 |
+
+`rgate` is a GRU-style reset gate on what each neuron sends to the others (`r = sigmoid(b + U*input + R*own state)`, message =
+`r * state`). It is off by default and gradient-checked. It gives the best mesh validation loss so far (2.165, 0.017 better than SN),
+at 4% more parameters; the parameter-neutral version (7 neurons) is only 0.006 better, which is within seed noise.
+
+**The matched-GRU confound is now bigger than every mesh change.** Neighbouring GRU shapes score from 2.085 to 2.149 on validation at
+23k-26k parameters, a spread of 0.064, while all mesh changes since round 5 moved the mesh by less than 0.03. The small gaps in round 7
+(+0.033) came from SN being matched to the weakest GRU shape (25,200 params, 2.149), not from the mesh catching up. Against the best
+GRU at or below its size, the best mesh is behind by about **0.08 nats/byte** (2.165 vs 2.085), and that gap has not shrunk since round 4.
+
+**Rule change for the second sealed test (stronger baseline, decided before it is run):** the GRU is the best of several GRU shapes at
+or below the mesh's complexity_bits, chosen on validation, not one shape from the matching rule. A mesh win against one unlucky GRU
+shape would not mean anything.
+
+### Round 9: structural changes (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Hypothesis: the mesh loses because it reads each byte through only SD = 8 tanh values and exposes only the SD-value mean to the output,
+while a GRU sees the full embedding and exposes its whole state. New opt-in flag `wide` (off by default, gradient-checked): every neuron
+reads the full byte embedding through its own d x SD map at every tick. The report now also prints the best GRU of any shape trained in
+rounds 7+ at or below the arm's complexity_bits.
+
+| arm (all on SN) | params | mesh val | matched GRU val | mesh - matched GRU | best GRU at or below its bits | mesh - best GRU |
+|---|---|---|---|---|---|---|
+| wide | 27,104 | 2.1911 | 2.0589 | +0.132 | 2.0703 | +0.121 |
+| wide, no inject-all | 26,592 | 2.1741 | 2.0703 | +0.104 | 2.0848 | +0.089 |
+| reset gate + wide | 28,192 | 2.1730 | 2.0918 | +0.081 | 2.0589 | +0.114 |
+| reset gate + wide + all-neuron readout | 29,984 | **2.1137** | 2.0209 | +0.093 | 2.0589 (27k; no GRU between 27k and 30k was run) | (+0.093 vs its 30k match) |
+
+**The hypothesis is mostly wrong.** Wide input alone does not help (2.191 vs SN 2.182). The all-neuron readout gives the best mesh so
+far (2.114), but a GRU given the same extra parameters improves just as much (2.021 at 30k), so the gap stays at about 0.09.
+
+**Where this leaves the improvement loop.** Since round 4, every mesh variant, small gate or structural change, has landed 0.07 to 0.10
+nats/byte behind a GRU of the same size on validation. Mesh changes buy gains that a GRU gets from the same parameters. No variant comes
+close to beating the GRU on validation, so the second sealed test has **not** been run: spending it now would only confirm a known loss.

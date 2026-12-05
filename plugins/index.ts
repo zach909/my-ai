@@ -180,11 +180,11 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   // but never actually implemented/registered on the TS side -- 'terminal'
   // could never be reached even though the routing already named it.
   terminal: { id: "terminal", name: "Terminal", type: "api-connection", capabilities: ["terminal", "shell"] },
-  // The GNOME graphical layer as named tools -- the other half of the
+  // The graphical desktop layer as named tools -- the other half of the
   // computer from the terminal above. Each tool is one output neuron (see
   // models && skills/core/tool-neurons.ts).
   desktop: { id: "desktop", name: "Desktop", type: "api-connection", capabilities: ["desktop-control", "screen-observe"] },
-  // The GNOME graphical layer and the terminal/file layer, behind one set
+  // The graphical desktop layer and the terminal/file layer, behind one set
   // of switches. Both modules existed before this entry; neither was reachable.
   "computer-access": {
     id: "computer-access",

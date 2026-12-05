@@ -547,7 +547,7 @@ Hand-written `.js` + `.d.ts` pairs are compiled or authored JavaScript with matc
 | `interface/web-server.ts` | The HTTP API server (≈4,900 lines) behind every `/api/*` route: chat, store, wiki, builder, self-improvement, access, remote login, and more. |
 | `interface/cli.ts` | Interactive terminal interface to the agent. |
 | `interface/runner.ts` | `NeuroclawRunner`: runs one chat turn through the pipeline with encryption, system access, and plugins. |
-| `interface/multi-desktop.ts` | `MultiDesktopManager`: a separate GNOME workspace plus virtual mouse and keyboard for the AI, with a simulated fallback. |
+| `interface/multi-desktop.ts` | `MultiDesktopManager`: a separate workspace for the AI on any Linux desktop (through `workspaces.ts`) plus virtual mouse and keyboard, with a simulated fallback. |
 | `interface/app-launcher.js` | `AppLauncher`: launches, tracks, and stops desktop applications. |
 | `interface/app-launcher.d.ts` | Types for `app-launcher.js`. |
 | `interface/app-launcher.html` | Standalone app-launcher web page. |
@@ -713,7 +713,8 @@ Each `self_ext_N` folder is a memory extension the agent saved at generation N. 
 | `models && skills/core/access-manager.ts` | Access control: what the agent is allowed to do to the computer, deny-by-default. |
 | `models && skills/core/access-settings.ts` | Saves access kill switches and grants to disk so they survive restarts. |
 | `models && skills/core/desktop-control.ts` | The graphical access layer: windows, input, screenshots, and app launching, all gated by `AccessManager`. Runs on the native backends below; nothing to install. |
-| `models && skills/core/desktop/x11.ts` | A direct X11 client over `node:net`: windows, screenshots, XTEST keys and clicks. Replaces wmctrl, xdotool and gnome-screenshot. |
+| `models && skills/core/desktop/x11.ts` | A direct X11 client over `node:net`: windows, screenshots, XTEST keys and clicks, EWMH workspaces. Replaces wmctrl, xdotool and gnome-screenshot. |
+| `models && skills/core/desktop/workspaces.ts` | Workspaces on any Linux desktop behind one interface: KDE (KWin D-Bus), GNOME, sway/i3 (IPC socket), Hyprland, any X11 window manager (EWMH). |
 | `models && skills/core/desktop/dbus.ts` | A D-Bus client over `node:net` and the desktop-portal request flow. Replaces gdbus; gives Wayland its screenshots and settings. |
 | `models && skills/core/desktop/png.ts` | A PNG encoder on `node:zlib`. |
 | `models && skills/core/desktop/backends.ts` | One interface over X11, Wayland, a phone (the NeuroClaw app's bridge) and "not supported here" (Windows, macOS, no display). |
@@ -806,7 +807,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/calendar.ts` | Local calendar events, stored in the same file the Python calendar plugin uses. |
 | `plugins/call-history.ts` | Call-history view over the phone-calls plugin. |
 | `plugins/camera.ts` | Webcam capture and streaming. |
-| `plugins/computer-access.ts` | Plugin that exposes the GNOME desktop layer and the terminal/file workspace to the agent. |
+| `plugins/computer-access.ts` | Plugin that exposes the graphical desktop layer and the terminal/file workspace to the agent. |
 | `plugins/contacts.ts` | Local contacts. |
 | `plugins/email.ts` | Local email read/send, with protection against MIME header injection. |
 | `plugins/extensions/index.ts` | Built-in extensions: Image, Video, Game, SelfHeal, SkillMaker, PluginMaker, and UniversalLanguage. The makers write their output to `generated/`. |
@@ -839,7 +840,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/plugin_contacts.py` | Python: local vCard/JSON contacts. |
 | `plugins/plugin_email.py` | Python: IMAP/SMTP email. |
 | `plugins/plugin_filesystem.py` | Python: file read, write, list, search, copy, and move. |
-| `plugins/plugin_gnome.py` | Python: a separate GNOME workspace and input isolation for the AI. |
+| `plugins/plugin_desktop.py` | Python: a separate workspace and input isolation for the AI on any Linux desktop (KDE, GNOME, sway, i3, Hyprland, X11). |
 | `plugins/plugin_location.py` | Python: location through GeoClue2. |
 | `plugins/plugin_microphone.py` | Python: ALSA/PulseAudio recording. |
 | `plugins/plugin_notifications.py` | Python: libnotify/DBus notifications. |
@@ -849,7 +850,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/plugin_selfheal.py` | Python: watches components and restarts any that fail. |
 | `plugins/plugin_terminal.py` | Python: shell commands with the destructive-command blocklist. |
 | `plugins/plugin_voice.py` | Python: wake-word listening. |
-| `plugins/test_plugin_gnome.py` | Tests `plugin_gnome.py` input isolation and restore. |
+| `plugins/test_plugin_desktop.py` | Tests `plugin_desktop.py`: input isolation and restore, and every workspace backend. |
 | `plugins/test_plugin_selfheal.py` | Tests the `plugin_selfheal.py` watch/check/restart cycle. |
 | `plugins/test_plugin_terminal.py` | Tests the `plugin_terminal.py` blocklist. |
 
@@ -1081,6 +1082,7 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/microphone-recording-cleanup.test.ts` | Microphone temp directory is cleaned up. |
 | `test/core/mod-apply.test.ts` | Applying mods onto the working copy. |
 | `test/core/multi-desktop.test.ts` | `launchOnDesktop()` shell handling. |
+| `test/core/workspaces.test.ts` | Workspaces on every desktop family (EWMH on a real X server, KWin over a real D-Bus daemon, sway/i3 and Hyprland sockets, GNOME gsettings) and `MultiDesktopManager` on top of them. |
 | `test/core/multi-input-security.test.ts` | Multi-input plugin validation. |
 | `test/core/elastic-district.test.ts` | Districts open and close with the subject, settle, grow, and are discovered. |
 | `test/core/net-skill-graft.test.ts` | Net skills graft into the mesh. |
@@ -1148,7 +1150,7 @@ Run with `python3 -m unittest discover -s tests/security -v` from the repo root.
 | `tests/security/test_camera_security.py` | Security tests for `plugin_camera.py`. |
 | `tests/security/test_contacts_security.py` | Security tests for `plugin_contacts.py`. |
 | `tests/security/test_email_security.py` | Security tests for `plugin_email.py`. |
-| `tests/security/test_gnome_security.py` | Security tests for `plugin_gnome.py`. |
+| `tests/security/test_desktop_security.py` | Security tests for `plugin_desktop.py`. |
 | `tests/security/test_microphone_security.py` | Security tests for `plugin_microphone.py`. |
 | `tests/security/test_notifications_security.py` | Security tests for `plugin_notifications.py`. |
 | `tests/security/test_robotics_security.py` | Security tests for `plugin_robotics.py`. |

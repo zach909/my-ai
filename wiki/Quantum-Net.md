@@ -35,8 +35,8 @@ The same quantum circuits are inside the live brain's quantum stage, as an addit
 
 | Backend | What runs | Notes |
 |---|---|---|
-| `pqc` (default) | `QuantumLayer`: the first 16 mesh values become rotation angles, are evolved and entangled, and each qubit's P(1) is a hidden value | Deterministic for a given seed. `quantumConsensus` = mean \|2p - 1\| (how decisively the qubits measured) |
-| `waves` | The earlier `QuantumNeuralNet` (wave signatures, interference, Grover, Born-rule collapse) | Unchanged, still in `onebrain.ts` |
+| `pqc` (quantum circuit, default) | `QuantumLayer`: the first 16 mesh values become rotation angles, are evolved and entangled, and each qubit's P(1) is a hidden value | Deterministic for a given seed. `quantumConsensus` = mean \|2p - 1\| (how decisively the qubits measured) |
+| `waves` (behind a flag) | The earlier `QuantumNeuralNet` (wave signatures, interference, Grover, Born-rule collapse) | Unchanged, still in `onebrain.ts` |
 
 Switch it:
 
@@ -109,3 +109,5 @@ python core.py --ckpt checkpoints/gpt.pt --select interference
 ---
 
 *The quantum layer runs in the canonical mesh today, on classical hardware, with no external dependency — a bridge to future quantum backends, not a requirement for one.*
+
+**The flag.** `waves` is off unless you set `NEUROCLAW_QUANTUM_WAVES=1` (or `quantumWaves: true` in the brain config). Without it, asking for `waves` (env, config, `setQuantumBackend`, or `POST` with `quantumBackend`) falls back to the circuit at start-up or is refused with a 400, so the quantum circuit is the only engine by default.

@@ -18,7 +18,7 @@ export declare class CapabilitiesRegistry {
     getSystemPrompt(): string;
     getPersonalizationPrompt(): string;
     formatForPrompt(): string;
-    private checkGnome;
+    private checkWorkspaces;
     private checkXinput;
     private checkCommand;
     private findScreenshotTools;

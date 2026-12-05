@@ -50,8 +50,8 @@ const ENGINE: CapabilityId[][] = [['localEngine'], ['remoteEngine']];
 export const FEATURES: Feature[] = [
   {
     id: 'chat', title: 'Chat', description: 'Talk to the agent; replies come from the OneBrain mesh through the bit-level Zip Loop.',
-    implementation: ['interface/web-server.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
-    routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /api/status'],
+    implementation: ['interface/web-server.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
+    routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /pill', 'GET /api/status'],
     needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), v('test/core/chat-send-gate.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
   },
   {
@@ -59,6 +59,12 @@ export const FEATURES: Feature[] = [
     implementation: ['interface/workbench/workbench.ts', 'interface/workbench/routes.ts', 'interface/workbench/service.ts', 'interface/workbench/cli.ts', 'interface/workbench/headless.ts', 'interface/workbench/tui.ts', 'interface/workbench/permissions.ts', 'interface/workbench/hooks.ts', 'interface/workbench/checkpoints.ts', 'interface/workbench/sessions.ts', 'interface/workbench/mcp.ts', 'interface/workbench/diagnostics.ts', 'interface/workbench/teams.ts', 'interface/workbench/gate-bridge.ts'],
     routes: ['GET /api/workbench/status', 'POST /api/workbench/run', 'GET /api/workbench/sessions', 'GET /api/workbench/checkpoints', 'POST /api/workbench/undo', 'POST /api/workbench/redo', 'POST /api/workbench/rewind', 'GET /api/workbench/usage', 'GET /api/workbench/mcp'],
     needs: ENGINE, tests: [n('test/platform/workbench-core.test.mjs'), n('test/platform/workbench-clients.test.mjs'), n('test/platform/workbench-turn.test.mjs')],
+  },
+  {
+    id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a typing bubble, read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
+    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/chat-kit.test.mjs')],
   },
   {
     id: 'uploads', title: 'Attach a file or a folder', description: 'File and Folder buttons (and drag and drop) beside the message box. Each file goes up as raw bytes into the user\'s own data folder; the chat turn carries small text files whole and lists the rest by name and size.',
@@ -213,9 +219,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'desktop-control', title: 'Desktop control', description: 'See and drive windows through the OS, natively on each: X11 and Wayland on Linux, PowerShell with user32 on Windows, osascript and screencapture on macOS. Only windows of programs the agent started itself can be driven.',
-    implementation: ['models && skills/core/desktop-control.ts', 'models && skills/core/desktop/native.ts', 'plugins/desktop.ts'],
+    implementation: ['models && skills/core/desktop-control.ts', 'models && skills/core/desktop/native.ts', 'models && skills/core/desktop/workspaces.ts', 'plugins/desktop.ts'],
     routes: ['GET /api/apps/list'],
-    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), n('test/platform/native-desktop.test.mjs')],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), v('test/core/workspaces.test.ts'), n('test/platform/native-desktop.test.mjs')],
   },
   {
     id: 'phone-sync', title: 'Phone sync', description: 'Phone apps sync conversations, photos and learned examples with the server.',
@@ -236,8 +242,8 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/packaging.test.mjs'), n('test/platform/embedded.test.mjs'), n('test/platform/launcher-window.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
-    id: 'ai-os', title: 'AI OS mode (start with the computer)', description: 'Makes the engine part of the computer\'s sign-in, so the AI is running before any window is opened: a systemd user service or autostart entry on Linux, a LaunchAgent on macOS, a hidden per-user startup script on Windows. Per-user, undone with one switch, and it grants the agent no extra access. Also adds an assistant entry point where the OS has one to offer: a Start menu shortcut with a Ctrl+Alt+N hotkey on Windows, an application-menu entry and a GNOME Ctrl+Alt+N shortcut on Debian and other Linux. It cannot replace Copilot or Siri, which those systems do not allow.',
-    implementation: ['interface/platform/ai-os.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/os-commands.ts', 'interface/platform/kos-apps.ts', 'plugins/os-commands.ts', 'interface/platform/routes.ts', 'interface/platform/settings-page.ts', 'scripts/ai-os.mjs', 'scripts/osai.mjs'],
+    id: 'ai-os', title: 'AI OS mode (start with the computer)', description: 'Makes the engine part of the computer\'s sign-in, so the AI is running before any window is opened: a systemd user service or autostart entry on Linux, a LaunchAgent on macOS, a hidden per-user startup script on Windows. Per-user, undone with one switch, and it grants the agent no extra access. Also adds an assistant entry point where the OS has one to offer: a Start menu shortcut with a Ctrl+Alt+N hotkey on Windows, an application-menu entry plus Ctrl+Alt+N (and Ctrl+Alt+Space for the popup) on Debian and other Linux, written through whichever desktop is running: GNOME, KDE Plasma, Xfce, Cinnamon, MATE, sway, i3 or Hyprland. It cannot replace Copilot or Siri, which those systems do not allow.',
+    implementation: ['interface/platform/ai-os.ts', 'interface/platform/desktop-shortcuts.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/os-commands.ts', 'interface/platform/kos-apps.ts', 'plugins/os-commands.ts', 'interface/platform/routes.ts', 'interface/platform/settings-page.ts', 'scripts/ai-os.mjs', 'scripts/osai.mjs'],
     routes: ['GET /api/ai-os', 'POST /api/ai-os', 'GET /api/ai-os/layer', 'POST /api/ai-os/layer', 'GET /api/ai-os/apps', 'POST /api/ai-os/apps'],
     needs: [['localEngine', 'backgroundService']], tests: [n('test/platform/ai-os.test.mjs'), n('test/platform/ai-os-layers.test.mjs'), n('test/platform/os-commands.test.mjs'), n('test/platform/osai.test.mjs'), n('test/platform/kos-apps.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
@@ -320,6 +326,12 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [v('test/core/agent-protocol.test.ts')],
   },
   {
+    id: 'port-skills', title: 'Port skills and lanes', description: 'Every neuron that carries something in or out of the mesh is a numbered port (Ports 1-9 are built in). A port skill is a net skill that grafts six more neurons, a lane: its own Zip Loop on its own place in the zip archive (`ports/<name>/`), Ports 10 and up. Install more skills, get more ports. Lanes run at the same time, in turn bit by bit, so a short message is not held up behind a long one; raw bits only, no tokenizer.',
+    implementation: ['models && skills/core/ports.ts', 'models && skills/core/port-lanes.ts', 'models && skills/core/port-skill.ts', 'models && skills/core/zip-halt.ts', 'src/index.ts', 'interface/web-server.ts'],
+    routes: ['GET /api/ports', 'POST /api/ports/install', 'POST /api/ports/send', 'POST /api/ports/receive', 'POST /api/ports/run'],
+    needs: ENGINE, tests: [v('test/core/ports.test.ts'), n('test/platform/port-lanes.test.mjs'), n('test/platform/port-routes.test.mjs')],
+  },
+  {
     id: 'self-healing', title: 'Self-healing', description: 'Checks registered components (the plugin registry, the hive’s trust-budget invariant) on a timer; repairs in place, reverts to a known-good snapshot if a repair does not hold, and reports anything it cannot fix. Every step is logged and the log is readable later, not just at the moment of a heal.',
     implementation: ['models && skills/core/self-healer.ts', 'src/index.ts', 'interface/web-server.ts', 'interface/commons-page.ts'],
     routes: ['GET /api/health', 'POST /api/health/heal', 'GET /api/health/log'],
@@ -361,6 +373,13 @@ export const FEATURES: Feature[] = [
     implementation: ['interface/lab-routes.ts', 'training/lab/lab.mjs', 'training/lab/physics.mjs', 'training/lab/scientists.mjs', 'training/lab/run.mjs'],
     routes: ['GET /api/lab', 'POST /api/lab/new', 'POST /api/lab/act', 'GET /api/lab/notebook', 'POST /api/lab/baseline'],
     needs: [['localEngine']], tests: [n('test/training/lab.test.mjs'), n('test/platform/lab-routes.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
+  },
+  {
+    id: 'researcher', title: 'Researcher (the scientific method)',
+    description: 'Investigates a question like a scientist: observes what memory, knowledge and (when allowed) the owner\'s SearXNG say, forms rival hypotheses (its own beliefs about the subject included), writes down a prediction for each, tests each on held-out evidence (never the sources that suggested it, plus a search for the opposite), recomputes arithmetic, runs any wired-in experiment, iterates on what stayed inconclusive, and writes it up. Only what held up is learned, and only when the run may learn; surprises and disputes become curiosity\'s next questions. Scores its own predictions. Say "investigate ..." in chat. No browser: plain HTTP to SearXNG only.',
+    implementation: ['models && skills/core/researcher.ts', 'models && skills/core/referee.ts', 'models && skills/core/curiosity.ts', 'plugins/research.ts', 'src/index.ts', 'interface/web-server.ts'],
+    routes: ['GET /api/research', 'POST /api/research'],
+    needs: ENGINE, tests: [n('test/platform/researcher.test.mjs')],
   },
   {
     id: 'plugin-host', title: 'Plugin host (route groups as plugins)', description: 'The server’s route groups (platform, accounts, hosted mode, apps and compute, memory topics, safety, weights, the agent, commons) are plugins that start in dependency order and own their routes. The owner can list them and turn them off and on; the choice is kept across restarts. Plugins that guard the agent (accounts, safety, agent, and the plugin list itself) can be turned off only by the owner, never by the agent acting on its own, and turning off a plugin closes the paths it kept open past the password gate.',

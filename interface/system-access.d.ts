@@ -37,7 +37,7 @@ export declare class SystemAccess {
     /**
      * Check if running on Linux with GNOME
      */
-    isLinuxGNOME(): boolean;
+    isLinuxDesktop(): boolean;
     /**
      * Validate system capabilities for AI operation
      */

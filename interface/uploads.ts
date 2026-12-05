@@ -324,7 +324,7 @@ var ncUploads = (function () {
     return { batch: batch, files: done };
   }
   function clear() { items = []; skipped = 0; status.textContent = ''; render(); }
-  return { install: install, send: send, clear: clear, pending: function () { return items.length; } };
+  return { install: install, send: send, clear: clear, addFiles: addList, pending: function () { return items.length; } };
 })();
 `;
 

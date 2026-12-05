@@ -93,7 +93,10 @@ export function loadData() {
   const files = []; walk(join(ROOT, 'docs'), files); walk(join(ROOT, 'wiki'), files);
   files.sort();
   const parts = { train: [], val: [], test: [] }, names = { train: [], val: [], test: [] };
-  files.forEach((f, i) => { const k = i % 10 === 0 ? 'test' : i % 10 === 1 ? 'val' : 'train'; parts[k].push(readFileSync(f)); names[k].push(f.slice(ROOT.length + 1)); });
+  // NEUROCLAW_BENCH_SPLIT=v2 (BRUTAL.md, after the first sealed test was spent): the old test files (i % 10 = 0) are set aside unused,
+  // a fresh test set is i % 10 = 2 (files over 100 KB stay in training so one huge file cannot take a third of it), validation is unchanged, and the rest is training. Default: the original split.
+  const v2 = process.env.NEUROCLAW_BENCH_SPLIT === 'v2';
+  files.forEach((f, i) => { const r = i % 10, k = v2 ? (r === 0 ? null : r === 2 && statSync(f).size <= 100000 ? 'test' : r === 1 ? 'val' : 'train') : (r === 0 ? 'test' : r === 1 ? 'val' : 'train'); if (!k) return; parts[k].push(readFileSync(f)); names[k].push(f.slice(ROOT.length + 1)); });
   const cat = (a) => new Uint8Array(Buffer.concat(a.flatMap((b) => [b, Buffer.from('\n\n')])));
   return { train: cat(parts.train), val: cat(parts.val), test: cat(parts.test), names };
 }
@@ -190,12 +193,12 @@ function runWorker(cfgName, seed, o) {
     });
   });
 }
-async function pool(tasks, jobs, o) {
+async function pool(tasks, jobs, o, onResult = () => {}) {
   const results = []; let next = 0;
   const lane = async () => {
     while (next < tasks.length) {
       const [c, s] = tasks[next++]; const t = Date.now();
-      const r = await runWorker(c, s, o); results.push(r);
+      const r = await runWorker(c, s, o); results.push(r); onResult(r);
       console.error(`[${results.length}/${tasks.length}] ${c} seed ${s}: ${r.error ? 'ERROR ' + r.error : `test ${r.testLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`}`);
     }
   };
@@ -233,10 +236,28 @@ async function selfcheck() {
   };
   console.log('== 1. back-propagation vs finite differences (tiny model, float64) ==');
   gradcheck('attention', { mix: 'attn' });
+  gradcheck('attention, 2 layers', { mix: 'attn', layers: 2 });
+  gradcheck('attention, 3 layers, 4 heads (d=8, T=6)', { mix: 'attn', layers: 3, heads: 4 });
   gradcheck('no mixing', { mix: 'none' });
   gradcheck('GRU', { mix: 'gru', gruH: 8 });
+  gradcheck('plain RNN', { mix: 'rnn', rnnH: 8 });
+  gradcheck('mesh, learned-taps layer in place of the QIL proxy', { mix: 'mesh', mesh: { N: 4, SD: 4, qil: 'learned' } });
+  gradcheck('mesh, learned vale (per-neuron sigmoid parameter, exact gradient)', { mix: 'mesh', mesh: { N: 4, SD: 4, vale: 'learned' } });
   gradcheck('mesh, trainer defaults', { mix: 'mesh', mesh: { N: 4, SD: 4 } });
   gradcheck('mesh, everything on (moe + qil + density .5 + static vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, moe: true, qil: true, density: 0.5 } });
+  gradcheck('mesh, self blocks + gate + inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, self: true, gate: true, inject: 'all' } });
+  gradcheck('mesh, per-element gate + inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit', inject: 'all' } });
+  gradcheck('mesh, per-element state gate + inject all + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit-state', inject: 'all', self: true, K: 3, gateInit: 0.5 } });
+  gradcheck('mesh, no driven neuron, vale off, state gate, inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit-state', gateInit: 0.5, inject: 'all', vale: 'off', drive: 0 } });
+  gradcheck('mesh, reset gate + state gate + inject all + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, rgate: true, gate: 'unit-state', gateInit: 0.5, inject: 'all', self: true, K: 3 } });
+  gradcheck('mesh, wide input + reset gate + state gate + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, wide: true, rgate: true, gate: 'unit-state', gateInit: 0.5, self: true, K: 3 } });
+  gradcheck('mesh, exact sparse mask N5 + reset gate + state gate + self', { mix: 'mesh', mesh: { N: 5, SD: 4, density: 0.5, maskExact: true, rgate: true, gate: 'unit-state', gateInit: 0.5, self: true, inject: 'all' } });
+  gradcheck('mesh, wide input alone (fixed vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, wide: true } });
+  gradcheck('mesh, reset gate alone (driven neuron, flag)', { mix: 'mesh', mesh: { N: 4, SD: 4, rgate: true } });
+  gradcheck('mesh, concat readout', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat' } });
+  gradcheck('mesh, learned input-dependent gate', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: true } });
+  gradcheck('mesh, input into every neuron', { mix: 'mesh', mesh: { N: 4, SD: 4, inject: 'all' } });
+  gradcheck('mesh, concat + gate + inject all + moe + qil, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat', gate: true, inject: 'all', moe: true, qil: true, K: 3 } });
   gradcheck('mesh, no flag, no carry, drive 3 neurons, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, flag: false, carry: false, drive: 3, K: 3, vale: 'off' } });
 
   console.log('\n== 2. my mesh forward == the real ElasticCoreBlock.forward ==');
@@ -352,8 +373,11 @@ async function main() {
   } else {
     console.error(`configs ${configs.join(', ')}; seeds ${seeds.join(',')}; steps ${o.steps}, batch ${o.batch}, lr ${o.lr}, jobs ${jobs}`);
     const tasks = []; for (const c of configs) for (const s of seeds) tasks.push([c, s]);
-    const res = await pool(tasks, jobs, o);
-    art.runs = art.runs.filter((r) => !(configs.includes(r.cfgName) && seeds.includes(r.seed) && r.steps === o.steps && r.lr === o.lr)).concat(res);
+    // resume: skip runs already in the artifact; save after every run so an interrupted session loses nothing
+    const done = (r) => art.runs.some((x) => x.cfgName === r[0] && x.seed === r[1] && x.steps === o.steps && x.lr === o.lr && !x.error);
+    const todo = tasks.filter((t) => !done(t));
+    mkdirSync(outDir, { recursive: true });
+    await pool(todo, jobs, o, (r) => { if (r.error) return; art.runs.push(r); writeFileSync(file, JSON.stringify(art, null, 1)); });
     report(art, configs, o);
   }
   mkdirSync(outDir, { recursive: true }); writeFileSync(file, JSON.stringify(art, null, 1));
