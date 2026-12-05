@@ -422,6 +422,11 @@ const ROUNDS = {
     // Round 8: base = S+noflag (best of round 7). Opt-in GRU-style reset gate on what each neuron sends (rgate).
     8: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { SN: f(32, 8, 8, 128), 'SN+rgate': f(32, 8, 8, 128, { rgate: true }), 'SN+rgate-SD7': f(32, 8, 7, 128, { rgate: true }), 'SN+rgate-N7': f(32, 7, 8, 128, { rgate: true }) }; },
+    // Round 9 (structural): the mesh reads the byte through SD = 8 tanh values and is read out through the SD-value mean; the GRU sees and
+    // exposes its whole state. `wide`: every neuron reads the full embedding through its own d x SD map; concat: every neuron reaches the output.
+    9: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'SN+wide': f(32, 8, 8, 128, { wide: true }), 'SN+wide-noall': f(32, 8, 8, 128, { wide: true, inject: 'drive' }), 'SN+rgate+wide': f(32, 8, 8, 128, { rgate: true, wide: true }),
+        'SN+rgate+wide+concat': f(32, 8, 8, 128, { rgate: true, wide: true, readout: 'concat' }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
@@ -445,8 +450,13 @@ function reportImprove(art) {
     let out = null; for (const [lr, xs] of by) { const v = mean(xs.map((x) => x.valLoss)); if (!out || v < out.valLoss) out = { ...xs[0], lr, valLoss: v, nSeeds: xs.length }; }
     return out; };
   console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (mean over tuning seeds ${TUNE_SEEDS.join(',')}, best LR per arm); test split not used ===`);
-  for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue;
-    console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`); }
+  // Envelope (BRUTAL.md, rounds 7-8 caveat): the best GRU of ANY shape trained in rounds 7+ on this file with the same settings, at or below the arm's bits.
+  const gAll = []; for (let rr = 7; rr <= r; rr++) { for (const x of art.runs) if (x.tag === 'improve' + rr && x.name.startsWith('gru:') && !x.error) gAll.push(x); }
+  const gBest = new Map(); for (const x of gAll) { const k = x.name + '@' + x.lr; if (!gBest.has(k)) gBest.set(k, []); gBest.get(k).push(x); }
+  const env = (bits) => { let o = null; for (const xs of gBest.values()) { if (xs.length < TUNE_SEEDS.length || xs[0].complexityBits > bits) continue; const v = mean(xs.map((x) => x.valLoss)); if (!o || v < o.v) o = { v, n: xs[0].name, p: xs[0].params }; } return o; };
+  for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue; const e = r >= 7 ? env(a.complexityBits) : null;
+    console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`);
+    if (e) console.log(`${''.padEnd(20)} best GRU at or below these bits: ${e.n} (${e.p} params) val ${e.v.toFixed(4)} | mesh - best GRU ${(a.valLoss - e.v >= 0 ? '+' : '')}${(a.valLoss - e.v).toFixed(4)}`); }
 }
 /** The final sealed test (BRUTAL.md): the improved mesh chosen on validation, at the brutal settings (level-4 width, HARD_STEPS, 5 seeds),
  *  against a GRU matched to ITS complexity_bits, both re-tuned on validation with seed 100. Run once. */
