@@ -15,7 +15,7 @@ export function analyticBits(cfg, precision) {
   else if (cfg.mix === 'gru') { const H = cfg.gruH; n += d * 3 * H + H * 3 * H + 3 * H + H * d; }
   else if (cfg.mix === 'rnn') { const H = cfg.rnnH; n += d * H + H * H + H + H * d; }
   else if (cfg.mix === 'mesh') { const { N, SD } = cfg.mesh; n += N * (N - 1) * SD * SD + N * SD + 2 * d * SD; if (cfg.mesh.vale === 'ledger') n += N - 1; if (cfg.mesh.moe) n += 2 * (d - 1); if (cfg.mesh.qil) n += 3 * d;
-    if (cfg.mesh.readout === 'concat') n += (N - 1) * SD * d; if (cfg.mesh.gate === 'unit') n += N * SD + N * SD * SD; else if (cfg.mesh.gate === 'unit-state') n += N * SD + 2 * N * SD * SD; else if (cfg.mesh.gate) n += N + N * SD; if (cfg.mesh.inject === 'all') n += N * SD * SD; if (cfg.mesh.self) n += N * SD * SD; if (cfg.mesh.rgate) n += N * SD + 2 * N * SD * SD; }
+    if (cfg.mesh.readout === 'concat') n += (N - 1) * SD * d; if (cfg.mesh.gate === 'unit') n += N * SD + N * SD * SD; else if (cfg.mesh.gate === 'unit-state') n += N * SD + 2 * N * SD * SD; else if (cfg.mesh.gate) n += N + N * SD; if (cfg.mesh.inject === 'all') n += N * SD * SD; if (cfg.mesh.self) n += N * SD * SD; if (cfg.mesh.rgate) n += N * SD + 2 * N * SD * SD; if (cfg.mesh.wide) n += d * N * SD; }
   return (n + extra) * precision;
 }
 export function selfcheck(util) {
@@ -53,6 +53,7 @@ export function macsPerWindow(cfg) {
     if (cfg.mesh.gate === 'unit') m += T * K * N * SD * SD; else if (cfg.mesh.gate === 'unit-state') m += T * K * 2 * N * SD * SD; else if (cfg.mesh.gate) m += T * N * SD;
     if (cfg.mesh.inject === 'all') m += T * K * N * SD * SD;
     if (cfg.mesh.rgate) m += T * K * 2 * N * SD * SD;
+    if (cfg.mesh.wide) m += T * d * N * SD + T * K * N * SD;
   }
   return m;
 }
