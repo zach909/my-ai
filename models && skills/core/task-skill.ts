@@ -124,6 +124,17 @@ export function isLearnTaskRequest(message: string): boolean {
   return LEARN_TASK.test(String(message ?? ""));
 }
 
+/**
+ * "how do I back up my home folder?" -> "back up my home folder": a how-to question about a task, for learning on
+ * its own (off unless the owner turns it on). "" for anything else, including questions too short to be a task
+ * ("how do I look?"): it needs at least two meaningful words.
+ */
+export function howToTask(message: string): string {
+  if (!/^\s*(?:how\s+(?:do|can|should|would)\s+(?:i|you|we|one)|how\s+to)\s+\S/i.test(String(message ?? ""))) return "";
+  const task = normalizeTask(message);
+  return keyTerms(task).length >= 2 ? task : "";
+}
+
 /** What chat says after learning a task: the outcome, the steps that held up, and where the full report is. */
 export function learnReply(report: TaskSkillReport): string {
   return [

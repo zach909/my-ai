@@ -383,9 +383,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'learn-task', title: 'Learn a task (research, report, install the skill)',
-    description: 'Give the AI a task ("learn how to ..." in chat, or the /learn-task page): the researcher investigates how it is done, the owner reads a report in the app (what was searched, what held up with its sources, what stayed unconfirmed or was found false, whether the web was reachable), and when at least one finding held up a skill is installed: the method is filed in the folder-tree memory and a prompting skill reads it whenever the task comes up again. Nothing is installed when nothing held up. Grafting a net skill into the mesh is optional and off by default. No browser: the research uses plain HTTP to SearXNG only.',
+    description: 'Give the AI a task ("learn how to ..." in chat, or the /learn-task page): the researcher investigates how it is done, the owner reads a report in the app (what was searched, what held up with its sources, what stayed unconfirmed or was found false, whether the web was reachable), and when at least one finding held up a skill is installed: the method is filed in the folder-tree memory and a prompting skill reads it whenever the task comes up again. Nothing is installed when nothing held up. Grafting a net skill into the mesh is optional and off by default, and so is learning on its own (a how-to question about a task it has no skill for is researched first). No browser: the research uses plain HTTP to SearXNG only.',
     implementation: ['models && skills/core/task-skill.ts', 'models && skills/core/researcher.ts', 'models && skills/core/prompting-skill-store.ts', 'models && skills/core/memory-folders.ts', 'interface/learn-task-page.ts', 'src/server/bot-service.ts', 'src/index.ts', 'interface/web-server.ts'],
-    routes: ['GET /learn-task', 'GET /api/task-skills', 'POST /api/task-skills', 'DELETE /api/task-skills'],
+    routes: ['GET /learn-task', 'GET /api/task-skills', 'POST /api/task-skills', 'DELETE /api/task-skills', 'GET /api/task-skills/settings', 'PUT /api/task-skills/settings'],
     needs: ENGINE, tests: [n('test/platform/learn-task.test.mjs')],
   },
   {

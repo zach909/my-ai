@@ -19,7 +19,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { dist, startServer, freePort, api } from './helpers.mjs';
 
-const { TaskSkills, normalizeTask, skillNameFor } = await import(dist('models && skills/core/task-skill.js'));
+const { TaskSkills, normalizeTask, skillNameFor, howToTask } = await import(dist('models && skills/core/task-skill.js'));
 
 function hyp(id, statement, outcome, confidence = 0.8, origins = ['https://a.example.org/x']) {
   return {
@@ -54,6 +54,14 @@ test('the task is what was asked, without the asking', () => {
   assert.equal(normalizeTask('   '), '');
   assert.equal(skillNameFor('back up my home folder'), 'task-back-home-folder');
   assert.match(skillNameFor('???'), /^task-task$/);
+});
+
+test('a how-to question about a task is recognised; a short or ordinary message is not', () => {
+  assert.equal(howToTask('How do I back up my home folder?'), 'back up my home folder');
+  assert.equal(howToTask('how to convert a video to mp4'), 'convert a video to mp4');
+  assert.equal(howToTask('how do I look?'), '', 'one word is not a task');
+  assert.equal(howToTask('what is the capital of France?'), '');
+  assert.equal(howToTask('tell me how to boil water'), '', 'only a message that asks how, from the start');
 });
 
 test('something held up: report, method note and skill, with only what held up in them', async () => {
@@ -197,6 +205,54 @@ test('the real server: /api/task-skills researches, reports, installs, and chat 
     assert.equal(del.json.status, 'uninstalled');
     assert.ok(!existsSync(skillFile), 'uninstalled');
     assert.equal((await api(server.url, `/api/task-skills?id=${latest.id}`, { method: 'DELETE' })).status, 404);
+  } finally {
+    await server.stop();
+    searx.close();
+  }
+});
+
+test('learning on its own: off by default; when switched on, a how-to question about a new task is researched and answered', async () => {
+  const pages = [
+    ['https://a.example.org/water', 'Water boils at 100 degrees Celsius at sea level.'],
+    ['https://b.example.com/physics', 'At sea level, water boils at 100 degrees Celsius.'],
+    ['https://c.example.net/kitchen', 'Pure water boils at 100 degrees Celsius at sea level pressure.'],
+    ['https://f.example.edu/lab', 'Measured at sea level, water boils at 100 degrees Celsius.'],
+    ['https://g.example.gov/standards', 'The boiling point of water at sea level is 100 degrees Celsius; water boils at that temperature.'],
+  ];
+  let hits = 0;
+  const searx = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    const shown = hits++ < 2 ? pages.slice(0, 3) : pages.slice(3);
+    res.end(JSON.stringify({ results: shown.map(([url, content]) => ({ title: 'page', url, content })) }));
+  });
+  const sport = await freePort();
+  await new Promise(r => searx.listen(sport, '127.0.0.1', r));
+  const server = await startServer({ env: { NEUROCLAW_SEARXNG_URL: `http://127.0.0.1:${sport}` } });
+  try {
+    assert.equal((await api(server.url, '/api/task-skills/settings')).json.autoLearn, false, 'off by default');
+    await api(server.url, '/api/chat', { method: 'POST', body: { message: 'how do I boil water at sea level?' } });
+    assert.equal(hits, 0, 'switched off: a how-to question searches nothing');
+    assert.equal((await api(server.url, '/api/task-skills')).json.reports.length, 0);
+
+    assert.equal((await api(server.url, '/api/task-skills/settings', { method: 'PUT', body: { autoLearn: 'yes' } })).status, 400);
+    const on = await api(server.url, '/api/task-skills/settings', { method: 'PUT', body: { autoLearn: true } });
+    assert.equal(on.status, 200, on.text);
+    assert.equal(on.json.autoLearn, true);
+    assert.ok(existsSync(path.join(server.dataDir, 'config', 'task-skills.json')), 'the switch is kept in the data folder');
+
+    const chat = await api(server.url, '/api/chat', { method: 'POST', body: { message: 'how do I boil water at sea level?' } });
+    assert.equal(chat.status, 200, chat.text);
+    assert.match(chat.json.response, /installed the skill task-boil-water-sea-level/);
+    assert.match(chat.json.response, /100 degrees/);
+    const reports = (await api(server.url, '/api/task-skills')).json.reports;
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0].status, 'installed');
+
+    // Asked again, the installed skill answers; no new research.
+    const before = hits;
+    const again = await api(server.url, '/api/chat', { method: 'POST', body: { message: 'how do I boil water at sea level?' } });
+    assert.match(again.json.response, /from the skill I installed/);
+    assert.equal(hits, before);
   } finally {
     await server.stop();
     searx.close();

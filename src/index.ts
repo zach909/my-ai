@@ -51,12 +51,12 @@ import { SelfImprovement } from "../models && skills/core/self-improvement.js";
 import { AutonomousLearner } from "../models && skills/core/autonomous-learner.js";
 import { CuriosityDrive, factsAbout } from "../models && skills/core/curiosity.js";
 import { Researcher, type Investigation, type InvestigateOptions } from "../models && skills/core/researcher.js";
-import { TaskSkills, isLearnTaskRequest, learnReply, methodReply, type LearnTaskOptions, type TaskSkillReport } from "../models && skills/core/task-skill.js";
+import { TaskSkills, isLearnTaskRequest, howToTask, learnReply, methodReply, type LearnTaskOptions, type TaskSkillReport } from "../models && skills/core/task-skill.js";
 import { MemoryFolders } from "../models && skills/core/memory-folders.js";
 import { installPromptingSkill, uninstallPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
 import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
 import { writeJsonAtomic, writeFileAtomic } from "../models && skills/core/atomic-write.js";
-import { dataRoot } from "../interface/platform/app-paths.js";
+import { dataRoot, configFile } from "../interface/platform/app-paths.js";
 import { searxngSearch } from "../plugins/searxng.js";
 import { PredictionEngine } from "../models && skills/core/prediction-engine.js";
 import { DoorwayRegistry } from "../models && skills/core/doorways.js";
@@ -1836,7 +1836,33 @@ export class NeuroclawSystem {
       }
     }
     const hit = this.taskSkills.match(message);
-    return hit ? { text: methodReply(hit), usedWeb: hit.web.reached } : null;
+    if (hit) return { text: methodReply(hit), usedWeb: hit.web.reached };
+    // Learning on its own (off by default): a how-to question about a task it has no skill for is researched first.
+    // Only a skill that got installed answers; otherwise the ordinary chat answers and the report waits on /learn-task.
+    const task = this.taskAutoLearn() ? howToTask(message) : "";
+    if (!task) return null;
+    const run = await this.learnTask(task);
+    return run && run.report.status === "installed" ? { text: learnReply(run.report), usedWeb: run.report.web.reached } : null;
+  }
+
+  /** Whether a how-to question about a new task is researched on its own. Off unless the owner turned it on. */
+  taskAutoLearn(): boolean {
+    if (process.env.NEUROCLAW_AUTO_LEARN_TASKS === "1") return true;
+    try {
+      return JSON.parse(readFileSync(configFile("task-skills.json").read, "utf8"))?.autoLearn === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Turn learning on its own on or off. Reports a failed save instead of claiming it worked. */
+  setTaskAutoLearn(on: boolean): { ok: boolean; autoLearn: boolean; error?: string } {
+    try {
+      writeJsonAtomic(configFile("task-skills.json").write, { autoLearn: on === true });
+      return { ok: true, autoLearn: this.taskAutoLearn() };
+    } catch (err) {
+      return { ok: false, autoLearn: this.taskAutoLearn(), error: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   /**

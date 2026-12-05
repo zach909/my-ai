@@ -19,7 +19,7 @@ export const LEARN_TASK_PAGE = String.raw`<!DOCTYPE html>
   .panel { padding:20px 22px; border-radius:32px; }
   form { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
   form .nc-input { flex:1 1 320px; min-width:0; }
-  label { font-size:13px; display:inline-flex; gap:6px; align-items:center; }
+  label { font-size:13px; display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; }
   #reports { display:grid; gap:8px; }
   .row { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:12px 16px; border-radius:24px; cursor:pointer;
          background:rgba(255,240,232,.05); border:1px solid rgba(255,228,218,.14); transition:background .25s ease, transform .25s cubic-bezier(.34,1.56,.64,1); }
@@ -45,6 +45,7 @@ export const LEARN_TASK_PAGE = String.raw`<!DOCTYPE html>
       <label><input type="checkbox" id="web" checked> search the web (SearXNG)</label>
       <label title="Adds untrained neurons to the mesh. Off by default: not yet shown to make the AI better."><input type="checkbox" id="graft"> also graft a net skill (experimental)</label>
     </form>
+    <label style="margin-top:12px" title="Off by default. When on, asking how to do a task it has no skill for makes it research the task first, which takes longer and uses the web."><input type="checkbox" id="auto"> learn on its own: when I ask "how do I …" about a new task, research it and install the skill</label>
   </section>
   <div id="status" class="nc-dim"></div>
   <section class="nc-glass panel" id="view" hidden>
@@ -102,6 +103,13 @@ export const LEARN_TASK_PAGE = String.raw`<!DOCTYPE html>
     fetch('/api/task-skills?id=' + encodeURIComponent(current.id), { method: 'DELETE' }).then(json)
       .then(function (rep) { status('Uninstalled.'); show(rep); return list(); })
       .catch(function (e) { status(e.message); });
+  });
+  fetch('/api/task-skills/settings').then(json).then(function (j) { $('auto').checked = j.autoLearn === true; }).catch(function () {});
+  $('auto').addEventListener('change', function () {
+    var want = $('auto').checked;
+    fetch('/api/task-skills/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ autoLearn: want }) })
+      .then(json).then(function (j) { $('auto').checked = j.autoLearn === true; status(j.autoLearn ? 'It will learn new tasks on its own.' : 'It learns a task only when you ask.'); })
+      .catch(function (e) { $('auto').checked = !want; status('Not saved: ' + e.message); });
   });
   var q = new URLSearchParams(location.search).get('id');
   list().then(function () { if (q) open(q); });

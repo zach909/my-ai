@@ -6898,6 +6898,23 @@ export class WebServer {
     //   POST   /api/task-skills          -- { task, web?, graft? } research it now; installs the skill when something
     //                                       held up. graft (net skill into the mesh) is off unless asked for.
     //   DELETE /api/task-skills?id=...   -- uninstall the skill a report installed (the report stays)
+    // GET/PUT /api/task-skills/settings -- { autoLearn }: research a how-to question about a new task on its own.
+    if (pathname === '/api/task-skills/settings') {
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        if (method === 'GET') { this.sendJson(res, { autoLearn: system.taskAutoLearn() }); return; }
+        if (method !== 'PUT') { this.sendJson(res, { error: 'GET or PUT required' }, 405); return; }
+        const body = await this.parseBody(req) as { autoLearn?: unknown } | null;
+        if (typeof body?.autoLearn !== 'boolean') { this.sendJson(res, { error: 'autoLearn must be true or false' }, 400); return; }
+        const saved = system.setTaskAutoLearn(body.autoLearn);
+        this.sendJson(res, saved, saved.ok ? 200 : 500);
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
     if (pathname === '/api/task-skills') {
       try {
         const { getNeuroclawSystem } = await import('../src/index.js');
