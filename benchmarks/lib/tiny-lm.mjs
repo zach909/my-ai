@@ -54,6 +54,14 @@ export const MESH_DEFAULTS = {
   carry: true,      // state carries from one byte to the next (the mesh's only sequence channel)
   drive: 1,         // number of externally driven neurons (ElasticCoreBlock default: neuron 0 only)
   freeze: false,    // control: keep the mesh's own all-to-all weights at their initial values
+  // Opt-in variants for the improvement rounds (benchmarks/BRUTAL.md). Defaults keep the shipped maths exactly.
+  readout: 'mean',  // 'mean' (ElasticCoreBlock: average over neurons, SD values reach the output) | 'concat' (every neuron's state reaches the output)
+  gate: false,      // 'unit': one gate per state element (input-dependent); 'unit-state': also from the neuron's own state at each tick (GRU-style). true: each non-driven neuron's retain fraction is sigmoid(b_n + u_n . injection) per byte, learned, instead of the fixed vale
+  rgate: false,     // true: GRU-style reset gate; each neuron's state is scaled per value by sigmoid(b + U.inj + R.own state) before other neurons read it
+  self: false,      // true: a neuron's own previous state also feeds its update (ElasticCoreBlock has no self blocks)
+  maskExact: false, // true: density keeps exactly round(P * density) blocks (random per seed) instead of each block independently
+  wide: false,      // true: every neuron also reads the full byte embedding (d values) through its own learned d x SD map, at every tick, instead of only the SD-value injection
+  inject: 'drive',  // 'drive' (input overwrites the driven neurons only) | 'all' (also added, through a learned SDxSD map per neuron, to every neuron's update at every tick)
 };
 
 export function createLM(cfg, seed, util = {}) {
@@ -95,12 +103,12 @@ export function createLM(cfg, seed, util = {}) {
     m.mW = add('mesh.w', N * N * SD * SD, true);   // [target][source][outDim][inDim] as in ElasticCoreBlock
     m.mB = add('mesh.b', N * SD, false);
     m.mIn = add('mesh.in', d * SD, true);          // input projection  [inputDim][stateDim]
-    m.mOut = add('mesh.out', SD * d, true);        // output projection [stateDim][outputDim]
+    m.mOut = add('mesh.out', (mesh.readout === 'concat' ? N * SD : SD) * d, true); // output projection [stateDim (or neuron*stateDim)][outputDim]
     if (mesh.vale === 'learned') m.valeP = add('mesh.vale', N, false); // per-neuron vale logit, trained by exact gradient (sigmoid -> vale)
     const scale = Math.sqrt(1 / Math.max(1, N * SD)); // ElasticCoreBlock's default weightScale
     for (let i = 0; i < m.mB.n; i++) m.mB.w[i] = (own() * 2 - 1) * 0.05;
     for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) {
-      if (t === s) continue;
+      if (t === s && !mesh.self) continue;
       const base = (t * N + s) * SD * SD;
       for (let i = 0; i < SD * SD; i++) m.mW.w[base + i] = (own() * 2 - 1) * scale;
     }
@@ -109,7 +117,11 @@ export function createLM(cfg, seed, util = {}) {
     // density mask over ordered (target, source) pairs, fixed per seed
     m.mask = new Uint8Array(N * N);
     const mr = mulberry32(seed * 31337 + 5);
-    for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) m.mask[t * N + s] = t !== s && (mesh.density >= 1 || mr() < mesh.density) ? 1 : 0;
+    for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) m.mask[t * N + s] = (t !== s || mesh.self) && (mesh.density >= 1 || mr() < mesh.density) ? 1 : 0;
+    if (mesh.maskExact && mesh.density < 1) { // opt-in: exactly round(P * density) blocks, chosen at random per seed, so every seed has the same size
+      const pairs = []; for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) if (t !== s || mesh.self) pairs.push(t * N + s);
+      for (let i = pairs.length - 1; i > 0; i--) { const j = Math.floor(mr() * (i + 1)); [pairs[i], pairs[j]] = [pairs[j], pairs[i]]; }
+      m.mask.fill(0); const k = Math.round(pairs.length * mesh.density); for (let i = 0; i < k; i++) m.mask[pairs[i]] = 1; }
     // vale
     m.vale = new Float64Array(N);
     m.driven = []; for (let i = 0; i < Math.min(mesh.drive, N); i++) m.driven.push(i);
@@ -142,6 +154,20 @@ export function createLM(cfg, seed, util = {}) {
     if (mesh.qil === 'learned') {   // plain learned layer of the same size as the QIL proxy: 3 free taps per output, started at the proxy's values
       m.qL = add('qil.taps', d * 3, false); for (let i = 0; i < d * 3; i++) m.qL.w[i] = m.qa[i];
     }
+    if (mesh.gate === 'unit' || mesh.gate === 'unit-state') {   // per-element retain gate, sigmoid(b + U.inj [+ R.own state])
+      m.guB = add('mesh.ugate.b', N * SD, false); m.guU = add('mesh.ugate.u', N * SD * SD, true);
+      for (let n = 0; n < N; n++) { const v0 = Math.min(0.95, Math.max(0.05, mesh.gateInit ?? m.vale[n])); m.guB.w.fill(Math.log(v0 / (1 - v0)), n * SD, (n + 1) * SD); }
+      for (let i = 0; i < m.guU.n; i++) m.guU.w[i] = (own() * 2 - 1) * scale;
+      if (mesh.gate === 'unit-state') { m.guR = add('mesh.ugate.r', N * SD * SD, true); for (let i = 0; i < m.guR.n; i++) m.guR.w[i] = (own() * 2 - 1) * scale; }
+    } else if (mesh.gate) {   // learned, input-dependent retain gate; starts at the vale it replaces (clipped to [0.05, 0.95])
+      m.gtB = add('mesh.gate.b', N, false); m.gtU = add('mesh.gate.u', N * SD, true);
+      for (let n = 0; n < N; n++) { const v0 = Math.min(0.95, Math.max(0.05, mesh.gateInit ?? m.vale[n])); m.gtB.w[n] = Math.log(v0 / (1 - v0)); } // gateInit: start every gate at this retain fraction instead
+      for (let i = 0; i < m.gtU.n; i++) m.gtU.w[i] = (own() * 2 - 1) * scale;
+    }
+    if (mesh.rgate) { m.rgB = add('mesh.rgate.b', N * SD, false); m.rgU = add('mesh.rgate.u', N * SD * SD, true); m.rgR = add('mesh.rgate.r', N * SD * SD, true);
+      m.rgB.w.fill(2); for (const p of [m.rgU, m.rgR]) for (let i = 0; i < p.n; i++) p.w[i] = (own() * 2 - 1) * scale; } // starts mostly open (sigmoid(2) = 0.88)
+    if (mesh.inject === 'all') { m.mInA = add('mesh.in.all', N * SD * SD, true); for (let i = 0; i < m.mInA.n; i++) m.mInA.w[i] = (own() * 2 - 1) * scale; }
+    if (mesh.wide) { m.mInW = add('mesh.in.wide', d * N * SD, true); const sc = 1 / Math.sqrt(d); for (let i = 0; i < m.mInW.n; i++) m.mInW.w[i] = (own() * 2 - 1) * sc; }
     if (mesh.freeze) m.mW.frozen = true;
     m.stats = { gatedTicks: 0, ticks: 0, bytes: 0, valeMean: 0 };
     refreshPlasticity(m);
@@ -167,7 +193,10 @@ export function createLM(cfg, seed, util = {}) {
   } else if (mix === 'mesh') {
     const { N, SD, K } = mesh;
     Object.assign(C, { S: new Float64Array(T * (K + 1) * N * SD), Y: new Float64Array(T * K * N * SD), inj: new Float64Array(T * SD), mean: new Float64Array(T * SD),
-      frozen: new Uint8Array(T * N), raw: new Float64Array(T * d), qz: new Float64Array(T * 2), dS: new Float64Array(T * N * SD), tmpA: new Float64Array(N * SD), tmpB: new Float64Array(N * SD) });
+      frozen: new Uint8Array(T * N), raw: new Float64Array(T * d), qz: new Float64Array(T * 2), dS: new Float64Array(T * N * SD), tmpA: new Float64Array(N * SD), tmpB: new Float64Array(N * SD),
+      gv: new Float64Array(T * N), dgv: new Float64Array(N), dinj: new Float64Array(SD), G: (mesh.gate === 'unit' || mesh.gate === 'unit-state') ? new Float64Array(T * K * N * SD) : null,
+      R: mesh.rgate ? new Float64Array(T * K * N * SD) : null, src: new Float64Array(N * SD), dsrc: new Float64Array(N * SD),
+      P: mesh.wide ? new Float64Array(T * N * SD) : null, dP: mesh.wide ? new Float64Array(N * SD) : null });
   }
   // Extra attention layers (layers > 1, attention only): full pre-LN blocks (LN, attention, residual, LN, MLP, residual) stacked AFTER
   // the first block and before the final LN + tied head. Created last, from the same `own` stream, so layers = 1 is bit-identical to before.
@@ -199,7 +228,7 @@ export function countParams(m) {
   for (const p of m.params) {
     let n = p.n, eff = p.n;
     if (p.name === 'mesh.w') {
-      const { N, SD } = m.mesh; n = N * (N - 1) * SD * SD;
+      const { N, SD } = m.mesh; n = (m.mesh.self ? N * N : N * (N - 1)) * SD * SD;
       let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i]; eff = m.elemKept !== undefined ? m.elemKept : kept * SD * SD;
     }
     total += n; effective += eff; detail[p.name] = n;
@@ -207,7 +236,7 @@ export function countParams(m) {
   const block = m.cfg.mix === 'attn' ? 4 * m.cfg.d * m.cfg.d
     : m.cfg.mix === 'gru' ? (() => { const { d, gruH: H } = m.cfg; return d * 3 * H + H * 3 * H + 3 * H + H * d; })()
     : m.cfg.mix === 'rnn' ? (() => { const { d, rnnH: H } = m.cfg; return d * H + H * H + H + H * d; })()
-    : m.cfg.mix === 'mesh' ? (() => { const { N, SD } = m.mesh; return N * (N - 1) * SD * SD + N * SD + m.cfg.d * SD * 2; })() : 0;
+    : m.cfg.mix === 'mesh' ? (() => { const { N, SD } = m.mesh; return (m.mesh.self ? N * N : N * (N - 1)) * SD * SD + N * SD + m.cfg.d * SD * 2; })() : 0;
   return { total, effective, block, detail };
 }
 
@@ -414,6 +443,8 @@ export function meshFwd(m, T, wantStats) {
     const inj = C.inj.subarray(t * SD, (t + 1) * SD);
     for (let od = 0; od < SD; od++) { let s = 0; for (let i = 0; i < d; i++) s += hrow[i] * m.mIn.w[i * SD + od]; inj[od] = Math.tanh(s); }
     for (const n of m.driven) { for (let od = 0; od < SD; od++) s0[n * SD + od] = inj[od]; if (flag) s0[n * SD] = 1; }
+    if (m.gtB) for (let n = 0; n < N; n++) { let z = m.gtB.w[n]; for (let i = 0; i < SD; i++) z += inj[i] * m.gtU.w[n * SD + i]; C.gv[t * N + n] = 1 / (1 + Math.exp(-z)); }
+    if (m.mInW) { const P = C.P.subarray(t * NS, (t + 1) * NS), w = m.mInW.w; P.fill(0); for (let i = 0; i < d; i++) { const h = hrow[i], bo = i * NS; for (let g = 0; g < NS; g++) P[g] += h * w[bo + g]; } }
     let gated = false;
     if (m.mesh.moe) gated = meshRoute(m, hrow, t); else C.frozen.fill(0, t * N, (t + 1) * N);
     if (wantStats) { m.stats.bytes++; m.stats.ticks += N * K; for (let n = 0; n < N; n++) if (C.frozen[t * N + n]) m.stats.gatedTicks += K; }
@@ -421,29 +452,42 @@ export function meshFwd(m, T, wantStats) {
       const cur = C.S.subarray((t * (K + 1) + k) * NS, (t * (K + 1) + k + 1) * NS);
       const nxt = C.S.subarray((t * (K + 1) + k + 1) * NS, (t * (K + 1) + k + 2) * NS);
       const Y = C.Y.subarray((t * K + k) * NS, (t * K + k + 1) * NS);
+      let src = cur;
+      if (m.rgB) { src = C.src; const Rk = C.R.subarray((t * K + k) * NS, (t * K + k + 1) * NS);
+        for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) { const gi = n * SD + i, bo = gi * SD; let z = m.rgB.w[gi];
+          for (let j = 0; j < SD; j++) z += inj[j] * m.rgU.w[bo + j] + cur[n * SD + j] * m.rgR.w[bo + j];
+          const r = 1 / (1 + Math.exp(-z)); Rk[gi] = r; src[gi] = r * cur[gi]; } }
       for (let tg = 0; tg < N; tg++) {
         const off = tg * SD;
         if (m.isDriven[tg] || C.frozen[t * N + tg]) { for (let i = 0; i < SD; i++) nxt[off + i] = cur[off + i]; continue; }
-        const v = vale[tg];
+        const v = m.gtB ? C.gv[t * N + tg] : vale[tg];
         for (let od = 0; od < SD; od++) {
           let sum = 0;
+          if (m.mInA) { const wa = m.mInA.w, bo = (tg * SD + od) * SD; let a = 0; for (let id = 0; id < SD; id++) a += inj[id] * wa[bo + id]; sum += a * Math.sqrt(N); } // scaled so that sum * invN adds the projection at unit weight
+          if (m.mInW) sum += C.P[t * NS + off + od] * Math.sqrt(N);
           for (let s = 0; s < N; s++) {
             if (!mask[tg * N + s]) continue;
             const wo = ((tg * N + s) * SD + od) * SD, so = s * SD;
-            for (let id = 0; id < SD; id++) sum += cur[so + id] * W[wo + id];
+            for (let id = 0; id < SD; id++) sum += src[so + id] * W[wo + id];
           }
           const y = Math.tanh(B[off + od] + sum * invN); Y[off + od] = y;
+          if (m.guB) { const gi = tg * SD + od, bo = gi * SD; let z = m.guB.w[gi]; for (let id = 0; id < SD; id++) z += inj[id] * m.guU.w[bo + id]; if (m.guR) for (let id = 0; id < SD; id++) z += cur[off + id] * m.guR.w[bo + id];
+            const vu = 1 / (1 + Math.exp(-z)); C.G[(t * K + k) * NS + gi] = vu; nxt[off + od] = vu * cur[off + od] + (1 - vu) * y; continue; }
           nxt[off + od] = v * cur[off + od] + (1 - v) * y;
         }
       }
       if (flag) for (const n of m.driven) nxt[n * SD] = 1;
     }
-    // readout: mean over neurons, then output projection
+    // readout: mean over neurons (or every neuron, readout 'concat'), then output projection
     const fin = C.S.subarray((t * (K + 1) + K) * NS, (t * (K + 1) + K + 1) * NS);
-    const mean = C.mean.subarray(t * SD, (t + 1) * SD); mean.fill(0);
-    for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) mean[i] += fin[n * SD + i] / N;
     const raw = C.raw.subarray(t * d, (t + 1) * d);
-    for (let o = 0; o < d; o++) { let s = 0; for (let i = 0; i < SD; i++) s += mean[i] * m.mOut.w[i * d + o]; raw[o] = s; }
+    if (m.mesh.readout === 'concat') {
+      for (let o = 0; o < d; o++) { let s = 0; for (let i = 0; i < NS; i++) s += fin[i] * m.mOut.w[i * d + o]; raw[o] = s; }
+    } else {
+      const mean = C.mean.subarray(t * SD, (t + 1) * SD); mean.fill(0);
+      for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) mean[i] += fin[n * SD + i] / N;
+      for (let o = 0; o < d; o++) { let s = 0; for (let i = 0; i < SD; i++) s += mean[i] * m.mOut.w[i * d + o]; raw[o] = s; }
+    }
     const out = C.mix.subarray(t * d, (t + 1) * d);
     if (m.mesh.qil === 'learned') {
       const qa = m.qL.w;
@@ -492,56 +536,92 @@ export function meshBwd(m, T) {
       for (let i = 0; i < d; i++) for (let j = 0; j < 3; j++) draw[((i + j - 1) % d + d) % d] += m.qa[i * 3 + j] * dm[i];
       for (let k2 = 0; k2 < d; k2++) draw[k2] += sdo * 0.1 / d * (zr * m.qaK[k2] + zi * m.qbK[k2]) / mag;
     } else draw.set(dm);
-    // output projection and mean
-    const mean = C.mean.subarray(t * SD, (t + 1) * SD);
-    for (let i = 0; i < SD; i++) {
-      let s = 0; for (let o = 0; o < d; o++) { m.mOut.g[i * d + o] += mean[i] * draw[o]; s += draw[o] * m.mOut.w[i * d + o]; }
-      dmean[i] = s;
-    }
+    // output projection and mean (or concat)
     const dst = dS.subarray(t * NS, (t + 1) * NS); // gradient on the final state of position t (carry from t+1 already added)
-    for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) dst[n * SD + i] += dmean[i] / N;
+    if (m.mesh.readout === 'concat') {
+      const fin = C.S.subarray((t * (K + 1) + K) * NS, (t * (K + 1) + K + 1) * NS);
+      for (let i = 0; i < NS; i++) { let s = 0; for (let o = 0; o < d; o++) { m.mOut.g[i * d + o] += fin[i] * draw[o]; s += draw[o] * m.mOut.w[i * d + o]; } dst[i] += s; }
+    } else {
+      const mean = C.mean.subarray(t * SD, (t + 1) * SD);
+      for (let i = 0; i < SD; i++) {
+        let s = 0; for (let o = 0; o < d; o++) { m.mOut.g[i * d + o] += mean[i] * draw[o]; s += draw[o] * m.mOut.w[i * d + o]; }
+        dmean[i] = s;
+      }
+      for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) dst[n * SD + i] += dmean[i] / N;
+    }
     dnext.set(dst);
+    const inj = C.inj.subarray(t * SD, (t + 1) * SD), dinj = C.dinj; dinj.fill(0); C.dgv.fill(0); if (m.mInW) C.dP.fill(0);
     for (let k = K - 1; k >= 0; k--) {
       const cur = C.S.subarray((t * (K + 1) + k) * NS, (t * (K + 1) + k + 1) * NS);
       const Y = C.Y.subarray((t * K + k) * NS, (t * K + k + 1) * NS);
       if (flag) for (const n of m.driven) dnext[n * SD] = 0;
       dcur.fill(0);
+      let src = cur, dsrc = dcur, Rk = null;
+      if (m.rgB) { Rk = C.R.subarray((t * K + k) * NS, (t * K + k + 1) * NS); src = C.src; dsrc = C.dsrc; dsrc.fill(0); for (let i = 0; i < NS; i++) src[i] = Rk[i] * cur[i]; }
       for (let tg = 0; tg < N; tg++) {
         const off = tg * SD;
         if (m.isDriven[tg] || C.frozen[t * N + tg]) { for (let i = 0; i < SD; i++) dcur[off + i] += dnext[off + i]; continue; }
-        const v = vale[tg]; let gv = 0;
+        const v = m.gtB ? C.gv[t * N + tg] : vale[tg]; let gv = 0;
         for (let od = 0; od < SD; od++) {
           const g = dnext[off + od];
+          if (m.guB) { // per-element gate: replaces v for this element
+            const gi = off + od, bo = gi * SD, vu = C.G[(t * K + k) * NS + gi], y = Y[gi];
+            dcur[gi] += vu * g;
+            const dz = g * (cur[gi] - y) * vu * (1 - vu);
+            m.guB.g[gi] += dz;
+            for (let id = 0; id < SD; id++) { m.guU.g[bo + id] += dz * inj[id]; dinj[id] += dz * m.guU.w[bo + id]; }
+            if (m.guR) for (let id = 0; id < SD; id++) { m.guR.g[bo + id] += dz * cur[off + id]; dcur[off + id] += dz * m.guR.w[bo + id]; }
+            const dpre = (1 - vu) * (1 - y * y) * g; gB[gi] += dpre; const dd = dpre * invN;
+            if (m.mInW) C.dP[gi] += dd * Math.sqrt(N);
+            if (m.mInA) { const wa = m.mInA.w, ga = m.mInA.g, ba = gi * SD, da = dd * Math.sqrt(N); for (let id = 0; id < SD; id++) { ga[ba + id] += da * inj[id]; dinj[id] += da * wa[ba + id]; } }
+            for (let s2 = 0; s2 < N; s2++) {
+              if (!mask[tg * N + s2]) continue;
+              const wo = ((tg * N + s2) * SD + od) * SD, so = s2 * SD;
+              for (let id = 0; id < SD; id++) { gW[wo + id] += dd * src[so + id]; dsrc[so + id] += dd * W[wo + id]; }
+            }
+            continue;
+          }
           dcur[off + od] += v * g;
           const y = Y[off + od], dpre = (1 - v) * (1 - y * y) * g;
           gv += g * (cur[off + od] - y); // d(v*cur + (1-v)*y)/dv
           gB[off + od] += dpre;
           const dd = dpre * invN;
+          if (m.mInW) C.dP[off + od] += dd * Math.sqrt(N);
+          if (m.mInA) { const wa = m.mInA.w, ga = m.mInA.g, bo = (tg * SD + od) * SD, da = dd * Math.sqrt(N); for (let id = 0; id < SD; id++) { ga[bo + id] += da * inj[id]; dinj[id] += da * wa[bo + id]; } }
           for (let s = 0; s < N; s++) {
             if (!mask[tg * N + s]) continue;
             const wo = ((tg * N + s) * SD + od) * SD, so = s * SD;
-            for (let id = 0; id < SD; id++) { gW[wo + id] += dd * cur[so + id]; dcur[so + id] += dd * W[wo + id]; }
+            for (let id = 0; id < SD; id++) { gW[wo + id] += dd * src[so + id]; dsrc[so + id] += dd * W[wo + id]; }
           }
         }
-        if (m.valeP) m.valeP.g[tg] += gv * v * (1 - v); // through the sigmoid
+        if (m.valeP && !m.gtB) m.valeP.g[tg] += gv * v * (1 - v); // through the sigmoid
+        if (m.gtB) C.dgv[tg] += gv;
+      }
+      if (m.rgB) for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) { // reset gate backward: src = r * cur, r = sigmoid(b + U.inj + R.own)
+        const gi = n * SD + i, bo = gi * SD, r = Rk[gi], g = dsrc[gi];
+        dcur[gi] += g * r; const dz = g * cur[gi] * r * (1 - r);
+        m.rgB.g[gi] += dz;
+        for (let j = 0; j < SD; j++) { m.rgU.g[bo + j] += dz * inj[j]; dinj[j] += dz * m.rgU.w[bo + j]; m.rgR.g[bo + j] += dz * cur[n * SD + j]; dcur[n * SD + j] += dz * m.rgR.w[bo + j]; }
       }
       dnext.set(dcur);
     }
     // dnext is now the gradient on s0 (state after flag-clear and injection)
+    if (m.gtB) for (let n = 0; n < N; n++) { const v = C.gv[t * N + n], dl = C.dgv[n] * v * (1 - v); m.gtB.g[n] += dl; for (let i = 0; i < SD; i++) { m.gtU.g[n * SD + i] += dl * inj[i]; dinj[i] += dl * m.gtU.w[n * SD + i]; } }
     for (const n of m.driven) {
       for (let od = 0; od < SD; od++) {
-        const injected = !(flag && od === 0);
-        const g = injected ? dnext[n * SD + od] : 0;
-        const y = C.inj[t * SD + od];
-        dz[od] = injected ? g * (1 - y * y) : 0;
+        if (!(flag && od === 0)) dinj[od] += dnext[n * SD + od];
         dnext[n * SD + od] = 0; // overwritten by the injection: nothing flows to the carried state
       }
+    }
+    {
+      for (let od = 0; od < SD; od++) { const y = inj[od]; dz[od] = dinj[od] * (1 - y * y); }
       const hrow = C.h1.subarray(t * d, (t + 1) * d), dhrow = C.dh.subarray(t * d, (t + 1) * d);
       for (let i = 0; i < d; i++) {
         let s = 0;
         for (let od = 0; od < SD; od++) { m.mIn.g[i * SD + od] += hrow[i] * dz[od]; s += dz[od] * m.mIn.w[i * SD + od]; }
         dhrow[i] += s;
       }
+      if (m.mInW) { const w = m.mInW.w, gw = m.mInW.g, dP = C.dP; for (let i = 0; i < d; i++) { const h = hrow[i], bo = i * NS; let s2 = 0; for (let g = 0; g < NS; g++) { gw[bo + g] += h * dP[g]; s2 += dP[g] * w[bo + g]; } dhrow[i] += s2; } }
     }
     if (flag) for (let n = 0; n < N; n++) dnext[n * SD] = 0; // cleared before use: nothing flows to the carried state
     if (t > 0 && carry) { const prev = dS.subarray((t - 1) * NS, t * NS); for (let i = 0; i < NS; i++) prev[i] += dnext[i]; }
