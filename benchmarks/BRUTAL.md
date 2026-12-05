@@ -59,3 +59,44 @@ node benchmarks/harness.mjs --phase hard-report --file hard --dist <built dist>
 ## Results
 
 Filled in after the runs finish, below this line, without editing anything above it.
+
+### Results (2026-12-05, `benchmarks/results/harness/hard.json`)
+
+Level 4, 6,000 steps, batch 8, 5 evaluation seeds, test split (112,609 bytes), nats/byte, mean ± sd:
+
+| model | params | complexity_bits | LR (val, seed 100) | test loss | train loss (last 50 steps) |
+|---|---|---|---|---|---|
+| GRU | 75,258 | 602,064 | 0.004 | **1.7673 ± 0.0046** | 1.531 |
+| RNN | 75,114 | 600,912 | 0.004 | 1.8042 ± 0.0061 | 1.600 |
+| mesh, MoE off | 74,640 | 598,744 | 0.03 | 1.9217 ± 0.0092 | 1.733 |
+| mesh (all on) | 74,640 | 599,752 | 0.03 | 1.9987 ± 0.0097 | 1.837 |
+| byte 5-gram (count table, not trained) | - | - | - | 1.7554 | - |
+
+Paired differences (negative = first is better), 95% CI:
+
+| comparison | diff [95% CI] |
+|---|---|
+| mesh-MoE-off - GRU | **+0.1543 [0.1378, 0.1709]** |
+| mesh-MoE-off - RNN | +0.1174 [0.1043, 0.1306] |
+| mesh - GRU | +0.2314 [0.2178, 0.2450] |
+| mesh - RNN | +0.1945 [0.1829, 0.2061] |
+| GRU - RNN | -0.0369 [-0.0473, -0.0265] |
+| mesh-MoE-off - mesh | -0.0771 [-0.0972, -0.0569] |
+
+**Verdict: the mesh fails the brutal benchmark on all three rules.** Its better variant (MoE off, chosen by validation loss 1.82 vs 1.92)
+is 0.154 nats/byte behind the GRU and 0.117 behind the plain RNN, both far outside noise, and 0.166 behind the 5-gram count table.
+No model beat the count table: the GRU came closest (1.767 vs 1.755). Size and training budget did not close the gap: at level 3
+the mesh trailed the GRU by 0.227 (all on); at level 4 with 4x the training it trails by 0.231 (all on) and 0.154 (MoE off).
+MoE routing hurts again (0.077), the same size as at level 3.
+
+### Predictions scored
+
+| prediction | result | score |
+|---|---|---|
+| GRU 1.80-1.95 | 1.767 | wrong (better than predicted) |
+| mesh (better variant) 2.00-2.20 | 1.922 | wrong (better than predicted) |
+| mesh - GRU +0.10 to +0.30, CI excludes 0 | +0.154 [0.138, 0.171] | right |
+| RNN beats the mesh, CI excludes 0 | +0.117 [0.104, 0.131] | right |
+| MoE off better by 0.02-0.10 | 0.077 | right |
+| no model beats the 5-gram | GRU 1.767 vs 1.755 | right (narrowly) |
+| the mesh fails | fails all three rules | right |
