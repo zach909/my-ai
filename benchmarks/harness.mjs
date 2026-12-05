@@ -162,7 +162,9 @@ async function worker(spec) {
     if (ckpt.has(step + 1)) curve.push({ step: step + 1, trainFlops: flopsPerStep * (step + 1), valLoss: evaluate(m, data.val, 60) });
   }
   const WV = 300, WT = 800; // held-out windows of T bytes (same for every model and level): 51,200 test bytes
-  const valLoss = evaluate(m, data.val, WV), testLoss = evaluate(m, data.test, WT);
+  // NEUROCLAW_BENCH_SEAL=1: the test split is not even evaluated except in the final phase, so no round can peek at it
+  const sealed = process.env.NEUROCLAW_BENCH_SEAL === '1' && !String(spec.tag).startsWith('final');
+  const valLoss = evaluate(m, data.val, WV), testLoss = sealed ? NaN : evaluate(m, data.test, WT);
   // unigram baseline on exactly the same held-out targets
   const cnt = new Float64Array(256).fill(1); for (let i = 0; i < data.train.length; i++) cnt[data.train[i]]++;
   const tot = cnt.reduce((a, b) => a + b, 0); let us = 0, ub = 0;
@@ -242,7 +244,7 @@ async function runAll(art, specs, jobs = JOBS) {
   await Promise.all(Array.from({ length: jobs }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
     r.commit = commit; r.dirty = isDirty(); r.finishedAt = new Date().toISOString();
     art.runs = art.runs.filter((x) => key(x) !== key(s)); art.runs.push(r); save(art);
-    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : 'test ' + r.testLoss.toFixed(4) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
+    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : (Number.isNaN(r.testLoss) ? 'test sealed' : 'test ' + r.testLoss.toFixed(4)) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
 }
 
 // ---------------------------------------------------------------- ladders and model sets
@@ -413,6 +415,10 @@ const ROUNDS = {
   // round 6 (4 tuning seeds): shape of S at about the same budget: fewer wide neurons, more narrow ones, one settle tick
   6: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (N, SD, x = {}) => meshCfg(mc.d, N, SD, mc.hidden, { ...S, ...x });
     return { S: f(mc.mesh.N, mc.mesh.SD), 'S+K1': f(mc.mesh.N, mc.mesh.SD, { K: 1 }), 'S-N4-SD16': f(4, 16), 'S-N16-SD4': f(16, 4), 'S-N12-SD6': f(12, 6) }; },
+  // round 7 (fresh split v2, test sealed): S with all neurons read out, without the input flag dimension, and S shapes that move
+  // budget from the embedding/MLP into the mesh (smaller d, wider state)
+  7: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+    return { S: f(32, 8, 8, 128), 'S+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'S+noflag': f(32, 8, 8, 128, { flag: false }), 'S-d28-SD9': f(28, 8, 9, 112), 'S-d24-SD10': f(24, 8, 10, 96) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {

@@ -93,7 +93,10 @@ export function loadData() {
   const files = []; walk(join(ROOT, 'docs'), files); walk(join(ROOT, 'wiki'), files);
   files.sort();
   const parts = { train: [], val: [], test: [] }, names = { train: [], val: [], test: [] };
-  files.forEach((f, i) => { const k = i % 10 === 0 ? 'test' : i % 10 === 1 ? 'val' : 'train'; parts[k].push(readFileSync(f)); names[k].push(f.slice(ROOT.length + 1)); });
+  // NEUROCLAW_BENCH_SPLIT=v2 (BRUTAL.md, after the first sealed test was spent): the old test files (i % 10 = 0) are set aside unused,
+  // a fresh test set is i % 10 = 2 (files over 100 KB stay in training so one huge file cannot take a third of it), validation is unchanged, and the rest is training. Default: the original split.
+  const v2 = process.env.NEUROCLAW_BENCH_SPLIT === 'v2';
+  files.forEach((f, i) => { const r = i % 10, k = v2 ? (r === 0 ? null : r === 2 && statSync(f).size <= 100000 ? 'test' : r === 1 ? 'val' : 'train') : (r === 0 ? 'test' : r === 1 ? 'val' : 'train'); if (!k) return; parts[k].push(readFileSync(f)); names[k].push(f.slice(ROOT.length + 1)); });
   const cat = (a) => new Uint8Array(Buffer.concat(a.flatMap((b) => [b, Buffer.from('\n\n')])));
   return { train: cat(parts.train), val: cat(parts.val), test: cat(parts.test), names };
 }
