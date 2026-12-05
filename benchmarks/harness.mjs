@@ -436,6 +436,11 @@ const ROUNDS = {
     10: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'B+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'B-K1': f(32, 8, 8, 128, { K: 1 }), 'B-N12-dens45': f(32, 12, 8, 128, { density: 0.45, maskExact: true }),
         'B-N16-dens25': f(32, 16, 8, 128, { density: 0.25, maskExact: true }), 'B-N16-dens25+concat': f(32, 16, 8, 128, { density: 0.25, maskExact: true, readout: 'concat' }) }; },
+    // Round 11: build on one tick per byte (round 10's best). The freed compute goes to wider neurons; also K1 with wide input + all-neuron
+    // readout (round 9's best combination at two ticks), and K1 without the self blocks.
+    11: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true, K: 1 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'B1': f(32, 8, 8, 128), 'B1+wide+concat': f(32, 8, 8, 128, { wide: true, readout: 'concat' }), 'B1-SD10-N6': f(32, 6, 10, 128),
+        'B1-noself': f(32, 8, 8, 128, { self: false }), 'B1-d28': f(28, 8, 8, 112) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {

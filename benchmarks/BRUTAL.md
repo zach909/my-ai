@@ -198,3 +198,24 @@ far (2.114), but a GRU given the same extra parameters improves just as much (2.
 **Where this leaves the improvement loop.** Since round 4, every mesh variant, small gate or structural change, has landed 0.07 to 0.10
 nats/byte behind a GRU of the same size on validation. Mesh changes buy gains that a GRU gets from the same parameters. No variant comes
 close to beating the GRU on validation, so the second sealed test has **not** been run: spending it now would only confirm a known loss.
+
+### Round 10: sparse wiring, one tick (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Hypothesis: a mesh can drop source-to-target blocks and spend the saving on more neurons, so its state grows while its mixing weights
+do not; a GRU's recurrent matrix is dense. New opt-in flag `maskExact` (off by default, gradient-checked): `density` keeps exactly
+round(P x density) blocks, random per seed, so every seed has the same size; complexity_bits charges log2 C(P, k) for the choice.
+Base B = SN + reset gate (8 x 8, 2 ticks per byte, val 2.1653 in round 8).
+
+| arm | params | mesh val | mesh - matched GRU | mesh - best GRU at or below its bits |
+|---|---|---|---|---|
+| B + all-neuron readout | 27,936 | 2.1876 | +0.089 | +0.129 |
+| B, one tick per byte (K 1) | 26,144 | **2.1465** | +0.070 | **+0.066** |
+| B, 12 neurons, 45% of blocks | 32,640 | 2.1690 | +0.080 | +0.110 |
+| B, 16 neurons, 25% of blocks | 41,184 | 2.1630 | +0.131 | +0.131 |
+| B, 16 neurons, 25% of blocks, all-neuron readout | 45,024 | 2.1505 | +0.091 | +0.130 |
+
+**Sparse wiring does not help.** Twice the state at the same mixing weights scores about the same as the dense 8 x 8 mesh, while
+the per-neuron gates make the sparse meshes bigger, so they are matched to stronger GRUs.
+
+**One tick per byte is the best mesh yet** (2.147, 0.019 better than two ticks, at half the mesh compute) and the smallest honest gap
+so far (+0.066 against the best GRU at or below its size). It is still nowhere near a win, so the second sealed test stays unspent.
