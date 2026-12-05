@@ -245,6 +245,7 @@ async function selfcheck() {
   gradcheck('mesh, self blocks + gate + inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, self: true, gate: true, inject: 'all' } });
   gradcheck('mesh, per-element gate + inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit', inject: 'all' } });
   gradcheck('mesh, per-element state gate + inject all + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit-state', inject: 'all', self: true, K: 3, gateInit: 0.5 } });
+  gradcheck('mesh, no driven neuron, vale off, state gate, inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit-state', gateInit: 0.5, inject: 'all', vale: 'off', drive: 0 } });
   gradcheck('mesh, concat readout', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat' } });
   gradcheck('mesh, learned input-dependent gate', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: true } });
   gradcheck('mesh, input into every neuron', { mix: 'mesh', mesh: { N: 4, SD: 4, inject: 'all' } });

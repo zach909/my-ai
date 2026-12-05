@@ -406,6 +406,10 @@ const ROUNDS = {
   // round 4: per-element gates (one per state value, like a GRU's update gate), from the input only or also from the neuron's own state
   4: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
     return { ia: w({}), 'ia+ugate': w({ gate: 'unit' }), 'ia+sgate': w({ gate: 'unit-state' }), 'ia+sgate0.5': w({ gate: 'unit-state', gateInit: 0.5 }), 'ia+sgate0.5+self': w({ gate: 'unit-state', gateInit: 0.5, self: true }) }; },
+  // round 5 (4 tuning seeds): the best of round 4 (S = inject all + state gate from 0.5 + self blocks) without the fixed vale
+  // (vale also scales each neuron's learning rate: 0.1 for the hot neuron) and without the overwritten driven neuron
+  5: (mc) => { const b = ABL(mc)['moe-off'], S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true }, w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { ia: w({ inject: 'all' }), S: w(S), 'S+vale-off': w({ ...S, vale: 'off' }), 'S+drive0': w({ ...S, drive: 0 }), 'S+vale-off+drive0': w({ ...S, vale: 'off', drive: 0 }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
