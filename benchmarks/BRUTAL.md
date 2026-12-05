@@ -151,3 +151,29 @@ fresh split: `NEUROCLAW_BENCH_SPLIT=v2` sets the old test files aside (unused), 
 test set (9 files, 124,832 bytes), keeps validation unchanged (92,170 bytes) and trains on the rest (1,280,416 bytes).
 `NEUROCLAW_BENCH_SEAL=1` stops every run except the final phase from even evaluating the test split. The same three rules apply,
 with the byte 5-gram recomputed on the new split at the end.
+
+### Rounds 7-8 on the v2 split (validation only, test sealed, 4 tuning seeds)
+
+| round | arm | params | mesh val | its matched GRU val | mesh - matched GRU |
+|---|---|---|---|---|---|
+| 7 | S | 25,056 | 2.1954 | 2.1488 | +0.047 |
+| 7 | S + all-neuron readout | 26,848 | 2.1845 | 2.1315 | +0.053 |
+| 7 | S without the flag dimension ("SN") | 25,056 | 2.1819 | 2.1488 | +0.033 |
+| 7 | S, d 28, 9 state values | 23,316 | 2.1810 | 2.1062 | +0.075 |
+| 7 | S, d 24, 10 state values | 21,992 | 2.1901 | 2.1305 | +0.060 |
+| 8 | SN + reset gate (new flag `rgate`) | 26,144 | **2.1653** | 2.0848 | +0.081 |
+| 8 | SN + reset gate, 7 state values | 24,496 | 2.2023 | 2.1018 | +0.101 |
+| 8 | SN + reset gate, 7 neurons | 24,840 | 2.1759 | 2.1018 | +0.074 |
+
+`rgate` is a GRU-style reset gate on what each neuron sends to the others (`r = sigmoid(b + U*input + R*own state)`, message =
+`r * state`). It is off by default and gradient-checked. It gives the best mesh validation loss so far (2.165, 0.017 better than SN),
+at 4% more parameters; the parameter-neutral version (7 neurons) is only 0.006 better, which is within seed noise.
+
+**The matched-GRU confound is now bigger than every mesh change.** Neighbouring GRU shapes score from 2.085 to 2.149 on validation at
+23k-26k parameters, a spread of 0.064, while all mesh changes since round 5 moved the mesh by less than 0.03. The small gaps in round 7
+(+0.033) came from SN being matched to the weakest GRU shape (25,200 params, 2.149), not from the mesh catching up. Against the best
+GRU at or below its size, the best mesh is behind by about **0.08 nats/byte** (2.165 vs 2.085), and that gap has not shrunk since round 4.
+
+**Rule change for the second sealed test (stronger baseline, decided before it is run):** the GRU is the best of several GRU shapes at
+or below the mesh's complexity_bits, chosen on validation, not one shape from the matching rule. A mesh win against one unlucky GRU
+shape would not mean anything.
