@@ -37,6 +37,21 @@ function yieldToEventLoop() {
         else setTimeout(resolve, 0);
     });
 }
+/**
+ * Load a module from training/echo/. This file runs from two places: the source tree (extension-builder/builder.js,
+ * where training/ is one folder up) and the built backend (dist/extension-builder/builder.js, which the build copies
+ * as-is but where training/ is two folders up, since the build does not copy training/). Try the first, then the second.
+ */
+async function importEcho(name) {
+    try {
+        return await import('../training/echo/' + name);
+    }
+    catch (e) {
+        if (e?.code !== 'ERR_MODULE_NOT_FOUND' || !String(e.message).includes('training/echo/' + name))
+            throw e;
+        return import('../../training/echo/' + name);
+    }
+}
 export class ExtensionBuilder {
     projects;
     currentProjectId;
@@ -473,9 +488,8 @@ export class ExtensionBuilder {
         if (!project)
             return null;
         const { domains: ids = ['neurolang', 'coding'], level = 0, seed = 1, size = 32, epochs = 12, perDomain = 40, n = 16, passes = 8 } = options;
-        const T = '../training/echo/';
         const [{ DOMAINS, byId }, { makeSample }, { NeuronLoop }, { runEchoLoops }] = await Promise.all([
-            import(T + 'domains.mjs'), import(T + 'echo.mjs'), import(T + 'neuron-loop.mjs'), import(T + 'loop.mjs'),
+            importEcho('domains.mjs'), importEcho('echo.mjs'), importEcho('neuron-loop.mjs'), importEcho('loop.mjs'),
         ]);
         const domains = ids.map(byId).filter(Boolean);
         const use = domains.length ? domains : DOMAINS;
