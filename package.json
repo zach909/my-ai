@@ -25,6 +25,7 @@
     "train:echo": "node training/echo/run.mjs",
     "train:tasks": "node training/tasks/run.mjs",
     "train:walk": "node training/physics/train.mjs",
+    "train:auto": "node training/trainer/run.mjs",
     "play:walk": "node training/physics/play.mjs",
     "bench:math": "node benchmarks/math_exam.mjs",
     "test:model-change": "node scripts/model-change-test.mjs",
