@@ -177,3 +177,24 @@ GRU at or below its size, the best mesh is behind by about **0.08 nats/byte** (2
 **Rule change for the second sealed test (stronger baseline, decided before it is run):** the GRU is the best of several GRU shapes at
 or below the mesh's complexity_bits, chosen on validation, not one shape from the matching rule. A mesh win against one unlucky GRU
 shape would not mean anything.
+
+### Round 9: structural changes (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Hypothesis: the mesh loses because it reads each byte through only SD = 8 tanh values and exposes only the SD-value mean to the output,
+while a GRU sees the full embedding and exposes its whole state. New opt-in flag `wide` (off by default, gradient-checked): every neuron
+reads the full byte embedding through its own d x SD map at every tick. The report now also prints the best GRU of any shape trained in
+rounds 7+ at or below the arm's complexity_bits.
+
+| arm (all on SN) | params | mesh val | matched GRU val | mesh - matched GRU | best GRU at or below its bits | mesh - best GRU |
+|---|---|---|---|---|---|---|
+| wide | 27,104 | 2.1911 | 2.0589 | +0.132 | 2.0703 | +0.121 |
+| wide, no inject-all | 26,592 | 2.1741 | 2.0703 | +0.104 | 2.0848 | +0.089 |
+| reset gate + wide | 28,192 | 2.1730 | 2.0918 | +0.081 | 2.0589 | +0.114 |
+| reset gate + wide + all-neuron readout | 29,984 | **2.1137** | 2.0209 | +0.093 | 2.0589 (27k; no GRU between 27k and 30k was run) | (+0.093 vs its 30k match) |
+
+**The hypothesis is mostly wrong.** Wide input alone does not help (2.191 vs SN 2.182). The all-neuron readout gives the best mesh so
+far (2.114), but a GRU given the same extra parameters improves just as much (2.021 at 30k), so the gap stays at about 0.09.
+
+**Where this leaves the improvement loop.** Since round 4, every mesh variant, small gate or structural change, has landed 0.07 to 0.10
+nats/byte behind a GRU of the same size on validation. Mesh changes buy gains that a GRU gets from the same parameters. No variant comes
+close to beating the GRU on validation, so the second sealed test has **not** been run: spending it now would only confirm a known loss.
