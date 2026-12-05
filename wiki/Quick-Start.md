@@ -169,7 +169,7 @@ By default, all data is encrypted end-to-end and stays local. No external APIs a
 Configure system access permissions:
 - Terminal access
 - File system paths
-- Multi-desktop support (GNOME)
+- Multi-desktop support (any Linux desktop: KDE, GNOME, sway, i3, Hyprland, X11 window managers)
 - Multi-input devices
 
 ### Performance Tuning

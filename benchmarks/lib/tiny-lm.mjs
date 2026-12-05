@@ -670,20 +670,28 @@ function blkBwd(m, blk, dout, dxin, T) {
   lnBwd(C.dh, C.xh1, C.rs1, blk.ln1g.w, blk.ln1g.g, blk.ln1b.g, dxin, T, d, true);
 }
 
-export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
-  const { V, d, T, hidden, mix } = m.cfg, C = m.cache, util = m.util;
+/** `weights` (optional, length T): per-position loss weight, e.g. 0 for positions whose target is padding or the question
+ *  (training/trainer only scores the answer). Omitted = every position counts 1, exactly as before. */
+export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false, weights = null, len = 0) {
+  // `len` (optional): run only the first `len` positions (a short example need not pay for a full window). 0 = the full T.
+  const { V, d, hidden, mix } = m.cfg, T = len || m.cfg.T, C = m.cache, util = m.util;
   for (let t = 0; t < T; t++) { const e = toks[t] * d, pp = t * d, o = t * d; for (let i = 0; i < d; i++) C.x0[o + i] = m.E.w[e + i] + m.P.w[pp + i]; }
   lnFwd(C.x0, m.ln1g.w, m.ln1b.w, C.h1, C.xh1, C.rs1, T, d);
   if (mix === 'attn') attnFwd(m, T); else if (mix === 'gru') gruFwd(m, T); else if (mix === 'rnn') rnnFwd(m, T); else if (mix === 'mesh') meshFwd(m, T, wantStats); else C.mix.fill(0, 0, T * d);
   for (let i = 0; i < T * d; i++) C.x1[i] = C.x0[i] + C.mix[i];
   lnFwd(C.x1, m.ln2g.w, m.ln2b.w, C.h2, C.xh2, C.rs2, T, d);
-  for (let t = 0; t < T; t++) for (let j = 0; j < hidden; j++) {
-    let s = m.b1.w[j]; for (let i = 0; i < d; i++) s += C.h2[t * d + i] * m.W1.w[i * hidden + j];
-    C.u[t * hidden + j] = s; C.a[t * hidden + j] = gelu(s);
-  }
-  for (let t = 0; t < T; t++) for (let o = 0; o < d; o++) {
-    let s = m.b2.w[o]; for (let j = 0; j < hidden; j++) s += C.a[t * hidden + j] * m.W2.w[j * d + o];
-    C.x2[t * d + o] = C.x1[t * d + o] + s;
+  // Row-major loops (contiguous weight reads). Each sum still adds its terms in the same order as the plain i/j loops,
+  // so the results are bit-identical to before, only faster.
+  const W1w = m.W1.w, W2w = m.W2.w, b1w = m.b1.w, b2w = m.b2.w;
+  for (let t = 0; t < T; t++) {
+    const u = C.u.subarray(t * hidden, (t + 1) * hidden), h = t * d;
+    u.set(b1w);
+    for (let i = 0; i < d; i++) { const hv = C.h2[h + i], wo = i * hidden; for (let j = 0; j < hidden; j++) u[j] += hv * W1w[wo + j]; }
+    for (let j = 0; j < hidden; j++) C.a[t * hidden + j] = gelu(u[j]);
+    const acc = C.x2.subarray(t * d, (t + 1) * d), a = t * hidden;
+    acc.set(b2w);
+    for (let j = 0; j < hidden; j++) { const av = C.a[a + j], wo = j * d; for (let o = 0; o < d; o++) acc[o] += av * W2w[wo + o]; }
+    for (let o = 0; o < d; o++) acc[o] = C.x1[h + o] + acc[o];
   }
   let top = C.x2;
   if (m.extra) for (const blk of m.extra) { blkFwd(m, blk, top, T); top = blk.C.out; }
@@ -693,11 +701,14 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
   if (gradScale) { C.dfin.fill(0, 0, T * d); }
   for (let t = 0; t < T; t++) {
     const fo = t * d;
+    if (weights && weights[t] === 0) continue;   // an unscored position needs no logits (its gradient is zero)
     for (let v = 0; v < V; v++) { let s = 0; const eo = v * d; for (let i = 0; i < d; i++) s += C.f[fo + i] * Ew[eo + i]; C.logits[v] = s; }
     util.stableSoftmax(C.logits, C.probs);
-    loss += util.crossEntropyLoss(C.probs, tgts[t]);
+    if (m.argmaxOut) { let b = 0; for (let v = 1; v < V; v++) if (C.logits[v] > C.logits[b]) b = v; m.argmaxOut[t] = b; }   // optional read-out (training/trainer)
+    const wt = weights ? weights[t] : 1;
+    loss += wt * util.crossEntropyLoss(C.probs, tgts[t]);
     if (gradScale) {
-      for (let v = 0; v < V; v++) C.dl[v] = (C.probs[v] - (v === tgts[t] ? 1 : 0)) * gradScale;
+      for (let v = 0; v < V; v++) C.dl[v] = (C.probs[v] - (v === tgts[t] ? 1 : 0)) * gradScale * wt;
       for (let v = 0; v < V; v++) {
         const g = C.dl[v], eo = v * d;
         for (let i = 0; i < d; i++) { m.E.g[eo + i] += g * C.f[fo + i]; C.dfin[fo + i] += g * Ew[eo + i]; }
@@ -722,10 +733,13 @@ export function seqLoss(m, toks, tgts, gradScale = 0, wantStats = false) {
       let s = 0; for (let o = 0; o < d; o++) { const g = C.dx2[t * d + o]; m.W2.g[j * d + o] += C.a[t * hidden + j] * g; s += g * m.W2.w[j * d + o]; }
       C.du[t * hidden + j] = s * geluD(C.u[t * hidden + j]);
     }
-    for (let j = 0; j < hidden; j++) {
-      const g = C.du[t * hidden + j]; m.b1.g[j] += g;
-      for (let i = 0; i < d; i++) { m.W1.g[i * hidden + j] += C.h2[t * d + i] * g; C.dh[t * d + i] += g * m.W1.w[i * hidden + j]; }
-    }
+    for (let j = 0; j < hidden; j++) m.b1.g[j] += C.du[t * hidden + j];
+    { const du = C.du, W1w = m.W1.w, W1g = m.W1.g, a = t * hidden;   // same addition order as the j-outer loop, row-major access
+      for (let i = 0; i < d; i++) {
+        const hv = C.h2[t * d + i], wo = i * hidden; let s = C.dh[t * d + i];
+        for (let j = 0; j < hidden; j++) { const g = du[a + j]; W1g[wo + j] += hv * g; s += g * W1w[wo + j]; }
+        C.dh[t * d + i] = s;
+      } }
   }
   C.dx1.set(C.dx2.subarray(0, T * d));
   lnBwd(C.dh, C.xh2, C.rs2, m.ln2g.w, m.ln2g.g, m.ln2b.g, C.dx1, T, d, true);

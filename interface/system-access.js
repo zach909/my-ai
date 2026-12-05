@@ -54,7 +54,7 @@ export class SystemAccess {
      * Check if multi-desktop support is available
      */
     hasMultiDesktopSupport() {
-        return this.multiDesktopManager?.isGnomeAvailable() ?? false;
+        return this.multiDesktopManager?.hasRealWorkspaces() ?? false;
     }
     /**
      * Check if virtual input devices are supported
@@ -71,9 +71,9 @@ export class SystemAccess {
         return this.osType;
     }
     /**
-     * Check if running on Linux with GNOME
+     * Check if running on a Linux desktop whose workspaces can be driven (any desktop: KDE, GNOME, sway, i3, Hyprland, X11)
      */
-    isLinuxGNOME() {
+    isLinuxDesktop() {
         return this.osType === 'linux' && this.hasMultiDesktopSupport();
     }
     /**
@@ -84,7 +84,7 @@ export class SystemAccess {
         const errors = [];
         // Check multi-desktop
         if (this.config.multiDesktop && !this.hasMultiDesktopSupport()) {
-            warnings.push('Multi-desktop support not available (GNOME not detected)');
+            warnings.push('Multi-desktop support not available (no desktop with workspaces reachable)');
         }
         // Check virtual input
         if ((this.config.multiMouse || this.config.multiKeyboard) && !this.hasVirtualInputSupport()) {
@@ -114,7 +114,8 @@ export class SystemAccess {
             multiDesktop: {
                 enabled: this.config.multiDesktop,
                 available: this.hasMultiDesktopSupport(),
-                gnomeAvailable: this.multiDesktopManager?.isGnomeAvailable() ?? false,
+                desktop: this.multiDesktopManager?.getDesktopKind() ?? 'none',
+                desktopLabel: this.multiDesktopManager?.getDesktopLabel() ?? 'simulated',
             },
             virtualInput: {
                 multiMouseEnabled: this.config.multiMouse,
