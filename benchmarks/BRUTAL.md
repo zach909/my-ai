@@ -100,3 +100,29 @@ MoE routing hurts again (0.077), the same size as at level 3.
 | MoE off better by 0.02-0.10 | 0.077 | right |
 | no model beats the 5-gram | GRU 1.767 vs 1.755 | right (narrowly) |
 | the mesh fails | fails all three rules | right |
+
+## Improvement rounds and the final sealed test (pre-registered before the final run)
+
+Six rounds at level 3 (1,500 steps), judged on the **validation split only** (up to 4 tuning seeds, LR grid per arm), each mesh variant
+against a GRU matched to its own complexity_bits. Every variant is an opt-in flag in `lib/tiny-lm.mjs`, off by default and
+gradient-checked; the shipped mesh maths is unchanged. Results: `results/harness/improve.json`, `--phase improve-report --round N`.
+
+| round | what was tried (on top of MoE off) | best mesh val | its matched GRU val | outcome |
+|---|---|---|---|---|
+| 1 | all-neuron readout; per-neuron gate; input into every neuron; all three | 2.167 (input to every neuron) | 2.106 | input-to-every-neuron is the one clear gain (base 2.239) |
+| 2 (2 seeds) | input-everywhere + per-neuron gate / self blocks | 2.185 (input-everywhere alone) | 2.109 | gate and self blocks on top did not help |
+| 3 (2 seeds) | + all-neuron readout; gate starting open; 1 or 3 ticks | 2.185 (unchanged) | 2.109 | none helped |
+| 4 (2 seeds) | per-value gates from the input, or from the input and the neuron's own state; + self blocks | 2.155 (state gates from 0.5 + self blocks = "S") | 2.128 | new best |
+| 5 (4 seeds) | S; S without fixed vale; S without the driven neuron | 2.161 (S) | 2.122 | S stays best |
+| 6 (4 seeds) | shapes of S: 4x16, 16x4, 12x6 neurons x state, 1 tick | 2.161 (S, 8x8) | 2.122 | S stays best; narrower neurons are much worse |
+
+**Caveat on the GRU column.** The matched GRUs differ in shape per arm, and their validation loss varies by about 0.08 between
+neighbouring sizes (2.04 to 2.13 for 24k to 27k parameters). S happened to be matched to one of the weaker GRU shapes; against the
+typical GRU at that size its gap is closer to 0.06-0.09 than to 0.04. The final test uses the same matching rule as everything before it.
+
+**Final sealed test (run once).** Mesh S at the level-4 width (d 64, 12 neurons x 12 state values, hidden 256, flags: inject all, state
+gate from 0.5, self blocks, MoE off) against a GRU matched to its complexity_bits, both re-tuned on validation with seed 100, then
+6,000 steps x 5 seeds on the test split. Command: `node benchmarks/harness.mjs --phase final --jobs 4 --file final --dist <dist>`.
+
+**Prediction:** the GRU still wins, by 0.04 to 0.15 nats/byte with the CI excluding 0 (70%); the mesh wins (10%); a tie within noise (20%).
+The mesh S also beats the earlier mesh (MoE off, 1.922) by at least 0.05 (75%). Same pass rules as above.
