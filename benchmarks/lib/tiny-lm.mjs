@@ -59,6 +59,7 @@ export const MESH_DEFAULTS = {
   gate: false,      // 'unit': one gate per state element (input-dependent); 'unit-state': also from the neuron's own state at each tick (GRU-style). true: each non-driven neuron's retain fraction is sigmoid(b_n + u_n . injection) per byte, learned, instead of the fixed vale
   rgate: false,     // true: GRU-style reset gate; each neuron's state is scaled per value by sigmoid(b + U.inj + R.own state) before other neurons read it
   self: false,      // true: a neuron's own previous state also feeds its update (ElasticCoreBlock has no self blocks)
+  maskExact: false, // true: density keeps exactly round(P * density) blocks (random per seed) instead of each block independently
   wide: false,      // true: every neuron also reads the full byte embedding (d values) through its own learned d x SD map, at every tick, instead of only the SD-value injection
   inject: 'drive',  // 'drive' (input overwrites the driven neurons only) | 'all' (also added, through a learned SDxSD map per neuron, to every neuron's update at every tick)
 };
@@ -117,6 +118,10 @@ export function createLM(cfg, seed, util = {}) {
     m.mask = new Uint8Array(N * N);
     const mr = mulberry32(seed * 31337 + 5);
     for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) m.mask[t * N + s] = (t !== s || mesh.self) && (mesh.density >= 1 || mr() < mesh.density) ? 1 : 0;
+    if (mesh.maskExact && mesh.density < 1) { // opt-in: exactly round(P * density) blocks, chosen at random per seed, so every seed has the same size
+      const pairs = []; for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) if (t !== s || mesh.self) pairs.push(t * N + s);
+      for (let i = pairs.length - 1; i > 0; i--) { const j = Math.floor(mr() * (i + 1)); [pairs[i], pairs[j]] = [pairs[j], pairs[i]]; }
+      m.mask.fill(0); const k = Math.round(pairs.length * mesh.density); for (let i = 0; i < k; i++) m.mask[pairs[i]] = 1; }
     // vale
     m.vale = new Float64Array(N);
     m.driven = []; for (let i = 0; i < Math.min(mesh.drive, N); i++) m.driven.push(i);

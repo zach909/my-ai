@@ -251,6 +251,7 @@ async function selfcheck() {
   gradcheck('mesh, no driven neuron, vale off, state gate, inject all', { mix: 'mesh', mesh: { N: 4, SD: 4, gate: 'unit-state', gateInit: 0.5, inject: 'all', vale: 'off', drive: 0 } });
   gradcheck('mesh, reset gate + state gate + inject all + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, rgate: true, gate: 'unit-state', gateInit: 0.5, inject: 'all', self: true, K: 3 } });
   gradcheck('mesh, wide input + reset gate + state gate + self, K=3', { mix: 'mesh', mesh: { N: 4, SD: 4, wide: true, rgate: true, gate: 'unit-state', gateInit: 0.5, self: true, K: 3 } });
+  gradcheck('mesh, exact sparse mask N6 + reset gate + state gate + self', { mix: 'mesh', mesh: { N: 6, SD: 3, density: 0.4, maskExact: true, rgate: true, gate: 'unit-state', gateInit: 0.5, self: true, inject: 'all' } });
   gradcheck('mesh, wide input alone (fixed vale)', { mix: 'mesh', mesh: { N: 4, SD: 4, wide: true } });
   gradcheck('mesh, reset gate alone (driven neuron, flag)', { mix: 'mesh', mesh: { N: 4, SD: 4, rgate: true } });
   gradcheck('mesh, concat readout', { mix: 'mesh', mesh: { N: 4, SD: 4, readout: 'concat' } });

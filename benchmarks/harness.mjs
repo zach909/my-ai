@@ -430,6 +430,12 @@ const ROUNDS = {
     9: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'SN+wide': f(32, 8, 8, 128, { wide: true }), 'SN+wide-noall': f(32, 8, 8, 128, { wide: true, inject: 'drive' }), 'SN+rgate+wide': f(32, 8, 8, 128, { rgate: true, wide: true }),
         'SN+rgate+wide+concat': f(32, 8, 8, 128, { rgate: true, wide: true, readout: 'concat' }) }; },
+    // Round 10 (mesh-only lever): sparse wiring. A mesh can drop source->target blocks (density, a random mask fixed per seed whose
+    // choice is charged log2 C(P,k) bits) and spend the saving on more neurons, so the state grows while the mixing weights do not.
+    // A GRU's recurrent matrix is dense by construction. Base B = SN + reset gate. Also one tick per byte, and B with every neuron read out.
+    10: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'B+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'B-K1': f(32, 8, 8, 128, { K: 1 }), 'B-N12-dens45': f(32, 12, 8, 128, { density: 0.45, maskExact: true }),
+        'B-N16-dens25': f(32, 16, 8, 128, { density: 0.25, maskExact: true }), 'B-N16-dens25+concat': f(32, 16, 8, 128, { density: 0.25, maskExact: true, readout: 'concat' }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
