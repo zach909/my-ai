@@ -244,7 +244,7 @@ async function runAll(art, specs, jobs = JOBS) {
   await Promise.all(Array.from({ length: jobs }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
     r.commit = commit; r.dirty = isDirty(); r.finishedAt = new Date().toISOString();
     art.runs = art.runs.filter((x) => key(x) !== key(s)); art.runs.push(r); save(art);
-    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : (Number.isNaN(r.testLoss) ? 'test sealed' : 'test ' + r.testLoss.toFixed(4)) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
+    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : (r.testLoss == null || Number.isNaN(r.testLoss) ? 'test sealed' : 'test ' + r.testLoss.toFixed(4)) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
 }
 
 // ---------------------------------------------------------------- ladders and model sets
