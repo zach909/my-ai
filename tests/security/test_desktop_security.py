@@ -2,11 +2,11 @@ import unittest
 import re
 import os
 from unittest.mock import patch
-from plugins.plugin_gnome import GnomePlugin, _safe_workspace, _safe_window_id, _safe_workspace_name
+from plugins.plugin_desktop import DesktopPlugin, _safe_workspace, _safe_window_id, _safe_workspace_name
 
-class TestGnomeSecurity(unittest.TestCase):
+class TestDesktopSecurity(unittest.TestCase):
     def setUp(self):
-        self.plugin = GnomePlugin()
+        self.plugin = DesktopPlugin()
 
     def test_valid_parameters(self):
         # Valid window_id and workspace should not raise ValueErrors

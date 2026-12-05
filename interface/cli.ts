@@ -205,13 +205,14 @@ export class CLI {
     console.log(`    ${this.colorize(GREEN, '✓')} Generations: ${stats.generationCount}`);
     if (this.multiDesktop) {
       const ws = this.multiDesktop.getAiWorkspace();
-      const gnome = this.multiDesktop.isGnomeAvailable();
+      const real = this.multiDesktop.hasRealWorkspaces();
+      const label = this.multiDesktop.getDesktopLabel();
       const xinput = this.multiDesktop.hasXinput();
       const current = this.multiDesktop.getCurrentDesktop();
       const wsActive = ws === 'active';
-      console.log(`    ${wsActive ? this.colorize(GREEN, '✓') : this.colorize(YELLOW, '○')} Multi-desktop: ${wsActive ? `AI on workspace ${current}` : 'not initialized'} ${gnome ? '(GNOME)' : '(simulated)'}`);
+      console.log(`    ${wsActive ? this.colorize(GREEN, '✓') : this.colorize(YELLOW, '○')} Multi-desktop: ${wsActive ? `AI on workspace ${current}` : 'not initialized'} (${label})`);
       console.log(`    ${xinput ? this.colorize(GREEN, '✓') : this.colorize(GRAY, '○')} Xinput: ${xinput ? 'available' : 'not available'}`);
-      if (gnome) console.log(`    ${this.colorize(GRAY, '  Current desktop:')} ${current}${current === 'ai' ? this.colorize(CYAN, ' ← AI') : ''}`);
+      if (real) console.log(`    ${this.colorize(GRAY, '  Current desktop:')} ${current}${current === 'ai' ? this.colorize(CYAN, ' ← AI') : ''}`);
     }
     // Section 26: SystemAccess is threaded through from main.ts on the live
     // path, but only getMultiDesktop() was ever called on it -- its own
