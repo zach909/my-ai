@@ -55,12 +55,12 @@ function agent(x, y, r, extra = '') {
     const a = 0.38 + (t / 7) * Math.PI * 2;
     return `<circle cx="${(x + Math.cos(a) * r * 1.02).toFixed(1)}" cy="${(y + Math.sin(a) * r * 0.98 + r * 0.06).toFixed(1)}" r="${(r * 0.36).toFixed(1)}" fill="${C.green}"/>`;
   }).join('');
-  const eye = (ex, ey, er) => `<circle cx="${(x + ex * r).toFixed(1)}" cy="${(y + ey * r).toFixed(1)}" r="${(er * r).toFixed(1)}" fill="#f8f2e6"/><circle cx="${(x + ex * r).toFixed(1)}" cy="${(y + ey * r).toFixed(1)}" r="${(er * r * 0.5).toFixed(1)}" fill="#1a1013"/>`;
+  const eye = (ex, ey, er) => `<circle cx="${(x + ex * r).toFixed(1)}" cy="${(y + ey * r).toFixed(1)}" r="${(er * r).toFixed(1)}" fill="#f4f5f7"/><circle cx="${(x + ex * r).toFixed(1)}" cy="${(y + ey * r).toFixed(1)}" r="${(er * r * 0.5).toFixed(1)}" fill="#111114"/>`;
   return `<g ${extra}>${lobes}<circle cx="${x}" cy="${y + r * 0.04}" r="${r}" fill="${C.green}"/>
 ${eye(-0.62, -0.5, 0.17)}${eye(0.66, -0.36, 0.14)}${eye(-0.74, 0.12, 0.11)}${eye(0.7, 0.28, 0.12)}
 <circle cx="${x}" cy="${y + r * 0.1}" r="${r * 0.5}" fill="${C.yellow}"/>
-<circle cx="${x - r * 0.18}" cy="${y + r * 0.0}" r="${r * 0.055}" fill="#33201a"/><circle cx="${x + r * 0.18}" cy="${y + r * 0.0}" r="${r * 0.055}" fill="#33201a"/>
-<path d="M ${x - r * 0.26} ${y + r * 0.16} Q ${x} ${y + r * 0.42} ${x + r * 0.26} ${y + r * 0.16}" fill="none" stroke="#33201a" stroke-width="${Math.max(1.4, r * 0.05)}" stroke-linecap="round"/></g>`;
+<circle cx="${x - r * 0.18}" cy="${y + r * 0.0}" r="${r * 0.055}" fill="#2b2b30"/><circle cx="${x + r * 0.18}" cy="${y + r * 0.0}" r="${r * 0.055}" fill="#2b2b30"/>
+<path d="M ${x - r * 0.26} ${y + r * 0.16} Q ${x} ${y + r * 0.42} ${x + r * 0.26} ${y + r * 0.16}" fill="none" stroke="#2b2b30" stroke-width="${Math.max(1.4, r * 0.05)}" stroke-linecap="round"/></g>`;
 }
 
 /** The real cord (the same formulas as interface/ambient.ts): one closed wave, six rises and six dips, a 3D bead chain.
@@ -136,18 +136,20 @@ const files = {};
 `;
 }
 
-// ---- 1. neural mesh ----
+// ---- 1. neural mesh: neurons link through hubs, not to every other neuron ----
 {
-  const N = [[90, 90], [90, 170], [150, 130], [200, 70], [200, 190], [260, 130], [320, 80], [320, 180], [390, 130], [240, 40], [240, 220]];
-  const E = [[0, 2], [1, 2], [2, 3], [2, 4], [3, 5], [4, 5], [5, 6], [5, 7], [6, 8], [7, 8], [3, 9], [4, 10], [9, 6], [10, 7], [0, 3], [1, 4]];
-  const edges = E.map(([a, b], i) => `<line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="line"/><line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="sig" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`).join('');
-  const nodes = N.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" class="node" style="animation-delay:${(i * 0.31).toFixed(2)}s"/>`).join('');
+  const hubs = [{ x: 165, a: [100, 140, 180, 220, 260] }, { x: 315, a: [80, 40, 0, -40, -80] }], hy = 122;
+  const leaves = hubs.flatMap((h) => h.a.map((d) => [h.x, h.x + 84 * Math.cos((d * Math.PI) / 180), hy + 66 * Math.sin((d * Math.PI) / 180)]));
+  const edge = (x1, y1, x2, y2, i, w = '') => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="line"${w}/><line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="sig" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`;
+  const edges = leaves.map(([hx, x, y], i) => edge(x, y, hx, hy, i)).join('') + edge(165, hy, 315, hy, 3, ' style="stroke-width:3"');
+  const nodes = leaves.map(([, x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" class="node" style="animation-delay:${(i * 0.31).toFixed(2)}s"/>`).join('')
+    + hubs.map((h) => `<circle cx="${h.x}" cy="${hy}" r="18" fill="${C.coral}" stroke="${C.soft}" stroke-width="2"/>`).join('');
   files['docs/media/mesh.svg'] = card({
-    id: 'mesh', title: 'Neural mesh: every neuron talks to its neighbours and signals flow between them', caption: 'Neural mesh: every neuron talks to every other',
-    css: `@keyframes flow{to{stroke-dashoffset:-24}}@keyframes pulse{0%,100%{fill:${C.deep};r:8}50%{fill:${C.soft};r:11}}
+    id: 'mesh', title: 'Neural mesh: neurons link through hubs that relay their signals', caption: 'Neural mesh: neurons link through hubs',
+    css: `@keyframes flow{to{stroke-dashoffset:-24}}@keyframes pulse{0%,100%{fill:${C.deep};r:7}50%{fill:${C.soft};r:10}}
 .sig{fill:none;stroke:${C.coral};stroke-width:2.5;stroke-dasharray:4 20;stroke-linecap:round;animation:flow 1.6s linear infinite}
 .node{fill:${C.deep};animation:pulse 3s ease-in-out infinite}`,
-    body: `<g transform="translate(0,-8)">${edges}${nodes}</g>`,
+    body: `<g transform="translate(0,8)">${edges}${nodes}</g>`,
   });
 }
 
@@ -159,14 +161,14 @@ const files = {};
   const pk = experts.map(([, y], i) => `<circle cx="76" cy="148" r="7" class="pkt" style="--mx:130px;--my:0px;--dx:264px;--dy:${y + 12 - 148}px;animation-delay:${i}s"/>`).join('');
   files['docs/media/experts.svg'] = card({
     id: 'moe', title: 'Mixture of experts: a router sends each request to the one expert that fits', caption: 'Mixture of experts: only the right specialist wakes up',
-    css: `@keyframes lit{0%{fill:rgba(255,240,232,.07);stroke:${C.line}}5%,22%{fill:rgba(227,169,157,.3);stroke:${C.coral}}30%,100%{fill:rgba(255,240,232,.07);stroke:${C.line}}}
+    css: `@keyframes lit{0%{fill:rgba(244,246,250,.07);stroke:${C.line}}5%,22%{fill:rgba(201,206,216,.3);stroke:${C.coral}}30%,100%{fill:rgba(244,246,250,.07);stroke:${C.line}}}
 @keyframes go{0%{opacity:0;transform:translate(0,0)}3%{opacity:1}10%{opacity:1;transform:translate(var(--mx),var(--my))}22%{opacity:1;transform:translate(var(--dx),var(--dy))}27%,100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
 @keyframes hum{0%,100%{opacity:.75}50%{opacity:1}}
-.exp{fill:rgba(255,240,232,.07);stroke:${C.line};stroke-width:1.5;animation:lit 4s ease-in-out infinite}
+.exp{fill:rgba(244,246,250,.07);stroke:${C.line};stroke-width:1.5;animation:lit 4s ease-in-out infinite}
 .pkt{fill:${C.soft};opacity:0;animation:go 4s ease-in-out infinite}
 .router{animation:hum 2s ease-in-out infinite}`,
     body: `<circle cx="76" cy="148" r="22" fill="none" stroke="${C.coral}" stroke-width="2" stroke-opacity=".6"/><text x="76" y="182" text-anchor="middle" font-size="13" class="dim">request</text>
-${pk}<rect class="router" x="170" y="118" width="70" height="60" rx="30" fill="rgba(227,169,157,.16)" stroke="${C.coral}" stroke-opacity=".55" stroke-width="1.5"/><text x="205" y="153" text-anchor="middle" font-size="14" fill="${C.soft}" style="fill:${C.soft}">router</text>
+${pk}<rect class="router" x="170" y="118" width="70" height="60" rx="30" fill="rgba(201,206,216,.16)" stroke="${C.coral}" stroke-opacity=".55" stroke-width="1.5"/><text x="205" y="153" text-anchor="middle" font-size="14" fill="${C.soft}" style="fill:${C.soft}">router</text>
 <path d="M98 148H170M240 148L340 60M240 148L340 110M240 148L340 160M240 148L340 210" class="line"/>${ex}`,
   });
 }
@@ -182,7 +184,7 @@ ${pk}<rect class="router" x="170" y="118" width="70" height="60" rx="30" fill="r
     css: `@keyframes run{from{transform:translateX(0)}to{transform:translateX(560px)}}@keyframes beat{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
 .bit{fill:${C.coral};letter-spacing:2px;animation:run 6s linear infinite;opacity:.85;font-family:ui-monospace,Menlo,Consolas,monospace}
 .core{transform-origin:400px 130px;animation:beat 1.6s ease-in-out infinite}`,
-    body: `${rows}<rect x="330" y="0" width="150" height="300" fill="${C.bg1}"/><g class="core"><circle cx="400" cy="130" r="64" fill="url(#glow-bits)"/><circle cx="400" cy="130" r="42" fill="#2a1519" stroke="${C.coral}" stroke-opacity=".6" stroke-width="2"/>${agent(400, 132, 22)}</g>`,
+    body: `${rows}<rect x="330" y="0" width="150" height="300" fill="${C.bg1}"/><g class="core"><circle cx="400" cy="130" r="64" fill="url(#glow-bits)"/><circle cx="400" cy="130" r="42" fill="#1c1c21" stroke="${C.coral}" stroke-opacity=".6" stroke-width="2"/>${agent(400, 132, 22)}</g>`,
     defs: '',
   });
 }
@@ -195,13 +197,13 @@ files['docs/media/learning.svg'] = card({
 @keyframes grow{0%,70%{stroke-dashoffset:140}85%,92%{stroke-dashoffset:0}100%{stroke-dashoffset:140;opacity:0}}
 @keyframes count{0%,12%{opacity:0}16%,60%{opacity:1}66%,100%{opacity:0}}
 .chipt{opacity:0;animation:chip 7s ease-in-out infinite}
-.chip{fill:rgba(227,169,157,.2);stroke:${C.coral};stroke-width:1.5;animation:chip 7s ease-in-out infinite}
+.chip{fill:rgba(201,206,216,.2);stroke:${C.coral};stroke-width:1.5;animation:chip 7s ease-in-out infinite}
 .skill{transform-box:fill-box;transform-origin:center;fill:rgba(143,227,168,.22);stroke:${C.green};stroke-width:2;animation:skill 7s ease-in-out infinite}
 .tent{fill:none;stroke:${C.green};stroke-width:7;stroke-linecap:round;stroke-dasharray:140;animation:grow 7s ease-in-out infinite}
 .cnt{animation:count 7s ease-in-out infinite}`,
   body: `<g>${[0, 1, 2].map((i) => `<rect class="chip" x="${52 + i * 70}" y="${96 + (i % 2) * 8}" width="56" height="34" rx="17" style="animation-delay:${i * 0.9}s"/><text x="${80 + i * 70}" y="${118 + (i % 2) * 8}" text-anchor="middle" font-size="13" class="chipt" style="animation-delay:${i * 0.9}s">fix</text>`).join('')}</g>
 <text class="cnt dim" x="130" y="176" text-anchor="middle" font-size="14">seen 3 times</text>
-<circle cx="360" cy="150" r="50" fill="#2a1519" stroke="${C.coral}" stroke-opacity=".6" stroke-width="2"/>
+<circle cx="360" cy="150" r="50" fill="#1c1c21" stroke="${C.coral}" stroke-opacity=".6" stroke-width="2"/>
 <path class="tent" d="M360 150 C 380 110, 420 110, 420 70"/><rect class="skill" x="396" y="40" width="60" height="34" rx="17"/><text class="skill" x="426" y="62" text-anchor="middle" font-size="13" style="fill:${C.green};animation-name:skill;stroke:none">skill</text>`,
 });
 
@@ -214,14 +216,14 @@ files['docs/media/private.svg'] = card({
 .b{animation:slide 7s ease-in-out infinite}
 .lock{transform-box:fill-box;transform-origin:center;animation:lock 2.4s ease-in-out infinite}
 .cloud{animation:fade 4s ease-in-out infinite}`,
-  body: `<rect x="36" y="34" width="270" height="206" rx="28" fill="rgba(255,240,232,.07)" stroke="${C.line}" stroke-width="1.5"/>
+  body: `<rect x="36" y="34" width="270" height="206" rx="28" fill="rgba(244,246,250,.07)" stroke="${C.line}" stroke-width="1.5"/>
 <circle cx="64" cy="58" r="6" fill="${C.coral}"/><circle cx="84" cy="58" r="6" fill="${C.deep}" opacity=".7"/><circle cx="104" cy="58" r="6" fill="${C.line}"/>
-<rect class="b" x="56" y="84" width="150" height="34" rx="17" fill="rgba(227,169,157,.18)" style="animation-delay:0s"/><text class="b" x="131" y="106" text-anchor="middle" font-size="14" style="animation-delay:0s">what can you do?</text>
+<rect class="b" x="56" y="84" width="150" height="34" rx="17" fill="rgba(201,206,216,.18)" style="animation-delay:0s"/><text class="b" x="131" y="106" text-anchor="middle" font-size="14" style="animation-delay:0s">what can you do?</text>
 <rect class="b" x="110" y="130" width="176" height="34" rx="17" fill="rgba(143,227,168,.16)" style="animation-delay:.7s"/><text class="b" x="198" y="152" text-anchor="middle" font-size="14" style="animation-delay:.7s">everything, right here</text>
-<rect class="b" x="56" y="176" width="120" height="34" rx="17" fill="rgba(227,169,157,.18)" style="animation-delay:1.4s"/><text class="b" x="116" y="198" text-anchor="middle" font-size="14" style="animation-delay:1.4s">offline?</text>
-<g class="cloud"><path d="M356 120a26 26 0 0 1 50-8a22 22 0 0 1 8 42H364a20 20 0 0 1-8-34z" fill="none" stroke="${C.dim}" stroke-width="3" style="stroke:rgba(248,237,233,.5)"/><path d="M350 170L424 96" stroke="#ff9aa8" stroke-width="5" stroke-linecap="round"/></g>
+<rect class="b" x="56" y="176" width="120" height="34" rx="17" fill="rgba(201,206,216,.18)" style="animation-delay:1.4s"/><text class="b" x="116" y="198" text-anchor="middle" font-size="14" style="animation-delay:1.4s">offline?</text>
+<g class="cloud"><path d="M356 120a26 26 0 0 1 50-8a22 22 0 0 1 8 42H364a20 20 0 0 1-8-34z" fill="none" stroke="${C.dim}" stroke-width="3" style="stroke:rgba(244,245,247,.5)"/><path d="M350 170L424 96" stroke="#f4f5f7" stroke-width="5" stroke-linecap="round"/></g>
 <text x="388" y="196" text-anchor="middle" font-size="14" class="dim">no cloud</text>
-<g class="lock"><rect x="368" y="216" width="40" height="28" rx="10" fill="rgba(227,169,157,.2)" stroke="${C.coral}" stroke-width="2"/><path d="M376 216v-8a12 12 0 0 1 24 0v8" fill="none" stroke="${C.coral}" stroke-width="3" stroke-linecap="round"/></g>`,
+<g class="lock"><rect x="368" y="216" width="40" height="28" rx="10" fill="rgba(201,206,216,.2)" stroke="${C.coral}" stroke-width="2"/><path d="M376 216v-8a12 12 0 0 1 24 0v8" fill="none" stroke="${C.coral}" stroke-width="3" stroke-linecap="round"/></g>`,
 });
 
 // ---- 6. extensions and skills plug in ----
@@ -234,20 +236,19 @@ files['docs/media/private.svg'] = card({
 @keyframes ping{0%,35%{r:56;opacity:0}45%{opacity:.7}70%,100%{r:86;opacity:0}}
 .blk{opacity:0;animation:plug 4.8s ease-in-out infinite}
 .ping{fill:none;stroke:${C.green};stroke-width:2;animation:ping 4.8s ease-out infinite}`,
-    body: `<circle cx="240" cy="130" r="86" fill="url(#glow-ext)"/><circle class="ping" cx="240" cy="130" r="56"/><circle cx="240" cy="130" r="56" fill="#2a1519" stroke="${C.coral}" stroke-opacity=".6" stroke-width="2"/>${agent(240, 132, 30)}${b}`,
+    body: `<circle cx="240" cy="130" r="86" fill="url(#glow-ext)"/><circle class="ping" cx="240" cy="130" r="56"/><circle cx="240" cy="130" r="56" fill="#1c1c21" stroke="${C.coral}" stroke-opacity=".6" stroke-width="2"/>${agent(240, 132, 30)}${b}`,
   });
 }
 
 // ---- download buttons: images, because GitHub cannot style a link in README.md ----
+// Only files that really exist get a button. Desktop and Chrome installers are not published yet (the GitHub
+// releases hold the three Android .apk files only); add their buttons back when a release carries them.
 const BUTTONS = [
-  ['linux-deb', 'Download .deb', true], ['linux-tar', 'Download .tar.gz', false],
-  ['windows-exe', 'Download .exe', true], ['windows-zip', 'Download .zip', false],
-  ['macos-dmg', 'Download .dmg', true], ['macos-zip', 'Download .zip', false],
-  ['android-apk', 'Download .apk', true], ['chrome-zip', 'Download .zip', true],
+  ['android-apk', 'Download .apk', true],
   ['source-zip', 'Source code .zip', false],
 ];
 for (const [id, label, primary] of BUTTONS) {
-  const w = 224, h = 52, fill = primary ? `url(#f-${id})` : C.bg1, ink = primary ? '#2a1519' : C.soft, edge = primary ? C.soft : C.coral;
+  const w = 224, h = 52, fill = primary ? `url(#f-${id})` : C.bg1, ink = primary ? '#1c1c21' : C.soft, edge = primary ? C.soft : C.coral;
   files[`docs/media/btn-${id}.svg`] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${label}">
 <title>${label}</title>
 <defs><linearGradient id="f-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.soft}"/><stop offset="1" stop-color="${C.coral}"/></linearGradient></defs>
@@ -259,23 +260,22 @@ for (const [id, label, primary] of BUTTONS) {
 }
 
 // ---- the HTML README ----
-const DL = `${APP_URL}/releases/latest/download`;
+// Real files only (checked against the repository's releases): the three Android .apk files and the source archive.
+const REL = `${APP_URL}/releases/download`;
 const downloads = [
-  ['Linux', 'Debian, Ubuntu, Chromebook Linux', [['.deb', 'neuroclaw-linux-x64.deb'], ['.tar.gz', 'neuroclaw-linux-x64.tar.gz']], true],
-  ['Windows', 'Installs for your user only', [['.exe', 'neuroclaw-windows-x64.exe'], ['.zip', 'neuroclaw-windows-x64.zip']]],
-  ['macOS', 'Apple silicon', [['.dmg', 'neuroclaw-macos-arm64.dmg'], ['.zip', 'neuroclaw-macos-arm64.zip']]],
-  ['Android', 'Sideload the .apk', [['.apk', 'neuroclaw-android-any.apk']]],
-  ['Chrome', 'Chrome extension', [['.zip', 'neuroclaw-chrome-extension.zip']]],
+  ['Android', 'Sideload the .apk', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`], ['older build .apk', `${REL}/neuroclaw-android-old.apk/old.apk`], ['website wrapper .apk', `${REL}/neuroclaw-android-website.apk/website.apk`]]],
+  ['Source code', 'Run it with npm run app on Linux (Debian)', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
+  ['Linux, Windows, macOS, Chrome', 'No installer is published yet. Run it from source.', []],
 ];
 const features = [
-  ['mesh', 'Neural mesh', 'Fully connected neurons that talk to each other, with signals you can watch travel.'],
+  ['mesh', 'Neural mesh', 'Neurons linked through hubs that relay each signal, which you can watch travel.'],
   ['experts', 'Mixture of experts', 'A router wakes only the specialist that fits the request, so it stays fast and small.'],
   ['bits', 'Raw bits, no tokenizer', 'Text, audio and images all enter the mesh as the bits they already are.'],
   ['learning', 'Self-improving', 'Patterns that keep repeating are promoted to permanent skills; repeated mistakes are penalised.'],
   ['private', 'Local-first and private', 'One engine on your computer in its own window. No account, no cloud, no open network port.'],
   ['extensions', 'Extensions and skills', 'Plug a skill in, change it or combine it without touching the core.'],
 ];
-const dlHtml = downloads.map(([os, note, links, primary]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${DL}/${f}" download>Download ${label}</a>`).join('')}</div></div>`).join('\n');
+const dlHtml = downloads.map(([os, note, links, primary]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${f}">Download ${label}</a>`).join('')}</div></div>`).join('\n');
 const featHtml = features.map(([f, h, p]) => `<article class="card feat reveal"><img src="media/${f}.svg" alt="${h}" width="480" height="300" loading="lazy"><h3>${h}</h3><p class="dim">${p}</p></article>`).join('\n');
 
 files['docs/index.html'] = `<!doctype html>
@@ -290,7 +290,7 @@ files['docs/index.html'] = `<!doctype html>
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;min-height:100vh;color:var(--text);background:radial-gradient(1200px 700px at 50% -10%,var(--bg1),var(--bg0));font:16px/1.55 ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif}
-body::before{content:"";position:fixed;inset:-20%;z-index:-1;background:radial-gradient(500px 400px at 20% 30%,rgba(227,169,157,.14),transparent 70%),radial-gradient(600px 500px at 80% 70%,rgba(201,132,118,.12),transparent 70%);animation:drift 24s ease-in-out infinite alternate}
+body::before{content:"";position:fixed;inset:-20%;z-index:-1;background:radial-gradient(500px 400px at 20% 30%,rgba(201,206,216,.14),transparent 70%),radial-gradient(600px 500px at 80% 70%,rgba(125,133,147,.12),transparent 70%);animation:drift 24s ease-in-out infinite alternate}
 @keyframes drift{to{transform:translate(4%,3%) scale(1.08)}}
 main{max-width:1080px;margin:0 auto;padding:0 20px 72px}
 h1,h2,h3{line-height:1.15;margin:0}
@@ -300,16 +300,16 @@ h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:64px 0 20px;text-align:center}
 .hero img{width:min(420px,86vw);height:auto;filter:drop-shadow(0 20px 50px rgba(200,205,215,.16))}
 .hero h1{font-size:clamp(2.2rem,6vw,3.4rem);margin-top:4px}
 .hero p{max-width:640px;margin:14px 0 0}
-.card{background:rgba(255,240,232,.07);border:1px solid var(--line);border-radius:32px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 24px 60px rgba(0,0,0,.35),0 0 40px rgba(227,169,157,.06);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5)}
+.card{background:rgba(244,246,250,.07);border:1px solid var(--line);border-radius:32px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 24px 60px rgba(0,0,0,.35),0 0 40px rgba(201,206,216,.06);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5)}
 .downloads{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px}
 .dl{padding:20px 16px;display:grid;gap:6px;align-content:start}
 .dl h3{font-size:1.25rem}.dl p{margin:0 0 10px}
 .row{display:flex;flex-wrap:wrap;gap:8px}
-.btn{display:inline-block;white-space:nowrap;font-size:.92rem;padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:rgba(255,238,230,.07);color:var(--text);text-decoration:none;font-weight:600;transition:transform .35s var(--spring),background .2s}
-.btn:hover{transform:translateY(-2px) scale(1.03);background:rgba(255,238,230,.16)}
+.btn{display:inline-block;white-space:nowrap;font-size:.92rem;padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:rgba(244,246,250,.07);color:var(--text);text-decoration:none;font-weight:600;transition:transform .35s var(--spring),background .2s}
+.btn:hover{transform:translateY(-2px) scale(1.03);background:rgba(244,246,250,.16)}
 .btn:active{transform:scale(.95)}
-.btn.primary{background:rgba(227,169,157,.16);border-color:rgba(227,169,157,.5);color:var(--soft)}
-.btn.primary:hover{background:rgba(227,169,157,.28)}
+.btn.primary{background:rgba(201,206,216,.16);border-color:rgba(201,206,216,.5);color:var(--soft)}
+.btn.primary:hover{background:rgba(201,206,216,.28)}
 .btn:focus-visible{outline:2px solid var(--coral);outline-offset:3px}
 .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px}
 .feat{padding:14px 14px 22px;overflow:hidden}
@@ -322,7 +322,7 @@ h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:64px 0 20px;text-align:center}
 footer{margin-top:48px;text-align:center}
 a{color:var(--soft)}
 a:visited{color:var(--soft)}
-code{background:rgba(255,238,230,.09);border-radius:999px;padding:2px 10px}
+code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 @media (prefers-reduced-motion:reduce){body::before{animation:none}.reveal{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
 </style>
 </head>
@@ -338,7 +338,7 @@ code{background:rgba(255,238,230,.09);border-radius:999px;padding:2px 10px}
 <section class="downloads" aria-label="Downloads">
 ${dlHtml}
 </section>
-<p class="dim" style="text-align:center;margin-top:14px">Each button takes the newest published release. On iPhone and iPad it is not available yet.</p>
+<p class="dim" style="text-align:center;margin-top:14px">Every button points at a file that exists today. Desktop installers and the Chrome extension are not published yet, and iPhone and iPad are not available.</p>
 
 <h2>What it does</h2>
 <section class="features">

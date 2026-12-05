@@ -10,7 +10,16 @@
 //   node benchmarks/harness.mjs --phase exp4      fixed-complexity quantisation runs (fixed-params comes free from exp1)
 //   node benchmarks/harness.mjs --phase abl       feature ablations: each mechanism against its own off-switch
 //   node benchmarks/harness.mjs --phase prune     dense vs magnitude pruning vs random sparsity at the same connection count
+//   node benchmarks/harness.mjs --phase cap       attention capacity sweep at fixed complexity_bits (shape trade-offs; layered variants after the attention-layers merge)
+//   node benchmarks/harness.mjs --phase lrshift   learning-rate-vs-budget check (does the tuned LR still win at other step budgets?)
+//   node benchmarks/harness.mjs --phase timing-runs  same serial timing as spec runs through runAll (one at a time, taskset core 0); never part of 'all'
+//   node benchmarks/harness.mjs --phase timing    serial single-core timing (pinned to core 0, one run at a time, warm-up excluded; --timing-seeds 3)
+//   node benchmarks/harness.mjs --phase flops     cross-check of the FLOPs estimate against lib/flops.mjs (no training)
 //   node benchmarks/harness.mjs --phase report    tables from the stored JSON
+//
+// Provenance: every stored run carries its own `provenance` ({commit, branch, dirty, dirtyPaths, dist, distTrainerMtime, loadavg1, at}),
+// taken inside the worker when the run executes. The file-level `commit` / `dirtyBenchmarkFiles` only describe when the file was created.
+// The report prints the commits the runs came from and says MIXED when they differ. One GRU: lib/tiny-lm.mjs (benchmarks/one-gru.test.mjs).
 //   node benchmarks/harness.mjs --phase all       everything, in order
 //
 // Options: --precision 8  --seeds 1,2,3,4,5  --steps 1500  --batch 8  --jobs 4  --file NAME  --quick (tiny budgets, smoke tests)
@@ -19,7 +28,7 @@
 // Results: benchmarks/results/harness/<commit>.json, or <NAME>.json with --file (runs are appended / replaced by spec).
 // Every number is from a run stored in that file; nothing is deleted, failed runs are kept with their error.
 import { spawn, execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
@@ -53,7 +62,9 @@ async function worker(spec) {
   const flopsPerStep = trainFlopsPerStep(spec.cfg, spec.batch);
   const w0 = m.mW ? Float64Array.from(m.mW.w) : null;
   const ckpt = new Set(); for (let i = 1; i <= 8; i++) ckpt.add(Math.max(1, Math.round(spec.steps * i / 8)));
-  const curve = []; let stepNs = 0n, tail = [];
+  // JIT warm-up is excluded from the timing figure msPerStepAfterWarmup: the first WARM steps are timed (msPerStep keeps them) but not averaged in.
+  const WARM = Math.min(25, Math.floor(spec.steps / 4));
+  const curve = []; let stepNs = 0n, warmNs = 0n, tail = [];
   // pruning (spec.prune = { mode: 'magnitude' | 'random-at' | 'random-init', keep, at }): element-level mask over the mesh's
   // source->target weights; masked entries (and their Adam moments) are zeroed and stay zero. Same kept count for every mode.
   const pr = spec.prune || null; let pmask = null;
@@ -61,11 +72,42 @@ async function worker(spec) {
   const doPrune = (mode) => {
     const { N, SD } = m.mesh, blk = SD * SD, cand = [];
     for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; for (let i = 0; i < blk; i++) cand.push(b + i); }
-    const k = Math.round(pr.keep * cand.length); let order;
+    const k = pr.keepCount ?? Math.round(pr.keep * cand.length); let order; // keepCount: exact kept-weight count (equal to the SynapseGraph port's final count)
     if (mode === 'magnitude') order = cand.slice().sort((a, b) => Math.abs(m.mW.w[b]) - Math.abs(m.mW.w[a]));
     else { const r = mulberry32(spec.seed * 7717 + 3); order = cand.slice(); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } }
     pmask = new Uint8Array(m.mW.n); for (let i = 0; i < k; i++) pmask[order[i]] = 1;
     m.elemKept = k; applyMask();
+  };
+  const pruneStep = pr && pr.mode !== 'synapse-fade' ? (pr.mode === 'random-init' ? 0 : Math.round((pr.at ?? 0.5) * spec.steps)) : -1;
+  // PORT OF SynapseGraph (Android, branch claude/youthful-franklin-llrb97, SynapseGraph.kt), fade/delete rule only. SynapseGraph.kt is the
+  // owner's pruning mechanism (owner, 2026-12-04); this is a port of its minimal logic onto the mesh, not the Kotlin itself. A "connection" is a source->target block of the mesh.
+  // Each step: a connection whose two ends are both active (activity >= HIGH, activity = mean |final state| of the neuron over the last
+  // sequence, relative to the busiest neuron of its layer, as SynapseGraph.activity()) is confirmed and left to the optimiser (SynapseGraph strengthens it by Hebb); every other
+  // connection loses DECAY of its weight; one whose mean |weight| falls below PRUNE_REL of its initial value is deleted for good
+  // (SynapseGraph: PRUNE_BELOW 0.02 / INITIAL_WEIGHT 0.2 = 0.1). Neurons are never deleted. Not ported: hub routing, low-rank
+  // compression, growth of new connections (so deletion is permanent here; SynapseGraph can regrow).
+  const SG_HIGH = 0.5, SG_DECAY = 0.005, SG_PRUNE_REL = 0.1;
+  let sf = null;
+  if (pr && pr.mode === 'synapse-fade') {
+    const { N, SD } = m.mesh, blk = SD * SD; sf = { N, SD, blk, activity: pr.activity === 'global' ? 'global' : 'layer', alive: new Uint8Array(N * N), init: new Float64Array(N * N), faded: 0, confirmed: 0, deleted: 0, deletedAtStep: [] };
+    pmask = new Uint8Array(m.mW.n);
+    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) if (t !== u) { const b = (t * N + u) * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]); sf.alive[t * N + u] = 1; sf.init[t * N + u] = s / blk; pmask.fill(1, b, b + blk); }
+    m.maskBlocks = N * (N - 1); m.elemKept = m.maskBlocks * blk;
+  }
+  const sgStep = (step) => {
+    const { N, SD, blk } = sf, K = m.mesh.K, NS = N * SD, T = m.cfg.T, S = m.cache.S, act = new Float64Array(N); let peak = 0;
+    for (let n = 0; n < N; n++) { let s = 0; for (let t = 0; t < T; t++) { const o = (t * (K + 1) + K) * NS + n * SD; for (let i = 0; i < SD; i++) s += Math.abs(S[o + i]); } act[n] = s / (T * SD); if (act[n] > peak) peak = act[n]; }
+    if (sf.activity === 'global') { if (peak > 0) for (let n = 0; n < N; n++) act[n] /= peak; } // variant, NOT SynapseGraph's rule: relative to the busiest neuron of ALL
+    else { // canonical (owner decision 2026-12-04): layer-relative, as SynapseGraph.activity(): inputs (driven neurons) = 1, the rest relative to the busiest of their own layer
+      let hp = 0; for (let n = 0; n < N; n++) if (!m.isDriven[n] && act[n] > hp) hp = act[n];
+      for (let n = 0; n < N; n++) act[n] = m.isDriven[n] ? 1 : (hp > 0 ? act[n] / hp : 0); }
+    let alive = 0;
+    for (let t = 0; t < N; t++) for (let u = 0; u < N; u++) { const c = t * N + u; if (!sf.alive[c]) continue;
+      if (act[t] >= SG_HIGH && act[u] >= SG_HIGH) sf.confirmed++;
+      else { const b = c * blk; for (let i = 0; i < blk; i++) m.mW.w[b + i] *= 1 - SG_DECAY; sf.faded++; }
+      const b = c * blk; let s = 0; for (let i = 0; i < blk; i++) s += Math.abs(m.mW.w[b + i]);
+      if (s / blk < SG_PRUNE_REL * sf.init[c]) { sf.alive[c] = 0; sf.deleted++; sf.deletedAtStep.push(step); pmask.fill(0, b, b + blk); } else alive++; }
+    m.maskBlocks = alive; m.elemKept = alive * blk;
   };
   // PORT of SynapseGraph.kt (Android/app engine, unmerged PR #961), NOT the original: fade / delete / regrow on the mesh's neuron-to-neuron
   // connections (one scalar strength per source->target block; the Kotlin constants are used unchanged). Per training step:
@@ -102,7 +144,6 @@ async function worker(spec) {
     }
     if ((step + 1) % 100 === 0) { let kept = 0; for (let i = 0; i < N * N; i++) kept += m.mask[i]; sg.trace.push({ step: step + 1, kept, formed: sg.formed, pruned: sg.pruned }); }
   };
-  const pruneStep = pr ? (pr.mode === 'random-init' ? 0 : Math.round((pr.at ?? 0.5) * spec.steps)) : -1;
   for (let step = 0; step < spec.steps; step++) {
     if (pr && step === pruneStep) doPrune(pr.mode === 'magnitude' ? 'magnitude' : 'random');
     const ts = process.hrtime.bigint(); let ls = 0;
@@ -113,16 +154,20 @@ async function worker(spec) {
       if (m.ledger) ledgerFeedbackSeq(m, T);
     }
     applyStep(m, lrAt(step, spec.steps, spec.lr), step);
+    if (sf) sgStep(step);
     if (pmask) applyMask();
     if (sg) synapseStep(step);
     stepNs += process.hrtime.bigint() - ts;
+    const dt = process.hrtime.bigint() - ts; stepNs += dt; if (step >= WARM) warmNs += dt;
     const l = ls / (spec.batch * T);
     if (!Number.isFinite(l)) return { ...spec, error: 'non-finite loss at step ' + step };
     if (step >= spec.steps - 50) tail.push(l);
     if (ckpt.has(step + 1)) curve.push({ step: step + 1, trainFlops: flopsPerStep * (step + 1), valLoss: evaluate(m, data.val, 60) });
   }
   const WV = 300, WT = 800; // held-out windows of T bytes (same for every model and level): 51,200 test bytes
-  const valLoss = evaluate(m, data.val, WV), testLoss = evaluate(m, data.test, WT);
+  // NEUROCLAW_BENCH_SEAL=1: the test split is not even evaluated except in the final phase, so no round can peek at it
+  const sealed = process.env.NEUROCLAW_BENCH_SEAL === '1' && !String(spec.tag).startsWith('final');
+  const valLoss = evaluate(m, data.val, WV), testLoss = sealed ? NaN : evaluate(m, data.test, WT);
   // unigram baseline on exactly the same held-out targets
   const cnt = new Float64Array(256).fill(1); for (let i = 0; i < data.train.length; i++) cnt[data.train[i]]++;
   const tot = cnt.reduce((a, b) => a + b, 0); let us = 0, ub = 0;
@@ -145,27 +190,47 @@ async function worker(spec) {
   let drift = null;
   if (w0) { let x = 0, y = 0; for (let i = 0; i < w0.length; i++) { x += (m.mW.w[i] - w0[i]) ** 2; y += w0[i] ** 2; } drift = Math.sqrt(x / Math.max(1e-30, y)); }
   return {
-    ...spec, params: m.params.reduce((s, p) => s + (p.name === 'mesh.w' ? m.mesh.N * (m.mesh.N - 1) * m.mesh.SD * m.mesh.SD : p.n), 0),
+    ...spec, params: m.params.reduce((s, p) => s + (p.name === 'mesh.w' ? (m.mesh.self ? m.mesh.N : m.mesh.N - 1) * m.mesh.N * m.mesh.SD * m.mesh.SD : p.n), 0),
     complexityBits: cx.bits, complexityBitsExcludingFrozenRandom: cxEx.bits, perMechanism: cx.perMechanism, symmetryBitsIgnored: cx.symmetryBitsIgnored,
     valLoss, testLoss, uniLoss, heldOutBytes: ub, effectiveBits: effective_complexity(testLoss, uniLoss, ub), trainLossLast50: tail.reduce((x, y) => x + y, 0) / tail.length,
-    msPerStep: Number(stepNs) / 1e6 / spec.steps, flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
+    msPerStep: Number(stepNs) / 1e6 / spec.steps, warmupSteps: WARM, msPerStepAfterWarmup: Number(warmNs) / 1e6 / Math.max(1, spec.steps - WARM), flopsPerStepEstimated: flopsPerStep, totalTrainFlopsEstimated: flopsPerStep * spec.steps,
     latencyMsPerByte, peakRssMB: process.resourceUsage().maxRSS / 1024, ptqTestLoss: ptq, packedBytes: disk, curve,
+    keptConnections: m.elemKept ?? null, keptBlocks: m.maskBlocks ?? null, totalConnections: m.mesh ? m.mesh.N * (m.mesh.N - 1) * m.mesh.SD * m.mesh.SD : null,
+    synapseFade: sf ? { faded: sf.faded, confirmed: sf.confirmed, deleted: sf.deleted, deletedAtStep: sf.deletedAtStep } : null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
     keptConnections: m.elemKept ?? null, synapse: sg ? { formed: sg.formed, pruned: sg.pruned, keptBlocks: m.mask.reduce((x, y) => x + y, 0), trace: sg.trace } : null, meshWeightDrift: drift, gatedFraction: m.stats && m.stats.ticks ? m.stats.gatedTicks / m.stats.ticks : null,
   };
 }
 
 // ---------------------------------------------------------------- pool + storage
-const key = (s) => JSON.stringify([s.tag, s.name, s.cfg, s.seed, s.steps, s.batch, s.lr, s.precision]);
+const key = (s) => JSON.stringify([s.tag, s.name, s.cfg, s.seed, s.steps, s.batch, s.lr, s.precision, !!s.serial]);
+// Serial runs (spec.serial, phase `timing`) are pinned to core 0 with taskset (util-linux, a system tool) and run one at a time.
+// If taskset is missing the run is NOT silently treated as pinned: the record says pinned:false.
+let TASKSET = null; const canPin = () => (TASKSET ??= (() => { try { execFileSync('taskset', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })());
 function runOne(spec) {
   return new Promise((res) => {
-    const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', Buffer.from(JSON.stringify(spec)).toString('base64'), '--dist', resolve(ROOT, opt('dist', 'dist'))], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const a = [fileURLToPath(import.meta.url), '--worker', Buffer.from(JSON.stringify(spec)).toString('base64'), '--dist', resolve(ROOT, opt('dist', 'dist'))];
+    const pin = !!spec.serial && canPin();
+    const p = pin ? spawn('taskset', ['-c', '0', process.execPath, ...a], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(process.execPath, a, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = ''; p.stdout.on('data', (c) => (out += c)); p.stderr.on('data', (c) => (err += c));
-    p.on('close', (code) => { try { res(JSON.parse(out.trim().split('\n').pop())); } catch { res({ ...spec, error: `worker exit ${code}: ${err.slice(-300)}` }); } });
+    p.on('close', (code) => { let r; try { r = JSON.parse(out.trim().split('\n').pop()); } catch { r = { ...spec, error: `worker exit ${code}: ${err.slice(-300)}` }; }
+      if (spec.serial) r.pinnedToCore0 = pin; res(r); });
   });
 }
 function git(...a) { try { return execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { return ''; } }
 // a run is 'dirty' if any tracked or new source file outside benchmarks/results differs from the commit it records
 function isDirty() { return git('status', '--porcelain', '--untracked-files=normal').split('\n').some((l) => l.trim() && !/benchmarks\/(results\/|REPORT\.md)/.test(l)); }
+/** Provenance of ONE run, taken inside the worker at the moment it runs (not once per result file). `dirty` = any uncommitted or
+ *  untracked change outside benchmarks/results; dirtyPaths lists up to 20 of them. distTrainerMtime tells which build the run used
+ *  (dist/ is gitignored, so its commit is unknowable; the mtime lets a reader compare it with the commit date). */
+function provenance() {
+  const st = git('status', '--porcelain', '--', '.', ':(exclude)benchmarks/results').split('\n').filter(Boolean);
+  const dist = resolve(ROOT, opt('dist', 'dist')); let distTrainerMtime = null;
+  try { distTrainerMtime = statSync(join(dist, 'models && skills', 'trainer.js')).mtime.toISOString(); } catch { /* no dist */ }
+  // codeCommit = the last commit that changed anything outside benchmarks/results. Pushing result files moves HEAD but not the code,
+  // so the MIXED check compares codeCommit (falling back to commit for runs stored before this field existed).
+  return { commit: git('rev-parse', 'HEAD'), codeCommit: git('log', '-1', '--format=%H', '--', '.', ':(exclude)benchmarks/results'), branch: git('rev-parse', '--abbrev-ref', 'HEAD'), dirty: st.length > 0, dirtyPaths: st.slice(0, 20), dist, distTrainerMtime,
+    loadavg1: os.loadavg()[0], at: new Date().toISOString() };
+}
 const commit = git('rev-parse', 'HEAD'), file = join(OUT, (FILE || (commit.slice(0, 10) || 'nogit')) + (QUICK ? '.quick' : '') + '.json');
 function load() {
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
@@ -174,15 +239,15 @@ function load() {
 function save(art) { mkdirSync(OUT, { recursive: true }); art.dirtyBenchmarkFiles = git('status', '--porcelain', '--', 'benchmarks').length > 0;
   art.sourceSha256 = createHash('sha256').update(['harness.mjs', 'lib/complexity.mjs', 'lib/sizing.mjs', 'lib/quant.mjs', 'lib/tiny-lm.mjs'].map((f) => readFileSync(join(HERE, f))).join('')).digest('hex').slice(0, 12);
   writeFileSync(file, JSON.stringify(art)); }
-async function runAll(art, specs) {
+async function runAll(art, specs, jobs = JOBS) {
   const have = new Map(art.runs.map((r) => [key(r), r])), todo = specs.filter((s) => !have.has(key(s)) || have.get(key(s)).error);
-  console.error(`${specs.length} runs, ${specs.length - todo.length} already stored, ${todo.length} to run (jobs ${JOBS})`);
+  console.error(`${specs.length} runs, ${specs.length - todo.length} already stored, ${todo.length} to run (jobs ${jobs})`);
   todo.sort((a, b) => trainFlopsPerStep(b.cfg, b.batch) * b.steps - trainFlopsPerStep(a.cfg, a.batch) * a.steps); // longest first
   let i = 0, done = 0;
-  await Promise.all(Array.from({ length: JOBS }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
+  await Promise.all(Array.from({ length: jobs }, async () => { while (i < todo.length) { const s = todo[i++], t = Date.now(), r = await runOne(s);
     r.commit = commit; r.dirty = isDirty(); r.finishedAt = new Date().toISOString();
     art.runs = art.runs.filter((x) => key(x) !== key(s)); art.runs.push(r); save(art);
-    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : 'test ' + r.testLoss.toFixed(4) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
+    console.error(`[${++done}/${todo.length}] ${s.tag} ${s.name} seed ${s.seed} lr ${s.lr}: ${r.error ? 'ERROR ' + r.error : (r.testLoss == null || Number.isNaN(r.testLoss) ? 'test sealed' : 'test ' + r.testLoss.toFixed(4)) + ' val ' + r.valLoss.toFixed(4)} (${((Date.now() - t) / 1000).toFixed(0)}s)`); } }));
 }
 
 // ---------------------------------------------------------------- ladders and model sets
@@ -292,28 +357,170 @@ const ABL = (mc) => { const m = mc.mesh, w = (o) => ({ ...mc, mesh: { ...m, ...o
   return {
     'full': mc,
     'all-off': w({ vale: 'off', flag: false, moe: false, qil: false }),
-    'vale-off': w({ vale: 'off' }), 'vale-static': w({ vale: 'static' }),
+    'vale-off': w({ vale: 'off' }), 'vale-static': w({ vale: 'static' }), 'vale-learned': w({ vale: 'learned' }),
     'qil-off': w({ qil: false }), 'qil-learned': w({ qil: 'learned' }),
     'moe-off': w({ moe: false }), 'flag-off': w({ flag: false }),
     'vale-uniform': w({ vale: 'uniform' }), 'vale-static-hot5': w({ vale: 'static', valeHot: 5 }),
     'grow-N10': w({ N: m.N + 2 }), 'drive-3': w({ drive: 3 }),
   }; };
+/** The hard rematch: the plan's decisive control (mesh vs GRU) at level 4 (about 4x the level-3 size) and 4x the training budget,
+ *  with the mesh's best flag setting from the level-3 ablations (MoE off) next to the full mesh. LRs tuned on validation with seed 100;
+ *  evaluation seeds are SEEDS. Attention is left out (it lost at level 3 and does not decide anything). */
+const HARD_LV = +opt('hard-level', 4), HARD_STEPS = +opt('hard-steps', 6000), HARD_TUNE_STEPS = +opt('hard-tune-steps', 1500);
+function hardModels() {
+  const mc = LADDER[HARD_LV - 1], s = modelSet(mc, PREC);
+  return { mesh: mc, 'mesh-moe-off': ABL(mc)['moe-off'], gru: s.models.gru, rnn: s.models.rnn };
+}
+async function phaseHard(art) {
+  const M = hardModels(), lrs = opt('hard-lrs', '0.002,0.004,0.008,0.016,0.03,0.06').split(',').map(Number), specs = [];
+  for (const [n, cfg] of Object.entries(M)) for (const lr of lrs) specs.push(specOf('hardlr', n, cfg, 100, lr, PREC, HARD_TUNE_STEPS, BATCH));
+  await runAll(art, specs);
+  for (const [n, cfg] of Object.entries(M)) {
+    const rs = art.runs.filter((r) => r.tag === 'hardlr' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(cfg)).sort((a, b) => a.valLoss - b.valLoss);
+    art.lrChoice[`hard:L${HARD_LV}:${n}:p${PREC}`] = rs[0].lr;
+    console.log(`LR hard L${HARD_LV} ${n}: ` + [...rs].sort((a, b) => a.lr - b.lr).map((r) => `${r.lr}->${r.valLoss.toFixed(4)}`).join('  ') + `  chosen ${rs[0].lr}`);
+  }
+  save(art); specs.length = 0;
+  for (const seed of SEEDS) for (const [n, cfg] of Object.entries(M)) specs.push(specOf('hard', n, cfg, seed, art.lrChoice[`hard:L${HARD_LV}:${n}:p${PREC}`], PREC, HARD_STEPS, BATCH));
+  await runAll(art, specs);
+  reportHard(art);
+}
+function reportHard(art) {
+  const M = hardModels(), R = (n) => art.runs.filter((r) => r.tag === 'hard' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(M[n])).sort((a, b) => a.seed - b.seed);
+  console.log(`\n=== HARD REMATCH: level ${HARD_LV}, ${HARD_STEPS} steps, batch ${BATCH}, ${PREC}-bit complexity match — test nats/byte ===`);
+  for (const n of Object.keys(M)) { const rs = R(n); if (!rs.length) continue; const x = rs.map((r) => r.testLoss);
+    console.log(`${n.padEnd(14)} n=${rs.length}  params ${rs[0].params}  bits ${rs[0].complexityBits}  lr ${rs[0].lr}  test ${mean(x).toFixed(4)} ± ${sd(x).toFixed(4)}  train(last50) ${mean(rs.map((r) => r.trainLossLast50)).toFixed(4)}`); }
+  for (const [a, b] of [['mesh', 'gru'], ['mesh-moe-off', 'gru'], ['mesh', 'rnn'], ['mesh-moe-off', 'rnn'], ['gru', 'rnn'], ['mesh-moe-off', 'mesh']]) {
+    const A = R(a), B = R(b), seeds = A.map((r) => r.seed).filter((s) => B.some((r) => r.seed === s));
+    if (seeds.length < 2) continue; const pa = seeds.map((s) => A.find((r) => r.seed === s)), pb = seeds.map((s) => B.find((r) => r.seed === s));
+    const p = paired(pa, pb, (r) => r.testLoss);
+    console.log(`  ${a} - ${b}: ${p.mean.toFixed(4)} [${p.ci.map((v) => v.toFixed(4)).join(', ')}] (n=${seeds.length})  ${verdict(p, sd(pa.map((r) => r.testLoss)), sd(pb.map((r) => r.testLoss)))}`);
+  }
+}
+/** Improvement rounds (BRUTAL.md): opt-in mesh flags screened on the VALIDATION split only (tuning seed 100, LR grid per arm),
+ *  each against a GRU matched to that arm's own complexity_bits. The test split is never read to choose anything here. */
+const ROUNDS = {
+  1: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { base: b, concat: w({ readout: 'concat' }), gate: w({ gate: true }), 'inject-all': w({ inject: 'all' }), 'concat+gate+inject': w({ readout: 'concat', gate: true, inject: 'all' }) }; },
+  // round 2: inject-all was the only clear gain in round 1; add the gate and self blocks on top of it (2 tuning seeds to cut noise)
+  2: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { ia: w({ inject: 'all' }), 'ia+gate': w({ inject: 'all', gate: true }), 'ia+self': w({ inject: 'all', self: true }), 'ia+gate+self': w({ inject: 'all', gate: true, self: true }), self: w({ self: true }) }; },
+  // round 3: on top of inject-all: every neuron to the output, a gate that starts open to memory, fewer or more settle ticks
+  3: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
+    return { ia: w({}), 'ia+concat': w({ readout: 'concat' }), 'ia+gate0.8': w({ gate: true, gateInit: 0.8 }), 'ia+K1': w({ K: 1 }), 'ia+K3': w({ K: 3 }) }; },
+  // round 4: per-element gates (one per state value, like a GRU's update gate), from the input only or also from the neuron's own state
+  4: (mc) => { const b = ABL(mc)['moe-off'], w = (x) => ({ ...b, mesh: { ...b.mesh, inject: 'all', ...x } });
+    return { ia: w({}), 'ia+ugate': w({ gate: 'unit' }), 'ia+sgate': w({ gate: 'unit-state' }), 'ia+sgate0.5': w({ gate: 'unit-state', gateInit: 0.5 }), 'ia+sgate0.5+self': w({ gate: 'unit-state', gateInit: 0.5, self: true }) }; },
+  // round 5 (4 tuning seeds): the best of round 4 (S = inject all + state gate from 0.5 + self blocks) without the fixed vale
+  // (vale also scales each neuron's learning rate: 0.1 for the hot neuron) and without the overwritten driven neuron
+  5: (mc) => { const b = ABL(mc)['moe-off'], S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true }, w = (x) => ({ ...b, mesh: { ...b.mesh, ...x } });
+    return { ia: w({ inject: 'all' }), S: w(S), 'S+vale-off': w({ ...S, vale: 'off' }), 'S+drive0': w({ ...S, drive: 0 }), 'S+vale-off+drive0': w({ ...S, vale: 'off', drive: 0 }) }; },
+  // round 6 (4 tuning seeds): shape of S at about the same budget: fewer wide neurons, more narrow ones, one settle tick
+  6: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (N, SD, x = {}) => meshCfg(mc.d, N, SD, mc.hidden, { ...S, ...x });
+    return { S: f(mc.mesh.N, mc.mesh.SD), 'S+K1': f(mc.mesh.N, mc.mesh.SD, { K: 1 }), 'S-N4-SD16': f(4, 16), 'S-N16-SD4': f(16, 4), 'S-N12-SD6': f(12, 6) }; },
+  // round 7 (fresh split v2, test sealed): S with all neurons read out, without the input flag dimension, and S shapes that move
+  // budget from the embedding/MLP into the mesh (smaller d, wider state)
+  7: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+    return { S: f(32, 8, 8, 128), 'S+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'S+noflag': f(32, 8, 8, 128, { flag: false }), 'S-d28-SD9': f(28, 8, 9, 112), 'S-d24-SD10': f(24, 8, 10, 96) }; },
+    // Round 8: base = S+noflag (best of round 7). Opt-in GRU-style reset gate on what each neuron sends (rgate).
+    8: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { SN: f(32, 8, 8, 128), 'SN+rgate': f(32, 8, 8, 128, { rgate: true }), 'SN+rgate-SD7': f(32, 8, 7, 128, { rgate: true }), 'SN+rgate-N7': f(32, 7, 8, 128, { rgate: true }) }; },
+    // Round 9 (structural): the mesh reads the byte through SD = 8 tanh values and is read out through the SD-value mean; the GRU sees and
+    // exposes its whole state. `wide`: every neuron reads the full embedding through its own d x SD map; concat: every neuron reaches the output.
+    9: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'SN+wide': f(32, 8, 8, 128, { wide: true }), 'SN+wide-noall': f(32, 8, 8, 128, { wide: true, inject: 'drive' }), 'SN+rgate+wide': f(32, 8, 8, 128, { rgate: true, wide: true }),
+        'SN+rgate+wide+concat': f(32, 8, 8, 128, { rgate: true, wide: true, readout: 'concat' }) }; },
+    // Round 10 (mesh-only lever): sparse wiring. A mesh can drop source->target blocks (density, a random mask fixed per seed whose
+    // choice is charged log2 C(P,k) bits) and spend the saving on more neurons, so the state grows while the mixing weights do not.
+    // A GRU's recurrent matrix is dense by construction. Base B = SN + reset gate. Also one tick per byte, and B with every neuron read out.
+    10: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'B+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'B-K1': f(32, 8, 8, 128, { K: 1 }), 'B-N12-dens45': f(32, 12, 8, 128, { density: 0.45, maskExact: true }),
+        'B-N16-dens25': f(32, 16, 8, 128, { density: 0.25, maskExact: true }), 'B-N16-dens25+concat': f(32, 16, 8, 128, { density: 0.25, maskExact: true, readout: 'concat' }) }; },
+};
+const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
+function roundArms() {
+  const r = +opt('round', 1), lv = +opt('improve-level', 3), mc = LADDER[lv - 1], meshArms = ROUNDS[r](mc), arms = {};
+  const gname = {}; // GRUs with the same shape are trained once and shared between arms
+  for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; const g = modelSet(cfg, PREC).models.gru, gn = r >= 3 ? `gru:d${g.d}h${g.hidden}H${g.gruH}` : 'gru@' + n; arms[gn] = g; gname[n] = gn; }
+  return { r, lv, arms, gname, meshNames: Object.keys(meshArms) };
+}
+async function phaseImprove(art) {
+  const { r, arms } = roundArms(), specs = [];
+  const mLR = opt('mesh-lrs', '0.008,0.016,0.03').split(',').map(Number), gLR = opt('gru-lrs', '0.004,0.008,0.016').split(',').map(Number);
+  for (const [n, cfg] of Object.entries(arms)) for (const lr of n.startsWith('gru') ? gLR : mLR) for (const sd of TUNE_SEEDS) specs.push(specOf('improve' + r, n, cfg, sd, lr, PREC, STEPS, BATCH));
+  await runAll(art, specs);
+  reportImprove(art);
+}
+function reportImprove(art) {
+  const { r, lv, arms, gname, meshNames } = roundArms();
+  const best = (n) => { // per LR, mean validation loss over the tuning seeds present; best LR wins
+    const rs = art.runs.filter((x) => x.tag === 'improve' + r && x.name === n && !x.error && JSON.stringify(x.cfg) === JSON.stringify(arms[n]));
+    const by = new Map(); for (const x of rs) { if (!by.has(x.lr)) by.set(x.lr, []); by.get(x.lr).push(x); }
+    let out = null; for (const [lr, xs] of by) { const v = mean(xs.map((x) => x.valLoss)); if (!out || v < out.valLoss) out = { ...xs[0], lr, valLoss: v, nSeeds: xs.length }; }
+    return out; };
+  console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (mean over tuning seeds ${TUNE_SEEDS.join(',')}, best LR per arm); test split not used ===`);
+  // Envelope (BRUTAL.md, rounds 7-8 caveat): the best GRU of ANY shape trained in rounds 7+ on this file with the same settings, at or below the arm's bits.
+  const gAll = []; for (let rr = 7; rr <= r; rr++) { for (const x of art.runs) if (x.tag === 'improve' + rr && x.name.startsWith('gru:') && !x.error) gAll.push(x); }
+  const gBest = new Map(); for (const x of gAll) { const k = x.name + '@' + x.lr; if (!gBest.has(k)) gBest.set(k, []); gBest.get(k).push(x); }
+  const env = (bits) => { let o = null; for (const xs of gBest.values()) { if (xs.length < TUNE_SEEDS.length || xs[0].complexityBits > bits) continue; const v = mean(xs.map((x) => x.valLoss)); if (!o || v < o.v) o = { v, n: xs[0].name, p: xs[0].params }; } return o; };
+  for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue; const e = r >= 7 ? env(a.complexityBits) : null;
+    console.log(`${n.padEnd(20)} mesh val ${a.valLoss.toFixed(4)} (lr ${a.lr}, ${a.params} params, ${a.complexityBits} bits) | matched GRU val ${g.valLoss.toFixed(4)} (lr ${g.lr}, ${g.params} params) | mesh - GRU ${(a.valLoss - g.valLoss >= 0 ? '+' : '')}${(a.valLoss - g.valLoss).toFixed(4)}`);
+    if (e) console.log(`${''.padEnd(20)} best GRU at or below these bits: ${e.n} (${e.p} params) val ${e.v.toFixed(4)} | mesh - best GRU ${(a.valLoss - e.v >= 0 ? '+' : '')}${(a.valLoss - e.v).toFixed(4)}`); }
+}
+/** The final sealed test (BRUTAL.md): the improved mesh chosen on validation, at the brutal settings (level-4 width, HARD_STEPS, 5 seeds),
+ *  against a GRU matched to ITS complexity_bits, both re-tuned on validation with seed 100. Run once. */
+function finalModels() {
+  const mc = LADDER[HARD_LV - 1], fl = JSON.parse(opt('final-flags', '{"inject":"all","gate":"unit-state","gateInit":0.5,"self":true,"moe":false}'));
+  const N = +opt('final-N', mc.mesh.N), SD = +opt('final-SD', mc.mesh.SD), mesh = meshCfg(mc.d, N, SD, mc.hidden, fl);
+  return { 'mesh-final': mesh, 'gru-final': modelSet(mesh, PREC).models.gru };
+}
+async function phaseFinal(art) {
+  const M = finalModels(), specs = [], grids = { 'mesh-final': opt('final-mesh-lrs', '0.008,0.016,0.03'), 'gru-final': opt('final-gru-lrs', '0.002,0.004,0.008') };
+  for (const [n, cfg] of Object.entries(M)) for (const lr of grids[n].split(',').map(Number)) specs.push(specOf('finallr', n, cfg, 100, lr, PREC, HARD_TUNE_STEPS, BATCH));
+  await runAll(art, specs);
+  for (const [n, cfg] of Object.entries(M)) {
+    const rs = art.runs.filter((r) => r.tag === 'finallr' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(cfg)).sort((a, b) => a.valLoss - b.valLoss);
+    art.lrChoice[`final:${n}`] = rs[0].lr;
+    console.log(`LR final ${n}: ` + [...rs].sort((a, b) => a.lr - b.lr).map((r) => `${r.lr}->${r.valLoss.toFixed(4)}`).join('  ') + `  chosen ${rs[0].lr}`);
+  }
+  save(art); specs.length = 0;
+  for (const seed of SEEDS) for (const [n, cfg] of Object.entries(M)) specs.push(specOf('final', n, cfg, seed, art.lrChoice[`final:${n}`], PREC, HARD_STEPS, BATCH));
+  await runAll(art, specs);
+  reportFinal(art);
+}
+function reportFinal(art) {
+  const M = finalModels(), R = (n) => art.runs.filter((r) => r.tag === 'final' && r.name === n && !r.error && JSON.stringify(r.cfg) === JSON.stringify(M[n])).sort((a, b) => a.seed - b.seed);
+  console.log(`\n=== FINAL SEALED TEST: level-${HARD_LV} width, ${HARD_STEPS} steps — test nats/byte ===`);
+  for (const n of Object.keys(M)) { const rs = R(n); if (!rs.length) continue; const x = rs.map((r) => r.testLoss);
+    console.log(`${n.padEnd(12)} n=${rs.length}  params ${rs[0].params}  bits ${rs[0].complexityBits}  lr ${rs[0].lr}  test ${mean(x).toFixed(4)} ± ${sd(x).toFixed(4)}  val ${mean(rs.map((r) => r.valLoss)).toFixed(4)}`); }
+  const A = R('mesh-final'), B = R('gru-final'); if (A.length > 1 && B.length > 1) { const p = paired(A, B, (r) => r.testLoss);
+    console.log(`  mesh-final - gru-final: ${p.mean.toFixed(4)} [${p.ci.map((v) => v.toFixed(4)).join(', ')}] (n=${p.n})  ${verdict(p, sd(A.map((r) => r.testLoss)), sd(B.map((r) => r.testLoss)))}`); }
+}
 async function phaseAbl(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
   for (const seed of SEEDS) for (const [n, cfg] of Object.entries(ABL(MESH_L3))) specs.push(specOf('abl', n, cfg, seed, lr, PREC));
   await runAll(art, specs);
 }
+const SG = 'synapse-fade'; // arm name of the SynapseGraph port (see the worker): the owner's mechanism, ported; layer-relative activity like the Kotlin
+const SGG = 'synapse-fade-global'; // variant, NOT SynapseGraph's rule: activity relative to the global peak. Runs stored before 2026-12-04 named 'synapse-fade' used this rule.
 async function phasePrune(art) {
   const lr = lrFor(art, 'L3:mesh:p' + PREC), specs = [];
   for (const seed of SEEDS) {
     specs.push(specOf('prune', 'dense', MESH_L3, seed, lr, PREC));
     for (const keep of [0.3, 0.1]) for (const mode of ['magnitude', 'random-at', 'random-init'])
       specs.push({ ...specOf('prune', `${mode}@${keep}`, MESH_L3, seed, lr, PREC), prune: { mode, keep, at: 0.5 } });
+    specs.push({ ...specOf('prune', SG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade', activity: 'layer' } });
+    specs.push({ ...specOf('prune', SGG, MESH_L3, seed, lr, PREC), prune: { mode: 'synapse-fade', activity: 'global' } });
     specs.push({ ...specOf('prune', 'port-synapse', MESH_L3, seed, lr, PREC), synapse: {} });                    // PORT of SynapseGraph.kt, constants unchanged
     specs.push({ ...specOf('prune', 'port-synapse-nohebb', MESH_L3, seed, lr, PREC), synapse: { hebb: 0 } });
     specs.push({ ...specOf('prune', 'port-synapse-globalpeak', MESH_L3, seed, lr, PREC), synapse: { norm: 'global' } }); // activity relative to the single busiest neuron (the driven one): literal, and it empties the mesh   // same port with the Hebbian strengthening off (fade/delete/regrow only)
   }
   await runAll(art, specs);
+  // equal-count controls: once the SynapseGraph port has run, magnitude and random sparsity keep EXACTLY the number of weights it ended with, per seed
+  const eq = [];
+  for (const seed of SEEDS) { const sgr = art.runs.find((r) => r.tag === 'prune' && r.name === SG && r.seed === seed && !r.error); if (!sgr) continue;
+    for (const mode of ['magnitude', 'random-at', 'random-init']) eq.push({ ...specOf('prune', `${mode}@sg`, MESH_L3, seed, lr, PREC), prune: { mode, keepCount: sgr.keptConnections, at: 0.5 } }); }
+  await runAll(art, eq);
   // equal-final-connection-count proxies for the port arms: same kept blocks as that seed's port run, chosen by magnitude / at random after half the steps
   const N = MESH_L3.mesh.N, specs2 = [];
   for (const arm of ['port-synapse', 'port-synapse-nohebb', 'port-synapse-globalpeak']) for (const seed of SEEDS) {
@@ -327,14 +534,16 @@ async function phasePrune(art) {
 // ---------------------------------------------------------------- capacity-fair attention, LR-shift check, serial timing
 const gridNeighbours = (lr) => { const i = LRS.indexOf(lr); const j = i < 0 ? 1 : i; return LRS.slice(Math.max(0, j - 1), Math.min(LRS.length, j + 2)); };
 /** Attention at a given width and head count, hidden size solved so complexity_bits matches the mesh (heads add no parameters, so width is what trades capacity). */
-function attnVariant(d, heads, bits, precision) {
-  const { V, T } = BASE, others = V * d + T * d + 7 * d + 4 * d * d, hidden = Math.round((bits / precision - others) / (2 * d + 1) / 4) * 4;
-  return hidden < 4 ? null : { ...BASE, d, hidden, heads, mix: 'attn' };
+function attnVariant(d, heads, bits, precision, layers = 1) {
+  const { V, T } = BASE, others = V * d + T * d + 7 * d + 4 * d * d + (layers - 1) * (4 * d * d + 5 * d), hidden = Math.round((bits / precision - others) / ((2 * d + 1) * layers) / 4) * 4;
+  return hidden < 4 ? null : { ...BASE, d, hidden, heads, mix: 'attn', ...(layers > 1 ? { layers } : {}) };
 }
-const CAP_VARIANTS = { 'attn-d32-h1': [32, 1], 'attn-d32-h2': [32, 2], 'attn-d32-h8': [32, 8], 'attn-d24-h4': [24, 4], 'attn-d40-h4': [40, 4], 'attn-d16-h2': [16, 2] };
+// [width d, heads, layers]; layers > 1 = stacked full pre-LN attention blocks (lib/tiny-lm.mjs `layers`, gradient-checked in attn-layers.test.mjs)
+const CAP_VARIANTS = { 'attn-d32-h1': [32, 1], 'attn-d32-h2': [32, 2], 'attn-d32-h8': [32, 8], 'attn-d24-h4': [24, 4], 'attn-d40-h4': [40, 4], 'attn-d16-h2': [16, 2],
+  'attn-d32-L2-h4': [32, 4, 2], 'attn-d24-L2-h4': [24, 4, 2], 'attn-d24-L3-h4': [24, 4, 3], 'attn-d16-L4-h2': [16, 2, 4] };
 async function phaseCap(art) {
   const bits = bitsOf(MESH_L3, PREC, UTIL), cfgs = {};
-  for (const [n, [d, h]] of Object.entries(CAP_VARIANTS)) { const c = attnVariant(d, h, bits, PREC); if (c) cfgs[n] = c; }
+  for (const [n, [d, h, L]] of Object.entries(CAP_VARIANTS)) { const c = attnVariant(d, h, bits, PREC, L); if (c) cfgs[n] = c; }
   art.capSizes = Object.fromEntries(Object.entries(cfgs).map(([n, c]) => [n, { cfg: c, bits: bitsOf(c, PREC, UTIL) }]));
   const grid = gridNeighbours(lrFor(art, 'L3:attn:p' + PREC)), lrSpecs = [];
   for (const [n, c] of Object.entries(cfgs)) for (const lr of grid) lrSpecs.push(specOf('lrcap', n, c, 100, lr, PREC));
@@ -355,7 +564,7 @@ async function phaseLRShift(art) {
 }
 
 // Serial single-core timing: one model at a time, pinned to one core, JIT warm-up excluded, repeated; refuses to run if the machine is not idle.
-const analyticCfg = (c) => ({ fam: c.mix, d: c.d, hidden: c.hidden, T: c.T, L: 1, heads: c.heads, V: c.V, H: c.mix === 'gru' ? c.gruH : c.rnnH, mesh: c.mesh });
+const analyticCfg = (c) => ({ fam: c.mix, d: c.d, hidden: c.hidden, T: c.T, L: c.layers ?? 1, heads: c.heads, V: c.V, H: c.mix === 'gru' ? c.gruH : c.rnnH, mesh: c.mesh });
 async function timingWorker(spec) {
   const util = await loadUtil(), data = loadData();
   if (global.gc) global.gc();
@@ -387,6 +596,7 @@ async function phaseTiming(art) {
   if (busy > 0.05 && !has('force-busy')) { console.error(`REFUSING to time: machine is ${(busy * 100).toFixed(0)}% busy (other jobs running). Timing needs an idle machine.`); process.exitCode = 3; return; }
   const s = modelSet(MESH_L3, PREC), A = ABL(MESH_L3), models = { ...s.models, 'mesh-all-off': A['all-off'], 'mesh-no-moe': A['moe-off'], 'mesh-no-qil': A['qil-off'], 'mesh-vale-off': A['vale-off'], 'mesh-grow-N10': A['grow-N10'], 'no-mixing': CONTROLS(MESH_L3)['no-mixing'] };
   if (art.exp5Sizes) for (const [k, v] of Object.entries(art.exp5Sizes)) models[k + '@compute'] = v.cfg;
+  if (art.capSizes) for (const n of ['attn-d32-L2-h4', 'attn-d24-L3-h4']) if (art.capSizes[n]) models[n] = art.capSizes[n].cfg;
   const core = opt('core', String(os.cpus().length - 1)); art.timing = art.timing || [];
   for (const [name, cfg] of Object.entries(models)) {
     const spec = { name, cfg, seed: 1, batch: BATCH, lr: 0.004, precision: PREC, warm: QUICK ? 3 : 15, steps: QUICK ? 4 : 20, reps: QUICK ? 2 : 5 };
@@ -398,6 +608,26 @@ async function phaseTiming(art) {
   }
 }
 const median = (a) => { const b = a.slice().sort((x, y) => x - y), n = b.length; return n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2; };
+/** Serial single-core timing (ported from resource_compare.mjs `timing`): one run at a time, pinned to core 0, nothing else of ours running.
+ *  Kept apart from the parallel throughput runs (tag `timing`, spec.serial = true, a different run key). Losses from these runs are not used
+ *  for comparisons; only msPerStepAfterWarmup / latency. Run it with nothing else on the machine: each run records loadavg1 at its start. */
+async function phaseTimingRuns(art) {
+  const s = modelSet(MESH_L3, PREC), specs = [];
+  if (!Object.keys(art.lrChoice).some((k) => k.startsWith('L3:'))) console.error('WARNING: no tuned learning rates stored (run --phase lr first); timing does not depend on lr, but the stored losses will not be comparable.');
+  for (const seed of SEEDS.slice(0, +opt('timing-seeds', 3))) for (const [n, cfg] of Object.entries(s.models)) specs.push({ ...specOf('timing', n, cfg, seed, lrFor(art, `L3:${n}:p${PREC}`), PREC), serial: true });
+  await runAll(art, specs, 1);
+}
+
+/** Cross-check of the harness's cost estimate (6 x forward MACs x batch) against the finer analytic model in lib/flops.mjs. No training, no GRU of its own. */
+async function phaseFlops(art) {
+  const { trainStepFlops } = await import('./lib/flops.mjs');
+  const fam = (c) => ({ cfg: { fam: c.mix, d: c.d, hidden: c.hidden, T: c.T ?? BASE.T, L: 1, heads: c.heads ?? 4, H: c.gruH ?? c.rnnH ?? c.d, V: BASE.V, mesh: c.mesh } });
+  console.log(`training FLOPs per step at batch ${BATCH}: harness estimate (6 x MACs) vs lib/flops.mjs analytic model (different conventions; neither is a measurement)`);
+  console.log('level model  complexity_bits   6xMACs        flops.mjs     ratio');
+  for (const [i, mc] of LADDER.entries()) { const s = modelSet(mc, PREC);
+    for (const [n, c] of Object.entries(s.models)) { const e = trainFlopsPerStep(c, BATCH), a = trainStepFlops(fam(c).cfg, BATCH).total;
+      console.log(`L${i + 1}    ${n.padEnd(5)} ${String(s.bits).padStart(10)}   ${e.toExponential(2)}   ${a.toExponential(2)}   ${(a / e).toFixed(2)}`); } }
+}
 
 // ---------------------------------------------------------------- statistics + report
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -417,7 +647,11 @@ function fitPower(xs, ys) { // L = A * C^-alpha by least squares in log-log; and
 function report(art) {
   const R = (tag, name, extra = () => true) => art.runs.filter((r) => r.tag === tag && r.name === name && !r.error && extra(r));
   const L3 = (n) => R('exp1', n);
-  console.log(`\n=== Experiment 1 + controls (${PREC}-bit, level 3, steps ${STEPS}) — held-out = test split (800 windows = 51,200 bytes), nats/byte ===`);
+  // provenance: every run carries the commit and dirty flag it ran on; say so plainly when they differ
+  const prov = new Map(); for (const r of art.runs) { const p = r.provenance; const k = p ? `${(p.codeCommit || p.commit).slice(0, 10)}${p.dirty ? ' (dirty)' : ' (clean)'}` : 'no provenance (older run)'; prov.set(k, (prov.get(k) ?? 0) + 1); }
+  console.log(`runs by the commit they ran on: ${[...prov].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}${prov.size > 1 ? '  <-- MIXED: results come from more than one commit / tree state' : ''}`);
+  console.log(
+`\n=== Experiment 1 + controls (${PREC}-bit, level 3, steps ${STEPS}) — held-out = test split (800 windows = 51,200 bytes), nats/byte ===`);
   console.log('model'.padEnd(20) + 'n  params  complexity_bits  test loss mean ± sd [95% CI]                 ms/step  peakMB  effective bits (held-out)');
   for (const n of ['attn', 'gru', 'rnn', 'mesh', 'mesh-nocarry', 'mesh-frozen-mixing', 'no-mixing']) { const r = L3(n); if (!r.length) continue;
     console.log(`${n.padEnd(20)}${r.length}  ${String(r[0].params).padStart(6)}  ${String(r[0].complexityBits).padStart(10)}      ${ms(r.map((x) => x.testLoss))}   ${mean(r.map((x) => x.msPerStep)).toFixed(0).padStart(6)}  ${mean(r.map((x) => x.peakRssMB)).toFixed(0).padStart(5)}  ${mean(r.map((x) => x.effectiveBits)).toFixed(0)}  (unigram ${mean(r.map((x) => x.uniLoss)).toFixed(4)})`); }
@@ -463,11 +697,22 @@ function report(art) {
   if (PR('dense').length) {
     console.log('\n=== Pruning: dense vs magnitude pruning vs random sparsity at the SAME kept connection count, same seeds ===');
     console.log('arm                      n  kept entries  complexity_bits  test loss mean ± sd      paired diff vs dense [95% CI]   verdict');
-    for (const n of ['dense', ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
+    console.log('NOTE: the owner\'s pruning mechanism is SynapseGraph.kt (Android, claude/youthful-franklin-llrb97; owner, 2026-12-04). `synapse-fade` is a PORT of its fade/delete rule with its layer-relative activity; `synapse-fade-global` is a variant with global-peak activity, not the Kotlin rule; magnitude / random arms are generic proxies. @sg arms keep exactly the SynapseGraph port\'s final weight count, per seed.');
+    for (const n of ['dense', SG, SGG, ...['magnitude', 'random-at', 'random-init'].map((m) => `${m}@sg`), ...[0.3, 0.1].flatMap((k) => ['magnitude', 'random-at', 'random-init'].map((m) => `${m}@${k}`))]) { const r = PR(n); if (!r.length) continue; const base = PR('dense'); const p = n === 'dense' ? null : paired(r, base, (x) => x.testLoss);
       console.log(`${n.padEnd(24)} ${r.length}  ${String(r[0].keptConnections ?? 'all').padStart(11)}  ${String(r[0].complexityBits).padStart(10)}  ${mean(r.map((x) => x.testLoss)).toFixed(4)} ± ${sd(r.map((x) => x.testLoss)).toFixed(4)}   ${p ? `${p.mean >= 0 ? '+' : ''}${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(r.map((x) => x.testLoss)), sd(base.map((x) => x.testLoss)))}` : '(reference)'}`); }
+    for (const c of ['magnitude@sg', 'random-at@sg', 'random-init@sg']) { const a = PR(SG), b = PR(c); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
+      console.log(`  same count as the SynapseGraph port: ${SG} - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
+    const sgr = PR(SG); if (sgr.length) console.log(`  ${SG}: final kept blocks ${sgr.map((r) => r.keptBlocks).join('/')} of 56; deleted ${sgr.map((r) => r.synapseFade.deleted).join('/')}; first deletion at step ${sgr.map((r) => Math.min(...(r.synapseFade.deletedAtStep.length ? r.synapseFade.deletedAtStep : [NaN]))).join('/')}; dense cost is paid until each block is deleted`);
     console.log('magnitude pruning vs the random controls at the same count (negative = magnitude better):');
     for (const k of [0.3, 0.1]) for (const c of ['random-at', 'random-init']) { const a = PR(`magnitude@${k}`), b = PR(`${c}@${k}`); if (!a.length || !b.length) continue; const p = paired(a, b, (x) => x.testLoss);
       console.log(`  keep ${k}: magnitude - ${c}: ${p.mean.toFixed(4)} [${p.ci.map((x) => x.toFixed(4)).join(', ')}]  ${verdict(p, sd(a.map((x) => x.testLoss)), sd(b.map((x) => x.testLoss)))}`); }
+  }
+  const TM = (n) => R('timing', n);
+  if (TM('mesh').length) {
+    console.log('\n=== Serial single-core timing (pinned to core 0, one run at a time, JIT warm-up excluded) ===');
+    console.log('model   n  ms/step after warm-up mean ± sd   inference ms/byte   pinned  max loadavg1 at start');
+    for (const n of ['attn', 'gru', 'rnn', 'mesh']) { const r = TM(n); if (!r.length) continue;
+      console.log(`${n.padEnd(7)} ${r.length}  ${mean(r.map((x) => x.msPerStepAfterWarmup)).toFixed(2)} ± ${sd(r.map((x) => x.msPerStepAfterWarmup)).toFixed(2)}            ${mean(r.map((x) => x.latencyMsPerByte)).toFixed(4)}            ${r.every((x) => x.pinnedToCore0) ? 'yes' : 'NO'}      ${Math.max(...r.map((x) => x.provenance?.loadavg1 ?? NaN)).toFixed(2)}`); }
   }
   console.log('\n=== Experiment 3: size sweep (test loss, mean of 2 seeds) ===');
   const lv = [...new Set(art.runs.filter((r) => r.tag === 'exp3').map((r) => r.level))].sort();
@@ -502,7 +747,7 @@ function reportExtra(art) {
   // ---- attention at several widths / head counts
   const caps = Object.keys(art.capSizes || {});
   if (caps.length) {
-    console.log('\n=== Attention capacity sweep (complexity_bits matched to the mesh; layers: 1 only, see report) — test nats/byte, 5 seeds ===');
+    console.log('\n=== Attention capacity sweep (complexity_bits matched to the mesh; 1 to 4 stacked layers) — test nats/byte, 5 seeds ===');
     console.log('variant          n  params  bits     lr     val loss mean   test loss mean ± sd [95% CI]        paired vs mesh [95% CI]');
     const rows = [['attn', R('exp1', 'attn')], ...caps.map((n) => [n, R('cap', n)])], meshR = R('exp1', 'mesh');
     for (const [n, r] of rows) { if (!r.length) continue; const p = meshR.length ? paired(r, meshR, (x) => x.testLoss) : null;
@@ -551,9 +796,11 @@ function reportExtra(art) {
 // ---------------------------------------------------------------- main
 async function main() {
   if (has('worker-timing')) { const spec = JSON.parse(Buffer.from(opt('worker-timing'), 'base64').toString()); process.stdout.write(JSON.stringify(await timingWorker(spec)) + '\n'); return; }
-  if (has('worker')) { const spec = JSON.parse(Buffer.from(opt('worker'), 'base64').toString()); process.stdout.write(JSON.stringify(await worker(spec)) + '\n'); return; }
+  if (has('worker')) { const spec = JSON.parse(Buffer.from(opt('worker'), 'base64').toString()); const r = await worker(spec); r.provenance = provenance(); process.stdout.write(JSON.stringify(r) + '\n'); return; }
+  const ph = opt('phase', 'report');
+  if (ph === 'flops') { UTIL = await loadUtil(); await phaseFlops(); return; }
   UTIL = await loadUtil(); selfcheck(UTIL);
-  const art = load(), ph = opt('phase', 'report');
+  const art = load();
   if (ph === 'sizes' || ph === 'all') await phaseSizes(art);
   if (ph === 'lr') await phaseLR(art, [3]);
   if (ph === 'exp1' || ph === 'all') await phaseExp1(art);
@@ -564,9 +811,16 @@ async function main() {
   if (ph === 'prune' || ph === 'all') await phasePrune(art);
   if (ph === 'cap' || ph === 'all') await phaseCap(art);
   if (ph === 'lrshift' || ph === 'all') await phaseLRShift(art);
+  if (ph === 'improve') await phaseImprove(art);   // never part of 'all'
+  if (ph === 'improve-report') reportImprove(art);
+  if (ph === 'final') await phaseFinal(art);   // never part of 'all'; run once
+  if (ph === 'final-report') reportFinal(art);
+  if (ph === 'hard') await phaseHard(art);   // never part of 'all'
+  if (ph === 'hard-report') reportHard(art);
   if (ph === 'timing') await phaseTiming(art);   // never part of 'all': it must run alone
+  if (ph === 'timing-runs') await phaseTimingRuns(art);   // the spec-based variant (tag 'timing' runs through runAll, one at a time); also never part of 'all'
   save(art);
-  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune|cap|lrshift|timing)$/.test(ph)) { report(art); reportExtra(art); }
+  if (ph === 'report' || ph === 'all' || /^(exp[1345]|abl|prune|cap|lrshift|timing|timing-runs)$/.test(ph)) { report(art); reportExtra(art); }
   console.error('artifact: ' + file.slice(ROOT.length + 1));
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

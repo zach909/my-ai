@@ -5,7 +5,7 @@ Moved out of the README to keep it short: the neural architecture, learning and 
 ## Key Features
 
 ### Neural Architecture
-- **Neural Mesh**: Fully connected neurons with non-linear communication
+- **Neural Mesh**: Neurons linked through a hub system, with non-linear communication
 - **Mixture of Experts (MoE)**: Efficient routing to specialized neuron groups
 - **Hyperdimensional Thinking**: Multi-dimensional memory states and analogy reasoning
 - **Elastic Value System**: Zero-sum plasticity budget where high-value neurons change less

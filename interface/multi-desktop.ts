@@ -1,20 +1,24 @@
 /**
- * Multi-desktop management for GNOME-based systems.
+ * Multi-desktop management on any Linux desktop.
  * Provides isolated desktop environments for AI and user to prevent interference.
  *
- * Backed by real system integration (gsettings/xinput/uinput/wmctrl/gdbus) when
- * available, falling back to a simulated session model otherwise. This is the
- * single canonical MultiDesktopManager — do not duplicate it elsewhere.
+ * The real workspaces come from `models && skills/core/desktop/workspaces.ts`,
+ * which drives KDE Plasma, GNOME, sway, i3, Hyprland and any X11 window manager
+ * each through its own interface. Where none of those is reachable this keeps
+ * the simulated session model. Input isolation uses xinput, which works under
+ * any X11 window manager. This is the single canonical MultiDesktopManager —
+ * do not duplicate it elsewhere.
  */
 
 import { execSync, spawn, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { pickWorkspaces, type WorkspaceBackend, type WorkspaceKind } from '../models && skills/core/desktop/workspaces.js';
 
 // Same destructive-command denylist as desktop-app/src/main/main.js's
 // isBlockedCommand() (itself ported from plugin_terminal.py's _is_blocked)
 // -- launchOnDesktop() below runs `command` through a real shell (it needs
 // shell:true to support pipes/redirects in an arbitrary command line, the
-// same reason plugin_gnome.py's _launch_on_desktop keeps shell=True rather
+// same reason plugin_desktop.py's _launch_on_desktop keeps shell=True rather
 // than switching to execFile), so an unguarded caller can run anything,
 // including fork bombs and `rm -rf /`.
 const FORK_BOMB = /:\(\)\{\s*[:\s|&]+\};:/;
@@ -30,10 +34,6 @@ function isBlockedCommand(cmd: string): boolean {
   if (RM_CMD.test(cmd) && RM_RECURSIVE.test(cmd) && RM_FORCE.test(cmd) && ROOT_LIKE_PATH.test(cmd)) return true;
   return false;
 }
-
-const EXT_DBUS_DEST = 'org.gnome.Shell.Extensions.MultiInput';
-const EXT_DBUS_PATH = '/org/gnome/Shell/Extensions/MultiInput';
-const EXT_DBUS_IFACE = 'org.gnome.Shell.Extensions.MultiInput';
 
 export interface DesktopSession {
   id: string;
@@ -71,64 +71,71 @@ export class MultiDesktopManager {
   private virtualDevices: Map<string, VirtualDevice>;
   private bindings: Map<string, DeviceBinding>;
   private currentDesktop: string = 'user';
-  private gnomeAvailable: boolean = false;
   private xinputAvailable: boolean = false;
   private uinputAvailable: boolean = false;
-  /** Real GNOME workspace index backing the 'ai' session, once initialized */
-  private aiGnomeWorkspaceIndex: number = -1;
-  /** True when the vendored gnome-multi-input-extension is reachable over D-Bus */
-  private extensionAvailable: boolean = false;
+  /** The real workspace backend for this desktop, found once and shared. */
+  private backendReady: Promise<WorkspaceBackend>;
+  private backend: WorkspaceBackend | null = null;
+  /** Real workspace index backing the 'ai' session, once initialized */
+  private aiWorkspaceIndex: number = -1;
+  /** Real workspace index the user was on when the AI workspace was made */
+  private userWorkspaceIndex: number = -1;
+  /** Last real workspace count seen, for the synchronous getDesktopCount() */
+  private realCount: number = 0;
+  /** Real workspace moves, run one after another so a switch-launch-switch-back stays in order */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Physical devices isolateAiInput() floated, with their type, so restore puts each back on the right master */
+  private floated: { id: string; type: 'pointer' | 'keyboard' }[] = [];
 
-  constructor() {
+  constructor(backend?: WorkspaceBackend | Promise<WorkspaceBackend>) {
     this.sessions = new Map();
     this.inputDevices = new Map();
     this.virtualDevices = new Map();
     this.bindings = new Map();
     this.initializeDefaultSessions();
     this.checkSystemCapabilities();
+    this.backendReady = Promise.resolve(backend ?? pickWorkspaces()).then(b => {
+      this.backend = b;
+      if (b.kind !== 'none') b.list().then(l => { this.realCount = l.length; }, () => undefined);
+      return b;
+    });
+  }
+
+  /** The workspace backend, once found (KDE, GNOME, sway, i3, Hyprland, EWMH, or none). */
+  getWorkspaceBackend(): Promise<WorkspaceBackend> {
+    return this.backendReady;
+  }
+
+  /** Which desktop's workspaces are being driven, or 'none' (also 'none' until detection finishes). */
+  getDesktopKind(): WorkspaceKind {
+    return this.backend?.kind ?? 'none';
+  }
+
+  /** A person-readable name for it, such as "KDE Plasma (KWin)". */
+  getDesktopLabel(): string {
+    return this.backend && this.backend.kind !== 'none' ? this.backend.label : 'simulated';
+  }
+
+  /** True when real workspaces are being driven on this desktop (whichever desktop it is). */
+  hasRealWorkspaces(): boolean {
+    return this.getDesktopKind() !== 'none';
+  }
+
+  /** Queue a real workspace operation; failures are best effort and never reach the caller. */
+  private onDesktop(fn: (b: WorkspaceBackend) => Promise<unknown>): Promise<void> {
+    const next = this.queue.then(() => this.backendReady).then(b => (b.kind === 'none' ? undefined : fn(b))).then(() => undefined, () => undefined);
+    this.queue = next;
+    return next;
+  }
+
+  /** Resolves once every real workspace operation asked for so far has run. */
+  settled(): Promise<void> {
+    return this.queue.then(() => undefined);
   }
 
   private checkSystemCapabilities(): void {
-    this.gnomeAvailable = this.checkGnome();
     this.xinputAvailable = this.checkXinput();
     this.uinputAvailable = existsSync('/dev/uinput');
-    this.extensionAvailable = this.checkExtension();
-  }
-
-  private checkExtension(): boolean {
-    try {
-      execSync(
-        `gdbus call --session --dest ${EXT_DBUS_DEST} ` +
-        `--object-path ${EXT_DBUS_PATH} ` +
-        `--method ${EXT_DBUS_IFACE}.GetNumWorkspaces 2>/dev/null`,
-        { encoding: 'utf8', timeout: 3000 },
-      );
-      return true;
-    } catch { return false; }
-  }
-
-  /** Calls a method on the vendored gnome-multi-input-extension over D-Bus. */
-  private callExtension(method: string, args: string = ''): string {
-    const cmd = `gdbus call --session --dest ${EXT_DBUS_DEST} ` +
-      `--object-path ${EXT_DBUS_PATH} ` +
-      `--method ${EXT_DBUS_IFACE}.${method}${args ? ' ' + args : ''} 2>/dev/null`;
-    return execSync(cmd, { encoding: 'utf8', timeout: 5000 }).trim();
-  }
-
-  private parseExtUint(output: string): number {
-    const m = output.match(/\d+/);
-    return m ? parseInt(m[0], 10) : -1;
-  }
-
-  isExtensionAvailable(): boolean {
-    return this.extensionAvailable;
-  }
-
-  private checkGnome(): boolean {
-    try {
-      execSync('gsettings get org.gnome.desktop.wm.preferences num-workspaces 2>/dev/null', { encoding: 'utf8', timeout: 3000 });
-      return true;
-    } catch { return false; }
   }
 
   private checkXinput(): boolean {
@@ -157,27 +164,25 @@ export class MultiDesktopManager {
   }
 
   /**
-   * Initialize AI workspace - activates AI desktop session, creating a real
-   * GNOME workspace for it when GNOME is available.
+   * Initialize AI workspace - activates AI desktop session, and makes a real
+   * workspace for it on whatever desktop this is (named "AI Desktop" where the
+   * desktop keeps names).
    */
   async initAiWorkspace(): Promise<string> {
-    if (this.aiGnomeWorkspaceIndex < 0) {
-      if (this.extensionAvailable) {
-        try {
-          const idx = this.parseExtUint(this.callExtension('EnsureAiWorkspace'));
-          if (idx >= 0) this.aiGnomeWorkspaceIndex = idx;
-        } catch { /* fall through */ }
-      }
-      if (this.aiGnomeWorkspaceIndex < 0 && this.gnomeAvailable) {
-        try {
-          const count = this.getRealGnomeWorkspaceCount();
-          execSync(`gsettings set org.gnome.desktop.wm.preferences num-workspaces ${count + 1}`, { timeout: 5000 });
-          this.aiGnomeWorkspaceIndex = count;
-        } catch { /* fall through to simulated session only */ }
-      }
+    if (this.aiWorkspaceIndex < 0) {
+      await this.onDesktop(async b => {
+        this.userWorkspaceIndex = await b.current().catch(() => -1);
+        this.aiWorkspaceIndex = await b.add('AI Desktop');
+        this.realCount = (await b.list().catch(() => [])).length;
+      });
     }
     this.activateSession('ai');
     return 'ai_workspace_initialized';
+  }
+
+  /** The real workspace index backing the AI session, or -1 when there is none. */
+  getAiWorkspaceIndex(): number {
+    return this.aiWorkspaceIndex;
   }
 
   /**
@@ -197,21 +202,6 @@ export class MultiDesktopManager {
   private createVirtualDevice(type: 'mouse' | 'keyboard', name: string): VirtualDevice {
     const id = `virt_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     let masterId: number | undefined;
-
-    // Prefer the GNOME Shell extension's Clutter.Seat virtual device (proper API)
-    // over xinput master-device creation, when the extension is reachable.
-    if (this.extensionAvailable) {
-      try {
-        const method = type === 'mouse' ? 'CreateVirtualPointer' : 'CreateVirtualKeyboard';
-        const extId = this.parseExtUint(this.callExtension(method));
-        if (extId > 0) {
-          const device: VirtualDevice = { id, type, name: `${name} (Extension)`, created: Date.now(), masterId: extId };
-          this.virtualDevices.set(id, device);
-          this.assignDeviceToDevice(id, 'ai');
-          return device;
-        }
-      } catch { /* fall through to xinput */ }
-    }
 
     if (this.xinputAvailable) {
       try {
@@ -236,9 +226,6 @@ export class MultiDesktopManager {
     return aiSession?.isActive ? 'active' : 'inactive';
   }
 
-  isGnomeAvailable(): boolean {
-    return this.gnomeAvailable;
-  }
 
   hasXinput(): boolean {
     return this.xinputAvailable;
@@ -256,15 +243,8 @@ export class MultiDesktopManager {
     return Array.from(this.sessions.keys());
   }
 
-  private getRealGnomeWorkspaceCount(): number {
-    try {
-      const r = execSync('gsettings get org.gnome.desktop.wm.preferences num-workspaces', { encoding: 'utf8', timeout: 3000 });
-      return parseInt(r.trim(), 10);
-    } catch { return 1; }
-  }
-
   getDesktopCount(): number {
-    if (this.gnomeAvailable) return this.getRealGnomeWorkspaceCount();
+    if (this.hasRealWorkspaces() && this.realCount > 0) return this.realCount;
     return this.sessions.size;
   }
 
@@ -277,31 +257,31 @@ export class MultiDesktopManager {
   }
 
   /**
-   * Focus AI desktop — switches the real GNOME workspace when available.
+   * Focus AI desktop — switches the real workspace when there is one.
    */
   focusAiDesktop(): boolean {
-    if (this.extensionAvailable) {
-      try { this.callExtension('FocusAiWorkspace'); return this.switchToDesktop('ai'); } catch { /* fall through */ }
-    }
-    if (this.gnomeAvailable && this.aiGnomeWorkspaceIndex >= 0) {
-      this.switchRealGnomeWorkspace(this.aiGnomeWorkspaceIndex);
+    if (this.aiWorkspaceIndex >= 0) {
+      const index = this.aiWorkspaceIndex;
+      void this.onDesktop(b => b.switchTo(index));
     }
     return this.switchToDesktop('ai');
   }
 
   focusUserDesktop(): boolean {
-    if (this.extensionAvailable) {
-      try { this.callExtension('FocusUserWorkspace'); return this.switchToDesktop('user'); } catch { /* fall through */ }
-    }
-    if (this.gnomeAvailable) {
-      this.switchRealGnomeWorkspace(0);
+    if (this.aiWorkspaceIndex >= 0) {
+      void this.onDesktop(async b => {
+        const list = await b.list();
+        const back = this.userWorkspaceIndex >= 0 && this.userWorkspaceIndex !== this.aiWorkspaceIndex ? this.userWorkspaceIndex
+          : list.find(w => w.index !== this.aiWorkspaceIndex)?.index;
+        if (back !== undefined) await b.switchTo(back);
+      });
     }
     return this.switchToDesktop('user');
   }
 
   /**
-   * Move an already-open window (by wmctrl window id) to the GNOME workspace
-   * backing the given desktop session.
+   * Move an already-open window (by its X11 id, or the compositor's own id on
+   * sway/i3/Hyprland) to the real workspace backing the given desktop session.
    */
   moveWindowToDesktop(windowId: string, desktopId: string): void {
     if (typeof windowId !== 'string' || windowId.trim().startsWith('-') || !/^[a-zA-Z0-9xX]+$/.test(windowId.trim())) {
@@ -321,11 +301,9 @@ export class MultiDesktopManager {
       throw new Error('Security Error: Invalid desktopId');
     }
     if (!/^[a-zA-Z0-9_xX][a-zA-Z0-9_xX-]*$/.test(windowId)) return;
-    const index = desktopId === 'ai' ? this.aiGnomeWorkspaceIndex : 0;
-    if (!this.gnomeAvailable || index < 0) return;
-    try {
-      execFileSync("wmctrl", ["-i", "-r", windowId, "-t", String(index)], { timeout: 3000, stdio: "ignore" });
-    } catch { /* best effort */ }
+    const index = desktopId === 'ai' ? this.aiWorkspaceIndex : this.userWorkspaceIndex;
+    if (index < 0) return;
+    void this.onDesktop(b => b.moveWindow(windowId.trim(), index));
   }
 
   /**
@@ -338,27 +316,33 @@ export class MultiDesktopManager {
       throw new Error('Security Error: Invalid desktopId.');
     }
     const cur = this.currentDesktop;
+    const real = desktopId === 'ai' ? this.aiWorkspaceIndex : desktopId === 'user' ? this.userWorkspaceIndex : -1;
+    const run = () => {
+      try {
+        const proc = spawn(command, [], {
+          shell: true, stdio: 'ignore', detached: true,
+          env: { ...process.env, DESKTOP: desktopId },
+        });
+        proc.unref();
+      } catch { /* best effort */ }
+    };
     this.switchToDesktop(desktopId);
-    try {
-      const proc = spawn(command, [], {
-        shell: true, stdio: 'ignore', detached: true,
-        env: { ...process.env, DESKTOP: desktopId },
+    if (real < 0) {
+      run();
+    } else {
+      // Show the target workspace, start the program so its window opens there, then go back.
+      let back = -1;
+      void this.onDesktop(async b => {
+        back = await b.current();
+        if (back !== real) await b.switchTo(real);
       });
-      proc.unref();
-    } catch { /* best effort */ }
-    if (cur !== desktopId) this.switchToDesktop(cur);
-  }
-
-  private switchRealGnomeWorkspace(index: number): void {
-    if (!Number.isInteger(index) || index < 0 || index > 1000) return;
-    try {
-      execSync(
-        `gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "global.workspace_manager.get_workspace_by_index(${index}).activate(global.get_current_time())" 2>/dev/null`,
-        { timeout: 5000, encoding: 'utf8' }
-      );
-    } catch {
-      try { execSync(`wmctrl -s ${index} 2>/dev/null`, { timeout: 3000 }); } catch { /* best effort */ }
+      void this.queue.then(run);
+      void this.onDesktop(async b => {
+        await new Promise(r => setTimeout(r, 500));
+        if (back >= 0 && back !== real) await b.switchTo(back);
+      });
     }
+    if (cur !== desktopId) this.switchToDesktop(cur);
   }
 
   /**
@@ -408,10 +392,12 @@ export class MultiDesktopManager {
           const idMatch = line.match(/id=(\d+)/);
           if (!idMatch) continue;
           if (line.includes('XTEST') || line.includes('Virtual core')) continue;
-          const isSlave = line.includes('slave  keyboard') || line.includes('slave  pointer');
-          if (isSlave) {
-            try { execSync(`xinput float ${idMatch[1]} 2>/dev/null`, { timeout: 2000 }); } catch { /* best effort */ }
-          }
+          const type = /slave\s+keyboard/.test(line) ? 'keyboard' : /slave\s+pointer/.test(line) ? 'pointer' : null;
+          if (!type) continue;
+          try {
+            execFileSync('xinput', ['float', idMatch[1]], { timeout: 2000, stdio: 'ignore' });
+            if (!this.floated.some(f => f.id === idMatch[1])) this.floated.push({ id: idMatch[1], type });
+          } catch { /* best effort */ }
         }
       } catch { /* fall through to simulated bookkeeping */ }
     }
@@ -422,15 +408,18 @@ export class MultiDesktopManager {
   }
 
   /**
-   * Restore user input — reattaches physical devices to the core pointer/keyboard
-   * (via xinput) in addition to clearing simulated assignments.
+   * Restore user input — reattaches the physical devices isolateAiInput()
+   * floated, each to the core master of its own type, in addition to clearing
+   * simulated assignments.
    */
   restoreUserInput(): boolean {
     if (this.xinputAvailable) {
-      try {
-        execSync('xinput reattach $(xinput list | grep "AT Translated" | grep -oP "id=\\d+" | grep -oP "\\d+") "Virtual core pointer" 2>/dev/null', { timeout: 3000 });
-      } catch { /* best effort */ }
+      for (const f of this.floated) {
+        const master = f.type === 'pointer' ? 'Virtual core pointer' : 'Virtual core keyboard';
+        try { execFileSync('xinput', ['reattach', f.id, master], { timeout: 3000, stdio: 'ignore' }); } catch { /* best effort */ }
+      }
     }
+    this.floated = [];
     for (const device of this.inputDevices.values()) {
       device.assignedDesktop = null;
     }

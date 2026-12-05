@@ -8,7 +8,7 @@ The AI runs locally on macOS, Windows, and Linux — the design notes' "Runs on 
 
 ## How platform detection actually works
 
-`interface/system-access.ts`'s `SystemAccess.getOSType()` and `isLinuxGNOME()` are the real entry points — capabilities that depend on the host platform are probed at runtime, not assumed:
+`interface/system-access.ts`'s `SystemAccess.getOSType()` and `isLinuxDesktop()` are the real entry points — capabilities that depend on the host platform are probed at runtime, not assumed:
 
 - **Multi-desktop / virtual input** ([[System-Access]], [[Multi-Input]]): GNOME-specific (`gsettings`, `xinput`), so `hasMultiDesktopSupport()` / `hasVirtualInputSupport()` honestly report unavailable on Windows, macOS, or a non-GNOME Linux desktop, rather than silently no-op'ing.
 - **Plugins** ([[Plugins]]): each local-service plugin's `available()` probe is platform-aware where it needs to be (e.g. a hardware/OS service that simply doesn't exist on the current host reports unavailable, cleanly).

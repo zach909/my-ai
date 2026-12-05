@@ -2,6 +2,7 @@
 // harness.mjs + lib/tiny-lm.mjs is the source of truth. This file has its own training loop, its own GRU (lib/res-lm.mjs), its own
 // data split / schedule / learning-rate choice and its own cost model, so a number from here must not be put in a table next to a
 // harness.mjs number. test: benchmarks/one-gru.test.mjs fails if harness.mjs ever reaches a second GRU or this banner is removed.
+// LEGACY (kept, not deleted): reports for the superseded second harness; see the header of benchmarks/resource_compare.mjs.
 // Tables for benchmarks/resource_compare.mjs (reads runs.jsonl records; computes nothing it did not measure or count).
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 const sd = (a) => a.length < 2 ? 0 : Math.sqrt(a.reduce((s, x) => s + (x - mean(a)) ** 2, 0) / (a.length - 1));
@@ -81,36 +82,13 @@ export function report(runs, sel, lr, ctx) {
   P(table(['model', 'budget', 'test nats/byte', 'train GFLOP', 'train wall s (serial)', 'train peak f32-eq', 'infer FLOPs/byte avg', 'infer peak f32', 'stored state'],
     MODELS.flatMap((m) => BUDGET_NAMES.filter((b) => cell(m, b).length).map((b) => { const r = rep(m, b), t = timed(m, b); return [m, b, f(mean(cell(m, b).map((x) => x.testLoss))), g(mean(cell(m, b).map((x) => x.flopsTrain))), t ? f(t.trainWallS, 0) : 'n/a', mb(r.memTrainBytesF64 / 2), (r.inferFlopsAvg / 1e3).toFixed(1) + 'k', kb(r.inferPeakBytesF32), kb(r.storedBytesF32)]; }))));
 
-  piSection(fin, rep, timed, P, ctx);
   ablationSection(abl, runs, P, ctx);
   console.log(out.join('\n'));
 }
 
-// ---------------------------------------------------------------- Raspberry Pi 5 constraint
-function piSection(fin, rep, timed, P, ctx) {
-  const { BUDGET_NAMES } = ctx;
-  P('\n## 10. Raspberry Pi 5 constraint\n');
-  P('ASSUMPTIONS (not measurements; the repository states no Pi target numbers): memory ceilings are float32 inference footprints (weights + persistent state + scratch); latency is host-measured ms/byte times an assumed Pi-vs-this-host factor. This host is a cloud Xeon; no Raspberry Pi was available, so no number below was measured on a Pi.\n');
-  const FACTORS = [1, 2, 4];
-  const candidates = fin.filter((r) => r.serial).map((r) => ({ ...r }));
-  const key = (r) => `${r.model}|${r.budget}`;
-  const lossOf = {}; for (const r of fin) (lossOf[key(r)] ??= []).push(r.testLoss);
-  const rows = [];
-  for (const ceilKiB of [256, 512, 1024, 4096]) for (const budgetMs of [0.05, 0.2, 1]) for (const fac of FACTORS) {
-    const ok = candidates.filter((r) => r.inferPeakBytesF32 <= ceilKiB * 1024 && r.inferMsPerByte * fac <= budgetMs);
-    const best = {}; for (const r of ok) { const l = mean(lossOf[key(r)]); if (!best[r.model] || l < best[r.model].l) best[r.model] = { l, b: r.budget }; }
-    const ranked = Object.entries(best).sort((a, b) => a[1].l - b[1].l);
-    rows.push([`${ceilKiB} KiB`, `${budgetMs} ms/byte`, `x${fac}`, ranked.length ? ranked.map(([m, v]) => `${m} ${f(v.l)} (${v.b})`).join(', ') : 'nothing fits']);
-  }
-  P(table(['memory ceiling', 'latency budget', 'assumed Pi slowdown', 'best mean test loss per model that fits (budget it was trained at)'], rows));
-  P('\nDoes each model fit? (inference footprint f32 and host ms/byte, every trained configuration)\n');
-  P(table(['model', 'budget', 'infer footprint', 'ms/byte host', 'fits 256 KiB', 'fits 1 MiB', 'fits 0.2 ms/byte at x2'],
-    MODELS.flatMap((m) => BUDGET_NAMES.filter((b) => timed(m, b)).map((b) => { const r = timed(m, b); return [m, b, kb(r.inferPeakBytesF32), f(r.inferMsPerByte, 4), r.inferPeakBytesF32 <= 256 * 1024 ? 'yes' : 'no', r.inferPeakBytesF32 <= 1048576 ? 'yes' : 'no', r.inferMsPerByte * 2 <= 0.2 ? 'yes' : 'no']; }))));
-}
-
 function ablationSection(abl, runs, P, ctx) {
   if (!abl.length) return;
-  P('\n## 11. Mesh ablation arms at the 2x budget (size M-d32-L1-N8S8, 5 seeds, steps set so each arm uses the same training FLOPs)\n');
+  P('\n## 10. Mesh ablation arms at the 2x budget (size M-d32-L1-N8S8, 5 seeds, steps set so each arm uses the same training FLOPs)\n');
   const arms = [...new Set(abl.map((r) => r.arm))];
   const by = (a) => abl.filter((r) => r.arm === a);
   const ref = by('full-no-moe').length ? null : null;

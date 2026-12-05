@@ -11,14 +11,15 @@ export function bitsOf(cfg, precision, util) { const m = createLM(cfg, 1, util);
 /** Closed-form complexity_bits for the configs used here (same rules as complexity.mjs); verified equal to complexity_bits(createLM()) by sizing.selfcheck(). */
 export function analyticBits(cfg, precision) {
   const { V, T, d, hidden } = cfg; let n = V * d + T * d + 6 * d + 2 * d * hidden + hidden + d, extra = 0;
-  if (cfg.mix === 'attn') n += 4 * d * d;
+  if (cfg.mix === 'attn') n += 4 * d * d + ((cfg.layers || 1) - 1) * (4 * d * d + 5 * d + (2 * d + 1) * hidden);
   else if (cfg.mix === 'gru') { const H = cfg.gruH; n += d * 3 * H + H * 3 * H + 3 * H + H * d; }
   else if (cfg.mix === 'rnn') { const H = cfg.rnnH; n += d * H + H * H + H + H * d; }
-  else if (cfg.mix === 'mesh') { const { N, SD } = cfg.mesh; n += N * (N - 1) * SD * SD + N * SD + 2 * d * SD; if (cfg.mesh.vale === 'ledger') n += N - 1; if (cfg.mesh.moe) n += 2 * (d - 1); if (cfg.mesh.qil) n += 3 * d; }
+  else if (cfg.mix === 'mesh') { const { N, SD } = cfg.mesh; n += N * (N - 1) * SD * SD + N * SD + 2 * d * SD; if (cfg.mesh.vale === 'ledger') n += N - 1; if (cfg.mesh.moe) n += 2 * (d - 1); if (cfg.mesh.qil) n += 3 * d;
+    if (cfg.mesh.readout === 'concat') n += (N - 1) * SD * d; if (cfg.mesh.gate === 'unit') n += N * SD + N * SD * SD; else if (cfg.mesh.gate === 'unit-state') n += N * SD + 2 * N * SD * SD; else if (cfg.mesh.gate) n += N + N * SD; if (cfg.mesh.inject === 'all') n += N * SD * SD; if (cfg.mesh.self) n += N * SD * SD; if (cfg.mesh.rgate) n += N * SD + 2 * N * SD * SD; if (cfg.mesh.wide) n += d * N * SD; }
   return (n + extra) * precision;
 }
 export function selfcheck(util) {
-  for (const c of [meshCfg(16, 6, 6, 64), { ...BASE, d: 20, hidden: 44, heads: 4, mix: 'attn' }, { ...BASE, d: 20, hidden: 40, heads: 4, mix: 'gru', gruH: 12 }])
+  for (const c of [meshCfg(16, 6, 6, 64), { ...BASE, d: 20, hidden: 44, heads: 4, mix: 'attn' }, { ...BASE, d: 20, hidden: 44, heads: 4, mix: 'attn', layers: 3 }, { ...BASE, d: 20, hidden: 40, heads: 4, mix: 'gru', gruH: 12 }])
     if (analyticBits(c, 8) !== bitsOf(c, 8, util)) throw new Error('analyticBits != complexity_bits for ' + JSON.stringify(c));
 }
 
@@ -42,12 +43,17 @@ export function matchBaseline(kind, targetBits, precision, util, anchorD = 32, t
 /** Forward multiply-accumulates per window (T bytes); training FLOPs ~ 2 * 3 * MACs (fwd + ~2x for bwd). Estimate, not a measurement. */
 export function macsPerWindow(cfg) {
   const { V, T, d, hidden } = cfg; let m = V * d * T + 2 * d * hidden * T;
-  if (cfg.mix === 'attn') m += 4 * d * d * T + d * T * T;
+  if (cfg.mix === 'attn') m += 4 * d * d * T + d * T * T + ((cfg.layers || 1) - 1) * (T * (4 * d * d + 2 * d * hidden) + d * T * T);
   else if (cfg.mix === 'gru') { const H = cfg.gruH; m += T * (d * 3 * H + H * 3 * H + H * d); }
   else if (cfg.mix === 'rnn') { const H = cfg.rnnH; m += T * (d * H + H * H + H * d); }
   else if (cfg.mix === 'mesh') {
-    const { N, SD, K = 2, density = 1 } = cfg.mesh; const kept = Math.round(N * (N - 1) * density);
+    const { N, SD, K = 2, density = 1 } = cfg.mesh; const kept = Math.round((cfg.mesh.self ? N * N : N * (N - 1)) * density);
     m += T * (2 * d * SD + K * kept * SD * SD);
+    if (cfg.mesh.readout === 'concat') m += T * (N - 1) * SD * d;
+    if (cfg.mesh.gate === 'unit') m += T * K * N * SD * SD; else if (cfg.mesh.gate === 'unit-state') m += T * K * 2 * N * SD * SD; else if (cfg.mesh.gate) m += T * N * SD;
+    if (cfg.mesh.inject === 'all') m += T * K * N * SD * SD;
+    if (cfg.mesh.rgate) m += T * K * 2 * N * SD * SD;
+    if (cfg.mesh.wide) m += T * d * N * SD + T * K * N * SD;
   }
   return m;
 }

@@ -1,0 +1,296 @@
+{
+ "meta": {
+  "dist": "/tmp/claude-0/-home-user-my-ai/f44282e8-953f-5d3f-aa24-1a511abf2f4b/scratchpad/dist",
+  "mesh": "live64",
+  "seed": 1,
+  "memory": 0.97,
+  "standardize": false,
+  "trainNames": [
+   "Flo",
+   "Gus",
+   "Ed",
+   "Ann",
+   "Bob"
+  ],
+  "unseenNames": [
+   "Hal",
+   "Cy",
+   "Di"
+  ],
+  "trainPairs": 15,
+  "trainSeconds": 5.5
+ },
+ "lossBeforeTraining": 1,
+ "prequentialLossFirstHalf": 0.622,
+ "prequentialLossSecondHalf": 0.37,
+ "lossAfterTraining": {
+  "replay": 0.012,
+  "unseenName": 0.399
+ },
+ "lossOfConstantAverageGuess": {
+  "replay": 0.37,
+  "unseenName": 0.367
+ },
+ "replay": {
+  "label": "replay",
+  "n": 15,
+  "mesh": 0.8,
+  "repeatLast": 0,
+  "lookup": 1,
+  "ruleOracle": 1,
+  "templateRight": 1,
+  "rows": [
+   {
+    "prev": "hi, I'm Flo",
+    "gold": "hello Flo",
+    "said": "hello Flo",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hello Flo",
+    "gold": "bye from Flo",
+    "said": "bye from Flo",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "bye from Flo",
+    "gold": "see you Flo",
+    "said": "see you Flo",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hi, I'm Gus",
+    "gold": "hello Gus",
+    "said": "hello Guw",
+    "exact": false,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hello Gus",
+    "gold": "bye from Gus",
+    "said": "bye from Gus",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "bye from Gus",
+    "gold": "see you Gus",
+    "said": "see you Gus",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hi, I'm Ed",
+    "gold": "hello Ed",
+    "said": "hello Ed",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hello Ed",
+    "gold": "bye from Ed",
+    "said": "bye from Ed",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "bye from Ed",
+    "gold": "see you Ed",
+    "said": "see you Ed",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hi, I'm Ann",
+    "gold": "hello Ann",
+    "said": "hello Ano",
+    "exact": false,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hello Ann",
+    "gold": "bye from Ann",
+    "said": "bye from Ann",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "bye from Ann",
+    "gold": "see you Ann",
+    "said": "see you @nn",
+    "exact": false,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hi, I'm Bob",
+    "gold": "hello Bob",
+    "said": "hello Bob",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "hello Bob",
+    "gold": "bye from Bob",
+    "said": "bye from Bob",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   },
+   {
+    "prev": "bye from Bob",
+    "gold": "see you Bob",
+    "said": "see you Bob",
+    "exact": true,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": true,
+    "rule": true
+   }
+  ]
+ },
+ "unseen": {
+  "label": "unseen-name",
+  "n": 9,
+  "mesh": 0,
+  "repeatLast": 0,
+  "lookup": 0,
+  "ruleOracle": 1,
+  "templateRight": 0.333,
+  "rows": [
+   {
+    "prev": "hi, I'm Hal",
+    "gold": "hello Hal",
+    "said": "hello Ed",
+    "exact": false,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "hello Hal",
+    "gold": "bye from Hal",
+    "said": "bye frmd",
+    "exact": false,
+    "headRight": false,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "bye from Hal",
+    "gold": "see you Hal",
+    "said": "see you0",
+    "exact": false,
+    "headRight": false,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "hi, I'm Cy",
+    "gold": "hello Cy",
+    "said": "hello Et",
+    "exact": false,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "hello Cy",
+    "gold": "bye from Cy",
+    "said": "bye frko)F`",
+    "exact": false,
+    "headRight": false,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "bye from Cy",
+    "gold": "see you Cy",
+    "said": "see you!af",
+    "exact": false,
+    "headRight": false,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "hi, I'm Di",
+    "gold": "hello Di",
+    "said": "hello Et",
+    "exact": false,
+    "headRight": true,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "hello Di",
+    "gold": "bye from Di",
+    "said": "hyllf0Mu",
+    "exact": false,
+    "headRight": false,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   },
+   {
+    "prev": "bye from Di",
+    "gold": "see you Di",
+    "said": "hello Et",
+    "exact": false,
+    "headRight": false,
+    "repeatLast": false,
+    "lookup": false,
+    "rule": true
+   }
+  ]
+ }
+}

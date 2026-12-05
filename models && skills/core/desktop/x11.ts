@@ -651,6 +651,63 @@ export class X11 {
     await this.sync();
   }
 
+  // ── virtual desktops (EWMH) ─────────────────────────────────────────────
+  //
+  // Every X11 window manager that has workspaces at all publishes them the same
+  // way: GNOME on Xorg, KDE on X11, XFCE, MATE, Cinnamon, Openbox, i3 and the
+  // rest. Mutter and KWin also publish them to XWayland under Wayland.
+
+  /** Whether the window manager publishes virtual desktops (_NET_NUMBER_OF_DESKTOPS). */
+  async hasDesktops(): Promise<boolean> {
+    return (await this.getCardinals(this.root, "_NET_NUMBER_OF_DESKTOPS")).length > 0;
+  }
+
+  async desktopCount(): Promise<number> {
+    return (await this.getCardinals(this.root, "_NET_NUMBER_OF_DESKTOPS"))[0] ?? 0;
+  }
+
+  async currentDesktop(): Promise<number> {
+    return (await this.getCardinals(this.root, "_NET_CURRENT_DESKTOP"))[0] ?? 0;
+  }
+
+  /** _NET_DESKTOP_NAMES: NUL-separated UTF-8. Missing names are left out, so the list can be shorter than the count. */
+  async desktopNames(): Promise<string[]> {
+    const p = await this.getProperty(this.root, "_NET_DESKTOP_NAMES");
+    if (p.format !== 8 || p.value.length === 0) return [];
+    const names = p.value.toString("utf8").split("\0");
+    if (names[names.length - 1] === "") names.pop();
+    return names;
+  }
+
+  /** EWMH lets a pager set the names directly on the root window. */
+  async setDesktopNames(names: string[]): Promise<void> {
+    await this.setProperty(this.root, "_NET_DESKTOP_NAMES", "UTF8_STRING", Buffer.from(names.map(n => `${n}\0`).join(""), "utf8"));
+    await this.sync();
+  }
+
+  /** Ask the window manager to show desktop `index` (a request: the manager may refuse). */
+  async switchDesktop(index: number): Promise<void> {
+    this.clientMessage({ destination: this.root, window: this.root, type: await this.atom("_NET_CURRENT_DESKTOP"), data: [index, 0], mask: SUBSTRUCTURE_MASK });
+    await this.sync();
+  }
+
+  /** Ask the window manager for `count` desktops. Managers with dynamic workspaces may ignore it. */
+  async setDesktopCount(count: number): Promise<void> {
+    this.clientMessage({ destination: this.root, window: this.root, type: await this.atom("_NET_NUMBER_OF_DESKTOPS"), data: [count], mask: SUBSTRUCTURE_MASK });
+    await this.sync();
+  }
+
+  /** Move a window to desktop `index` (source indication 2: a pager acting for the user). */
+  async moveToDesktop(window: number, index: number): Promise<void> {
+    this.clientMessage({ destination: this.root, window, type: await this.atom("_NET_WM_DESKTOP"), data: [index, 2], mask: SUBSTRUCTURE_MASK });
+    await this.sync();
+  }
+
+  /** i3 publishes its IPC socket path on the root window, which is how to find it when I3SOCK is not set. */
+  async i3SocketPath(): Promise<string | null> {
+    return this.getText(this.root, "I3_SOCKET_PATH");
+  }
+
   /**
    * Create and map a plain top-level window owned by this connection.
    *
@@ -683,13 +740,13 @@ export class X11 {
     return id;
   }
 
-  private async setProperty(window: number, property: string, type: string, data: Buffer): Promise<void> {
+  private async setProperty(window: number, property: string, type: string, data: Buffer, format: 8 | 32 = 8): Promise<void> {
     const body = Buffer.alloc(20 + data.length + PAD(data.length));
     body.writeUInt32LE(window, 0);
     body.writeUInt32LE(await this.atom(property), 4);
     body.writeUInt32LE(await this.atom(type), 8);
-    body[12] = 8;
-    body.writeUInt32LE(data.length, 16);
+    body[12] = format;
+    body.writeUInt32LE(data.length / (format / 8), 16); // length is in format units
     data.copy(body, 20);
     this.send(this.frame(18, 0, body)); // ChangeProperty, mode Replace
   }

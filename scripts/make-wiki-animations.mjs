@@ -8,7 +8,7 @@
  *
  * Node built-ins only. Each animation is a plain SVG with CSS keyframes:
  * no scripts, no images, no fonts, no external requests. Colours are the
- * house palette from AGENTS.md (coral on warm dark, no blue). Everything
+ * README palette from AGENTS.md (neutral silver on near-black: no orange, coral or blue). Everything
  * stops under prefers-reduced-motion. The script refuses to run if a wiki
  * page has no entry here, or an entry has no page, so the set stays whole.
  */
@@ -45,17 +45,17 @@ const PAGES = [
 
   ['MoE.md', 'Foreground', 'split', 'Net-Skill Routing', ['Input', 'Skill A', 'Skill B', 'Skill C'], 'Only the regions that match the input switch on'],
   ['Auto-Route.md', 'Foreground', 'dial', 'Auto Route', ['Instant', 'Optimize'], 'Picks effort, where to answer and how many islands run'],
-  ['Neuron-Mesh.md', 'Foreground', 'mesh', 'Neuron Mesh', ['every neuron'], 'Every neuron can reach every other in a few settle ticks'],
-  ['Hyperdimensional.md', 'Foreground', 'wave', 'Hyper-Dimensional Thinking', ['state A', 'state B', 'state C'], 'Each neuron carries several internal states at once'],
+  ['Neuron-Mesh.md', 'Foreground', 'hubs', 'Neuron Mesh', ['hub'], 'Neurons link through hubs that relay signals'],
+  ['Hyperdimensional.md', 'Foreground', 'states', 'Hyper-Dimensional Thinking', ['state A', 'state B', 'state C'], 'Each neuron carries several internal states at once'],
   ['Zip-IO.md', 'Foreground', 'cycle', 'Zip I/O Loop', ['zipped in', 'mesh', 'zipped out'], 'Compressed input and output run as circular buffers'],
-  ['Quantum-Net.md', 'Foreground', 'wave', 'Quantum Neural Net', ['wave 1', 'wave 2', 'interference'], 'Phase-aligned neurons reinforce each other'],
+  ['Quantum-Net.md', 'Foreground', 'circuit', 'Quantum Neural Net', ['qubits', 'gates', 'measure'], 'Gates entangle qubits, then a measurement reads them'],
   ['Prompt-Memory.md', 'Foreground', 'shrink', 'Prompt Memory', ['big archive', 'stand-in'], 'A small stand-in makes the mesh say the same thing'],
   ['Zip-Workspace.md', 'Foreground', 'bits', 'Zip Workspace (draft)', ['three output neurons', '0 · 1 · ramp'], 'Design draft: the agent works through the Zip Loop doorway'],
   ['Yes-No-Questions.md', 'Foreground', 'sort', 'Yes/No Questions', ['Your text', 'yes', 'no'], 'Teach examples, then answer yes or no with a probability'],
-  ['Net-Search.md', 'Foreground', 'sort', 'Net Search', ['definition', 'match', 'no match'], 'Search the mesh, then train a small net to reproduce it'],
+  ['Net-Search.md', 'Foreground', 'flow', 'Net Search', ['definition', 'search', 'train', 'reproduce'], 'Search the mesh, then train a small net to reproduce it'],
   ['Referee.md', 'Foreground', 'gate', 'Referee', ['claim in', 'verified out'], 'An independent check that never trusts the wording'],
 
-  ['Builder.md', 'Extension system', 'flow', 'Extension Builder', ['Spec', 'Train', 'Save', 'Quantize', 'Install'], 'Save without quantization, install with it'],
+  ['Builder.md', 'Extension system', 'build', 'Extension Builder', ['Spec', 'Train', 'Save', 'Quantize', 'Install', 'match', 'no match'], 'Save without quantization, install with it'],
   ['Plugins.md', 'Extension system', 'hub', 'Plugins', ['Plugins', 'Hardware', 'Apps', 'Data', 'Services'], 'API connections that drop in without rewiring the mesh'],
   ['Skills.md', 'Extension system', 'grow', 'Skills', ['Coding', 'Math', 'Writing', 'Search'], 'Expert modules that join the mixture when they are needed'],
   ['Code-to-Net.md', 'Extension system', 'typing', 'Code-to-Net', ['for (i) sum += x', 'learn the function', 'a neuron to call'], 'Code is learned as a function, then called like a neuron'],
@@ -105,7 +105,7 @@ function pill(cx, cy, text, o = {}) {
   const h = o.h ?? 30;
   // The opaque backing stops lines from showing through the label's glass.
   const geo = `x="${r1(cx - w / 2)}" y="${r1(cy - h / 2)}" width="${r1(w)}" height="${h}" rx="${h / 2}"`;
-  return `<rect ${geo} fill="#1a1215"/>`
+  return `<rect ${geo} fill="#141418"/>`
     + `<rect class="pill" ${geo}${o.style ? ` style="${o.style}"` : ''}/>`
     + `<text class="lbl" style="font-size:${size}px" x="${r1(cx)}" y="${r1(cy)}">${esc(text)}</text>`;
 }
@@ -114,8 +114,8 @@ const legend = (items, sep = '  ·  ') => `<text class="cap" x="240" y="62" text
 // ---- motifs: each returns { css, body } --------------------------------------
 const MOTIFS = {
   /** A row of labelled stages; a signal runs from each stage to the next. */
-  flow(L) {
-    const n = L.length, gap = 16, pw = (440 - gap * (n - 1)) / n, cy = 140, ph = 58, size = n >= 5 ? 12 : 13;
+  flow(L, o = {}) {
+    const n = L.length, gap = 16, pw = (440 - gap * (n - 1)) / n, cy = o.cy ?? 140, ph = o.ph ?? 58, size = n >= 5 ? 12 : 13;
     let body = '';
     for (let i = 0; i < n; i++) {
       const x = 20 + i * (pw + gap);
@@ -186,7 +186,7 @@ const MOTIFS = {
   cycle(L) {
     const m = L.length, cx = 240, cy = 146, R = 82;
     let body = `<circle class="ln" cx="${cx}" cy="${cy}" r="${R}"/>`;
-    body += `<circle cx="${cx}" cy="${cy}" r="18" fill="rgba(227,169,157,.12)" stroke="rgba(255,228,218,.22)"/>`;
+    body += `<circle cx="${cx}" cy="${cy}" r="18" fill="rgba(201,206,216,.12)" stroke="rgba(235,238,244,.22)"/>`;
     L.forEach((t, k) => {
       const a = rad(-90 + (k * 360) / m);
       body += pill(cx + R * Math.cos(a), cy + R * Math.sin(a), t, { style: A('lit', 7, (k * 7) / m) });
@@ -219,7 +219,7 @@ const MOTIFS = {
         + `<circle class="dot" cx="${cx}" cy="${cy}" r="4.5" style="--dx:${r1(sx - cx)}px;--dy:${r1(sy - cy)}px;${A('go', 2.4, k * 0.6, 'linear')}"/>`
         + pill(sx, sy, t, { style: A('lit', 4.8, k * 0.6) });
     });
-    body += pill(cx, cy, L[0], { w: pillW(L[0]) + 16, h: 36, style: 'fill:rgba(227,169,157,.2)' });
+    body += pill(cx, cy, L[0], { w: pillW(L[0]) + 16, h: 36, style: 'fill:rgba(201,206,216,.2)' });
     return { css: '', body };
   },
 
@@ -232,7 +232,7 @@ const MOTIFS = {
       + `<rect class="prog" x="60" y="128.5" width="360" height="3" rx="1.5" style="${A('prog', dur, 0, 'linear')}"/>`;
     for (let i = 0; i < n; i++) {
       const p = Math.round((i / (n - 1)) * 100);
-      css += `@keyframes st${i}{0%{fill:rgba(255,240,232,.08)}${p}%{fill:rgba(255,240,232,.08)}${Math.min(p + 1, 100)}%,100%{fill:#e3a99d}}`;
+      css += `@keyframes st${i}{0%{fill:rgba(244,246,250,.08)}${p}%{fill:rgba(244,246,250,.08)}${Math.min(p + 1, 100)}%,100%{fill:#c9ced8}}`;
       body += `<circle class="stage" cx="${r1(xs(i))}" cy="130" r="12" style="animation:st${i} ${dur}s linear infinite both"/>`
         + `<text class="cap" x="${r1(xs(i))}" y="172" text-anchor="middle">${esc(L[i])}</text>`;
     }
@@ -242,10 +242,10 @@ const MOTIFS = {
   /** A gauge with a needle that sweeps between its ends. */
   dial(L) {
     const cx = 240, cy = 178, R = 120;
-    let body = `<path d="M${cx - R} ${cy} A ${R} ${R} 0 0 1 ${cx + R} ${cy}" fill="none" stroke="rgba(255,228,218,.22)" stroke-width="14" stroke-linecap="round"/>`
-      + `<path d="M${cx - R} ${cy} A ${R} ${R} 0 0 1 ${cx + R} ${cy}" fill="none" stroke="#c98476" stroke-width="14" stroke-linecap="round" opacity=".55"/>`
-      + `<g style="transform-origin:${cx}px ${cy}px;${A('sweep', 6, 0)}"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - 100}" stroke="#efd0c8" stroke-width="3" stroke-linecap="round"/></g>`
-      + `<circle cx="${cx}" cy="${cy}" r="8" fill="#e3a99d"/>`
+    let body = `<path d="M${cx - R} ${cy} A ${R} ${R} 0 0 1 ${cx + R} ${cy}" fill="none" stroke="rgba(235,238,244,.22)" stroke-width="14" stroke-linecap="round"/>`
+      + `<path d="M${cx - R} ${cy} A ${R} ${R} 0 0 1 ${cx + R} ${cy}" fill="none" stroke="#7d8593" stroke-width="14" stroke-linecap="round" opacity=".55"/>`
+      + `<g style="transform-origin:${cx}px ${cy}px;${A('sweep', 6, 0)}"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - 100}" stroke="#eef1f5" stroke-width="3" stroke-linecap="round"/></g>`
+      + `<circle cx="${cx}" cy="${cy}" r="8" fill="#c9ced8"/>`
       + `<text class="cap" x="${cx - R}" y="${cy + 26}" text-anchor="middle">${esc(L[0])}</text>`
       + `<text class="cap" x="${cx + R}" y="${cy + 26}" text-anchor="middle">${esc(L[L.length - 1])}</text>`;
     if (L.length === 3) body += `<text class="cap" x="${cx}" y="${cy + 26}" text-anchor="middle">${esc(L[1])}</text>`;
@@ -306,9 +306,9 @@ const MOTIFS = {
   /** Two sine waves drift; where they meet they add up. */
   wave(L) {
     const rows = [
-      { cy: 110, A: 18, ph: 0, col: '#e3a99d', dur: 3.6 },
-      { cy: 145, A: 24, ph: 1.7, col: '#efd0c8', dur: 4.6 },
-      { cy: 180, A: 14, ph: 3.1, col: '#c98476', dur: 5.8 },
+      { cy: 110, A: 18, ph: 0, col: '#c9ced8', dur: 3.6 },
+      { cy: 145, A: 24, ph: 1.7, col: '#eef1f5', dur: 4.6 },
+      { cy: 180, A: 14, ph: 3.1, col: '#7d8593', dur: 5.8 },
     ];
     let body = legend(L);
     for (const row of rows) {
@@ -319,6 +319,32 @@ const MOTIFS = {
       }
       body += `<g style="${A('drift', row.dur, 0, 'linear')}"><path d="${d.trim()}" fill="none" stroke="${row.col}" stroke-width="2.5" stroke-linecap="round" opacity=".85"/></g>`;
     }
+    return { css: '', body };
+  },
+
+  /** Qubit wires with rotation gates, entangling links, then a measurement; a state pulse runs along each wire. */
+  circuit(L) {
+    const ys = [112, 154, 196];
+    let body = legend(L);
+    ys.forEach((y, k) => {
+      body += `<line x1="60" y1="${y}" x2="420" y2="${y}" stroke="rgba(201,206,216,.45)" stroke-width="1.5"/>`
+        + `<text class="cap" x="40" y="${y + 4}" text-anchor="middle">q${k}</text>`;
+    });
+    // entangling links between neighbouring wires (CZ), then rotation gates on each wire
+    [[190, 0], [250, 1]].forEach(([x, k]) => {
+      body += `<line x1="${x}" y1="${ys[k]}" x2="${x}" y2="${ys[k + 1]}" stroke="rgba(238,241,245,.8)" stroke-width="2"/>`
+        + `<circle cx="${x}" cy="${ys[k]}" r="4.5" fill="#eef1f5"/><circle cx="${x}" cy="${ys[k + 1]}" r="4.5" fill="#eef1f5"/>`;
+    });
+    ys.forEach((y, k) => {
+      [110, 310].forEach((x, j) => {
+        body += `<rect x="${x - 14}" y="${y - 12}" width="28" height="24" rx="12" fill="#141418"/>`
+          + `<rect class="pill" x="${x - 14}" y="${y - 12}" width="28" height="24" rx="12" style="transform-origin:${x}px ${y}px;${A('shrink', 3, (k + j * 3) * 0.4)}"/>`
+          + `<text class="cap" x="${x}" y="${y + 3}" text-anchor="middle">RY</text>`;
+      });
+      // measurement meter
+      body += `<rect x="372" y="${y - 12}" width="30" height="24" rx="12" fill="rgba(201,206,216,.16)" stroke="rgba(201,206,216,.5)" stroke-width="1.5"/>`
+        + `<circle class="dot" cx="64" cy="${y}" r="4.5" style="--dx:300px;--dy:0px;${A('go', 3.2, k * 0.7, 'linear')}"/>`;
+    });
     return { css: '', body };
   },
 
@@ -352,7 +378,7 @@ const MOTIFS = {
   gate(L) {
     let body = `<text class="lbl" x="84" y="100">${esc(L[0])}</text>`
       + `<text class="lbl" x="396" y="100">${esc(L[1])}</text>`
-      + `<rect x="226" y="72" width="28" height="150" rx="14" fill="rgba(227,169,157,.16)" stroke="rgba(227,169,157,.5)" stroke-width="1.5"/>`
+      + `<rect x="226" y="72" width="28" height="150" rx="14" fill="rgba(201,206,216,.16)" stroke="rgba(201,206,216,.5)" stroke-width="1.5"/>`
       + `<text class="cap" x="240" y="240" text-anchor="middle">gate</text>`;
     [120, 140, 160, 180].forEach((y, k) => {
       body += `<circle class="dot" cx="60" cy="${y}" r="4.5" style="--dx:164px;${A('block', 3.2, k * 0.8, 'linear')}"/>`;
@@ -360,6 +386,54 @@ const MOTIFS = {
     [130, 160].forEach((y, k) => {
       body += `<circle class="dot" cx="254" cy="${y}" r="4.5" style="--dx:180px;--dy:0px;${A('go', 3.2, 1.6 + k * 1.6, 'linear')}"/>`;
     });
+    return { css: '', body };
+  },
+
+  /** Two hubs joined to each other; each relays the signals of the neurons around it. No neuron is wired to every other. */
+  hubs(L) {
+    const hubs = [{ x: 165, a: [100, 140, 180, 220, 260] }, { x: 315, a: [80, 40, 0, -40, -80] }], cy = 140;
+    let body = `<line class="ln" x1="165" y1="${cy}" x2="315" y2="${cy}" style="stroke-width:3"/>`;
+    let k = 0;
+    for (const h of hubs) {
+      for (const deg of h.a) {
+        const lx = h.x + 82 * Math.cos(rad(deg)), ly = cy + 62 * Math.sin(rad(deg));
+        body += `<line class="ln" x1="${r1(h.x)}" y1="${cy}" x2="${r1(lx)}" y2="${r1(ly)}"/>`
+          + `<circle class="dot" cx="${r1(lx)}" cy="${r1(ly)}" r="3.5" style="--dx:${r1(h.x - lx)}px;--dy:${r1(cy - ly)}px;${A('go', 2.6, k * 0.5, 'linear')}"/>`
+          + `<circle class="node fb" cx="${r1(lx)}" cy="${r1(ly)}" r="6" style="${A('pulse', 3, k * 0.4)}"/>`;
+        k++;
+      }
+    }
+    body += `<circle class="dot" cx="165" cy="${cy}" r="4.5" style="--dx:150px;--dy:0px;${A('go', 2.6, 0.4, 'linear')}"/>`
+      + `<circle class="dot" cx="315" cy="${cy}" r="4.5" style="--dx:-150px;--dy:0px;${A('go', 2.6, 1.7, 'linear')}"/>`;
+    for (const h of hubs) body += `<circle cx="${h.x}" cy="${cy}" r="17" fill="#c9ced8" stroke="#eef1f5" stroke-width="2"/>`;
+    body += `<text class="cap" x="240" y="${cy - 14}" text-anchor="middle">${esc(L[0])}</text>`;
+    return { css: '', body };
+  },
+
+  /** One neuron holding several internal states: three rings tilt and turn around it, each ring one state. */
+  states(L) {
+    const cx = 330, cy = 140, cols = ['#c9ced8', '#eef1f5', '#7d8593'];
+    let css = '@keyframes tilt{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.22)}}';
+    let body = '';
+    L.forEach((t, i) => {
+      const ly = 104 + i * 36;
+      body += `<circle cx="38" cy="${ly}" r="6" fill="${cols[i]}"/><text x="54" y="${ly + 4}" style="font-size:14px">${esc(t)}</text>`;
+    });
+    cols.forEach((c, i) => {
+      body += `<g transform="rotate(${i * 60} ${cx} ${cy})"><ellipse class="fb" cx="${cx}" cy="${cy}" rx="86" ry="86" fill="none" stroke="${c}" stroke-width="3" opacity=".9" style="${A('tilt', 3.2 + i * 1.1, i * 0.9)}"/></g>`;
+    });
+    body += `<circle cx="${cx}" cy="${cy}" r="16" fill="#eef1f5"/><circle cx="${cx}" cy="${cy}" r="26" fill="none" stroke="#eef1f5" stroke-opacity=".3" class="fb" style="${A('pulse', 3)}"/>`;
+    return { css, body };
+  },
+
+  /** Extension Builder: the build stages run along the top and a match / no-match check sorts results below them. */
+  build(L) {
+    const f = MOTIFS.flow(L.slice(0, 5), { cy: 96, ph: 50 });
+    let body = f.body + pill(130, 206, L[5], { w: 120 }) + pill(350, 206, L[6], { w: 120 });
+    for (let k = 0; k < 6; k++) {
+      const side = k % 2 ? 1 : -1;
+      body += `<circle class="dot" cx="240" cy="126" r="7" style="--dx:${side * 110}px;--dy:80px;${A('go', 3, k * 0.5, 'linear')}"/>`;
+    }
     return { css: '', body };
   },
 
@@ -378,25 +452,25 @@ const MOTIFS = {
 
 // ---- the shared stylesheet, in the house palette -----------------------------
 const BASE_CSS = `
-text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;fill:#f8ede9}
-.ttl{font-size:15px;font-weight:600;fill:#efd0c8}
-.cap{font-size:12px;fill:rgba(248,237,233,.62)}
+text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;fill:#f4f5f7}
+.ttl{font-size:17px;font-weight:600;fill:#eef1f5}
+.cap{font-size:14px;fill:rgba(244,245,247,.62)}
 .lbl{font-size:13px;text-anchor:middle;dominant-baseline:central}
-.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#efd0c8}
-.pill{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.22);stroke-width:1.5}
-.ln{fill:none;stroke:rgba(255,228,218,.22);stroke-width:1.5}
-.draw{fill:none;stroke:rgba(255,228,218,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;${A('draw', 6, 0)}}
-.dot{fill:#efd0c8;opacity:0}
-.node{fill:#c98476}
-.stage{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.3);stroke-width:1.5}
-.bar{fill:rgba(227,169,157,.55);transform-box:fill-box;transform-origin:50% 100%}
-.prog{fill:#e3a99d;transform-box:fill-box;transform-origin:0 50%}
-.pieceA{fill:#c98476}
-.pieceB{fill:#efd0c8}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#eef1f5}
+.pill{fill:rgba(244,246,250,.08);stroke:rgba(235,238,244,.22);stroke-width:1.5}
+.ln{fill:none;stroke:rgba(235,238,244,.22);stroke-width:1.5}
+.draw{fill:none;stroke:rgba(235,238,244,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;${A('draw', 6, 0)}}
+.dot{fill:#eef1f5;opacity:0}
+.node{fill:#7d8593}
+.stage{fill:rgba(244,246,250,.08);stroke:rgba(235,238,244,.3);stroke-width:1.5}
+.bar{fill:rgba(201,206,216,.55);transform-box:fill-box;transform-origin:50% 100%}
+.prog{fill:#c9ced8;transform-box:fill-box;transform-origin:0 50%}
+.pieceA{fill:#7d8593}
+.pieceB{fill:#eef1f5}
 .fb{transform-box:fill-box;transform-origin:center}
 @keyframes go{0%{opacity:0;transform:translate(0,0)}12%{opacity:1}80%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
 @keyframes block{0%{opacity:0;transform:translate(0,0)}15%{opacity:1}70%{opacity:1;transform:translate(var(--dx),0)}85%,100%{opacity:0;transform:translate(var(--dx),0)}}
-@keyframes lit{0%,100%{fill:rgba(255,240,232,.08)}12%,30%{fill:rgba(227,169,157,.26)}55%{fill:rgba(255,240,232,.08)}}
+@keyframes lit{0%,100%{fill:rgba(244,246,250,.08)}12%,30%{fill:rgba(201,206,216,.26)}55%{fill:rgba(244,246,250,.08)}}
 @keyframes pulse{0%,100%{opacity:.5;transform:scale(1)}50%{opacity:1;transform:scale(1.3)}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes draw{0%{stroke-dashoffset:1}40%,75%{stroke-dashoffset:0}100%{stroke-dashoffset:1}}
@@ -414,19 +488,30 @@ text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 `;
 
+/** Caption under the drawing: 14px so it stays readable at phone width; long ones break into two centred lines. */
+function capLines(caption) {
+  if (caption.length <= 44) return `<text class="cap" x="240" y="257" text-anchor="middle">${esc(caption)}</text>`;
+  const mid = caption.length / 2;
+  let cut = caption.indexOf(' ', mid);
+  const before = caption.lastIndexOf(' ', mid);
+  if (cut < 0 || (before > 0 && mid - before < cut - mid)) cut = before;
+  return `<text class="cap" x="240" y="240" text-anchor="middle">${esc(caption.slice(0, cut))}</text>`
+    + `<text class="cap" x="240" y="258" text-anchor="middle">${esc(caption.slice(cut + 1))}</text>`;
+}
+
 // ---- build -------------------------------------------------------------------
 function buildSvg(entry, motif) {
   const [file, , , title, , caption] = entry;
   const id = slugOf(file);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" width="480" height="270" role="img" aria-labelledby="t-${id}">
 <title id="t-${id}">${esc(title)}: ${esc(caption)}</title>
-<defs><linearGradient id="bg-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1216"/><stop offset="1" stop-color="#110c0e"/></linearGradient></defs>
+<defs><linearGradient id="bg-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1a1e"/><stop offset="1" stop-color="#0d0d10"/></linearGradient></defs>
 <style>${BASE_CSS}${motif.css}</style>
 <rect width="480" height="270" rx="32" fill="url(#bg-${id})"/>
-<rect x=".75" y=".75" width="478.5" height="268.5" rx="31.5" fill="none" stroke="rgba(255,228,218,.2)"/>
+<rect x=".75" y=".75" width="478.5" height="268.5" rx="31.5" fill="none" stroke="rgba(235,238,244,.2)"/>
 <text class="ttl" x="26" y="38">${esc(title)}</text>
 ${motif.body}
-<text class="cap" x="240" y="257" text-anchor="middle">${esc(caption)}</text>
+${capLines(caption)}
 </svg>
 `;
 }
@@ -436,16 +521,11 @@ function readmeSection() {
   for (const group of GROUP_ORDER) {
     const items = PAGES.filter((p) => p[1] === group);
     if (!items.length) continue;
-    out += `\n### ${group}\n\n<table>\n`;
-    for (let i = 0; i < items.length; i += 2) {
-      out += '<tr>\n';
-      for (const [file, , , title, , caption] of items.slice(i, i + 2)) {
-        out += `<td><a href="wiki/${file}"><img src="docs/media/wiki/${slugOf(file)}.svg" alt="${esc(title)}: ${esc(caption)}" width="400"></a><br><sub><b>${esc(title)}</b></sub></td>\n`;
-      }
-      if (items.length - i === 1) out += '<td></td>\n';
-      out += '</tr>\n';
+    out += `\n### ${group}\n\n<p align="center">\n`;
+    for (const [file, , , title, , caption] of items) {
+      out += `<a href="wiki/${file}"><img src="docs/media/wiki/${slugOf(file)}.svg" alt="${esc(title)}: ${esc(caption)}" width="400"></a>\n`;
     }
-    out += '</table>\n';
+    out += '</p>\n';
   }
   return out;
 }
