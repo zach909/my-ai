@@ -137,3 +137,23 @@ export function kimiChatIds(table: RankTable, turns: ChatTurn[], opts: { think?:
   openTag(opts.think ? "think" : "response");
   return ids;
 }
+
+/**
+ * A conversation in the <|im_...|> turn format Moonlight and Kimi Linear use,
+ * ready for the reply. Like their chat template, a conversation without a
+ * system turn gets "You are a helpful assistant".
+ */
+export function kimiLinearChatIds(table: RankTable, turns: ChatTurn[]): number[] {
+  const mark = (m: string) => { const id = table.idOf(m); if (id < 0) throw new Error(`this piece table has no ${m}`); return id; };
+  const sys = mark("<|im_system|>"), user = mark("<|im_user|>"), asst = mark("<|im_assistant|>"), mid = mark("<|im_middle|>"), end = mark("<|im_end|>");
+  const ids: number[] = [];
+  const all = turns.length && turns[0].role === "system" ? turns : [{ role: "system", content: "You are a helpful assistant" } as ChatTurn, ...turns];
+  for (const t of all) {
+    ids.push(t.role === "system" ? sys : t.role === "assistant" ? asst : user);
+    ids.push(...table.encode(t.role), mid);
+    if (t.content) ids.push(...table.encode(t.content));
+    ids.push(end);
+  }
+  ids.push(asst, ...table.encode("assistant"), mid);
+  return ids;
+}

@@ -23,7 +23,7 @@
  * answers the way it always did.
  *
  * Settings (environment):
- *   NEUROCLAW_OPEN_MODEL           off | qwen3-0.6b (default) | qwen3-1.7b | a model folder path
+ *   NEUROCLAW_OPEN_MODEL           off | moonlight (the small Kimi; default once got) | qwen3-0.6b (default before) | qwen3-1.7b | a model folder path
  *   NEUROCLAW_OPEN_MODEL_DOWNLOAD  0 = never download by itself (use the fetch command)
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
  *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
@@ -83,6 +83,21 @@ export const KIMI_ID = "kimi-k3.1-pro";
  */
 export const KIMI_RUNS = false;
 
+/**
+ * The small Kimi (Moonlight 16B-A3B, Moonshot AI, MIT): got with
+ * `bun scripts/open-model.mjs get` from this repo's GitHub release
+ * (kimi-get.ts) and run by kimi-model.ts. Once it is here it is the AI.
+ */
+export const SMALL_KIMI = "moonlight-16b";
+
+export function smallKimiDir(): string {
+  return path.join(modelsRoot(), SMALL_KIMI);
+}
+
+export function smallKimiReady(): boolean {
+  return existsSync(path.join(smallKimiDir(), "CONVERTED.txt"));
+}
+
 export function kimiDir(): string {
   return path.join(modelsRoot(), KIMI_ID);
 }
@@ -97,8 +112,9 @@ export function kimiDownloaded(): boolean {
  * is the AI once its weights are downloaded; before that, the small model.
  */
 export function chosenModel(): { id: string; dir: string; entry: CatalogEntry | null } | null {
-  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiDownloaded() ? KIMI_ID : DEFAULT_MODEL)).trim();
+  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (smallKimiReady() ? SMALL_KIMI : kimiDownloaded() ? KIMI_ID : DEFAULT_MODEL)).trim();
   if (/^(off|0|false|no|none|mesh)$/i.test(raw)) return null;
+  if (/^(moonlight|small-?kimi)/i.test(raw)) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
   if (/^kimi/i.test(raw)) return { id: KIMI_ID, dir: kimiDir(), entry: null };
   const entry = CATALOG.find((e) => e.id === raw.toLowerCase()) ?? null;
   if (entry) return { id: entry.id, dir: path.join(modelsRoot(), entry.id), entry };
@@ -240,7 +256,13 @@ export class OpenBrain {
     const log = opts.log ?? (() => {});
     this.preparing = (async () => {
       try {
-        if (!isModelFolder(choice.dir)) {
+        if (choice.id === SMALL_KIMI && !smallKimiReady()) {
+          const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
+          if (!allow) throw new Error("the small Kimi is not here yet (run: bun scripts/open-model.mjs get)");
+          this.status = { state: "downloading", model: choice.id, detail: "getting the small Kimi from GitHub" };
+          const { getSmallKimi } = await import("./kimi-get.js");
+          await getSmallKimi({ out: choice.dir, log: (s) => { this.status.detail = s; log(s); } });
+        } else if (!isModelFolder(choice.dir) && choice.id !== SMALL_KIMI) {
           if (!choice.entry) throw new Error(`${choice.dir} is not a model folder`);
           const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
           if (!allow) throw new Error(`weights not downloaded yet (run: bun scripts/open-model.mjs fetch ${choice.id})`);

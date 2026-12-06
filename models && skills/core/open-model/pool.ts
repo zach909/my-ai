@@ -25,8 +25,9 @@ export class MatmulPool {
   private readonly workers: Worker[] = [];
   private readonly local: MatmulFn;
 
-  constructor(memory: WebAssembly.Memory, shared: boolean, threads: number) {
-    this.local = kernelOver(memory, shared);
+  /** `kind` is the kernel the model chose (kernel.ts); every helper thread uses the same one. */
+  constructor(memory: WebAssembly.Memory, shared: boolean, threads: number, kind = "wasm-simd") {
+    this.local = kernelOver(memory, shared, kind);
     let workerFile: string | null = null;
     for (const ext of [".js", ".ts"]) {
       const p = fileURLToPath(new URL(`./pool-worker${ext}`, import.meta.url));
@@ -39,7 +40,7 @@ export class MatmulPool {
     }
     this.ctrl = new Int32Array(new SharedArrayBuffer(CTRL_LEN * 4));
     for (let i = 0; i < threads - 1; i++) {
-      const w = new Worker(workerFile, { workerData: { memory, ctrl: this.ctrl, index: i + 1, threads } });
+      const w = new Worker(workerFile, { workerData: { memory, ctrl: this.ctrl, index: i + 1, threads, kind } });
       w.unref();
       this.workers.push(w);
     }

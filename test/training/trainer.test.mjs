@@ -56,7 +56,7 @@ test('checkpoints round-trip and a snapshot restores the weights exactly', () =>
 test('a round that does not help is rolled back and the weights are unchanged', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'trainer-roll-'));
   try {
-    const tr = new Trainer({ root: ROOT, dir, util, options: { size: 'tiny', workers: 1, steps: 3, batch: 4, valN: 8, testN: 8, textWindows: 2, tracks: ['arithmetic', 'echo:speech'], minGainAcc: 2 } });
+    const tr = new Trainer({ root: ROOT, dir, util, options: { size: 'tiny', workers: 1, steps: 3, batch: 4, valN: 8, testN: 8, textWindows: 2, tracks: ['arithmetic', 'echo:speech'], minGainAcc: 2, minValN: 1 } });
     await tr.measureAll();
     const w0 = Float64Array.from(tr.model.m.params[0].w);
     const e = await tr.round();
@@ -92,4 +92,19 @@ test("owner's rule: the trainer never reads the chat's next-message guesses", ()
     const src = readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => /^\s*import\b/.test(l)).join('\n');
     assert.doesNotMatch(src, /continuous-learning|next-message|self-forecast|chat-history|prediction-engine/, f);
   }
+});
+
+test('a stall halves the step size and keeps going; only a stall at the floor is a plateau', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trainer-lr-'));
+  try {
+    const tr = new Trainer({ root: ROOT, dir, util, options: { size: 'tiny', workers: 1, steps: 1, batch: 2, valN: 4, testN: 4, textWindows: 1, tracks: ['arithmetic'], minGainAcc: 2, plateauAfter: 2, minLrScale: 0.5, minValN: 1 } });
+    await tr.measureAll();
+    await tr.round(); await tr.round();
+    assert.equal(tr.state.lrScale, 0.5);
+    assert.equal(tr.plateaued(), false);
+    await tr.round(); await tr.round();
+    assert.equal(tr.state.lrScale, 0.5);
+    assert.equal(tr.plateaued(), true);
+    await tr.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

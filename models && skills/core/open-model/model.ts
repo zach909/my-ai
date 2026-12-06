@@ -84,7 +84,7 @@ export class OpenModel {
    * Load a text model folder. `threads` defaults to the CPU count (at most 8);
    * `maxContext` bounds the key/value cache (memory: layers x 2 x kvDim x 4 bytes per piece).
    */
-  constructor(dir: string, opts: { threads?: number; maxContext?: number; forceJs?: boolean } = {}) {
+  constructor(dir: string, opts: { threads?: number; maxContext?: number; forceJs?: boolean; wasm?: boolean } = {}) {
     const c = (this.config = readConfig(dir));
     if (!RUNNABLE.includes(c.architecture)) throw new Error(`architecture ${c.architecture} is not supported`);
     this.pieces = new PieceTable(readTokens(dir), readMerges(dir), c.markerIds, c.pretokenizer);
@@ -127,11 +127,11 @@ export class OpenModel {
 
     const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
     const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";
-    this.kernel = createKernel(top, { forceJs: opts.forceJs, shared });
+    this.kernel = createKernel(top, { forceJs: opts.forceJs, wasm: opts.wasm, shared });
     this.kernelKind = this.kernel.kind;
     this.I8 = new Int8Array(this.kernel.memory.buffer);
     this.F = new Float32Array(this.kernel.memory.buffer);
-    this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind === "wasm-simd", threads);
+    this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind !== "javascript", threads, this.kernel.kind);
     this.threads = this.pool.threads;
 
     // Fill it from the text files.

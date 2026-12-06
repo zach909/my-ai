@@ -33,7 +33,13 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { OpenModel } from "./model.js";
-import { chatIds } from "./chat-format.js";
+import { chatIds, type ChatTurn } from "./chat-format.js";
+
+/** A conversation in the model's own turn format (Kimi models carry their own). */
+function turnIds(model: OpenModel, turns: ChatTurn[]): number[] {
+  const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
+  return own ? own.call(model, turns) : chatIds(model.pieces, turns);
+}
 import { writeMatrix, FORMAT_LINE } from "./text-weights.js";
 
 const GATE_OFF = 0.02;
@@ -528,7 +534,7 @@ export function makeSkillFromNotes(model: OpenModel, modelDir: string, spec: { n
   for (const note of spec.notes) {
     const asked = new Set<string>();
     for (let k = 0; k < per * 2 && asked.size < per; k++) {
-      const ids = chatIds(model.pieces, [{ role: "user", content: `Write one short question, asked by the person this is about, that this sentence answers. Reply with only the question.\n\n${note}` }]);
+      const ids = turnIds(model, [{ role: "user", content: `Write one short question, asked by the person this is about, that this sentence answers. Reply with only the question.\n\n${note}` }]);
       const q = model.generate(ids, { maxTokens: 40, temperature: k === 0 ? 0 : 0.8, seed: k + 1 }).text.split("\n")[0].trim();
       if (q.length > 3 && q.endsWith("?")) asked.add(q);
     }
@@ -536,7 +542,7 @@ export function makeSkillFromNotes(model: OpenModel, modelDir: string, spec: { n
     if (list.length === 0) list.push(`What do you know about this: ${note.split(" ").slice(0, 4).join(" ")}?`);
     list.forEach((q, i) => {
       questions.push({ note, question: q });
-      const prompt = chatIds(model.pieces, [{ role: "user", content: q }]);
+      const prompt = turnIds(model, [{ role: "user", content: q }]);
       const ex = { ids: [...prompt, ...model.pieces.encode(note), ...(end >= 0 ? [end] : [])], from: prompt.length };
       (i === 0 && list.length > 1 ? held : train).push(ex);
     });
