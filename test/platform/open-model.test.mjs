@@ -30,7 +30,6 @@ const { PieceTable } = await import(dist('models && skills/core/open-model/token
 const { OpenModel } = await import(dist('models && skills/core/open-model/model.js'));
 const { chatIds } = await import(dist('models && skills/core/open-model/chat-format.js'));
 const { turnsFromHistory, cleanAppLines, chosenModel } = await import(dist('models && skills/core/open-model/open-brain.js'));
-const awaitedIslands = await import(dist('models && skills/core/open-model/islands.js'));
 
 /** Deterministic pseudo-random numbers. */
 function rng(seed) {
@@ -119,7 +118,7 @@ function byteChars() {
   return Array.from({ length: 256 }, (_, b) => (keep.includes(b) ? String.fromCharCode(b) : String.fromCharCode(256 + extra++)));
 }
 
-/** A tiny random Qwen3-shaped model, as a GGUF file. With `moe`, the same model with its feed-forward copied into `moe.experts` identical expert islands. */
+/** A tiny random Qwen3-shaped model, as a GGUF file. With `moe`, the same model with its feed-forward copied into `moe.experts` identical experts. */
 function tinyModel(file, moe = null) {
   const r = rng(7);
   const bytes = byteChars();
@@ -303,28 +302,151 @@ test('NEUROCLAW_OPEN_MODEL chooses the model or turns it off', () => {
   }
 });
 
-test('a mixture of experts becomes islands that add into one output: identical islands answer exactly like the dense model', () => {
-  const { growIsland, listIslands } = awaitedIslands;
-  assert.ok(existsSync(path.join(moeDir, 'islands', 'blk.0', 'expert.000', 'gate.txt')), 'each expert is its own folder');
-  assert.equal(listIslands(moeDir, 1).length, 4);
+test('each expert becomes an island in its own folder, and identical islands answer exactly like the dense model', () => {
+  assert.ok(existsSync(path.join(moeDir, 'islands', 'blk.0', 'expert.000', 'gate.txt')), 'each expert is its own island folder');
+  assert.ok(existsSync(path.join(moeDir, 'islands', 'blk.1', 'expert.003', 'island.txt')));
   const dense = new OpenModel(modelDir, { threads: 1 });
   const moe = new OpenModel(moeDir, { threads: 1 });
   const text = 'hello world hello world';
   const a = dense.score(text), b = moe.score(text);
-  assert.ok(Math.abs(a.nll - b.nll) < 1e-3, `dense ${a.nll} vs islands ${b.nll}`);
+  assert.ok(Math.abs(a.nll - b.nll) < 1e-3, `dense ${a.nll} vs experts ${b.nll}`);
   const prompt = [5, 9, 40, 41, 77, 100];
   assert.equal(moe.generate(prompt, { maxTokens: 10, temperature: 0, repeatPenalty: 1 }).text, dense.generate(prompt, { maxTokens: 10, temperature: 0, repeatPenalty: 1 }).text);
   const uses = moe.islandUses();
   assert.equal(uses.length, 2);
+  assert.equal(uses[0].length, 4);
   assert.ok(uses[0].reduce((s, i) => s + i.uses, 0) > 0, 'the router sends pieces to islands');
   dense.close();
-  // a grown island is silent: the answers do not change at all
-  const before = moe.score(text);
   moe.close();
-  const grown = growIsland(moeDir, 0);
-  assert.ok(existsSync(path.join(grown, 'island.txt')) && readFileSync(path.join(grown, 'island.txt'), 'utf8').includes('bias -1000000000'));
-  const after = new OpenModel(moeDir, { threads: 1 });
-  assert.equal(after.islandUses()[0].length, 5);
-  assert.equal(after.score(text).nll, before.nll);
-  after.close();
+});
+
+// ---- Kimi: read safetensors by byte range while downloading, shrink as it arrives ----
+
+const { readSafetensorsHeader, fileSource, dequantMxfp4, floatToHalf, halfToFloat, FP4_VALUES } = await import(dist('models && skills/core/open-model/safetensors.js'));
+const { convertKimi, kimiTarget } = await import(dist('models && skills/core/open-model/kimi-convert.js'));
+const { readMatrixFileInto } = await import(dist('models && skills/core/open-model/text-weights.js'));
+
+/** A safetensors file from [{name, dtype, shape, bytes}]. */
+function safetensors(file, tensors) {
+  const header = {};
+  let at = 0;
+  for (const t of tensors) { header[t.name] = { dtype: t.dtype, shape: t.shape, data_offsets: [at, at + t.bytes.length] }; at += t.bytes.length; }
+  const json = Buffer.from(JSON.stringify(header));
+  const len = Buffer.alloc(8); len.writeBigUInt64LE(BigInt(json.length));
+  writeFileSync(file, Buffer.concat([len, json, ...tensors.map((t) => Buffer.from(t.bytes.buffer, t.bytes.byteOffset, t.bytes.byteLength))]));
+}
+function bf16(values) {
+  const f = Float32Array.from(values), u = new Uint32Array(f.buffer), out = new Uint16Array(f.length);
+  for (let i = 0; i < f.length; i++) out[i] = u[i] >>> 16;
+  return new Uint8Array(out.buffer);
+}
+function mxfp4(rows, cols, rand) {
+  const packed = new Uint8Array(rows * cols / 2), scales = new Uint8Array(rows * cols / 32);
+  for (let i = 0; i < packed.length; i++) packed[i] = Math.floor(rand() * 256);
+  for (let i = 0; i < scales.length; i++) scales[i] = 120 + Math.floor(rand() * 6);
+  return { packed, scales };
+}
+
+test('float16 and 4-bit float helpers are exact where they should be', () => {
+  for (const x of [0, 1, -2.5, 65504, 3.140625, 2 ** -24]) assert.equal(halfToFloat(floatToHalf(x)), x);
+  assert.ok(Math.abs(halfToFloat(floatToHalf(0.0001)) - 0.0001) < 1e-7);
+  assert.equal(halfToFloat(floatToHalf(1.5)), 1.5);
+  assert.equal(halfToFloat(floatToHalf(-0.375)), -0.375);
+  const v = dequantMxfp4(Uint8Array.from([0x21, 0xf9]), Uint8Array.from([128]), 1, 32);
+  assert.deepEqual([...v.slice(0, 4)], [1, 2, -1, -12]); // low half first; 2^(128-127)=2
+});
+
+test('Kimi converter: pulls tensors by byte range over HTTP, keeps experts as islands, and carries on after a stop', async () => {
+  const { createServer } = await import('node:http');
+  const root = mkdtempSync(path.join(tmpdir(), 'kimi-src-'));
+  const out = mkdtempSync(path.join(tmpdir(), 'kimi-out-'));
+  const rand = rng(7);
+  const R = 64, C = 128;
+  const g0 = mxfp4(R, C, rand), u0 = mxfp4(R, C, rand), d0 = mxfp4(C, R, rand), g1 = mxfp4(R, C, rand);
+  const qproj = Array.from({ length: 96 * 64 }, () => rand() - 0.5);
+  const P = 'language_model.model.layers';
+  safetensors(path.join(root, 'model-00001-of-00002.safetensors'), [
+    { name: 'language_model.model.embed_tokens.weight', dtype: 'BF16', shape: [96, 64], bytes: bf16(qproj) },
+    { name: `${P}.0.self_attn.q_proj.weight`, dtype: 'BF16', shape: [96, 64], bytes: bf16(qproj) },
+    { name: `${P}.0.input_layernorm.weight`, dtype: 'F32', shape: [64], bytes: new Uint8Array(Float32Array.from({ length: 64 }, (_, i) => i / 8).buffer) },
+    { name: `${P}.0.self_attn.q_conv1d.weight`, dtype: 'BF16', shape: [8, 1, 4], bytes: bf16(Array.from({ length: 32 }, (_, i) => i - 16)) },
+    { name: 'vision_tower.patch.weight', dtype: 'BF16', shape: [4, 4], bytes: bf16(new Array(16).fill(1)) },
+  ]);
+  safetensors(path.join(root, 'model-00002-of-00002.safetensors'), [
+    { name: `${P}.1.block_sparse_moe.experts.0.w1.weight_packed`, dtype: 'U8', shape: [R, C / 2], bytes: g0.packed },
+    { name: `${P}.1.block_sparse_moe.experts.0.w1.weight_scale`, dtype: 'U8', shape: [R, C / 32], bytes: g0.scales },
+    { name: `${P}.1.block_sparse_moe.experts.0.w3.weight_packed`, dtype: 'U8', shape: [R, C / 2], bytes: u0.packed },
+    { name: `${P}.1.block_sparse_moe.experts.0.w3.weight_scale`, dtype: 'U8', shape: [R, C / 32], bytes: u0.scales },
+    { name: `${P}.1.block_sparse_moe.experts.0.w2.weight_packed`, dtype: 'U8', shape: [C, R / 2], bytes: d0.packed },
+    { name: `${P}.1.block_sparse_moe.experts.0.w2.weight_scale`, dtype: 'U8', shape: [C, R / 32], bytes: d0.scales },
+    { name: `${P}.1.block_sparse_moe.experts.1.w1.weight_packed`, dtype: 'U8', shape: [R, C / 2], bytes: g1.packed },
+    { name: `${P}.1.block_sparse_moe.experts.1.w1.weight_scale`, dtype: 'U8', shape: [R, C / 32], bytes: g1.scales },
+  ]);
+  const weightMap = {};
+  for (const f of ['model-00001-of-00002.safetensors', 'model-00002-of-00002.safetensors']) {
+    for (const n of (await readSafetensorsHeader(fileSource(path.join(root, f)))).keys()) weightMap[n] = f;
+  }
+  writeFileSync(path.join(root, 'model.safetensors.index.json'), JSON.stringify({ weight_map: weightMap }));
+  writeFileSync(path.join(root, 'config.json'), '{"model_type":"kimi_k31"}');
+  writeFileSync(path.join(root, 'tiktoken.model'), 'IQ== 0\n');
+
+  // A server that answers byte ranges, like the one the weights are published on.
+  let ranged = 0, whole = 0;
+  const server = createServer((req, res) => {
+    const file = path.join(root, decodeURIComponent(req.url.slice(1)));
+    if (!existsSync(file)) { res.writeHead(404); res.end(); return; }
+    const data = readFileSync(file);
+    const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range ?? '');
+    if (m) { ranged++; const a = Number(m[1]), b = Math.min(Number(m[2]), data.length - 1); res.writeHead(206, { 'content-length': b - a + 1 }); res.end(data.subarray(a, b + 1)); }
+    else { whole++; res.writeHead(200); res.end(data); }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const source = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    assert.equal(kimiTarget('vision_tower.patch.weight'), null);
+    assert.deepEqual(kimiTarget(`${P}.3.block_sparse_moe.experts.12.w2.weight_scale`), { kind: 'expert', layer: 3, expert: 12, part: 'down', field: 'scale' });
+
+    // A trial run of layer 1 only, then everything: the second run does not fetch layer 1 again.
+    const first = await convertKimi({ source, out, layers: [1] });
+    assert.equal(first.done, false);
+    assert.equal(first.tensorsWritten, 5); // the embedding (outside any layer), gate/up/down of island 0, gate of island 1
+    const isl0 = path.join(out, 'islands', 'blk.1', 'expert.000');
+    assert.ok(existsSync(path.join(isl0, 'island.txt')));
+
+    // mx4 keeps Kimi's numbers bit for bit.
+    const q = new Int8Array(R * C), s = new Float32Array(R * C / 32);
+    readMatrixFileInto(path.join(isl0, 'gate.txt'), q, s);
+    const want = dequantMxfp4(g0.packed, g0.scales, R, C);
+    for (let i = 0; i < want.length; i++) assert.ok(q[i] * s[i >> 5] === want[i], `value ${i}`);
+
+    const requestsBefore = ranged;
+    const second = await convertKimi({ source, out });
+    assert.equal(second.done, true);
+    assert.ok(existsSync(path.join(out, 'CONVERTED.txt')));
+    assert.equal(second.tensorsSkipped, 5, 'what is already written is not fetched again');
+    assert.ok(!existsSync(path.join(out, 'weights', 'patch.weight.txt')) && !existsSync(path.join(out, 'weights', 'vision_tower.patch.weight.txt')), 'the picture parts are left out');
+    // Only the first file was read this time (its header, then one window of tensors).
+    assert.ok(ranged - requestsBefore <= 3, `${ranged - requestsBefore} range requests`);
+    assert.equal(readVector(out, 'blk.0.input_layernorm.weight')[8], 1);
+    assert.equal(readVector(out, 'blk.0.self_attn.q_conv1d.weight').length, 32);
+    const qp = new Int8Array(96 * 64), qs = new Float32Array(96 * 2);
+    readMatrixInto(out, 'blk.0.self_attn.q_proj.weight', qp, qs);
+    for (let i = 0; i < qp.length; i++) assert.ok(Math.abs(qp[i] * qs[i >> 5] - qproj[i]) < 0.01);
+    assert.ok(readFileSync(path.join(out, 'tiktoken.model'), 'utf8').startsWith('IQ=='), 'the piece table is copied as text');
+
+    // 2-bit islands: smaller, and close to Kimi's numbers.
+    const out2 = mkdtempSync(path.join(tmpdir(), 'kimi-q2-'));
+    await convertKimi({ source, out: out2, experts: 'q2', layers: [1] });
+    const gate2 = path.join(out2, 'islands', 'blk.1', 'expert.000', 'gate.txt');
+    readMatrixFileInto(gate2, q, s);
+    let err = 0, ref = 0;
+    for (let i = 0; i < want.length; i++) { err += (q[i] * s[i >> 5] - want[i]) ** 2; ref += want[i] ** 2; }
+    assert.ok(err / ref < 0.25, `2-bit relative error ${err / ref}`);
+    assert.ok(readFileSync(gate2).length < readFileSync(path.join(isl0, 'gate.txt')).length * 0.8, '2-bit files are smaller');
+    rmSync(out2, { recursive: true, force: true });
+  } finally {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
+  }
 });

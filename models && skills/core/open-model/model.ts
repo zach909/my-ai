@@ -20,15 +20,15 @@ import { existsSync, readdirSync } from "node:fs";
 import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
 interface Mat { w: number; s: number; rows: number; cols: number }
-/** One expert island: its own gate+up and down matrices, its folder, and how the router reaches it. */
+/** One island (one of the model's experts): its gate+up and down matrices and its folder. */
 interface Island { dir: string; info: IslandInfo; gateUp: Mat; down: Mat; uses: number }
 interface Layer {
   attnNorm: Float32Array; ffnNorm: Float32Array; qNorm: Float32Array | null; kNorm: Float32Array | null;
   qkv: Mat; o: Mat;
   /** Dense models: one feed-forward block. */
   gateUp: Mat | null; down: Mat | null;
-  /** Mixture-of-experts models: the router (one row per island) and the islands. */
-  router: Mat | null; islands: Island[];
+  /** Mixture-of-experts models: the router (one row per expert) and the experts. */
+  router: Mat | null; experts: Island[];
   kCache: Float32Array; vCache: Float32Array;
 }
 
@@ -98,22 +98,22 @@ export class OpenModel {
     let top = 0;
     const take = (bytes: number) => { const at = top; top += Math.ceil(bytes / 64) * 64; return at; };
     const mat = (rows: number, cols: number): Mat => ({ rows, cols, w: take(rows * cols), s: take((rows * cols / GROUP) * 4) });
-    const plan: Array<{ qkv: Mat; o: Mat; gateUp: Mat | null; down: Mat | null; router: Mat | null; islands: Island[] }> = [];
+    const plan: Array<{ qkv: Mat; o: Mat; gateUp: Mat | null; down: Mat | null; router: Mat | null; experts: Island[] }> = [];
     for (let l = 0; l < c.layers; l++) {
-      const islands: Island[] = [];
+      const experts: Island[] = [];
       if (moe) {
         const root = path.join(dir, "islands", `blk.${l}`);
         const names = existsSync(root) ? readdirSync(root).filter((n) => n.startsWith("expert.")).sort() : [];
         for (const n of names) {
           const idir = path.join(root, n);
-          islands.push({ dir: idir, info: readIsland(idir), gateUp: mat(2 * effn, c.dim), down: mat(c.dim, effn), uses: 0 });
+          experts.push({ dir: idir, info: readIsland(idir), gateUp: mat(2 * effn, c.dim), down: mat(c.dim, effn), uses: 0 });
         }
-        if (islands.length === 0) throw new Error(`layer ${l} has no expert islands`);
+        if (experts.length === 0) throw new Error(`layer ${l} has no experts`);
       }
       plan.push({
         qkv: mat(qDim + 2 * kvDim, c.dim), o: mat(c.dim, qDim),
         gateUp: moe ? null : mat(2 * c.ffnDim, c.dim), down: moe ? null : mat(c.dim, c.ffnDim),
-        router: moe ? mat(c.experts, c.dim) : null, islands,
+        router: moe ? mat(c.experts, c.dim) : null, experts,
       });
     }
     const [vocabRows] = matrixShape(dir, "token_embd.weight");
@@ -166,9 +166,8 @@ export class OpenModel {
         load(p.gateUp, `${b}ffn_up.weight`, c.ffnDim);
         load(p.down, `${b}ffn_down.weight`);
       } else {
-        // The router has one row per island the model came with; a grown island adds no row (its score is its bias).
         load(p.router!, `${b}ffn_gate_inp.weight`);
-        for (const isl of p.islands) {
+        for (const isl of p.experts) {
           loadFile(isl.gateUp, path.join(isl.dir, "gate.txt"), 0);
           loadFile(isl.gateUp, path.join(isl.dir, "up.txt"), effn);
           loadFile(isl.down, path.join(isl.dir, "down.txt"));
@@ -194,14 +193,14 @@ export class OpenModel {
     for (let i = 0; i < c.headDim / 2; i++) this.ropeInv[i] = Math.pow(c.ropeBase, (-2 * i) / c.headDim);
   }
 
-  /** How often each island answered since loading, per layer. */
-  islandUses(): Array<Array<{ index: number; uses: number; bias: number; origin: string }>> {
-    return this.layers.map((L) => L.islands.map((i) => ({ index: i.info.index, uses: i.info.uses + i.uses, bias: i.info.bias, origin: i.info.origin })));
+  /** How often each expert answered, per layer. */
+  islandUses(): Array<Array<{ index: number; uses: number }>> {
+    return this.layers.map((L) => L.experts.map((i) => ({ index: i.info.index, uses: i.info.uses + i.uses })));
   }
 
   /** Write the use counts into each island.txt. */
   saveIslandUses(): void {
-    for (const L of this.layers) for (const i of L.islands) {
+    for (const L of this.layers) for (const i of L.experts) {
       i.info = { ...i.info, uses: i.info.uses + i.uses };
       i.uses = 0;
       writeIsland(i.dir, i.info);
@@ -388,9 +387,8 @@ export class OpenModel {
 
   /**
    * The mixture-of-experts feed-forward: each piece is scored by the router,
-   * its best `expertsUsed` islands answer, and their answers are added into
+   * its best `expertsUsed` experts answer, and their answers are added into
    * the same output, weighted by the router's softmax over the chosen ones.
-   * Islands never see each other; each is its own pair of matrices.
    */
   private islandsForward(L: Layer, xs: Float32Array[], rs: number): void {
     const c = this.config;
@@ -401,9 +399,9 @@ export class OpenModel {
     for (let t = 0; t < n; t++) this.quantizeRow(normed[t], t, dim);
     this.mm(L.router!, n);
     const routerRows = L.router!.rows;
-    const chosen: Array<Array<[number, number]>> = []; // per piece: [island, weight]
+    const chosen: Array<Array<[number, number]>> = []; // per piece: [expert, weight]
     for (let t = 0; t < n; t++) {
-      const scores = L.islands.map((isl) => (isl.info.index < routerRows ? F[y0 + t * routerRows + isl.info.index] : 0) + isl.info.bias);
+      const scores = L.experts.map((e) => F[y0 + t * routerRows + e.info.index]);
       const order = scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).slice(0, Math.min(k, scores.length));
       const max = scores[order[0]];
       const e = order.map((i) => Math.exp(scores[i] - max));
@@ -412,11 +410,11 @@ export class OpenModel {
     }
     const out = xs.map(() => new Float32Array(dim));
     const act = new Float32Array(effn);
-    for (let i = 0; i < L.islands.length; i++) {
+    for (let i = 0; i < L.experts.length; i++) {
       const who: Array<[number, number]> = [];
       for (let t = 0; t < n; t++) for (const [isl, w] of chosen[t]) if (isl === i) who.push([t, w]);
       if (who.length === 0) continue;
-      const isl = L.islands[i];
+      const isl = L.experts[i];
       isl.uses += who.length;
       who.forEach(([t], row) => this.quantizeRow(normed[t], row, dim));
       this.mm(isl.gateUp, who.length);

@@ -14,8 +14,8 @@
  *   neuroclaw-weights 1
  *   name blk.0.attn_q.weight
  *   shape 2048 1024                (rows, columns; a vector has one number)
- *   encoding q8g32 | f32
- *   scales <base64 of float32>     (q8g32 only: one scale per 32 values)
+ *   encoding q8g32 | mx4g32 | q2g64 | f32
+ *   scales <base64>                (matrices only, see below)
  *   values
  *   <one line per row>
  *
@@ -25,20 +25,28 @@
  * gigabytes and take minutes to parse, while base64 is still text (any
  * editor, diff or grep opens it) at 4/3 the size of the bytes it holds.
  *
- * Every matrix is stored at 8 bits per weight with one float scale per 32
- * weights, the same precision the math kernel (kernel.ts) multiplies in.
+ * Matrix encodings:
+ *   q8g32   8-bit integers, one float32 scale per 32 (what the kernel multiplies in)
+ *   mx4g32  4-bit floats, two per byte (even column in the low half), one
+ *           power-of-two exponent byte per 32: Kimi's experts exactly as
+ *           published, so nothing is lost. Loads into 8 bits exactly.
+ *   q2g64   2-bit codes, four per byte (first column in the lowest bits),
+ *           one float16 step and float16 minimum per 64: value = min + code*step.
+ *           For when the disk cannot hold 4 bits.
+ * mx4g32 and q2g64 are turned into q8g32 when loaded (readMatrixFileInto).
  */
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { GROUP } from "./kernel.js";
 import { readGguf, readTensorF32, elementCount, type GgufFile } from "./gguf.js";
+import { FP4_VALUES, floatToHalf, halfToFloat } from "./safetensors.js";
 
 export const FORMAT_LINE = "neuroclaw-weights 1";
 
 export interface TensorText {
   name: string;
   shape: number[];
-  encoding: "q8g32" | "f32";
+  encoding: "q8g32" | "mx4g32" | "q2g64" | "f32";
 }
 
 /** Quantize `rows` rows of `cols` floats to int8 + one scale per 32 values. */
@@ -123,7 +131,7 @@ export interface ModelConfig {
   residualScale: number;
   attnScale: number;
   logitScale: number;
-  /** Mixture of experts: how many expert islands per layer (0 = a dense model) and how many answer each piece. */
+  /** Mixture of experts: how many experts per layer (0 = a dense model) and how many answer each piece. */
   experts: number;
   expertsUsed: number;
   expertFfnDim: number;
@@ -183,7 +191,7 @@ export const SUPPORTED_ARCHITECTURES = ["qwen3", "qwen3moe", "granitemoe", "gran
 /** Mixture-of-experts tensors in a GGUF file: each holds every expert of one layer, stacked. */
 const EXPERT_TENSORS: Array<[string, string]> = [["ffn_gate_exps", "gate"], ["ffn_up_exps", "up"], ["ffn_down_exps", "down"]];
 
-/** The folder of one expert island: islands/blk.<layer>/expert.<index>/ */
+/** The folder of one island (one of the model's experts): islands/blk.<layer>/expert.<index>/ */
 export function islandDir(modelDir: string, layer: number, index: number): string {
   return path.join(modelDir, "islands", `blk.${layer}`, `expert.${String(index).padStart(3, "0")}`);
 }
@@ -249,7 +257,7 @@ export function convertGgufToText(ggufPath: string, dir: string, source: string,
   for (const t of f.tensors.values()) {
     const exp = /^blk\.(\d+)\.(ffn_gate_exps|ffn_up_exps|ffn_down_exps)\.weight$/.exec(t.name);
     if (exp) {
-      // One stacked tensor -> one file per expert island.
+      // One stacked tensor -> one island folder per expert, so islands can be read from disk one at a time.
       const layer = Number(exp[1]);
       const part = EXPERT_TENSORS.find(([g]) => g === exp[2])![1];
       const cols = t.dims[0];
@@ -259,7 +267,7 @@ export function convertGgufToText(ggufPath: string, dir: string, source: string,
         const dir = islandDir(partial, layer, e);
         mkdirSync(dir, { recursive: true });
         writeMatrix(dir, part, rowsPer, cols, (start, n) => readTensorF32(f, t.name, e * rowsPer + start, n));
-        if (part === "gate") writeIsland(dir, { layer, index: e, origin: `expert ${e} of ${config.name}`, bias: 0, uses: 0 });
+        if (part === "gate") writeIsland(dir, { layer, index: e, uses: 0 });
       }
       done++;
       continue;
@@ -279,13 +287,10 @@ export function convertGgufToText(ggufPath: string, dir: string, source: string,
   return config;
 }
 
-/** What island.txt holds: where the island sits and how it is reached. */
+/** What island.txt holds: which expert of the published model this island is, and how often it has answered. */
 export interface IslandInfo {
   layer: number;
   index: number;
-  origin: string;
-  /** Added to the router's score for this island. A grown island starts far below zero: silent until trained. */
-  bias: number;
   /** How many pieces it has answered (counted by the runner, saved on request). */
   uses: number;
 }
@@ -300,7 +305,7 @@ export function readIsland(dir: string): IslandInfo {
     const i = line.indexOf(" ");
     if (i > 0) raw[line.slice(0, i)] = line.slice(i + 1).trim();
   }
-  return { layer: Number(raw.layer), index: Number(raw.index), origin: raw.origin ?? "", bias: Number(raw.bias ?? 0), uses: Number(raw.uses ?? 0) };
+  return { layer: Number(raw.layer), index: Number(raw.index), uses: Number(raw.uses ?? 0) };
 }
 
 /** The header of a tensor file plus where its values start. */
@@ -329,7 +334,7 @@ export function readVector(dir: string, name: string): Float32Array {
   const { header, valuesAt } = parseHeader(buf);
   if (header.encoding !== "f32") throw new Error(`${name}: expected f32, got ${header.encoding}`);
   const nums = buf.toString("latin1", valuesAt).trim().split(/\s+/).map(Number);
-  const n = Number(header.shape);
+  const n = header.shape.split(" ").reduce((a, b) => a * Number(b), 1);
   if (nums.length !== n) throw new Error(`${name}: expected ${n} numbers, read ${nums.length}`);
   return Float32Array.from(nums);
 }
@@ -363,27 +368,155 @@ export function readMatrixInto(dir: string, name: string, q: Int8Array, scales: 
   return readMatrixFileInto(path.join(dir, "weights", `${name}.txt`), q, scales);
 }
 
-/** readMatrixInto for a file anywhere (an island's gate.txt, up.txt, down.txt). */
+/** readMatrixInto for a file anywhere (an expert's gate.txt, up.txt, down.txt). */
 export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Array): [number, number] {
   const name = path.basename(file);
   const buf = readFileSync(file);
   const { header, valuesAt } = parseHeader(buf);
-  if (header.encoding !== "q8g32") throw new Error(`${name}: expected q8g32, got ${header.encoding}`);
+  const enc = header.encoding;
+  if (enc !== "q8g32" && enc !== "mx4g32" && enc !== "q2g64") throw new Error(`${name}: expected a matrix, got ${enc}`);
   const [rows, cols] = header.shape.split(" ").map(Number);
   if (q.length < rows * cols || scales.length < (rows * cols) / GROUP) throw new Error(`${name}: target too small`);
   const sb = Buffer.from(header.scales, "base64");
-  if (sb.length !== (rows * cols / GROUP) * 4) throw new Error(`${name}: scales line has the wrong length`);
-  new Uint8Array(scales.buffer, scales.byteOffset, sb.length).set(sb);
-  const target = Buffer.from(q.buffer, q.byteOffset, rows * cols);
+  const rowBytes = enc === "q8g32" ? cols : enc === "mx4g32" ? cols / 2 : cols / 4;
+  const wantScales = enc === "q8g32" ? (rows * cols / GROUP) * 4 : enc === "mx4g32" ? rows * cols / 32 : (rows * cols / 64) * 4;
+  if (sb.length !== wantScales) throw new Error(`${name}: scales line has the wrong length`);
+  const raw = enc === "q8g32" ? Buffer.from(q.buffer, q.byteOffset, rows * cols) : Buffer.alloc(rows * rowBytes);
   let pos = valuesAt;
   for (let r = 0; r < rows; r++) {
     let nl = buf.indexOf(10, pos);
     if (nl < 0) nl = buf.length;
-    const written = target.write(buf.toString("latin1", pos, nl), r * cols, cols, "base64");
-    if (written !== cols) throw new Error(`${name}: row ${r} has ${written} values, expected ${cols}`);
+    const written = raw.write(buf.toString("latin1", pos, nl), r * rowBytes, rowBytes, "base64");
+    if (written !== rowBytes) throw new Error(`${name}: row ${r} has ${written} bytes, expected ${rowBytes}`);
     pos = nl + 1;
   }
+  if (enc === "q8g32") {
+    new Uint8Array(scales.buffer, scales.byteOffset, sb.length).set(sb);
+  } else if (enc === "mx4g32") {
+    // Every 4-bit float doubled is a whole number from -12 to 12, so this is exact.
+    for (let g = 0; g < (rows * cols) / 32; g++) {
+      const e = sb[g];
+      scales[g] = e === 255 ? 0 : 2 ** (e - 128);
+      for (let k = 0; k < 16; k++) {
+        const b = raw[g * 16 + k];
+        q[g * 32 + 2 * k] = 2 * FP4_VALUES[b & 15];
+        q[g * 32 + 2 * k + 1] = 2 * FP4_VALUES[b >> 4];
+      }
+    }
+  } else {
+    const dv = new DataView(sb.buffer, sb.byteOffset, sb.length);
+    const vals = new Float32Array(32);
+    for (let g = 0; g < (rows * cols) / 32; g++) {
+      const big = g >> 1;
+      const step = halfToFloat(dv.getUint16(big * 4, true)), min = halfToFloat(dv.getUint16(big * 4 + 2, true));
+      let max = 0;
+      for (let k = 0; k < 32; k++) {
+        const i = g * 32 + k;
+        const v = min + step * ((raw[i >> 2] >> ((i & 3) * 2)) & 3);
+        vals[k] = v;
+        if (Math.abs(v) > max) max = Math.abs(v);
+      }
+      const s = max / 127;
+      scales[g] = s;
+      const inv = s > 0 ? 1 / s : 0;
+      for (let k = 0; k < 32; k++) q[g * 32 + k] = Math.round(vals[k] * inv);
+    }
+  }
   return [rows, cols];
+}
+
+/** Write a matrix file whose rows are already encoded: `rowsRaw` holds rows*rowBytes bytes. */
+function writeEncodedMatrix(file: string, name: string, rows: number, cols: number, encoding: string, scales: Uint8Array, rowsRaw: Uint8Array): void {
+  const rowBytes = rowsRaw.length / rows;
+  const tmp = `${file}.part`;
+  const fd = openSync(tmp, "w");
+  try {
+    writeAll(fd, `${FORMAT_LINE}\nname ${name}\nshape ${rows} ${cols}\nencoding ${encoding}\nscales ${Buffer.from(scales.buffer, scales.byteOffset, scales.byteLength).toString("base64")}\nvalues\n`);
+    const raw = Buffer.from(rowsRaw.buffer, rowsRaw.byteOffset, rowsRaw.byteLength);
+    const BATCH = 256;
+    for (let r = 0; r < rows; r += BATCH) {
+      const lines: string[] = [];
+      for (let i = r; i < Math.min(rows, r + BATCH); i++) lines.push(raw.toString("base64", i * rowBytes, (i + 1) * rowBytes));
+      writeAll(fd, lines.join("\n") + "\n");
+    }
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, file);
+}
+
+/** Store 4-bit floats exactly as published: `packed` is rows*cols/2 bytes, `exps` one exponent byte per 32. */
+export function writeMx4Matrix(file: string, name: string, rows: number, cols: number, packed: Uint8Array, exps: Uint8Array): void {
+  if (cols % 32 !== 0 || packed.length !== (rows * cols) / 2 || exps.length !== (rows * cols) / 32) throw new Error(`${name}: not MXFP4 of shape ${rows}x${cols}`);
+  writeEncodedMatrix(file, name, rows, cols, "mx4g32", exps, packed);
+}
+
+/** Quantize floats to 2 bits per weight with a step and a minimum per 64, and write them. */
+export function writeQ2Matrix(file: string, name: string, rows: number, cols: number, src: Float32Array): void {
+  if (cols % 64 !== 0) throw new Error(`${name}: 2-bit needs a multiple of 64 columns, got ${cols}`);
+  const groups = (rows * cols) / 64;
+  const raw = new Uint8Array((rows * cols) / 4);
+  const meta = new Uint8Array(groups * 4);
+  const dv = new DataView(meta.buffer);
+  const code = new Uint8Array(64);
+  for (let g = 0; g < groups; g++) {
+    const o = g * 64;
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < 64; k++) { const v = src[o + k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    let min = lo, step = (hi - lo) / 3;
+    // A few rounds of: pick codes, then the best step and minimum for those codes (least squares).
+    for (let round = 0; round < 4; round++) {
+      const inv = step > 0 ? 1 / step : 0;
+      let n = 0, sc = 0, scc = 0, sv = 0, svc = 0;
+      for (let k = 0; k < 64; k++) {
+        const v = src[o + k];
+        const c = Math.max(0, Math.min(3, Math.round((v - min) * inv)));
+        code[k] = c;
+        n++; sc += c; scc += c * c; sv += v; svc += v * c;
+      }
+      const det = n * scc - sc * sc;
+      if (det <= 0) break;
+      step = (n * svc - sc * sv) / det;
+      min = (sv - step * sc) / n;
+      if (!(step > 0)) { step = (hi - lo) / 3; min = lo; break; }
+    }
+    const hs = floatToHalf(step), hm = floatToHalf(min);
+    dv.setUint16(g * 4, hs, true);
+    dv.setUint16(g * 4 + 2, hm, true);
+    const s = halfToFloat(hs), m = halfToFloat(hm);
+    const inv = s > 0 ? 1 / s : 0;
+    for (let k = 0; k < 64; k++) {
+      const c = Math.max(0, Math.min(3, Math.round((src[o + k] - m) * inv)));
+      const i = o + k;
+      raw[i >> 2] |= c << ((i & 3) * 2);
+    }
+  }
+  writeEncodedMatrix(file, name, rows, cols, "q2g64", meta, raw);
+}
+
+/**
+ * writeMatrix for rows that arrive over time (a download): rows are read in
+ * chunks through `rowsAt`, quantized to q8g32 and kept until the scales line
+ * can be written. Memory is one byte per weight of this matrix.
+ */
+export async function writeMatrixAsync(file: string, name: string, rows: number, cols: number, rowsAt: (start: number, count: number) => Promise<Float32Array>, chunkRows = 2048): Promise<void> {
+  const q = new Int8Array(rows * cols);
+  const scales = new Float32Array((rows * cols) / GROUP);
+  for (let start = 0; start < rows; start += chunkRows) {
+    const n = Math.min(chunkRows, rows - start);
+    const part = quantizeRows(await rowsAt(start, n), n, cols);
+    q.set(part.q, start * cols);
+    scales.set(part.scales, (start * cols) / GROUP);
+  }
+  writeEncodedMatrix(file, name, rows, cols, "q8g32", new Uint8Array(scales.buffer), new Uint8Array(q.buffer));
+}
+
+/** A vector (or any small tensor) as decimal text, keeping its full shape. */
+export function writeVectorFile(file: string, name: string, shape: number[], v: Float32Array): void {
+  const nums: string[] = [];
+  for (const x of v) nums.push(String(x));
+  writeFileSync(`${file}.part`, [FORMAT_LINE, `name ${name}`, `shape ${shape.join(" ")}`, "encoding f32", "values", nums.join(" ")].join("\n") + "\n");
+  renameSync(`${file}.part`, file);
 }
 
 export function readTokens(dir: string): string[] {
