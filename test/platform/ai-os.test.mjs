@@ -152,7 +152,10 @@ test('the systemd unit is accepted by the real systemd parser, with an awkward i
     writeFileSync(good, p.files[0].content);
     const r = spawnSync('systemd-analyze', ['verify', '--man=no', good], { encoding: 'utf8' });
     assert.equal(r.status, 0, `systemd rejected the unit:\n${r.stdout}${r.stderr}`);
-    assert.equal((r.stdout + r.stderr).trim(), '', 'and had no warnings about it');
+    // verify also loads the host's own units (e.g. the CI runner's xfs_scrub warning about CPUAccounting=); only
+    // lines about our unit count.
+    const ours = (r.stdout + r.stderr).split('\n').filter((l) => l.trim() && !/^\/(usr\/lib|lib|etc|run)\/systemd\//.test(l));
+    assert.deepEqual(ours, [], 'and had no warnings about it');
     const bad = path.join(dir, 'bad.service');
     writeFileSync(bad, '[Service]\nExecStart=relative/path\n');
     assert.notEqual(spawnSync('systemd-analyze', ['verify', '--man=no', bad], { encoding: 'utf8' }).status, 0, 'the check can fail, so passing means something');

@@ -114,7 +114,7 @@ test('settings: tabs switch by tap and by keyboard, and every section loads with
   try {
     await pg.waitFor('document.querySelector("#panel h2")');
     const ids = await pg.eval('[...document.querySelectorAll("[role=tab]")].map((b) => b.dataset.id)');
-    assert.deepEqual(ids, ['general', 'updates', 'remote', 'access', 'aios', 'safety', 'data', 'modules', 'about']);
+    assert.deepEqual(ids, ['general', 'updates', 'remote', 'sources', 'access', 'aios', 'safety', 'data', 'modules', 'about']);
     for (const id of ids) {
       await pg.click(`#tab-${id}`);
       await pg.waitFor(`document.querySelector("#tab-${id}").getAttribute("aria-selected") === "true" && document.querySelector("#panel h2") && !document.querySelector("#panel .banner[role=alert]")`, 10000);

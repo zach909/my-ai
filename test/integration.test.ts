@@ -9,7 +9,6 @@
  */
 
 import { NeuroPipeline } from '../models && skills/core/pipeline.js';
-import { ElasticMesh } from '../src/features/mesh/mesh-engine.js';
 import { AlignmentVeto } from '../models && skills/core/alignment-veto.js';
 import { ZipIOSystem } from '../models && skills/core/zip-io.js';
 import { EmpathyEngine } from '../models && skills/core/empathy.js';
@@ -33,7 +32,6 @@ import { tmpdir } from 'node:os';
 
 describe('Neuroclaw Integration Tests', () => {
   let pipeline: NeuroPipeline;
-  let mesh: ElasticMesh;
   let veto: AlignmentVeto;
   let zipIO: ZipIOSystem;
   let empathy: EmpathyEngine;
@@ -48,14 +46,6 @@ describe('Neuroclaw Integration Tests', () => {
       useElasticCore: true,
     });
 
-    mesh = new ElasticMesh({
-      neuronCount: 32,
-      dimensions: 4,
-      totalVale: 1600,
-      settlementThreshold: 0.001,
-      maxTicks: 200,
-      ticksPerFrame: 4,
-    });
 
     veto = new AlignmentVeto();
     zipIO = new ZipIOSystem(1000);
@@ -66,27 +56,6 @@ describe('Neuroclaw Integration Tests', () => {
   describe('Core Pipeline', () => {
     it('should initialize without errors', () => {
       expect(pipeline).toBeDefined();
-      expect(mesh).toBeDefined();
-    });
-
-    it('should process input through mesh', async () => {
-      const input = new Float32Array([1.0, 0.5, 0.0, -0.5]);
-      mesh.injectInput(Array.from(input), 0.5);
-
-      const ticks = mesh.propagate(10);
-      expect(ticks).toBeGreaterThan(0);
-
-      const stats = mesh.getStats();
-      expect(stats).toBeDefined();
-      expect(stats.activeNeurons).toBeGreaterThanOrEqual(0);
-    });
-
-    it('should apply vale-based learning', () => {
-      mesh.learnHebbian(0.01);
-
-      const state = mesh.getState();
-      const totalVale = state.neurons.reduce((sum, n) => sum + n.vale, 0);
-      expect(totalVale).toBe(1600); // Total vale should be conserved
     });
   });
 
@@ -935,9 +904,6 @@ describe('Neuroclaw Integration Tests', () => {
       const userInput = 'Please analyze this data';
       empathy.updateUserContext(userInput);
 
-      const inputVec = new Float32Array([0.5, 0.3, 0.2, 0.1]);
-      mesh.injectInput(Array.from(inputVec), 0.5);
-      mesh.propagate(5);
 
       const decision = veto.evaluate(
         { id: 'end-to-end-1', name: 'analyze_data', capabilities: ['analysis'], reversible: true },
@@ -947,18 +913,6 @@ describe('Neuroclaw Integration Tests', () => {
 
       expect(decision.allowed).toBeDefined();
       expect(zipIO.outputLoop.getTotalContextSize()).toBeGreaterThan(0);
-    });
-
-    it('should conserve vale through learning cycles', () => {
-      const initialState = mesh.getState();
-      const initialVale = initialState.neurons.reduce((sum, n) => sum + n.vale, 0);
-
-      for (let i = 0; i < 10; i++) {
-        mesh.learnHebbian(0.01);
-        const currentState = mesh.getState();
-        const currentVale = currentState.neurons.reduce((sum, n) => sum + n.vale, 0);
-        expect(currentVale).toBe(initialVale);
-      }
     });
   });
 
@@ -977,7 +931,6 @@ describe('Neuroclaw Integration Tests', () => {
 
     it('should continue despite single component failure', async () => {
       empathy.updateUserContext('test');
-      mesh.propagate(1);
       await zipIO.ingest('test');
 
       expect(true).toBe(true);

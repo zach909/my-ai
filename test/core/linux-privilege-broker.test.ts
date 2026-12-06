@@ -75,11 +75,12 @@ describe('saveBrokerSettings', () => {
     const file = tmpFile()
     const ok = saveBrokerSettings({ enabled: false, allowedServices: ['x.service'] }, file)
     expect(ok.ok).toBe(true)
-    rmSync(path.dirname(file), { recursive: true, force: true })
-
-    const badFile = '/this/path/does/not/exist/and/cannot/be/created/broker.json'
+    // Under a regular file: no folder can be made there, even as root (a path that merely does not exist yet
+    // is created when the tests run as root).
+    const badFile = path.join(file, 'cannot', 'be', 'created', 'broker.json')
     const failed = saveBrokerSettings({ enabled: true, allowedServices: [] }, badFile)
     expect(failed.ok).toBe(false)
     expect(failed.error).toBeTruthy()
+    rmSync(path.dirname(file), { recursive: true, force: true })
   })
 })

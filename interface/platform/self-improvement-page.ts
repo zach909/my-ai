@@ -320,6 +320,8 @@ export function selfImprovementPage(): string {
       return '<div class="metric"><h2>' + esc(e.label) + '</h2><div class="metric-label">'
         + esc(e.kind) + ' &middot; ' + esc(new Date(e.at).toLocaleString()) + ' &middot; ' + esc(e.detail) + '</div></div>';
     }).join('');
+  }
+
   // ---- Self-debug. Built with DOM nodes and textContent only: what a run says can include text a person typed. ----
   function sdEl(tag, cls, text) {
     var e = document.createElement(tag);
@@ -481,15 +483,6 @@ export function selfImprovementPage(): string {
       root.textContent = '';
       root.appendChild(sdEl('div', 'sd-undone', e.message));
     }
-  }
-
-  function displayHistory(data) {
-    const html = \`
-      <div style="color: rgba(248, 237, 233, 0.75);">
-        <p>Learning history and improvement timeline coming soon.</p>
-      </div>
-    \`;
-    document.getElementById('history-content').innerHTML = html;
   }
 </script>`;
 }
