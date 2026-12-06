@@ -13,7 +13,6 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -95,7 +94,11 @@ export function loadNativeAddon(): NativeAddon | null {
     }
   }
   try {
-    const addon = createRequire(import.meta.url)(file) as NativeAddon;
+    // process.dlopen is how require() loads an addon; called directly so this
+    // file needs no node:module (the phone bundle has none, and no addon).
+    const holder = { exports: {} as unknown };
+    process.dlopen(holder as { exports: unknown } & NodeJS.Module, file);
+    const addon = holder.exports as NativeAddon;
     if (typeof addon.matmul !== "function" || typeof addon.kind !== "function") throw new Error("missing exports");
     cached = addon;
     lastError = "";
