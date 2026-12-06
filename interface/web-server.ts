@@ -66,6 +66,7 @@ import { appVersion } from './platform/version.js';
 import { startScreenDonor } from '../models && skills/core/data-donor.js';
 import { SHARING_PAGE } from './sharing-page.js';
 import { HIVE_PAGE } from './hive-page.js';
+import { LEARN_TASK_PAGE } from './learn-task-page.js';
 import { hiveAgentsOverview } from '../models && skills/core/project-hive.js';
 import { COMMONS_PAGE } from './commons-page.js';
 import { EDITOR_PAGE } from './editor-page.js';
@@ -3729,6 +3730,12 @@ export class WebServer {
       return;
     }
 
+    // Learning a task: give it a task, read the research report, see the skill it installed. Same gate.
+    if (pathname === '/learn-task' && method === 'GET') {
+      this.sendHtml(res, LEARN_TASK_PAGE);
+      return;
+    }
+
     // Points, the leaderboard, projects and the hive: one page, same gate.
     if (pathname === '/commons' && method === 'GET') {
       this.sendHtml(res, COMMONS_PAGE);
@@ -5441,8 +5448,17 @@ export class WebServer {
         // What auto routing decided for this message (effort, where, how much of the network), reported by the runner.
         let autoRoute: RouteSummary | undefined;
         try {
+          // "learn how to X", or a task it already learned (task-skill.ts): research, report and install, or answer with
+          // the method that held up. Anything else goes to the runner as before.
+          let taskTurn: { text: string } | null = null;
+          if (typeof message === 'string') {
+            try {
+              const { getNeuroclawSystem } = await import('../src/index.js');
+              taskTurn = await (await getNeuroclawSystem()).taskTurn(message);
+            } catch { taskTurn = null; /* never fail the chat for it */ }
+          }
           // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-          response = await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+          response = taskTurn ? taskTurn.text : await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
             { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } });
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
@@ -6911,6 +6927,71 @@ export class WebServer {
         }
         if (run.investigation.skipped) { this.sendJson(res, { error: run.investigation.conclusion, investigation: run.investigation }, 400); return; }
         this.sendJson(res, { ...run.investigation, file: run.file });
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    // Learning a task (models && skills/core/task-skill.ts): research how it is done, report, install the skill.
+    //   GET    /api/task-skills          -- the reports, newest first
+    //   GET    /api/task-skills?id=...   -- one report, with its markdown
+    //   POST   /api/task-skills          -- { task, web?, graft? } research it now; installs the skill when something
+    //                                       held up. graft (net skill into the mesh) is off unless asked for.
+    //   DELETE /api/task-skills?id=...   -- uninstall the skill a report installed (the report stays)
+    // GET/PUT /api/task-skills/settings -- { autoLearn }: research a how-to question about a new task on its own.
+    if (pathname === '/api/task-skills/settings') {
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        if (method === 'GET') { this.sendJson(res, { autoLearn: system.taskAutoLearn() }); return; }
+        if (method !== 'PUT') { this.sendJson(res, { error: 'GET or PUT required' }, 405); return; }
+        const body = await this.parseBody(req) as { autoLearn?: unknown } | null;
+        if (typeof body?.autoLearn !== 'boolean') { this.sendJson(res, { error: 'autoLearn must be true or false' }, 400); return; }
+        const saved = system.setTaskAutoLearn(body.autoLearn);
+        this.sendJson(res, saved, saved.ok ? 200 : 500);
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    if (pathname === '/api/task-skills') {
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id');
+        if (method === 'GET') {
+          if (id) {
+            const one = system.taskSkills.get(id);
+            if (!one) { this.sendJson(res, { error: 'no report with that id' }, 404); return; }
+            this.sendJson(res, one);
+            return;
+          }
+          this.sendJson(res, { reports: system.taskSkills.list(30).map(({ markdown: _m, ...r }) => r) });
+          return;
+        }
+        if (method === 'DELETE') {
+          const done = id ? system.taskSkills.uninstall(id) : null;
+          if (!done) { this.sendJson(res, { error: 'no installed skill for that report' }, 404); return; }
+          system.saveTaskSkills();
+          this.sendJson(res, done);
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'GET, POST or DELETE required' }, 405); return; }
+        const body = await this.parseBody(req) as { task?: string; web?: boolean; graft?: boolean } | null;
+        let run: Awaited<ReturnType<typeof system.learnTask>>;
+        try {
+          run = await system.learnTask(String(body?.task ?? ''), {
+            web: body?.web !== false,
+            graft: body?.graft === true ? async (name, neurons) => (await this.installSkillProject(name, neurons)).grafted : undefined,
+          });
+        } catch (err) {
+          if (err instanceof TypeError) { this.sendJson(res, { error: err.message }, 400); return; }
+          throw err;
+        }
+        if (!run) { this.sendJson(res, { error: 'busy: one investigation at a time' }, 409); return; }
+        this.sendJson(res, { ...run.report, file: run.file });
       } catch (err) {
         this.sendError(res, err);
       }
