@@ -451,13 +451,21 @@ const ROUNDS = {
     13: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'G-noall': f(32, 8, 8, 128, { inject: 'drive', self: true }), 'G-noall-noself': f(32, 8, 8, 128, { inject: 'drive', self: false }),
         'G-SD7': f(32, 8, 7, 128, { inject: 'all', self: true }), 'G-d28': f(28, 8, 8, 112, { inject: 'all', self: true }), 'G-N7-noall': f(32, 7, 8, 128, { inject: 'drive', self: true }) }; },
+    // Round 14: GRU frontier. Matched GRUs of nearly equal size differ by up to 0.08 on validation, so a mesh can look like a winner just
+    // by landing next to a weak GRU shape. Train 11 more GRU shapes from 30k to 37k parameters; the envelope column then compares every
+    // mesh with the best GRU at or below its size. The mesh arms are the round 13 meshes again (stored, deterministic, not retrained).
+    14: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128, { inject: 'drive', self: true }), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      const out = {}; for (const [d, h, H] of [[32, 96, 48], [32, 64, 56], [36, 108, 44], [32, 128, 48], [40, 80, 44], [28, 112, 60], [32, 96, 56], [36, 144, 44], [32, 128, 56], [36, 144, 48], [32, 128, 60]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
+      return out; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
   const r = +opt('round', 1), lv = +opt('improve-level', 3), mc = LADDER[lv - 1], meshArms = ROUNDS[r](mc), arms = {};
   const gname = {}; // GRUs with the same shape are trained once and shared between arms
-  for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; const g = modelSet(cfg, PREC).models.gru, gn = r >= 3 ? `gru:d${g.d}h${g.hidden}H${g.gruH}` : 'gru@' + n; arms[gn] = g; gname[n] = gn; }
-  return { r, lv, arms, gname, meshNames: Object.keys(meshArms) };
+  for (const [n, cfg] of Object.entries(meshArms)) { if (cfg.mix === 'gru') { arms[`gru:d${cfg.d}h${cfg.hidden}H${cfg.gruH}`] = cfg; continue; } // extra GRU shapes (envelope only)
+    arms['mesh:' + n] = cfg; const g = modelSet(cfg, PREC).models.gru, gn = r >= 3 ? `gru:d${g.d}h${g.hidden}H${g.gruH}` : 'gru@' + n; arms[gn] = g; gname[n] = gn; }
+  return { r, lv, arms, gname, meshNames: Object.keys(meshArms).filter((n) => meshArms[n].mix !== 'gru') };
 }
 async function phaseImprove(art) {
   const { r, arms } = roundArms(), specs = [];
@@ -475,7 +483,7 @@ function reportImprove(art) {
     return out; };
   console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (mean over tuning seeds ${TUNE_SEEDS.join(',')}, best LR per arm); test split not used ===`);
   // Envelope (BRUTAL.md, rounds 7-8 caveat): the best GRU of ANY shape trained in rounds 7+ on this file with the same settings, at or below the arm's bits.
-  const gAll = []; for (let rr = 7; rr <= r; rr++) { for (const x of art.runs) if (x.tag === 'improve' + rr && x.name.startsWith('gru:') && !x.error) gAll.push(x); }
+  const gAll = []; for (let rr = 7; rr <= 99; rr++) { for (const x of art.runs) if (x.tag === 'improve' + rr && x.name.startsWith('gru:') && !x.error) gAll.push(x); }
   const gBest = new Map(); for (const x of gAll) { const k = x.name + '@' + x.lr; if (!gBest.has(k)) gBest.set(k, []); gBest.get(k).push(x); }
   const env = (bits) => { let o = null; for (const xs of gBest.values()) { if (xs.length < TUNE_SEEDS.length || xs[0].complexityBits > bits) continue; const v = mean(xs.map((x) => x.valLoss)); if (!o || v < o.v) o = { v, n: xs[0].name, p: xs[0].params }; } return o; };
   for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue; const e = r >= 7 ? env(a.complexityBits) : null;
