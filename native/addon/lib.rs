@@ -9,9 +9,14 @@
 //!   matmul(mem: Uint8Array, w, s, xq, xs, y, rows, cols, ntok, ystride)
 //!     the q8 matmul over `mem` (a view of the model's WebAssembly memory),
 //!     every pointer a byte offset into it, exactly as kernel.ts takes them.
+//!   hyperRows(...), numericUpdate(...)
+//!     the two hot loops of HyperDimensionalEngine.settle() (native/hyper.rs);
+//!     arguments as in native-kernels.ts, every array checked for type and size.
 
 #[path = "../q8.rs"]
 mod q8;
+#[path = "../hyper.rs"]
+mod hyper;
 
 use std::ffi::{c_char, c_void};
 use std::ptr;
@@ -31,6 +36,9 @@ extern "C" {
     fn napi_get_value_int64(env: Env, value: Value, out: *mut i64) -> Status;
     fn napi_get_typedarray_info(env: Env, value: Value, kind: *mut i32, len: *mut usize, data: *mut *mut c_void, buffer: *mut Value, offset: *mut usize) -> Status;
     fn napi_create_string_utf8(env: Env, s: *const c_char, len: usize, out: *mut Value) -> Status;
+    fn napi_get_value_double(env: Env, value: Value, out: *mut f64) -> Status;
+    fn napi_create_double(env: Env, value: f64, out: *mut Value) -> Status;
+    fn napi_typeof(env: Env, value: Value, out: *mut i32) -> Status;
     fn napi_throw_range_error(env: Env, code: *const c_char, msg: *const c_char) -> Status;
 }
 
@@ -86,6 +94,146 @@ unsafe extern "C" fn js_matmul(env: Env, info: CallbackInfo) -> Value {
     ptr::null_mut()
 }
 
+// ---- typed-array arguments ------------------------------------------------
+
+const INT32: i32 = 5;
+const FLOAT32: i32 = 7;
+const FLOAT64: i32 = 8;
+const NAPI_NULL: i32 = 1;
+const NAPI_UNDEFINED: i32 = 0;
+
+/// Reads a call's arguments, remembering the first thing wrong with them.
+struct Args {
+    env: Env,
+    argv: Vec<Value>,
+    err: Option<String>,
+}
+
+impl Args {
+    unsafe fn new(env: Env, info: CallbackInfo, want: usize) -> Args {
+        let mut argc = want;
+        let mut argv = vec![ptr::null_mut(); want];
+        let mut a = Args { env, argv: Vec::new(), err: None };
+        if napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), ptr::null_mut(), ptr::null_mut()) != OK || argc < want {
+            a.err = Some(format!("expected {want} arguments"));
+        }
+        a.argv = argv;
+        a
+    }
+    fn fail(&mut self, msg: String) {
+        if self.err.is_none() {
+            self.err = Some(msg);
+        }
+    }
+    unsafe fn num(&mut self, i: usize) -> f64 {
+        let mut v = 0f64;
+        if self.err.is_none() && napi_get_value_double(self.env, self.argv[i], &mut v) != OK {
+            self.fail(format!("argument {i} must be a number"));
+        }
+        v
+    }
+    unsafe fn size(&mut self, i: usize) -> usize {
+        let v = self.num(i);
+        if !(v >= 0.0 && v.fract() == 0.0 && v < 1e15) {
+            self.fail(format!("argument {i} must be a whole number >= 0"));
+            return 0;
+        }
+        v as usize
+    }
+    unsafe fn is_nullish(&self, i: usize) -> bool {
+        let mut t = -1;
+        napi_typeof(self.env, self.argv[i], &mut t);
+        t == NAPI_NULL || t == NAPI_UNDEFINED
+    }
+    /// A typed array of element type `kind` holding at least `min` elements.
+    unsafe fn array<T>(&mut self, i: usize, kind: i32, min: usize) -> &'static mut [T] {
+        let mut t = -1;
+        let mut len = 0usize;
+        let mut data: *mut c_void = ptr::null_mut();
+        if self.err.is_some() {
+            return &mut [];
+        }
+        if napi_get_typedarray_info(self.env, self.argv[i], &mut t, &mut len, &mut data, ptr::null_mut(), ptr::null_mut()) != OK || t != kind {
+            self.fail(format!("argument {i} has the wrong array type"));
+            return &mut [];
+        }
+        if len < min {
+            self.fail(format!("argument {i} holds {len} values, needs {min}"));
+            return &mut [];
+        }
+        if len == 0 {
+            return &mut [];
+        }
+        std::slice::from_raw_parts_mut(data as *mut T, len)
+    }
+    unsafe fn done(&self) -> Option<Value> {
+        self.err.as_ref().map(|e| throw(self.env, e))
+    }
+}
+
+/// Every receiver index in range.
+fn indices_ok(which: &[i32], n: usize) -> bool {
+    which.iter().all(|&i| i >= 0 && (i as usize) < n)
+}
+
+unsafe extern "C" fn js_hyper_rows(env: Env, info: CallbackInfo) -> Value {
+    // (states, modW, addW, gain, scale, add, which|null, count, n, d, hyperGain, hyperAdd, hyperScale)
+    let mut a = Args::new(env, info, 13);
+    let n = a.size(8);
+    let dd = a.size(9);
+    let count = a.size(7);
+    let (hg, ha, hs) = (a.num(10), a.num(11), a.num(12));
+    let states = a.array::<f32>(0, FLOAT32, n * dd);
+    let mod_w = a.array::<f32>(1, FLOAT32, n * n);
+    let add_w = a.array::<f32>(2, FLOAT32, n * n);
+    let gain = a.array::<f32>(3, FLOAT32, n * dd);
+    let scale = a.array::<f32>(4, FLOAT32, n * dd);
+    let add = a.array::<f32>(5, FLOAT32, n * dd);
+    let which: Option<&[i32]> = if a.err.is_none() && a.is_nullish(6) {
+        if count > n { a.fail("count is larger than the neuron count".into()); }
+        None
+    } else {
+        let w = a.array::<i32>(6, INT32, count);
+        if a.err.is_none() && !indices_ok(&w[..count], n) { a.fail("a receiver index is out of range".into()); }
+        Some(w)
+    };
+    if let Some(e) = a.done() { return e; }
+    hyper::hyper_rows(hyper::Shape { n, d: dd }, states, mod_w, add_w, gain, scale, add, which, count, hg, ha, hs);
+    ptr::null_mut()
+}
+
+unsafe extern "C" fn js_numeric_update(env: Env, info: CallbackInfo) -> Value {
+    // (states, connDiag, connShift, bias, connBiasRowSum|null, scale, gain, add, mean, waveTerm,
+    //  next, drive, which, count, n, d, strength, invConnN, recordDrive, energy0) -> energy
+    let mut a = Args::new(env, info, 20);
+    let count = a.size(13);
+    let n = a.size(14);
+    let dd = a.size(15);
+    let (strength, inv_conn_n, record, energy0) = (a.num(16), a.num(17), a.num(18), a.num(19));
+    let nd = n * dd;
+    let states = a.array::<f32>(0, FLOAT32, nd);
+    let conn_diag = a.array::<f32>(1, FLOAT32, nd * n);
+    let conn_shift = a.array::<f32>(2, FLOAT32, nd * n);
+    let bias = a.array::<f32>(3, FLOAT32, nd);
+    let cb: Option<&[f32]> = if a.err.is_none() && a.is_nullish(4) { None } else { Some(a.array::<f32>(4, FLOAT32, nd)) };
+    let scale = a.array::<f32>(5, FLOAT32, nd);
+    let gain = a.array::<f32>(6, FLOAT32, nd);
+    let add = a.array::<f32>(7, FLOAT32, nd);
+    let mean = a.array::<f32>(8, FLOAT32, dd);
+    let wave = a.array::<f32>(9, FLOAT32, n);
+    let next = a.array::<f32>(10, FLOAT32, nd);
+    let drive = a.array::<f64>(11, FLOAT64, n);
+    let which = a.array::<i32>(12, INT32, count);
+    if a.err.is_none() && !indices_ok(&which[..count], n) { a.fail("a receiver index is out of range".into()); }
+    if let Some(e) = a.done() { return e; }
+    let inp = hyper::NumericIn { bias, conn_bias_row_sum: cb, scale, gain, add, mean, wave_term: wave, strength, inv_conn_n };
+    let energy = hyper::numeric_update(hyper::Shape { n, d: dd }, states, conn_diag, conn_shift, &inp, next, drive,
+                                       &which[..count], record != 0.0, energy0);
+    let mut out = ptr::null_mut();
+    napi_create_double(env, energy, &mut out);
+    out
+}
+
 unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
     let mut f = ptr::null_mut();
     let mut n = name.as_bytes().to_vec();
@@ -99,5 +247,7 @@ unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
 pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Value {
     export(env, exports, "kind", js_kind);
     export(env, exports, "matmul", js_matmul);
+    export(env, exports, "hyperRows", js_hyper_rows);
+    export(env, exports, "numericUpdate", js_numeric_update);
     exports
 }
