@@ -82,6 +82,21 @@ export function loadNativeAddon(): NativeAddon | null {
   cached = null;
   const mode = (process.env.NEUROCLAW_NATIVE || "").toLowerCase();
   if (mode === "off" || mode === "0" || mode === "false") { lastError = "turned off (NEUROCLAW_NATIVE=off)"; return null; }
+  // The phone's bundle has no addons (and a read-only app folder).
+  if (typeof process.dlopen !== "function") { lastError = "this runtime cannot load addons"; return null; }
+  try {
+    cached = findBuildAndLoad();
+  } catch (e) {
+    // Anything at all going wrong (a read-only folder, a full disk) means the
+    // TypeScript and WebAssembly code runs, never that the app fails.
+    lastError = `native kernels unavailable: ${(e as Error).message}`;
+    cached = null;
+  }
+  return cached;
+}
+
+
+function findBuildAndLoad(): NativeAddon | null {
   let file = process.env.NEUROCLAW_NATIVE_ADDON || "";
   if (!file) {
     const root = nativeRoot();
@@ -100,10 +115,10 @@ export function loadNativeAddon(): NativeAddon | null {
     process.dlopen(holder as { exports: unknown } & NodeJS.Module, file);
     const addon = holder.exports as NativeAddon;
     if (typeof addon.matmul !== "function" || typeof addon.kind !== "function") throw new Error("missing exports");
-    cached = addon;
     lastError = "";
+    return addon;
   } catch (e) {
     lastError = `could not load ${file}: ${(e as Error).message}`;
+    return null;
   }
-  return cached;
 }
