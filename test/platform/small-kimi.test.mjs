@@ -462,3 +462,22 @@ test('a shared skill is numbers only, refused when changed or harmful, installed
 });
 
 test.after(() => rmSync(work, { recursive: true, force: true }));
+
+test('every kernel gives the same answer for weights past 2 GiB (where the real Moonlight puts its islands)', async () => {
+  const { createKernel } = await import(dist('models && skills/core/open-model/kernel.js'));
+  const rows = 8, cols = 64, ntok = 2, base = 2 ** 31 + 4096;
+  const got = {};
+  for (const mode of ['wasm', 'js']) {
+    const k = createKernel(base + 64 * 1024, { wasm: true, forceJs: mode === 'js' });
+    const F = new Float32Array(k.memory.buffer), I8 = new Int8Array(k.memory.buffer);
+    const w = base, s = w + rows * cols, xq = s + (rows * cols / 32) * 4, xs = xq + ntok * cols, y = xs + (ntok * cols / 32) * 4;
+    for (let i = 0; i < rows * cols; i++) I8[w + i] = ((i * 37) % 255) - 127;
+    for (let i = 0; i < rows * cols / 32; i++) F[s / 4 + i] = 0.01 * (i + 1);
+    for (let i = 0; i < ntok * cols; i++) I8[xq + i] = ((i * 11) % 200) - 100;
+    for (let i = 0; i < ntok * cols / 32; i++) F[xs / 4 + i] = 0.02 * (i + 1);
+    k.matmul(w, s, xq, xs, y, rows, cols, ntok, rows);
+    got[mode] = Array.from(F.subarray(y / 4, y / 4 + rows * ntok));
+  }
+  assert.ok(got.js.some((v) => v !== 0), 'the plain JavaScript kernel wrote nothing past 2 GiB');
+  for (let i = 0; i < got.js.length; i++) assert.ok(Math.abs(got.js[i] - got.wasm[i]) <= 1e-3 * Math.max(1, Math.abs(got.wasm[i])), `value ${i}: ${got.js[i]} vs ${got.wasm[i]}`);
+});
