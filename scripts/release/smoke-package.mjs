@@ -19,8 +19,11 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const [appDir, nodeBin = process.execPath] = process.argv.slice(2);
-if (!appDir) { console.error('usage: smoke-package.mjs <appDir> [nodeBinary]'); process.exit(2); }
+const [appArg, nodeArg = process.execPath] = process.argv.slice(2);
+if (!appArg) { console.error('usage: smoke-package.mjs <appDir> [nodeBinary]'); process.exit(2); }
+// The app is started from the filesystem root (below), so relative paths from CI must be made absolute first.
+const appDir = path.resolve(appArg);
+const nodeBin = path.resolve(nodeArg);
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
