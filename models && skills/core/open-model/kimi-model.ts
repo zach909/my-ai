@@ -1,0 +1,705 @@
+/**
+ * Kimi Linear (Moonshot AI's KimiLinearForCausalLM) run by this app's own
+ * code, from the text weights kimi-convert.ts writes.
+ *
+ * What a layer does, following Moonshot's published modeling_kimi.py:
+ *
+ *   x += attention(rmsnorm(x))         KDA on most layers, MLA on full_attn_layers
+ *   x += feed-forward(rmsnorm(x))      a dense MLP on layer 0, then islands (experts)
+ *
+ * KDA (Kimi Delta Attention), per head, with a state S of head_dim x head_dim:
+ *   q, k, v  = silu(short causal conv(proj(x)))       kernel 4, one filter per channel
+ *   q, k     = l2-normalised; q *= head_dim^-1/2
+ *   decay    = -exp(A_log) * softplus(f_b(f_a(x)) + dt_bias)      one per key channel
+ *   beta     = sigmoid(b_proj(x))
+ *   S        = diag(exp(decay)) S;  S += beta * k (v - S^T k)^T;  o = S^T q
+ *   out      = o_proj(rmsnorm(o) * o_norm * sigmoid(g_b(g_a(x))))
+ *
+ * MLA (no position encoding: "mla_use_nope"):
+ *   q = q_proj(x) per head [nope 128 | rope 64];  c = kv_a(x) = [latent 512 | k_rot 64]
+ *   k = [kv_b(rmsnorm(latent)) key half | k_rot];  v = kv_b(...) value half
+ *   softmax(q.k / sqrt(192)) over earlier pieces, o_proj.
+ *   Only the normed latent and k_rot are kept per piece; kv_b is folded into
+ *   the query and the output, which gives the same numbers.
+ *
+ * Islands: the router scores every island with sigmoid(gate . x); the best
+ * `num_experts_per_token` by score + e_score_correction_bias answer, weighted
+ * by their scores renormalised to 1 and times routed_scaling_factor. A
+ * shared expert always answers too.
+ *
+ * Islands are read from disk when the router picks them and kept in a
+ * fixed number of slots, least recently used first out
+ * (NEUROCLAW_KIMI_CACHE_MB, default 2048 with more than 12 GB of memory, else 768), so the model runs in a few GB.
+ */
+import { cpus, totalmem } from "node:os";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { GROUP, createKernel, type Kernel } from "./kernel.js";
+import { MatmulPool } from "./pool.js";
+import { islandDir, matrixShape, readMatrixFileInto, readMatrixInto, readVector } from "./text-weights.js";
+import { sample, type GenerateResult, type SampleOptions } from "./model.js";
+import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
+import type { ChatTurn } from "./chat-format.js";
+
+interface Mat { w: number; s: number; rows: number; cols: number }
+
+export interface KimiLinearConfig {
+  name: string;
+  dim: number;
+  layers: number;
+  vocab: number;
+  eps: number;
+  ffnDim: number;
+  firstDense: number;
+  experts: number;
+  expertsUsed: number;
+  expertFfn: number;
+  sharedExperts: number;
+  routedScale: number;
+  renormalize: boolean;
+  kdaLayers: Set<number>;
+  kdaHeads: number;
+  kdaHeadDim: number;
+  convSize: number;
+  heads: number;
+  qkNope: number;
+  qkRope: number;
+  vHead: number;
+  kvLora: number;
+  /** Rotary position angle base for the qk_rope part (DeepSeek V3 / Moonlight); null = no position encoding (Kimi Linear). */
+  ropeTheta: number | null;
+  /** Prefix of the feed-forward tensors: "block_sparse_moe" (Kimi Linear) or "mlp" (DeepSeek V3 / Moonlight). */
+  moeName: string;
+  eosIds: number[];
+}
+
+export function readKimiLinearConfig(dir: string): KimiLinearConfig {
+  const raw = JSON.parse(readFileSync(path.join(dir, "config.json"), "utf8")) as Record<string, any>;
+  const c = raw.text_config ?? raw;
+  const linear = c.model_type === "kimi_linear" || (c.architectures ?? []).includes("KimiLinearForCausalLM");
+  const deepseek = c.model_type === "deepseek_v3" || (c.architectures ?? []).includes("DeepseekV3ForCausalLM");
+  if (!linear && !deepseek) throw new Error(`${dir} is not a Kimi Linear or Moonlight (DeepSeek V3) model`);
+  if (deepseek && (c.n_group ?? 1) !== 1) throw new Error("routing in expert groups (n_group > 1) is not written yet");
+  if (c.rope_scaling) throw new Error("rope_scaling is not written yet");
+  if (c.q_lora_rank) throw new Error("Kimi Linear with a q_lora_rank is not supported");
+  if (c.hidden_act && c.hidden_act !== "silu") throw new Error(`activation ${c.hidden_act} is not written yet (only silu)`);
+  const la = c.linear_attn_config ?? {};
+  const eos = Array.isArray(c.eos_token_id) ? c.eos_token_id : [c.eos_token_id];
+  return {
+    name: String(raw._name_or_path || c.model_type || "Kimi Linear"),
+    dim: c.hidden_size, layers: c.num_hidden_layers, vocab: c.vocab_size, eps: c.rms_norm_eps ?? 1e-5,
+    ffnDim: c.intermediate_size, firstDense: c.first_k_dense_replace ?? 1,
+    experts: c.num_experts ?? c.n_routed_experts, expertsUsed: c.num_experts_per_token ?? c.num_experts_per_tok, expertFfn: c.moe_intermediate_size,
+    sharedExperts: c.num_shared_experts ?? c.n_shared_experts ?? 0, routedScale: c.routed_scaling_factor ?? 1,
+    renormalize: deepseek ? c.norm_topk_prob !== false : c.moe_renormalize !== false,
+    kdaLayers: new Set<number>((la.kda_layers ?? []).map((l: number) => l - 1)),
+    kdaHeads: la.num_heads ?? 0, kdaHeadDim: la.head_dim ?? 0, convSize: la.short_conv_kernel_size ?? 4,
+    heads: c.num_attention_heads, qkNope: c.qk_nope_head_dim, qkRope: c.qk_rope_head_dim, vHead: c.v_head_dim, kvLora: c.kv_lora_rank,
+    ropeTheta: linear && c.mla_use_nope !== false ? null : (c.rope_theta ?? 10000),
+    moeName: linear ? "block_sparse_moe" : "mlp",
+    eosIds: eos.filter((e: unknown) => typeof e === "number"),
+  };
+}
+
+interface KdaLayer {
+  kind: "kda";
+  inProj: Mat; // rows: q | k | v | f_a | g_a | b
+  fB: Mat; gB: Mat; o: Mat;
+  conv: Float32Array; // [3P][convSize]
+  aLog: Float32Array; dtBias: Float32Array; oNorm: Float32Array;
+  state: Float32Array; // [H][K][V]
+  convHist: Float32Array; // [convSize-1][3P]
+}
+
+interface MlaLayer {
+  kind: "mla";
+  inProj: Mat; // rows: q (H*(nope+rope)) | kv_a (lora + rope)
+  kvANorm: Float32Array;
+  kvB: Float32Array; // [H*(nope+v)][lora] floats
+  o: Mat;
+  lat: Float32Array; // cached normed latents [pos][lora]
+  rot: Float32Array; // cached k_rot [pos][rope]
+}
+
+interface Layer {
+  attn: KdaLayer | MlaLayer;
+  inNorm: Float32Array; postNorm: Float32Array;
+  dense: { gateUp: Mat; down: Mat } | null;
+  router: Float32Array | null; routerBias: Float32Array | null;
+  shared: { gateUp: Mat; down: Mat } | null;
+}
+
+const PREFILL_CHUNK = 32;
+
+export class KimiLinearModel {
+  readonly config: KimiLinearConfig;
+  readonly pieces: RankTable;
+  readonly kernelKind: string;
+  readonly threads: number;
+  readonly maxContext: number;
+  private readonly dir: string;
+  private readonly kernel: Kernel;
+  private readonly pool: MatmulPool;
+  private readonly I8: Int8Array;
+  private readonly F: Float32Array;
+  private readonly layers: Layer[] = [];
+  private readonly embed: Mat;
+  private readonly output: Mat;
+  private readonly outNorm: Float32Array;
+  private readonly xq: number; private readonly xs: number; private readonly y: number;
+  private readonly slots: Array<{ gateUp: Mat; down: Mat; key: string; used: number }> = [];
+  private clock = 0;
+  private ropeFreq: Float32Array | null = null;
+  private cached: number[] = [];
+  /** Islands read from disk and slot hits since loading. */
+  readonly islandStats = { loads: 0, hits: 0 };
+  netSkills: Array<{ enabled: boolean; apply(x: Float32Array): void }> = [];
+
+  constructor(dir: string, opts: { threads?: number; maxContext?: number; forceJs?: boolean; cacheMB?: number } = {}) {
+    this.dir = dir;
+    const c = (this.config = readKimiLinearConfig(dir));
+    this.pieces = RankTable.fromFolder(dir);
+    for (const m of ["<|im_end|>", "[EOS]"]) { const id = this.pieces.idOf(m); if (id >= 0 && !c.eosIds.includes(id)) c.eosIds.push(id); }
+    if (c.ropeTheta !== null) {
+      const half = c.qkRope / 2;
+      this.ropeFreq = new Float32Array(half);
+      for (let i = 0; i < half; i++) this.ropeFreq[i] = 1 / c.ropeTheta ** ((2 * i) / c.qkRope);
+    }
+    this.maxContext = opts.maxContext ?? 4096;
+    const P = c.kdaHeads * c.kdaHeadDim, hk = c.kdaHeadDim;
+    const qHead = c.qkNope + c.qkRope;
+
+    let top = 0;
+    const take = (bytes: number) => { const at = top; top += Math.ceil(bytes / 64) * 64; return at; };
+    const mat = (rows: number, cols: number): Mat => ({ rows, cols, w: take(rows * cols), s: take((rows * cols / GROUP) * 4) });
+    type Plan = { attn: { kind: "kda"; inProj: Mat; fB: Mat; gB: Mat; o: Mat } | { kind: "mla"; inProj: Mat; o: Mat }; dense: Layer["dense"]; shared: Layer["shared"] };
+    const plan: Plan[] = [];
+    for (let l = 0; l < c.layers; l++) {
+      const attn = c.kdaLayers.has(l)
+        ? { kind: "kda" as const, inProj: mat(3 * P + 2 * hk + c.kdaHeads, c.dim), fB: mat(P, hk), gB: mat(P, hk), o: mat(c.dim, P) }
+        : { kind: "mla" as const, inProj: mat(c.heads * qHead + c.kvLora + c.qkRope, c.dim), o: mat(c.dim, c.heads * c.vHead) };
+      const moe = l >= c.firstDense && c.experts > 0;
+      const sf = c.expertFfn * c.sharedExperts;
+      plan.push({
+        attn,
+        dense: moe ? null : { gateUp: mat(2 * c.ffnDim, c.dim), down: mat(c.dim, c.ffnDim) },
+        shared: moe && sf > 0 ? { gateUp: mat(2 * sf, c.dim), down: mat(c.dim, sf) } : null,
+      });
+    }
+    const [vocabRows] = matrixShape(dir, "embed_tokens.weight");
+    this.embed = mat(vocabRows, c.dim);
+    this.output = mat(...matrixShape(dir, "lm_head.weight"));
+    const slotBytes = 2 * c.expertFfn * c.dim * 1.125 + c.dim * c.expertFfn * 1.125;
+    const want = Math.floor(((opts.cacheMB ?? (Number(process.env.NEUROCLAW_KIMI_CACHE_MB) || (totalmem() > 12e9 ? 2048 : 768))) * 2 ** 20) / slotBytes);
+    // One WebAssembly memory holds at most 4 GiB: the slots get what the rest leaves.
+    const room = Math.floor((4 * 2 ** 30 - 64 * 2 ** 20 - top - 2 * PREFILL_CHUNK * 4 * 16384 * 4) / slotBytes);
+    const nslots = Math.max(c.expertsUsed + 1, Math.min(want, room));
+    for (let i = 0; i < nslots; i++) this.slots.push({ gateUp: mat(2 * c.expertFfn, c.dim), down: mat(c.dim, c.expertFfn), key: "", used: 0 });
+    const maxCols = Math.max(c.dim, P, c.heads * c.vHead, c.ffnDim, c.expertFfn * Math.max(1, c.sharedExperts), hk);
+    const maxRows = Math.max(3 * P + 2 * hk + c.kdaHeads, c.heads * qHead + c.kvLora + c.qkRope, 2 * c.ffnDim, 2 * c.expertFfn * Math.max(1, c.sharedExperts), c.dim, P);
+    this.xq = take(PREFILL_CHUNK * maxCols);
+    this.xs = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
+    this.y = take(Math.max(PREFILL_CHUNK * maxRows, this.output.rows) * 4);
+
+    const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
+    const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";
+    this.kernel = createKernel(top, { forceJs: opts.forceJs, shared });
+    this.kernelKind = this.kernel.kind;
+    this.I8 = new Int8Array(this.kernel.memory.buffer);
+    this.F = new Float32Array(this.kernel.memory.buffer);
+    this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind === "wasm-simd", threads);
+    this.threads = this.pool.threads;
+
+    const into = (m: Mat, name: string, rowOffset = 0) => {
+      const [rows, cols] = matrixShape(dir, name);
+      if (cols !== m.cols) throw new Error(`${name}: ${cols} columns, expected ${m.cols}`);
+      readMatrixInto(dir, name, new Int8Array(this.kernel.memory.buffer, m.w + rowOffset * cols, rows * cols), new Float32Array(this.kernel.memory.buffer, m.s + (rowOffset * cols / GROUP) * 4, (rows * cols) / GROUP));
+      return rows;
+    };
+    const vec = (name: string) => readVector(dir, name);
+    /** A small matrix as plain floats (kv_b, the router). */
+    const floats = (name: string): Float32Array => {
+      const [rows, cols] = matrixShape(dir, name);
+      const q = new Int8Array(rows * cols), s = new Float32Array((rows * cols) / GROUP);
+      readMatrixInto(dir, name, q, s);
+      const out = new Float32Array(rows * cols);
+      for (let i = 0; i < out.length; i++) out[i] = q[i] * s[i >> 5];
+      return out;
+    };
+    for (let l = 0; l < c.layers; l++) {
+      const p = plan[l], b = `blk.${l}.`;
+      let attn: Layer["attn"];
+      if (p.attn.kind === "kda") {
+        const a = p.attn;
+        let r = 0;
+        for (const n of ["q_proj", "k_proj", "v_proj", "f_a_proj", "g_a_proj", "b_proj"]) r += into(a.inProj, `${b}self_attn.${n}.weight`, r);
+        into(a.fB, `${b}self_attn.f_b_proj.weight`);
+        into(a.gB, `${b}self_attn.g_b_proj.weight`);
+        into(a.o, `${b}self_attn.o_proj.weight`);
+        const conv = new Float32Array(3 * P * c.convSize);
+        ["q_conv1d", "k_conv1d", "v_conv1d"].forEach((n, i) => conv.set(vec(`${b}self_attn.${n}.weight`), i * P * c.convSize));
+        attn = {
+          kind: "kda", inProj: a.inProj, fB: a.fB, gB: a.gB, o: a.o, conv,
+          aLog: vec(`${b}self_attn.A_log`), dtBias: vec(`${b}self_attn.dt_bias`), oNorm: vec(`${b}self_attn.o_norm.weight`),
+          state: new Float32Array(c.kdaHeads * hk * hk), convHist: new Float32Array((c.convSize - 1) * 3 * P),
+        };
+      } else {
+        const a = p.attn;
+        const r = into(a.inProj, `${b}self_attn.q_proj.weight`, 0);
+        into(a.inProj, `${b}self_attn.kv_a_proj_with_mqa.weight`, r);
+        into(a.o, `${b}self_attn.o_proj.weight`);
+        attn = { kind: "mla", inProj: a.inProj, o: a.o, kvANorm: vec(`${b}self_attn.kv_a_layernorm.weight`), kvB: floats(`${b}self_attn.kv_b_proj.weight`), lat: new Float32Array(0), rot: new Float32Array(0) };
+      }
+      let dense: Layer["dense"] = null, shared: Layer["shared"] = null, router: Float32Array | null = null, routerBias: Float32Array | null = null;
+      if (p.dense) {
+        dense = p.dense;
+        const r = into(dense.gateUp, `${b}mlp.gate_proj.weight`, 0);
+        into(dense.gateUp, `${b}mlp.up_proj.weight`, r);
+        into(dense.down, `${b}mlp.down_proj.weight`);
+      } else {
+        const moe = `${b}${c.moeName}`;
+        router = floats(`${moe}.gate.weight`);
+        routerBias = vec(`${moe}.gate.e_score_correction_bias`);
+        if (p.shared) {
+          shared = p.shared;
+          const r = into(shared.gateUp, `${moe}.shared_experts.gate_proj.weight`, 0);
+          into(shared.gateUp, `${moe}.shared_experts.up_proj.weight`, r);
+          into(shared.down, `${moe}.shared_experts.down_proj.weight`);
+        }
+      }
+      this.layers.push({ attn, inNorm: vec(`${b}input_layernorm.weight`), postNorm: vec(`${b}post_attention_layernorm.weight`), dense, router, routerBias, shared });
+    }
+    into(this.embed, "embed_tokens.weight");
+    into(this.output, "lm_head.weight");
+    this.outNorm = vec("norm.weight");
+  }
+
+  close(): void { this.pool.close(); }
+  get memoryBytes(): number { return this.kernel.memory.buffer.byteLength; }
+
+  /** A conversation in Kimi Linear's turn format, ready for the reply. */
+  chatIds(turns: ChatTurn[]): number[] {
+    return kimiLinearChatIds(this.pieces, turns);
+  }
+
+  // ---- small pieces ------------------------------------------------------
+
+  private rmsnorm(out: Float32Array, x: Float32Array, w: Float32Array | null, xo = 0, oo = 0, n = w ? w.length : x.length): void {
+    let ss = 0;
+    for (let i = 0; i < n; i++) ss += x[xo + i] * x[xo + i];
+    const inv = 1 / Math.sqrt(ss / n + this.config.eps);
+    for (let i = 0; i < n; i++) out[oo + i] = x[xo + i] * inv * (w ? w[i] : 1);
+  }
+
+  private quantizeRow(v: Float32Array, t: number, cols: number, vo = 0): void {
+    const I8 = this.I8, F = this.F;
+    const qo = this.xq + t * cols;
+    const so = (this.xs / 4) + t * (cols / GROUP);
+    for (let g = 0; g < cols; g += GROUP) {
+      let max = 0;
+      for (let k = 0; k < GROUP; k++) { const a = Math.abs(v[vo + g + k]); if (a > max) max = a; }
+      const s = max / 127;
+      F[so + g / GROUP] = s;
+      const inv = s > 0 ? 1 / s : 0;
+      for (let k = 0; k < GROUP; k++) I8[qo + g + k] = Math.round(v[vo + g + k] * inv);
+    }
+  }
+
+  private mm(m: Mat, ntok: number): void {
+    this.pool.matmul(m.w, m.s, this.xq, this.xs, this.y, m.rows, m.cols, ntok);
+  }
+
+  /** Rows of the last matmul, one Float32Array per piece. */
+  private outRows(m: Mat, ntok: number): Float32Array[] {
+    const y0 = this.y / 4;
+    return Array.from({ length: ntok }, (_, t) => this.F.slice(y0 + t * m.rows, y0 + (t + 1) * m.rows));
+  }
+
+  private swiglu(gateUp: Mat, down: Mat, inputs: Float32Array[]): Float32Array[] {
+    const ffn = down.cols;
+    inputs.forEach((v, t) => this.quantizeRow(v, t, v.length));
+    this.mm(gateUp, inputs.length);
+    const gu = this.outRows(gateUp, inputs.length);
+    const act = new Float32Array(ffn);
+    gu.forEach((r, t) => {
+      for (let i = 0; i < ffn; i++) { const g = r[i]; act[i] = (g / (1 + Math.exp(-g))) * r[ffn + i]; }
+      this.quantizeRow(act, t, ffn);
+    });
+    this.mm(down, inputs.length);
+    return this.outRows(down, inputs.length);
+  }
+
+  /** A slot holding island `e` of layer `l`, read from disk if it is not already in one. */
+  private island(l: number, e: number): { gateUp: Mat; down: Mat } {
+    const key = `${l}.${e}`;
+    let slot = this.slots.find((s) => s.key === key);
+    if (slot) this.islandStats.hits++;
+    else {
+      slot = this.slots.reduce((a, b) => (b.used < a.used ? b : a));
+      const dir = islandDir(this.dir, l, e);
+      const { gateUp, down } = slot;
+      const ffn = this.config.expertFfn, cols = this.config.dim;
+      const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(this.kernel.memory.buffer, m.w + row * c, rows * c), new Float32Array(this.kernel.memory.buffer, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
+      readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
+      readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
+      readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
+      slot.key = key;
+      this.islandStats.loads++;
+    }
+    slot.used = ++this.clock;
+    return slot;
+  }
+
+  private ensureMla(L: MlaLayer, upTo: number): void {
+    const c = this.config;
+    if (L.lat.length >= upTo * c.kvLora) return;
+    const size = Math.min(this.maxContext, Math.max(upTo, 256, (L.lat.length / c.kvLora) * 2));
+    const lat = new Float32Array(size * c.kvLora); lat.set(L.lat);
+    const rot = new Float32Array(size * c.qkRope); rot.set(L.rot);
+    L.lat = lat; L.rot = rot;
+  }
+
+  private rotate(v: Float32Array, at: number, pos: number): void {
+    const f = this.ropeFreq!;
+    for (let i = 0; i < f.length; i++) {
+      const a = pos * f[i], cs = Math.cos(a), sn = Math.sin(a);
+      const x = v[at + 2 * i], y = v[at + 2 * i + 1];
+      v[at + 2 * i] = x * cs - y * sn;
+      v[at + 2 * i + 1] = y * cs + x * sn;
+    }
+  }
+
+  private resetState(): void {
+    for (const L of this.layers) if (L.attn.kind === "kda") { L.attn.state.fill(0); L.attn.convHist.fill(0); }
+  }
+
+  // ---- attention ---------------------------------------------------------
+
+  private kda(L: KdaLayer, xs: Float32Array[]): Float32Array[] {
+    const c = this.config, H = c.kdaHeads, K = c.kdaHeadDim, P = H * K, n = xs.length, cs = c.convSize;
+    xs.forEach((x, t) => this.quantizeRow(x, t, c.dim));
+    this.mm(L.inProj, n);
+    const rows = this.outRows(L.inProj, n);
+    // f_b(f_a(x)) and g_b(g_a(x))
+    rows.forEach((r, t) => this.quantizeRow(r, t, K, 3 * P));
+    this.mm(L.fB, n);
+    const fRows = this.outRows(L.fB, n);
+    rows.forEach((r, t) => this.quantizeRow(r, t, K, 3 * P + K));
+    this.mm(L.gB, n);
+    const gRows = this.outRows(L.gB, n);
+    const outs: Float32Array[] = [];
+    const qkv = new Float32Array(3 * P);
+    const scale = 1 / Math.sqrt(K);
+    for (let t = 0; t < n; t++) {
+      const r = rows[t];
+      // short causal convolution with silu, over the last cs inputs
+      const hist = L.convHist;
+      for (let ch = 0; ch < 3 * P; ch++) {
+        const w = ch * cs;
+        let s = L.conv[w + cs - 1] * r[ch];
+        for (let j = 0; j < cs - 1; j++) s += L.conv[w + j] * hist[j * 3 * P + ch];
+        qkv[ch] = s / (1 + Math.exp(-s));
+      }
+      hist.copyWithin(0, 3 * P);
+      hist.set(r.subarray(0, 3 * P), (cs - 2) * 3 * P);
+      const o = new Float32Array(P);
+      for (let h = 0; h < H; h++) {
+        const qo = h * K, ko = P + h * K, vo = 2 * P + h * K;
+        let qn = 0, kn = 0;
+        for (let i = 0; i < K; i++) { qn += qkv[qo + i] ** 2; kn += qkv[ko + i] ** 2; }
+        const qi = scale / Math.sqrt(qn + 1e-6), ki = 1 / Math.sqrt(kn + 1e-6);
+        const A = Math.exp(L.aLog[h]);
+        const beta = 1 / (1 + Math.exp(-r[3 * P + 2 * K + h]));
+        const S = L.state, so = h * K * K;
+        // decay each key row of the state
+        for (let i = 0; i < K; i++) {
+          const z = fRows[t][h * K + i] + L.dtBias[h * K + i];
+          const softplus = z > 20 ? z : Math.log1p(Math.exp(z));
+          const d = Math.exp(-A * softplus);
+          const row = so + i * K;
+          for (let j = 0; j < K; j++) S[row + j] *= d;
+        }
+        // delta rule: S += beta * k (v - S^T k)^T
+        const u = new Float32Array(K);
+        for (let j = 0; j < K; j++) u[j] = qkv[vo + j];
+        for (let i = 0; i < K; i++) {
+          const kv = qkv[ko + i] * ki;
+          if (kv === 0) continue;
+          const row = so + i * K;
+          for (let j = 0; j < K; j++) u[j] -= S[row + j] * kv;
+        }
+        for (let i = 0; i < K; i++) {
+          const kv = qkv[ko + i] * ki * beta;
+          const row = so + i * K;
+          for (let j = 0; j < K; j++) S[row + j] += kv * u[j];
+        }
+        // o = S^T q, then gated norm
+        for (let i = 0; i < K; i++) {
+          const qv = qkv[qo + i] * qi;
+          if (qv === 0) continue;
+          const row = so + i * K;
+          for (let j = 0; j < K; j++) o[qo + j] += S[row + j] * qv;
+        }
+        this.rmsnorm(o, o, L.oNorm, qo, qo, K);
+        for (let j = 0; j < K; j++) { const g = gRows[t][h * K + j]; o[qo + j] *= 1 / (1 + Math.exp(-g)); }
+      }
+      outs.push(o);
+    }
+    outs.forEach((o, t) => this.quantizeRow(o, t, P));
+    this.mm(L.o, n);
+    return this.outRows(L.o, n);
+  }
+
+  private mla(L: MlaLayer, xs: Float32Array[], start: number): Float32Array[] {
+    const c = this.config, H = c.heads, nope = c.qkNope, rope = c.qkRope, vh = c.vHead, lora = c.kvLora, n = xs.length;
+    const qHead = nope + rope, qDim = H * qHead;
+    this.ensureMla(L, start + n);
+    xs.forEach((x, t) => this.quantizeRow(x, t, c.dim));
+    this.mm(L.inProj, n);
+    const rows = this.outRows(L.inProj, n);
+    const scale = 1 / Math.sqrt(qHead);
+    const outs: Float32Array[] = [];
+    const per = nope + vh; // kv_b rows per head: key half then value half
+    for (let t = 0; t < n; t++) {
+      const r = rows[t], pos = start + t;
+      this.rmsnorm(L.lat, r, L.kvANorm, qDim, pos * lora, lora);
+      if (this.ropeFreq) {
+        // Rotate each pair (2i, 2i+1) of the rope part by pos * freq[i]: the same
+        // dot products as Moonshot's de-interleave then rotate_half.
+        this.rotate(r, qDim + lora, pos);
+        for (let h = 0; h < H; h++) this.rotate(r, h * qHead + nope, pos);
+      }
+      L.rot.set(r.subarray(qDim + lora, qDim + lora + rope), pos * rope);
+      const o = new Float32Array(H * vh);
+      const qLat = new Float32Array(lora);
+      const ctx = new Float32Array(lora);
+      const scores = new Float32Array(pos + 1);
+      for (let h = 0; h < H; h++) {
+        // fold the key half of kv_b into the query: qLat = W_k^T q_nope
+        qLat.fill(0);
+        for (let d = 0; d < nope; d++) {
+          const qv = r[h * qHead + d];
+          const wr = (h * per + d) * lora;
+          for (let j = 0; j < lora; j++) qLat[j] += L.kvB[wr + j] * qv;
+        }
+        let max = -Infinity;
+        for (let p = 0; p <= pos; p++) {
+          let s = 0;
+          const lo = p * lora, ro = p * rope;
+          for (let j = 0; j < lora; j++) s += qLat[j] * L.lat[lo + j];
+          for (let j = 0; j < rope; j++) s += r[h * qHead + nope + j] * L.rot[ro + j];
+          s *= scale;
+          scores[p] = s;
+          if (s > max) max = s;
+        }
+        let sum = 0;
+        for (let p = 0; p <= pos; p++) { scores[p] = Math.exp(scores[p] - max); sum += scores[p]; }
+        ctx.fill(0);
+        for (let p = 0; p <= pos; p++) {
+          const w = scores[p] / sum, lo = p * lora;
+          for (let j = 0; j < lora; j++) ctx[j] += w * L.lat[lo + j];
+        }
+        // the value half of kv_b on the mixed latent
+        for (let d = 0; d < vh; d++) {
+          const wr = (h * per + nope + d) * lora;
+          let s = 0;
+          for (let j = 0; j < lora; j++) s += L.kvB[wr + j] * ctx[j];
+          o[h * vh + d] = s;
+        }
+      }
+      outs.push(o);
+    }
+    outs.forEach((o, t) => this.quantizeRow(o, t, H * vh));
+    this.mm(L.o, n);
+    return this.outRows(L.o, n);
+  }
+
+  // ---- feed-forward --------------------------------------------------------
+
+  private islands(l: number, L: Layer, normed: Float32Array[]): Float32Array[] {
+    const c = this.config, n = normed.length, E = c.experts;
+    const out = normed.map(() => new Float32Array(c.dim));
+    const picks = new Map<number, Array<[number, number]>>(); // island -> [piece, weight]
+    for (let t = 0; t < n; t++) {
+      const x = normed[t];
+      const score = new Float32Array(E);
+      for (let e = 0; e < E; e++) {
+        let s = 0;
+        const row = e * c.dim;
+        for (let i = 0; i < c.dim; i++) s += L.router![row + i] * x[i];
+        score[e] = 1 / (1 + Math.exp(-s));
+      }
+      const order = Array.from({ length: E }, (_, e) => e).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
+      let sum = 0;
+      for (const e of order) sum += score[e];
+      for (const e of order) {
+        const w = (c.renormalize && c.expertsUsed > 1 ? score[e] / (sum + 1e-20) : score[e]) * c.routedScale;
+        if (!picks.has(e)) picks.set(e, []);
+        picks.get(e)!.push([t, w]);
+      }
+    }
+    for (const [e, who] of picks) {
+      const isl = this.island(l, e);
+      const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
+      who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
+    }
+    if (L.shared) {
+      const res = this.swiglu(L.shared.gateUp, L.shared.down, normed);
+      res.forEach((r, t) => { const o = out[t]; for (let j = 0; j < c.dim; j++) o[j] += r[j]; });
+    }
+    return out;
+  }
+
+  // ---- the whole model -------------------------------------------------------
+
+  private embedRow(id: number, out: Float32Array): void {
+    const cols = this.config.dim, ng = cols / GROUP;
+    const w = this.embed.w + id * cols, s = (this.embed.s / 4) + id * ng;
+    for (let i = 0; i < cols; i++) out[i] = this.I8[w + i] * this.F[s + ((i / GROUP) | 0)];
+  }
+
+  private capture: Float32Array[] | null = null;
+
+  /** Run pieces `ids` at positions start.. and return the scores for the next piece (or null). */
+  private forward(ids: number[], start: number, wantLogits: boolean): Float32Array | null {
+    const c = this.config;
+    const xs = ids.map((id) => { const x = new Float32Array(c.dim); this.embedRow(id, x); return x; });
+    for (let l = 0; l < this.layers.length; l++) {
+      const L = this.layers[l];
+      const normed = xs.map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, L.inNorm); return v; });
+      const a = L.attn.kind === "kda" ? this.kda(L.attn, normed) : this.mla(L.attn, normed, start);
+      xs.forEach((x, t) => { const r = a[t]; for (let i = 0; i < c.dim; i++) x[i] += r[i]; });
+      const normed2 = xs.map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, L.postNorm); return v; });
+      const f = L.dense ? this.swiglu(L.dense.gateUp, L.dense.down, normed2) : this.islands(l, L, normed2);
+      xs.forEach((x, t) => { const r = f[t]; for (let i = 0; i < c.dim; i++) x[i] += r[i]; });
+    }
+    for (const skill of this.netSkills) if (skill.enabled) for (const x of xs) skill.apply(x);
+    if (this.capture) for (const x of xs) this.capture.push(x.slice());
+    if (!wantLogits) return null;
+    const v = new Float32Array(c.dim);
+    this.rmsnorm(v, xs[xs.length - 1], this.outNorm);
+    this.quantizeRow(v, 0, c.dim);
+    this.mm(this.output, 1);
+    return this.F.slice(this.y / 4, (this.y / 4) + this.output.rows);
+  }
+
+  private prefill(ids: number[]): { logits: Float32Array; reused: number } {
+    // KDA keeps a running state, so a changed history means starting again;
+    // the same history plus more pieces carries on.
+    let same = 0;
+    while (same < this.cached.length && same < ids.length - 1 && this.cached[same] === ids[same]) same++;
+    if (same < this.cached.length) { this.resetState(); same = 0; }
+    this.cached = ids.slice(0, same);
+    let logits: Float32Array | null = null;
+    for (let i = same; i < ids.length; i += PREFILL_CHUNK) {
+      const chunk = ids.slice(i, Math.min(ids.length, i + PREFILL_CHUNK));
+      logits = this.forward(chunk, i, i + chunk.length >= ids.length);
+      this.cached.push(...chunk);
+    }
+    return { logits: logits!, reused: same };
+  }
+
+  resetCache(): void { this.cached = []; this.resetState(); }
+
+  /** The final state (after every layer and net skill) of each piece. */
+  hiddenStates(ids: number[]): Float32Array[] {
+    this.resetCache();
+    this.capture = [];
+    try {
+      for (let i = 0; i < ids.length; i += PREFILL_CHUNK) this.forward(ids.slice(i, i + PREFILL_CHUNK), i, false);
+      return this.capture;
+    } finally {
+      this.capture = null;
+      this.resetCache();
+    }
+  }
+
+  /** Loss of `target` after final state `h`, and its gradient with respect to h (net skills train through this). */
+  headLoss(h: Float32Array, target: number, wantGrad = true): { loss: number; dh: Float32Array | null } {
+    const c = this.config, dim = c.dim, F = this.F, I8 = this.I8, y0 = this.y / 4;
+    const normed = new Float32Array(dim);
+    this.rmsnorm(normed, h, this.outNorm);
+    this.quantizeRow(normed, 0, dim);
+    this.mm(this.output, 1);
+    const V = this.output.rows;
+    let max = -Infinity;
+    for (let i = 0; i < V; i++) if (F[y0 + i] > max) max = F[y0 + i];
+    let sum = 0;
+    for (let i = 0; i < V; i++) sum += Math.exp(F[y0 + i] - max);
+    const loss = -(F[y0 + target] - max - Math.log(sum));
+    if (!wantGrad) return { loss, dh: null };
+    const dn = new Float32Array(dim), ng = dim / GROUP;
+    for (let i = 0; i < V; i++) {
+      let g = Math.exp(F[y0 + i] - max) / sum;
+      if (i === target) g -= 1;
+      if (Math.abs(g) < 1e-6) continue;
+      const w = this.output.w + i * dim, sOff = (this.output.s / 4) + i * ng;
+      for (let k = 0; k < dim; k++) dn[k] += g * I8[w + k] * F[sOff + ((k / GROUP) | 0)];
+    }
+    let ss = 0;
+    for (let k = 0; k < dim; k++) ss += h[k] * h[k];
+    const r = 1 / Math.sqrt(ss / dim + c.eps);
+    let dot = 0;
+    for (let k = 0; k < dim; k++) dot += dn[k] * this.outNorm[k] * h[k];
+    const dh = new Float32Array(dim), k3 = (r * r * r * dot) / dim;
+    for (let k = 0; k < dim; k++) dh[k] = r * this.outNorm[k] * dn[k] - h[k] * k3;
+    return { loss, dh };
+  }
+
+  /** Average negative log-likelihood (nats per piece) of `text`. */
+  score(text: string | number[]): { pieces: number; nll: number } {
+    const ids = typeof text === "string" ? this.pieces.encode(text) : text;
+    this.resetCache();
+    let total = 0;
+    for (let i = 0; i + 1 < ids.length; i++) {
+      const logits = this.forward([ids[i]], i, true)!;
+      let max = -Infinity;
+      for (const v of logits) if (v > max) max = v;
+      let sum = 0;
+      for (const v of logits) sum += Math.exp(v - max);
+      total += -(logits[ids[i + 1]] - max - Math.log(sum));
+    }
+    this.resetCache();
+    return { pieces: ids.length, nll: total / Math.max(1, ids.length - 1) };
+  }
+
+  /** Scores for the piece after `ids`, run in chunks of `chunk` (tests compare chunk sizes). */
+  logitsAfter(ids: number[], chunk = PREFILL_CHUNK): Float32Array {
+    this.resetCache();
+    let logits: Float32Array | null = null;
+    for (let i = 0; i < ids.length; i += chunk) logits = this.forward(ids.slice(i, i + chunk), i, i + chunk >= ids.length);
+    this.resetCache();
+    return logits!;
+  }
+
+  generate(prompt: number[], o: SampleOptions = {}): GenerateResult {
+    const maxTokens = o.maxTokens ?? 512;
+    if (prompt.length + maxTokens > this.maxContext) prompt = prompt.slice(prompt.length + maxTokens - this.maxContext);
+    let seed = (o.seed ?? (Date.now() & 0x7fffffff)) >>> 0;
+    const rng = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const t0 = Date.now();
+    let { logits, reused } = this.prefill(prompt);
+    const prefillMs = Date.now() - t0;
+    const out: number[] = [];
+    let emitted = 0;
+    let stoppedBy: GenerateResult["stoppedBy"] = "length";
+    const t1 = Date.now();
+    const eos = new Set(this.config.eosIds);
+    for (let step = 0; step < maxTokens; step++) {
+      if (o.shouldStop?.()) { stoppedBy = "stopped"; break; }
+      const next = sample(logits, out, rng, o);
+      if (eos.has(next)) { stoppedBy = "end"; break; }
+      out.push(next);
+      if (o.onText) {
+        const bytes = this.pieces.decodeBytes(out);
+        let end = bytes.length;
+        while (end > 0 && (bytes[end - 1] & 0xc0) === 0x80) end--;
+        if (end > 0 && bytes[end - 1] >= 0xc0) end--;
+        if (end > emitted) { o.onText(bytes.toString("utf8", emitted, end)); emitted = end; }
+      }
+      logits = this.forward([next], this.cached.length, true)!;
+      this.cached.push(next);
+    }
+    return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs, decodeMs: Date.now() - t1, stoppedBy };
+  }
+}
