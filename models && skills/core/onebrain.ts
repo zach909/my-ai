@@ -6800,74 +6800,81 @@ export class HyperDimensionalEngine {
 
         }
 
-        // Four dimensions at a time.
-        //
-        // modWeight and addWeight are indexed [i][k] with no dimension in
-        // them, so a loop with d outermost re-reads both N*N arrays once per
-        // dimension: at 336 neurons and 65 dimensions that is 29 MB of
-        // traffic per iteration for two 450 KB arrays, and the pass spends
-        // its time fetching the same weights again. Taking four dimensions
-        // per pass fetches them a quarter as often while every stream --
-        // the four state rows and the two weight rows -- stays sequential.
-        for (let d0 = 0; d0 < D; d0 += HYPER_DIM_TILE) {
-          const dEnd = d0 + HYPER_DIM_TILE <= D ? d0 + HYPER_DIM_TILE : D;
-          if (dEnd - d0 === HYPER_DIM_TILE) {
-            // The whole tile, with no per-element branch in the inner loop.
-            const r0 = stateViews[d0];
-            const r1 = stateViews[d0 + 1];
-            const r2 = stateViews[d0 + 2];
-            const r3 = stateViews[d0 + 3];
-            for (let h = 0; h < hyperCount; h++) {
-              const i = decided ? loopIndices[h] : h;
-              const varRow = i * N;
-              let m0 = 0, m1 = 0, m2 = 0, m3 = 0;
-              let o0 = 0, o1 = 0, o2 = 0, o3 = 0;
-              for (let k = 0; k < N; k++) {
-                const w = modWeight[varRow + k];
-                const a = addWeight[varRow + k];
-                const s0 = r0[k], s1 = r1[k], s2 = r2[k], s3 = r3[k];
-                m0 += s0 * w; o0 += s0 * a;
-                m1 += s1 * w; o1 += s1 * a;
-                m2 += s2 * w; o2 += s2 * a;
-                m3 += s3 * w; o3 += s3 * a;
+        // The same sums in Rust when the native kernels are loaded (see
+        // setHyperNativeKernels): identical results, several times faster.
+        if (hyperNative) {
+          hyperNative.hyperRows(this.allStates, modWeight, addWeight, gainRow, scaleRow, addRow,
+            decided ? loopIndices : null, hyperCount, N, D, hyperGain, hyperAdd, hyperScale);
+        } else {
+          // Four dimensions at a time.
+          //
+          // modWeight and addWeight are indexed [i][k] with no dimension in
+          // them, so a loop with d outermost re-reads both N*N arrays once per
+          // dimension: at 336 neurons and 65 dimensions that is 29 MB of
+          // traffic per iteration for two 450 KB arrays, and the pass spends
+          // its time fetching the same weights again. Taking four dimensions
+          // per pass fetches them a quarter as often while every stream --
+          // the four state rows and the two weight rows -- stays sequential.
+          for (let d0 = 0; d0 < D; d0 += HYPER_DIM_TILE) {
+            const dEnd = d0 + HYPER_DIM_TILE <= D ? d0 + HYPER_DIM_TILE : D;
+            if (dEnd - d0 === HYPER_DIM_TILE) {
+              // The whole tile, with no per-element branch in the inner loop.
+              const r0 = stateViews[d0];
+              const r1 = stateViews[d0 + 1];
+              const r2 = stateViews[d0 + 2];
+              const r3 = stateViews[d0 + 3];
+              for (let h = 0; h < hyperCount; h++) {
+                const i = decided ? loopIndices[h] : h;
+                const varRow = i * N;
+                let m0 = 0, m1 = 0, m2 = 0, m3 = 0;
+                let o0 = 0, o1 = 0, o2 = 0, o3 = 0;
+                for (let k = 0; k < N; k++) {
+                  const w = modWeight[varRow + k];
+                  const a = addWeight[varRow + k];
+                  const s0 = r0[k], s1 = r1[k], s2 = r2[k], s3 = r3[k];
+                  m0 += s0 * w; o0 += s0 * a;
+                  m1 += s1 * w; o1 += s1 * a;
+                  m2 += s2 * w; o2 += s2 * a;
+                  m3 += s3 * w; o3 += s3 * a;
+                }
+                const base = i * D + d0;
+                const say0 = m0 * invN, say1 = m1 * invN, say2 = m2 * invN, say3 = m3 * invN;
+                gainRow[base] = hyperGain * say0;
+                gainRow[base + 1] = hyperGain * say1;
+                gainRow[base + 2] = hyperGain * say2;
+                gainRow[base + 3] = hyperGain * say3;
+                // 1 when off, so off is untouched rather than scaled by
+                // something near 1.
+                scaleRow[base] = hyperScale === 0 ? 1 : hyperScale * say0;
+                scaleRow[base + 1] = hyperScale === 0 ? 1 : hyperScale * say1;
+                scaleRow[base + 2] = hyperScale === 0 ? 1 : hyperScale * say2;
+                scaleRow[base + 3] = hyperScale === 0 ? 1 : hyperScale * say3;
+                addRow[base] = hyperAdd * o0 * invN;
+                addRow[base + 1] = hyperAdd * o1 * invN;
+                addRow[base + 2] = hyperAdd * o2 * invN;
+                addRow[base + 3] = hyperAdd * o3 * invN;
               }
-              const base = i * D + d0;
-              const say0 = m0 * invN, say1 = m1 * invN, say2 = m2 * invN, say3 = m3 * invN;
-              gainRow[base] = hyperGain * say0;
-              gainRow[base + 1] = hyperGain * say1;
-              gainRow[base + 2] = hyperGain * say2;
-              gainRow[base + 3] = hyperGain * say3;
-              // 1 when off, so off is untouched rather than scaled by
-              // something near 1.
-              scaleRow[base] = hyperScale === 0 ? 1 : hyperScale * say0;
-              scaleRow[base + 1] = hyperScale === 0 ? 1 : hyperScale * say1;
-              scaleRow[base + 2] = hyperScale === 0 ? 1 : hyperScale * say2;
-              scaleRow[base + 3] = hyperScale === 0 ? 1 : hyperScale * say3;
-              addRow[base] = hyperAdd * o0 * invN;
-              addRow[base + 1] = hyperAdd * o1 * invN;
-              addRow[base + 2] = hyperAdd * o2 * invN;
-              addRow[base + 3] = hyperAdd * o3 * invN;
+              continue;
             }
-            continue;
-          }
-          // The leftover dimensions, one at a time.
-          for (let d = d0; d < dEnd; d++) {
-            const row = stateViews[d];
-            for (let h = 0; h < hyperCount; h++) {
-              const i = decided ? loopIndices[h] : h;
-              const varRow = i * N;
-              let modulation = 0;
-              let offset = 0;
-              for (let k = 0; k < N; k++) {
-                const state = row[k];
-                modulation += state * modWeight[varRow + k];
-                offset += state * addWeight[varRow + k];
+            // The leftover dimensions, one at a time.
+            for (let d = d0; d < dEnd; d++) {
+              const row = stateViews[d];
+              for (let h = 0; h < hyperCount; h++) {
+                const i = decided ? loopIndices[h] : h;
+                const varRow = i * N;
+                let modulation = 0;
+                let offset = 0;
+                for (let k = 0; k < N; k++) {
+                  const state = row[k];
+                  modulation += state * modWeight[varRow + k];
+                  offset += state * addWeight[varRow + k];
+                }
+                const say = modulation * invN;
+                const at = i * D + d;
+                gainRow[at] = hyperGain * say;
+                scaleRow[at] = hyperScale === 0 ? 1 : hyperScale * say;
+                addRow[at] = hyperAdd * offset * invN;
               }
-              const say = modulation * invN;
-              const at = i * D + d;
-              gainRow[at] = hyperGain * say;
-              scaleRow[at] = hyperScale === 0 ? 1 : hyperScale * say;
-              addRow[at] = hyperAdd * offset * invN;
             }
           }
         }
@@ -6907,7 +6914,15 @@ export class HyperDimensionalEngine {
 
       // Handle non-driven neurons using loop-swapping to hoist dimension/state/weight views
       // BOLT OPTIMIZATION: Fast branch-free path when vale gating is inactive (the common case).
-      if (!hasVale) {
+      if (!hasVale && hyperNative) {
+        // The loop below, in Rust (native/hyper.rs): the same sums in the same
+        // order, the same stored states. It returns the running energy total
+        // with every new state's content energy added, as the loop does.
+        currentTotalContentEnergy = hyperNative.numericUpdate(this.allStates, connDiag, connShift, bias,
+          usesConnectionBias ? connBiasRowSum : null, scaleRow, gainRow, addRow, meanRow, waveTermRow,
+          nextStates, firingDrive, loopIndices, loopCount, N, D, strength, invConnN, recordDrive ? 1 : 0,
+          currentTotalContentEnergy);
+      } else if (!hasVale) {
         // Neuron outer, dimension inner. connDiag and connShift are laid out
         // [receiver][dimension][sender], so this walks both straight through
         // memory, one receiver's block after another. With dimension outer
@@ -8363,6 +8378,34 @@ const MAX_NEURON_ENERGY = 1;
 const ZIP_SETTLED_ITERATIONS = 2;
 /** Dimensions the hyperdimensional pass handles per sweep of the weights. */
 const HYPER_DIM_TILE = 4;
+
+/**
+ * Rust versions of settle()'s two hot loops (native/hyper.rs, through the
+ * Node-API addon). This file stays free of Node built-ins (see the header), so
+ * it never loads the addon itself: a Node-only caller installs it with
+ * setHyperNativeKernels() (models && skills/core/native-kernels.ts). Until then,
+ * and wherever the addon is missing, the TypeScript loops run.
+ */
+export interface HyperNativeKernels {
+  hyperRows(states: Float32Array, modWeight: Float32Array, addWeight: Float32Array, gain: Float32Array, scale: Float32Array,
+    add: Float32Array, which: Int32Array | null, count: number, n: number, d: number, hyperGain: number, hyperAdd: number, hyperScale: number): void;
+  numericUpdate(states: Float32Array, connDiag: Float32Array, connShift: Float32Array, bias: Float32Array,
+    connBiasRowSum: Float32Array | null, scale: Float32Array, gain: Float32Array, add: Float32Array, mean: Float32Array,
+    waveTerm: Float32Array, next: Float32Array, drive: Float64Array, which: Int32Array, count: number, n: number, d: number,
+    strength: number, invConnN: number, recordDrive: number, energy0: number): number;
+}
+
+let hyperNative: HyperNativeKernels | null = null;
+
+/** Install (or with null remove) the Rust kernels for every HyperDimensionalEngine. */
+export function setHyperNativeKernels(kernels: HyperNativeKernels | null): void {
+  hyperNative = kernels;
+}
+
+/** Whether settle() is running its hot loops in Rust. */
+export function hyperNativeActive(): boolean {
+  return hyperNative !== null;
+}
 
 /** The wave the Zip Loop's bit neurons share. Its value does not matter; that all four share it does. */
 const ZIP_BIT_FREQUENCY = 0.25;

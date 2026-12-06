@@ -20,6 +20,7 @@ import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { installNativeKernels } from "./core/native-kernels.js";
 // No tokenizer: text is its UTF-8 bytes, the same thing the Zip Loop
 // streams. The trainer (character-level n-gram/embedding tables) keeps ids
 // 0-3 for pad/bos/eos/unk, so byte b is id b + BYTE_ID_OFFSET, and its text
@@ -124,6 +125,8 @@ export class NeuroclawLLM {
      * still gets a real, working, standalone LLM unchanged).
      */
     constructor(config = {}, hyperEngine = null) {
+        // The mesh's hot loops in Rust when the addon builds (native-kernels.ts); same results either way.
+        installNativeKernels();
         this.config = { ...DEFAULT_LLM_CONFIG, ...config };
         this.builder = new ExtensionBuilder();
         this.selfExtensionsDir = this.config.selfExtensionsDir ?? join(homedir(), ".neuroclaw", "extensions");

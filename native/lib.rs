@@ -7,9 +7,12 @@
 //!   - `hdmath` mirrors the vector operations in `asi_core/hyperdim_thinking.py`
 //!   - `ring` mirrors the overwrite-oldest buffer in `InfiniteZipLoop`
 //!     (`models && skills/core/zip-io.ts`)
+//!   - `hyper` mirrors the two hot loops of HyperDimensionalEngine.settle()
+//!     in `models && skills/core/onebrain.ts`
 //!   - `q8` mirrors the open model's 8-bit matmul in
 //!     `models && skills/core/open-model/kernel.ts` (and is what the addon runs)
 
 pub mod hdmath;
+pub mod hyper;
 pub mod q8;
 pub mod ring;
