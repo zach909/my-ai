@@ -18,7 +18,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { dist } from './helpers.mjs';
@@ -407,7 +407,7 @@ test('Kimi converter: pulls tensors by byte range over HTTP, keeps experts as is
     assert.deepEqual(kimiTarget(`${P}.3.block_sparse_moe.experts.12.w2.weight_scale`), { kind: 'expert', layer: 3, expert: 12, part: 'down', field: 'scale' });
 
     // A trial run of layer 1 only, then everything: the second run does not fetch layer 1 again.
-    const first = await convertKimi({ source, out, layers: [1] });
+    const first = await convertKimi({ source, out, layers: [1], experts: 'mx4' });
     assert.equal(first.done, false);
     assert.equal(first.tensorsWritten, 5); // the embedding (outside any layer), gate/up/down of island 0, gate of island 1
     const isl0 = path.join(out, 'islands', 'blk.1', 'expert.000');
@@ -531,4 +531,38 @@ test("Kimi's piece table: its word pattern, merges by rank, and K3's message for
   assert.equal(t.decode(ids), 'hello world <|open|>');
   assert.equal(t.decode(kimiChatIds(t, [{ role: 'user', content: 'hello' }])),
     '<|open|>message role="user"<|sep|>hello<|close|>message<|sep|><|end_of_msg|><|open|>message role="assistant"<|sep|><|open|>response<|sep|>');
+});
+
+test('Kimi: the expert format is picked from the free disk, a started run keeps its format, and a downloaded Kimi is the chosen AI', async () => {
+  const { chooseExpertFormat, convertKimi: convert } = await import(dist('models && skills/core/open-model/kimi-convert.js'));
+  const { chosenModel: choose, OpenBrain, KIMI_ID, KIMI_RUNS } = await import(dist('models && skills/core/open-model/open-brain.js'));
+  const pick = chooseExpertFormat(tmpdir());
+  assert.ok(pick.freeBytes > 0 && pick.memoryBytes > 0);
+  assert.equal(pick.format, pick.freeBytes >= 2.02e12 * 1.05 ? 'mx4' : pick.freeBytes >= 1.22e12 * 1.05 ? 'q2' : null);
+  assert.ok(pick.why.includes('TB'));
+  // a run that started as q2 stays q2 even when asked for auto
+  const out = mkdtempSync(path.join(tmpdir(), 'kimi-resume-'));
+  writeFileSync(path.join(out, 'SOURCE.txt'), 'routed experts kept as q2\n');
+  await assert.rejects(convert({ source: path.join(out, 'nowhere'), out }), /ENOENT|no such file/);
+  rmSync(out, { recursive: true, force: true });
+
+  const before = { data: process.env.CORONA_DATA_DIR, model: process.env.NEUROCLAW_OPEN_MODEL };
+  const data = mkdtempSync(path.join(tmpdir(), 'nc-data-'));
+  try {
+    process.env.CORONA_DATA_DIR = data;
+    delete process.env.NEUROCLAW_OPEN_MODEL;
+    assert.equal(choose().id, 'qwen3-0.6b', 'no Kimi yet: the small model');
+    const kdir = path.join(data, 'open-models', KIMI_ID);
+    mkdirSync(kdir, { recursive: true });
+    writeFileSync(path.join(kdir, 'CONVERTED.txt'), 'done\n');
+    assert.equal(choose().id, KIMI_ID, 'Kimi downloaded: Kimi is the AI');
+    const status = new OpenBrain().getStatus();
+    assert.equal(status.kimi.downloaded, true);
+    if (!KIMI_RUNS) assert.match(status.kimi.note, /small model answers/);
+    process.env.NEUROCLAW_OPEN_MODEL = 'qwen3-1.7b';
+    assert.equal(choose().id, 'qwen3-1.7b', 'a model named by hand still wins');
+  } finally {
+    for (const [k, v] of [['CORONA_DATA_DIR', before.data], ['NEUROCLAW_OPEN_MODEL', before.model]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    rmSync(data, { recursive: true, force: true });
+  }
 });

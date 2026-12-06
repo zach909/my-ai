@@ -75,10 +75,31 @@ export function modelsRoot(): string {
   return path.join(dataRoot(), "open-models");
 }
 
-/** The configured model: null when turned off. */
+/** Kimi K3.1 Pro, written by `bun scripts/open-model.mjs kimi` (kimi-convert.ts). */
+export const KIMI_ID = "kimi-k3.1-pro";
+/**
+ * True once model.ts runs Kimi K3.1's own layers (KDA, MLA, latent experts).
+ * Until then a downloaded Kimi is chosen but the small model answers.
+ */
+export const KIMI_RUNS = false;
+
+export function kimiDir(): string {
+  return path.join(modelsRoot(), KIMI_ID);
+}
+
+/** Kimi's weights are all downloaded and written as text. */
+export function kimiDownloaded(): boolean {
+  return existsSync(path.join(kimiDir(), "CONVERTED.txt"));
+}
+
+/**
+ * The configured model: null when turned off. With nothing configured, Kimi
+ * is the AI once its weights are downloaded; before that, the small model.
+ */
 export function chosenModel(): { id: string; dir: string; entry: CatalogEntry | null } | null {
-  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? DEFAULT_MODEL).trim();
+  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiDownloaded() ? KIMI_ID : DEFAULT_MODEL)).trim();
   if (/^(off|0|false|no|none|mesh)$/i.test(raw)) return null;
+  if (/^kimi/i.test(raw)) return { id: KIMI_ID, dir: kimiDir(), entry: null };
   const entry = CATALOG.find((e) => e.id === raw.toLowerCase()) ?? null;
   if (entry) return { id: entry.id, dir: path.join(modelsRoot(), entry.id), entry };
   if (raw.includes("/") || raw.includes("\\")) return { id: path.basename(raw), dir: path.resolve(raw), entry: null };
@@ -144,14 +165,27 @@ export class OpenBrain {
   /** One reply at a time: the model has one cache and one set of threads. */
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly choice = chosenModel()) {
+  private readonly choice: ReturnType<typeof chosenModel>;
+  /** Why the model answering is not the one chosen (Kimi chosen, but its layers do not run yet). */
+  private readonly standIn: string | null = null;
+
+  constructor(requested = chosenModel()) {
+    let choice = requested;
+    if (choice?.id === KIMI_ID && !KIMI_RUNS) {
+      this.standIn = isModelFolder(choice.dir) || kimiDownloaded()
+        ? "Kimi's weights are here, but Kimi's own layers are not written yet, so the small model answers for now"
+        : "Kimi is chosen but not downloaded (bun scripts/open-model.mjs kimi); the small model answers for now";
+      const small = CATALOG.find((e) => e.id === DEFAULT_MODEL)!;
+      choice = { id: small.id, dir: path.join(modelsRoot(), small.id), entry: small };
+    }
+    this.choice = choice;
     this.status = !choice
       ? { state: "off", model: null, detail: "turned off (NEUROCLAW_OPEN_MODEL=off)" }
       : { state: "missing", model: choice.id, detail: isModelFolder(choice.dir) ? "weights on disk, not loaded yet" : "weights not downloaded yet" };
   }
 
-  getStatus(): BrainStatus {
-    return { ...this.status };
+  getStatus(): BrainStatus & { kimi: { downloaded: boolean; runs: boolean; note: string | null } } {
+    return { ...this.status, kimi: { downloaded: kimiDownloaded(), runs: KIMI_RUNS, note: this.standIn } };
   }
 
   get ready(): boolean {

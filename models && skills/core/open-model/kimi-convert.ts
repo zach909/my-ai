@@ -18,13 +18,14 @@
  *   SOURCE.txt                 where it came from
  *   CONVERTED.txt              written last, when every tensor is done
  *
- * Experts are kept as "mx4" (Kimi's own 4-bit floats, copied bit for bit:
+ * By default the format is picked from the free disk (chooseExpertFormat). Experts are kept as "mx4" (Kimi's own 4-bit floats, copied bit for bit:
  * nothing lost, about 1.9 TB of text) or "q2" (2 bits per weight: about
  * 1.2 TB, with a real loss of quality). Everything else is 8-bit (q8g32),
  * or decimal text for vectors. The picture and video parts (vision_tower,
  * mm_projector) are left out: chat is text.
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import path from "node:path";
 import { decodeFloats, dequantMxfp4, elementCountOf, fileSource, httpSource, readSafetensorsHeader, type ByteSource, type StTensor } from "./safetensors.js";
 import { islandDir, writeIsland, writeMatrixAsync, writeMx4Matrix, writeQ2Matrix, writeVectorFile } from "./text-weights.js";
@@ -36,7 +37,8 @@ export interface KimiConvertOptions {
   /** A folder or an http(s) URL ending in "/" that holds the published files. */
   source?: string;
   out: string;
-  experts?: "mx4" | "q2";
+  /** How Kimi's experts are kept. Left out (or "auto"): picked from the free disk (chooseExpertFormat). */
+  experts?: "mx4" | "q2" | "auto";
   /** Only these layers (for a trial run). Tensors outside any layer are always done. */
   layers?: number[];
   /** Largest window of bytes fetched at once. */
@@ -44,6 +46,30 @@ export interface KimiConvertOptions {
   log?: (s: string) => void;
   /** Called with every ranged read, for tests and progress. */
   onRequest?: (file: string, start: number, length: number) => void;
+}
+
+/** Text bytes the whole of Kimi K3.1 Pro takes with its experts kept each way (about 2.72 trillion expert weights plus about 60 billion others at 8 bits). */
+export const KIMI_TEXT_BYTES = { mx4: 2.02e12, q2: 1.22e12 } as const;
+
+/**
+ * Pick how to keep Kimi's experts from this machine's resources: Kimi's own
+ * 4-bit (nothing lost) when the disk holds it with 5% to spare, else 2-bit,
+ * else null (it will not fit). What is already written counts as used.
+ * Memory does not change the files; it changes speed (see the note it returns).
+ */
+export function chooseExpertFormat(out: string): { format: "mx4" | "q2" | null; freeBytes: number; memoryBytes: number; why: string } {
+  let dir = path.resolve(out);
+  while (!existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+  const fs = statfsSync(dir);
+  const freeBytes = Number(fs.bavail) * Number(fs.bsize);
+  const memoryBytes = totalmem();
+  const tb = (b: number) => `${(b / 1e12).toFixed(2)} TB`;
+  const fits = (b: number) => freeBytes >= b * 1.05;
+  const format = fits(KIMI_TEXT_BYTES.mx4) ? "mx4" : fits(KIMI_TEXT_BYTES.q2) ? "q2" : null;
+  const why = format === "mx4" ? `${tb(freeBytes)} free: keeping Kimi's own 4-bit experts (${tb(KIMI_TEXT_BYTES.mx4)}), nothing lost`
+    : format === "q2" ? `${tb(freeBytes)} free: shrinking Kimi's experts to 2 bits (${tb(KIMI_TEXT_BYTES.q2)}); 4-bit needs ${tb(KIMI_TEXT_BYTES.mx4 * 1.05)}`
+    : `${tb(freeBytes)} free, but Kimi needs at least ${tb(KIMI_TEXT_BYTES.q2 * 1.05)} even at 2 bits`;
+  return { format, freeBytes, memoryBytes, why };
 }
 
 export interface KimiConvertResult {
@@ -91,7 +117,18 @@ export async function convertKimi(opts: KimiConvertOptions): Promise<KimiConvert
   const source = opts.source ?? KIMI_SOURCE;
   const out = opts.out;
   const log = opts.log ?? (() => {});
-  const expertsAs = opts.experts ?? "mx4";
+  // A run that already started keeps the format it started with.
+  const sourceFile = path.join(out, "SOURCE.txt");
+  const started = existsSync(sourceFile) ? /routed experts kept as (mx4|q2)/.exec(readFileSync(sourceFile, "utf8"))?.[1] as "mx4" | "q2" | undefined : undefined;
+  let expertsAs: "mx4" | "q2";
+  if (started) expertsAs = started;
+  else if (opts.experts === "mx4" || opts.experts === "q2") expertsAs = opts.experts;
+  else {
+    const pick = chooseExpertFormat(out);
+    log(pick.why);
+    if (!pick.format) throw new Error(pick.why);
+    expertsAs = pick.format;
+  }
   const windowBytes = opts.windowBytes ?? 256 * 1024 * 1024;
   const wantLayer = (l: number | null) => l === null || !opts.layers || opts.layers.includes(l);
   mkdirSync(path.join(out, "weights"), { recursive: true });
