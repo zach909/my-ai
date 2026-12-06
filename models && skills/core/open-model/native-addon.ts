@@ -1,0 +1,106 @@
+/**
+ * Finds, builds when needed, and loads the Rust kernels (`native/addon/lib.rs`,
+ * a Node-API addon that Node and Bun both load). Phase 1 of moving the hot
+ * paths from TypeScript to Rust: the 8-bit matmul. Standard-library Rust only,
+ * compiled with plain `rustc` (no crates, no Cargo, nothing downloaded).
+ *
+ * - Built once into native/target/neuroclaw-<platform>-<arch>.node, and again
+ *   whenever a source file is newer than it.
+ * - No rustc, a failed build or a failed load: returns null, and the open
+ *   model keeps using the WebAssembly kernel exactly as before.
+ * - NEUROCLAW_NATIVE=off never loads it. NEUROCLAW_NATIVE_ADDON=<file> loads
+ *   that file instead (a prebuilt copy).
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface NativeAddon {
+  kind(): string;
+  matmul(mem: Uint8Array, w: number, s: number, xq: number, xs: number, y: number, rows: number, cols: number, ntok: number, ystride: number): void;
+}
+
+let cached: NativeAddon | null | undefined;
+let lastError = "";
+
+/** Why the addon is not in use, when it is not (for the status line and tests). */
+export function nativeAddonError(): string {
+  return lastError;
+}
+
+/** The repo folder holding native/addon/lib.rs, searched upward from this file. */
+export function nativeRoot(): string | null {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 8; i++) {
+    if (existsSync(path.join(dir, "native", "addon", "lib.rs"))) return dir;
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return null;
+}
+
+export function addonPath(root: string): string {
+  return path.join(root, "native", "target", `neuroclaw-${process.platform}-${process.arch}.node`);
+}
+
+function newest(dir: string): number {
+  let t = 0;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) { if (e.name !== "target") t = Math.max(t, newest(p)); }
+    else if (e.name.endsWith(".rs")) t = Math.max(t, statSync(p).mtimeMs);
+  }
+  return t;
+}
+
+/** Compile the addon with rustc. Returns an error message, or "" on success. */
+export function buildNativeAddon(root: string): string {
+  const out = addonPath(root);
+  mkdirSync(path.dirname(out), { recursive: true });
+  // Built under a temporary name and renamed, so a second process loading at
+  // the same moment never sees half a file.
+  const tmp = `${out}.${process.pid}.${Date.now()}.tmp`;
+  const r = spawnSync("rustc", [
+    "--edition", "2021", "--crate-type", "cdylib", "--crate-name", "neuroclaw",
+    "-O", "-C", "panic=abort", "-C", "strip=symbols",
+    path.join(root, "native", "addon", "lib.rs"), "-o", tmp,
+  ], { encoding: "utf8", timeout: 180_000 });
+  if (r.error || r.status !== 0) {
+    rmSync(tmp, { force: true });
+    if (r.error) return `rustc not available (${r.error.message})`;
+    return `rustc failed: ${(r.stderr || "").trim().split("\n").slice(-6).join(" | ")}`;
+  }
+  renameSync(tmp, out);
+  return "";
+}
+
+/** The addon, or null (see the file comment). Loaded once per thread. */
+export function loadNativeAddon(): NativeAddon | null {
+  if (cached !== undefined) return cached;
+  cached = null;
+  const mode = (process.env.NEUROCLAW_NATIVE || "").toLowerCase();
+  if (mode === "off" || mode === "0" || mode === "false") { lastError = "turned off (NEUROCLAW_NATIVE=off)"; return null; }
+  let file = process.env.NEUROCLAW_NATIVE_ADDON || "";
+  if (!file) {
+    const root = nativeRoot();
+    if (!root) { lastError = "native/ sources not found"; return null; }
+    file = addonPath(root);
+    const stale = !existsSync(file) || statSync(file).mtimeMs < newest(path.join(root, "native"));
+    if (stale) {
+      const err = buildNativeAddon(root);
+      if (err) { lastError = err; return null; }
+    }
+  }
+  try {
+    const addon = createRequire(import.meta.url)(file) as NativeAddon;
+    if (typeof addon.matmul !== "function" || typeof addon.kind !== "function") throw new Error("missing exports");
+    cached = addon;
+    lastError = "";
+  } catch (e) {
+    lastError = `could not load ${file}: ${(e as Error).message}`;
+  }
+  return cached;
+}
