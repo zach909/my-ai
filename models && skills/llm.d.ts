@@ -50,6 +50,12 @@ export interface GenerateOptions {
      */
     questions: number;
     /**
+     * false: never let the open model (core/open-model/open-brain.ts) write
+     * this reply; the Zip Loop answers. Default: the open model answers when
+     * it is loaded.
+     */
+    useOpenModel: boolean;
+    /**
      * Give up on OneBrain's answer after this many milliseconds. A run cut off
      * reads as silent (ONE_BRAIN_SILENT_REPLY) rather than hanging the caller.
      */
@@ -110,6 +116,8 @@ export declare class NeuroclawLLM {
     requestAutonomousStop(): void;
     saveAndStop(): Promise<BrainSnapshot>;
     private createSelfExtension;
+    /** The open model's reply, or null when it is not ready or fails. */
+    openModelReply(prompt: string, options?: Partial<GenerateOptions>): Promise<string | null>;
     thinkAbout(prompt: string): Promise<import("./core/thorns.js").ThornsOutput>;
     loadModel(model: {
         id?: string;
@@ -137,6 +145,8 @@ export declare class NeuroclawLLM {
     lastZipLoopFiles: string[];
     /** The Zip Loop's output archive from the last generate(), or null. */
     lastZipLoopOutput: import("./core/zip-halt.js").ZipTree | null;
+    /** What the open model did for the last generate(), or null when the Zip Loop answered. */
+    lastOpenModelRun: (import("./core/open-model/open-brain.js").ChatResult & { model: string | null }) | null;
     recallFromSelfExtensions(prompt: string, topK?: number): {
         outputs: { token: number; char: string; score: number }[];
         extensions: { id: string; activation: number }[];

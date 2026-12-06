@@ -436,13 +436,44 @@ const ROUNDS = {
     10: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'B+concat': f(32, 8, 8, 128, { readout: 'concat' }), 'B-K1': f(32, 8, 8, 128, { K: 1 }), 'B-N12-dens45': f(32, 12, 8, 128, { density: 0.45, maskExact: true }),
         'B-N16-dens25': f(32, 16, 8, 128, { density: 0.25, maskExact: true }), 'B-N16-dens25+concat': f(32, 16, 8, 128, { density: 0.25, maskExact: true, readout: 'concat' }) }; },
+    // Round 11: build on one tick per byte (round 10's best). The freed compute goes to wider neurons; also K1 with wide input + all-neuron
+    // readout (round 9's best combination at two ticks), and K1 without the self blocks.
+    11: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true, K: 1 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'B1': f(32, 8, 8, 128), 'B1+wide+concat': f(32, 8, 8, 128, { wide: true, readout: 'concat' }), 'B1-SD10-N6': f(32, 6, 10, 128),
+        'B1-noself': f(32, 8, 8, 128, { self: false }), 'B1-d28': f(28, 8, 8, 112) }; },
+    // Round 12: the mesh's gates read only the neuron's own state; a GRU's gates read the whole hidden state. gateAll lets the state gate
+    // and the reset gate read every neuron. C = B1 + wide + concat (round 11's best), rerun here as the control.
+    12: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true, K: 1 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { C: f(32, 8, 8, 128, { wide: true, readout: 'concat' }), 'C+gateAll': f(32, 8, 8, 128, { wide: true, readout: 'concat', gateAll: true }),
+        'B1+gateAll': f(32, 8, 8, 128, { gateAll: true }), 'C+gateAll-noself': f(32, 8, 8, 128, { wide: true, readout: 'concat', gateAll: true, self: false }) }; },
+    // Round 13: gateAll pays for itself only if the parameters it adds come from somewhere else. Trim C + gateAll back toward 30k:
+    // no inject-all (wide input already feeds every neuron), no self blocks, fewer state values, a smaller embedding.
+    13: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'G-noall': f(32, 8, 8, 128, { inject: 'drive', self: true }), 'G-noall-noself': f(32, 8, 8, 128, { inject: 'drive', self: false }),
+        'G-SD7': f(32, 8, 7, 128, { inject: 'all', self: true }), 'G-d28': f(28, 8, 8, 112, { inject: 'all', self: true }), 'G-N7-noall': f(32, 7, 8, 128, { inject: 'drive', self: true }) }; },
+    // Round 14: GRU frontier. Matched GRUs of nearly equal size differ by up to 0.08 on validation, so a mesh can look like a winner just
+    // by landing next to a weak GRU shape. Train 11 more GRU shapes from 30k to 37k parameters; the envelope column then compares every
+    // mesh with the best GRU at or below its size. The mesh arms are the round 13 meshes again (stored, deterministic, not retrained).
+    14: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128, { inject: 'drive', self: true }), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      const out = {}; for (const [d, h, H] of [[32, 96, 48], [32, 64, 56], [36, 108, 44], [32, 128, 48], [40, 80, 44], [28, 112, 60], [32, 96, 56], [36, 144, 44], [32, 128, 56], [36, 144, 48], [32, 128, 60]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
+      return out; },
+    // Round 15: the mesh's gates read the 8-value injection, a GRU's gates read the full input. gateWide adds a d x (N*SD) map from the
+    // byte embedding to each gate. G0 = round 13's G without inject-all and self blocks (36,128 params, val 2.0258). Three arms shrink
+    // G0 + gateWide back to G0's size; five more GRU shapes (38k-41k) extend the frontier past the largest arm.
+    15: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      const out = { 'G0+gw': f(32, 8, 8, 128), 'G0+gw-d28': f(28, 8, 8, 112), 'G0+gw-SD7': f(32, 8, 7, 128), 'G0+gw-N7': f(32, 7, 8, 128) };
+      for (const [d, h, H] of [[36, 144, 52], [40, 80, 56], [32, 128, 64], [36, 144, 56], [40, 160, 48]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
+      return out; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
   const r = +opt('round', 1), lv = +opt('improve-level', 3), mc = LADDER[lv - 1], meshArms = ROUNDS[r](mc), arms = {};
   const gname = {}; // GRUs with the same shape are trained once and shared between arms
-  for (const [n, cfg] of Object.entries(meshArms)) { arms['mesh:' + n] = cfg; const g = modelSet(cfg, PREC).models.gru, gn = r >= 3 ? `gru:d${g.d}h${g.hidden}H${g.gruH}` : 'gru@' + n; arms[gn] = g; gname[n] = gn; }
-  return { r, lv, arms, gname, meshNames: Object.keys(meshArms) };
+  for (const [n, cfg] of Object.entries(meshArms)) { if (cfg.mix === 'gru') { arms[`gru:d${cfg.d}h${cfg.hidden}H${cfg.gruH}`] = cfg; continue; } // extra GRU shapes (envelope only)
+    arms['mesh:' + n] = cfg; const g = modelSet(cfg, PREC).models.gru, gn = r >= 3 ? `gru:d${g.d}h${g.hidden}H${g.gruH}` : 'gru@' + n; arms[gn] = g; gname[n] = gn; }
+  return { r, lv, arms, gname, meshNames: Object.keys(meshArms).filter((n) => meshArms[n].mix !== 'gru') };
 }
 async function phaseImprove(art) {
   const { r, arms } = roundArms(), specs = [];
@@ -460,7 +491,7 @@ function reportImprove(art) {
     return out; };
   console.log(`\n=== IMPROVEMENT ROUND ${r}: level ${lv}, ${STEPS} steps, VALIDATION loss (mean over tuning seeds ${TUNE_SEEDS.join(',')}, best LR per arm); test split not used ===`);
   // Envelope (BRUTAL.md, rounds 7-8 caveat): the best GRU of ANY shape trained in rounds 7+ on this file with the same settings, at or below the arm's bits.
-  const gAll = []; for (let rr = 7; rr <= r; rr++) { for (const x of art.runs) if (x.tag === 'improve' + rr && x.name.startsWith('gru:') && !x.error) gAll.push(x); }
+  const gAll = []; for (let rr = 7; rr <= 99; rr++) { for (const x of art.runs) if (x.tag === 'improve' + rr && x.name.startsWith('gru:') && !x.error) gAll.push(x); }
   const gBest = new Map(); for (const x of gAll) { const k = x.name + '@' + x.lr; if (!gBest.has(k)) gBest.set(k, []); gBest.get(k).push(x); }
   const env = (bits) => { let o = null; for (const xs of gBest.values()) { if (xs.length < TUNE_SEEDS.length || xs[0].complexityBits > bits) continue; const v = mean(xs.map((x) => x.valLoss)); if (!o || v < o.v) o = { v, n: xs[0].name, p: xs[0].params }; } return o; };
   for (const n of meshNames) { const a = best('mesh:' + n), g = best(gname[n]); if (!a || !g) continue; const e = r >= 7 ? env(a.complexityBits) : null;
