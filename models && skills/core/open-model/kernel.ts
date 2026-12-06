@@ -24,7 +24,12 @@
  *
  * The token loop is inside the row loop, so one weight row (1-3 KB) is read
  * from memory once and reused for every token of a prompt.
+ *
+ * Fastest first: the Rust kernel (native/q8.rs through native-addon.ts, 256-bit
+ * AVX2 on x86-64, bit-for-bit the same results), then the WebAssembly module
+ * below, then plain JavaScript. NEUROCLAW_NATIVE=off skips the Rust one.
  */
+import { loadNativeAddon } from "./native-addon.js";
 
 export const GROUP = 32;
 
@@ -168,7 +173,7 @@ export type MatmulFn = (w: number, s: number, xq: number, xs: number, y: number,
 export interface Kernel {
   memory: WebAssembly.Memory;
   matmul: MatmulFn;
-  /** "wasm-simd" or "javascript". */
+  /** "native-avx2" / "native" (Rust), "wasm-simd" or "javascript". */
   kind: string;
 }
 
@@ -198,15 +203,38 @@ function jsMatmul(memory: WebAssembly.Memory): MatmulFn {
   };
 }
 
+/** The Rust matmul over `memory`, or null where the addon is not available. */
+function nativeMatmul(memory: WebAssembly.Memory): { fn: MatmulFn; kind: string } | null {
+  const addon = loadNativeAddon();
+  if (!addon) return null;
+  let buf = memory.buffer;
+  let view = new Uint8Array(buf);
+  const mm = addon.matmul;
+  return {
+    kind: addon.kind(),
+    fn: (w, s, xq, xs, y, rows, cols, ntok, ystride) => {
+      if (memory.buffer !== buf) { buf = memory.buffer; view = new Uint8Array(buf); }
+      mm(view, w, s, xq, xs, y, rows, cols, ntok, ystride);
+    },
+  };
+}
+
+/** Which kernels to try: `forceJs` = plain JavaScript only, `wasm` = skip the Rust one. */
+export interface KernelChoice { forceJs?: boolean; wasm?: boolean }
+
 /**
  * Make a kernel over a fresh memory of `bytes` (rounded up to 64 KiB pages).
- * `forceJs` skips WebAssembly (tests compare the two).
+ * `forceJs` skips Rust and WebAssembly, `wasm` skips Rust (tests compare them).
  */
-export function createKernel(bytes: number, opts: { forceJs?: boolean; shared?: boolean } = {}): Kernel {
+export function createKernel(bytes: number, opts: KernelChoice & { shared?: boolean } = {}): Kernel {
   const pages = Math.ceil(bytes / 65536);
   if (pages > 65536) throw new Error(`open model needs ${Math.round(bytes / 2 ** 30)} GiB, more than one memory can hold`);
   const shared = !!opts.shared;
   const memory = new WebAssembly.Memory({ initial: pages, maximum: 65536, ...(shared ? { shared: true } : {}) } as WebAssembly.MemoryDescriptor);
+  if (!opts.forceJs && !opts.wasm) {
+    const n = nativeMatmul(memory);
+    if (n) return { memory, matmul: n.fn, kind: n.kind };
+  }
   if (!opts.forceJs) {
     try {
       const mod = new WebAssembly.Module(kernelModuleBytes(shared));
@@ -220,7 +248,12 @@ export function createKernel(bytes: number, opts: { forceJs?: boolean; shared?: 
 }
 
 /** Instantiate the kernel over an existing (shared) memory, for a worker thread. */
-export function kernelOver(memory: WebAssembly.Memory, shared: boolean): MatmulFn {
+export function kernelOver(memory: WebAssembly.Memory, shared: boolean, kind = "wasm-simd"): MatmulFn {
+  if (kind.startsWith("native")) {
+    const n = nativeMatmul(memory);
+    if (n) return n.fn;
+  }
+  if (kind === "javascript") return jsMatmul(memory);
   try {
     const mod = new WebAssembly.Module(kernelModuleBytes(shared));
     const inst = new WebAssembly.Instance(mod, { env: { memory } });
