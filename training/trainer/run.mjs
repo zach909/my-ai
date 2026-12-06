@@ -48,8 +48,8 @@ if (cmd === 'add') {
 }
 
 const util = await loadUtil();
-const trainer = new Trainer({ root: ROOT, dir, util, options, log: has('json') ? (e) => console.log(JSON.stringify(e)) : (e) =>
-  console.log(`#${e.round} ${e.track} L${e.level}: ${e.metric} ${e.before} -> ${e.after} (${e.gain >= 0 ? '+' : ''}${e.gain}) ${e.verdict}${e.verdict === 'kept' ? '' : ` (${e.reason})`}${e.unlockedLevel != null ? `, level ${e.unlockedLevel} unlocked` : ''} [${e.seconds}s]`) });
+const trainer = new Trainer({ root: ROOT, dir, util, options, log: has('json') ? (e) => console.log(JSON.stringify(e)) : (e) => e.note ? console.log(e.note) :
+  console.log(`#${e.round} ${e.track} L${e.level}: ${e.metric} ${e.before} -> ${e.after} (${e.gain >= 0 ? '+' : ''}${e.gain}) ${e.verdict}${e.verdict === 'kept' ? '' : ` (${e.reason})`}${e.unlockedLevel != null ? `, level ${e.unlockedLevel} unlocked` : ''}${e.lrHalvedTo ? `, stalled: step size now ${e.lrHalvedTo}` : ''} [${e.seconds}s]`) });
 
 if (cmd === 'tracks') {
   for (const t of trainer.tracks) { const s = trainer.state.tracks[t.id]; console.log(`${t.id.padEnd(26)} ${t.kind.padEnd(5)} level ${s.level}/${t.levels}  ${t.describe}  [${t.source}]`); }
