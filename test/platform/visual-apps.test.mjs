@@ -18,14 +18,15 @@ ensureBuilt();
 const A = await import(dist('models && skills/core/visual-apps.js'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mkHome = () => mkdtempSync(path.join(tmpdir(), 'nc-home-'));
-const sys = (platform, home) => ({ platform, home, env: {} });
+const sys = (platform, home) => ({ platform, home, env: {}, appRoot: '/srv/nc', node: '/usr/bin/node' });
 
 test('each system gets one launcher file in its own place, carrying a marker and nothing from the name that could run', () => {
   const home = '/home/zed';
   const app = { id: 'dice', name: 'Dice' };
   const linux = A.planLauncher(app, 'http://127.0.0.1:7861/', sys('linux', home));
   assert.equal(linux.path, '/home/zed/.local/share/applications/neuroclaw-dice.desktop');
-  assert.match(linux.content, /^Exec=xdg-open http:\/\/127\.0\.0\.1:7861\/visual-apps\/dice$/m);
+  assert.match(linux.content, /^Exec="env" "NEUROCLAW_APP_HOME=\/srv\/nc" "NEUROCLAW_AUTO_UPDATE=0" "\/usr\/bin\/node" "\/srv\/nc\/scripts\/desktop-launcher\.mjs" "--page" "\/visual-apps\/dice"$/m, 'opens in NeuroClaw\'s own window, never a browser');
+  assert.doesNotMatch(linux.content, /xdg-open/);
   const mac = A.planLauncher(app, 'http://127.0.0.1:7861', sys('darwin', home));
   assert.equal(mac.path, '/home/zed/Applications/Dice.webloc');
   const win = A.planLauncher(app, 'http://127.0.0.1:7861', { platform: 'win32', home: 'C:\\Users\\zed', env: { APPDATA: 'C:\\Users\\zed\\AppData\\Roaming' } });

@@ -22,7 +22,7 @@ let failed = 0;
 const results = [];
 function check(cond, msg) {
   if (cond) { passed++; results.push(`  ok   ${msg}`); }
-  else { failed++; results.push(`  FAIL ${msg}`); }
+  else { failed++; results.push(`  FAIL ${msg}`); process.stderr.write(`smoke: FAIL ${msg}\n`); }
 }
 const allFinite = (arr) => Array.from(arr).every(Number.isFinite);
 function embedding(dim, seed) {
@@ -3675,7 +3675,8 @@ async function testLearnAlignmentVeto() {
     // later execution) and had no safety gate at all -- the sixth instance
     // of this gap, and the most concrete one, since it's genuine disk I/O
     // rather than just text output or delegation.
-    const procedure = 'first, run the alignment veto smoke check. then, log the outcome. finally, report done.';
+    // An ordinary procedure: one that names the safety system itself is refused outright by the danger protocol.
+    const procedure = 'first, run the nightly backup check. then, log the outcome. finally, report done.';
     await sys.learn(procedure);
     const r2 = await sys.learn(procedure);
     check(r2.decision === 'recommend-skill', 'teaching the same procedure twice crosses the skill threshold');
@@ -4235,7 +4236,9 @@ async function testCapabilityDefaultDeny() {
     // task was routed by token overlap alone regardless of granted
     // capability. With the coder's capability intact, a coding subproblem
     // should genuinely delegate.
-    await sys.solve('write code and then test the code');
+    // solve() answers the whole problem directly (no forced decomposition since the staged reasoner was removed), so
+    // the problem is one task and is delegated under its own text.
+    await sys.solve('write code');
     check(sys.lastDelegations.get('write code') === 'coder', 'A coding subproblem delegates to the coder while its capability is intact');
 
     // Revoke the capability -- solve() should now genuinely deny delegation
@@ -4245,7 +4248,7 @@ async function testCapabilityDefaultDeny() {
     await sys2.initialize();
     sys2.ensureDefaultTeam();
     sys2.hive.get('coder').capabilities.delete('coding');
-    await sys2.solve('write code and then test the code');
+    await sys2.solve('write code');
     check(!sys2.lastDelegations.has('write code'), 'A coding subproblem is denied delegation once the coder\'s capability is revoked, not routed anyway');
 
     // Caught in review on the PR that introduced this: classifyDomain() is a
@@ -4258,7 +4261,7 @@ async function testCapabilityDefaultDeny() {
     await sys3.initialize();
     sys3.ensureDefaultTeam();
     sys3.hive.get('coder').capabilities.delete('coding');
-    await sys3.solve('implement the login flow and then implement the logout flow');
+    await sys3.solve('implement the login flow');
     check(!sys3.lastDelegations.has('implement the login flow'), 'A coding task phrased without the original narrow keywords ("implement", not "code") is still classified as coding and denied once the capability is revoked');
   } finally {
     console.log = orig.log; console.info = orig.info; console.warn = orig.warn;
@@ -4343,7 +4346,9 @@ async function testSpecializedHiveAgents() {
     const sys2 = new NeuroclawSystem();
     await sys2.initialize();
     sys2.ensureDefaultTeam();
-    await sys2.solve('calculate the total and then calculate the average');
+    // solve() answers the whole problem directly (no forced decomposition since the staged reasoner was removed), so
+    // the problem is one task and is delegated under its own text.
+    await sys2.solve('calculate the total');
     check(sys2.lastDelegations.get('calculate the total') === 'mathematician', 'A math subproblem delegates to the mathematician while its capability is intact, not a generic team member');
   } finally {
     console.log = orig.log; console.info = orig.info; console.warn = orig.warn;
@@ -4364,8 +4369,10 @@ async function testSubproblemKnowledgeIntegration() {
     // previously only ever applied at the coarsest level (the overall
     // objective) -- each subproblem's own result is genuinely distinct,
     // reusable knowledge that used to vanish once folded into the summary.
-    const out = await sys.solve('write code and then test the code');
+    // One task per solve(): see testCapabilityDefaultDeny.
+    const out = await sys.solve('write code');
     check(out.verified, 'Test setup: the forced delegation produces a verified solve()');
+    await sys.solve('test the code');
     const writeCodeConcept = sys.knowledge.getConcept('write code');
     const testCodeConcept = sys.knowledge.getConcept('test the code');
     check(!!writeCodeConcept && writeCodeConcept.definition.includes('write code'), 'Each subproblem becomes its own real concept in the knowledge graph, not just the top-level objective');
@@ -4400,7 +4407,7 @@ async function testHiveResultSharing() {
     // blackboard under any other agent's identity too, not vanish once
     // returned -- "combine information across the hive" (Section 8/13).
     sys.hive.delegate = async (sub) => ({ agent: coder, output: `answer for: ${sub}` });
-    await sys.solve('draft the report and review the report');
+    await sys.solve('draft the report');
     check(sys.hive.blackboard.read('reviewer', 'draft the report') === 'answer for: draft the report', "A subproblem result delegated to one agent is readable by a different agent via the shared blackboard");
 
     // Give coder a clear, fixed trust advantage, then force a genuine
@@ -4411,7 +4418,7 @@ async function testHiveResultSharing() {
     const reviewerTrust = sys.hive.get('reviewer').trust;
     check(coderTrust > reviewerTrust, 'Test setup: coder has a clear trust advantage before the conflict');
     sys.hive.delegate = async (sub) => ({ agent: reviewer, output: `conflicting answer for: ${sub}` });
-    await sys.solve('draft the report and review the report');
+    await sys.solve('draft the report');
     check(sys.hive.blackboard.hasConflict('draft the report') === false, 'solve() resolves the resulting blackboard conflict via synchronize(), not leaving it open');
     check(sys.hive.blackboard.read('planner', 'draft the report') === 'answer for: draft the report', 'The conflict resolves to the higher-trust agent\'s value, not just the most recent write');
 
@@ -5279,6 +5286,13 @@ async function main() {
   // working tree with dozens of throwaway skill files every time it's run.
   const generatedScratchDir = mkdtempSync(join(tmpdir(), 'neuroclaw-smoke-generated-'));
   process.env.NEUROCLAW_GENERATED_DIR = generatedScratchDir;
+  // The skill and plugin makers are risky tools that ask first (tool-safety.ts, tested on their own in
+  // test/platform). These suites exercise what the makers create, so this run uses its own safety file in the
+  // scratch directory with asking turned off for just those two, as a person would in Settings. The person's
+  // real safety settings are never read or written.
+  process.env.CORONA_SAFETY_FILE = join(generatedScratchDir, 'tool-safety.json');
+  const { setAsk } = await load('models && skills/core/tool-safety.js');
+  for (const id of ['skill-maker', 'plugin-maker']) setAsk(id, false);
 
   const suites = [
     ['Net-skill router', testNetSkillRouter],
@@ -5403,13 +5417,17 @@ async function main() {
   for (const [name, fn] of suites) {
     if (only && !only.test(name)) continue;
     results.push(`\n${name}:`);
+    // Progress on stderr, so a suite that hangs in CI is named in the log instead of the job just timing out.
+    const started = Date.now();
+    process.stderr.write(`smoke: ${name} ...\n`);
     try { await fn(); }
     catch (e) { failed++; results.push(`  FAIL ${name} threw: ${e && e.message}`); }
+    process.stderr.write(`smoke: ${name} done in ${((Date.now() - started) / 1000).toFixed(1)}s\n`);
   }
-  console.log(results.join('\n'));
-  console.log(`\n${passed} passed, ${failed} failed`);
   rmSync(generatedScratchDir, { recursive: true, force: true });
-  process.exit(failed === 0 ? 0 : 1);
+  // Exit only once the report is written: process.exit() straight after console.log() cuts a piped stdout
+  // short (CI lost the end of the report and the totals line that way).
+  process.stdout.write(`${results.join('\n')}\n\n${passed} passed, ${failed} failed\n`, () => process.exit(failed === 0 ? 0 : 1));
 }
 
 main();

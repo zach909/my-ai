@@ -131,6 +131,9 @@ test('runners fit the platform: Windows packages on Windows, macOS and iOS on ma
 test('every build job is gated on the plan, and none runs after verify failed', () => {
   for (const j of ['extension', 'linux', 'windows', 'macos', 'android', 'ios']) {
     assert.match(jobs[j], new RegExp(`needs\\.plan\\.outputs\\.${j} == 'true'`), `${j} is gated on the plan`);
+    // Android is Gradle only (no browser, no engine run), so the browser-driven checks in verify do not gate it;
+    // it still runs the version check itself.
+    if (j === 'android') { assert.match(jobs[j], /version\.mjs check/, 'android checks the version itself'); continue; }
     assert.match(jobs[j], /needs\.verify\.result != 'failure'/, `${j} does not run after a failed verify`);
   }
 });

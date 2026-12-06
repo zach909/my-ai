@@ -241,6 +241,8 @@ class HDConfig:
     decay_ltm: float = 0.9999
     min_strength: float = 0.05
     reasoning_max_depth: int = 3
+    prune_threshold: float = 0.05  # |edge weight| below this is cut by prune()
+    prune_every: int = 0           # prune automatically every N ticks (0 = never)
 
 
 @dataclass
@@ -435,6 +437,7 @@ class HDThinkingSystem:
         n_groups: int = 4,
         config: Optional[HDConfig] = None,
         seed: Optional[int] = 42,
+        full_connections: bool = False,
     ):
         if n_input >= n_neurons:
             raise ValueError("n_input must be < n_neurons")
@@ -451,7 +454,12 @@ class HDThinkingSystem:
         # Sparse random connectivity (edge weight is a scalar gain applied
         # after binding — the O(D) "diagonal edge" mode from the spec).
         self.edge_weights: Dict[Tuple[int, int], float] = {}
-        self._init_connections(connection_probability=0.15)
+        self.full_connections = full_connections
+        self._seed = seed if seed is not None else 0
+        self._roles: Dict[int, HDVector] = {}
+        # full_connections=True: every neuron holds a connection to every
+        # other neuron (all-to-all); prune() then cuts the weak ones.
+        self._init_connections(connection_probability=1.0 if full_connections else 0.15)
 
         self.memory = MemoryStore(self.config)
         self.current_tick: int = 0
@@ -463,6 +471,91 @@ class HDThinkingSystem:
             for tgt in range(self.n_neurons):
                 if src != tgt and self._rng.random() < connection_probability:
                     self.edge_weights[(src, tgt)] = self._rng.uniform(-0.5, 0.5)
+
+    # -- Connection vectors: every neuron's connections inside one vector ---
+
+    def role(self, nid: int) -> HDVector:
+        """A fixed random +/-1 vector that names a neuron (exactly self-inverse under bind)."""
+        if nid not in self._roles:
+            rng = random.Random(self._seed * 7919 + nid * 104729 + 1)
+            dims = self.config.dimensions
+            bounds = HDVector.zeros(dims)._bounds
+            self._roles[nid] = HDVector([rng.choice((-1.0, 1.0)) for _ in range(dims)], bounds)
+        return self._roles[nid]
+
+    def connection_vector(self, nid: int) -> HDVector:
+        """Neuron ``nid``'s outgoing connections superposed in one vector:
+        sum over targets of weight * bind(role(nid), role(target)). With full
+        connections it holds a connection to every other neuron."""
+        dims = self.config.dimensions
+        r = self.role(nid)
+        acc = [0.0] * dims
+        for (src, tgt), w in self.edge_weights.items():
+            if src != nid:
+                continue
+            rt = self.role(tgt).data
+            for i in range(dims):
+                acc[i] += w * r.data[i] * rt[i]
+        return HDVector(acc, r._bounds)
+
+    def decode_connections(self, nid: int, passes: int = 4) -> Dict[int, float]:
+        """Read the weights back out of ``connection_vector(nid)``.
+
+        One pass (unbind, correlate) is noisy because random roles are only
+        nearly orthogonal. Each further pass re-builds the vector from the
+        current estimate and corrects by the leftover, which converges on the
+        exact weights while the neuron count is below the dimension."""
+        dims = self.config.dimensions
+        target = self.connection_vector(nid)
+        r = self.role(nid).data
+        others = [j for j in range(self.n_neurons) if j != nid]
+        roles = {j: self.role(j).data for j in others}
+        est = {j: 0.0 for j in others}
+        for _ in range(max(1, passes)):
+            recon = [0.0] * dims
+            for j, w in est.items():
+                if w:
+                    rj = roles[j]
+                    for i in range(dims):
+                        recon[i] += w * r[i] * rj[i]
+            resid = [t - c for t, c in zip(target.data, recon)]
+            for j in others:
+                rj = roles[j]
+                est[j] += sum(resid[i] * r[i] * rj[i] for i in range(dims)) / dims
+        return est
+
+    def connection_error(self, nid: int, passes: int = 4) -> float:
+        """Largest gap between the stored weight and the decoded one for ``nid``."""
+        est = self.decode_connections(nid, passes)
+        return max((abs(est[j] - self.edge_weights.get((nid, j), 0.0)) for j in est), default=0.0)
+
+    def prune(self, threshold: Optional[float] = None, keep_fraction: Optional[float] = None) -> int:
+        """Cut weak connections; returns how many were removed.
+
+        ``threshold`` drops edges with |weight| below it (default
+        ``config.prune_threshold``). ``keep_fraction`` instead keeps only that
+        top share of edges by |weight|. Every neuron keeps its single
+        strongest outgoing and incoming edge so none is cut off entirely."""
+        if not self.edge_weights:
+            return 0
+        if keep_fraction is not None:
+            ranked = sorted(self.edge_weights.items(), key=lambda kv: abs(kv[1]), reverse=True)
+            keep_n = max(0, int(len(ranked) * max(0.0, min(1.0, keep_fraction))))
+            doomed = {k for k, _ in ranked[keep_n:]}
+        else:
+            th = self.config.prune_threshold if threshold is None else threshold
+            doomed = {k for k, w in self.edge_weights.items() if abs(w) < th}
+        protected = set()
+        for nid in range(self.n_neurons):
+            out = [(k, abs(w)) for k, w in self.edge_weights.items() if k[0] == nid]
+            inn = [(k, abs(w)) for k, w in self.edge_weights.items() if k[1] == nid]
+            for group in (out, inn):
+                if group:
+                    protected.add(max(group, key=lambda kv: kv[1])[0])
+        doomed -= protected
+        for k in doomed:
+            del self.edge_weights[k]
+        return len(doomed)
 
     # -- Communication -----------------------------------------------------
 
@@ -503,6 +596,8 @@ class HDThinkingSystem:
 
         consolidated = self.consolidate()
         self.current_tick += 1
+        if self.config.prune_every > 0 and self.current_tick % self.config.prune_every == 0:
+            self.prune()
 
         stats = self.get_statistics()
         result = TickResult(

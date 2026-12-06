@@ -547,7 +547,7 @@ Hand-written `.js` + `.d.ts` pairs are compiled or authored JavaScript with matc
 | `interface/web-server.ts` | The HTTP API server (≈4,900 lines) behind every `/api/*` route: chat, store, wiki, builder, self-improvement, access, remote login, and more. |
 | `interface/cli.ts` | Interactive terminal interface to the agent. |
 | `interface/runner.ts` | `NeuroclawRunner`: runs one chat turn through the pipeline with encryption, system access, and plugins. |
-| `interface/multi-desktop.ts` | `MultiDesktopManager`: a separate GNOME workspace plus virtual mouse and keyboard for the AI, with a simulated fallback. |
+| `interface/multi-desktop.ts` | `MultiDesktopManager`: a separate workspace for the AI on any Linux desktop (through `workspaces.ts`) plus virtual mouse and keyboard, with a simulated fallback. |
 | `interface/app-launcher.js` | `AppLauncher`: launches, tracks, and stops desktop applications. |
 | `interface/app-launcher.d.ts` | Types for `app-launcher.js`. |
 | `interface/app-launcher.html` | Standalone app-launcher web page. |
@@ -713,7 +713,8 @@ Each `self_ext_N` folder is a memory extension the agent saved at generation N. 
 | `models && skills/core/access-manager.ts` | Access control: what the agent is allowed to do to the computer, deny-by-default. |
 | `models && skills/core/access-settings.ts` | Saves access kill switches and grants to disk so they survive restarts. |
 | `models && skills/core/desktop-control.ts` | The graphical access layer: windows, input, screenshots, and app launching, all gated by `AccessManager`. Runs on the native backends below; nothing to install. |
-| `models && skills/core/desktop/x11.ts` | A direct X11 client over `node:net`: windows, screenshots, XTEST keys and clicks. Replaces wmctrl, xdotool and gnome-screenshot. |
+| `models && skills/core/desktop/x11.ts` | A direct X11 client over `node:net`: windows, screenshots, XTEST keys and clicks, EWMH workspaces. Replaces wmctrl, xdotool and gnome-screenshot. |
+| `models && skills/core/desktop/workspaces.ts` | Workspaces on any Linux desktop behind one interface: KDE (KWin D-Bus), GNOME, sway/i3 (IPC socket), Hyprland, any X11 window manager (EWMH). |
 | `models && skills/core/desktop/dbus.ts` | A D-Bus client over `node:net` and the desktop-portal request flow. Replaces gdbus; gives Wayland its screenshots and settings. |
 | `models && skills/core/desktop/png.ts` | A PNG encoder on `node:zlib`. |
 | `models && skills/core/desktop/backends.ts` | One interface over X11, Wayland, a phone (the NeuroClaw app's bridge) and "not supported here" (Windows, macOS, no display). |
@@ -806,7 +807,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/calendar.ts` | Local calendar events, stored in the same file the Python calendar plugin uses. |
 | `plugins/call-history.ts` | Call-history view over the phone-calls plugin. |
 | `plugins/camera.ts` | Webcam capture and streaming. |
-| `plugins/computer-access.ts` | Plugin that exposes the GNOME desktop layer and the terminal/file workspace to the agent. |
+| `plugins/computer-access.ts` | Plugin that exposes the graphical desktop layer and the terminal/file workspace to the agent. |
 | `plugins/contacts.ts` | Local contacts. |
 | `plugins/email.ts` | Local email read/send, with protection against MIME header injection. |
 | `plugins/extensions/index.ts` | Built-in extensions: Image, Video, Game, SelfHeal, SkillMaker, PluginMaker, and UniversalLanguage. The makers write their output to `generated/`. |
@@ -839,7 +840,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/plugin_contacts.py` | Python: local vCard/JSON contacts. |
 | `plugins/plugin_email.py` | Python: IMAP/SMTP email. |
 | `plugins/plugin_filesystem.py` | Python: file read, write, list, search, copy, and move. |
-| `plugins/plugin_gnome.py` | Python: a separate GNOME workspace and input isolation for the AI. |
+| `plugins/plugin_desktop.py` | Python: a separate workspace and input isolation for the AI on any Linux desktop (KDE, GNOME, sway, i3, Hyprland, X11). |
 | `plugins/plugin_location.py` | Python: location through GeoClue2. |
 | `plugins/plugin_microphone.py` | Python: ALSA/PulseAudio recording. |
 | `plugins/plugin_notifications.py` | Python: libnotify/DBus notifications. |
@@ -849,7 +850,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/plugin_selfheal.py` | Python: watches components and restarts any that fail. |
 | `plugins/plugin_terminal.py` | Python: shell commands with the destructive-command blocklist. |
 | `plugins/plugin_voice.py` | Python: wake-word listening. |
-| `plugins/test_plugin_gnome.py` | Tests `plugin_gnome.py` input isolation and restore. |
+| `plugins/test_plugin_desktop.py` | Tests `plugin_desktop.py`: input isolation and restore, and every workspace backend. |
 | `plugins/test_plugin_selfheal.py` | Tests the `plugin_selfheal.py` watch/check/restart cycle. |
 | `plugins/test_plugin_terminal.py` | Tests the `plugin_terminal.py` blocklist. |
 
@@ -1016,7 +1017,6 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/install-sh.test.sh` | Regression test for `scripts/install.sh`. |
 | `test/core/access-switches.test.ts` | Turning an access switch off actually blocks the capability. |
 | `test/core/account-info-security.test.ts` | Account-info plugin doesn't leak sensitive environment data. |
-| `test/core/agent-pulse-speed.test.ts` | Pins the breathing rate of the agent-pulse indicator. |
 | `test/core/agent-skill.test.ts` | `SKILL.md`-format agent skills load correctly. |
 | `test/core/agent-tool-discovery.test.ts` | The agent picks its own tool without being given a plugin id. |
 | `test/core/agent-workspace.test.ts` | Agent workspace coordination and the permission layer around it. |
@@ -1035,10 +1035,7 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/chat-attachments-marker.test.ts` | `[[ATTACH:id]]` markers are removed from plugin replies. |
 | `test/core/chat-attachments.test.ts` | Chat file-attachment registry. |
 | `test/core/chat-history-pin.test.ts` | Pinning chat threads. |
-| `test/core/chat-history-ux.test.ts` | Chat History UI details. |
-| `test/core/chat-new-session-ux.test.ts` | New-chat-session UI details. |
 | `test/core/chat-queue.test.ts` | Typing and queuing messages while the agent is replying. |
-| `test/core/chat-send-gate.test.ts` | A staged file with no text can be sent. |
 | `test/core/code-iteration.test.ts` | Code write/run/fix loop reports failures precisely. |
 | `test/core/code-sandbox-escape.test.ts` | Code candidates can't escape the sandbox. |
 | `test/core/computer-access-plugin.test.ts` | Computer-access plugin surface. |
@@ -1059,8 +1056,6 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/email-header-injection.test.ts` | Email plugin blocks MIME header injection. |
 | `test/core/email-permissions.test.ts` | Email file permissions. |
 | `test/core/equation.test.ts` | The fast path computes exactly the equation. |
-| `test/core/evaluation-ux.test.ts` | Evaluation tab UI details. |
-| `test/core/experiments-ux.test.ts` | Experiments tab UI details. |
 | `test/core/expert-lazy-weights.test.ts` | Expert weights are allocated only when first used. |
 | `test/core/extension-system.test.ts` | `extension_system/`: lifecycle, dependencies, versioning, permissions, and storage. |
 | `test/core/extensions-security.test.ts` | Image and Video extensions execute commands safely. |
@@ -1070,17 +1065,16 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/goal-structure.test.ts` | Goal and constraint system on top of `PlanTracker`. |
 | `test/core/hive-plugin.test.ts` | Hive chat commands. |
 | `test/core/hyperdimensional.test.ts` | Per-tick behavior of the hyperdimensional engine. |
-| `test/core/knowledge-ux.test.ts` | Knowledge tab UI and accessibility. |
 | `test/core/live-equation.test.ts` | The running agent actually computes the full equation. |
 | `test/core/location-security.test.ts` | Location plugin validation. |
 | `test/core/long-term-memory.test.ts` | Long-term memory payload storage. |
 | `test/core/math-engine.test.ts` | Math toolkit correctness. |
 | `test/core/mesh-parallel.test.ts` | Parallel mesh output equals serial output. |
-| `test/core/mesh-visualization.test.ts` | Fibonacci-sphere layout edge case. |
 | `test/core/messaging-security.test.ts` | Messaging plugin validation. |
 | `test/core/microphone-recording-cleanup.test.ts` | Microphone temp directory is cleaned up. |
 | `test/core/mod-apply.test.ts` | Applying mods onto the working copy. |
 | `test/core/multi-desktop.test.ts` | `launchOnDesktop()` shell handling. |
+| `test/core/workspaces.test.ts` | Workspaces on every desktop family (EWMH on a real X server, KWin over a real D-Bus daemon, sway/i3 and Hyprland sockets, GNOME gsettings) and `MultiDesktopManager` on top of them. |
 | `test/core/multi-input-security.test.ts` | Multi-input plugin validation. |
 | `test/core/elastic-district.test.ts` | Districts open and close with the subject, settle, grow, and are discovered. |
 | `test/core/net-skill-graft.test.ts` | Net skills graft into the mesh. |
@@ -1091,9 +1085,7 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/other-devices-security.test.ts` | Other-devices plugin validation. |
 | `test/core/passkeys-security.test.ts` | Passkeys validation. |
 | `test/core/phone-calls-security.test.ts` | Phone-calls validation. |
-| `test/core/poll.test.ts` | Polls don't pile up. |
 | `test/core/prompt-mesh-feed.test.ts` | Everything said goes through the Zip Loop as a file. |
-| `test/core/prompting-skill-edit-ux.test.ts` | Editing a prompting skill in the UI. |
 | `test/core/prompting-skills-zip-loop.test.ts` | Prompting-skill prompts reach the Zip Loop. |
 | `test/core/prompting-skills.test.ts` | The agent loop really calls prompting skills. |
 | `test/core/quantization.test.ts` | Quantization primitives, hardware estimates, and scheduler. |
@@ -1108,7 +1100,6 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/robotics-security.test.ts` | Robotics plugin restrictions. |
 | `test/core/screenshots-security.test.ts` | Screenshots plugin restrictions. |
 | `test/core/self-improve.test.ts` | Self-improvement loop and peer sync. |
-| `test/core/self-improvement-charts.test.ts` | Dashboard chart data transforms. |
 | `test/core/self-improvement-server.test.ts` | Start/stop control of the self-improvement server. |
 | `test/core/self-replicate.test.ts` | Self-replicate `tools` export. |
 | `test/core/skill-agent.test.ts` | Skill agent helpers. |
@@ -1117,7 +1108,6 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/skill-maker-wiki.test.ts` | Skill Maker's wiki-page generation. |
 | `test/core/skill-mesh-metrics.test.ts` | Skill-mesh direct-answer metric. |
 | `test/core/spawn-utils.test.ts` | `spawnAwait()`. |
-| `test/core/stage-file.test.ts` | Single upload path for staging files. |
 | `test/core/store-autonomy.test.ts` | Agent publishing its own work. |
 | `test/core/store-catalog-pull.test.ts` | Pulling the store catalog from the `store` branch. |
 | `test/core/store-fetch.test.ts` | On-demand download of store payloads. |
@@ -1132,7 +1122,6 @@ Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` 
 | `test/core/voice-activation-security.test.ts` | Wake-word security. |
 | `test/core/wiki-remote.test.ts` | Remote wiki pages. |
 | `test/core/wiki-security.test.ts` | Wiki plugin validation. |
-| `test/core/wiki-ux.test.ts` | Wiki UI and accessibility. |
 | `test/core/working-memory.test.ts` | Working memory. |
 | `test/core/world-model.test.ts` | World model. |
 | `test/core/zip-halt.test.ts` | Mesh halting rule. |
@@ -1148,7 +1137,7 @@ Run with `python3 -m unittest discover -s tests/security -v` from the repo root.
 | `tests/security/test_camera_security.py` | Security tests for `plugin_camera.py`. |
 | `tests/security/test_contacts_security.py` | Security tests for `plugin_contacts.py`. |
 | `tests/security/test_email_security.py` | Security tests for `plugin_email.py`. |
-| `tests/security/test_gnome_security.py` | Security tests for `plugin_gnome.py`. |
+| `tests/security/test_desktop_security.py` | Security tests for `plugin_desktop.py`. |
 | `tests/security/test_microphone_security.py` | Security tests for `plugin_microphone.py`. |
 | `tests/security/test_notifications_security.py` | Security tests for `plugin_notifications.py`. |
 | `tests/security/test_robotics_security.py` | Security tests for `plugin_robotics.py`. |

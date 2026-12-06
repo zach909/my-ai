@@ -152,7 +152,10 @@ test('the systemd unit is accepted by the real systemd parser, with an awkward i
     writeFileSync(good, p.files[0].content);
     const r = spawnSync('systemd-analyze', ['verify', '--man=no', good], { encoding: 'utf8' });
     assert.equal(r.status, 0, `systemd rejected the unit:\n${r.stdout}${r.stderr}`);
-    assert.equal((r.stdout + r.stderr).trim(), '', 'and had no warnings about it');
+    // verify also loads the host's own units (e.g. the CI runner's xfs_scrub warning about CPUAccounting=); only
+    // lines about our unit count.
+    const ours = (r.stdout + r.stderr).split('\n').filter((l) => l.trim() && !/^\/(usr\/lib|lib|etc|run)\/systemd\//.test(l));
+    assert.deepEqual(ours, [], 'and had no warnings about it');
     const bad = path.join(dir, 'bad.service');
     writeFileSync(bad, '[Service]\nExecStart=relative/path\n');
     assert.notEqual(spawnSync('systemd-analyze', ['verify', '--man=no', bad], { encoding: 'utf8' }).status, 0, 'the check can fail, so passing means something');
@@ -212,7 +215,8 @@ test('GNOME: enabling adds the shortcut and keeps the shortcuts the person alrea
   assert.deepEqual(g.list, ['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/', OURS], 'theirs first, untouched; ours appended');
   assert.equal(g.values.get('name'), "'NeuroClaw Assistant'");
   assert.equal(g.values.get('binding'), "'<Primary><Alt>n'");
-  assert.match(g.values.get('command'), /^'xdg-open http:\/\/127\.0\.0\.1:7861\/'$/, 'a source checkout opens the engine page');
+  assert.match(g.values.get('command'), /^'?env'? NEUROCLAW_APP_HOME=\S+ NEUROCLAW_AUTO_UPDATE=0 \S+ \S+\/scripts\/desktop-launcher\.mjs'?$/, 'a source checkout opens its own window through the launcher, never a browser');
+  assert.doesNotMatch(g.values.get('command'), /xdg-open|http:/);
   assert.match(r.message, /Ctrl\+Alt\+N/);
   assert.equal(g.writes.filter((w) => w.includes(`set ${KEYS} custom-keybindings`)).length, 1);
 });
@@ -224,6 +228,22 @@ test('GNOME: enabling twice does not duplicate the entry', () => {
   AI.enableAiOs(env, io);
   AI.enableAiOs(env, io);
   assert.deepEqual(g.list, [OURS]);
+});
+
+test('GNOME: with the popup script present, Ctrl+Alt+Space is bound too, and disable removes both', () => {
+  const POPUP = '/srv/nc/scripts/popup.mjs';
+  const POPUP_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/neuroclaw-popup/';
+  const g = fakeGsettings([]);
+  const io = fakeIo({ present: [...CHECKOUT, POPUP], handler: g.handler });
+  const env = { ...baseEnv, platform: 'linux', ...gnomeEnv };
+  assert.equal(AI.enableAiOs(env, io).ok, true);
+  assert.deepEqual(g.list, [OURS, POPUP_PATH]);
+  assert.ok(g.writes.some((w) => w.endsWith("binding '<Primary><Alt>space'")), 'Ctrl+Alt+Space in GNOME notation');
+  assert.ok(g.writes.some((w) => w.endsWith("command '/usr/bin/node /srv/nc/scripts/popup.mjs'")), 'it runs the popup launcher');
+  AI.enableAiOs(env, io);
+  assert.deepEqual(g.list, [OURS, POPUP_PATH], 'twice does not duplicate');
+  assert.equal(AI.disableAiOs(env, io).ok, true);
+  assert.deepEqual(g.list, [], 'both entries are taken off');
 });
 
 test('GNOME: disabling removes only NeuroClaw\'s entry and resets its keys', () => {
@@ -253,14 +273,14 @@ test('GNOME: a shortcut list in an unexpected format is never written to', () =>
   }
 });
 
-test('GNOME: no usable gsettings (a terminal over ssh) is skipped quietly; outside GNOME, enable never touches gsettings', () => {
+test('GNOME: no usable gsettings (a terminal over ssh) is skipped quietly; outside GNOME, enable never touches the GNOME settings', () => {
   const io = fakeIo({ handler: (file) => (file === 'gsettings' ? { status: 1, stdout: '', stderr: 'no dbus' } : undefined) });
   const r = AI.enableAiOs({ ...baseEnv, platform: 'linux', ...gnomeEnv }, io);
   assert.equal(r.ok, true);
   assert.ok(r.steps.some((x) => /no usable GNOME settings/.test(x.detail ?? '')));
   const plain = fakeIo();
   AI.enableAiOs({ ...baseEnv, platform: 'linux', env: { XDG_CURRENT_DESKTOP: 'KDE' } }, plain);
-  assert.ok(!plain.calls.some((c) => c.startsWith('gsettings')), 'KDE, XFCE and the rest are not touched');
+  assert.ok(!plain.calls.some((c) => c.startsWith('gsettings')), 'on KDE (and the rest) GNOME settings are not touched; each desktop gets its own (tests below)');
 });
 
 test('GNOME: a failing write is reported as a step and does not undo the engine part', () => {
@@ -271,6 +291,130 @@ test('GNOME: a failing write is reported as a step and does not undo the engine 
   assert.equal(r.enabled, true);
   assert.match(r.message, /keyboard shortcut could not be set/);
   assert.deepEqual(g.list, [], 'the list was not changed, because the entry itself was not written');
+});
+
+/* ---------- every other desktop: the same two shortcuts, written the way each desktop keeps them ---------- */
+
+const linuxOn = (desktopEnv) => ({ ...baseEnv, platform: 'linux', env: desktopEnv });
+const POPUP_SCRIPT = '/srv/nc/scripts/popup.mjs';
+
+test('which desktop the shortcuts are written for comes from the session, and every known one gets them', () => {
+  const D = (env) => AI.planAiOs({ ...baseEnv, platform: 'linux', env }, (p) => CHECKOUT.includes(p)).shortcut.desktop;
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }), 'gnome');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'Budgie:GNOME' }), 'gnome');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'KDE' }), 'kde');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'XFCE' }), 'xfce');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'X-Cinnamon' }), 'cinnamon');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'MATE' }), 'mate');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'sway', SWAYSOCK: '/run/user/1000/sway-ipc.sock' }), 'sway');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'i3' }), 'i3');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'Hyprland', HYPRLAND_INSTANCE_SIGNATURE: 'x' }), 'hyprland');
+  assert.equal(D({ XDG_CURRENT_DESKTOP: 'LXQt' }), 'other');
+  assert.match(plan({ env: { XDG_CURRENT_DESKTOP: 'KDE' } }).summary, /Ctrl\+Alt\+N \(KDE Plasma\)/);
+});
+
+test('KDE Plasma: both shortcuts go into kglobalshortcutsrc for their own entries, and come off again', () => {
+  const io = fakeIo({ present: [...CHECKOUT, POPUP_SCRIPT], fail: ['kwriteconfig6'] });
+  const env = linuxOn({ XDG_CURRENT_DESKTOP: 'KDE' });
+  assert.equal(AI.enableAiOs(env, io).ok, true);
+  const writes = io.calls.filter((c) => c.startsWith('kwriteconfig5 --file kglobalshortcutsrc'));
+  assert.deepEqual(writes, [
+    'kwriteconfig5 --file kglobalshortcutsrc --group services --group neuroclaw-assistant.desktop --key _launch Ctrl+Alt+N',
+    'kwriteconfig5 --file kglobalshortcutsrc --group services --group neuroclaw-popup.desktop --key _launch Ctrl+Alt+Space',
+  ], 'kwriteconfig6 is missing here, so kwriteconfig5 is used');
+  const popup = io.written.get('/home/me/.local/share/applications/neuroclaw-popup.desktop');
+  assert.match(popup, /^Exec=\/usr\/bin\/node \/srv\/nc\/scripts\/popup\.mjs$/m);
+  assert.match(popup, /^NoDisplay=true$/m);
+  assert.ok(!io.calls.some((c) => c.startsWith('gsettings set')), 'GNOME settings are not touched on Plasma');
+  assert.equal(AI.disableAiOs(env, io).ok, true);
+  assert.ok(io.calls.includes('kwriteconfig5 --file kglobalshortcutsrc --group services --group neuroclaw-popup.desktop --key _launch --delete'));
+  assert.ok(!io.fs.has('/home/me/.local/share/applications/neuroclaw-popup.desktop'));
+});
+
+test('Xfce: the keys are set through xfconf-query, and a key that runs something else is left alone', () => {
+  const props = new Map();
+  const handler = (file, args) => {
+    if (file !== 'xfconf-query') return undefined;
+    if (args[0] === '--version') return { status: 0, stdout: '4.18', stderr: '' };
+    const p = args[args.indexOf('-p') + 1];
+    if (args.includes('-s')) { props.set(p, args[args.indexOf('-s') + 1]); return { status: 0, stdout: '', stderr: '' }; }
+    if (args.includes('-r')) { props.delete(p); return { status: 0, stdout: '', stderr: '' }; }
+    return props.has(p) ? { status: 0, stdout: `${props.get(p)}\n`, stderr: '' } : { status: 1, stdout: '', stderr: `Property "${p}" does not exist` };
+  };
+  const io = fakeIo({ present: [...CHECKOUT, POPUP_SCRIPT], handler });
+  const env = linuxOn({ XDG_CURRENT_DESKTOP: 'XFCE' });
+  AI.enableAiOs(env, io);
+  assert.equal(props.get('/commands/custom/<Primary><Alt>n'), 'env NEUROCLAW_APP_HOME=/srv/nc NEUROCLAW_AUTO_UPDATE=0 /usr/bin/node /srv/nc/scripts/desktop-launcher.mjs');
+  assert.equal(props.get('/commands/custom/<Primary><Alt>space'), '/usr/bin/node /srv/nc/scripts/popup.mjs');
+  AI.disableAiOs(env, io);
+  assert.equal(props.size, 0);
+  props.set('/commands/custom/<Primary><Alt>n', 'xfce4-terminal');
+  const r = AI.enableAiOs(env, io);
+  assert.equal(props.get('/commands/custom/<Primary><Alt>n'), 'xfce4-terminal', 'their own binding stays');
+  assert.ok(r.steps.some((x) => /already runs something else/.test(x.detail ?? '')));
+  AI.disableAiOs(env, io);
+  assert.equal(props.get('/commands/custom/<Primary><Alt>n'), 'xfce4-terminal', 'and disable does not take it either');
+});
+
+test('Cinnamon: its own custom-list, with a list value for the key', () => {
+  const state = { list: "['custom0']", values: new Map() };
+  const handler = (file, args) => {
+    if (file !== 'gsettings') return undefined;
+    const [verb, schema, key, value] = args;
+    if (schema === 'org.cinnamon.desktop.keybindings' && key === 'custom-list') {
+      if (verb === 'get') return { status: 0, stdout: state.list, stderr: '' };
+      state.list = value; return { status: 0, stdout: '', stderr: '' };
+    }
+    if (schema.startsWith('org.cinnamon.desktop.keybindings.custom-keybinding:')) {
+      if (verb === 'set') state.values.set(`${schema} ${key}`, value); else state.values.delete(`${schema} ${key}`);
+      return { status: 0, stdout: '', stderr: '' };
+    }
+    return { status: 1, stdout: '', stderr: 'no such schema' };
+  };
+  const io = fakeIo({ present: [...CHECKOUT, POPUP_SCRIPT], handler });
+  const env = linuxOn({ XDG_CURRENT_DESKTOP: 'X-Cinnamon' });
+  AI.enableAiOs(env, io);
+  assert.equal(state.list, "['custom0', 'neuroclaw-assistant', 'neuroclaw-popup']");
+  assert.equal(state.values.get('org.cinnamon.desktop.keybindings.custom-keybinding:/org/cinnamon/desktop/keybindings/custom-keybindings/neuroclaw-popup/ binding'), "['<Primary><Alt>space']");
+  AI.disableAiOs(env, io);
+  assert.equal(state.list, "['custom0']");
+  assert.equal(state.values.size, 0);
+});
+
+test('sway, i3 and Hyprland: a marked block in the person\'s own config, removed exactly, and never a config they do not have', () => {
+  for (const [envd, file, line, reload] of [
+    [{ XDG_CURRENT_DESKTOP: 'sway', SWAYSOCK: '/s' }, '/home/me/.config/sway/config', 'bindsym Ctrl+Mod1+space exec /usr/bin/node /srv/nc/scripts/popup.mjs', 'swaymsg reload'],
+    [{ XDG_CURRENT_DESKTOP: 'i3' }, '/home/me/.config/i3/config', 'bindsym Ctrl+Mod1+n exec env NEUROCLAW_APP_HOME=/srv/nc NEUROCLAW_AUTO_UPDATE=0 /usr/bin/node /srv/nc/scripts/desktop-launcher.mjs', 'i3-msg reload'],
+    [{ HYPRLAND_INSTANCE_SIGNATURE: 'x' }, '/home/me/.config/hypr/hyprland.conf', 'bind = CTRL ALT, space, exec, /usr/bin/node /srv/nc/scripts/popup.mjs', null],
+  ]) {
+    const theirs = 'set $mod Mod4\nbindsym $mod+Return exec foot\n';
+    const io = fakeIo({ present: [...CHECKOUT, POPUP_SCRIPT, file] });
+    io.written.set(file, theirs);
+    io.readFile = (f) => (io.written.has(f) ? io.written.get(f) : null);
+    const env = linuxOn(envd);
+    AI.enableAiOs(env, io);
+    AI.enableAiOs(env, io);
+    const text = io.written.get(file);
+    assert.ok(text.startsWith(theirs), 'their config is kept as it was, ours goes after it');
+    assert.ok(text.split('\n').includes(line), `${file}: ${line}`);
+    assert.equal(text.split('# >>> neuroclaw popup').length, 2, 'enabling twice does not add a second block');
+    if (reload) assert.ok(io.calls.includes(reload));
+    AI.disableAiOs(env, io);
+    assert.equal(io.written.get(file).replace(/\n+$/, '\n'), theirs, 'disable gives back exactly their config');
+    const none = fakeIo({ present: [...CHECKOUT, POPUP_SCRIPT] });
+    none.readFile = () => null;
+    const r = AI.enableAiOs(env, none);
+    assert.equal(none.written.has(file), false, 'no config of their own: none is created (it would hide the system one)');
+    assert.ok(r.steps.some((x) => /no .* config file of your own/.test(x.detail ?? '')));
+  }
+});
+
+test('a desktop this does not know gets a step that says what to bind, and nothing is written', () => {
+  const io = fakeIo();
+  const r = AI.enableAiOs(linuxOn({ XDG_CURRENT_DESKTOP: 'LXQt' }), io);
+  assert.equal(r.ok, true);
+  assert.ok(r.steps.some((x) => /bind Ctrl\+Alt\+N to: env NEUROCLAW_APP_HOME=/.test(x.detail ?? '')));
+  assert.ok(!io.calls.some((c) => /^(gsettings|xfconf-query|kwriteconfig)/.test(c) && !/--version|--help| get /.test(c)));
 });
 
 test('Debian: an application-menu entry is added for either mechanism, opens the right thing for the build, and is removed again', () => {
@@ -284,7 +428,7 @@ test('Debian: an application-menu entry is added for either mechanism, opens the
     assert.ok(p.remove.includes(menu.path));
   }
   const checkout = plan({}).files.find((f) => f.path.endsWith('neuroclaw-assistant.desktop'));
-  assert.deepEqual(parseDesktopExec(/^Exec=(.*)$/m.exec(checkout.content)[1]), ['xdg-open', 'http://127.0.0.1:7861/']);
+  assert.deepEqual(parseDesktopExec(/^Exec=(.*)$/m.exec(checkout.content)[1]), ['env', 'NEUROCLAW_APP_HOME=/srv/nc', 'NEUROCLAW_AUTO_UPDATE=0', '/usr/bin/node', '/srv/nc/scripts/desktop-launcher.mjs'], 'a source checkout opens its own window, never a browser');
   assert.equal(plan({ env: { XDG_DATA_HOME: '/data' } }).files[1].path, '/data/applications/neuroclaw-assistant.desktop');
   const io = fakeIo();
   AI.enableAiOs({ ...baseEnv, platform: 'linux' }, io);

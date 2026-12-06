@@ -1,26 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" width="480" height="270" role="img" aria-labelledby="t-format-converter">
 <title id="t-format-converter">Format Converter: Any format to any other, with both sides known</title>
-<defs><linearGradient id="bg-format-converter" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1216"/><stop offset="1" stop-color="#110c0e"/></linearGradient></defs>
+<defs><linearGradient id="bg-format-converter" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1a1e"/><stop offset="1" stop-color="#0d0d10"/></linearGradient></defs>
 <style>
-text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;fill:#f8ede9}
-.ttl{font-size:15px;font-weight:600;fill:#efd0c8}
-.cap{font-size:12px;fill:rgba(248,237,233,.62)}
+text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;fill:#f4f5f7}
+.ttl{font-size:17px;font-weight:600;fill:#eef1f5}
+.cap{font-size:14px;fill:rgba(244,245,247,.62)}
 .lbl{font-size:13px;text-anchor:middle;dominant-baseline:central}
-.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#efd0c8}
-.pill{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.22);stroke-width:1.5}
-.ln{fill:none;stroke:rgba(255,228,218,.22);stroke-width:1.5}
-.draw{fill:none;stroke:rgba(255,228,218,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 3s ease-in-out 0s infinite both}
-.dot{fill:#efd0c8;opacity:0}
-.node{fill:#c98476}
-.stage{fill:rgba(255,240,232,.08);stroke:rgba(255,228,218,.3);stroke-width:1.5}
-.bar{fill:rgba(227,169,157,.55);transform-box:fill-box;transform-origin:50% 100%}
-.prog{fill:#e3a99d;transform-box:fill-box;transform-origin:0 50%}
-.pieceA{fill:#c98476}
-.pieceB{fill:#efd0c8}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;fill:#eef1f5}
+.pill{fill:rgba(244,246,250,.08);stroke:rgba(235,238,244,.22);stroke-width:1.5}
+.ln{fill:none;stroke:rgba(235,238,244,.22);stroke-width:1.5}
+.draw{fill:none;stroke:rgba(235,238,244,.34);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 3s ease-in-out 0s infinite both}
+.dot{fill:#eef1f5;opacity:0}
+.node{fill:#7d8593}
+.stage{fill:rgba(244,246,250,.08);stroke:rgba(235,238,244,.3);stroke-width:1.5}
+.bar{fill:rgba(201,206,216,.55);transform-box:fill-box;transform-origin:50% 100%}
+.prog{fill:#c9ced8;transform-box:fill-box;transform-origin:0 50%}
+.pieceA{fill:#7d8593}
+.pieceB{fill:#eef1f5}
 .fb{transform-box:fill-box;transform-origin:center}
 @keyframes go{0%{opacity:0;transform:translate(0,0)}12%{opacity:1}80%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
 @keyframes block{0%{opacity:0;transform:translate(0,0)}15%{opacity:1}70%{opacity:1;transform:translate(var(--dx),0)}85%,100%{opacity:0;transform:translate(var(--dx),0)}}
-@keyframes lit{0%,100%{fill:rgba(255,240,232,.08)}12%,30%{fill:rgba(227,169,157,.26)}55%{fill:rgba(255,240,232,.08)}}
+@keyframes lit{0%,100%{fill:rgba(244,246,250,.08)}12%,30%{fill:rgba(201,206,216,.26)}55%{fill:rgba(244,246,250,.08)}}
 @keyframes pulse{0%,100%{opacity:.5;transform:scale(1)}50%{opacity:1;transform:scale(1.3)}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes draw{0%{stroke-dashoffset:1}40%,75%{stroke-dashoffset:0}100%{stroke-dashoffset:1}}
@@ -38,8 +38,8 @@ text{font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 <rect width="480" height="270" rx="32" fill="url(#bg-format-converter)"/>
-<rect x=".75" y=".75" width="478.5" height="268.5" rx="31.5" fill="none" stroke="rgba(255,228,218,.2)"/>
+<rect x=".75" y=".75" width="478.5" height="268.5" rx="31.5" fill="none" stroke="rgba(235,238,244,.2)"/>
 <text class="ttl" x="26" y="38">Format Converter</text>
 <rect class="pill" x="20" y="111" width="98" height="58" rx="29" style="animation:lit 1.2s ease-in-out 0s infinite both"/><text class="lbl" style="font-size:13px" x="69" y="140">picture</text><line class="ln" x1="118" y1="140" x2="134" y2="140"/><circle class="dot" cx="122" cy="140" r="4.5" style="--dx:8px;--dy:0px;animation:go 1.2s linear 0s infinite both"/><rect class="pill" x="134" y="111" width="98" height="58" rx="29" style="animation:lit 1.2s ease-in-out 0.4s infinite both"/><text class="lbl" style="font-size:13px" x="183" y="140">text</text><line class="ln" x1="232" y1="140" x2="248" y2="140"/><circle class="dot" cx="236" cy="140" r="4.5" style="--dx:8px;--dy:0px;animation:go 1.2s linear 0.4s infinite both"/><rect class="pill" x="248" y="111" width="98" height="58" rx="29" style="animation:lit 1.2s ease-in-out 0.8s infinite both"/><text class="lbl" style="font-size:13px" x="297" y="140">code</text><line class="ln" x1="346" y1="140" x2="362" y2="140"/><circle class="dot" cx="350" cy="140" r="4.5" style="--dx:8px;--dy:0px;animation:go 1.2s linear 0.8s infinite both"/><rect class="pill" x="362" y="111" width="98" height="58" rx="29" style="animation:lit 1.2s ease-in-out 1.2s infinite both"/><text class="lbl" style="font-size:13px" x="411" y="140">table</text>
-<text class="cap" x="240" y="257" text-anchor="middle">Any format to any other, with both sides known</text>
+<text class="cap" x="240" y="240" text-anchor="middle">Any format to any other,</text><text class="cap" x="240" y="258" text-anchor="middle">with both sides known</text>
 </svg>

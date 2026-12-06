@@ -13,6 +13,7 @@ import { ChatHistoryStore, type ChatSource } from '../models && skills/core/chat
 import { exportChats, importChats } from '../models && skills/core/chat-archive.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from './response-bundle.js';
 import { ORB_CLIENT_JS, ORB_CSS, orbMedia } from './voice-orb.js';
+import { pillPage } from './pill-page.js';
 import { ZipError, readZip } from '../models && skills/core/zip-archive.js';
 import { resolvePrediction, scorePrediction } from './response-prediction.js';
 import { UserProfileStore, type ProfileList } from '../models && skills/core/user-profile-store.js';
@@ -44,6 +45,7 @@ import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS, askPage, promptButtonSkills
 import { IMAGE_SOURCE_CSP, SOURCE_CLIENT_JS, SOURCE_CSS, extractPageText, looksLikeImage, parseSourceQuery, sourceErrorPage, sourceImagePage, sourceSkillsFor, sourceTextPage } from './sources.js';
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonError, OsButtonStore, isUnavailable as osButtonUnavailable } from '../models && skills/core/os-buttons.js';
+import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS, parseVisualEvent, plainText, visualAppPage, visualEventMessage, visualSkillsFor } from './visuals.js';
 import { OS_REQUEST_MAX, OS_TOOLS, VisualAppError, VisualAppStore, isUnavailable } from '../models && skills/core/visual-apps.js';
@@ -64,6 +66,7 @@ import { appVersion } from './platform/version.js';
 import { startScreenDonor } from '../models && skills/core/data-donor.js';
 import { SHARING_PAGE } from './sharing-page.js';
 import { HIVE_PAGE } from './hive-page.js';
+import { LEARN_TASK_PAGE } from './learn-task-page.js';
 import { hiveAgentsOverview } from '../models && skills/core/project-hive.js';
 import { COMMONS_PAGE } from './commons-page.js';
 import { EDITOR_PAGE } from './editor-page.js';
@@ -88,6 +91,7 @@ import { startBackgroundHives } from '../models && skills/core/hive-background.j
 import { titleGroupsWithAgent } from '../models && skills/core/agent-organizer.js';
 import { getRemoteAccessStore, readCookie, RemoteAccessError, SESSION_COOKIE, SESSION_TTL_MS, MIN_PASSWORD_LENGTH } from '../models && skills/core/remote-access.js';
 import { graftNetSkill, graftedSkills, type SkillNeuron } from '../models && skills/core/net-skill-graft.js';
+import { openBrain, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
   STORE_KIND_LABELS,
@@ -584,6 +588,16 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     backdrop-filter: blur(10px);
   }
 
+  textarea#input {
+    resize: none;
+    line-height: 20px;
+    height: 46px;
+    max-height: 160px;
+    overflow-y: hidden;
+    display: block;
+  }
+  textarea#input.multi { border-radius: 22px; overflow-y: auto; }
+
   #input:focus {
     border-color: var(--primary);
     background: rgba(11, 13, 16, 0.7);
@@ -596,7 +610,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     cursor: not-allowed;
   }
 
-  #send-btn, #clear-btn {
+  #send-btn, #clear-btn, #search-btn {
     border: none;
     cursor: pointer;
     font-family: inherit;
@@ -683,7 +697,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     transform: translateY(-1px);
   }
 
-  #send-btn, #clear-btn, #settings-link { min-height: 44px; }
+  #send-btn, #clear-btn, #search-btn, #settings-link { min-height: 44px; }
 
   .message { overflow-wrap: anywhere; }
 
@@ -697,7 +711,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     .message { max-width: 94%; }
   }
 
-  #clear-btn {
+  #clear-btn, #search-btn {
     background: rgba(255, 238, 230, 0.07);
     color: var(--text);
     padding: 8px 16px;
@@ -705,7 +719,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     opacity: 0.7;
   }
 
-  #clear-btn:hover {
+  #clear-btn:hover, #search-btn:hover, #search-btn[aria-expanded="true"] {
     background: rgba(227,169,157, 0.2);
     border-color: var(--primary);
     color: var(--primary);
@@ -785,6 +799,7 @@ ${ORB_CSS}
 ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
+${CHAT_KIT_CSS}
 </style>
 </head>
 <body>
@@ -792,14 +807,22 @@ ${UPLOAD_CSS}
   <h1><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
+    <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
     <button id="clear-btn" aria-label="Clear chat history">Clear</button>
     <div id="status-text" style="font-size:12px; color:var(--text); opacity:0.6;">Starting...</div>
   </div>
 </div>
+<div id="nc-search" role="search" hidden>
+  <label for="nc-search-input" class="sr-only">Search messages</label>
+  <input id="nc-search-input" type="search" placeholder="Search messages" autocomplete="off">
+  <output id="nc-search-count" for="nc-search-input"></output>
+  <button type="button" id="nc-search-close" aria-label="Close search">Close</button>
+</div>
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
+<div id="nc-replying" hidden></div>
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
-  <input type="text" id="input" placeholder="Type a message..." autofocus>
+  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap route-wrap" aria-expanded="true">Hide options</button>
   <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways.">
     <span class="nc-dim">Neurons</span>
@@ -823,6 +846,7 @@ ${UPLOAD_CSS}
 <script>${PROMPT_BUTTON_CLIENT_JS}</script>
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
+<script>${CHAT_KIT_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
   const input = document.getElementById('input');
@@ -1080,20 +1104,228 @@ ${UPLOAD_CSS}
     }
     return { message: question, response: text, details: entry && entry.details };
   }
-  // Alt+Space opens the orb on the latest reply, and closes it again.
-  document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    e.preventDefault();
+  // Ctrl+Alt+Space, with this page focused, opens the orb on the latest reply, and closes it again.
+  function toggleOrb() {
     ncOrb.toggleOpen(() => {
       let last = null;
       for (let i = chatHistory.length - 1; i >= 0; i--) { if (chatHistory[i].role === 'assistant') { last = chatHistory[i]; break; } }
       ncOrb.openReply(last ? orbBody(last, last.content) : null);
     });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || !e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    toggleOrb();
   });
 
+  // Chat-kit helpers (interface/chat-kit.ts): ids, dates between days, reactions, replies, receipts, the bar.
+  const NL = String.fromCharCode(10);
+  let lastDayKey = null;
+  let replyTo = null;
+  let unread = 0;
+  const baseTitle = document.title;
+  const replyingBar = document.getElementById('nc-replying');
+  function newId() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function ensureId(entry) { if (entry && !entry.id) entry.id = newId(); return entry; }
+  function snippet(text) { const t = ncVisuals.plain(text || '').split('[visual]').join(' ').split(NL).join(' ').trim(); return t.length > 140 ? t.slice(0, 139) + '…' : t; }
+  // What the server gets for a turn: a quoted reply goes first, as a quote, so the AI knows what you answered.
+  function wireText(e) {
+    const body = ncVisuals.plain(e.content);
+    return e.replyTo ? '> ' + e.replyTo.who + ': ' + e.replyTo.text + NL + NL + body : body;
+  }
+  function nearBottom() { return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 90; }
+  const jumpBtn = document.createElement('button');
+  jumpBtn.type = 'button';
+  jumpBtn.id = 'nc-jump';
+  jumpBtn.hidden = true;
+  jumpBtn.textContent = 'Latest ↓';
+  jumpBtn.setAttribute('aria-label', 'Jump to the latest message');
+  jumpBtn.onclick = () => { chat.scrollTop = chat.scrollHeight; jumpBtn.hidden = true; };
+  document.getElementById('input-area').appendChild(jumpBtn);
+  chat.addEventListener('scroll', () => { if (nearBottom()) jumpBtn.hidden = true; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { unread = 0; document.title = baseTitle; } });
+  function findDiv(id) { return id ? chat.querySelector('.message[data-id="' + id + '"]') : null; }
+  function showReplying() {
+    replyingBar.textContent = '';
+    replyingBar.hidden = !replyTo;
+    if (!replyTo) return;
+    const q = document.createElement('div');
+    q.className = 'nc-quote';
+    const b = document.createElement('b');
+    b.textContent = 'Replying to ' + replyTo.who;
+    q.appendChild(b);
+    q.appendChild(document.createTextNode(replyTo.text));
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.textContent = '×';
+    x.setAttribute('aria-label', 'Cancel the reply');
+    x.onclick = () => { replyTo = null; showReplying(); input.focus(); };
+    replyingBar.appendChild(q);
+    replyingBar.appendChild(x);
+  }
+  function startReply(entry) {
+    replyTo = { id: entry.id, who: entry.role === 'user' ? 'You' : 'Neuroclaw', text: snippet(entry.content) };
+    showReplying();
+    input.focus();
+  }
+  function renderReactions(box, entry) {
+    box.textContent = '';
+    (entry.reactions || []).forEach((emoji) => {
+      const r = document.createElement('button');
+      r.type = 'button';
+      r.className = 'nc-reaction';
+      r.textContent = emoji;
+      r.title = 'You reacted ' + emoji + '. Click to take it back.';
+      r.setAttribute('aria-label', 'Remove your ' + emoji + ' reaction');
+      r.onclick = () => toggleReaction(box, entry, emoji);
+      box.appendChild(r);
+    });
+  }
+  function toggleReaction(box, entry, emoji) {
+    const list = entry.reactions || [];
+    const at = list.indexOf(emoji);
+    if (at >= 0) list.splice(at, 1); else list.push(emoji);
+    entry.reactions = list;
+    if (!list.length) delete entry.reactions;
+    save();
+    renderReactions(box, entry);
+  }
+  function setReceipt(entry, status) {
+    entry.status = status;
+    save();
+    const div = findDiv(entry.id);
+    const slot = div && div.querySelector('.nc-receipt-slot');
+    if (slot) drawReceipt(slot, entry);
+  }
+  function drawReceipt(slot, entry) {
+    slot.textContent = '';
+    if (!entry.status) return;
+    const r = document.createElement('span');
+    r.className = 'nc-receipt' + (entry.status === 'failed' ? ' failed' : '');
+    r.textContent = entry.status === 'read' ? '✓✓ Read' : entry.status === 'failed' ? 'Not delivered' : '✓ Sent';
+    slot.appendChild(r);
+    if (entry.status === 'failed') {
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'nc-retry';
+      again.textContent = 'Retry';
+      again.onclick = () => {
+        if (inFlight) return;
+        const at = chatHistory.indexOf(entry);
+        if (at >= 0) chatHistory.splice(at, 1);
+        save();
+        renderAll();
+        replyTo = entry.replyTo || null;
+        sendMessage(entry.content);
+      };
+      slot.appendChild(again);
+    }
+  }
+  function deleteEntry(entry) {
+    const at = chatHistory.indexOf(entry);
+    if (at < 0) return;
+    chatHistory.splice(at, 1);
+    save();
+    renderAll();
+    ncChat.toast('Message deleted', 'Undo', () => {
+      chatHistory.splice(Math.min(at, chatHistory.length), 0, entry);
+      save();
+      renderAll();
+    });
+  }
+  // Edit one of your own messages in place. It changes the transcript (and so what the AI sees next turn); it is
+  // not sent again.
+  function editOwn(div, content, entry, done) {
+    if (div.querySelector('.edit-area')) return;
+    const area = document.createElement('textarea');
+    area.className = 'edit-area';
+    area.value = entry.content;
+    area.setAttribute('aria-label', 'Edit your message');
+    const actions = document.createElement('div');
+    actions.className = 'edit-actions';
+    const ok = document.createElement('button');
+    ok.textContent = 'Save';
+    const no = document.createElement('button');
+    no.textContent = 'Cancel';
+    actions.appendChild(ok);
+    actions.appendChild(no);
+    content.style.display = 'none';
+    content.after(area, actions);
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    const close = () => { area.remove(); actions.remove(); content.style.display = ''; };
+    no.onclick = close;
+    ok.onclick = () => {
+      const next = area.value;
+      if (!next.trim() || next === entry.content) { close(); return; }
+      entry.content = next;
+      entry.edited = true;
+      save();
+      close();
+      done(next);
+    };
+    area.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok.click(); }
+    });
+  }
+  function toolButton(bar, label, title, onClick, cls) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    if (cls) b.className = cls;
+    b.onclick = (e) => { e.stopPropagation(); onClick(b); };
+    bar.appendChild(b);
+    return b;
+  }
+  function renderAll() {
+    chat.textContent = '';
+    lastDayKey = null;
+    if (chatHistory.length) {
+      chatHistory.forEach(m => addMessage(m.role === 'user' ? 'user' : 'ai', m.content, m.time, ensureId(m)));
+    } else {
+      addMessage('system', 'Neuroclaw ready. Type a message.');
+    }
+    chat.scrollTop = chat.scrollHeight;
+    jumpBtn.hidden = true;
+  }
+
   function addMessage(type, text, time, entry) {
+    const follow = nearBottom() || type === 'user';
+    if (entry && entry.at) {
+      const key = ncChat.dayKey(entry.at);
+      if (key !== lastDayKey) {
+        lastDayKey = key;
+        const day = document.createElement('div');
+        day.className = 'nc-day';
+        day.textContent = ncChat.dayLabel(entry.at);
+        chat.appendChild(day);
+      }
+    }
     const div = document.createElement('div');
     div.className = 'message ' + type;
+    if (entry) { ensureId(entry); div.dataset.id = entry.id; }
+    if (entry && entry.replyTo) {
+      const q = document.createElement('button');
+      q.type = 'button';
+      q.className = 'nc-quote';
+      q.title = 'Show the message this replies to';
+      const b = document.createElement('b');
+      b.textContent = entry.replyTo.who;
+      q.appendChild(b);
+      q.appendChild(document.createTextNode(entry.replyTo.text));
+      q.onclick = () => {
+        const to = findDiv(entry.replyTo.id);
+        if (!to) { ncChat.toast('That message is no longer in the chat'); return; }
+        to.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        to.classList.remove('nc-flash');
+        void to.offsetWidth;
+        to.classList.add('nc-flash');
+      };
+      div.appendChild(q);
+    }
     // current is what this message says NOW -- an edit changes it, and Copy
     // and the next edit both have to pick up the change rather than the text
     // this message was first rendered with.
@@ -1130,8 +1362,49 @@ ${UPLOAD_CSS}
         if (ncButtons.has(t)) ncButtons.render(el, t, (prompt) => sendMessage(prompt)); else el.textContent = t;
       });
     } else if (hasButtons) ncButtons.render(content, proseWithButtons, (prompt) => sendMessage(prompt));
+    else if (!hasVisual && type === 'user') { content.className = 'nc-body'; ncChat.linkify(content, text); }
+    else if (!hasVisual && type === 'ai' && ncChat.hasLink(text)) ncChat.linkify(content, text);
     div.appendChild(content);
     if (hasVisual) ncVisuals.attach(div, text);
+    div.ncText = () => current;
+    // Reactions under the bubble, and the bar of quick actions above it (hover, keyboard focus, or a tap).
+    if (entry && (type === 'user' || type === 'ai')) {
+      const reactions = document.createElement('div');
+      reactions.className = 'nc-reactions';
+      renderReactions(reactions, entry);
+      const bar = document.createElement('div');
+      bar.className = 'nc-tools';
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', 'Message actions');
+      ncChat.quick.forEach((emoji) => toolButton(bar, emoji, 'React ' + emoji, () => toggleReaction(reactions, entry, emoji), 'nc-quick'));
+      toolButton(bar, '＋', 'React with another emoji', (b) => ncChat.openPicker(b, (emoji) => {
+        if (!(entry.reactions || []).includes(emoji)) toggleReaction(reactions, entry, emoji);
+      }, true), 'nc-quick');
+      const sep = document.createElement('span');
+      sep.className = 'nc-sep';
+      bar.appendChild(sep);
+      toolButton(bar, 'Reply', 'Reply to this message', () => startReply(entry));
+      if (type === 'user') {
+        toolButton(bar, 'Copy', 'Copy this message', (b) => {
+          navigator.clipboard.writeText(current).then(() => { b.textContent = 'Copied!'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => {});
+        });
+        if (!hasVisual) toolButton(bar, 'Edit', 'Edit your message', () => editOwn(div, content, entry, (next) => {
+          current = next;
+          ncChat.linkify(content, next);
+          if (!ts.querySelector('.edited-tag')) ts.appendChild(editedTag());
+        }));
+      }
+      toolButton(bar, 'Delete', 'Delete this message', () => deleteEntry(entry));
+      div.appendChild(bar);
+      div.appendChild(reactions);
+      // A tap on a phone opens the bar for this message (and closes it on the others).
+      div.addEventListener('click', (e) => {
+        if (e.target.closest('button, a, textarea, input, .nc-visual')) return;
+        const open = !div.classList.contains('nc-tools-open');
+        chat.querySelectorAll('.nc-tools-open').forEach((d) => d.classList.remove('nc-tools-open'));
+        if (open) div.classList.add('nc-tools-open');
+      });
+    }
     const ts = document.createElement('div');
     ts.className = 'timestamp';
     if (type === 'ai') {
@@ -1217,29 +1490,42 @@ ${UPLOAD_CSS}
       const orb = document.createElement('button');
       orb.className = 'dots-btn orb-btn';
       orb.textContent = 'Orb';
-      orb.title = 'Hear this reply on the voice orb (Alt+Space)';
+      orb.title = 'Hear this reply on the voice orb (Ctrl+Alt+Space)';
       orb.setAttribute('aria-label', 'Play this reply on the voice orb');
       orb.onclick = () => ncOrb.openReply(orbBody(entry, current));
       ts.appendChild(orb);
     }
     const stamp = document.createElement('span');
     stamp.textContent = time || new Date().toLocaleTimeString();
+    if (entry && entry.at) stamp.title = ncChat.fullTime(entry.at);
     ts.appendChild(stamp);
     if (entry && entry.edited) ts.appendChild(editedTag());
+    if (type === 'user' && entry) {
+      const slot = document.createElement('span');
+      slot.className = 'nc-receipt-slot';
+      drawReceipt(slot, entry);
+      ts.appendChild(slot);
+    }
     div.appendChild(ts);
     chat.appendChild(div);
-    chat.scrollTop = chat.scrollHeight;
+    if (follow) chat.scrollTop = chat.scrollHeight;
+    else if (type === 'ai') jumpBtn.hidden = false;
   }
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
     chat.setAttribute('aria-busy', 'true');
     const div = document.createElement('div');
-    div.className = 'thinking';
+    div.className = 'thinking nc-typing';
     div.id = 'thinking-indicator';
-    div.textContent = 'Thinking...';
+    div.title = 'Neuroclaw is typing';
+    for (let i = 0; i < 3; i++) div.appendChild(document.createElement('i'));
+    const said = document.createElement('span');
+    said.className = 'sr-only';
+    said.textContent = 'Neuroclaw is typing';
+    div.appendChild(said);
     chat.appendChild(div);
-    chat.scrollTop = chat.scrollHeight;
+    if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
   function removeThinking() {
     input.disabled = false;
@@ -1281,11 +1567,14 @@ ${UPLOAD_CSS}
     if (!msg.trim() || inFlight) return;
     inFlight = true;
     ncVisuals.setBusy(true);
-    const time = new Date().toLocaleTimeString();
-    addMessage('user', msg, time);
-    chatHistory.push({role: 'user', content: msg, time});
+    const at = Date.now();
+    const time = new Date(at).toLocaleTimeString();
+    const userEntry = {role: 'user', content: msg, time, at, id: newId(), status: 'sent'};
+    if (replyTo && !visualEvent) { userEntry.replyTo = replyTo; replyTo = null; showReplying(); }
+    chatHistory.push(userEntry);
+    addMessage('user', msg, time, userEntry);
     save();
-    if (!visualEvent) input.value = '';
+    if (!visualEvent) { input.value = ''; fitInput(); saveDraft(); }
     input.disabled = true;
     sendBtn.disabled = true;
     addThinking();
@@ -1302,7 +1591,7 @@ ${UPLOAD_CSS}
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          message: ncVisuals.plain(msg),
+          message: wireText(userEntry),
           visuals: ncVisuals.enabled(),
           buttons: true,
           sources: sourceMode !== 'off',
@@ -1313,24 +1602,28 @@ ${UPLOAD_CSS}
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           visualEvent,
           attachments,
-          history: chatHistory.map(({role, content}) => ({role, content: ncVisuals.plain(content)}))
+          history: chatHistory.map((e) => ({role: e.role, content: wireText(e)}))
         })
       });
       const data = await res.json();
       removeThinking();
       if (attachments) ncUploads.clear();
       if (data.response) {
-        const aiTime = new Date().toLocaleTimeString();
+        setReceipt(userEntry, 'read');
+        const aiAt = Date.now();
+        const aiTime = new Date(aiAt).toLocaleTimeString();
         // The entry is pushed BEFORE the message is rendered, and handed to
         // it: the pen edits this object in place, so it has to be the same
         // object the transcript is saved from.
-        const entry = {role: 'assistant', content: data.response, time: aiTime, details: data.details, prediction: data.prediction};
+        const entry = {role: 'assistant', content: data.response, time: aiTime, at: aiAt, id: newId(), details: data.details, prediction: data.prediction};
         chatHistory.push(entry);
         addMessage('ai', data.response, aiTime, entry);
         save();
-      } else if (data.error) { addMessage('error', 'Error: ' + data.error); }
+        if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
+      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error); }
     } catch (e) {
       removeThinking();
+      setReceipt(userEntry, 'failed');
       addMessage('error', e && e.upload ? 'Error: ' + e.message : 'Error: Unable to reach server');
     }
     finally {
@@ -1370,6 +1663,7 @@ ${UPLOAD_CSS}
   const clearChat = () => {
     if (confirm('Clear chat history?')) {
       chat.innerHTML = '';
+      lastDayKey = null;
       chatHistory = [];
       localStorage.removeItem('nc_hist');
       addMessage('system', 'Chat cleared.');
@@ -1377,7 +1671,85 @@ ${UPLOAD_CSS}
   };
   sendBtn.addEventListener('click', () => sendMessage(input.value));
   clearBtn.addEventListener('click', clearChat);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(input.value); });
+  // Enter sends, Shift+Enter starts a new line, Escape drops a reply, Up in an empty box edits your last message.
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(input.value); return; }
+    if (e.key === 'Escape' && replyTo) { e.preventDefault(); replyTo = null; showReplying(); return; }
+    if (e.key === 'ArrowUp' && !input.value) {
+      for (let i = chatHistory.length - 1; i >= 0; i--) {
+        if (chatHistory[i].role !== 'user') continue;
+        const d = findDiv(chatHistory[i].id);
+        const edit = d && [...d.querySelectorAll('.nc-tools button')].find((b) => b.textContent === 'Edit');
+        if (edit) { e.preventDefault(); edit.click(); }
+        break;
+      }
+    }
+  });
+  // The box grows with what you type, up to a few lines, and keeps an unsent draft across reloads.
+  function fitInput() {
+    input.style.height = 'auto';
+    const h = Math.min(160, Math.max(46, input.scrollHeight + 2));
+    input.style.height = h + 'px';
+    input.classList.toggle('multi', h > 48);
+  }
+  function saveDraft() { try { if (input.value) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
+  try { const d = localStorage.getItem('nc_draft'); if (d) input.value = d; } catch (e) { /* storage blocked */ }
+  input.addEventListener('input', () => { fitInput(); saveDraft(); });
+  fitInput();
+  // Paste a picture or file straight into the box to attach it.
+  input.addEventListener('paste', (e) => {
+    const files = e.clipboardData && e.clipboardData.files;
+    if (!files || !files.length) return;
+    ncUploads.addFiles(files);
+    if (!e.clipboardData.getData('text')) e.preventDefault();
+  });
+  // The emoji button, just before Send.
+  document.getElementById('input-area').insertBefore(ncChat.emojiButton(input), sendBtn);
+  // Search the conversation: messages that do not match are hidden, matches are marked, Enter jumps between them.
+  (function () {
+    const btn = document.getElementById('search-btn');
+    const bar = document.getElementById('nc-search');
+    const box = document.getElementById('nc-search-input');
+    const count = document.getElementById('nc-search-count');
+    let hits = [], at = -1;
+    function run() {
+      const q = box.value.trim().toLowerCase();
+      hits = [];
+      at = -1;
+      chat.querySelectorAll('.message, .nc-day').forEach((d) => {
+        if (d.classList.contains('nc-day')) { d.classList.toggle('nc-search-miss', !!q); return; }
+        ncChat.unhighlight(d);
+        const text = (d.ncText ? d.ncText() : d.textContent).toLowerCase();
+        const hit = !q || text.includes(q);
+        d.classList.toggle('nc-search-miss', !hit);
+        if (q && hit) { hits.push(d); ncChat.highlight(d, q); }
+      });
+      count.textContent = q ? (hits.length ? hits.length + (hits.length === 1 ? ' match' : ' matches') : 'No matches') : '';
+    }
+    function open(show) {
+      bar.hidden = !show;
+      btn.setAttribute('aria-expanded', String(show));
+      if (show) { box.focus(); box.select(); run(); }
+      else { box.value = ''; run(); chat.scrollTop = chat.scrollHeight; }
+    }
+    btn.addEventListener('click', () => open(bar.hidden));
+    document.getElementById('nc-search-close').addEventListener('click', () => { open(false); btn.focus(); });
+    box.addEventListener('input', run);
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); open(false); btn.focus(); }
+      if (e.key === 'Enter' && hits.length) {
+        e.preventDefault();
+        at = (at + (e.shiftKey ? hits.length - 1 : 1)) % hits.length;
+        hits[at].scrollIntoView({ block: 'center', behavior: 'smooth' });
+        hits[at].classList.remove('nc-flash'); void hits[at].offsetWidth; hits[at].classList.add('nc-flash');
+        count.textContent = (at + 1) + ' of ' + hits.length;
+      }
+    });
+    // Ctrl+F (or Cmd+F) opens it while the chat page has focus.
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); open(true); }
+    });
+  })();
   // Self-scheduling, not setInterval: the gap is measured from when a check
   // FINISHES, so a slow response delays the next one instead of overlapping.
   (async function pollStatus() {
@@ -1386,11 +1758,7 @@ ${UPLOAD_CSS}
       await new Promise(r => setTimeout(r, 3000));
     }
   })();
-  if (chatHistory.length) {
-    chatHistory.forEach(m => addMessage(m.role === 'user' ? 'user' : 'ai', m.content, m.time, m));
-  } else {
-    addMessage('system', 'Neuroclaw ready. Type a message.');
-  }
+  renderAll();
 </script>
 </body>
 </html>`;
@@ -1964,6 +2332,12 @@ export class WebServer {
     // start() itself (every short-lived NeuroclawRunner instance calls
     // start() too, and most never call stop()).
     this.runner.startContinuous();
+    // The open model (core/open-model/open-brain.ts): load it, downloading and converting the weights
+    // the first time, in the background. Chat answers through the mesh until it is ready.
+    // NEUROCLAW_OPEN_MODEL=off turns it off; NEUROCLAW_OPEN_MODEL_DOWNLOAD=0 never downloads by itself.
+    if (!process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+      void openBrain().prepare({ log: (line) => console.log(`[open model] ${line}`) });
+    }
     // Store content lives on its own branch now (store-sync.ts), not with
     // the app's own code -- a plain checkout of this branch does not bring
     // the catalogue along anymore, so this pulls it before anything below
@@ -3356,6 +3730,12 @@ export class WebServer {
       return;
     }
 
+    // Learning a task: give it a task, read the research report, see the skill it installed. Same gate.
+    if (pathname === '/learn-task' && method === 'GET') {
+      this.sendHtml(res, LEARN_TASK_PAGE);
+      return;
+    }
+
     // Points, the leaderboard, projects and the hive: one page, same gate.
     if (pathname === '/commons' && method === 'GET') {
       this.sendHtml(res, COMMONS_PAGE);
@@ -3371,6 +3751,12 @@ export class WebServer {
     // The net maker, net skill maker, weight editor and compiler: one page, same gate.
     if (pathname === '/weights' && method === 'GET') {
       this.sendHtml(res, WEIGHTS_PAGE);
+      return;
+    }
+
+    // The popup that Ctrl+Alt+Space brings up on the desktop (scripts/popup.mjs): the LED pill and a box to ask.
+    if (pathname === '/pill' && (method === 'GET' || method === 'HEAD')) {
+      this.sendHtml(res, pillPage());
       return;
     }
 
@@ -3531,7 +3917,13 @@ export class WebServer {
             throw new HttpClientError(err instanceof Error ? err.message : String(err), 400);
           }
         }
-        if (body?.quantumBackend) system.llm.setQuantumBackend(body.quantumBackend as 'pqc' | 'waves');
+        if (body?.quantumBackend) {
+          try {
+            system.llm.setQuantumBackend(body.quantumBackend as 'pqc' | 'waves');
+          } catch (err) {
+            throw new HttpClientError(err instanceof Error ? err.message : String(err), 400);
+          }
+        }
         this.sendJson(res, {
           quantumEnabled: system.llm.isQuantumEnabled(),
           quantumBackend: system.llm.getQuantumBackend(),
@@ -3741,7 +4133,98 @@ export class WebServer {
 
     // ── Ports: the numbered neurons and inputs (core/ports.ts) ──────────
     if (pathname === '/api/ports' && method === 'GET') {
-      this.sendJson(res, { ports: ALL_PORTS });
+      // Ports 1-9 are always there; each installed port skill adds a lane of six more (10 and up).
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        this.sendJson(res, { ports: ALL_PORTS, lanes: system.ports.list(), pump: system.ports.stats() });
+      } catch {
+        this.sendJson(res, { ports: ALL_PORTS, lanes: [] });
+      }
+      return;
+    }
+
+    // ── Port skills: install one, get six more ports (core/port-skill.ts, core/port-lanes.ts) ──
+    // Every lane is its own Zip Loop on its own place in the zip (`ports/<name>/`), and all of them work at once.
+    // Bytes are base64 on the wire; nothing here makes tokens out of anything.
+    if (pathname === '/api/ports/install' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { name?: unknown; confirm?: unknown } | null;
+        if (typeof body?.name !== 'string') {
+          this.sendJson(res, { error: 'Expected { name: string, confirm: true }.' }, 400);
+          return;
+        }
+        // Grafting changes the live AI, so it needs a yes, like /api/nets does for a skill.
+        if (body.confirm !== true) {
+          this.sendJson(res, { error: 'Installing a port skill adds six neurons to the live AI. Send "confirm": true to do it.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const engine = system.pipeline.ensureBrain();
+        if (!engine) { this.sendJson(res, { error: 'The mesh has not been built yet.' }, 503); return; }
+        const { installPortSkill } = await import('../models && skills/core/port-skill.js');
+        const result = installPortSkill(engine, system.ports, body.name);
+        this.sendJson(res, result, result.ok ? 200 : 400);
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    if (pathname === '/api/ports/send' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { lane?: unknown; data?: unknown } | null;
+        if (typeof body?.lane !== 'string' || typeof body?.data !== 'string') {
+          this.sendJson(res, { error: 'Expected { lane: string, data: base64 string }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        this.sendJson(res, await system.ports.send(body.lane, new Uint8Array(Buffer.from(body.data, 'base64'))));
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    if (pathname === '/api/ports/receive' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { lane?: unknown; bytes?: unknown } | null;
+        if (typeof body?.lane !== 'string' || typeof body?.bytes !== 'number') {
+          this.sendJson(res, { error: 'Expected { lane: string, bytes: number }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const out = await system.ports.receive(body.lane, body.bytes);
+        this.sendJson(res, { bytes: out.length, data: Buffer.from(out).toString('base64') });
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+      return;
+    }
+
+    // Several lanes at once: [{ lane, data?: base64, receive?: number }]. Each comes back when its own lane is done.
+    if (pathname === '/api/ports/run' && method === 'POST') {
+      try {
+        const body = (await this.parseBody(req)) as { work?: unknown } | null;
+        const work = Array.isArray(body?.work) ? body.work as Array<{ lane?: unknown; data?: unknown; receive?: unknown }> : null;
+        if (!work || work.some(w => typeof w?.lane !== 'string' || (w.data !== undefined && typeof w.data !== 'string') || (w.receive !== undefined && typeof w.receive !== 'number'))) {
+          this.sendJson(res, { error: 'Expected { work: [{ lane: string, data?: base64 string, receive?: number }] }.' }, 400);
+          return;
+        }
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const results = await system.ports.run(work.map(w => ({
+          lane: w.lane as string,
+          send: w.data === undefined ? undefined : new Uint8Array(Buffer.from(w.data as string, 'base64')),
+          receive: w.receive as number | undefined,
+        })));
+        this.sendJson(res, { results: results.map(r => ({ lane: r.lane, sent: r.sent, error: r.error, ...(r.received ? { bytes: r.received.length, data: Buffer.from(r.received).toString('base64') } : {}) })), pump: system.ports.stats() });
+      } catch (err) {
+        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+      }
       return;
     }
 
@@ -4599,7 +5082,41 @@ export class WebServer {
           hyperPatterns: status.llm.hyperPatternsSeen ?? 0,
           rlmExploration: (status.llm.rlmExplorationRate * 100).toFixed(1) + '%',
         },
+        // The open model that writes chat replies when it is ready (core/open-model/open-brain.ts).
+        openModel: openBrain().getStatus(),
       });
+      return;
+    }
+
+    // GET /api/open-model: is the open model ready, downloading, converting, off?
+    // POST /api/open-model/prepare: download (if needed) and load it now.
+    if (pathname === '/api/open-model' && method === 'GET') {
+      this.sendJson(res, { ...openBrain().getStatus(), catalog: OPEN_MODEL_CATALOG });
+      return;
+    }
+    // Net skills on the open model (core/open-model/net-skills.ts): added-on neurons the model makes from notes.
+    // GET lists them; POST { name, notes: string[], about? } makes one (installed only if it helps);
+    // POST /api/open-model/net-skills/switch { name, enabled } turns one on or off.
+    if (pathname === '/api/open-model/net-skills' && method === 'GET') {
+      try { this.sendJson(res, { skills: await openBrain().netSkills() }, 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 500); }
+      return;
+    }
+    if (pathname === '/api/open-model/net-skills' && method === 'POST') {
+      const body = await this.parseBody(req, 256 * 1024).catch(() => null) as { name?: unknown; notes?: unknown; about?: unknown } | null;
+      const notes = Array.isArray(body?.notes) ? body!.notes.filter((n): n is string => typeof n === 'string' && n.trim().length > 0).slice(0, 200) : [];
+      if (typeof body?.name !== 'string' || !body.name.trim() || notes.length === 0) { this.sendJson(res, { error: 'give a name and some notes' }, 400); return; }
+      try { this.sendJson(res, await openBrain().makeNetSkill(body.name, notes, typeof body.about === 'string' ? body.about : ''), 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 503); }
+      return;
+    }
+    if (pathname === '/api/open-model/net-skills/switch' && method === 'POST') {
+      const body = await this.parseBody(req, 256 * 1024).catch(() => null) as { name?: unknown; enabled?: unknown } | null;
+      if (typeof body?.name !== 'string' || typeof body.enabled !== 'boolean') { this.sendJson(res, { error: 'give a name and enabled true or false' }, 400); return; }
+      try { this.sendJson(res, await openBrain().switchNetSkill(body.name, body.enabled), 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 503); }
+      return;
+    }
+    if (pathname === '/api/open-model/prepare' && method === 'POST') {
+      void openBrain().prepare({ allowDownload: true, log: (line) => console.log(`[open model] ${line}`) });
+      this.sendJson(res, openBrain().getStatus(), 202);
       return;
     }
 
@@ -4931,8 +5448,17 @@ export class WebServer {
         // What auto routing decided for this message (effort, where, how much of the network), reported by the runner.
         let autoRoute: RouteSummary | undefined;
         try {
+          // "learn how to X", or a task it already learned (task-skill.ts): research, report and install, or answer with
+          // the method that held up. Anything else goes to the runner as before.
+          let taskTurn: { text: string } | null = null;
+          if (typeof message === 'string') {
+            try {
+              const { getNeuroclawSystem } = await import('../src/index.js');
+              taskTurn = await (await getNeuroclawSystem()).taskTurn(message);
+            } catch { taskTurn = null; /* never fail the chat for it */ }
+          }
           // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-          response = await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+          response = taskTurn ? taskTurn.text : await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
             { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } });
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
@@ -5507,7 +6033,9 @@ export class WebServer {
     // neuron against the query and generates a new neuron wired to the best
     // matches with similarity-weighted edges. LLM.netSearchGenerate() was
     // fully built (extension-builder/builder.js) but had no live caller.
-    if (pathname === '/api/netsearch-generate' && method === 'GET') {
+    // Net search now lives in the extension builder: /api/builder/netsearch-generate
+    // is its home; /api/netsearch-generate stays as an alias so nothing breaks.
+    if ((pathname === '/api/builder/netsearch-generate' || pathname === '/api/netsearch-generate') && method === 'GET') {
       const q = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q') ?? '';
       const result = this.runner.getLLM().netSearchGenerate(q);
       this.sendJson(res, { result });
@@ -6362,6 +6890,108 @@ export class WebServer {
           return;
         }
         this.sendJson(res, system.curiosity.status());
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    // The researcher (models && skills/core/researcher.ts): investigates a question like a scientist.
+    //   GET  /api/research          -- its notebook (recent investigations) and how well calibrated its predictions are
+    //   GET  /api/research?id=...   -- one investigation, with its write-up
+    //   POST /api/research          -- { question, learn?, web? } investigate now; or { action: 'curiosity' } to take the
+    //                                  strongest open question curiosity is holding. One at a time (409 while busy).
+    if (pathname === '/api/research') {
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        if (method === 'GET') {
+          const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id');
+          if (id) {
+            const inv = system.researcher.get(id);
+            if (!inv) { this.sendJson(res, { error: 'no investigation with that id' }, 404); return; }
+            this.sendJson(res, inv);
+            return;
+          }
+          this.sendJson(res, { ...system.researcher.status(), notebook: system.researcher.list(20).map(i => ({ id: i.id, question: i.question, askedBy: i.askedBy, answer: i.answer, conclusion: i.conclusion, finishedAt: i.finishedAt })) });
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'GET or POST required' }, 405); return; }
+        const body = await this.parseBody(req) as { question?: string; action?: string; learn?: boolean; web?: boolean } | null;
+        const run = body?.action === 'curiosity'
+          ? await system.investigateCuriosity()
+          : await system.investigate(String(body?.question ?? ''), { learn: body?.learn === true, web: body?.web !== false });
+        if (!run) {
+          this.sendJson(res, { error: body?.action === 'curiosity' ? 'busy, or curiosity has no open question' : 'busy: one investigation at a time' }, 409);
+          return;
+        }
+        if (run.investigation.skipped) { this.sendJson(res, { error: run.investigation.conclusion, investigation: run.investigation }, 400); return; }
+        this.sendJson(res, { ...run.investigation, file: run.file });
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    // Learning a task (models && skills/core/task-skill.ts): research how it is done, report, install the skill.
+    //   GET    /api/task-skills          -- the reports, newest first
+    //   GET    /api/task-skills?id=...   -- one report, with its markdown
+    //   POST   /api/task-skills          -- { task, web?, graft? } research it now; installs the skill when something
+    //                                       held up. graft (net skill into the mesh) is off unless asked for.
+    //   DELETE /api/task-skills?id=...   -- uninstall the skill a report installed (the report stays)
+    // GET/PUT /api/task-skills/settings -- { autoLearn }: research a how-to question about a new task on its own.
+    if (pathname === '/api/task-skills/settings') {
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        if (method === 'GET') { this.sendJson(res, { autoLearn: system.taskAutoLearn() }); return; }
+        if (method !== 'PUT') { this.sendJson(res, { error: 'GET or PUT required' }, 405); return; }
+        const body = await this.parseBody(req) as { autoLearn?: unknown } | null;
+        if (typeof body?.autoLearn !== 'boolean') { this.sendJson(res, { error: 'autoLearn must be true or false' }, 400); return; }
+        const saved = system.setTaskAutoLearn(body.autoLearn);
+        this.sendJson(res, saved, saved.ok ? 200 : 500);
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    if (pathname === '/api/task-skills') {
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const system = await getNeuroclawSystem();
+        const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id');
+        if (method === 'GET') {
+          if (id) {
+            const one = system.taskSkills.get(id);
+            if (!one) { this.sendJson(res, { error: 'no report with that id' }, 404); return; }
+            this.sendJson(res, one);
+            return;
+          }
+          this.sendJson(res, { reports: system.taskSkills.list(30).map(({ markdown: _m, ...r }) => r) });
+          return;
+        }
+        if (method === 'DELETE') {
+          const done = id ? system.taskSkills.uninstall(id) : null;
+          if (!done) { this.sendJson(res, { error: 'no installed skill for that report' }, 404); return; }
+          system.saveTaskSkills();
+          this.sendJson(res, done);
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'GET, POST or DELETE required' }, 405); return; }
+        const body = await this.parseBody(req) as { task?: string; web?: boolean; graft?: boolean } | null;
+        let run: Awaited<ReturnType<typeof system.learnTask>>;
+        try {
+          run = await system.learnTask(String(body?.task ?? ''), {
+            web: body?.web !== false,
+            graft: body?.graft === true ? async (name, neurons) => (await this.installSkillProject(name, neurons)).grafted : undefined,
+          });
+        } catch (err) {
+          if (err instanceof TypeError) { this.sendJson(res, { error: err.message }, 400); return; }
+          throw err;
+        }
+        if (!run) { this.sendJson(res, { error: 'busy: one investigation at a time' }, 409); return; }
+        this.sendJson(res, { ...run.report, file: run.file });
       } catch (err) {
         this.sendError(res, err);
       }

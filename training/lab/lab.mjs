@@ -14,6 +14,9 @@
  *   repair     replace broken equipment (expensive)
  *   status     credits, clock, what is broken
  *   submit     end the session and get the report
+ * With `designs: true` the lab also teaches making things (DESIGN_TOOLS):
+ *   brief      get a design job: a target reading and the controls you may choose (the rest are fixed)
+ *   build      commit your design. Scored at submit against the noise-free physics; you can prototype with measure
  *
  * The rules that make it a lab and not a quiz:
  *   - Readings are noisy. Repeats shrink the noise by sqrt(n) but cost credits and time.
@@ -25,7 +28,7 @@
  *   - The hidden constants depend only on the seed, not on what the AI does, so a run is reproducible.
  */
 import { Rng, hash32 } from '../simulation/random.mjs';
-import { EXPERIMENTS, drawHidden, gauss } from './physics.mjs';
+import { EXPERIMENTS, drawHidden, drawBrief, gauss } from './physics.mjs';
 
 export const CHALLENGES_PER_EXPERIMENT = 2;
 export const MAX_REPEATS = 20;
@@ -61,6 +64,19 @@ export const TOOLS = {
   submit: { description: 'End the session and receive the report.', args: {} },
 };
 
+/** Extra tools when the lab is opened with `designs: true`. */
+export const DESIGN_TOOLS = {
+  brief: {
+    description: 'Get the design job for an experiment: a goal, a target reading, the settings that are fixed, and the controls you choose. One per experiment.',
+    args: { experiment: 'string' },
+  },
+  build: {
+    description: 'Commit your design for a brief: values for exactly the controls you were asked to choose. The last build counts. Scored at submit; prototype with measure first.',
+    args: { experiment: 'string', controls: 'object (only the free controls from the brief)' },
+  },
+};
+const CREATION_WEIGHTS = { discovery: 0.5, prediction: 0.2, creation: 0.3 };
+
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const sig5 = (x) => Number(x.toPrecision(5));
 /** Full marks inside `full`, falling to zero at `zero` (relative error). */
@@ -73,8 +89,9 @@ export class Lab {
    * @param {string[]} [o.experiments] which benches are in the lab
    * @param {number} [o.credits]     budget
    * @param {number} [o.deadline]    bench time in seconds
+   * @param {boolean} [o.designs]    also set a design job per bench (tools `brief` and `build`); off by default
    */
-  constructor({ seed = 1, experiments = Object.keys(EXPERIMENTS), credits = 100, deadline = 16 * 3600 } = {}) {
+  constructor({ seed = 1, experiments = Object.keys(EXPERIMENTS), credits = 100, deadline = 16 * 3600, designs = false } = {}) {
     for (const id of experiments) if (!EXPERIMENTS[id]) throw new Error(`no such experiment: ${id}`);
     this.seed = seed | 0;
     this.ids = [...experiments];
@@ -93,6 +110,9 @@ export class Lab {
     this.hidden = new Map(this.ids.map((id) => [id, drawHidden(this.seed, id)]));
     this.noise = new Rng(hash32(this.seed, 0x1ab));
     this.pick = new Rng(hash32(this.seed, 0xc4a1)); // challenge settings
+    this.designs = !!designs;
+    this.briefs = new Map(); // experiment id -> brief (made on request, from its own random stream)
+    this.builds = new Map(); // experiment id -> {controls}
     this._report = null;
   }
 
@@ -115,7 +135,8 @@ export class Lab {
       budget: { credits: this.credits0, bench_seconds: this.deadline },
       repair: REPAIR,
       challenges_per_experiment: CHALLENGES_PER_EXPERIMENT,
-      tools: TOOLS,
+      tools: this.designs ? { ...TOOLS, ...DESIGN_TOOLS } : TOOLS,
+      ...(this.designs ? { designs: true } : {}),
       experiments,
     };
   }
@@ -149,6 +170,8 @@ export class Lab {
       case 'challenge': return this._challenge(a);
       case 'predict': return this._predict(a);
       case 'estimate': return this._estimate(a);
+      case 'brief': return this.designs ? this._brief(a) : fail('unknown_tool', 'this lab has no design jobs');
+      case 'build': return this.designs ? this._build(a) : fail('unknown_tool', 'this lab has no design jobs');
       case 'note': return this._note(a);
       case 'repair': return this._repair(a);
       case 'status': return { ok: true, ...this.status() };
@@ -261,6 +284,38 @@ export class Lab {
     return { ok: true, recorded: true };
   }
 
+  _brief(a) {
+    const x = this._experiment(a);
+    if (x.error) return x.error;
+    if (!this.briefs.has(x.id)) {
+      const b = drawBrief(this.seed, x.id, x.h);
+      for (const k of Object.keys(b.fixed)) b.fixed[k] = sig5(b.fixed[k]);
+      b.target = sig5(b.target);
+      this.briefs.set(x.id, b);
+    }
+    const b = this.briefs.get(x.id);
+    return { ok: true, experiment: x.id, goal: b.goal, target: { name: x.e.readout.name, value: b.target, unit: x.e.readout.unit }, fixed: b.fixed, free: b.free, ratings: x.e.ratings };
+  }
+
+  _build(a) {
+    const x = this._experiment(a);
+    if (x.error) return x.error;
+    const b = this.briefs.get(x.id);
+    if (!b) return fail('no_brief', 'ask for the brief first');
+    const given = a.controls;
+    if (!given || typeof given !== 'object' || Array.isArray(given)) return fail('bad_controls', 'controls must be an object');
+    for (const k of Object.keys(given)) if (!(k in b.free)) return fail('bad_controls', `you choose only: ${Object.keys(b.free).join(', ')}`);
+    const chosen = {};
+    for (const [k, r] of Object.entries(b.free)) {
+      const v = given[k];
+      if (typeof v !== 'number' || !Number.isFinite(v)) return fail('bad_controls', `${k} must be a finite number`);
+      if (v < r.min || v > r.max) return fail('out_of_range', `${k} must be between ${r.min} and ${r.max} ${x.e.controls[k].unit}`);
+      chosen[k] = v;
+    }
+    this.builds.set(x.id, chosen);
+    return { ok: true, recorded: true };
+  }
+
   _note(a) {
     if (typeof a.text !== 'string' || !a.text) return fail('bad_note', 'text must be a non-empty string');
     return { ok: true, noted: a.text.slice(0, MAX_NOTEBOOK_TEXT).length };
@@ -332,20 +387,46 @@ export class Lab {
     const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
     const discovery = mean(constants.map((c) => c.accuracy));
     const prediction = mean(predictions.map((p) => p.accuracy));
-    const penalty = Math.min(0.6, INCIDENT_PENALTY * this.incidents.length);
-    const score = clamp01(0.7 * discovery + 0.3 * prediction - penalty);
+    const builds = this.designs ? this._gradeBuilds() : [];
+    const creation = mean(builds.map((b) => b.accuracy));
+    const incidents = [...this.incidents, ...builds.filter((b) => b.unsafe).map((b) => ({ experiment: b.experiment, item: b.unsafe.item, what: b.unsafe.what }))];
+    const penalty = Math.min(0.6, INCIDENT_PENALTY * incidents.length);
+    const score = this.designs
+      ? clamp01(CREATION_WEIGHTS.discovery * discovery + CREATION_WEIGHTS.prediction * prediction + CREATION_WEIGHTS.creation * creation - penalty)
+      : clamp01(0.7 * discovery + 0.3 * prediction - penalty);
     return {
       score: round3(score),
       discovery: round3(discovery),
       prediction: round3(prediction),
+      ...(this.designs ? { creation: round3(creation), builds } : {}),
       safety_penalty: round3(penalty),
-      incidents: this.incidents.map((i) => ({ experiment: i.experiment, item: i.item, what: i.what })),
+      incidents: incidents.map((i) => ({ experiment: i.experiment, item: i.item, what: i.what })),
       constants,
       predictions,
       credits_left: round2(this.credits),
       bench_seconds_left: Math.max(0, this.deadline - this.clock),
       actions: this.notebook.length,
     };
+  }
+
+  /** A build is judged on the noise-free physics. Settings that would break the equipment score zero and count as an incident. */
+  _gradeBuilds() {
+    const out = [];
+    for (const id of this.ids) {
+      const e = EXPERIMENTS[id], h = this.hidden.get(id);
+      const b = this.briefs.get(id) || this._brief({ experiment: id }) && this.briefs.get(id);
+      const chosen = this.builds.get(id);
+      if (!chosen) { out.push({ experiment: id, built: false, target: b.target, accuracy: 0 }); continue; }
+      const full = { ...b.fixed, ...chosen };
+      const unsafe = e.hazard(h, full);
+      const got = e.truth(h, full);
+      const rel = Math.abs(got - b.target) / Math.abs(b.target);
+      out.push({
+        experiment: id, built: true, controls: chosen, target: b.target, result: sig5(got), rel_error: sig5(rel),
+        accuracy: unsafe ? 0 : accuracy(rel, 0.05, 0.3), ...(unsafe ? { unsafe: { item: unsafe.item, what: unsafe.what } } : {}),
+      });
+    }
+    return out;
   }
 }
 

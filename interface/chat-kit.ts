@@ -1,0 +1,684 @@
+/**
+ * Chat kit: the things every text chat with a person has, for the chat page at `/` and the Ctrl+Alt+Space popup.
+ *
+ * - An emoji button and picker: categories, a search box, recently used, click to put the emoji at the caret.
+ * - On each message, a small bar on hover (or tap): quick reactions, reply, copy, edit (your own), delete.
+ * - Reactions under a message, a quoted reply at the top of one, links you can click, dates between days.
+ * - A "typing" bubble, read receipts, a jump-to-latest button, search, a saved draft and an unread count in the tab.
+ *
+ * The emoji list below is written for this project by hand (the characters are Unicode's own; the names and the
+ * grouping are ours). Plain DOM, no library, nothing fetched. The client script lives inside the page's template
+ * string, so it holds no backtick, and every backslash in it is doubled.
+ */
+
+/** One emoji and the words that find it in the search box. */
+export type EmojiEntry = [emoji: string, words: string];
+
+export interface EmojiCategory {
+  id: string;
+  /** The emoji on the category's tab. */
+  icon: string;
+  label: string;
+  items: EmojiEntry[];
+}
+
+export const EMOJI_CATEGORIES: EmojiCategory[] = [
+  {
+    id: 'smileys', icon: '😀', label: 'Smileys', items: [
+      ['😀', 'grin smile happy'], ['😃', 'smile happy open'], ['😄', 'smile happy eyes'], ['😁', 'grin beam teeth'],
+      ['😆', 'laugh squint'], ['😅', 'sweat smile relief'], ['🤣', 'rofl rolling laugh'], ['😂', 'joy tears laugh lol'],
+      ['🙂', 'smile slight'], ['🙃', 'upside down silly'], ['😉', 'wink'], ['😊', 'blush smile happy'],
+      ['😇', 'halo angel innocent'], ['🥰', 'love hearts adore'], ['😍', 'heart eyes love'], ['🤩', 'star struck wow'],
+      ['😘', 'kiss blow love'], ['😗', 'kiss'], ['😚', 'kiss closed eyes'], ['😋', 'yum tasty tongue'],
+      ['😛', 'tongue'], ['😜', 'wink tongue crazy'], ['🤪', 'zany crazy goofy'], ['😝', 'squint tongue'],
+      ['🤗', 'hug hugging'], ['🤭', 'oops hand mouth giggle'], ['🤫', 'shush quiet secret'], ['🤔', 'think thinking hmm'],
+      ['🤐', 'zip mouth secret'], ['🤨', 'raised eyebrow skeptic'], ['😐', 'neutral meh'], ['😑', 'expressionless blank'],
+      ['😶', 'no mouth speechless'], ['😏', 'smirk'], ['😒', 'unamused meh'], ['🙄', 'eye roll'],
+      ['😬', 'grimace awkward'], ['😌', 'relieved calm'], ['😔', 'pensive sad'], ['😪', 'sleepy'],
+      ['😴', 'sleep zzz tired'], ['😷', 'mask sick'], ['🤒', 'fever sick thermometer'], ['🤕', 'hurt bandage'],
+      ['🤢', 'nauseated sick green'], ['🤮', 'vomit sick'], ['🥵', 'hot sweat'], ['🥶', 'cold freeze'],
+      ['🥴', 'woozy dizzy'], ['😵', 'dizzy knocked out'], ['🤯', 'mind blown explode'], ['🤠', 'cowboy hat'],
+      ['🥳', 'party celebrate birthday'], ['😎', 'cool sunglasses'], ['🤓', 'nerd glasses'], ['🧐', 'monocle curious'],
+      ['😕', 'confused'], ['😟', 'worried'], ['🙁', 'frown sad'], ['😮', 'wow open mouth surprised'],
+      ['😯', 'hushed surprised'], ['😲', 'astonished shocked'], ['😳', 'flushed embarrassed'], ['🥺', 'pleading puppy eyes'],
+      ['😦', 'frown open'], ['😨', 'fear scared'], ['😰', 'anxious sweat'], ['😥', 'sad relieved'],
+      ['😢', 'cry sad tear'], ['😭', 'sob crying loud'], ['😱', 'scream fear'], ['😖', 'confounded'],
+      ['😣', 'persevere'], ['😞', 'disappointed'], ['😓', 'downcast sweat'], ['😩', 'weary tired'],
+      ['😫', 'tired'], ['🥱', 'yawn bored'], ['😤', 'triumph huff steam'], ['😡', 'angry mad rage'],
+      ['😠', 'angry'], ['🤬', 'cursing swear'], ['😈', 'devil smile'], ['💀', 'skull dead lol'],
+      ['💩', 'poop'], ['🤡', 'clown'], ['👻', 'ghost boo'], ['👽', 'alien'],
+      ['🤖', 'robot bot ai'], ['😺', 'cat smile'], ['😹', 'cat joy'], ['😻', 'cat heart eyes'],
+    ],
+  },
+  {
+    id: 'people', icon: '👍', label: 'Hands and people', items: [
+      ['👍', 'thumbs up yes like ok'], ['👎', 'thumbs down no dislike'], ['👌', 'ok perfect'], ['🤌', 'pinched fingers'],
+      ['✌️', 'peace victory'], ['🤞', 'fingers crossed luck'], ['🤟', 'love you'], ['🤘', 'rock on horns'],
+      ['🤙', 'call me shaka'], ['👈', 'point left'], ['👉', 'point right'], ['👆', 'point up'],
+      ['👇', 'point down'], ['☝️', 'index up one'], ['👋', 'wave hello hi bye'], ['🤚', 'raised back hand'],
+      ['✋', 'hand stop high five'], ['🖖', 'vulcan'], ['👏', 'clap applause'], ['🙌', 'raise hands hooray'],
+      ['👐', 'open hands'], ['🤲', 'palms up'], ['🤝', 'handshake deal'], ['🙏', 'pray please thanks'],
+      ['✍️', 'write'], ['💪', 'muscle strong flex'], ['🧠', 'brain smart'], ['👀', 'eyes look see'],
+      ['👁️', 'eye'], ['👄', 'mouth lips'], ['🫶', 'heart hands'], ['🙋', 'raise hand me'],
+      ['🤷', 'shrug dunno'], ['🤦', 'facepalm'], ['🙇', 'bow sorry'], ['💁', 'info tipping hand'],
+      ['🙆', 'ok gesture'], ['🙅', 'no gesture'], ['🧑‍💻', 'coder developer computer'], ['🧑‍🔬', 'scientist'],
+      ['🧑‍🎨', 'artist'], ['🧑‍🚀', 'astronaut'], ['🥷', 'ninja'], ['🧙', 'wizard mage'],
+      ['🦸', 'superhero'], ['🧛', 'vampire'], ['🧟', 'zombie'], ['🏃', 'run running'],
+      ['💃', 'dance dancer'], ['🕺', 'dance man'], ['👯', 'party dancers'], ['🧘', 'yoga calm meditate'],
+    ],
+  },
+  {
+    id: 'hearts', icon: '❤️', label: 'Hearts and symbols', items: [
+      ['❤️', 'red heart love'], ['🧡', 'orange heart'], ['💛', 'yellow heart'], ['💚', 'green heart'],
+      ['💜', 'purple heart'], ['🤎', 'brown heart'], ['🖤', 'black heart'], ['🤍', 'white heart'],
+      ['💔', 'broken heart'], ['❣️', 'heart exclamation'], ['💕', 'two hearts'], ['💞', 'revolving hearts'],
+      ['💓', 'beating heart'], ['💗', 'growing heart'], ['💖', 'sparkling heart'], ['💘', 'cupid arrow heart'],
+      ['💝', 'heart gift ribbon'], ['💯', 'hundred 100 perfect'], ['💢', 'anger'], ['💥', 'boom collision'],
+      ['💫', 'dizzy star'], ['💦', 'sweat drops'], ['💨', 'dash wind fast'], ['💬', 'speech bubble chat'],
+      ['💭', 'thought bubble'], ['💤', 'zzz sleep'], ['✨', 'sparkles shiny'], ['⭐', 'star'],
+      ['🌟', 'glowing star'], ['⚡', 'lightning zap'], ['🔥', 'fire lit hot'], ['✅', 'check done yes'],
+      ['❌', 'cross no wrong'], ['❓', 'question'], ['❗', 'exclamation'], ['⚠️', 'warning'],
+      ['🚫', 'prohibited no'], ['♻️', 'recycle'], ['➕', 'plus add'], ['➖', 'minus'],
+      ['🆗', 'ok button'], ['🆕', 'new'], ['🆒', 'cool button'], ['🔔', 'bell notification'],
+      ['🎵', 'music note'], ['🎶', 'music notes'], ['🏁', 'checkered flag finish'], ['🚩', 'red flag'],
+    ],
+  },
+  {
+    id: 'nature', icon: '🐶', label: 'Animals and nature', items: [
+      ['🐶', 'dog puppy'], ['🐱', 'cat kitten'], ['🐭', 'mouse'], ['🐹', 'hamster'],
+      ['🐰', 'rabbit bunny'], ['🦊', 'fox'], ['🐻', 'bear'], ['🐼', 'panda'],
+      ['🐨', 'koala'], ['🐯', 'tiger'], ['🦁', 'lion'], ['🐮', 'cow'],
+      ['🐷', 'pig'], ['🐸', 'frog'], ['🐵', 'monkey'], ['🙈', 'see no evil monkey'],
+      ['🙉', 'hear no evil'], ['🙊', 'speak no evil'], ['🐔', 'chicken'], ['🐧', 'penguin'],
+      ['🐦', 'bird'], ['🦉', 'owl'], ['🦄', 'unicorn'], ['🐝', 'bee'],
+      ['🦋', 'butterfly'], ['🐌', 'snail slow'], ['🐙', 'octopus tentacles'], ['🦑', 'squid'],
+      ['🐢', 'turtle slow'], ['🐍', 'snake'], ['🦖', 'dinosaur t-rex'], ['🐳', 'whale'],
+      ['🐬', 'dolphin'], ['🦈', 'shark'], ['🌵', 'cactus'], ['🌲', 'tree evergreen'],
+      ['🌳', 'tree'], ['🌴', 'palm tree'], ['🌱', 'seedling sprout grow'], ['🍀', 'clover luck'],
+      ['🍁', 'maple leaf autumn'], ['🌸', 'cherry blossom flower'], ['🌹', 'rose flower'], ['🌻', 'sunflower'],
+      ['🌈', 'rainbow'], ['☀️', 'sun sunny'], ['🌙', 'moon night'], ['☁️', 'cloud'],
+      ['🌧️', 'rain'], ['❄️', 'snow snowflake cold'], ['🌊', 'wave ocean'], ['🌍', 'earth world globe'],
+    ],
+  },
+  {
+    id: 'food', icon: '🍕', label: 'Food and drink', items: [
+      ['🍎', 'apple'], ['🍊', 'orange'], ['🍋', 'lemon'], ['🍌', 'banana'],
+      ['🍉', 'watermelon'], ['🍇', 'grapes'], ['🍓', 'strawberry'], ['🍒', 'cherries'],
+      ['🍑', 'peach'], ['🥭', 'mango'], ['🍍', 'pineapple'], ['🥑', 'avocado'],
+      ['🥕', 'carrot'], ['🌽', 'corn'], ['🌶️', 'hot pepper spicy'], ['🥦', 'broccoli'],
+      ['🍞', 'bread'], ['🧀', 'cheese'], ['🥚', 'egg'], ['🥓', 'bacon'],
+      ['🍔', 'burger hamburger'], ['🍟', 'fries'], ['🍕', 'pizza'], ['🌭', 'hot dog'],
+      ['🌮', 'taco'], ['🌯', 'burrito'], ['🍜', 'noodles ramen'], ['🍣', 'sushi'],
+      ['🍦', 'ice cream'], ['🍩', 'donut doughnut'], ['🍪', 'cookie'], ['🎂', 'birthday cake'],
+      ['🍰', 'cake slice'], ['🍫', 'chocolate'], ['🍿', 'popcorn'], ['☕', 'coffee tea hot'],
+      ['🍵', 'tea'], ['🧃', 'juice box'], ['🥤', 'soda drink cup'], ['🍺', 'beer'],
+      ['🍻', 'cheers beers'], ['🍷', 'wine'], ['🥂', 'cheers toast champagne'], ['🧋', 'bubble tea boba'],
+    ],
+  },
+  {
+    id: 'activity', icon: '⚽', label: 'Activities and travel', items: [
+      ['⚽', 'soccer football'], ['🏀', 'basketball'], ['🏈', 'american football'], ['⚾', 'baseball'],
+      ['🎾', 'tennis'], ['🏐', 'volleyball'], ['🎱', 'pool 8 ball'], ['🏓', 'ping pong'],
+      ['🥊', 'boxing'], ['🎯', 'target bullseye goal'], ['🎮', 'video game controller'], ['🕹️', 'joystick arcade'],
+      ['🎲', 'dice game'], ['🧩', 'puzzle piece'], ['♟️', 'chess'], ['🎨', 'art palette paint'],
+      ['🎬', 'movie film clapper'], ['🎤', 'microphone sing karaoke'], ['🎧', 'headphones music'], ['🎸', 'guitar'],
+      ['🎹', 'piano keyboard'], ['🥁', 'drum'], ['🏆', 'trophy win'], ['🥇', 'gold medal first'],
+      ['🎉', 'party popper tada celebrate'], ['🎊', 'confetti'], ['🎈', 'balloon'], ['🎁', 'gift present'],
+      ['🚗', 'car'], ['🚕', 'taxi'], ['🚌', 'bus'], ['🚲', 'bike bicycle'],
+      ['🏍️', 'motorcycle'], ['🚂', 'train'], ['✈️', 'airplane plane travel'], ['🚀', 'rocket launch ship'],
+      ['🛸', 'ufo'], ['🚢', 'ship boat'], ['🏠', 'house home'], ['🏢', 'office building'],
+      ['🏰', 'castle'], ['🗽', 'statue liberty'], ['🏖️', 'beach vacation'], ['⛰️', 'mountain'],
+    ],
+  },
+  {
+    id: 'objects', icon: '💡', label: 'Objects', items: [
+      ['💡', 'idea light bulb'], ['📱', 'phone mobile'], ['💻', 'laptop computer'], ['🖥️', 'desktop computer'],
+      ['⌨️', 'keyboard'], ['🖱️', 'mouse computer'], ['💾', 'save floppy disk'], ['📷', 'camera photo'],
+      ['📺', 'tv television'], ['🔋', 'battery'], ['🔌', 'plug'], ['🔦', 'flashlight'],
+      ['📚', 'books study'], ['📖', 'book read'], ['📝', 'memo note write'], ['✏️', 'pencil'],
+      ['📌', 'pin pushpin'], ['📎', 'paperclip attach'], ['✂️', 'scissors cut'], ['📅', 'calendar date'],
+      ['📈', 'chart up growth'], ['📉', 'chart down'], ['📊', 'bar chart stats'], ['🗂️', 'folders files'],
+      ['📁', 'folder'], ['📦', 'package box'], ['✉️', 'envelope mail email'], ['📮', 'postbox'],
+      ['🔒', 'lock locked secure'], ['🔓', 'unlocked'], ['🔑', 'key'], ['🛠️', 'tools fix build'],
+      ['🔧', 'wrench'], ['🔨', 'hammer'], ['⚙️', 'gear settings'], ['🧪', 'test tube experiment'],
+      ['🔬', 'microscope science'], ['🔭', 'telescope'], ['💊', 'pill medicine'], ['💰', 'money bag'],
+      ['💸', 'money flying spend'], ['💎', 'gem diamond'], ['⏰', 'alarm clock time'], ['⌛', 'hourglass wait'],
+    ],
+  },
+];
+
+/** The quick reactions on a message's bar, in order. */
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+/** Recently used emoji kept per browser. */
+export const EMOJI_RECENT_MAX = 24;
+
+export const CHAT_KIT_CSS = `
+  /* The emoji button beside the message box. */
+  .nc-emoji-btn {
+    background: rgba(255, 238, 230, 0.07);
+    border: 1px solid rgba(255, 228, 218, 0.2);
+    color: #f8ede9;
+    border-radius: 999px;
+    min-width: 44px; min-height: 44px;
+    padding: 0 10px;
+    font-size: 20px; line-height: 1;
+    cursor: pointer; flex: 0 0 auto;
+    backdrop-filter: blur(12px);
+    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .nc-emoji-btn:hover, .nc-emoji-btn[aria-expanded="true"] { background: rgba(227,169,157, 0.28); transform: translateY(-2px) scale(1.03); }
+  .nc-emoji-btn:active { transform: scale(0.95); }
+
+  /* The picker: a glass panel above the button. */
+  .nc-emoji-panel {
+    position: fixed; z-index: 50;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px;
+    background: rgba(27, 18, 22, 0.86);
+    border: 1px solid rgba(255, 228, 218, 0.2);
+    border-radius: 24px;
+    backdrop-filter: blur(26px) saturate(1.5);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 18px 44px rgba(0, 0, 0, 0.45), 0 0 32px rgba(227,169,157, 0.12);
+    color: #f8ede9;
+    font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    animation: ncEmojiIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .nc-emoji-panel[hidden] { display: none; }
+  @keyframes ncEmojiIn { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+  .nc-emoji-search {
+    width: 100%; box-sizing: border-box;
+    background: rgba(255, 240, 232, 0.07); color: #f8ede9;
+    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    padding: 8px 14px; font: inherit; font-size: 13px; outline: none;
+  }
+  .nc-emoji-search:focus { border-color: rgba(227,169,157, 0.6); }
+  .nc-emoji-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
+  .nc-emoji-tabs button {
+    background: none; border: 1px solid transparent; border-radius: 999px;
+    font-size: 17px; line-height: 1; padding: 5px 7px; cursor: pointer; flex: 0 0 auto;
+    opacity: 0.7; transition: all 0.2s;
+  }
+  .nc-emoji-tabs button:hover, .nc-emoji-tabs button[aria-selected="true"] { opacity: 1; background: rgba(227,169,157, 0.16); border-color: rgba(227,169,157, 0.4); }
+  .nc-emoji-grid { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+  .nc-emoji-grid h5 { margin: 6px 4px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: #e3a99d; text-transform: uppercase; }
+  .nc-emoji-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); }
+  .nc-emoji-cells button {
+    background: none; border: none; border-radius: 12px;
+    font-size: 22px; line-height: 1; height: 38px; cursor: pointer;
+    transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
+  }
+  .nc-emoji-cells button:hover, .nc-emoji-cells button:focus-visible { background: rgba(227,169,157, 0.2); transform: scale(1.18); outline: none; }
+  .nc-emoji-none { padding: 18px 6px; text-align: center; font-size: 13px; color: rgba(248,237,233,.62); }
+
+  /* Per-message bar: shown on hover, on keyboard focus, or after a tap. Hidden, not removed, so it takes no tap
+     target on a phone until the message is tapped. */
+  .nc-tools {
+    position: absolute; top: -18px; left: 12px; z-index: 3;
+    width: max-content; max-width: calc(100vw - 48px); flex-wrap: wrap;
+    display: flex; align-items: center; gap: 2px;
+    padding: 3px 5px;
+    background: rgba(27, 18, 22, 0.9);
+    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    visibility: hidden; opacity: 0; transform: translateY(4px) scale(0.96);
+    transition: opacity 0.18s, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s linear 0.18s;
+  }
+  /* The bar grows away from the screen edge: rightward on replies (left side), leftward on yours (right side). */
+  .message.user .nc-tools { left: auto; right: 12px; }
+  .message:hover > .nc-tools, .message:focus-within > .nc-tools, .message.nc-tools-open > .nc-tools {
+    visibility: visible; opacity: 1; transform: none; transition-delay: 0s;
+  }
+  .nc-tools button {
+    background: none; border: none; border-radius: 999px;
+    color: #efd0c8; font: inherit; font-size: 12px; line-height: 1;
+    padding: 6px 8px; cursor: pointer; white-space: nowrap;
+    transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
+  }
+  .nc-tools button.nc-quick { font-size: 16px; padding: 4px 5px; }
+  .nc-tools button:hover, .nc-tools button:focus-visible { background: rgba(227,169,157, 0.22); transform: scale(1.12); }
+  .nc-tools .nc-sep { width: 1px; height: 16px; background: rgba(255, 228, 218, 0.2); margin: 0 3px; }
+  .message.nc-flash { animation: ncFlash 1.2s ease-out; }
+  @keyframes ncFlash { 0% { box-shadow: 0 0 0 3px rgba(227,169,157, 0.7); } 100% { box-shadow: 0 0 0 3px rgba(227,169,157, 0); } }
+
+  /* Reactions under the bubble. */
+  .nc-reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .nc-reactions:empty { display: none; }
+  .nc-reaction {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(227,169,157, 0.14); color: #efd0c8;
+    border: 1px solid rgba(227,169,157, 0.45); border-radius: 999px;
+    padding: 2px 10px; font: inherit; font-size: 15px; line-height: 1.5; cursor: pointer;
+    animation: ncPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
+  }
+  .nc-reaction:hover { background: rgba(227,169,157, 0.28); transform: scale(1.06); }
+  .nc-reaction small { font-size: 11px; opacity: 0.8; }
+  @keyframes ncPop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* A quoted reply, at the top of the bubble and above the message box while writing one. */
+  .nc-quote {
+    display: block; width: 100%; box-sizing: border-box; text-align: left;
+    margin: 0 0 8px; padding: 6px 12px;
+    background: rgba(227,169,157, 0.08); color: rgba(248,237,233,.72);
+    border: none; border-left: 3px solid #e3a99d; border-radius: 4px 14px 14px 4px;
+    font: inherit; font-size: 12px; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .nc-quote b { color: #e3a99d; font-weight: 600; margin-right: 6px; }
+  #nc-replying {
+    position: relative; z-index: 1;
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 24px 0;
+    background: rgba(20, 23, 28, 0.4);
+    backdrop-filter: blur(30px);
+    font-size: 12px;
+  }
+  #nc-replying[hidden] { display: none; }
+  #nc-replying .nc-quote { margin: 0; flex: 1 1 auto; min-width: 0; cursor: default; }
+  #nc-replying button {
+    background: rgba(255, 238, 230, 0.07); color: #f8ede9;
+    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    min-width: 44px; min-height: 44px; cursor: pointer; font: inherit; flex: 0 0 auto;
+  }
+
+  /* Text of a user's own message keeps its line breaks; links are coral and underlined softly. */
+  .message .nc-body { white-space: pre-wrap; }
+  .message a.nc-link { color: #efd0c8; text-decoration: underline; text-decoration-color: rgba(227,169,157, 0.5); text-underline-offset: 2px; overflow-wrap: anywhere; }
+  .message a.nc-link:hover { color: #e3a99d; }
+
+  /* A date between the messages of two days. */
+  .nc-day {
+    align-self: center; font-size: 11px; letter-spacing: 0.04em;
+    color: rgba(248,237,233,.62);
+    padding: 4px 14px;
+    background: rgba(255, 238, 230, 0.06);
+    border: 1px solid rgba(255, 228, 218, 0.14); border-radius: 999px;
+  }
+
+  /* Read receipt and retry on your own messages. */
+  .nc-receipt { margin-left: 8px; color: #e3a99d; }
+  .nc-receipt.failed { color: #ff9aa8; }
+  .nc-retry {
+    background: rgba(255, 154, 168, 0.12); color: #ff9aa8;
+    border: 1px solid rgba(255, 154, 168, 0.45); border-radius: 999px;
+    padding: 2px 10px; margin-left: 6px; font: inherit; font-size: 11px; cursor: pointer;
+  }
+
+  /* The typing bubble. */
+  .thinking.nc-typing {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 14px 18px; font-style: normal; opacity: 1; animation: none;
+    background: rgba(232, 234, 237, 0.05);
+    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 24px;
+  }
+  .nc-typing i { width: 7px; height: 7px; border-radius: 50%; background: #e3a99d; display: block; animation: ncDot 1.2s ease-in-out infinite; }
+  .nc-typing i:nth-child(2) { animation-delay: 0.15s; }
+  .nc-typing i:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes ncDot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-5px); opacity: 1; } }
+
+  /* Jump to the latest message, when you have scrolled up. */
+  #nc-jump {
+    position: absolute; right: 24px; bottom: 100%; margin-bottom: 12px; z-index: 2;
+    background: rgba(227,169,157, 0.2); color: #efd0c8;
+    border: 1px solid rgba(227,169,157, 0.55); border-radius: 999px;
+    min-height: 44px; padding: 0 16px; font: inherit; font-size: 13px; cursor: pointer;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+    animation: ncPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  #nc-jump[hidden] { display: none; }
+
+  /* Search: a bar under the header; messages that do not match are hidden while it is open. */
+  #nc-search {
+    position: relative; z-index: 1;
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 24px;
+    border-bottom: 1px solid rgba(255, 228, 218, 0.2);
+    background: rgba(20, 23, 28, 0.4);
+    backdrop-filter: blur(30px);
+    font-size: 12px;
+  }
+  #nc-search[hidden] { display: none; }
+  #nc-search input {
+    flex: 1 1 auto; min-width: 0;
+    background: rgba(11, 13, 16, 0.5); color: #f8ede9;
+    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    padding: 10px 16px; min-height: 44px; box-sizing: border-box; font: inherit; font-size: 14px; outline: none;
+  }
+  #nc-search input:focus { border-color: #e3a99d; }
+  #nc-search button {
+    background: rgba(255, 238, 230, 0.07); color: #f8ede9;
+    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    min-height: 44px; padding: 0 14px; font: inherit; cursor: pointer;
+  }
+  #nc-search output { white-space: nowrap; color: rgba(248,237,233,.62); }
+  .nc-search-miss { display: none !important; }
+  mark.nc-hit { background: rgba(227,169,157, 0.4); color: inherit; border-radius: 4px; padding: 0 1px; }
+
+  /* A short note at the bottom with an Undo. */
+  #nc-toast {
+    position: fixed; left: 50%; bottom: 96px; z-index: 60; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px;
+    padding: 6px 8px 6px 18px; max-width: calc(100vw - 32px); box-sizing: border-box;
+    background: rgba(27, 18, 22, 0.92); color: #f8ede9;
+    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    backdrop-filter: blur(20px); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    font-size: 13px;
+    animation: ncPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  #nc-toast[hidden] { display: none; }
+  #nc-toast button {
+    background: rgba(227,169,157, 0.16); color: #efd0c8;
+    border: 1px solid rgba(227,169,157, 0.5); border-radius: 999px;
+    min-height: 44px; padding: 0 16px; font: inherit; cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nc-emoji-panel, .nc-reaction, #nc-jump, #nc-toast, .message.nc-flash, .nc-typing i { animation: none; }
+    .nc-tools, .nc-emoji-cells button, .nc-reaction, .nc-emoji-btn { transition: none; }
+  }
+`;
+
+/**
+ * The page side. ncChat is shared by the chat page and the popup:
+ *   ncChat.emojiButton(input, { onPick? }) -> a button that opens the picker and puts the pick at input's caret
+ *   ncChat.openPicker(anchor, onPick) / ncChat.closePicker()
+ *   ncChat.insertAtCaret(input, text)
+ *   ncChat.linkify(el, text)            el gets text with http(s) links made clickable, built from text nodes
+ *   ncChat.dayLabel(ms) / ncChat.fullTime(ms)
+ *   ncChat.highlight(el, query)          wraps matches of query in <mark>, undone by ncChat.unhighlight(el)
+ *   ncChat.toast(text, actionLabel, onAction)
+ */
+export const CHAT_KIT_CLIENT_JS = `
+var ncChat = (function () {
+  var CATS = ${JSON.stringify(EMOJI_CATEGORIES)};
+  var QUICK = ${JSON.stringify(QUICK_REACTIONS)};
+  var RECENT_MAX = ${EMOJI_RECENT_MAX};
+  var RECENT_KEY = 'nc_emoji_recent';
+
+  function recent() {
+    try { var r = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(r) ? r.filter(function (x) { return typeof x === 'string'; }).slice(0, RECENT_MAX) : []; }
+    catch (e) { return []; }
+  }
+  function remember(emoji) {
+    var r = recent().filter(function (x) { return x !== emoji; });
+    r.unshift(emoji);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(r.slice(0, RECENT_MAX))); } catch (e) { /* not kept */ }
+  }
+  var NAMES = {};
+  CATS.forEach(function (c) { c.items.forEach(function (it) { NAMES[it[0]] = it[1]; }); });
+
+  function insertAtCaret(input, text) {
+    var start = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+    var end = typeof input.selectionEnd === 'number' ? input.selectionEnd : start;
+    input.value = input.value.slice(0, start) + text + input.value.slice(end);
+    var at = start + text.length;
+    try { input.setSelectionRange(at, at); } catch (e) { /* some inputs have no caret */ }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // One picker panel for the page, moved to whichever button opened it.
+  var panel = null, grid, search, tabs, onPickNow = null, anchorNow = null;
+  function cell(emoji, into) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = emoji;
+    b.title = NAMES[emoji] ? NAMES[emoji].split(' ')[0] : emoji;
+    b.setAttribute('aria-label', NAMES[emoji] ? NAMES[emoji].split(' ')[0] : emoji);
+    b.onclick = function () { pick(emoji); };
+    into.appendChild(b);
+  }
+  function section(id, label, list) {
+    var h = document.createElement('h5');
+    h.id = 'nc-emoji-' + id;
+    h.textContent = label;
+    var cells = document.createElement('div');
+    cells.className = 'nc-emoji-cells';
+    list.forEach(function (e) { cell(e, cells); });
+    grid.appendChild(h);
+    grid.appendChild(cells);
+  }
+  function fill(query) {
+    grid.textContent = '';
+    var q = (query || '').trim().toLowerCase();
+    if (q) {
+      var hits = [];
+      CATS.forEach(function (c) { c.items.forEach(function (it) { if (it[1].indexOf(q) >= 0 || it[0] === q) hits.push(it[0]); }); });
+      if (!hits.length) {
+        var none = document.createElement('div');
+        none.className = 'nc-emoji-none';
+        none.textContent = 'No emoji for "' + query.trim() + '"';
+        grid.appendChild(none);
+        return;
+      }
+      section('results', 'Results', hits);
+      return;
+    }
+    var r = recent();
+    if (r.length) section('recent', 'Recently used', r);
+    CATS.forEach(function (c) { section(c.id, c.label, c.items.map(function (it) { return it[0]; })); });
+  }
+  function build() {
+    panel = document.createElement('div');
+    panel.className = 'nc-emoji-panel';
+    panel.hidden = true;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Emoji');
+    search = document.createElement('input');
+    search.className = 'nc-emoji-search';
+    search.type = 'search';
+    search.placeholder = 'Search emoji';
+    search.setAttribute('aria-label', 'Search emoji');
+    search.autocomplete = 'off';
+    search.addEventListener('input', function () { fill(search.value); });
+    search.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        var first = grid.querySelector('.nc-emoji-cells button');
+        if (first) first.click();
+      }
+    });
+    tabs = document.createElement('div');
+    tabs.className = 'nc-emoji-tabs';
+    tabs.setAttribute('role', 'tablist');
+    [{ id: 'recent', icon: '🕘', label: 'Recently used' }].concat(CATS).forEach(function (c) {
+      var t = document.createElement('button');
+      t.type = 'button';
+      t.textContent = c.icon;
+      t.title = c.label;
+      t.setAttribute('role', 'tab');
+      t.setAttribute('aria-label', c.label);
+      t.onclick = function () {
+        if (search.value) { search.value = ''; fill(''); }
+        var h = document.getElementById('nc-emoji-' + c.id);
+        if (h) grid.scrollTop = h.offsetTop - grid.offsetTop;
+        Array.prototype.forEach.call(tabs.children, function (x) { x.setAttribute('aria-selected', String(x === t)); });
+      };
+      tabs.appendChild(t);
+    });
+    grid = document.createElement('div');
+    grid.className = 'nc-emoji-grid';
+    panel.appendChild(search);
+    panel.appendChild(tabs);
+    panel.appendChild(grid);
+    // Escape closes the picker only, not whatever the page does with Escape (the popup closes itself on it).
+    panel.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePicker(true); }
+    });
+    document.addEventListener('pointerdown', function (e) {
+      if (!panel.hidden && !panel.contains(e.target) && !(anchorNow && anchorNow.contains(e.target))) closePicker(false);
+    });
+    window.addEventListener('resize', function () { if (!panel.hidden) place(); });
+    document.body.appendChild(panel);
+  }
+  function place() {
+    var w = Math.min(340, innerWidth - 16), h = Math.min(330, innerHeight - 16);
+    panel.style.width = w + 'px';
+    panel.style.height = h + 'px';
+    var r = anchorNow.getBoundingClientRect();
+    var left = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
+    var top = r.top - h - 10;
+    if (top < 8) top = Math.min(r.bottom + 10, innerHeight - h - 8);
+    if (top < 8) top = 8;
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }
+  function pick(emoji) {
+    remember(emoji);
+    var cb = onPickNow;
+    // A reaction is one pick; text can take several in a row, so the picker stays open for it.
+    if (cb && cb.once) closePicker(false);
+    if (cb) cb(emoji);
+  }
+  function openPicker(anchor, onPick, once) {
+    if (!panel) build();
+    if (anchorNow && anchorNow !== anchor) anchorNow.setAttribute('aria-expanded', 'false');
+    anchorNow = anchor;
+    onPickNow = onPick;
+    if (onPickNow) onPickNow.once = !!once;
+    search.value = '';
+    fill('');
+    panel.hidden = false;
+    anchor.setAttribute('aria-expanded', 'true');
+    place();
+    grid.scrollTop = 0;
+    // A phone would pop its keyboard over the grid, so focus the search box only where there is a real pointer.
+    if (matchMedia('(pointer: fine)').matches) search.focus();
+  }
+  function closePicker(refocus) {
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    if (anchorNow) {
+      anchorNow.setAttribute('aria-expanded', 'false');
+      if (refocus) anchorNow.focus();
+    }
+    anchorNow = null;
+    onPickNow = null;
+  }
+  function isOpen() { return !!panel && !panel.hidden; }
+
+  function emojiButton(input, opts) {
+    opts = opts || {};
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'nc-emoji-btn';
+    b.textContent = '🙂';
+    b.title = 'Emoji';
+    b.setAttribute('aria-label', 'Add an emoji');
+    b.setAttribute('aria-haspopup', 'dialog');
+    b.setAttribute('aria-expanded', 'false');
+    b.onclick = function () {
+      if (isOpen() && anchorNow === b) { closePicker(false); input.focus(); return; }
+      openPicker(b, function (emoji) {
+        insertAtCaret(input, emoji);
+        if (opts.onPick) opts.onPick(emoji);
+      });
+    };
+    return b;
+  }
+
+  // Links: http and https only, built from text nodes so nothing in the message is read as markup.
+  var URL_RE = /https?:\\/\\/[^\\s<>"']+/g;
+  function linkify(el, text) {
+    el.textContent = '';
+    var last = 0, m;
+    URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(text))) {
+      var url = m[0].replace(/[.,!?;:)\\]]+$/, '');
+      if (!url) continue;
+      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+      var a = document.createElement('a');
+      a.className = 'nc-link';
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = url;
+      el.appendChild(a);
+      last = m.index + url.length;
+      URL_RE.lastIndex = last;
+    }
+    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+  }
+  function hasLink(text) { URL_RE.lastIndex = 0; return URL_RE.test(text || ''); }
+
+  function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+  function dayLabel(ms) {
+    var d = new Date(ms), now = new Date();
+    if (sameDay(d, now)) return 'Today';
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (sameDay(d, y)) return 'Yesterday';
+    var o = { weekday: 'short', month: 'short', day: 'numeric' };
+    if (d.getFullYear() !== now.getFullYear()) o.year = 'numeric';
+    return d.toLocaleDateString(undefined, o);
+  }
+  function dayKey(ms) { var d = new Date(ms); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
+  function fullTime(ms) { return new Date(ms).toLocaleString(); }
+
+  // Search highlighting: wraps each match in a <mark>, text nodes only, and puts the text back on unhighlight.
+  function unhighlight(el) {
+    var marks = el.querySelectorAll('mark.nc-hit');
+    Array.prototype.forEach.call(marks, function (m) { m.replaceWith(document.createTextNode(m.textContent)); });
+    el.normalize();
+  }
+  function highlight(el, query) {
+    unhighlight(el);
+    var q = query.toLowerCase();
+    if (!q) return;
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [], n;
+    while ((n = walker.nextNode())) {
+      if (n.parentNode && n.parentNode.closest && n.parentNode.closest('button, .nc-tools, textarea')) continue;
+      nodes.push(n);
+    }
+    nodes.forEach(function (node) {
+      var t = node.nodeValue, lower = t.toLowerCase(), at = lower.indexOf(q);
+      if (at < 0) return;
+      var frag = document.createDocumentFragment(), from = 0;
+      while (at >= 0) {
+        if (at > from) frag.appendChild(document.createTextNode(t.slice(from, at)));
+        var m = document.createElement('mark');
+        m.className = 'nc-hit';
+        m.textContent = t.slice(at, at + q.length);
+        frag.appendChild(m);
+        from = at + q.length;
+        at = lower.indexOf(q, from);
+      }
+      if (from < t.length) frag.appendChild(document.createTextNode(t.slice(from)));
+      node.parentNode.replaceChild(frag, node);
+    });
+  }
+
+  var toastEl = null, toastTimer = 0;
+  function toast(text, actionLabel, onAction) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.id = 'nc-toast';
+      toastEl.setAttribute('role', 'status');
+      toastEl.hidden = true;
+      document.body.appendChild(toastEl);
+    }
+    clearTimeout(toastTimer);
+    toastEl.textContent = '';
+    var span = document.createElement('span');
+    span.textContent = text;
+    toastEl.appendChild(span);
+    if (actionLabel) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = actionLabel;
+      b.onclick = function () { toastEl.hidden = true; clearTimeout(toastTimer); if (onAction) onAction(); };
+      toastEl.appendChild(b);
+    }
+    toastEl.hidden = false;
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, 6000);
+  }
+
+  return {
+    quick: QUICK, emojiButton: emojiButton, openPicker: openPicker, closePicker: closePicker, isOpen: isOpen,
+    insertAtCaret: insertAtCaret, linkify: linkify, hasLink: hasLink,
+    dayLabel: dayLabel, dayKey: dayKey, fullTime: fullTime,
+    highlight: highlight, unhighlight: unhighlight, toast: toast, recent: recent
+  };
+})();
+`;

@@ -30,6 +30,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
+import { appRoot, appWindowCommand, desktopExec } from "./app-window.js";
 
 export class VisualAppError extends Error {}
 
@@ -126,7 +127,7 @@ const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function planLauncher(
   app: Pick<VisualApp, "id" | "name">,
   baseUrl: string,
-  system: { platform: string; home: string; env: NodeJS.ProcessEnv } = { platform: process.platform, home: homedir(), env: process.env },
+  system: { platform: string; home: string; env: NodeJS.ProcessEnv; appRoot?: string; node?: string } = { platform: process.platform, home: homedir(), env: process.env },
 ): LauncherPlan | Unavailable {
   const url = `${baseUrl.replace(/\/+$/, "")}/visual-apps/${app.id}`;
   const full = app as VisualApp;
@@ -135,7 +136,7 @@ export function planLauncher(
     return {
       platform: "linux",
       path: path.join(data, "applications", `neuroclaw-${app.id}.desktop`),
-      content: ["[Desktop Entry]", "Type=Application", `Name=${app.name}`, "Comment=A NeuroClaw app", `Exec=xdg-open ${url}`, "Terminal=false", "Categories=Utility;", `X-${MARK(app.id)}=1`, ""].join("\n"),
+      content: ["[Desktop Entry]", "Type=Application", `Name=${app.name}`, "Comment=A NeuroClaw app", `Exec=${desktopExec(appWindowCommand(`/visual-apps/${app.id}`, system.appRoot ?? appRoot() ?? "/opt/neuroclaw", system.node ?? process.execPath))}`, "Terminal=false", "Categories=Utility;", `X-${MARK(app.id)}=1`, ""].join("\n"),
       url,
     };
   }

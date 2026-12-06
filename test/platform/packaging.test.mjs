@@ -310,7 +310,6 @@ test('macOS: the bundle is laid out as a standard .app with a valid Info.plist, 
     assert.match(plist, /<key>NSHighResolutionCapable<\/key>\s*<true\/>/);
     assert.deepEqual([...plist.matchAll(/<key>(\w*UsageDescription)<\/key>/g)].map((m) => m[1]), ['NSAppleEventsUsageDescription'], 'the only prompt text is the one for the AI OS button clicker (System Events); no camera, microphone, location or contacts text');
     assert.doesNotMatch(plist, /NSAppTransportSecurity|NSAllowsLocalNetworking/, 'no loopback exception: the app opens no network connection of its own');
-    assert.doesNotMatch(plist, /UsageDescription/, 'no permission prompts are declared: none are used');
     if (spawnSync('python3', ['--version']).status === 0) {
       assert.equal(spawnSync('python3', ['-c', 'import plistlib,sys; plistlib.load(open(sys.argv[1],"rb"))', path.join(app, 'Contents/Info.plist')]).status, 0, 'Info.plist parses as a property list');
     }
