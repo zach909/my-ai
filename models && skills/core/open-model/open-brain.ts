@@ -98,6 +98,17 @@ export function smallKimiReady(): boolean {
   return existsSync(path.join(smallKimiDir(), "CONVERTED.txt"));
 }
 
+/** Kimi Linear 48B-A3B (Moonshot AI, MIT), the best Kimi `get` fetches when the disk holds it. */
+export const KIMI_LINEAR = "kimi-linear-48b";
+
+export function kimiLinearDir(): string {
+  return path.join(modelsRoot(), KIMI_LINEAR);
+}
+
+export function kimiLinearReady(): boolean {
+  return existsSync(path.join(kimiLinearDir(), "CONVERTED.txt"));
+}
+
 export function kimiDir(): string {
   return path.join(modelsRoot(), KIMI_ID);
 }
@@ -112,9 +123,10 @@ export function kimiDownloaded(): boolean {
  * is the AI once its weights are downloaded; before that, the small model.
  */
 export function chosenModel(): { id: string; dir: string; entry: CatalogEntry | null } | null {
-  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (smallKimiReady() ? SMALL_KIMI : kimiDownloaded() ? KIMI_ID : DEFAULT_MODEL)).trim();
+  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiLinearReady() ? KIMI_LINEAR : smallKimiReady() ? SMALL_KIMI : kimiDownloaded() ? KIMI_ID : DEFAULT_MODEL)).trim();
   if (/^(off|0|false|no|none|mesh)$/i.test(raw)) return null;
   if (/^(moonlight|small-?kimi)/i.test(raw)) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
+  if (/^kimi-?linear/i.test(raw)) return { id: KIMI_LINEAR, dir: kimiLinearDir(), entry: null };
   if (/^kimi/i.test(raw)) return { id: KIMI_ID, dir: kimiDir(), entry: null };
   const entry = CATALOG.find((e) => e.id === raw.toLowerCase()) ?? null;
   if (entry) return { id: entry.id, dir: path.join(modelsRoot(), entry.id), entry };
@@ -262,7 +274,9 @@ export class OpenBrain {
           this.status = { state: "downloading", model: choice.id, detail: "getting the small Kimi from GitHub" };
           const { getSmallKimi } = await import("./kimi-get.js");
           await getSmallKimi({ out: choice.dir, log: (s) => { this.status.detail = s; log(s); } });
-        } else if (!isModelFolder(choice.dir) && choice.id !== SMALL_KIMI) {
+        } else if (choice.id === KIMI_LINEAR && !kimiLinearReady()) {
+          throw new Error("Kimi Linear is not here yet (run: bun scripts/open-model.mjs get)");
+        } else if (!isModelFolder(choice.dir) && choice.id !== SMALL_KIMI && choice.id !== KIMI_LINEAR) {
           if (!choice.entry) throw new Error(`${choice.dir} is not a model folder`);
           const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
           if (!allow) throw new Error(`weights not downloaded yet (run: bun scripts/open-model.mjs fetch ${choice.id})`);

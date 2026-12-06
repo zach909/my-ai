@@ -43,6 +43,13 @@ export const KIMI_MODELS = {
     licence: "see the model card at https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
     textBytes: { mx4: 2.02e12, q2: 1.22e12 } as Partial<Record<ExpertFormat, number>>,
   },
+  /** Moonshot's Kimi Linear: 48B weights, 3B used per piece, 256 islands a layer, KDA + MLA layers. MIT licence. */
+  "kimi-linear-48b": {
+    title: "Kimi Linear 48B-A3B Instruct by Moonshot AI",
+    source: "https://huggingface.co/moonshotai/Kimi-Linear-48B-A3B-Instruct/resolve/main/",
+    licence: "MIT (https://huggingface.co/moonshotai/Kimi-Linear-48B-A3B-Instruct)",
+    textBytes: { q8: 73.8e9, q4: 42.4e9, q2: 22.8e9 } as Partial<Record<ExpertFormat, number>>,
+  },
   /** Moonshot's small Kimi: 16B weights, 3B used per piece, 64 islands a layer, Kimi's own piece table. MIT licence. */
   "moonlight-16b": {
     title: "Moonlight 16B-A3B Instruct by Moonshot AI",
@@ -61,6 +68,8 @@ export interface KimiConvertOptions {
   experts?: ExpertFormat | "auto";
   /** Which Kimi (KIMI_MODELS); default Kimi K3.1 Pro. Sets the default source and the sizes the auto pick uses. */
   model?: KimiModelId;
+  /** Only these published files (one GitHub job per file when building the release). Leaves CONVERTED.txt unwritten. */
+  shards?: string[];
   /** Only these layers (for a trial run). Tensors outside any layer are always done. */
   layers?: number[];
   /** Largest window of bytes fetched at once. */
@@ -175,7 +184,8 @@ export async function convertKimi(opts: KimiConvertOptions): Promise<KimiConvert
     writeFileSync(path.join(out, "SOURCE.txt"), `${info.title} (licence: ${info.licence})\nread from ${source}\nrouted experts kept as ${expertsAs}\n`);
   }
 
-  const shards = [...new Set(Object.values(index.weight_map))].sort();
+  const shards = [...new Set(Object.values(index.weight_map))].sort().filter((f) => !opts.shards || opts.shards.includes(f));
+  if (opts.shards && shards.length !== opts.shards.length) throw new Error(`not in the index: ${opts.shards.filter((f) => !shards.includes(f)).join(", ")}`);
   const result: KimiConvertResult = { tensorsWritten: 0, tensorsSkipped: 0, bytesFetched: 0, done: false };
   const expertsSeen = new Set<string>();
 
@@ -223,7 +233,7 @@ export async function convertKimi(opts: KimiConvertOptions): Promise<KimiConvert
     log(`file ${si + 1}/${shards.length} (${shard}) done: ${result.tensorsWritten} written, ${(result.bytesFetched / 1e9).toFixed(1)} GB read`);
   }
 
-  result.done = !opts.layers;
+  result.done = !opts.layers && !opts.shards;
   if (result.done) writeFileSync(path.join(out, "CONVERTED.txt"), `${new Date().toISOString()}\nexperts ${expertsAs}\n`);
   return result;
 }

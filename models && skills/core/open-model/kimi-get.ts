@@ -19,14 +19,39 @@
  * shrinking the islands to what the disk holds.
  */
 import { createHash } from "node:crypto";
+import { createGunzip, createGzip } from "node:zlib";
+import { pipeline } from "node:stream/promises";
+import { createWriteStream } from "node:fs";
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
-import { KIMI_MODELS, chooseExpertFormat, convertKimi, type ExpertFormat } from "./kimi-convert.js";
+import { requantizeMatrixFile } from "./text-weights.js";
+import { KIMI_MODELS, chooseExpertFormat, convertKimi, type ExpertFormat, type KimiModelId } from "./kimi-convert.js";
 
 export const SMALL_KIMI_ID = "moonlight-16b";
 /** The format shipped in the GitHub release: 4-bit islands, the best quality that packs into a handful of parts. */
 export const RELEASE_FORMAT: ExpertFormat = "q4";
-export const RELEASE_TAG = `ai-${SMALL_KIMI_ID}-${RELEASE_FORMAT}`;
+export const RELEASE_TAG = releaseTag(SMALL_KIMI_ID);
+
+/**
+ * The formats each Kimi's GitHub releases hold, best first: one full-precision
+ * set (K3.1 Pro: its own 4-bit, bit for bit; Moonlight: 8-bit islands; Kimi Linear: 4-bit, so a GitHub runner can hold it to check it).
+ * `get` shrinks the islands to what the machine holds while downloading.
+ * (Moonlight's first release was 4-bit; it stays as a second choice.)
+ */
+export const RELEASE_FORMATS: Partial<Record<KimiModelId, ExpertFormat[]>> = { "kimi-k3.1-pro": ["mx4"], "kimi-linear-48b": ["q4"], "moonlight-16b": ["q8", "q4"] };
+
+/**
+ * Kimi K3.1 Pro's own layers are not run by this app yet (open-brain.ts KIMI_RUNS),
+ * so plain `get` does not pick it; `get --model kimi-k3.1-pro` downloads it anyway.
+ */
+export const KIMI_PRO_RUNS = false;
+
+/** The Kimis `get` can fetch, best first (the first whose release fits the disk is taken). */
+export const GET_MODELS: KimiModelId[] = [...(KIMI_PRO_RUNS ? ["kimi-k3.1-pro" as const] : []), "kimi-linear-48b", "moonlight-16b"];
+
+export function releaseTag(id: string, format: string = RELEASE_FORMAT): string {
+  return `ai-${id}-${format}`;
+}
 export const PART_LIMIT = 1.9e9;
 
 export function weightsRepo(): string {
@@ -41,7 +66,7 @@ export function manifestName(id: string = SMALL_KIMI_ID, format: string = RELEAS
   return `${id}-${format}.manifest.txt`;
 }
 
-export interface PartInfo { name: string; bytes: number; sha256: string; files: number }
+export interface PartInfo { name: string; bytes: number; sha256: string; files: number; /** Bytes before zipping (zipped parts). */ unzipped?: number }
 
 function listFiles(dir: string, rel = ""): string[] {
   const out: string[] = [];
@@ -59,18 +84,31 @@ function listFiles(dir: string, rel = ""): string[] {
  * delete it, and with `deleteSources` the files packed into it, to keep the
  * disk small). Returns the manifest text, also written to outDir.
  */
-export async function packWeights(modelDir: string, outDir: string, opts: { id?: string; format?: string; limit?: number; deleteSources?: boolean; onPart?: (file: string, info: PartInfo) => Promise<void> | void } = {}): Promise<string> {
+export async function packWeights(modelDir: string, outDir: string, opts: { id?: string; format?: string; limit?: number; deleteSources?: boolean; onPart?: (file: string, info: PartInfo) => Promise<void> | void; /** Goes between the format and ".partNN" (".s07" for shard 7). */ tag?: string; /** Prefix for part names in the manifest ("<release tag>/" when parts are spread over releases). */ where?: string; skipManifest?: boolean; /** Zip each part (gzip, built into Node and Bun): name ends .txt.gz. Default true. */ gzip?: boolean; /** Pack only files whose path passes. */ only?: (rel: string) => boolean } = {}): Promise<string> {
   const id = opts.id ?? SMALL_KIMI_ID, format = opts.format ?? RELEASE_FORMAT, limit = opts.limit ?? PART_LIMIT;
+  const tag = opts.tag ?? "";
   mkdirSync(outDir, { recursive: true });
   // CONVERTED.txt goes last, so a folder is only marked done once everything is in.
-  const files = listFiles(modelDir).sort((a, b) => (a === "CONVERTED.txt" ? 1 : b === "CONVERTED.txt" ? -1 : 0));
+  const files = listFiles(modelDir).filter((f) => !opts.only || opts.only(f)).sort((a, b) => (a === "CONVERTED.txt" ? 1 : b === "CONVERTED.txt" ? -1 : 0));
   const parts: PartInfo[] = [];
   let fd = -1, size = 0, hash = createHash("sha256"), inPart: string[] = [];
+  const zip = opts.gzip !== false;
   const finish = async () => {
     if (fd < 0) return;
     closeSync(fd);
-    const info: PartInfo = { name: `${id}-${format}.part${String(parts.length + 1).padStart(2, "0")}.txt`, bytes: size, sha256: hash.digest("hex"), files: inPart.length };
-    renameSync(path.join(outDir, "packing.tmp"), path.join(outDir, info.name));
+    const name = `${id}-${format}${tag}.part${String(parts.length + 1).padStart(2, "0")}.txt${zip ? ".gz" : ""}`;
+    const info: PartInfo = { name, bytes: size, sha256: hash.digest("hex"), files: inPart.length };
+    if (zip) {
+      // Zip the finished part; the manifest records the zipped bytes and their hash.
+      const tmp = path.join(outDir, "packing.tmp");
+      await pipeline(createReadStream(tmp), createGzip({ level: 6 }), createWriteStream(path.join(outDir, name)));
+      rmSync(tmp);
+      const zh = createHash("sha256");
+      for await (const c of createReadStream(path.join(outDir, name))) zh.update(c as Buffer);
+      info.bytes = statSync(path.join(outDir, name)).size;
+      info.sha256 = zh.digest("hex");
+      info.unzipped = size;
+    } else renameSync(path.join(outDir, "packing.tmp"), path.join(outDir, info.name));
     parts.push(info);
     if (opts.deleteSources) for (const f of inPart) rmSync(path.join(modelDir, f), { force: true });
     await opts.onPart?.(path.join(outDir, info.name), info);
@@ -88,16 +126,16 @@ export async function packWeights(modelDir: string, outDir: string, opts: { id?:
     inPart.push(f);
   }
   await finish();
-  const manifest = [`neuroclaw-weights-release 1`, `model ${id}`, `format ${format}`, ...parts.map((p) => `part ${p.name} ${p.bytes} ${p.sha256} ${p.files}`)].join("\n") + "\n";
-  writeFileSync(path.join(outDir, manifestName(id, format)), manifest);
+  const manifest = [`neuroclaw-weights-release 1`, `model ${id}`, `format ${format}`, ...parts.map((p) => `part ${opts.where ?? ""}${p.name} ${p.bytes} ${p.sha256} ${p.files}${p.unzipped ? ` ${p.unzipped}` : ""}`)].join("\n") + "\n";
+  if (!opts.skipManifest) writeFileSync(path.join(outDir, manifestName(id, format)), manifest);
   return manifest;
 }
 
 export function parseManifest(text: string): PartInfo[] {
   if (!text.startsWith("neuroclaw-weights-release 1")) throw new Error("not a weights release manifest");
   return text.split("\n").filter((l) => l.startsWith("part ")).map((l) => {
-    const [, name, bytes, sha256, files] = l.split(" ");
-    return { name, bytes: Number(bytes), sha256, files: Number(files) };
+    const [, name, bytes, sha256, files, unzipped] = l.split(" ");
+    return { name, bytes: Number(bytes), sha256, files: Number(files), ...(unzipped ? { unzipped: Number(unzipped) } : {}) };
   });
 }
 
@@ -108,7 +146,7 @@ class Unpacker {
   private left = 0;
   private file = "";
   private needNewline = false;
-  constructor(private readonly dir: string) {}
+  constructor(private readonly dir: string, private readonly onFile?: (file: string) => void) {}
 
   push(chunk: Uint8Array): void {
     let at = 0;
@@ -147,6 +185,7 @@ class Unpacker {
     this.fd = -1;
     renameSync(`${this.file}.part`, this.file);
     this.needNewline = true;
+    this.onFile?.(this.file);
   }
 
   end(): void {
@@ -156,10 +195,12 @@ class Unpacker {
 
 export interface GetOptions {
   out: string;
+  /** Which Kimi (default: the small one). */
+  model?: KimiModelId;
   log?: (s: string) => void;
   /** Where the manifest and parts are: a release download URL folder or a local folder. Default: this repo's GitHub release. */
   from?: string;
-  /** Skip the release and convert from Moonshot's files (or when the release is missing). */
+  /** true: skip the release and convert from Moonshot's files. false: release only. Left out: release, else convert. */
   convert?: boolean;
   experts?: ExpertFormat | "auto";
   fetchImpl?: typeof fetch;
@@ -170,44 +211,63 @@ export async function getSmallKimi(opts: GetOptions): Promise<{ how: "release" |
   const log = opts.log ?? (() => {});
   const out = opts.out;
   if (existsSync(path.join(out, "CONVERTED.txt"))) return { how: "already", format: /experts (\w+)/.exec(readFileSync(path.join(out, "CONVERTED.txt"), "utf8"))?.[1] ?? "?" };
-  const info = KIMI_MODELS[SMALL_KIMI_ID];
-  // Shrink for this machine: the release is 4-bit; a disk that cannot hold it converts smaller from the source.
+  const id = opts.model ?? SMALL_KIMI_ID;
+  const info = KIMI_MODELS[id];
+  // Shrink for this machine: the best of the model's release formats that the disk holds;
+  // when none fits, convert smaller from Moonshot's own files.
   const pick = chooseExpertFormat(out, info.textBytes);
   log(pick.why);
   if (!pick.format) throw new Error(pick.why);
-  const wantSmaller = opts.experts && opts.experts !== "auto" ? opts.experts !== RELEASE_FORMAT : pick.format === "q2";
-  if (!opts.convert && !wantSmaller) {
-    try {
-      await fromRelease(out, opts, log);
-      return { how: "release", format: RELEASE_FORMAT };
-    } catch (err) {
-      if (opts.from) throw err; // a source that was asked for by name: no quiet switch to another
-      log(`release not usable (${(err as Error).message}); converting from Moonshot's files instead`);
+  // One release per model, at the best precision; the downloading machine shrinks the islands as they arrive.
+  const released = RELEASE_FORMATS[id] ?? [RELEASE_FORMAT];
+  const asked = opts.experts && opts.experts !== "auto" ? opts.experts : null;
+  const target = asked ?? pick.format;
+  const rank: ExpertFormat[] = ["mx4", "q8", "q4", "q2"];
+  // Releases to try: the target itself, then the more precise ones, shrunk on arrival.
+  const candidates = released.filter((f) => rank.indexOf(f) <= rank.indexOf(target)).sort((a, b) => (a === target ? -1 : b === target ? 1 : rank.indexOf(b) - rank.indexOf(a)));
+  if (opts.convert !== true && candidates.length) {
+    let lastErr: unknown = null;
+    for (const relFormat of candidates) {
+      const shrinkTo = relFormat !== target && (target === "q4" || target === "q2") ? target : null;
+      try {
+        if (shrinkTo) log(`downloading the ${relFormat} release and shrinking the islands to ${shrinkTo} as they arrive`);
+        await fromRelease(out, id, opts, log, relFormat, shrinkTo, shrinkTo ? info.textBytes[shrinkTo] : 0);
+        if (shrinkTo) writeFileSync(path.join(out, "CONVERTED.txt"), readFileSync(path.join(out, "CONVERTED.txt"), "utf8").replace(/experts \w+/, `experts ${shrinkTo}`));
+        return { how: "release", format: shrinkTo ?? relFormat };
+      } catch (err) {
+        lastErr = err;
+        log(`${relFormat} release not usable (${(err as Error).message})`);
+      }
     }
-  }
+    if (opts.from || opts.convert === false) throw lastErr; // a source asked for by name, or no converting: no quiet switch
+    log("converting from Moonshot's files instead");
+  } else if (opts.convert === false) throw new Error(`no release of ${id} fits this disk`);
   const experts = opts.experts && opts.experts !== "auto" ? opts.experts : pick.format === "q8" ? "q4" : pick.format;
-  const r = await convertKimi({ out, model: SMALL_KIMI_ID, experts, log });
+  const r = await convertKimi({ out, model: id, experts, log });
   if (!r.done) throw new Error("conversion stopped before the end");
   return { how: "converted", format: experts };
 }
 
-async function fromRelease(out: string, opts: GetOptions, log: (s: string) => void): Promise<void> {
+async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: string) => void, format: string = RELEASE_FORMAT, shrinkTo: "q4" | "q2" | null = null, needBytes = 0): Promise<void> {
   const f = opts.fetchImpl ?? fetch;
-  const base = opts.from ?? releaseUrl("").replace(/\/$/, "");
+  const base = opts.from ?? releaseUrl("", releaseTag(id, format)).replace(/\/$/, "");
   const get = async (name: string): Promise<Response | Buffer> => {
     if (!/^https?:\/\//.test(base)) return readFileSync(path.join(base, name));
-    const res = await f(`${base}/${name}`, { redirect: "follow" });
+    // "tag/file": a part kept in another release of the same repo (one release holds at most 1000 files)
+    const url = name.includes("/") ? `${base.replace(/\/[^/]+$/, "")}/${name}` : `${base}/${name}`;
+    const res = await f(url, { redirect: "follow" });
     if (!res.ok || !res.body) throw new Error(`${name}: HTTP ${res.status}`);
     return res;
   };
-  const m = await get(manifestName());
+  const m = await get(manifestName(id, format));
   const parts = parseManifest(Buffer.isBuffer(m) ? m.toString("utf8") : await m.text());
   if (parts.length === 0) throw new Error("the release has no parts");
   const total = parts.reduce((a, p) => a + p.bytes, 0);
   let dir = path.resolve(out);
   while (!existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
   const st = statfsSync(dir);
-  if (Number(st.bavail) * Number(st.bsize) < total * 1.05) throw new Error(`needs ${(total / 1e9).toFixed(1)} GB free`);
+  const need = needBytes || (parts.reduce((a, p) => a + (p.unzipped ?? p.bytes), 0));
+  if (Number(st.bavail) * Number(st.bsize) < need * 1.05) throw new Error(`needs ${(need / 1e9).toFixed(1)} GB free`);
   mkdirSync(out, { recursive: true });
   const gotFile = path.join(out, "GOT.txt");
   const got = new Set(existsSync(gotFile) ? readFileSync(gotFile, "utf8").split("\n").filter(Boolean) : []);
@@ -218,15 +278,28 @@ async function fromRelease(out: string, opts: GetOptions, log: (s: string) => vo
     for (let attempt = 1; ; attempt++) {
       try {
         const res = await get(p.name);
-        const un = new Unpacker(out);
+        const un = new Unpacker(out, shrinkTo ? (file) => {
+          // Quantize on download: islands get the size this machine holds as they land.
+          if (/[\\/]islands[\\/]/.test(file) && /(gate|up|down)\.txt$/.test(file)) requantizeMatrixFile(file, shrinkTo);
+        } : undefined);
         const hash = createHash("sha256");
         let n = 0, lastLog = 0;
-        const eat = (c: Uint8Array) => {
-          hash.update(c); un.push(c); n += c.length;
-          if (n - lastLog > 200e6) { lastLog = n; log(`${p.name}: ${((done + n) / total * 100).toFixed(0)}% of ${(total / 1e9).toFixed(1)} GB (${((done + n) / 1e6 / ((Date.now() - t0) / 1000 + 1e-3)).toFixed(0)} MB/s)`); }
-        };
-        if (Buffer.isBuffer(res)) eat(res);
-        else for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) eat(c);
+        // A zipped part is unzipped as it arrives (streamed, so memory stays small).
+        const body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> = Buffer.isBuffer(res) ? [res] : (res.body as unknown as AsyncIterable<Uint8Array>);
+        async function* counted() {
+          for await (const c of body) {
+            hash.update(c); n += c.length;
+            if (n - lastLog > 200e6) { lastLog = n; log(`${p.name}: ${((done + n) / total * 100).toFixed(0)}% of ${(total / 1e9).toFixed(1)} GB (${((done + n) / 1e6 / ((Date.now() - t0) / 1000 + 1e-3)).toFixed(0)} MB/s)`); }
+            yield c;
+          }
+        }
+        const sink = async (src: AsyncIterable<Uint8Array>) => { for await (const c of src) un.push(c); };
+        try {
+          if (p.name.endsWith(".gz")) await pipeline(counted, createGunzip(), sink);
+          else await sink(counted());
+        } catch (err) {
+          throw new Error(`${p.name} arrived damaged (${(err as Error).message})`);
+        }
         un.end();
         if (n !== p.bytes || hash.digest("hex") !== p.sha256) throw new Error(`${p.name} arrived damaged`);
         break;
@@ -242,4 +315,31 @@ async function fromRelease(out: string, opts: GetOptions, log: (s: string) => vo
     log(`${p.name} done (${(done / 1e9).toFixed(1)} of ${(total / 1e9).toFixed(1)} GB)`);
   }
   if (!existsSync(path.join(out, "CONVERTED.txt"))) throw new Error("the release did not hold a finished model");
+}
+
+/**
+ * Get the best Kimi this machine holds: for each of GET_MODELS in turn, take
+ * its GitHub release when the disk holds it at 4 bits. The last one (the
+ * small Kimi) is got whatever happens, shrunk if it must be.
+ * `root` is the folder the models live in (one folder per model).
+ */
+export async function getBestKimi(root: string, opts: Omit<GetOptions, "out" | "model"> = {}): Promise<{ model: KimiModelId; how: string; format: string; dir: string }> {
+  const log = opts.log ?? (() => {});
+  for (const id of GET_MODELS) {
+    const dir = path.join(root, id);
+    const last = id === GET_MODELS[GET_MODELS.length - 1];
+    if (!last) {
+      if (existsSync(path.join(dir, "CONVERTED.txt"))) return { model: id, how: "already", format: "?", dir };
+      const pick = chooseExpertFormat(dir, KIMI_MODELS[id].textBytes);
+      if (pick.format !== "q8" && pick.format !== "q4") { log(`${KIMI_MODELS[id].title}: ${pick.why}; trying a smaller Kimi`); continue; }
+    }
+    try {
+      const r = await getSmallKimi({ ...opts, out: dir, model: id, convert: last ? opts.convert : false });
+      return { model: id, ...r, dir };
+    } catch (err) {
+      if (last) throw err;
+      log(`${KIMI_MODELS[id].title}: ${(err as Error).message}; trying a smaller Kimi`);
+    }
+  }
+  throw new Error("no Kimi could be got");
 }

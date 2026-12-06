@@ -1,10 +1,14 @@
 name: Small AI weights
 
-# Converts the small Kimi (Moonlight 16B-A3B, Moonshot AI, MIT) into text
+# Converts a Kimi (Kimi Linear 48B-A3B or Moonlight 16B-A3B, Moonshot AI, MIT) into text
 # weights with this repo's own code, checks it on real text, and publishes the
 # parts to a pre-release for `bun scripts/open-model.mjs get`.
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: kimi-linear-48b or moonlight-16b
+        default: kimi-linear-48b
   push:
     branches: [claude/project-thread-c1ac78]
     paths: [.github/workflows/small-ai-weights.yml]
@@ -21,11 +25,14 @@ jobs:
       - name: Make room on the disk
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h .
+          sudo mkdir -p /mnt/small-ai && sudo chown "$USER" /mnt/small-ai
+          df -h . /mnt
       - name: Build tools
         run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
       - run: node scripts/build-backend.mjs
       - name: Convert, check and publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SMALL_AI_MODEL: ${{ inputs.model || 'kimi-linear-48b' }}
+          SMALL_AI_WORK: /mnt/small-ai
         run: node --max-old-space-size=8192 scripts/release/small-ai-release.mjs

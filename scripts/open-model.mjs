@@ -8,12 +8,13 @@
  *   bun scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
  *   bun scripts/open-model.mjs chat "your message"            one reply, with timings
  *   bun scripts/open-model.mjs bench                          speed and a sanity score
- *   bun scripts/open-model.mjs get [--convert] [--experts q4|q2]
- *        Get the AI: the small Kimi (Moonlight 16B-A3B by Moonshot AI, MIT),
- *        from this repo's GitHub release (4-bit islands, about 14 GB in parts
- *        under 2 GB). Shrinks to 2-bit from Moonshot's own files instead when
- *        the disk is short. Stop any time; run again to carry on. Once got,
- *        it is the app's AI.
+ *   bun scripts/open-model.mjs get [--model kimi-linear-48b|moonlight-16b] [--convert] [--experts q4|q2]
+ *        Get the AI: the best Kimi the disk holds, from this repo's GitHub
+ *        releases (text weights in parts under 2 GB, 4-bit islands): Kimi
+ *        Linear 48B-A3B (about 42 GB), else Moonlight 16B-A3B (about 14 GB,
+ *        shrunk to 2-bit from Moonshot's own files when even that is short).
+ *        Both by Moonshot AI, MIT. Stop any time; run again to carry on.
+ *        Once got, it is the app's AI.
  *   bun scripts/open-model.mjs pack <model folder> <out folder>   pack text weights into release parts
  *   bun scripts/open-model.mjs score [text]                   score text with the chosen model (lower is better)
  *   bun scripts/open-model.mjs kimi [folder] [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
@@ -86,18 +87,20 @@ if (cmd === 'status') {
   console.log(`  ${JSON.stringify(brain.getStatus().info)}`);
   await brain.close();
 } else if (cmd === 'get') {
-  const { getSmallKimi } = await load('kimi-get');
-  const { smallKimiDir } = await load('open-brain');
+  const { getSmallKimi, getBestKimi } = await load('kimi-get');
   const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
   const t0 = Date.now();
-  const r = await getSmallKimi({
-    out: smallKimiDir(),
-    convert: args.includes('--convert'),
+  const common = {
+    convert: args.includes('--convert') ? true : undefined,
     experts: ['q8', 'q4', 'q2'].includes(opt('experts')) ? opt('experts') : 'auto',
     from: opt('from'),
     log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
-  });
-  console.log(r.how === 'already' ? `the small Kimi is already here (${smallKimiDir()})` : `got the small Kimi (${r.how}, islands ${r.format}) in ${smallKimiDir()}; it is now the app's AI`);
+  };
+  const want = opt('model');
+  const r = want
+    ? { model: want, dir: path.join(modelsRoot(), want), ...(await getSmallKimi({ ...common, model: want, out: path.join(modelsRoot(), want) })) }
+    : await getBestKimi(modelsRoot(), common);
+  console.log(r.how === 'already' ? `${r.model} is already here (${r.dir})` : `got ${r.model} (${r.how}, islands ${r.format}) in ${r.dir}; it is now the app's AI`);
 } else if (cmd === 'pack') {
   const [dir, outDir] = args;
   if (!dir || !outDir) { console.error('usage: pack <model folder> <out folder>'); process.exit(2); }

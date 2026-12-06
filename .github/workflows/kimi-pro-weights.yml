@@ -1,0 +1,53 @@
+name: Kimi K3.1 Pro weights
+
+# Puts Kimi K3.1 Pro (Moonshot AI; licence allows copies with its notice) on
+# this repo's releases as zipped text-weight parts under 2 GB, one published
+# file per job, then writes the list `bun scripts/open-model.mjs get --model
+# kimi-k3.1-pro` reads. The experts are kept bit for bit; `get` shrinks them
+# to fit each machine while it downloads. A file already up is skipped, so a
+# failed or stopped run can simply be run again.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-c1ac78]
+    paths: [.github/workflows/kimi-pro-weights.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  file:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p /mnt/kimi && sudo chown "$USER" /mnt/kimi
+      - name: Build tools
+        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/build-backend.mjs
+      - name: Convert, zip, cut and upload this file
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KIMI_WORK: /mnt/kimi
+        run: node --max-old-space-size=8192 scripts/release/kimi-pro-release.mjs shard ${{ matrix.shard }}
+
+  finish:
+    needs: file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/build-backend.mjs
+      - name: Write the list get reads
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release/kimi-pro-release.mjs finish
