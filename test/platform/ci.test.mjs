@@ -96,7 +96,24 @@ test('use-node picks a suitable Node from the runner tool cache and writes it to
     assert.equal(readFileSync(ghPath, 'utf8').trim(), path.join(dir, 'node', '99.1.0', arch, 'bin'));
     const none = spawnSync(process.execPath, [path.join(ROOT, 'scripts/release/use-node.mjs'), '120'], { encoding: 'utf8', env: { ...process.env, RUNNER_TOOL_CACHE: dir, GITHUB_PATH: ghPath } });
     assert.notEqual(none.status, 0, 'fails loudly when no suitable Node is installed');
+    // --official takes the tool cache's build even when the Node on PATH is new enough (macOS: Homebrew's Node can't be bundled).
+    writeFileSync(ghPath, '');
+    const official = spawnSync(process.execPath, [path.join(ROOT, 'scripts/release/use-node.mjs'), '18', '--official'], { encoding: 'utf8', env: { ...process.env, RUNNER_TOOL_CACHE: dir, GITHUB_PATH: ghPath } });
+    assert.equal(official.status, 0, official.stderr);
+    assert.equal(readFileSync(ghPath, 'utf8').trim(), path.join(dir, 'node', '18.0.0', arch, 'bin'));
   } finally { removeDir(dir); }
+});
+
+test('the macOS package job bundles the official Node, not Homebrew\'s', () => {
+  const wf = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const macos = wf.slice(wf.indexOf('\n  macos:\n'), wf.indexOf('\n  macos:\n') + 1500);
+  assert.match(macos, /use-node\.mjs 22 --official/);
+});
+
+test('smoke-package resolves relative paths before starting the app from /', () => {
+  const src = readFileSync(path.join(ROOT, 'scripts/release/smoke-package.mjs'), 'utf8');
+  assert.match(src, /const nodeBin = path\.resolve\(/);
+  assert.match(src, /const appDir = path\.resolve\(/);
 });
 
 // ---- the workflow itself ----
