@@ -33,6 +33,7 @@ jobs:
       - name: Convert, check and publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SMALL_AI_MODEL: ${{ inputs.model || 'kimi-linear-48b' }}
+          # a push builds Moonlight; a manual run defaults to Kimi Linear
+          SMALL_AI_MODEL: ${{ inputs.model || 'moonlight-16b' }}
           SMALL_AI_WORK: /mnt/small-ai
         run: node --max-old-space-size=8192 scripts/release/small-ai-release.mjs

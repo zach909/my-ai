@@ -24,12 +24,12 @@ export function releases({ repo = process.env.GITHUB_REPOSITORY, token = process
     }
   };
   return {
-    /** The release for `tag`, made (as a pre-release at `sha`) when missing. Safe when many jobs race to make it. */
-    async ensure(tag, { name, body, sha = process.env.GITHUB_SHA } = {}) {
+    /** The release for `tag`, made (as a pre-release on the default branch, so the tag never points at workflow files the repo no longer has) when missing. Safe when many jobs race to make it. */
+    async ensure(tag, { name, body } = {}) {
       let rel = await api('GET', `/releases/tags/${tag}`);
       if (rel) return rel;
       try {
-        rel = await api('POST', '/releases', JSON.stringify({ tag_name: tag, target_commitish: sha, name: name ?? tag, body: body ?? '', prerelease: true }), { 'content-type': 'application/json' });
+        rel = await api('POST', '/releases', JSON.stringify({ tag_name: tag, name: name ?? tag, body: body ?? '', prerelease: true }), { 'content-type': 'application/json' });
       } catch (err) {
         rel = await api('GET', `/releases/tags/${tag}`);
         if (!rel) throw err;
