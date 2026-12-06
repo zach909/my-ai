@@ -516,3 +516,19 @@ test('things the person says about themselves become notes for a net skill; ques
   assert.equal(noteFromMessage('Write me a poem about my cat'), null);
   assert.equal(noteFromMessage('The sky is blue'), null);
 });
+
+test("Kimi's piece table: its word pattern, merges by rank, and K3's message format", async () => {
+  const { RankTable, kimiChatIds, KIMI_SPLIT } = await import(dist('models && skills/core/open-model/kimi-tokenizer.js'));
+  assert.deepEqual([..."Hello world's 12345 你好世界 ok!!\n\n  x".matchAll(KIMI_SPLIT)].map((m) => m[0]),
+    ['Hello', " world's", ' ', '123', '45', ' ', '你好世界', ' ok', '!!\n\n', ' ', ' x']);
+  const lines = [];
+  for (let b = 0; b < 256; b++) lines.push(`${Buffer.from([b]).toString('base64')} ${b}`);
+  for (const s of ['he', 'll', 'hell', 'hello', ' w', 'or', ' wor']) lines.push(`${Buffer.from(s).toString('base64')} ${lines.length}`);
+  const t = new RankTable(lines.join('\n'), { '<|open|>': 300, '<|close|>': 301, '<|sep|>': 302, '<|end_of_msg|>': 303 });
+  const ids = t.encode('hello world <|open|>');
+  assert.deepEqual(ids.slice(0, 4), [259, 262, 108, 100], 'hello, " wor", l, d');
+  assert.ok(!ids.includes(300), 'a typed marker stays plain text');
+  assert.equal(t.decode(ids), 'hello world <|open|>');
+  assert.equal(t.decode(kimiChatIds(t, [{ role: 'user', content: 'hello' }])),
+    '<|open|>message role="user"<|sep|>hello<|close|>message<|sep|><|end_of_msg|><|open|>message role="assistant"<|sep|><|open|>response<|sep|>');
+});
