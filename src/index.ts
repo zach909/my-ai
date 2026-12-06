@@ -584,6 +584,12 @@ export class NeuroclawSystem {
     });
     if (!process.env.VITEST) this.restoreResearcher();
     if (!process.env.VITEST) {
+      // The referee's shelf is kept on disk, so a claim held for checking survives a restart, and it is judged
+      // again on a timer: what has since been corroborated is learned, what is now refuted is dropped.
+      this.restoreQuarantine();
+      this.quarantine.onChange = () => this.saveQuarantine();
+      const recheckEvery = Number(process.env.NEUROCLAW_REFEREE_RECHECK_MS ?? 60 * 60_000);
+      if (recheckEvery > 0) (setInterval(() => void this.releaseHeldClaims().catch(() => 0), recheckEvery) as { unref?: () => void }).unref?.();
       this.restoreCuriosity();
       if (process.env.NEUROCLAW_CURIOSITY !== "0") {
         const every = Number(process.env.NEUROCLAW_CURIOSITY_INTERVAL_MS) || 5 * 60_000;
@@ -1691,12 +1697,31 @@ export class NeuroclawSystem {
 
   /** Judge every held claim again (now that more may be known) and learn the ones that are now supported. */
   async releaseHeldClaims(): Promise<number> {
-    let released = 0;
-    for (const r of await this.quarantine.recheck(this.referee)) {
-      this.learner.learn(r.held.claim, { reliability: r.ruling.reliability });
-      released++;
+    if (this.recheckingShelf) return 0; // the timer and a caller never judge the shelf at the same time
+    this.recheckingShelf = true;
+    try {
+      let released = 0;
+      for (const r of await this.quarantine.recheck(this.referee)) {
+        this.learner.learn(r.held.claim, { reliability: r.ruling.reliability });
+        released++;
+      }
+      return released;
+    } finally {
+      this.recheckingShelf = false;
     }
-    return released;
+  }
+  private recheckingShelf = false;
+
+  private quarantineFile(): string {
+    return process.env.NEUROCLAW_QUARANTINE_FILE ?? join(dataRoot(), "quarantine.json");
+  }
+
+  private restoreQuarantine(): void {
+    try { this.quarantine.restore(JSON.parse(readFileSync(this.quarantineFile(), "utf8"))); } catch { /* first run, or unreadable: an empty shelf */ }
+  }
+
+  saveQuarantine(): void {
+    try { writeJsonAtomic(this.quarantineFile(), this.quarantine.toJSON()); } catch { /* retried on the next change; must not stop learning */ }
   }
 
   private curiosityFile(): string {
