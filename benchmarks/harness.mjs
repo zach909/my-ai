@@ -470,6 +470,14 @@ const ROUNDS = {
     // only spends 1 of 8 neurons on a copy of the input. drive 0 frees it for memory. Also gates that start more closed to change (0.7).
     16: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'G1-drive0': f(32, 8, 8, 128, { drive: 0 }), 'G1-drive0-SD7': f(32, 8, 7, 128, { drive: 0 }), 'G1-gi0.7': f(32, 8, 8, 128, { gateInit: 0.7 }), 'G1-drive0-gi0.7': f(32, 8, 8, 128, { drive: 0, gateInit: 0.7 }) }; },
+    // Round 17: build on D = G1 with no driven neuron (round 16's best, 1.9661). Which parts still pay: gateWide, the reset gate; and
+    // do self blocks, inject-all, 9 neurons or 9 state values help? Five more GRU shapes (41k-46k) extend the frontier past the largest arm.
+    17: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      const out = { 'D-nogw': f(32, 8, 8, 128, { gateWide: false }), 'D-norgate': f(32, 8, 8, 128, { rgate: false }), 'D+self': f(32, 8, 8, 128, { self: true }),
+        'D+injall': f(32, 8, 8, 128, { inject: 'all' }), 'D-N9': f(32, 9, 8, 128), 'D-SD9': f(32, 8, 9, 128) };
+      for (const [d, h, H] of [[32, 128, 68], [36, 144, 60], [32, 128, 72], [36, 144, 64], [40, 160, 56]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
+      return out; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
