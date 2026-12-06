@@ -6,6 +6,9 @@
  *               { type: "load", dir, threads, maxContext }
  *               { type: "chat", id, turns, options }
  *               { type: "score", id, text }
+ *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
+ *               { type: "netskills", id }                          list them
+ *               { type: "netskill-switch", id, name, enabled }
  * Messages out: { type: "loaded", info } | { type: "text", id, text }
  *               { type: "done", id, result } | { type: "error", id?, message }
  *
@@ -16,9 +19,15 @@ import { parentPort, workerData } from "node:worker_threads";
 import { OpenModel, type SampleOptions } from "./model.js";
 import { chatIds, cleanReply, type ChatTurn } from "./chat-format.js";
 import { convertGgufToText } from "./text-weights.js";
+import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
 let model: OpenModel | null = null;
+let modelDir = "";
+
+function skillList() {
+  return model ? (model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info, opened: s.opened ?? 0 })) : [];
+}
 
 parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknown }) => {
   try {
@@ -31,9 +40,11 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       model?.close();
       const t0 = Date.now();
       model = new OpenModel(msg.dir as string, { threads: msg.threads as number | undefined, maxContext: msg.maxContext as number | undefined });
+      modelDir = msg.dir as string;
+      attachNetSkills(model, modelDir);
       parentPort!.postMessage({
         type: "loaded",
-        info: { name: model.config.name, kernel: model.kernelKind, threads: model.threads, memoryMB: Math.round(model.memoryBytes / 2 ** 20), loadMs: Date.now() - t0, maxContext: model.maxContext },
+        info: { name: model.config.name, netSkills: model.netSkills.length, kernel: model.kernelKind, threads: model.threads, memoryMB: Math.round(model.memoryBytes / 2 ** 20), loadMs: Date.now() - t0, maxContext: model.maxContext },
       });
       return;
     }
@@ -52,6 +63,24 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     }
     if (msg.type === "score") {
       parentPort!.postMessage({ type: "done", id: msg.id, result: model.score(msg.text as string) });
+      return;
+    }
+    if (msg.type === "netskills") {
+      parentPort!.postMessage({ type: "done", id: msg.id, result: skillList() });
+      return;
+    }
+    if (msg.type === "netskill-switch") {
+      const ok = setNetSkillEnabled(modelDir, msg.name as string, msg.enabled as boolean);
+      attachNetSkills(model, modelDir);
+      parentPort!.postMessage({ type: "done", id: msg.id, result: { ok, skills: skillList() } });
+      return;
+    }
+    if (msg.type === "netskill-make") {
+      const lines: string[] = [];
+      const r = makeSkillFromNotes(model, modelDir, { name: msg.name as string, about: msg.about as string | undefined, notes: msg.notes as string[] }, {
+        log: (line) => { lines.push(line); parentPort!.postMessage({ type: "text", id: msg.id, text: line + "\n" }); },
+      });
+      parentPort!.postMessage({ type: "done", id: msg.id, result: { installed: r.kept, baseLoss: r.baseLoss, finalLoss: r.finalLoss, rounds: r.rounds, questions: r.questions, log: lines, skills: listNetSkills(modelDir).map((s) => s.info) } });
       return;
     }
     throw new Error(`unknown message ${msg.type}`);

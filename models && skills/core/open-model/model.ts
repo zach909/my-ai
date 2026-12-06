@@ -17,7 +17,7 @@ import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
 import { PieceTable } from "./tokenizer.js";
 import { existsSync, readdirSync } from "node:fs";
-import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
+import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, quantizeRows, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
 interface Mat { w: number; s: number; rows: number; cols: number }
 /** One island (one of the model's experts): its gate+up and down matrices and its folder. */
@@ -27,8 +27,8 @@ interface Layer {
   qkv: Mat; o: Mat;
   /** Dense models: one feed-forward block. */
   gateUp: Mat | null; down: Mat | null;
-  /** Mixture-of-experts models: the router (one row per expert) and the experts. */
-  router: Mat | null; experts: Island[];
+  /** Mixture-of-experts models: the router (one row per island) and the islands, one per expert. */
+  router: Mat | null; islands: Island[];
   kCache: Float32Array; vCache: Float32Array;
 }
 
@@ -98,22 +98,22 @@ export class OpenModel {
     let top = 0;
     const take = (bytes: number) => { const at = top; top += Math.ceil(bytes / 64) * 64; return at; };
     const mat = (rows: number, cols: number): Mat => ({ rows, cols, w: take(rows * cols), s: take((rows * cols / GROUP) * 4) });
-    const plan: Array<{ qkv: Mat; o: Mat; gateUp: Mat | null; down: Mat | null; router: Mat | null; experts: Island[] }> = [];
+    const plan: Array<{ qkv: Mat; o: Mat; gateUp: Mat | null; down: Mat | null; router: Mat | null; islands: Island[] }> = [];
     for (let l = 0; l < c.layers; l++) {
-      const experts: Island[] = [];
+      const islands: Island[] = [];
       if (moe) {
         const root = path.join(dir, "islands", `blk.${l}`);
         const names = existsSync(root) ? readdirSync(root).filter((n) => n.startsWith("expert.")).sort() : [];
         for (const n of names) {
           const idir = path.join(root, n);
-          experts.push({ dir: idir, info: readIsland(idir), gateUp: mat(2 * effn, c.dim), down: mat(c.dim, effn), uses: 0 });
+          islands.push({ dir: idir, info: readIsland(idir), gateUp: mat(2 * effn, c.dim), down: mat(c.dim, effn), uses: 0 });
         }
-        if (experts.length === 0) throw new Error(`layer ${l} has no experts`);
+        if (islands.length === 0) throw new Error(`layer ${l} has no islands`);
       }
       plan.push({
         qkv: mat(qDim + 2 * kvDim, c.dim), o: mat(c.dim, qDim),
         gateUp: moe ? null : mat(2 * c.ffnDim, c.dim), down: moe ? null : mat(c.dim, c.ffnDim),
-        router: moe ? mat(c.experts, c.dim) : null, experts,
+        router: moe ? mat(c.experts, c.dim) : null, islands,
       });
     }
     const [vocabRows] = matrixShape(dir, "token_embd.weight");
@@ -167,7 +167,7 @@ export class OpenModel {
         load(p.down, `${b}ffn_down.weight`);
       } else {
         load(p.router!, `${b}ffn_gate_inp.weight`);
-        for (const isl of p.experts) {
+        for (const isl of p.islands) {
           loadFile(isl.gateUp, path.join(isl.dir, "gate.txt"), 0);
           loadFile(isl.gateUp, path.join(isl.dir, "up.txt"), effn);
           loadFile(isl.down, path.join(isl.dir, "down.txt"));
@@ -195,12 +195,12 @@ export class OpenModel {
 
   /** How often each expert answered, per layer. */
   islandUses(): Array<Array<{ index: number; uses: number }>> {
-    return this.layers.map((L) => L.experts.map((i) => ({ index: i.info.index, uses: i.info.uses + i.uses })));
+    return this.layers.map((L) => L.islands.map((i) => ({ index: i.info.index, uses: i.info.uses + i.uses })));
   }
 
   /** Write the use counts into each island.txt. */
   saveIslandUses(): void {
-    for (const L of this.layers) for (const i of L.experts) {
+    for (const L of this.layers) for (const i of L.islands) {
       i.info = { ...i.info, uses: i.info.uses + i.uses };
       i.uses = 0;
       writeIsland(i.dir, i.info);
@@ -367,9 +367,13 @@ export class OpenModel {
         this.mm(L.down, n);
         for (let t = 0; t < n; t++) { const x = xs[t]; const r = y0 + t * dim; for (let i = 0; i < dim; i++) x[i] += rs * F[r + i]; }
       } else {
-        this.islandsForward(L, xs, rs);
+        this.islandsForward(L, xs, rs, start, L === this.layers[this.layers.length - 1]);
       }
     }
+    // Net skills: added-on networks after the last layer. Each reads what the
+    // islands and the skills before it wrote, and adds its own answer.
+    for (const skill of this.netSkills) if (skill.enabled) for (const x of xs) skill.apply(x);
+    if (this.capture) for (const x of xs) this.capture.push(x.slice());
     this.lastHidden = xs[n - 1];
     if (!wantLogits) return null;
     this.rmsnorm(tmp, xs[n - 1], this.outNorm);
@@ -381,6 +385,115 @@ export class OpenModel {
     return logits;
   }
 
+  /** Added-on networks that run after the last layer (net-skills.ts). Off ones are skipped. */
+  netSkills: Array<{ enabled: boolean; apply(x: Float32Array): void }> = [];
+  private capture: Float32Array[] | null = null;
+  private islandCapture: { index: number; rows: Array<{ pos: number; weight: number; act: Float32Array }> } | null = null;
+
+  /** The state after the last layer and every net skill, for each piece of `ids`. */
+  hiddenStates(ids: number[]): Float32Array[] {
+    this.cached = [];
+    this.capture = [];
+    try {
+      for (let i = 0; i < ids.length; i += PREFILL_CHUNK) this.forward(ids.slice(i, i + PREFILL_CHUNK), i, false);
+      return this.capture;
+    } finally {
+      this.capture = null;
+      this.cached = [];
+    }
+  }
+
+  /**
+   * Loss of predicting `target` from the final state `h`, and (with
+   * wantGrad) how the loss changes with h, back through the output layer
+   * and its norm. The output layer itself stays as it is. Output rows whose
+   * probability is under one in a million are left out of the gradient.
+   */
+  headLoss(h: Float32Array, target: number, wantGrad = true): { loss: number; dh: Float32Array | null } {
+    const c = this.config, dim = c.dim, F = this.F, I8 = this.I8, y0 = this.y >> 2;
+    const normed = new Float32Array(dim);
+    this.rmsnorm(normed, h, this.outNorm);
+    this.quantizeRow(normed, 0, dim);
+    this.mm(this.output, 1);
+    const V = this.output.rows, inv = 1 / c.logitScale;
+    let max = -Infinity;
+    for (let i = 0; i < V; i++) { const v = F[y0 + i] * inv; if (v > max) max = v; }
+    let sum = 0;
+    for (let i = 0; i < V; i++) sum += Math.exp(F[y0 + i] * inv - max);
+    const loss = -(F[y0 + target] * inv - max - Math.log(sum));
+    if (!wantGrad) return { loss, dh: null };
+    const dn = new Float32Array(dim);
+    const ng = dim / GROUP;
+    for (let i = 0; i < V; i++) {
+      let g = Math.exp(F[y0 + i] * inv - max) / sum;
+      if (i === target) g -= 1;
+      if (Math.abs(g) < 1e-6) continue;
+      g *= inv;
+      const w = this.output.w + i * dim, sOff = (this.output.s >> 2) + i * ng;
+      for (let k = 0; k < dim; k++) dn[k] += g * I8[w + k] * F[sOff + ((k / GROUP) | 0)];
+    }
+    // back through the final RMSNorm
+    let ss = 0;
+    for (let k = 0; k < dim; k++) ss += h[k] * h[k];
+    const r = 1 / Math.sqrt(ss / dim + c.normEps);
+    let dot = 0;
+    for (let k = 0; k < dim; k++) dot += dn[k] * this.outNorm[k] * h[k];
+    const dh = new Float32Array(dim);
+    const k3 = (r * r * r * dot) / dim;
+    for (let k = 0; k < dim; k++) dh[k] = r * this.outNorm[k] * dn[k] - h[k] * k3;
+    return { loss, dh };
+  }
+
+  /** Islands of the last layer, by index. */
+  lastLayerIslands(): number[] {
+    return this.layers[this.layers.length - 1].islands.map((i) => i.info.index);
+  }
+
+  /**
+   * Run `ids` and record every piece that island `index` of the last layer
+   * answered: its position, its share of the layer's output, and its inner
+   * activation (what its down matrix multiplies).
+   */
+  captureIsland(index: number, ids: number[]): { states: Float32Array[]; rows: Array<{ pos: number; weight: number; act: Float32Array }> } {
+    this.islandCapture = { index, rows: [] };
+    try {
+      const states = this.hiddenStates(ids);
+      return { states, rows: this.islandCapture.rows };
+    } finally {
+      this.islandCapture = null;
+    }
+  }
+
+  private lastIsland(index: number): Island {
+    const isl = this.layers[this.layers.length - 1].islands.find((i) => i.info.index === index);
+    if (!isl) throw new Error(`the last layer has no island ${index}`);
+    return isl;
+  }
+
+  /** Island `index` of the last layer: its down matrix as floats (rows = model width). */
+  islandDown(index: number): { rows: number; cols: number; values: Float32Array; file: string } {
+    const isl = this.lastIsland(index);
+    const { rows, cols } = isl.down;
+    const values = new Float32Array(rows * cols);
+    const ng = cols / GROUP;
+    for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) values[r * cols + k] = this.I8[isl.down.w + r * cols + k] * this.F[(isl.down.s >> 2) + r * ng + ((k / GROUP) | 0)];
+    return { rows, cols, values, file: path.join(isl.dir, "down.txt") };
+  }
+
+  /** Put new values into island `index`'s down matrix (8-bit, as it is kept). */
+  setIslandDown(index: number, values: Float32Array): void {
+    const isl = this.lastIsland(index);
+    const { q, scales } = quantizeRows(values, isl.down.rows, isl.down.cols);
+    this.I8.set(q, isl.down.w);
+    this.F.set(scales, isl.down.s >> 2);
+    this.cached = [];
+  }
+
+  /** Forget the cache (after weights change). */
+  resetCache(): void {
+    this.cached = [];
+  }
+
   /** The last piece's state after every layer (before the final norm), and after the final norm. */
   lastHidden: Float32Array | null = null;
   lastNormed: Float32Array | null = null;
@@ -390,7 +503,7 @@ export class OpenModel {
    * its best `expertsUsed` experts answer, and their answers are added into
    * the same output, weighted by the router's softmax over the chosen ones.
    */
-  private islandsForward(L: Layer, xs: Float32Array[], rs: number): void {
+  private islandsForward(L: Layer, xs: Float32Array[], rs: number, start = 0, last = false): void {
     const c = this.config;
     const n = xs.length, dim = c.dim, effn = c.expertFfnDim, k = c.expertsUsed;
     const F = this.F, y0 = this.y >> 2;
@@ -401,7 +514,7 @@ export class OpenModel {
     const routerRows = L.router!.rows;
     const chosen: Array<Array<[number, number]>> = []; // per piece: [expert, weight]
     for (let t = 0; t < n; t++) {
-      const scores = L.experts.map((e) => F[y0 + t * routerRows + e.info.index]);
+      const scores = L.islands.map((e) => F[y0 + t * routerRows + e.info.index]);
       const order = scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).slice(0, Math.min(k, scores.length));
       const max = scores[order[0]];
       const e = order.map((i) => Math.exp(scores[i] - max));
@@ -410,11 +523,11 @@ export class OpenModel {
     }
     const out = xs.map(() => new Float32Array(dim));
     const act = new Float32Array(effn);
-    for (let i = 0; i < L.experts.length; i++) {
+    for (let i = 0; i < L.islands.length; i++) {
       const who: Array<[number, number]> = [];
       for (let t = 0; t < n; t++) for (const [isl, w] of chosen[t]) if (isl === i) who.push([t, w]);
       if (who.length === 0) continue;
-      const isl = L.experts[i];
+      const isl = L.islands[i];
       isl.uses += who.length;
       who.forEach(([t], row) => this.quantizeRow(normed[t], row, dim));
       this.mm(isl.gateUp, who.length);
@@ -423,6 +536,9 @@ export class OpenModel {
         const r = y0 + row * 2 * effn;
         for (let j = 0; j < effn; j++) { const g = F[r + j]; act[j] = (g / (1 + Math.exp(-g))) * F[r + effn + j]; }
         acts.push(act.slice());
+      }
+      if (last && this.islandCapture && this.islandCapture.index === isl.info.index) {
+        for (let row = 0; row < who.length; row++) this.islandCapture.rows.push({ pos: start + who[row][0], weight: who[row][1] * rs, act: acts[row] });
       }
       acts.forEach((a, row) => this.quantizeRow(a, row, effn));
       this.mm(isl.down, who.length);

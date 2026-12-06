@@ -566,6 +566,8 @@ export class NeuroclawLLM {
         if (notes.length)
             system.push(`Things you remember that may help:\n${notes.map((n) => `- ${n.slice(0, 300)}`).join("\n")}`);
         const effort = typeof options.effort === "number" ? options.effort : 50;
+        // Things the person says about themselves are kept; enough of them and the model grows a net skill from them.
+        brain.noticeMessage(String(prompt));
         try {
             const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,

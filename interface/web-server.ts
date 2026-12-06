@@ -5087,6 +5087,26 @@ export class WebServer {
       this.sendJson(res, { ...openBrain().getStatus(), catalog: OPEN_MODEL_CATALOG });
       return;
     }
+    // Net skills on the open model (core/open-model/net-skills.ts): added-on neurons the model makes from notes.
+    // GET lists them; POST { name, notes: string[], about? } makes one (installed only if it helps);
+    // POST /api/open-model/net-skills/switch { name, enabled } turns one on or off.
+    if (pathname === '/api/open-model/net-skills' && method === 'GET') {
+      try { this.sendJson(res, { skills: await openBrain().netSkills() }, 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 500); }
+      return;
+    }
+    if (pathname === '/api/open-model/net-skills' && method === 'POST') {
+      const body = await this.parseBody(req, 256 * 1024).catch(() => null) as { name?: unknown; notes?: unknown; about?: unknown } | null;
+      const notes = Array.isArray(body?.notes) ? body!.notes.filter((n): n is string => typeof n === 'string' && n.trim().length > 0).slice(0, 200) : [];
+      if (typeof body?.name !== 'string' || !body.name.trim() || notes.length === 0) { this.sendJson(res, { error: 'give a name and some notes' }, 400); return; }
+      try { this.sendJson(res, await openBrain().makeNetSkill(body.name, notes, typeof body.about === 'string' ? body.about : ''), 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 503); }
+      return;
+    }
+    if (pathname === '/api/open-model/net-skills/switch' && method === 'POST') {
+      const body = await this.parseBody(req, 256 * 1024).catch(() => null) as { name?: unknown; enabled?: unknown } | null;
+      if (typeof body?.name !== 'string' || typeof body.enabled !== 'boolean') { this.sendJson(res, { error: 'give a name and enabled true or false' }, 400); return; }
+      try { this.sendJson(res, await openBrain().switchNetSkill(body.name, body.enabled), 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 503); }
+      return;
+    }
     if (pathname === '/api/open-model/prepare' && method === 'POST') {
       void openBrain().prepare({ allowDownload: true, log: (line) => console.log(`[open model] ${line}`) });
       this.sendJson(res, openBrain().getStatus(), 202);

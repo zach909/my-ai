@@ -8,6 +8,13 @@
  *   bun scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
  *   bun scripts/open-model.mjs chat "your message"            one reply, with timings
  *   bun scripts/open-model.mjs bench                          speed and a sanity score
+ *   bun scripts/open-model.mjs kimi <folder> [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
+ *        Kimi K3.1 Pro, read by byte range while it downloads and written as
+ *        text islands into <folder> (about 1.9 TB at mx4, 1.2 TB at q2).
+ *        Stop it any time; run it again and it carries on.
+ *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
+ *   bun scripts/open-model.mjs skills                         list net skills
+ *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
  *
  * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
  * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
@@ -68,6 +75,41 @@ if (cmd === 'status') {
   }
   console.log(`  ${JSON.stringify(brain.getStatus().info)}`);
   await brain.close();
+} else if (cmd === 'kimi') {
+  const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
+  const out = args[0] && !args[0].startsWith('--') ? path.resolve(args[0]) : path.join(modelsRoot(), 'kimi-k3.1-pro');
+  const { convertKimi } = await load('kimi-convert');
+  const t0 = Date.now();
+  const r = await convertKimi({
+    out,
+    source: opt('source'),
+    experts: opt('experts') === 'q2' ? 'q2' : 'mx4',
+    layers: opt('layers')?.split(',').map(Number),
+    log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
+  });
+  console.log(`${r.done ? 'finished' : 'trial done'}: ${r.tensorsWritten} written, ${r.tensorsSkipped} already there, ${(r.bytesFetched / 1e9).toFixed(1)} GB read`);
+} else if (cmd === 'skill' || cmd === 'skills' || cmd === 'train-island') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const { OpenModel } = await load('model');
+  const ns = await load('net-skills');
+  const model = new OpenModel(choice.dir, {});
+  ns.attachNetSkills(model, choice.dir);
+  if (cmd === 'skills') {
+    for (const s of ns.listNetSkills(choice.dir)) console.log(`${s.info.enabled ? 'on ' : 'off'} ${s.info.name}: held-out ${s.info.baseLoss.toFixed(3)} -> ${s.info.skillLoss.toFixed(3)} (${s.info.about})`);
+  } else if (cmd === 'skill') {
+    const [name, ...notes] = args;
+    if (!name || notes.length === 0) { console.error('usage: skill <name> "note" ...'); process.exit(2); }
+    const r = ns.makeSkillFromNotes(model, choice.dir, { name, notes }, { log });
+    console.log(r.kept ? `installed "${name}"` : `"${name}" did not help, not installed`);
+  } else {
+    const { readFileSync } = await import('node:fs');
+    const [index, trainFile, heldFile] = args;
+    const lines = (f) => readFileSync(f, 'utf8').split('\n').filter((l) => l.trim());
+    const r = ns.trainIsland(model, Number(index), { train: lines(trainFile), heldOut: lines(heldFile) }, { log });
+    console.log(r.kept ? 'island kept' : 'island left as it was');
+  }
+  model.close();
 } else {
   console.error(`unknown command ${cmd}`);
   process.exit(2);

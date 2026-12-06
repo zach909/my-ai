@@ -450,3 +450,69 @@ test('Kimi converter: pulls tensors by byte range over HTTP, keeps experts as is
     rmSync(out, { recursive: true, force: true });
   }
 });
+
+// ---- Net skills and the repeat loop ----
+
+const { makeNetSkill, listNetSkills, attachNetSkills, setNetSkillEnabled, trainIsland, NetSkill } = await import(dist('models && skills/core/open-model/net-skills.js'));
+
+test('the output layer gradient matches a numerical one', () => {
+  const m = new OpenModel(modelDir, { threads: 1, forceJs: true });
+  const ids = m.pieces.encode('hello world hello');
+  const h = m.hiddenStates(ids)[1];
+  const { loss, dh } = m.headLoss(h, ids[2], true);
+  const k = 3, eps = 1e-2;
+  const hp = h.slice(); hp[k] += eps;
+  const hm = h.slice(); hm[k] -= eps;
+  const num = (m.headLoss(hp, ids[2], false).loss - m.headLoss(hm, ids[2], false).loss) / (2 * eps);
+  assert.ok(Number.isFinite(loss));
+  assert.ok(Math.abs(num - dh[k]) < 0.05 * Math.max(1, Math.abs(num)), `numerical ${num} vs ${dh[k]}`);
+  m.close();
+});
+
+test('a new net skill changes nothing until trained; the repeat loop installs it only when held-out text gets better', () => {
+  const m = new OpenModel(modelDir, { threads: 1 });
+  const text = 'world hello world';
+  const before = m.score(text).nll;
+  m.netSkills = [new NetSkill({ name: 'blank', enabled: true, dim: m.config.dim, hidden: 8, baseLoss: 0, skillLoss: 0, rounds: 0, made: '', about: '' })];
+  assert.equal(m.score(text).nll, before, 'an untrained skill adds nothing');
+  m.netSkills = [];
+
+  const train = Array.from({ length: 6 }, () => 'hello world hello world hello world');
+  const r = makeNetSkill(m, modelDir, { name: 'Hello World', train, heldOut: ['hello world hello world'], general: ['world world', 'hello'], hidden: 16 }, { rounds: 4, passes: 3, lr: 1e-2, minGain: 0 });
+  assert.ok(r.rounds.length > 0);
+  if (r.kept) {
+    assert.ok(r.finalLoss < r.baseLoss);
+    assert.deepEqual(listNetSkills(modelDir).map((s) => s.info.name), ['Hello World']);
+    // switched off: the model answers exactly as before
+    assert.ok(setNetSkillEnabled(modelDir, 'Hello World', false));
+    attachNetSkills(m, modelDir);
+    assert.equal(m.score(text).nll, before);
+  } else {
+    assert.equal(listNetSkills(modelDir).length, 0, 'a skill that did not help is not installed');
+  }
+  m.close();
+});
+
+test('an island of the last layer trains on its own and is kept only if held-out text gets better', () => {
+  const m = new OpenModel(moeDir, { threads: 1 });
+  const uses = m.islandUses();
+  const last = uses[uses.length - 1];
+  const busiest = [...last].sort((a, b) => b.uses - a.uses)[0]?.index ?? m.lastLayerIslands()[0];
+  const train = Array.from({ length: 4 }, () => 'hello world hello world hello world');
+  const downFile = path.join(moeDir, 'islands', `blk.${uses.length - 1}`, `expert.${String(busiest).padStart(3, '0')}`, 'down.txt');
+  const before = readFileSync(downFile, 'utf8');
+  const r = trainIsland(m, busiest, { train, heldOut: ['hello world hello world'] }, { rounds: 3, passes: 2, lr: 5e-3, minGain: 0 });
+  assert.ok(r.uses > 0, 'the island answered somewhere in the training text');
+  if (r.kept) assert.notEqual(readFileSync(downFile, 'utf8'), before, 'a kept island is saved');
+  else assert.equal(readFileSync(downFile, 'utf8'), before, 'an island that did not get better is left as it was');
+  m.close();
+});
+
+test('things the person says about themselves become notes for a net skill; questions and requests do not', async () => {
+  const { noteFromMessage } = await import(dist('models && skills/core/open-model/open-brain.js'));
+  assert.equal(noteFromMessage('My dog is called Pickle'), 'Your dog is called Pickle.');
+  assert.equal(noteFromMessage('Remember that I live in Brighton'), 'You live in Brighton.');
+  assert.equal(noteFromMessage('What is my dog called?'), null);
+  assert.equal(noteFromMessage('Write me a poem about my cat'), null);
+  assert.equal(noteFromMessage('The sky is blue'), null);
+});

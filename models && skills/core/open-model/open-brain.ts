@@ -28,7 +28,7 @@
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
  *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
  */
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, createWriteStream } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, createWriteStream, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -260,6 +260,66 @@ export class OpenBrain {
     return p;
   }
 
+  /**
+   * The model makes a net skill from notes (facts, a learned task's
+   * findings) and installs it only if it answers held-out questions better.
+   * Runs in the model's thread, after any reply in progress.
+   */
+  makeNetSkill(name: string, notes: string[], about = "", onLog?: (t: string) => void): Promise<NetSkillResult> {
+    if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
+    const run = () => this.call<NetSkillResult>({ type: "netskill-make", name, about, notes }, onLog);
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
+  netSkills(): Promise<Array<Record<string, unknown>>> {
+    if (!this.ready) return Promise.resolve([]);
+    return this.call({ type: "netskills" });
+  }
+
+  switchNetSkill(name: string, enabled: boolean): Promise<{ ok: boolean }> {
+    if (!this.ready) return Promise.reject(new Error("open model is not ready"));
+    return this.call({ type: "netskill-switch", name, enabled });
+  }
+
+  private growing = false;
+
+  /**
+   * The model decides on its own to grow a net skill: things the person
+   * tells it about themselves ("my dog is called Pickle", "remember that
+   * ...") are kept in net-skill-notes.txt beside the weights, and once there
+   * are NOTES_PER_SKILL of them it makes a net skill from them in the
+   * background (installed only if it answers held-out questions better).
+   * NEUROCLAW_NET_SKILLS=off turns this off. Returns the note kept, if any.
+   */
+  noticeMessage(text: string): string | null {
+    if (/^(0|off|false|no)$/i.test(process.env.NEUROCLAW_NET_SKILLS ?? "") || !this.choice) return null;
+    const note = noteFromMessage(text);
+    if (!note) return null;
+    const file = path.join(this.choice.dir, "net-skill-notes.txt");
+    try {
+      mkdirSync(this.choice.dir, { recursive: true });
+      appendFileSync(file, note.replace(/\n/g, " ") + "\n");
+    } catch {
+      return null;
+    }
+    const notes = readFileSync(file, "utf8").split("\n").filter((l) => l.trim());
+    if (notes.length >= NOTES_PER_SKILL && this.ready && !this.growing) {
+      this.growing = true;
+      const name = `told ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
+      void this.makeNetSkill(name, notes, "things the person told me about themselves", (line) => console.log(`[net skill] ${line.trim()}`))
+        .then((r) => {
+          // Notes are used once either way; ones that did not take are kept in a separate file to try again with more.
+          writeFileSync(file, "");
+          if (!r.installed) appendFileSync(path.join(this.choice!.dir, "net-skill-notes-unlearned.txt"), notes.join("\n") + "\n");
+        })
+        .catch((err) => console.warn(`[net skill] not made: ${(err as Error).message}`))
+        .finally(() => { this.growing = false; });
+    }
+    return note;
+  }
+
   /** Stop the reply being written now (it returns what it has so far). */
   stopCurrent(): void {
     Atomics.store(this.cancel, 0, this.nextId - 1);
@@ -273,6 +333,15 @@ export class OpenBrain {
   }
 }
 
+export interface NetSkillResult {
+  installed: boolean;
+  baseLoss: number;
+  finalLoss: number;
+  rounds: Array<{ round: number; loss: number; kept: boolean }>;
+  questions: Array<{ note: string; question: string }>;
+  log: string[];
+}
+
 export interface ChatResult {
   text: string;
   promptTokens: number;
@@ -281,6 +350,26 @@ export interface ChatResult {
   prefillMs: number;
   decodeMs: number;
   stoppedBy: "end" | "length" | "stopped";
+}
+
+/** How many things the person told it before the model grows a net skill from them. */
+export const NOTES_PER_SKILL = 6;
+
+/**
+ * A fact the person states about themselves, turned to face them ("my dog
+ * is Pickle" -> "Your dog is Pickle"), or null. Questions and requests are
+ * not facts.
+ */
+export function noteFromMessage(text: string): string | null {
+  let t = String(text).trim().replace(/\s+/g, " ");
+  if (t.length < 8 || t.length > 300 || t.includes("?")) return null;
+  const remember = /^(please )?(remember|note|don't forget|keep in mind)( that)?[:,]? /i;
+  if (remember.test(t)) t = t.replace(remember, "");
+  else if (!/\b(my|i am|i'm|i have|i live|i work|i like|i love|i hate)\b/i.test(t) || /^(can|could|would|will|please|write|make|tell|show|give|help|find|open)\b/i.test(t)) return null;
+  const swap: Record<string, string> = { my: "your", mine: "yours", me: "you", i: "you", "i'm": "you're", am: "are", myself: "yourself" };
+  t = t.replace(/\b(my|mine|me|i'm|i|am|myself)\b/gi, (w) => swap[w.toLowerCase()] ?? w);
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!]$/.test(t) ? t : `${t}.`;
 }
 
 let shared: OpenBrain | null = null;
