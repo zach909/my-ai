@@ -241,3 +241,24 @@ that size, which widened the honest gap for the 26k meshes to about 0.10.
 
 **After 11 rounds the gap to a same-size GRU stays at 0.06 to 0.10 nats/byte on validation**, whatever the mesh change. The second
 sealed test stays unspent.
+
+### Round 12: gates that read every neuron (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Hypothesis: the mesh's state gate and reset gate read only their own neuron's state, while a GRU's gates read the whole hidden state.
+New opt-in flag `gateAll` (off by default, gradient-checked): both gates read every neuron's state. C = B1 + wide input + all-neuron
+readout (round 11's best), rerun as the control; it reproduced exactly (2.0905).
+
+| arm | params | mesh val | matched GRU val | mesh - matched GRU | best GRU at or below its bits | mesh - best GRU |
+|---|---|---|---|---|---|---|
+| C | 29,984 | 2.0905 | 2.0111 | +0.079 | 2.0325 | +0.058 |
+| C + gateAll | 37,152 | **2.0220** | 2.0013 | +0.021 | 1.9746 | +0.047 |
+| B1 + gateAll | 33,312 | 2.1004 | 1.9746 | +0.126 | 2.0144 | +0.086 |
+| C + gateAll, no self blocks | 36,640 | 2.0382 | 2.0520 | **-0.014** | 1.9746 | +0.064 |
+
+**gateAll is the biggest single mesh gain since round 1** (0.069 on C), but it costs 7,000 parameters, and a GRU with 3,700 more
+parameters than C improves by about as much (1.975 at 33,708).
+
+**The one negative gap is not a win.** C + gateAll without self blocks beats its matched GRU (shape d 32, H 52 at 36,734 params, 2.052)
+by 0.014. But that GRU shape is a weak one: a smaller GRU (33,708 params) scores 1.975, which is 0.064 better than this mesh. This is
+the same matched-GRU confound as round 7, and it is why the envelope column exists. Against the best GRU at or below its size, every
+mesh still loses by 0.047 or more.

@@ -446,6 +446,11 @@ const ROUNDS = {
     12: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true, K: 1 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { C: f(32, 8, 8, 128, { wide: true, readout: 'concat' }), 'C+gateAll': f(32, 8, 8, 128, { wide: true, readout: 'concat', gateAll: true }),
         'B1+gateAll': f(32, 8, 8, 128, { gateAll: true }), 'C+gateAll-noself': f(32, 8, 8, 128, { wide: true, readout: 'concat', gateAll: true, self: false }) }; },
+    // Round 13: gateAll pays for itself only if the parameters it adds come from somewhere else. Trim C + gateAll back toward 30k:
+    // no inject-all (wide input already feeds every neuron), no self blocks, fewer state values, a smaller embedding.
+    13: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'G-noall': f(32, 8, 8, 128, { inject: 'drive', self: true }), 'G-noall-noself': f(32, 8, 8, 128, { inject: 'drive', self: false }),
+        'G-SD7': f(32, 8, 7, 128, { inject: 'all', self: true }), 'G-d28': f(28, 8, 8, 112, { inject: 'all', self: true }), 'G-N7-noall': f(32, 7, 8, 128, { inject: 'drive', self: true }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
