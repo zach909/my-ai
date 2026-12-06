@@ -403,8 +403,13 @@ describe('cloning the good, deleting the bad', () => {
     expect(bad.removedReason).toMatch(/voted out/)
     expect(forgotten).toContain(bad.id)
     expect(getProject(p.id, pctx)!.status).toBe('complete')
-    // Only the survivor that learned is in the merge.
-    expect(h.merge!.agents.map(a => a.id)).toEqual([h.agents[0].id])
+    // Only agents still on the team are in the merge: the deleted one's learning is not. (Since the agents run in
+    // parallel, a clone made to pick up the deleted agent's folder can finish work and learn too, so the first
+    // agent is not necessarily the only one.)
+    const merged = h.merge!.agents.map(a => a.id)
+    expect(merged).toContain(h.agents[0].id)
+    expect(merged).not.toContain(bad.id)
+    for (const id of merged) expect(h.agents.find(a => a.id === id)!.removedAt).toBeNull()
   })
 
   it('a deleted agent\'s learning is not in the merge', async () => {

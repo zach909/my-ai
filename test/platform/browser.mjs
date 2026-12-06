@@ -133,6 +133,48 @@ export class Page {
   }
 }
 
+/**
+ * Chrome's DevTools pipe (fd 3 in, fd 4 out, NUL-separated JSON). Extensions are loaded through it
+ * (Extensions.loadUnpacked), and an extension's service worker is driven through it too: once a pipe client has
+ * loaded an extension, the worker no longer accepts a separate WebSocket client on newer builds.
+ */
+class Pipe {
+  constructor(child) {
+    this.out = child.stdio[3]; this.nextId = 1; this.waiting = new Map(); this.listeners = new Set();
+    let buf = '';
+    child.stdio[4].on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\0')) >= 0) {
+        const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+        if (msg.id && !msg.sessionId && this.waiting.has(msg.id)) { this.waiting.get(msg.id)(msg); this.waiting.delete(msg.id); }
+        for (const l of this.listeners) l(msg);
+      }
+    });
+  }
+  raw(method, params = {}, sessionId) {
+    const id = this.nextId++;
+    const msg = { id, method, params, ...(sessionId ? { sessionId } : {}) };
+    return new Promise((resolve) => { this.waiting.set(id, resolve); this.out.write(JSON.stringify(msg) + '\0'); });
+  }
+  async call(method, params = {}) {
+    const r = await Promise.race([this.raw(method, params), sleep(15000).then(() => ({ error: { message: `no answer to ${method} on the DevTools pipe` } }))]);
+    if (r.error) throw new Error(r.error.message);
+    return r.result;
+  }
+  /** A WebSocket-shaped door onto one flattened target session, so Session works over the pipe unchanged. */
+  socketFor(sessionId) {
+    const pipe = this; const handlers = [];
+    const l = (msg) => { if (msg.sessionId === sessionId) for (const h of handlers) h({ data: JSON.stringify(msg) }); };
+    pipe.listeners.add(l);
+    return {
+      addEventListener(type, h) { if (type === 'message') handlers.push(h); },
+      send(text) { const m = JSON.parse(text); pipe.out.write(JSON.stringify({ ...m, sessionId }) + '\0'); },
+      close() { pipe.listeners.delete(l); pipe.raw('Target.detachFromTarget', { sessionId }).catch(() => {}); },
+    };
+  }
+}
+
 export class Browser {
   static async launch({ extensions = [], extraArgs = [] } = {}) {
     const bin = findChrome();
@@ -141,11 +183,12 @@ export class Browser {
     const args = [
       '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
       '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-      // Branded Chrome 137+ ignores --load-extension unless this feature is switched off; other builds accept it anyway.
-      ...(extensions.length ? ['--disable-features=DisableLoadExtensionCommandLineSwitch', `--load-extension=${extensions.join(',')}`, `--disable-extensions-except=${extensions.join(',')}`] : []),
+      // Extensions are loaded through the DevTools pipe (Extensions.loadUnpacked, Chrome 126+): branded Chrome 137+
+      // and newer distribution Chromium builds (Ubuntu's 158 on the CI runner) ignore --load-extension.
+      ...(extensions.length ? ['--remote-debugging-pipe', '--enable-unsafe-extension-debugging'] : []),
       ...extraArgs, 'about:blank',
     ];
-    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe', ...(extensions.length ? ['pipe', 'pipe'] : [])] });
     const port = await new Promise((resolve, reject) => {
       let buf = '';
       const t = setTimeout(() => reject(new Error('Chrome did not start: ' + buf.slice(-300))), 20000);
@@ -156,9 +199,13 @@ export class Browser {
       });
       child.on('exit', (code) => { clearTimeout(t); reject(new Error(`Chrome exited (${code}): ${buf.slice(-300)}`)); });
     });
-    return new Browser(child, port, profile);
+    const pipe = extensions.length ? new Pipe(child) : null;
+    for (const dir of extensions) {
+      try { await pipe.call('Extensions.loadUnpacked', { path: dir }); } catch (e) { child.kill('SIGKILL'); throw new Error(`Chrome would not load the extension ${dir}: ${e.message}`); }
+    }
+    return new Browser(child, port, profile, pipe);
   }
-  constructor(child, port, profile) { this.child = child; this.port = port; this.profile = profile; this.base = `http://127.0.0.1:${port}`; }
+  constructor(child, port, profile, pipe = null) { this.child = child; this.port = port; this.profile = profile; this.pipe = pipe; this.base = `http://127.0.0.1:${port}`; }
   async targets() { return (await fetch(`${this.base}/json/list`)).json(); }
   async newPage(url = 'about:blank') {
     const t = await (await fetch(`${this.base}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json();
@@ -167,7 +214,11 @@ export class Browser {
     return new Page(session, t.id, this.base);
   }
   async attach(target) {
-    const session = await connect(target.webSocketDebuggerUrl);
+    let session;
+    if (this.pipe && target.type === 'service_worker') {
+      const { sessionId } = await this.pipe.call('Target.attachToTarget', { targetId: target.id, flatten: true });
+      session = new Session(this.pipe.socketFor(sessionId));
+    } else session = await connect(target.webSocketDebuggerUrl);
     // Service workers have no Page domain; pages do.
     if (target.type === 'page') await session.send('Page.enable');
     await session.send('Runtime.enable');

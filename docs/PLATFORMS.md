@@ -56,6 +56,7 @@ and the permissions each OS prompts for.
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |
 | Reasoning engine | yes | yes | yes | yes | yes | yes |
+| Open brain | yes | yes | yes | no | partly | partly |
 | Skills | yes | yes | yes | yes | yes | yes |
 | App skills (the auto skill maker reads each app's commands) | yes | yes | yes | yes | yes | yes |
 | Plugins | yes | yes | yes | yes | yes | yes |

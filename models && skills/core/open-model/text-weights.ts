@@ -1,0 +1,533 @@
+/**
+ * The open model's weights as text files, the form this app keeps them in.
+ *
+ * A model folder holds:
+ *
+ *   config.txt        one "key value" per line: sizes, rope base, marker ids
+ *   tokens.txt        one piece per line, written as a JSON string
+ *   merges.txt        one pair per line, highest priority first
+ *   weights/<name>.txt one file per tensor (see below)
+ *   SOURCE.txt        where the weights came from and their licence
+ *
+ * A tensor file is plain text:
+ *
+ *   neuroclaw-weights 1
+ *   name blk.0.attn_q.weight
+ *   shape 2048 1024                (rows, columns; a vector has one number)
+ *   encoding q8g32 | mx4g32 | q2g64 | f32
+ *   scales <base64>                (matrices only, see below)
+ *   values
+ *   <one line per row>
+ *
+ * Vectors (norm weights, a few thousand numbers) are written as decimal
+ * numbers you can read. Matrices are written as 8-bit integers, base64, one
+ * row per line: decimal text for 600 million numbers would be several
+ * gigabytes and take minutes to parse, while base64 is still text (any
+ * editor, diff or grep opens it) at 4/3 the size of the bytes it holds.
+ *
+ * Matrix encodings:
+ *   q8g32   8-bit integers, one float32 scale per 32 (what the kernel multiplies in)
+ *   mx4g32  4-bit floats, two per byte (even column in the low half), one
+ *           power-of-two exponent byte per 32: Kimi's experts exactly as
+ *           published, so nothing is lost. Loads into 8 bits exactly.
+ *   q2g64   2-bit codes, four per byte (first column in the lowest bits),
+ *           one float16 step and float16 minimum per 64: value = min + code*step.
+ *           For when the disk cannot hold 4 bits.
+ * mx4g32 and q2g64 are turned into q8g32 when loaded (readMatrixFileInto).
+ */
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import path from "node:path";
+import { GROUP } from "./kernel.js";
+import { readGguf, readTensorF32, elementCount, type GgufFile } from "./gguf.js";
+import { FP4_VALUES, floatToHalf, halfToFloat } from "./safetensors.js";
+
+export const FORMAT_LINE = "neuroclaw-weights 1";
+
+export interface TensorText {
+  name: string;
+  shape: number[];
+  encoding: "q8g32" | "mx4g32" | "q2g64" | "f32";
+}
+
+/** Quantize `rows` rows of `cols` floats to int8 + one scale per 32 values. */
+export function quantizeRows(src: Float32Array, rows: number, cols: number): { q: Int8Array; scales: Float32Array } {
+  const ng = cols / GROUP;
+  const q = new Int8Array(rows * cols);
+  const scales = new Float32Array(rows * ng);
+  for (let r = 0; r < rows; r++) {
+    for (let g = 0; g < ng; g++) {
+      const o = r * cols + g * GROUP;
+      let max = 0;
+      for (let k = 0; k < GROUP; k++) { const a = Math.abs(src[o + k]); if (a > max) max = a; }
+      const s = max / 127;
+      scales[r * ng + g] = s;
+      const inv = s > 0 ? 1 / s : 0;
+      for (let k = 0; k < GROUP; k++) q[o + k] = Math.round(src[o + k] * inv);
+    }
+  }
+  return { q, scales };
+}
+
+function writeAll(fd: number, s: string): void {
+  writeSync(fd, s);
+}
+
+/** Write one matrix tensor, reading its rows in chunks so memory stays bounded. */
+export function writeMatrix(dir: string, name: string, rows: number, cols: number, rowsAt: (start: number, count: number) => Float32Array): void {
+  const tmp = path.join(dir, `${name}.txt.part`);
+  const fd = openSync(tmp, "w");
+  try {
+    const CHUNK = 2048;
+    // Scales first (one line), so they are computed in a first pass.
+    const allScales = new Float32Array(rows * (cols / GROUP));
+    const qRows: Buffer[] = [];
+    for (let start = 0; start < rows; start += CHUNK) {
+      const n = Math.min(CHUNK, rows - start);
+      const { q, scales } = quantizeRows(rowsAt(start, n), n, cols);
+      allScales.set(scales, start * (cols / GROUP));
+      qRows.push(Buffer.from(q.buffer, q.byteOffset, q.byteLength));
+    }
+    writeAll(fd, `${FORMAT_LINE}\nname ${name}\nshape ${rows} ${cols}\nencoding q8g32\nscales ${Buffer.from(allScales.buffer).toString("base64")}\nvalues\n`);
+    for (const chunk of qRows) {
+      const lines: string[] = [];
+      for (let r = 0; r < chunk.length / cols; r++) lines.push(chunk.subarray(r * cols, (r + 1) * cols).toString("base64"));
+      writeAll(fd, lines.join("\n") + "\n");
+    }
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, path.join(dir, `${name}.txt`));
+}
+
+export function writeVector(dir: string, name: string, v: Float32Array): void {
+  const lines = [FORMAT_LINE, `name ${name}`, `shape ${v.length}`, "encoding f32", "values"];
+  const nums: string[] = [];
+  for (const x of v) nums.push(String(x));
+  lines.push(nums.join(" "));
+  writeFileSync(path.join(dir, `${name}.txt`), lines.join("\n") + "\n");
+}
+
+/** What a model folder's config.txt holds. */
+export interface ModelConfig {
+  architecture: string;
+  name: string;
+  layers: number;
+  dim: number;
+  ffnDim: number;
+  heads: number;
+  kvHeads: number;
+  headDim: number;
+  ropeBase: number;
+  normEps: number;
+  vocab: number;
+  contextLength: number;
+  tiedOutput: boolean;
+  eosIds: number[];
+  markerIds: number[];
+  /** "neox" pairs dimension i with i+half (Qwen); "norm" pairs 2i with 2i+1 (Llama, Granite). */
+  ropeStyle: "neox" | "norm";
+  /** Granite's scalings (1 when the model has none). attnScale 0 means 1/sqrt(headDim). */
+  embedScale: number;
+  residualScale: number;
+  attnScale: number;
+  logitScale: number;
+  /** Mixture of experts: how many experts per layer (0 = a dense model) and how many answer each piece. */
+  experts: number;
+  expertsUsed: number;
+  expertFfnDim: number;
+  /** How text is cut into words before merging (tokenizer.ts): "qwen2" or "gpt2". */
+  pretokenizer: string;
+}
+
+export function writeConfig(dir: string, c: ModelConfig): void {
+  const lines = Object.entries(c).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(",") : v}`);
+  writeFileSync(path.join(dir, "config.txt"), lines.join("\n") + "\n");
+}
+
+export function readConfig(dir: string): ModelConfig {
+  const raw: Record<string, string> = {};
+  for (const line of readFileSync(path.join(dir, "config.txt"), "utf8").split("\n")) {
+    const i = line.indexOf(" ");
+    if (i > 0) raw[line.slice(0, i)] = line.slice(i + 1).trim();
+  }
+  const num = (k: string) => {
+    const v = Number(raw[k]);
+    if (!Number.isFinite(v)) throw new Error(`config.txt: ${k} is missing or not a number`);
+    return v;
+  };
+  const opt = (k: string, d: number) => (raw[k] !== undefined && Number.isFinite(Number(raw[k])) ? Number(raw[k]) : d);
+  const list = (k: string) => (raw[k] ? raw[k].split(",").filter(Boolean).map(Number) : []);
+  return {
+    architecture: raw.architecture ?? "",
+    name: raw.name ?? "",
+    layers: num("layers"),
+    dim: num("dim"),
+    ffnDim: num("ffnDim"),
+    heads: num("heads"),
+    kvHeads: num("kvHeads"),
+    headDim: num("headDim"),
+    ropeBase: num("ropeBase"),
+    normEps: num("normEps"),
+    vocab: num("vocab"),
+    contextLength: num("contextLength"),
+    tiedOutput: raw.tiedOutput === "true",
+    eosIds: list("eosIds"),
+    markerIds: list("markerIds"),
+    ropeStyle: raw.ropeStyle === "norm" ? "norm" : "neox",
+    embedScale: opt("embedScale", 1),
+    residualScale: opt("residualScale", 1),
+    attnScale: opt("attnScale", 0),
+    logitScale: opt("logitScale", 1),
+    experts: opt("experts", 0),
+    expertsUsed: opt("expertsUsed", 0),
+    expertFfnDim: opt("expertFfnDim", 0),
+    pretokenizer: raw.pretokenizer ?? "qwen2",
+  };
+}
+
+/** Architectures the runner (model.ts) knows how to run. */
+export const SUPPORTED_ARCHITECTURES = ["qwen3", "qwen3moe", "granitemoe", "granite", "llama"];
+
+/** Mixture-of-experts tensors in a GGUF file: each holds every expert of one layer, stacked. */
+const EXPERT_TENSORS: Array<[string, string]> = [["ffn_gate_exps", "gate"], ["ffn_up_exps", "up"], ["ffn_down_exps", "down"]];
+
+/** The folder of one island (one of the model's experts): islands/blk.<layer>/expert.<index>/ */
+export function islandDir(modelDir: string, layer: number, index: number): string {
+  return path.join(modelDir, "islands", `blk.${layer}`, `expert.${String(index).padStart(3, "0")}`);
+}
+
+/**
+ * Convert a downloaded GGUF file into a text model folder. Writes into
+ * `<dir>.partial` and renames at the end, so a half-finished conversion is
+ * never mistaken for a model.
+ */
+export function convertGgufToText(ggufPath: string, dir: string, source: string, log: (s: string) => void = () => {}): ModelConfig {
+  const f: GgufFile = readGguf(ggufPath);
+  const md = f.metadata;
+  const arch = String(md.get("general.architecture") ?? "");
+  if (!SUPPORTED_ARCHITECTURES.includes(arch)) throw new Error(`model architecture "${arch}" is not supported (supported: ${SUPPORTED_ARCHITECTURES.join(", ")})`);
+  const k = (key: string) => md.get(`${arch}.${key}`);
+  const tokens = md.get("tokenizer.ggml.tokens") as string[];
+  const merges = md.get("tokenizer.ggml.merges") as string[];
+  const types = (md.get("tokenizer.ggml.token_type") as number[]) ?? [];
+  if (!Array.isArray(tokens) || !Array.isArray(merges)) throw new Error("the model file has no piece table");
+  const markerIds = types.map((t, i) => (t === 3 || t === 4 ? i : -1)).filter((i) => i >= 0);
+  const eos = Number(md.get("tokenizer.ggml.eos_token_id") ?? -1);
+  const eosIds = [eos, tokens.indexOf("<|im_end|>"), tokens.indexOf("<|endoftext|>")].filter((v, i, a) => v >= 0 && a.indexOf(v) === i);
+  const dim = Number(k("embedding_length"));
+  const heads = Number(k("attention.head_count"));
+  const experts = Number(k("expert_count") ?? 0);
+  const firstExperts = f.tensors.get("blk.0.ffn_gate_exps.weight");
+  const config: ModelConfig = {
+    architecture: arch,
+    name: String(md.get("general.name") ?? arch),
+    layers: Number(k("block_count")),
+    dim,
+    ffnDim: Number(k("feed_forward_length")),
+    heads,
+    kvHeads: Number(k("attention.head_count_kv") ?? heads),
+    headDim: Number(k("attention.key_length") ?? dim / heads),
+    ropeBase: Number(k("rope.freq_base") ?? 10000),
+    normEps: Number(k("attention.layer_norm_rms_epsilon") ?? 1e-6),
+    vocab: tokens.length,
+    contextLength: Number(k("context_length") ?? 4096),
+    tiedOutput: !f.tensors.has("output.weight"),
+    eosIds,
+    markerIds,
+    ropeStyle: arch.startsWith("qwen") ? "neox" : "norm",
+    embedScale: Number(k("embedding_scale") ?? 1),
+    residualScale: Number(k("residual_scale") ?? 1),
+    attnScale: Number(k("attention.scale") ?? 0),
+    logitScale: Number(k("logit_scale") ?? 1),
+    experts,
+    expertsUsed: Number(k("expert_used_count") ?? 0),
+    expertFfnDim: firstExperts ? firstExperts.dims[1] : 0,
+    pretokenizer: String(md.get("tokenizer.ggml.pre") ?? "gpt2"),
+  };
+
+  const partial = `${dir}.partial`;
+  rmSync(partial, { recursive: true, force: true });
+  mkdirSync(path.join(partial, "weights"), { recursive: true });
+  writeConfig(partial, config);
+  writeFileSync(path.join(partial, "tokens.txt"), tokens.map((t) => JSON.stringify(t)).join("\n") + "\n");
+  writeFileSync(path.join(partial, "merges.txt"), merges.join("\n") + "\n");
+  writeFileSync(path.join(partial, "SOURCE.txt"), source.trim() + "\n");
+
+  let done = 0;
+  for (const t of f.tensors.values()) {
+    const exp = /^blk\.(\d+)\.(ffn_gate_exps|ffn_up_exps|ffn_down_exps)\.weight$/.exec(t.name);
+    if (exp) {
+      // One stacked tensor -> one island folder per expert, so islands can be read from disk one at a time.
+      const layer = Number(exp[1]);
+      const part = EXPERT_TENSORS.find(([g]) => g === exp[2])![1];
+      const cols = t.dims[0];
+      const rowsPer = t.dims[1];
+      const count = t.dims[2];
+      for (let e = 0; e < count; e++) {
+        const dir = islandDir(partial, layer, e);
+        mkdirSync(dir, { recursive: true });
+        writeMatrix(dir, part, rowsPer, cols, (start, n) => readTensorF32(f, t.name, e * rowsPer + start, n));
+        if (part === "gate") writeIsland(dir, { layer, index: e, uses: 0 });
+      }
+      done++;
+      continue;
+    }
+    if (t.dims.length === 1) {
+      writeVector(path.join(partial, "weights"), t.name, readTensorF32(f, t.name));
+    } else {
+      const cols = t.dims[0];
+      const rows = elementCount(t) / cols;
+      writeMatrix(path.join(partial, "weights"), t.name, rows, cols, (start, n) => readTensorF32(f, t.name, start, n));
+    }
+    done++;
+    if (done % 25 === 0 || done === f.tensors.size) log(`converted ${done}/${f.tensors.size} tensors`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+  renameSync(partial, dir);
+  return config;
+}
+
+/** What island.txt holds: which expert of the published model this island is, and how often it has answered. */
+export interface IslandInfo {
+  layer: number;
+  index: number;
+  /** How many pieces it has answered (counted by the runner, saved on request). */
+  uses: number;
+}
+
+export function writeIsland(dir: string, info: IslandInfo): void {
+  writeFileSync(path.join(dir, "island.txt"), Object.entries(info).map(([k, v]) => `${k} ${v}`).join("\n") + "\n");
+}
+
+export function readIsland(dir: string): IslandInfo {
+  const raw: Record<string, string> = {};
+  for (const line of readFileSync(path.join(dir, "island.txt"), "utf8").split("\n")) {
+    const i = line.indexOf(" ");
+    if (i > 0) raw[line.slice(0, i)] = line.slice(i + 1).trim();
+  }
+  return { layer: Number(raw.layer), index: Number(raw.index), uses: Number(raw.uses ?? 0) };
+}
+
+/** The header of a tensor file plus where its values start. */
+function parseHeader(buf: Buffer): { header: Record<string, string>; valuesAt: number } {
+  const header: Record<string, string> = {};
+  let pos = 0;
+  for (let i = 0; i < 16; i++) {
+    const nl = buf.indexOf(10, pos);
+    if (nl < 0) throw new Error("tensor file ends inside its header");
+    const line = buf.toString("latin1", pos, nl);
+    pos = nl + 1;
+    if (i === 0) {
+      if (line !== FORMAT_LINE) throw new Error(`not a ${FORMAT_LINE} file`);
+      continue;
+    }
+    if (line === "values") return { header, valuesAt: pos };
+    const sp = line.indexOf(" ");
+    header[sp < 0 ? line : line.slice(0, sp)] = sp < 0 ? "" : line.slice(sp + 1);
+  }
+  throw new Error("tensor file header has no values line");
+}
+
+/** Read a vector tensor file. */
+export function readVector(dir: string, name: string): Float32Array {
+  const buf = readFileSync(path.join(dir, "weights", `${name}.txt`));
+  const { header, valuesAt } = parseHeader(buf);
+  if (header.encoding !== "f32") throw new Error(`${name}: expected f32, got ${header.encoding}`);
+  const nums = buf.toString("latin1", valuesAt).trim().split(/\s+/).map(Number);
+  const n = header.shape.split(" ").reduce((a, b) => a * Number(b), 1);
+  if (nums.length !== n) throw new Error(`${name}: expected ${n} numbers, read ${nums.length}`);
+  return Float32Array.from(nums);
+}
+
+/** Shape of a matrix tensor file, from its header only. */
+export function matrixShape(dir: string, name: string): [number, number] {
+  return matrixFileShape(path.join(dir, "weights", `${name}.txt`));
+}
+
+/** Shape of a matrix tensor file at `file`. */
+export function matrixFileShape(file: string): [number, number] {
+  const name = path.basename(file);
+  const fd = openSync(file, "r");
+  try {
+    const b = Buffer.alloc(512);
+    const n = readSync(fd, b, 0, b.length, 0);
+    const text = b.toString("latin1", 0, n);
+    const m = /\nshape (\d+) (\d+)\n/.exec(text);
+    if (!m) throw new Error(`${name}: not a matrix`);
+    return [Number(m[1]), Number(m[2])];
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Read a matrix tensor file straight into a target: `q` receives rows*cols
+ * int8 values and `scales` rows*cols/32 floats. Returns [rows, cols].
+ */
+export function readMatrixInto(dir: string, name: string, q: Int8Array, scales: Float32Array): [number, number] {
+  return readMatrixFileInto(path.join(dir, "weights", `${name}.txt`), q, scales);
+}
+
+/** readMatrixInto for a file anywhere (an expert's gate.txt, up.txt, down.txt). */
+export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Array): [number, number] {
+  const name = path.basename(file);
+  const buf = readFileSync(file);
+  const { header, valuesAt } = parseHeader(buf);
+  const enc = header.encoding;
+  if (enc !== "q8g32" && enc !== "mx4g32" && enc !== "q2g64") throw new Error(`${name}: expected a matrix, got ${enc}`);
+  const [rows, cols] = header.shape.split(" ").map(Number);
+  if (q.length < rows * cols || scales.length < (rows * cols) / GROUP) throw new Error(`${name}: target too small`);
+  const sb = Buffer.from(header.scales, "base64");
+  const rowBytes = enc === "q8g32" ? cols : enc === "mx4g32" ? cols / 2 : cols / 4;
+  const wantScales = enc === "q8g32" ? (rows * cols / GROUP) * 4 : enc === "mx4g32" ? rows * cols / 32 : (rows * cols / 64) * 4;
+  if (sb.length !== wantScales) throw new Error(`${name}: scales line has the wrong length`);
+  const raw = enc === "q8g32" ? Buffer.from(q.buffer, q.byteOffset, rows * cols) : Buffer.alloc(rows * rowBytes);
+  let pos = valuesAt;
+  for (let r = 0; r < rows; r++) {
+    let nl = buf.indexOf(10, pos);
+    if (nl < 0) nl = buf.length;
+    const written = raw.write(buf.toString("latin1", pos, nl), r * rowBytes, rowBytes, "base64");
+    if (written !== rowBytes) throw new Error(`${name}: row ${r} has ${written} bytes, expected ${rowBytes}`);
+    pos = nl + 1;
+  }
+  if (enc === "q8g32") {
+    new Uint8Array(scales.buffer, scales.byteOffset, sb.length).set(sb);
+  } else if (enc === "mx4g32") {
+    // Every 4-bit float doubled is a whole number from -12 to 12, so this is exact.
+    for (let g = 0; g < (rows * cols) / 32; g++) {
+      const e = sb[g];
+      scales[g] = e === 255 ? 0 : 2 ** (e - 128);
+      for (let k = 0; k < 16; k++) {
+        const b = raw[g * 16 + k];
+        q[g * 32 + 2 * k] = 2 * FP4_VALUES[b & 15];
+        q[g * 32 + 2 * k + 1] = 2 * FP4_VALUES[b >> 4];
+      }
+    }
+  } else {
+    const dv = new DataView(sb.buffer, sb.byteOffset, sb.length);
+    const vals = new Float32Array(32);
+    for (let g = 0; g < (rows * cols) / 32; g++) {
+      const big = g >> 1;
+      const step = halfToFloat(dv.getUint16(big * 4, true)), min = halfToFloat(dv.getUint16(big * 4 + 2, true));
+      let max = 0;
+      for (let k = 0; k < 32; k++) {
+        const i = g * 32 + k;
+        const v = min + step * ((raw[i >> 2] >> ((i & 3) * 2)) & 3);
+        vals[k] = v;
+        if (Math.abs(v) > max) max = Math.abs(v);
+      }
+      const s = max / 127;
+      scales[g] = s;
+      const inv = s > 0 ? 1 / s : 0;
+      for (let k = 0; k < 32; k++) q[g * 32 + k] = Math.round(vals[k] * inv);
+    }
+  }
+  return [rows, cols];
+}
+
+/** Write a matrix file whose rows are already encoded: `rowsRaw` holds rows*rowBytes bytes. */
+function writeEncodedMatrix(file: string, name: string, rows: number, cols: number, encoding: string, scales: Uint8Array, rowsRaw: Uint8Array): void {
+  const rowBytes = rowsRaw.length / rows;
+  const tmp = `${file}.part`;
+  const fd = openSync(tmp, "w");
+  try {
+    writeAll(fd, `${FORMAT_LINE}\nname ${name}\nshape ${rows} ${cols}\nencoding ${encoding}\nscales ${Buffer.from(scales.buffer, scales.byteOffset, scales.byteLength).toString("base64")}\nvalues\n`);
+    const raw = Buffer.from(rowsRaw.buffer, rowsRaw.byteOffset, rowsRaw.byteLength);
+    const BATCH = 256;
+    for (let r = 0; r < rows; r += BATCH) {
+      const lines: string[] = [];
+      for (let i = r; i < Math.min(rows, r + BATCH); i++) lines.push(raw.toString("base64", i * rowBytes, (i + 1) * rowBytes));
+      writeAll(fd, lines.join("\n") + "\n");
+    }
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, file);
+}
+
+/** Store 4-bit floats exactly as published: `packed` is rows*cols/2 bytes, `exps` one exponent byte per 32. */
+export function writeMx4Matrix(file: string, name: string, rows: number, cols: number, packed: Uint8Array, exps: Uint8Array): void {
+  if (cols % 32 !== 0 || packed.length !== (rows * cols) / 2 || exps.length !== (rows * cols) / 32) throw new Error(`${name}: not MXFP4 of shape ${rows}x${cols}`);
+  writeEncodedMatrix(file, name, rows, cols, "mx4g32", exps, packed);
+}
+
+/** Quantize floats to 2 bits per weight with a step and a minimum per 64, and write them. */
+export function writeQ2Matrix(file: string, name: string, rows: number, cols: number, src: Float32Array): void {
+  if (cols % 64 !== 0) throw new Error(`${name}: 2-bit needs a multiple of 64 columns, got ${cols}`);
+  const groups = (rows * cols) / 64;
+  const raw = new Uint8Array((rows * cols) / 4);
+  const meta = new Uint8Array(groups * 4);
+  const dv = new DataView(meta.buffer);
+  const code = new Uint8Array(64);
+  for (let g = 0; g < groups; g++) {
+    const o = g * 64;
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < 64; k++) { const v = src[o + k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    let min = lo, step = (hi - lo) / 3;
+    // A few rounds of: pick codes, then the best step and minimum for those codes (least squares).
+    for (let round = 0; round < 4; round++) {
+      const inv = step > 0 ? 1 / step : 0;
+      let n = 0, sc = 0, scc = 0, sv = 0, svc = 0;
+      for (let k = 0; k < 64; k++) {
+        const v = src[o + k];
+        const c = Math.max(0, Math.min(3, Math.round((v - min) * inv)));
+        code[k] = c;
+        n++; sc += c; scc += c * c; sv += v; svc += v * c;
+      }
+      const det = n * scc - sc * sc;
+      if (det <= 0) break;
+      step = (n * svc - sc * sv) / det;
+      min = (sv - step * sc) / n;
+      if (!(step > 0)) { step = (hi - lo) / 3; min = lo; break; }
+    }
+    const hs = floatToHalf(step), hm = floatToHalf(min);
+    dv.setUint16(g * 4, hs, true);
+    dv.setUint16(g * 4 + 2, hm, true);
+    const s = halfToFloat(hs), m = halfToFloat(hm);
+    const inv = s > 0 ? 1 / s : 0;
+    for (let k = 0; k < 64; k++) {
+      const c = Math.max(0, Math.min(3, Math.round((src[o + k] - m) * inv)));
+      const i = o + k;
+      raw[i >> 2] |= c << ((i & 3) * 2);
+    }
+  }
+  writeEncodedMatrix(file, name, rows, cols, "q2g64", meta, raw);
+}
+
+/**
+ * writeMatrix for rows that arrive over time (a download): rows are read in
+ * chunks through `rowsAt`, quantized to q8g32 and kept until the scales line
+ * can be written. Memory is one byte per weight of this matrix.
+ */
+export async function writeMatrixAsync(file: string, name: string, rows: number, cols: number, rowsAt: (start: number, count: number) => Promise<Float32Array>, chunkRows = 2048): Promise<void> {
+  const q = new Int8Array(rows * cols);
+  const scales = new Float32Array((rows * cols) / GROUP);
+  for (let start = 0; start < rows; start += chunkRows) {
+    const n = Math.min(chunkRows, rows - start);
+    const part = quantizeRows(await rowsAt(start, n), n, cols);
+    q.set(part.q, start * cols);
+    scales.set(part.scales, (start * cols) / GROUP);
+  }
+  writeEncodedMatrix(file, name, rows, cols, "q8g32", new Uint8Array(scales.buffer), new Uint8Array(q.buffer));
+}
+
+/** A vector (or any small tensor) as decimal text, keeping its full shape. */
+export function writeVectorFile(file: string, name: string, shape: number[], v: Float32Array): void {
+  const nums: string[] = [];
+  for (const x of v) nums.push(String(x));
+  writeFileSync(`${file}.part`, [FORMAT_LINE, `name ${name}`, `shape ${shape.join(" ")}`, "encoding f32", "values", nums.join(" ")].join("\n") + "\n");
+  renameSync(`${file}.part`, file);
+}
+
+export function readTokens(dir: string): string[] {
+  return readFileSync(path.join(dir, "tokens.txt"), "utf8").split("\n").filter((l) => l.length > 0).map((l) => JSON.parse(l) as string);
+}
+
+export function readMerges(dir: string): string[] {
+  return readFileSync(path.join(dir, "merges.txt"), "utf8").split("\n").filter((l) => l.length > 0);
+}
+
+/** True when `dir` is a complete text model folder. */
+export function isModelFolder(dir: string): boolean {
+  return existsSync(path.join(dir, "config.txt")) && existsSync(path.join(dir, "tokens.txt")) && existsSync(path.join(dir, "weights")) && readdirSync(path.join(dir, "weights")).length > 0;
+}
