@@ -9,13 +9,17 @@
 
 ## Download
 
-Android has a ready download. For everything else, run it from source (Linux, particularly Debian, is the main target).
+One app for every platform, built from this one codebase. Each button downloads the newest release.
 
-<p><b>Android</b><br><sub>sideload</sub><br>
-<a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk"><img src="docs/media/btn-android-apk.svg" alt="Download .apk" width="224"></a><br>
-<sub>Other Android builds: <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">website wrapper (.apk)</a></sub></p>
+<p>
+<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-linux-x64.deb"><img src="docs/media/btn-linux-deb.svg" alt="Download for Linux (.deb)" width="224"></a>
+<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-windows-x64.exe"><img src="docs/media/btn-windows-exe.svg" alt="Download for Windows (.exe)" width="224"></a>
+<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-macos-arm64.dmg"><img src="docs/media/btn-macos-dmg.svg" alt="Download for macOS (.dmg)" width="224"></a>
+<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-any.apk"><img src="docs/media/btn-android-apk.svg" alt="Download for Android (.apk)" width="224"></a>
+<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-chrome-extension.zip"><img src="docs/media/btn-chrome-zip.svg" alt="Chrome extension (.zip)" width="224"></a>
+</p>
 
-<p><b>Linux, Windows, macOS and Chrome</b><br><sub>No installer is published yet, so there is no download button. Run it from the source below.</sub></p>
+<sub>Other files: <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-linux-x64.tar.gz">Linux .tar.gz</a> · <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-windows-x64.zip">Windows .zip</a> · <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-macos-arm64.zip">macOS .zip</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older Android build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">Android website wrapper (.apk)</a>. The macOS build is for Apple silicon and is unsigned: right-click the app and choose Open the first time. The Chrome extension loads unpacked from <code>chrome://extensions</code>.</sub>
 
 <p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>npm run app</code>)</p>
 

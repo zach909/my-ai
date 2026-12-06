@@ -198,3 +198,98 @@ far (2.114), but a GRU given the same extra parameters improves just as much (2.
 **Where this leaves the improvement loop.** Since round 4, every mesh variant, small gate or structural change, has landed 0.07 to 0.10
 nats/byte behind a GRU of the same size on validation. Mesh changes buy gains that a GRU gets from the same parameters. No variant comes
 close to beating the GRU on validation, so the second sealed test has **not** been run: spending it now would only confirm a known loss.
+
+### Round 10: sparse wiring, one tick (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Hypothesis: a mesh can drop source-to-target blocks and spend the saving on more neurons, so its state grows while its mixing weights
+do not; a GRU's recurrent matrix is dense. New opt-in flag `maskExact` (off by default, gradient-checked): `density` keeps exactly
+round(P x density) blocks, random per seed, so every seed has the same size; complexity_bits charges log2 C(P, k) for the choice.
+Base B = SN + reset gate (8 x 8, 2 ticks per byte, val 2.1653 in round 8).
+
+| arm | params | mesh val | mesh - matched GRU | mesh - best GRU at or below its bits |
+|---|---|---|---|---|
+| B + all-neuron readout | 27,936 | 2.1876 | +0.089 | +0.129 |
+| B, one tick per byte (K 1) | 26,144 | **2.1465** | +0.070 | **+0.066** |
+| B, 12 neurons, 45% of blocks | 32,640 | 2.1690 | +0.080 | +0.110 |
+| B, 16 neurons, 25% of blocks | 41,184 | 2.1630 | +0.131 | +0.131 |
+| B, 16 neurons, 25% of blocks, all-neuron readout | 45,024 | 2.1505 | +0.091 | +0.130 |
+
+**Sparse wiring does not help.** Twice the state at the same mixing weights scores about the same as the dense 8 x 8 mesh, while
+the per-neuron gates make the sparse meshes bigger, so they are matched to stronger GRUs.
+
+**One tick per byte is the best mesh yet** (2.147, 0.019 better than two ticks, at half the mesh compute) and the smallest honest gap
+so far (+0.066 against the best GRU at or below its size). It is still nowhere near a win, so the second sealed test stays unspent.
+
+### Round 11: building on one tick per byte (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Base B1 = B with one tick per byte (round 10's best).
+
+| arm | params | mesh val | mesh - matched GRU | mesh - best GRU at or below its bits |
+|---|---|---|---|---|
+| B1 | 26,144 | 2.1544 | +0.067 | +0.100 |
+| B1 + wide input + all-neuron readout | 29,984 | **2.0905** | +0.079 | +0.058 |
+| B1, 6 neurons x 10 values | 26,204 | 2.1588 | +0.072 | +0.104 |
+| B1 without self blocks | 25,632 | 2.1587 | +0.104 | +0.104 |
+| B1, embedding 28 | 22,836 | 2.1850 | +0.084 | +0.084 |
+
+**The best mesh yet is B1 + wide + concat (2.0905)**, but a GRU of the same size scores 2.011, and the best GRU at or below its size
+scores 2.033. No arm in this round got closer to the GRU than the earlier rounds.
+
+**Two cautions.** B1 is the same configuration as round 10's B-K1, yet scored 2.1544 here against 2.1465 there, so differences under
+about 0.01 between arms are noise. And a GRU shape found this round (d 28, H 42, 25,662 params, 2.055) beats every earlier GRU at
+that size, which widened the honest gap for the 26k meshes to about 0.10.
+
+**After 11 rounds the gap to a same-size GRU stays at 0.06 to 0.10 nats/byte on validation**, whatever the mesh change. The second
+sealed test stays unspent.
+
+### Round 12: gates that read every neuron (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Hypothesis: the mesh's state gate and reset gate read only their own neuron's state, while a GRU's gates read the whole hidden state.
+New opt-in flag `gateAll` (off by default, gradient-checked): both gates read every neuron's state. C = B1 + wide input + all-neuron
+readout (round 11's best), rerun as the control; it reproduced exactly (2.0905).
+
+| arm | params | mesh val | matched GRU val | mesh - matched GRU | best GRU at or below its bits | mesh - best GRU |
+|---|---|---|---|---|---|---|
+| C | 29,984 | 2.0905 | 2.0111 | +0.079 | 2.0325 | +0.058 |
+| C + gateAll | 37,152 | **2.0220** | 2.0013 | +0.021 | 1.9746 | +0.047 |
+| B1 + gateAll | 33,312 | 2.1004 | 1.9746 | +0.126 | 2.0144 | +0.086 |
+| C + gateAll, no self blocks | 36,640 | 2.0382 | 2.0520 | **-0.014** | 1.9746 | +0.064 |
+
+**gateAll is the biggest single mesh gain since round 1** (0.069 on C), but it costs 7,000 parameters, and a GRU with 3,700 more
+parameters than C improves by about as much (1.975 at 33,708).
+
+**The one negative gap is not a win.** C + gateAll without self blocks beats its matched GRU (shape d 32, H 52 at 36,734 params, 2.052)
+by 0.014. But that GRU shape is a weak one: a smaller GRU (33,708 params) scores 1.975, which is 0.064 better than this mesh. This is
+the same matched-GRU confound as round 7, and it is why the envelope column exists. Against the best GRU at or below its size, every
+mesh still loses by 0.047 or more.
+
+### Rounds 13-14: trimming gateAll, and a GRU frontier (v2 split, validation only, test sealed, 4 tuning seeds)
+
+**Round 13** trimmed C + gateAll back toward 30k parameters (G = B1 + wide + concat + gateAll; no inject-all, no self blocks, 7 state
+values, embedding 28, 7 neurons). **Round 14** trained 11 more GRU shapes between 30k and 37k parameters, because the earlier envelope had
+no GRU between 30,356 and 33,708 parameters, and a mesh landing in that hole looked closer than it was. The meshes with gateAll had picked
+the lowest mesh learning rate (0.008), so they were also run at 0.004. It was worse for every arm, so the grid edge did not hide a better mesh.
+
+GRU frontier, best LR, mean of 4 tuning seeds (validation nats/byte):
+
+| GRU params | 29,904 | 31,368 | 31,984 | 33,240 | 33,708 | 34,560 | 36,252 | 37,444 |
+|---|---|---|---|---|---|---|---|---|
+| best val | 2.0020 | 1.9836 | 1.9972 | 1.9865 | 1.9746 | 1.9885 | 1.9714 | 1.9533 |
+
+Every mesh against the best GRU at or below its parameter count:
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| G, 7 neurons, no inject-all | 33,096 | 2.0556 | 1.9836 | +0.072 |
+| G, 7 state values | 33,344 | 2.0522 | 1.9836 | +0.069 |
+| G, embedding 28 | 33,364 | 2.0475 | 1.9836 | +0.064 |
+| G, no inject-all, no self blocks | 36,128 | 2.0258 | 1.9746 | +0.051 |
+| G, no inject-all | 36,640 | 2.0253 | 1.9714 | +0.054 |
+| C + gateAll (round 12) | 37,152 | **2.0220** | 1.9714 | **+0.051** |
+
+**Result.** The gap round 13 first showed (+0.033) was the hole in the GRU sizes. Against the full frontier the best mesh is 0.051 behind,
+and the trimmed 33k meshes are 0.064 to 0.072 behind. GRU shapes of almost the same size still differ by up to 0.08 (2.051 vs 1.975 at
+33-34k), so any future mesh "win" must be checked against this frontier, never against one matched shape.
+
+**After 14 rounds:** the best mesh went from 2.239 (round 1 base, level 3) to 2.022, a large improvement, but the GRU improves just as
+much from the same parameters. The gap to the best same-size GRU has stayed between 0.05 and 0.10 since round 4. The sealed test stays unspent.

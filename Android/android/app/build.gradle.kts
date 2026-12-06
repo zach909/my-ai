@@ -36,7 +36,7 @@ val copyOneBrain by tasks.registering(Copy::class) {
     from(rootProject.file("../../models && skills/onebrain/model.json")) { into("onebrain") }
     // The full network for the phone: the PC's engine bundled by
     // mobile/brain (npm run build:phone-brain), run in a hidden WebView.
-    from(rootProject.file("../brain/bundle/neuroclaw-brain.js"))
+    from(rootProject.file("../../mobile/brain/bundle/neuroclaw-brain.js"))
     into(layout.buildDirectory.dir("generated/onebrain-assets"))
 }
 
@@ -45,7 +45,7 @@ val copyOneBrain by tasks.registering(Copy::class) {
 // time ("/phone/app/...") ship beside it under assets/app. The ring that the native screens draw behind them is
 // the generated assets/look (scripts/sync-ambient.mjs).
 val copyPhoneServer by tasks.registering(Copy::class) {
-    val bundle = rootProject.file("../server/bundle/neuroclaw-server.js")
+    val bundle = rootProject.file("../../mobile/server/bundle/neuroclaw-server.js")
     doFirst {
         if (!bundle.exists()) throw GradleException("mobile/server/bundle/neuroclaw-server.js is missing: run  node scripts/release/build-mobile-server.mjs  first")
     }

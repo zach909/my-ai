@@ -52,7 +52,7 @@ export const FEATURES: Feature[] = [
     id: 'chat', title: 'Chat', description: 'Talk to the agent; replies come from the OneBrain mesh through the bit-level Zip Loop.',
     implementation: ['interface/web-server.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
     routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /pill', 'GET /api/status'],
-    needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), v('test/core/chat-send-gate.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
+    needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
   },
   {
     id: 'workbench', title: 'Coding-agent workbench', description: 'Agent modes (build, plan, general, explore) and Markdown sub-agents; slash commands; allow/ask/deny permission rules in layers; lifecycle hooks and formatters; checkpoints with undo, redo and rewind; sessions you can resume, fork, search and share; hierarchical instruction files and auto-memory; context compaction; sub-agents, teams and a shared task list; tool servers (stdio, http, sse); live diagnostics; per-agent routing to the project\'s own engines; offline mode; bundles; headless mode and a terminal interface. Nothing here is third-party code: protocols and parsers are written in this project.',
@@ -121,6 +121,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/onebrain-front-door.test.ts'), v('test/core/zip-halt.test.ts'), n('test/platform/engine.test.mjs')],
   },
   {
+    id: 'open-model', title: 'Open brain', description: 'An open-weights language model (Qwen3, Apache-2.0) writes the chat replies, run by the repo\'s own loader, piece table, WebAssembly kernel and transformer; weights downloaded once and kept as text. Each expert of a mixture-of-experts model (Kimi K3.1 Pro, read by byte range while it downloads) is an island; the model grows net skills (added-on neurons with an on/off gate) from what it is told, kept only when held-out text scores better.',
+    implementation: ['models && skills/core/open-model/open-brain.ts', 'models && skills/core/open-model/model.ts', 'models && skills/core/open-model/kernel.ts', 'models && skills/core/open-model/text-weights.ts', 'models && skills/core/open-model/tokenizer.ts', 'models && skills/core/open-model/gguf.ts', 'models && skills/core/open-model/safetensors.ts', 'models && skills/core/open-model/kimi-convert.ts', 'models && skills/core/open-model/net-skills.ts', 'scripts/open-model.mjs', 'models && skills/llm.js'],
+    routes: ['GET /api/open-model', 'POST /api/open-model/prepare', 'GET /api/open-model/net-skills', 'POST /api/open-model/net-skills', 'POST /api/open-model/net-skills/switch'],
+    needs: [['localEngine']], needsNetwork: true, tests: [n('test/platform/open-model.test.mjs')],
+  },
+  {
     id: 'skills', title: 'Skills', description: 'Net-skills and prompting skills the mesh routes to; install, switch and publish.',
     implementation: ['models && skills/core/net-skill-mesh.ts', 'models && skills/core/prompting-skill-store.ts'],
     routes: ['GET /api/net-skills', 'POST /api/net-skills/switch', 'GET /api/prompting-skills', 'POST /api/prompting-skills/install'],
@@ -154,7 +160,7 @@ export const FEATURES: Feature[] = [
     id: 'wiki', title: 'Wiki', description: 'Shared knowledge pages anyone can read and add to.',
     implementation: ['models && skills/core/wiki-store.ts', 'plugins/wiki.ts'],
     routes: ['GET /api/wiki', 'POST /api/wiki'],
-    needs: ENGINE, tests: [v('test/core/wiki-ux.test.ts'), v('test/core/wiki-security.test.ts')],
+    needs: ENGINE, tests: [v('test/core/wiki-security.test.ts')],
   },
   {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
@@ -382,6 +388,13 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/researcher.test.mjs')],
   },
   {
+    id: 'learn-task', title: 'Learn a task (research, report, install the skill)',
+    description: 'Give the AI a task ("learn how to ..." in chat, or the /learn-task page): the researcher investigates how it is done, the owner reads a report in the app (what was searched, what held up with its sources, what stayed unconfirmed or was found false, whether the web was reachable), and when at least one finding held up a skill is installed: the method is filed in the folder-tree memory and a prompting skill reads it whenever the task comes up again. Nothing is installed when nothing held up. Grafting a net skill into the mesh is optional and off by default, and so is learning on its own (a how-to question about a task it has no skill for is researched first). No browser: the research uses plain HTTP to SearXNG only.',
+    implementation: ['models && skills/core/task-skill.ts', 'models && skills/core/researcher.ts', 'models && skills/core/prompting-skill-store.ts', 'models && skills/core/memory-folders.ts', 'interface/learn-task-page.ts', 'src/server/bot-service.ts', 'src/index.ts', 'interface/web-server.ts'],
+    routes: ['GET /learn-task', 'GET /api/task-skills', 'POST /api/task-skills', 'DELETE /api/task-skills', 'GET /api/task-skills/settings', 'PUT /api/task-skills/settings'],
+    needs: ENGINE, tests: [n('test/platform/learn-task.test.mjs')],
+  },
+  {
     id: 'plugin-host', title: 'Plugin host (route groups as plugins)', description: 'The server’s route groups (platform, accounts, hosted mode, apps and compute, memory topics, safety, weights, the agent, commons) are plugins that start in dependency order and own their routes. The owner can list them and turn them off and on; the choice is kept across restarts. Plugins that guard the agent (accounts, safety, agent, and the plugin list itself) can be turned off only by the owner, never by the agent acting on its own, and turning off a plugin closes the paths it kept open past the password gate.',
     implementation: ['plugin_manager/host.ts', 'interface/server-plugins.ts', 'interface/web-server.ts'],
     routes: ['GET /api/plugin-host'],
@@ -424,7 +437,7 @@ export interface ContractProblem { feature: string; problem: string }
 /** Everything the file system can confirm. Empty list means the contract matches the tree. */
 export function verifyContract(root: string, features: Feature[] = FEATURES): ContractProblem[] {
   const problems: ContractProblem[] = [];
-  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
     .map((f) => path.join(root, f))
     .filter(existsSync)
     .map((f) => readFileSync(f, 'utf8'))

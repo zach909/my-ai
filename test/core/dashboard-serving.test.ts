@@ -1,8 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolveDashboardFile } from '../../interface/web-server.js';
 
-const dist = path.resolve(__dirname, '../../dist');
+// A built dashboard laid out the way the build writes it. The real dist/app needs the React build tools, which
+// are no longer in package.json, so the layout is made here instead of depending on a build that cannot run.
+const dist = mkdtempSync(path.join(tmpdir(), 'nc-dash-'));
+for (const f of ['app/index.html', 'app/store/index.html', 'interface/main.js', 'interface/web-server.js']) {
+  mkdirSync(path.dirname(path.join(dist, f)), { recursive: true });
+  writeFileSync(path.join(dist, f), '');
+}
 const rel = (p: string | null) => (p ? path.relative(dist, p).split(path.sep).join('/') : null);
 
 describe('dashboard file serving', () => {
