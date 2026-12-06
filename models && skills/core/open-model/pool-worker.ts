@@ -6,8 +6,8 @@ import { workerData } from "node:worker_threads";
 import { kernelOver } from "./kernel.js";
 import { CTRL, slice } from "./pool.js";
 
-const { memory, ctrl, index, threads } = workerData as { memory: WebAssembly.Memory; ctrl: Int32Array; index: number; threads: number };
-const matmul = kernelOver(memory, true);
+const { memory, ctrl, index, threads, kind } = workerData as { memory: WebAssembly.Memory; ctrl: Int32Array; index: number; threads: number; kind?: string };
+const matmul = kernelOver(memory, true, kind);
 let seen = Atomics.load(ctrl, CTRL.GEN);
 Atomics.add(ctrl, CTRL.READY, 1);
 Atomics.notify(ctrl, CTRL.READY);
