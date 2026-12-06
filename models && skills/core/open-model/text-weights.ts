@@ -14,7 +14,7 @@
  *   neuroclaw-weights 1
  *   name blk.0.attn_q.weight
  *   shape 2048 1024                (rows, columns; a vector has one number)
- *   encoding q8g32 | mx4g32 | q2g64 | f32
+ *   encoding q8g32 | mx4g32 | q4g32 | q2g64 | f32
  *   scales <base64>                (matrices only, see below)
  *   values
  *   <one line per row>
@@ -33,7 +33,9 @@
  *   q2g64   2-bit codes, four per byte (first column in the lowest bits),
  *           one float16 step and float16 minimum per 64: value = min + code*step.
  *           For when the disk cannot hold 4 bits.
- * mx4g32 and q2g64 are turned into q8g32 when loaded (readMatrixFileInto).
+ *   q4g32   4-bit codes, two per byte (first column in the low half), one
+ *           float16 step and float16 minimum per 32: value = min + code*step.
+ * mx4g32, q4g32 and q2g64 are turned into q8g32 when loaded (readMatrixFileInto).
  */
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
@@ -46,7 +48,7 @@ export const FORMAT_LINE = "neuroclaw-weights 1";
 export interface TensorText {
   name: string;
   shape: number[];
-  encoding: "q8g32" | "mx4g32" | "q2g64" | "f32";
+  encoding: "q8g32" | "mx4g32" | "q4g32" | "q2g64" | "f32";
 }
 
 /** Quantize `rows` rows of `cols` floats to int8 + one scale per 32 values. */
@@ -374,12 +376,12 @@ export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Ar
   const buf = readFileSync(file);
   const { header, valuesAt } = parseHeader(buf);
   const enc = header.encoding;
-  if (enc !== "q8g32" && enc !== "mx4g32" && enc !== "q2g64") throw new Error(`${name}: expected a matrix, got ${enc}`);
+  if (enc !== "q8g32" && enc !== "mx4g32" && enc !== "q2g64" && enc !== "q4g32") throw new Error(`${name}: expected a matrix, got ${enc}`);
   const [rows, cols] = header.shape.split(" ").map(Number);
   if (q.length < rows * cols || scales.length < (rows * cols) / GROUP) throw new Error(`${name}: target too small`);
   const sb = Buffer.from(header.scales, "base64");
-  const rowBytes = enc === "q8g32" ? cols : enc === "mx4g32" ? cols / 2 : cols / 4;
-  const wantScales = enc === "q8g32" ? (rows * cols / GROUP) * 4 : enc === "mx4g32" ? rows * cols / 32 : (rows * cols / 64) * 4;
+  const rowBytes = enc === "q8g32" ? cols : enc === "mx4g32" || enc === "q4g32" ? cols / 2 : cols / 4;
+  const wantScales = enc === "q8g32" ? (rows * cols / GROUP) * 4 : enc === "mx4g32" ? rows * cols / 32 : enc === "q4g32" ? (rows * cols / 32) * 4 : (rows * cols / 64) * 4;
   if (sb.length !== wantScales) throw new Error(`${name}: scales line has the wrong length`);
   const raw = enc === "q8g32" ? Buffer.from(q.buffer, q.byteOffset, rows * cols) : Buffer.alloc(rows * rowBytes);
   let pos = valuesAt;
@@ -406,13 +408,15 @@ export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Ar
   } else {
     const dv = new DataView(sb.buffer, sb.byteOffset, sb.length);
     const vals = new Float32Array(32);
+    const four = enc === "q4g32";
     for (let g = 0; g < (rows * cols) / 32; g++) {
-      const big = g >> 1;
+      const big = four ? g : g >> 1;
       const step = halfToFloat(dv.getUint16(big * 4, true)), min = halfToFloat(dv.getUint16(big * 4 + 2, true));
       let max = 0;
       for (let k = 0; k < 32; k++) {
         const i = g * 32 + k;
-        const v = min + step * ((raw[i >> 2] >> ((i & 3) * 2)) & 3);
+        const code = four ? (raw[i >> 1] >> ((i & 1) * 4)) & 15 : (raw[i >> 2] >> ((i & 3) * 2)) & 3;
+        const v = min + step * code;
         vals[k] = v;
         if (Math.abs(v) > max) max = Math.abs(v);
       }
@@ -453,45 +457,53 @@ export function writeMx4Matrix(file: string, name: string, rows: number, cols: n
 
 /** Quantize floats to 2 bits per weight with a step and a minimum per 64, and write them. */
 export function writeQ2Matrix(file: string, name: string, rows: number, cols: number, src: Float32Array): void {
-  if (cols % 64 !== 0) throw new Error(`${name}: 2-bit needs a multiple of 64 columns, got ${cols}`);
-  const groups = (rows * cols) / 64;
-  const raw = new Uint8Array((rows * cols) / 4);
+  writeCodedMatrix(file, name, rows, cols, src, 2, 64, "q2g64");
+}
+
+/** Quantize floats to 4 bits per weight with a step and a minimum per 32, and write them. */
+export function writeQ4Matrix(file: string, name: string, rows: number, cols: number, src: Float32Array): void {
+  writeCodedMatrix(file, name, rows, cols, src, 4, 32, "q4g32");
+}
+
+function writeCodedMatrix(file: string, name: string, rows: number, cols: number, src: Float32Array, bits: 2 | 4, size: number, encoding: string): void {
+  if (cols % size !== 0) throw new Error(`${name}: ${bits}-bit needs a multiple of ${size} columns, got ${cols}`);
+  const top = (1 << bits) - 1, per = 8 / bits;
+  const groups = (rows * cols) / size;
+  const raw = new Uint8Array((rows * cols) / per);
   const meta = new Uint8Array(groups * 4);
   const dv = new DataView(meta.buffer);
-  const code = new Uint8Array(64);
   for (let g = 0; g < groups; g++) {
-    const o = g * 64;
+    const o = g * size;
     let lo = Infinity, hi = -Infinity;
-    for (let k = 0; k < 64; k++) { const v = src[o + k]; if (v < lo) lo = v; if (v > hi) hi = v; }
-    let min = lo, step = (hi - lo) / 3;
+    for (let k = 0; k < size; k++) { const v = src[o + k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    let min = lo, step = (hi - lo) / top;
     // A few rounds of: pick codes, then the best step and minimum for those codes (least squares).
     for (let round = 0; round < 4; round++) {
       const inv = step > 0 ? 1 / step : 0;
       let n = 0, sc = 0, scc = 0, sv = 0, svc = 0;
-      for (let k = 0; k < 64; k++) {
+      for (let k = 0; k < size; k++) {
         const v = src[o + k];
-        const c = Math.max(0, Math.min(3, Math.round((v - min) * inv)));
-        code[k] = c;
+        const c = Math.max(0, Math.min(top, Math.round((v - min) * inv)));
         n++; sc += c; scc += c * c; sv += v; svc += v * c;
       }
       const det = n * scc - sc * sc;
       if (det <= 0) break;
       step = (n * svc - sc * sv) / det;
       min = (sv - step * sc) / n;
-      if (!(step > 0)) { step = (hi - lo) / 3; min = lo; break; }
+      if (!(step > 0)) { step = (hi - lo) / top; min = lo; break; }
     }
     const hs = floatToHalf(step), hm = floatToHalf(min);
     dv.setUint16(g * 4, hs, true);
     dv.setUint16(g * 4 + 2, hm, true);
     const s = halfToFloat(hs), m = halfToFloat(hm);
     const inv = s > 0 ? 1 / s : 0;
-    for (let k = 0; k < 64; k++) {
-      const c = Math.max(0, Math.min(3, Math.round((src[o + k] - m) * inv)));
+    for (let k = 0; k < size; k++) {
+      const c = Math.max(0, Math.min(top, Math.round((src[o + k] - m) * inv)));
       const i = o + k;
-      raw[i >> 2] |= c << ((i & 3) * 2);
+      raw[(i / per) | 0] |= c << ((i % per) * bits);
     }
   }
-  writeEncodedMatrix(file, name, rows, cols, "q2g64", meta, raw);
+  writeEncodedMatrix(file, name, rows, cols, encoding, meta, raw);
 }
 
 /**

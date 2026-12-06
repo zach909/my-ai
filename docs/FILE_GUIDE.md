@@ -878,6 +878,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `scripts/finalize-static-build.mjs` | Flattens the TanStack Start build into a static `dist/` for any static host. |
 | `scripts/stage-desktop-dist.mjs` | Builds the web app and stages it into `desktop-app/.staged-dist` for Electron packaging. |
 | `scripts/install.sh` | One-click installer: dependencies, build, and desktop shortcut. |
+| `scripts/setup.mjs` | Installs the build and test tools (`node scripts/setup.mjs` or `npm run setup`): clears lockfiles and a `node_modules` npm did not make, retries a crashed `npm install` from clean, falls back to `bun install`. |
 | `scripts/check-css-classes.js` | Flags misspelled Tailwind design-token classes. |
 | `scripts/check-css-variables.js` | Checks that every `var(--token)` used in `src/` is defined in `src/index.css`. |
 | `scripts/spawn-utils.mjs` | Promise wrapper around `child_process.spawn`. |

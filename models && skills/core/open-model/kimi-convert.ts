@@ -28,17 +28,39 @@ import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from "
 import { totalmem } from "node:os";
 import path from "node:path";
 import { decodeFloats, dequantMxfp4, elementCountOf, fileSource, httpSource, readSafetensorsHeader, type ByteSource, type StTensor } from "./safetensors.js";
-import { islandDir, writeIsland, writeMatrixAsync, writeMx4Matrix, writeQ2Matrix, writeVectorFile } from "./text-weights.js";
+import { islandDir, writeIsland, writeMatrixAsync, writeMx4Matrix, writeQ2Matrix, writeQ4Matrix, writeVectorFile } from "./text-weights.js";
 import { GROUP } from "./kernel.js";
 
 export const KIMI_SOURCE = "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/resolve/main/";
+
+export type ExpertFormat = "mx4" | "q8" | "q4" | "q2";
+
+/** The Kimi models this converter knows: where they are published and how big their text is with the experts kept each way. */
+export const KIMI_MODELS = {
+  "kimi-k3.1-pro": {
+    title: "Kimi K3.1 Pro by Moonshot AI",
+    source: KIMI_SOURCE,
+    licence: "see the model card at https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+    textBytes: { mx4: 2.02e12, q2: 1.22e12 } as Partial<Record<ExpertFormat, number>>,
+  },
+  /** Moonshot's small Kimi: 16B weights, 3B used per piece, 64 islands a layer, Kimi's own piece table. MIT licence. */
+  "moonlight-16b": {
+    title: "Moonlight 16B-A3B Instruct by Moonshot AI",
+    source: "https://huggingface.co/moonshotai/Moonlight-16B-A3B-Instruct/resolve/main/",
+    licence: "MIT (https://huggingface.co/moonshotai/Moonlight-16B-A3B-Instruct)",
+    textBytes: { q8: 24.0e9, q4: 14.4e9, q2: 8.4e9 } as Partial<Record<ExpertFormat, number>>,
+  },
+} as const;
+export type KimiModelId = keyof typeof KIMI_MODELS;
 
 export interface KimiConvertOptions {
   /** A folder or an http(s) URL ending in "/" that holds the published files. */
   source?: string;
   out: string;
   /** How Kimi's experts are kept. Left out (or "auto"): picked from the free disk (chooseExpertFormat). */
-  experts?: "mx4" | "q2" | "auto";
+  experts?: ExpertFormat | "auto";
+  /** Which Kimi (KIMI_MODELS); default Kimi K3.1 Pro. Sets the default source and the sizes the auto pick uses. */
+  model?: KimiModelId;
   /** Only these layers (for a trial run). Tensors outside any layer are always done. */
   layers?: number[];
   /** Largest window of bytes fetched at once. */
@@ -57,7 +79,7 @@ export const KIMI_TEXT_BYTES = { mx4: 2.02e12, q2: 1.22e12 } as const;
  * else null (it will not fit). What is already written counts as used.
  * Memory does not change the files; it changes speed (see the note it returns).
  */
-export function chooseExpertFormat(out: string): { format: "mx4" | "q2" | null; freeBytes: number; memoryBytes: number; why: string } {
+export function chooseExpertFormat(out: string, sizes: Partial<Record<ExpertFormat, number>> = KIMI_TEXT_BYTES): { format: ExpertFormat | null; freeBytes: number; memoryBytes: number; why: string } {
   let dir = path.resolve(out);
   while (!existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
   const fs = statfsSync(dir);
@@ -65,10 +87,14 @@ export function chooseExpertFormat(out: string): { format: "mx4" | "q2" | null; 
   const memoryBytes = totalmem();
   const tb = (b: number) => `${(b / 1e12).toFixed(2)} TB`;
   const fits = (b: number) => freeBytes >= b * 1.05;
-  const format = fits(KIMI_TEXT_BYTES.mx4) ? "mx4" : fits(KIMI_TEXT_BYTES.q2) ? "q2" : null;
-  const why = format === "mx4" ? `${tb(freeBytes)} free: keeping Kimi's own 4-bit experts (${tb(KIMI_TEXT_BYTES.mx4)}), nothing lost`
-    : format === "q2" ? `${tb(freeBytes)} free: shrinking Kimi's experts to 2 bits (${tb(KIMI_TEXT_BYTES.q2)}); 4-bit needs ${tb(KIMI_TEXT_BYTES.mx4 * 1.05)}`
-    : `${tb(freeBytes)} free, but Kimi needs at least ${tb(KIMI_TEXT_BYTES.q2 * 1.05)} even at 2 bits`;
+  // Best quality first: the first format whose text fits.
+  const order = (["mx4", "q8", "q4", "q2"] as ExpertFormat[]).filter((f) => sizes[f]);
+  const format = order.find((f) => fits(sizes[f]!)) ?? null;
+  const best = order[0], smallest = order[order.length - 1];
+  const bits: Record<ExpertFormat, string> = { mx4: "Kimi's own 4-bit", q8: "8-bit", q4: "4-bit", q2: "2-bit" };
+  const why = format === best ? `${tb(freeBytes)} free: keeping the experts as ${bits[format]} (${tb(sizes[format]!)}), the best there is`
+    : format ? `${tb(freeBytes)} free: shrinking the experts to ${bits[format]} (${tb(sizes[format]!)}); ${bits[best]} needs ${tb(sizes[best]! * 1.05)}`
+    : `${tb(freeBytes)} free, but this model needs at least ${tb(sizes[smallest]! * 1.05)} even at ${bits[smallest]}`;
   return { format, freeBytes, memoryBytes, why };
 }
 
@@ -85,9 +111,9 @@ const TEXT_FILES = ["config.json", "tiktoken.model", "tokenizer_config.json", "m
 export function kimiTarget(name: string): { kind: "expert"; layer: number; expert: number; part: "gate" | "up" | "down"; field: "packed" | "scale" | "weight" } | { kind: "weight"; layer: number | null; file: string } | null {
   if (/^(vision_tower|mm_projector|multi_modal_projector)\./.test(name)) return null;
   const n = name.replace(/^language_model\.model\./, "").replace(/^language_model\./, "").replace(/^model\./, "");
-  const ex = /^layers\.(\d+)\.block_sparse_moe\.experts\.(\d+)\.(w1|w2|w3)\.(weight_packed|weight_scale|weight)$/.exec(n);
+  const ex = /^layers\.(\d+)\.(?:block_sparse_moe|mlp)\.experts\.(\d+)\.(w1|w2|w3|gate_proj|up_proj|down_proj)\.(weight_packed|weight_scale|weight)$/.exec(n);
   if (ex) {
-    const part = ex[3] === "w1" ? "gate" : ex[3] === "w3" ? "up" : "down";
+    const part = ex[3] === "w1" || ex[3] === "gate_proj" ? "gate" : ex[3] === "w3" || ex[3] === "up_proj" ? "up" : "down";
     const field = ex[4] === "weight_packed" ? "packed" : ex[4] === "weight_scale" ? "scale" : "weight";
     return { kind: "expert", layer: Number(ex[1]), expert: Number(ex[2]), part, field };
   }
@@ -114,17 +140,18 @@ interface Job {
 }
 
 export async function convertKimi(opts: KimiConvertOptions): Promise<KimiConvertResult> {
-  const source = opts.source ?? KIMI_SOURCE;
+  const info = KIMI_MODELS[opts.model ?? "kimi-k3.1-pro"];
+  const source = opts.source ?? info.source;
   const out = opts.out;
   const log = opts.log ?? (() => {});
   // A run that already started keeps the format it started with.
   const sourceFile = path.join(out, "SOURCE.txt");
-  const started = existsSync(sourceFile) ? /routed experts kept as (mx4|q2)/.exec(readFileSync(sourceFile, "utf8"))?.[1] as "mx4" | "q2" | undefined : undefined;
-  let expertsAs: "mx4" | "q2";
+  const started = existsSync(sourceFile) ? /routed experts kept as (mx4|q8|q4|q2)/.exec(readFileSync(sourceFile, "utf8"))?.[1] as ExpertFormat | undefined : undefined;
+  let expertsAs: ExpertFormat;
   if (started) expertsAs = started;
-  else if (opts.experts === "mx4" || opts.experts === "q2") expertsAs = opts.experts;
+  else if (opts.experts && opts.experts !== "auto") expertsAs = opts.experts;
   else {
-    const pick = chooseExpertFormat(out);
+    const pick = chooseExpertFormat(out, info.textBytes);
     log(pick.why);
     if (!pick.format) throw new Error(pick.why);
     expertsAs = pick.format;
@@ -145,7 +172,7 @@ export async function convertKimi(opts: KimiConvertOptions): Promise<KimiConvert
   }
   const index = JSON.parse(await sourceFor(source, "model.safetensors.index.json").text()) as { weight_map: Record<string, string> };
   if (!existsSync(path.join(out, "SOURCE.txt"))) {
-    writeFileSync(path.join(out, "SOURCE.txt"), `Kimi K3.1 Pro by Moonshot AI (licence: see the model card at https://huggingface.co/moonshotai/Kimi-K3.1-Pro)\nread from ${source}\nrouted experts kept as ${expertsAs}\n`);
+    writeFileSync(path.join(out, "SOURCE.txt"), `${info.title} (licence: ${info.licence})\nread from ${source}\nrouted experts kept as ${expertsAs}\n`);
   }
 
   const shards = [...new Set(Object.values(index.weight_map))].sort();
@@ -211,7 +238,7 @@ async function readLarge(src: ByteSource, t: StTensor, windowBytes: number, resu
   return out;
 }
 
-function planJobs(names: string[], out: string, expertsAs: "mx4" | "q2", wantLayer: (l: number | null) => boolean, expertsSeen: Set<string>): Job[] {
+function planJobs(names: string[], out: string, expertsAs: ExpertFormat, wantLayer: (l: number | null) => boolean, expertsSeen: Set<string>): Job[] {
   const jobs: Job[] = [];
   const placeholder = (name: string): StTensor => ({ name, dtype: "", shape: [], start: 0, end: 0 });
   const nameSet = new Set(names);
@@ -240,7 +267,9 @@ function planJobs(names: string[], out: string, expertsAs: "mx4" | "q2", wantLay
             mkdirSync(dir, { recursive: true });
             const packed = bytes.get(p.name)!, exps = bytes.get(s.name)!;
             if (expertsAs === "mx4") writeMx4Matrix(file, tg.part, rows, cols, packed, exps);
-            else writeQ2Matrix(file, tg.part, rows, cols, dequantMxfp4(packed, exps, rows, cols));
+            else if (expertsAs === "q2") writeQ2Matrix(file, tg.part, rows, cols, dequantMxfp4(packed, exps, rows, cols));
+            else if (expertsAs === "q4") writeQ4Matrix(file, tg.part, rows, cols, dequantMxfp4(packed, exps, rows, cols));
+            else { const v = dequantMxfp4(packed, exps, rows, cols); await writeMatrixAsync(file, tg.part, rows, cols, async (s, n) => v.subarray(s * cols, (s + n) * cols)); }
           },
         });
       } else {
@@ -254,6 +283,7 @@ function planJobs(names: string[], out: string, expertsAs: "mx4" | "q2", wantLay
             mkdirSync(dir, { recursive: true });
             const v = decodeFloats(t.dtype, bytes.get(t.name)!);
             if (expertsAs === "q2" && cols % 64 === 0) writeQ2Matrix(file, tg.part, rows, cols, v);
+            else if (expertsAs === "q4" && cols % 32 === 0) writeQ4Matrix(file, tg.part, rows, cols, v);
             else await writeMatrixAsync(file, tg.part, rows, cols, async (s, n) => v.subarray(s * cols, (s + n) * cols));
           },
         });

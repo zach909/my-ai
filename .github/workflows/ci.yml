@@ -270,7 +270,7 @@ jobs:
       APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-      - run: node scripts/release/use-node.mjs 22
+      - run: node scripts/release/use-node.mjs 22 --official
       - name: Install the build tools named in package.json (typescript, vitest; nothing else)
         run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
       - run: node scripts/build-backend.mjs
