@@ -19,7 +19,7 @@ const { convertKimi, kimiTarget } = await import(dist('models && skills/core/ope
 const { KimiLinearModel } = await import(dist('models && skills/core/open-model/kimi-model.js'));
 const { RankTable, kimiLinearChatIds } = await import(dist('models && skills/core/open-model/kimi-tokenizer.js'));
 const { packWeights, parseManifest, getSmallKimi } = await import(dist('models && skills/core/open-model/kimi-get.js'));
-const { writeQ4Matrix, readMatrixFileInto } = await import(dist('models && skills/core/open-model/text-weights.js'));
+const { writeQ4Matrix, readMatrixFileInto, matrixFileEncoding } = await import(dist('models && skills/core/open-model/text-weights.js'));
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -245,10 +245,11 @@ test("Moonlight's turn format", () => {
 test('packed into release parts and got back, the model folder is identical; a damaged part is refused', async () => {
   const dir = path.join(work, 'q8');
   const parts = path.join(work, 'parts');
-  const manifest = await packWeights(dir, parts, { limit: 60000 });
+  const manifest = await packWeights(dir, parts, { limit: 60000, format: 'q8' });
+  assert.ok(parseManifest(manifest).every((p) => p.name.endsWith('.txt.gz') && p.unzipped > p.bytes), 'parts are zipped');
   const list = parseManifest(manifest);
   assert.ok(list.length > 2, `${list.length} parts`);
-  for (const p of list) assert.ok(p.bytes <= 60000 || p.files === 1);
+  for (const p of list) assert.ok(p.unzipped <= 60000 || p.files === 1);
   const out = path.join(work, 'got');
   const r = await getSmallKimi({ out, from: parts });
   assert.equal(r.how, 'release');
@@ -256,6 +257,14 @@ test('packed into release parts and got back, the model folder is identical; a d
   assert.deepEqual(files(out), files(dir));
   for (const f of files(dir)) assert.ok(readFileSync(path.join(out, f)).equals(readFileSync(path.join(dir, f))), f);
   assert.equal((await getSmallKimi({ out, from: parts })).how, 'already');
+  // quantize on download: the same parts, islands shrunk to 4 bits as they land, and the model still runs
+  const small = path.join(work, 'got-q4');
+  assert.deepEqual(await getSmallKimi({ out: small, from: parts, experts: 'q4' }), { how: 'release', format: 'q4' });
+  assert.equal(matrixFileEncoding(path.join(small, 'islands/blk.1/expert.000/gate.txt')), 'q4g32');
+  assert.equal(matrixFileEncoding(path.join(dir, 'islands/blk.1/expert.000/gate.txt')), 'q8g32');
+  assert.match(readFileSync(path.join(small, 'CONVERTED.txt'), 'utf8'), /experts q4/);
+  const m4 = new KimiLinearModel(small, { threads: 1 });
+  try { const c = corr(reference(W, ids), m4.logitsAfter(ids)); assert.ok(c > 0.99, `correlation ${c}`); } finally { m4.close(); }
   // a damaged part
   const bad = path.join(work, 'bad');
   mkdirSync(bad);
@@ -263,6 +272,161 @@ test('packed into release parts and got back, the model folder is identical; a d
   const p1 = path.join(bad, list[0].name), b = readFileSync(p1); b[b.length - 5] ^= 1; writeFileSync(p1, b);
   const out2 = path.join(work, 'got2');
   await assert.rejects(() => getSmallKimi({ out: out2, from: bad }), /damaged/);
+});
+
+
+// ---- Kimi Linear (KDA + MLA without position encoding), checked the same way ----
+
+const CL = {
+  architectures: ['KimiLinearForCausalLM'], model_type: 'kimi_linear',
+  hidden_size: 64, num_hidden_layers: 4, vocab_size: 300, rms_norm_eps: 1e-5, intermediate_size: 64,
+  first_k_dense_replace: 1, num_experts: 4, num_experts_per_token: 2, moe_intermediate_size: 32, num_shared_experts: 1,
+  routed_scaling_factor: 2.446, moe_renormalize: true, moe_router_activation_func: 'sigmoid', num_expert_group: 1, topk_group: 1,
+  num_attention_heads: 2, num_key_value_heads: 2, q_lora_rank: null, qk_nope_head_dim: 32, qk_rope_head_dim: 16, v_head_dim: 32, kv_lora_rank: 32,
+  mla_use_nope: true, rope_theta: 10000, rope_scaling: null, hidden_act: 'silu', tie_word_embeddings: false, eos_token_id: 290,
+  linear_attn_config: { kda_layers: [1, 2, 4], full_attn_layers: [3], num_heads: 2, head_dim: 32, short_conv_kernel_size: 4 },
+};
+
+function buildLinear(seed = 11) {
+  const r = rng(seed), W = {};
+  const m = (name, shape, scale = 0.25, base = 0) => { // 0.6: with larger random weights four layers deep, the 8-bit rounding of
+  // activations is amplified like chaos and no runner of 8-bit numbers matches floats.
+  scale *= base ? 1 : 0.6; const n = shape.reduce((a, b) => a * b, 1); W[name] = { shape, v: bf16Round(Array.from({ length: n }, () => base + (r() * 2 - 1) * scale)) }; };
+  const d = CL.hidden_size, H = CL.num_attention_heads, qh = CL.qk_nope_head_dim + CL.qk_rope_head_dim;
+  const KH = CL.linear_attn_config.num_heads, K = CL.linear_attn_config.head_dim, P = KH * K;
+  m('model.embed_tokens.weight', [CL.vocab_size, d], 1);
+  for (let l = 0; l < CL.num_hidden_layers; l++) {
+    const b = `model.layers.${l}.`;
+    m(`${b}input_layernorm.weight`, [d], 0.2, 1); m(`${b}post_attention_layernorm.weight`, [d], 0.2, 1);
+    if (CL.linear_attn_config.kda_layers.includes(l + 1)) {
+      const a = `${b}self_attn.`;
+      m(`${a}q_proj.weight`, [P, d]); m(`${a}k_proj.weight`, [P, d]); m(`${a}v_proj.weight`, [P, d]);
+      m(`${a}q_conv1d.weight`, [P, 1, 4], 0.6); m(`${a}k_conv1d.weight`, [P, 1, 4], 0.6); m(`${a}v_conv1d.weight`, [P, 1, 4], 0.6);
+      m(`${a}A_log`, [1, 1, KH, 1], 0.5, 0.5); m(`${a}dt_bias`, [P], 0.5);
+      m(`${a}f_a_proj.weight`, [K, d]); m(`${a}f_b_proj.weight`, [P, K]);
+      m(`${a}b_proj.weight`, [KH, d]); m(`${a}g_a_proj.weight`, [K, d]); m(`${a}g_b_proj.weight`, [P, K]);
+      m(`${a}o_norm.weight`, [K], 0.2, 1); m(`${a}o_proj.weight`, [d, P]);
+    } else {
+      const a = `${b}self_attn.`;
+      m(`${a}q_proj.weight`, [H * qh, d]); m(`${a}kv_a_proj_with_mqa.weight`, [CL.kv_lora_rank + CL.qk_rope_head_dim, d]);
+      m(`${a}kv_a_layernorm.weight`, [CL.kv_lora_rank], 0.2, 1);
+      m(`${a}kv_b_proj.weight`, [H * (CL.qk_nope_head_dim + CL.v_head_dim), CL.kv_lora_rank]); m(`${a}o_proj.weight`, [d, H * CL.v_head_dim]);
+    }
+    if (l < CL.first_k_dense_replace) {
+      m(`${b}mlp.gate_proj.weight`, [CL.intermediate_size, d]); m(`${b}mlp.up_proj.weight`, [CL.intermediate_size, d]); m(`${b}mlp.down_proj.weight`, [d, CL.intermediate_size]);
+    } else {
+      const x = `${b}block_sparse_moe.`;
+      m(`${x}gate.weight`, [CL.num_experts, d], 0.5); m(`${x}gate.e_score_correction_bias`, [CL.num_experts], 0.1);
+      for (let e = 0; e < CL.num_experts; e++) { m(`${x}experts.${e}.w1.weight`, [32, d]); m(`${x}experts.${e}.w3.weight`, [32, d]); m(`${x}experts.${e}.w2.weight`, [d, 32]); }
+      m(`${x}shared_experts.gate_proj.weight`, [32, d]); m(`${x}shared_experts.up_proj.weight`, [32, d]); m(`${x}shared_experts.down_proj.weight`, [d, 32]);
+    }
+  }
+  m('model.norm.weight', [d], 0.2, 1);
+  m('lm_head.weight', [CL.vocab_size, d], 0.5);
+  return W;
+}
+
+/** Moonshot's Kimi Linear forward pass in plain floats (modeling_kimi.py with fla's naive_recurrent_kda). */
+function referenceLinear(W, ids) {
+  const d = CL.hidden_size, eps = CL.rms_norm_eps;
+  const mv = (name, x) => { const { shape, v } = W[name]; const rows = shape[0], cols = shape[1]; const y = new Float32Array(rows); for (let i = 0; i < rows; i++) { let s = 0; for (let j = 0; j < cols; j++) s += v[i * cols + j] * x[j]; y[i] = s; } return y; };
+  const norm = (x, w) => { let ss = 0; for (const a of x) ss += a * a; const inv = 1 / Math.sqrt(ss / x.length + eps); return Float32Array.from(x, (a, i) => a * inv * (w ? W[w].v[i] : 1)); };
+  const silu = (a) => a / (1 + Math.exp(-a)), sig = (a) => 1 / (1 + Math.exp(-a)), softplus = (a) => Math.log1p(Math.exp(a));
+  const mlp = (p, x, g = 'gate_proj', u = 'up_proj', dn = 'down_proj') => { const gg = mv(`${p}${g}.weight`, x), uu = mv(`${p}${u}.weight`, x); return mv(`${p}${dn}.weight`, gg.map((a, i) => silu(a) * uu[i])); };
+  const KH = CL.linear_attn_config.num_heads, K = CL.linear_attn_config.head_dim, P = KH * K, T = ids.length;
+  let xs = ids.map((id) => W['model.embed_tokens.weight'].v.slice(id * d, (id + 1) * d));
+  for (let l = 0; l < CL.num_hidden_layers; l++) {
+    const b = `model.layers.${l}.`, a = `${b}self_attn.`;
+    const hs = xs.map((x) => norm(x, `${b}input_layernorm.weight`));
+    let outs;
+    if (CL.linear_attn_config.kda_layers.includes(l + 1)) {
+      const conv = (name, seq) => seq.map((_, t) => Float32Array.from({ length: P }, (_, c) => {
+        let s = 0;
+        for (let j = 0; j < 4; j++) { const tt = t - 3 + j; if (tt >= 0) s += W[name].v[c * 4 + j] * seq[tt][c]; }
+        return silu(s);
+      }));
+      const q = conv(`${a}q_conv1d.weight`, hs.map((h) => mv(`${a}q_proj.weight`, h)));
+      const k = conv(`${a}k_conv1d.weight`, hs.map((h) => mv(`${a}k_proj.weight`, h)));
+      const v = conv(`${a}v_conv1d.weight`, hs.map((h) => mv(`${a}v_proj.weight`, h)));
+      const S = Array.from({ length: KH }, () => Array.from({ length: K }, () => new Float64Array(K)));
+      outs = hs.map((h, t) => {
+        const g = mv(`${a}f_b_proj.weight`, mv(`${a}f_a_proj.weight`, h)).map((z, i) => -Math.exp(W[`${a}A_log`].v[Math.floor(i / K)]) * softplus(z + W[`${a}dt_bias`].v[i]));
+        const beta = mv(`${a}b_proj.weight`, h).map(sig);
+        const gate = mv(`${a}g_b_proj.weight`, mv(`${a}g_a_proj.weight`, h));
+        const o = new Float32Array(P);
+        for (let hh = 0; hh < KH; hh++) {
+          const l2 = (x) => { let s = 0; for (const z of x) s += z * z; return x.map((z) => z / Math.sqrt(s + 1e-6)); };
+          const qi = l2(q[t].slice(hh * K, (hh + 1) * K)).map((z) => z / Math.sqrt(K)), ki = l2(k[t].slice(hh * K, (hh + 1) * K)), vi = v[t].slice(hh * K, (hh + 1) * K);
+          const Sh = S[hh];
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) Sh[i][j] *= Math.exp(g[hh * K + i]);
+          const kS = new Float64Array(K);
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) kS[j] += ki[i] * Sh[i][j];
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) Sh[i][j] += beta[hh] * ki[i] * (vi[j] - kS[j]);
+          const oh = new Float32Array(K);
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) oh[j] += qi[i] * Sh[i][j];
+          const n = norm(oh, `${a}o_norm.weight`);
+          for (let j = 0; j < K; j++) o[hh * K + j] = n[j] * sig(gate[hh * K + j]);
+        }
+        return mv(`${a}o_proj.weight`, o);
+      });
+    } else {
+      const H = CL.num_attention_heads, nope = CL.qk_nope_head_dim, rope = CL.qk_rope_head_dim, vh = CL.v_head_dim, lora = CL.kv_lora_rank, qh = nope + rope;
+      const Q = hs.map((h) => mv(`${a}q_proj.weight`, h));
+      const KV = hs.map((h) => { const c = mv(`${a}kv_a_proj_with_mqa.weight`, h); return { kv: mv(`${a}kv_b_proj.weight`, norm(c.slice(0, lora), `${a}kv_a_layernorm.weight`)), rot: c.slice(lora) }; });
+      outs = Q.map((q, t) => {
+        const o = new Float32Array(H * vh);
+        for (let hh = 0; hh < H; hh++) {
+          const sc = [];
+          for (let s = 0; s <= t; s++) {
+            let z = 0;
+            for (let i = 0; i < nope; i++) z += q[hh * qh + i] * KV[s].kv[hh * (nope + vh) + i];
+            for (let i = 0; i < rope; i++) z += q[hh * qh + nope + i] * KV[s].rot[i];
+            sc.push(z / Math.sqrt(qh));
+          }
+          const mx = Math.max(...sc), ex = sc.map((z) => Math.exp(z - mx)), sum = ex.reduce((p, c) => p + c, 0);
+          for (let s = 0; s <= t; s++) for (let i = 0; i < vh; i++) o[hh * vh + i] += (ex[s] / sum) * KV[s].kv[hh * (nope + vh) + nope + i];
+        }
+        return mv(`${a}o_proj.weight`, o);
+      });
+    }
+    xs = xs.map((x, t) => x.map((z, i) => z + outs[t][i]));
+    xs = xs.map((x) => {
+      const h = norm(x, `${b}post_attention_layernorm.weight`);
+      let f;
+      if (l < CL.first_k_dense_replace) f = mlp(`${b}mlp.`, h);
+      else {
+        const x2 = `${b}block_sparse_moe.`;
+        // scores_for_choice += bias happens in place on scores, so the weights carry the bias too
+        const score = mv(`${x2}gate.weight`, h).map((z, e) => sig(z) + W[`${x2}gate.e_score_correction_bias`].v[e]);
+        const top = [...score.keys()].sort((p, c) => score[c] - score[p]).slice(0, CL.num_experts_per_token);
+        const den = top.reduce((p, e) => p + score[e], 0) + 1e-20;
+        f = mlp(`${x2}shared_experts.`, h);
+        for (const e of top) { const y = mlp(`${x2}experts.${e}.`, h, 'w1', 'w3', 'w2'), w = (score[e] / den) * CL.routed_scaling_factor; f = f.map((p, i) => p + w * y[i]); }
+      }
+      return x.map((z, i) => z + f[i]);
+    });
+  }
+  return mv('lm_head.weight', norm(xs[T - 1], 'model.norm.weight'));
+}
+
+test("Kimi Linear's runner (KDA and MLA layers) gives the same scores as Moonshot's float forward pass, in any chunk size", async () => {
+  const WL = buildLinear();
+  const srcL = path.join(work, 'published-linear');
+  const saved = { ...C };
+  Object.keys(C).forEach((k) => delete C[k]); Object.assign(C, CL);
+  try { publish(srcL, WL); } finally { Object.keys(C).forEach((k) => delete C[k]); Object.assign(C, saved); }
+  const dir = path.join(work, 'linear');
+  const r = await convertKimi({ source: srcL, out: dir, model: 'kimi-linear-48b', experts: 'q8' });
+  assert.ok(r.done);
+  const want = referenceLinear(WL, ids);
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  try {
+    const got32 = model.logitsAfter(ids, 32), got1 = model.logitsAfter(ids, 1), got5 = model.logitsAfter(ids, 5);
+    const c = corr(want, got32);
+    assert.ok(c > 0.999, `correlation ${c}`);
+    assert.equal(argmax(got32), argmax(want));
+    for (let i = 0; i < want.length; i++) assert.ok(Math.abs(got1[i] - got32[i]) < 1e-3 && Math.abs(got5[i] - got32[i]) < 1e-3, `chunking changes piece ${i}`);
+  } finally { model.close(); }
 });
 
 test.after(() => rmSync(work, { recursive: true, force: true }));

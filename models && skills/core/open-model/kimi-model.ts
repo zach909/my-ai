@@ -70,6 +70,12 @@ export interface KimiLinearConfig {
   ropeTheta: number | null;
   /** Prefix of the feed-forward tensors: "block_sparse_moe" (Kimi Linear) or "mlp" (DeepSeek V3 / Moonlight). */
   moeName: string;
+  /**
+   * Kimi Linear's router adds the choice bias to its scores in place
+   * (`scores_for_choice += bias` on a view of `scores`), so the islands'
+   * weights include the bias too. DeepSeek V3 / Moonlight add it to a copy.
+   */
+  biasInWeight: boolean;
   eosIds: number[];
 }
 
@@ -80,6 +86,8 @@ export function readKimiLinearConfig(dir: string): KimiLinearConfig {
   const deepseek = c.model_type === "deepseek_v3" || (c.architectures ?? []).includes("DeepseekV3ForCausalLM");
   if (!linear && !deepseek) throw new Error(`${dir} is not a Kimi Linear or Moonlight (DeepSeek V3) model`);
   if (deepseek && (c.n_group ?? 1) !== 1) throw new Error("routing in expert groups (n_group > 1) is not written yet");
+  if (linear && (c.moe_router_activation_func ?? "sigmoid") !== "sigmoid") throw new Error(`router ${c.moe_router_activation_func} is not written yet`);
+  if (linear && (c.num_expert_group ?? 1) !== 1) throw new Error("routing in expert groups is not written yet");
   if (c.rope_scaling) throw new Error("rope_scaling is not written yet");
   if (c.q_lora_rank) throw new Error("Kimi Linear with a q_lora_rank is not supported");
   if (c.hidden_act && c.hidden_act !== "silu") throw new Error(`activation ${c.hidden_act} is not written yet (only silu)`);
@@ -97,6 +105,7 @@ export function readKimiLinearConfig(dir: string): KimiLinearConfig {
     heads: c.num_attention_heads, qkNope: c.qk_nope_head_dim, qkRope: c.qk_rope_head_dim, vHead: c.v_head_dim, kvLora: c.kv_lora_rank,
     ropeTheta: linear && c.mla_use_nope !== false ? null : (c.rope_theta ?? 10000),
     moeName: linear ? "block_sparse_moe" : "mlp",
+    biasInWeight: linear,
     eosIds: eos.filter((e: unknown) => typeof e === "number"),
   };
 }
@@ -530,10 +539,11 @@ export class KimiLinearModel {
         score[e] = 1 / (1 + Math.exp(-s));
       }
       const order = Array.from({ length: E }, (_, e) => e).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
+      const weight = (e: number) => (c.biasInWeight ? score[e] + L.routerBias![e] : score[e]);
       let sum = 0;
-      for (const e of order) sum += score[e];
+      for (const e of order) sum += weight(e);
       for (const e of order) {
-        const w = (c.renormalize && c.expertsUsed > 1 ? score[e] / (sum + 1e-20) : score[e]) * c.routedScale;
+        const w = (c.renormalize && c.expertsUsed > 1 ? weight(e) / (sum + 1e-20) : weight(e)) * c.routedScale;
         if (!picks.has(e)) picks.set(e, []);
         picks.get(e)!.push([t, w]);
       }

@@ -543,3 +543,38 @@ export function readMerges(dir: string): string[] {
 export function isModelFolder(dir: string): boolean {
   return existsSync(path.join(dir, "config.txt")) && existsSync(path.join(dir, "tokens.txt")) && existsSync(path.join(dir, "weights")) && readdirSync(path.join(dir, "weights")).length > 0;
 }
+
+/** The encoding a matrix file is written in (reads only its header). */
+export function matrixFileEncoding(file: string): string {
+  const fd = openSync(file, "r");
+  try {
+    const head = Buffer.alloc(256);
+    const n = readSync(fd, head, 0, head.length, 0);
+    return /\nencoding (\S+)/.exec(head.toString("latin1", 0, n))?.[1] ?? "";
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Shrink a matrix file in place to 4 or 2 bits (quantize on download: a
+ * machine with a small disk keeps each island smaller as it arrives).
+ * A file already at that encoding, or one whose columns do not fit the
+ * groups, is left as it is. Returns true when it was rewritten.
+ */
+export function requantizeMatrixFile(file: string, to: "q4" | "q2"): boolean {
+  const enc = matrixFileEncoding(file);
+  const want = to === "q4" ? "q4g32" : "q2g64";
+  if (enc === want || enc === "f32" || !enc) return false;
+  if (to === "q4" && enc === "q2g64") return false; // never grow
+  const [rows, cols] = matrixFileShape(file);
+  if (cols % (to === "q4" ? 32 : 64) !== 0) return false;
+  const q = new Int8Array(rows * cols), s = new Float32Array((rows * cols) / GROUP);
+  readMatrixFileInto(file, q, s);
+  const v = new Float32Array(rows * cols);
+  for (let i = 0; i < v.length; i++) v[i] = q[i] * s[i >> 5];
+  const name = path.basename(file, ".txt");
+  if (to === "q4") writeQ4Matrix(file, name, rows, cols, v);
+  else writeQ2Matrix(file, name, rows, cols, v);
+  return true;
+}
