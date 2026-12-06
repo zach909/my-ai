@@ -327,8 +327,8 @@ this report's first run did not; that is the canonical `synapse-fade` row in sec
 
 **Audit of the merges it checked (#1008, #1010, #1011, #1012).** #1010 added opt-in hub topology only; default behaviour is bit-identical.
 #1012 wired the referee into the default `learn()` and curiosity, which changes default behaviour; that was approved by the owner on
-2026-11-28 (`Ideas.md`) and stays. Known limit: the referee's quarantine shelf is in memory only and nothing calls `releaseHeldClaims()`
-yet, so held claims are lost on restart. Pre-existing test failures (platform, training, vitest availability) were not introduced by these
+2026-11-28 (`Ideas.md`) and stays. The referee's quarantine shelf, in memory only at audit time, is now saved to disk and rechecked hourly
+(2026-12-06). Pre-existing test failures (platform, training, vitest availability) were not introduced by these
 PRs. The third-party check stays at the accepted 533-finding baseline.
 
 **Not tested by either run:** skills-as-mesh-neurons (no implementation exists), the hyperdimensional term and wave layer inside the trained
