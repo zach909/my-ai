@@ -262,3 +262,34 @@ parameters than C improves by about as much (1.975 at 33,708).
 by 0.014. But that GRU shape is a weak one: a smaller GRU (33,708 params) scores 1.975, which is 0.064 better than this mesh. This is
 the same matched-GRU confound as round 7, and it is why the envelope column exists. Against the best GRU at or below its size, every
 mesh still loses by 0.047 or more.
+
+### Rounds 13-14: trimming gateAll, and a GRU frontier (v2 split, validation only, test sealed, 4 tuning seeds)
+
+**Round 13** trimmed C + gateAll back toward 30k parameters (G = B1 + wide + concat + gateAll; no inject-all, no self blocks, 7 state
+values, embedding 28, 7 neurons). **Round 14** trained 11 more GRU shapes between 30k and 37k parameters, because the earlier envelope had
+no GRU between 30,356 and 33,708 parameters, and a mesh landing in that hole looked closer than it was. The meshes with gateAll had picked
+the lowest mesh learning rate (0.008), so they were also run at 0.004. It was worse for every arm, so the grid edge did not hide a better mesh.
+
+GRU frontier, best LR, mean of 4 tuning seeds (validation nats/byte):
+
+| GRU params | 29,904 | 31,368 | 31,984 | 33,240 | 33,708 | 34,560 | 36,252 | 37,444 |
+|---|---|---|---|---|---|---|---|---|
+| best val | 2.0020 | 1.9836 | 1.9972 | 1.9865 | 1.9746 | 1.9885 | 1.9714 | 1.9533 |
+
+Every mesh against the best GRU at or below its parameter count:
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| G, 7 neurons, no inject-all | 33,096 | 2.0556 | 1.9836 | +0.072 |
+| G, 7 state values | 33,344 | 2.0522 | 1.9836 | +0.069 |
+| G, embedding 28 | 33,364 | 2.0475 | 1.9836 | +0.064 |
+| G, no inject-all, no self blocks | 36,128 | 2.0258 | 1.9746 | +0.051 |
+| G, no inject-all | 36,640 | 2.0253 | 1.9714 | +0.054 |
+| C + gateAll (round 12) | 37,152 | **2.0220** | 1.9714 | **+0.051** |
+
+**Result.** The gap round 13 first showed (+0.033) was the hole in the GRU sizes. Against the full frontier the best mesh is 0.051 behind,
+and the trimmed 33k meshes are 0.064 to 0.072 behind. GRU shapes of almost the same size still differ by up to 0.08 (2.051 vs 1.975 at
+33-34k), so any future mesh "win" must be checked against this frontier, never against one matched shape.
+
+**After 14 rounds:** the best mesh went from 2.239 (round 1 base, level 3) to 2.022, a large improvement, but the GRU improves just as
+much from the same parameters. The gap to the best same-size GRU has stayed between 0.05 and 0.10 since round 4. The sealed test stays unspent.
