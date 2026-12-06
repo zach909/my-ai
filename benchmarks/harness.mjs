@@ -441,6 +441,11 @@ const ROUNDS = {
     11: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true, K: 1 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'B1': f(32, 8, 8, 128), 'B1+wide+concat': f(32, 8, 8, 128, { wide: true, readout: 'concat' }), 'B1-SD10-N6': f(32, 6, 10, 128),
         'B1-noself': f(32, 8, 8, 128, { self: false }), 'B1-d28': f(28, 8, 8, 112) }; },
+    // Round 12: the mesh's gates read only the neuron's own state; a GRU's gates read the whole hidden state. gateAll lets the state gate
+    // and the reset gate read every neuron. C = B1 + wide + concat (round 11's best), rerun here as the control.
+    12: (mc) => { const S = { inject: 'all', gate: 'unit-state', gateInit: 0.5, self: true, moe: false, flag: false, rgate: true, K: 1 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { C: f(32, 8, 8, 128, { wide: true, readout: 'concat' }), 'C+gateAll': f(32, 8, 8, 128, { wide: true, readout: 'concat', gateAll: true }),
+        'B1+gateAll': f(32, 8, 8, 128, { gateAll: true }), 'C+gateAll-noself': f(32, 8, 8, 128, { wide: true, readout: 'concat', gateAll: true, self: false }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {

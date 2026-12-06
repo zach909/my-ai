@@ -59,6 +59,7 @@ export const MESH_DEFAULTS = {
   gate: false,      // 'unit': one gate per state element (input-dependent); 'unit-state': also from the neuron's own state at each tick (GRU-style). true: each non-driven neuron's retain fraction is sigmoid(b_n + u_n . injection) per byte, learned, instead of the fixed vale
   rgate: false,     // true: GRU-style reset gate; each neuron's state is scaled per value by sigmoid(b + U.inj + R.own state) before other neurons read it
   self: false,      // true: a neuron's own previous state also feeds its update (ElasticCoreBlock has no self blocks)
+  gateAll: false,   // true: the state gate (gate 'unit-state') and the reset gate read every neuron's state, not only the neuron's own
   maskExact: false, // true: density keeps exactly round(P * density) blocks (random per seed) instead of each block independently
   wide: false,      // true: every neuron also reads the full byte embedding (d values) through its own learned d x SD map, at every tick, instead of only the SD-value injection
   inject: 'drive',  // 'drive' (input overwrites the driven neurons only) | 'all' (also added, through a learned SDxSD map per neuron, to every neuron's update at every tick)
@@ -158,14 +159,14 @@ export function createLM(cfg, seed, util = {}) {
       m.guB = add('mesh.ugate.b', N * SD, false); m.guU = add('mesh.ugate.u', N * SD * SD, true);
       for (let n = 0; n < N; n++) { const v0 = Math.min(0.95, Math.max(0.05, mesh.gateInit ?? m.vale[n])); m.guB.w.fill(Math.log(v0 / (1 - v0)), n * SD, (n + 1) * SD); }
       for (let i = 0; i < m.guU.n; i++) m.guU.w[i] = (own() * 2 - 1) * scale;
-      if (mesh.gate === 'unit-state') { m.guR = add('mesh.ugate.r', N * SD * SD, true); for (let i = 0; i < m.guR.n; i++) m.guR.w[i] = (own() * 2 - 1) * scale; }
+      if (mesh.gate === 'unit-state') { const ga = mesh.gateAll, n = ga ? N * SD * N * SD : N * SD * SD, sc = ga ? scale / Math.sqrt(N) : scale; m.guR = add('mesh.ugate.r', n, true); for (let i = 0; i < m.guR.n; i++) m.guR.w[i] = (own() * 2 - 1) * sc; }
     } else if (mesh.gate) {   // learned, input-dependent retain gate; starts at the vale it replaces (clipped to [0.05, 0.95])
       m.gtB = add('mesh.gate.b', N, false); m.gtU = add('mesh.gate.u', N * SD, true);
       for (let n = 0; n < N; n++) { const v0 = Math.min(0.95, Math.max(0.05, mesh.gateInit ?? m.vale[n])); m.gtB.w[n] = Math.log(v0 / (1 - v0)); } // gateInit: start every gate at this retain fraction instead
       for (let i = 0; i < m.gtU.n; i++) m.gtU.w[i] = (own() * 2 - 1) * scale;
     }
-    if (mesh.rgate) { m.rgB = add('mesh.rgate.b', N * SD, false); m.rgU = add('mesh.rgate.u', N * SD * SD, true); m.rgR = add('mesh.rgate.r', N * SD * SD, true);
-      m.rgB.w.fill(2); for (const p of [m.rgU, m.rgR]) for (let i = 0; i < p.n; i++) p.w[i] = (own() * 2 - 1) * scale; } // starts mostly open (sigmoid(2) = 0.88)
+    if (mesh.rgate) { m.rgB = add('mesh.rgate.b', N * SD, false); m.rgU = add('mesh.rgate.u', N * SD * SD, true); m.rgR = add('mesh.rgate.r', mesh.gateAll ? N * SD * N * SD : N * SD * SD, true);
+      m.rgB.w.fill(2); for (const p of [m.rgU, m.rgR]) { const sc = p === m.rgR && mesh.gateAll ? scale / Math.sqrt(N) : scale; for (let i = 0; i < p.n; i++) p.w[i] = (own() * 2 - 1) * sc; } } // starts mostly open (sigmoid(2) = 0.88)
     if (mesh.inject === 'all') { m.mInA = add('mesh.in.all', N * SD * SD, true); for (let i = 0; i < m.mInA.n; i++) m.mInA.w[i] = (own() * 2 - 1) * scale; }
     if (mesh.wide) { m.mInW = add('mesh.in.wide', d * N * SD, true); const sc = 1 / Math.sqrt(d); for (let i = 0; i < m.mInW.n; i++) m.mInW.w[i] = (own() * 2 - 1) * sc; }
     if (mesh.freeze) m.mW.frozen = true;
@@ -455,7 +456,8 @@ export function meshFwd(m, T, wantStats) {
       let src = cur;
       if (m.rgB) { src = C.src; const Rk = C.R.subarray((t * K + k) * NS, (t * K + k + 1) * NS);
         for (let n = 0; n < N; n++) for (let i = 0; i < SD; i++) { const gi = n * SD + i, bo = gi * SD; let z = m.rgB.w[gi];
-          for (let j = 0; j < SD; j++) z += inj[j] * m.rgU.w[bo + j] + cur[n * SD + j] * m.rgR.w[bo + j];
+          if (m.mesh.gateAll) { for (let j = 0; j < SD; j++) z += inj[j] * m.rgU.w[bo + j]; const ro = gi * NS; for (let j = 0; j < NS; j++) z += cur[j] * m.rgR.w[ro + j]; }
+          else for (let j = 0; j < SD; j++) z += inj[j] * m.rgU.w[bo + j] + cur[n * SD + j] * m.rgR.w[bo + j];
           const r = 1 / (1 + Math.exp(-z)); Rk[gi] = r; src[gi] = r * cur[gi]; } }
       for (let tg = 0; tg < N; tg++) {
         const off = tg * SD;
@@ -471,7 +473,7 @@ export function meshFwd(m, T, wantStats) {
             for (let id = 0; id < SD; id++) sum += src[so + id] * W[wo + id];
           }
           const y = Math.tanh(B[off + od] + sum * invN); Y[off + od] = y;
-          if (m.guB) { const gi = tg * SD + od, bo = gi * SD; let z = m.guB.w[gi]; for (let id = 0; id < SD; id++) z += inj[id] * m.guU.w[bo + id]; if (m.guR) for (let id = 0; id < SD; id++) z += cur[off + id] * m.guR.w[bo + id];
+          if (m.guB) { const gi = tg * SD + od, bo = gi * SD; let z = m.guB.w[gi]; for (let id = 0; id < SD; id++) z += inj[id] * m.guU.w[bo + id]; if (m.guR) { if (m.mesh.gateAll) { const ro = gi * NS; for (let j = 0; j < NS; j++) z += cur[j] * m.guR.w[ro + j]; } else for (let id = 0; id < SD; id++) z += cur[off + id] * m.guR.w[bo + id]; }
             const vu = 1 / (1 + Math.exp(-z)); C.G[(t * K + k) * NS + gi] = vu; nxt[off + od] = vu * cur[off + od] + (1 - vu) * y; continue; }
           nxt[off + od] = v * cur[off + od] + (1 - v) * y;
         }
@@ -570,7 +572,7 @@ export function meshBwd(m, T) {
             const dz = g * (cur[gi] - y) * vu * (1 - vu);
             m.guB.g[gi] += dz;
             for (let id = 0; id < SD; id++) { m.guU.g[bo + id] += dz * inj[id]; dinj[id] += dz * m.guU.w[bo + id]; }
-            if (m.guR) for (let id = 0; id < SD; id++) { m.guR.g[bo + id] += dz * cur[off + id]; dcur[off + id] += dz * m.guR.w[bo + id]; }
+            if (m.guR) { if (m.mesh.gateAll) { const ro = gi * NS; for (let j = 0; j < NS; j++) { m.guR.g[ro + j] += dz * cur[j]; dcur[j] += dz * m.guR.w[ro + j]; } } else for (let id = 0; id < SD; id++) { m.guR.g[bo + id] += dz * cur[off + id]; dcur[off + id] += dz * m.guR.w[bo + id]; } }
             const dpre = (1 - vu) * (1 - y * y) * g; gB[gi] += dpre; const dd = dpre * invN;
             if (m.mInW) C.dP[gi] += dd * Math.sqrt(N);
             if (m.mInA) { const wa = m.mInA.w, ga = m.mInA.g, ba = gi * SD, da = dd * Math.sqrt(N); for (let id = 0; id < SD; id++) { ga[ba + id] += da * inj[id]; dinj[id] += da * wa[ba + id]; } }
@@ -601,7 +603,8 @@ export function meshBwd(m, T) {
         const gi = n * SD + i, bo = gi * SD, r = Rk[gi], g = dsrc[gi];
         dcur[gi] += g * r; const dz = g * cur[gi] * r * (1 - r);
         m.rgB.g[gi] += dz;
-        for (let j = 0; j < SD; j++) { m.rgU.g[bo + j] += dz * inj[j]; dinj[j] += dz * m.rgU.w[bo + j]; m.rgR.g[bo + j] += dz * cur[n * SD + j]; dcur[n * SD + j] += dz * m.rgR.w[bo + j]; }
+        if (m.mesh.gateAll) { for (let j = 0; j < SD; j++) { m.rgU.g[bo + j] += dz * inj[j]; dinj[j] += dz * m.rgU.w[bo + j]; } const ro = gi * NS; for (let j = 0; j < NS; j++) { m.rgR.g[ro + j] += dz * cur[j]; dcur[j] += dz * m.rgR.w[ro + j]; } }
+        else for (let j = 0; j < SD; j++) { m.rgU.g[bo + j] += dz * inj[j]; dinj[j] += dz * m.rgU.w[bo + j]; m.rgR.g[bo + j] += dz * cur[n * SD + j]; dcur[n * SD + j] += dz * m.rgR.w[bo + j]; }
       }
       dnext.set(dcur);
     }
