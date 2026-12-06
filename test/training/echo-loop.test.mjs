@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 
 const E = '../../training/echo/';
 const { byId } = await import(E + 'domains.mjs');
@@ -75,7 +76,10 @@ test('a loop of neurons learns to repeat; its feedback is one-hot; restore() wip
 
 test('the extension builder runs the echo layer first: context, then snapshot', async (t) => {
   let ExtensionBuilder;
-  try { ({ ExtensionBuilder } = await import('../../extension-builder/builder.js')); } catch { t.skip('backend not built (dist/ missing)'); return; }
+  // builder.js imports the compiled core (models && skills/core/*.js), which only exists in dist/: load the built copy.
+  const built = new URL('../../dist/extension-builder/builder.js', import.meta.url);
+  if (!existsSync(built)) { t.skip('backend not built (run node scripts/build-backend.mjs)'); return; }
+  ({ ExtensionBuilder } = await import(built.href));
   const b = new ExtensionBuilder();
   const p = b.createProject('echo-first', 'first layer');
   assert.equal(b.getEchoLayer(p.id), null);
