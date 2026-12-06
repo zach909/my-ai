@@ -14,6 +14,7 @@
     "check:no-browser": "node scripts/check-no-browser.mjs",
     "build:native": "node scripts/build-native.mjs",
     "prepare": "node scripts/install-hooks.mjs",
+    "setup": "node scripts/setup.mjs",
     "lint:types": "tsc -p tsconfig.backend.json --noEmit",
     "lint": "npm run check:third-party && npm run check:no-browser && npm run lint:types",
     "test:smoke": "node scripts/build-backend.mjs && node test/smoke.mjs",
