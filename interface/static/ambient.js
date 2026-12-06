@@ -400,19 +400,23 @@
   var SHOW = [['rest', 6], ['spin', 6.5], ['flat', 2.6], ['gap', 0.9], ['warp', 5], ['hit', 1.1], ['title', 3.4], ['dive', 2.4]];
   var SHOW_LEN = 0; for (var q = 0; q < SHOW.length; q++) SHOW_LEN += SHOW[q][1];
   var showT = 0, showFlash = 0, showShake = 0, wave = -1;
-  var show = { phase: 'rest', p: 0, spin: 0, sx: 1, sy: 1, zoom: 1, scene: true, space: 0 };
+  var show = { phase: 'rest', p: 0, spin: 0, sx: 1, sy: 1, line: 1, zoom: 1, scene: true, space: 0 };
   function showStep(dt) {
     if (!reduce && agent.mode === 'alive') showT = (showT + dt) % SHOW_LEN; else showT = 0;
     var t = showT, k = 0;
     while (k < SHOW.length - 1 && t >= SHOW[k][1]) { t -= SHOW[k][1]; k++; }
     var p = clamp01(t / SHOW[k][1]), ph = SHOW[k][0];
-    show.phase = ph; show.p = p; show.spin = 0; show.sx = 1; show.sy = 1; show.zoom = 1; show.scene = true; show.space = 0;
+    show.phase = ph; show.p = p; show.spin = 0; show.sx = 1; show.sy = 1; show.line = 1; show.zoom = 1; show.scene = true; show.space = 0;
     if (ph === 'spin') show.spin = 22 * Math.pow(p, 2.2);
     else if (ph === 'flat') {
       show.spin = 22;
-      show.sy = 1 - 0.988 * ease(clamp01(p / 0.75));
-      show.sx = 1 - ease(clamp01((p - 0.7) / 0.3));
-      show.scene = show.sx > 0.002;
+      /* -.- : the ring goes edge on into a line while the sphere shrinks to a dot in the middle of it; then both go. */
+      var line = 1 - ease(clamp01((p - 0.75) / 0.25));
+      show.zoom = Math.max(0.001, (1 - 0.86 * ease(clamp01(p / 0.6))) * line);
+      show.sx = line / show.zoom;
+      show.sy = (1 - 0.995 * ease(clamp01(p / 0.6))) / show.zoom;
+      show.line = line;
+      show.scene = line > 0.002;
     } else if (ph === 'gap') { show.scene = false; show.space = ease(p); }
     else if (ph === 'warp' || ph === 'hit' || ph === 'title') { show.scene = false; show.space = 1; }
     else if (ph === 'dive') {
@@ -512,7 +516,7 @@
     var halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.2);
     halo.addColorStop(0, 'rgba(255,170,150,.45)'); halo.addColorStop(1, 'rgba(255,170,150,0)');
     ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.2832); ctx.fill();
-    var tilt = 0.32 + Math.sin(tt * 2.1) * 0.08, rot = Math.sin(tt * 1.3) * 0.25, rr = r * 1.38;
+    var tilt = 0.05 + Math.sin(tt * 2.1) * 0.02, rot = Math.sin(tt * 1.3) * 0.06, rr = r * 2.1;
     ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5, r * 0.2);
     ctx.strokeStyle = 'rgb(170,82,68)';
     ctx.beginPath(); ctx.ellipse(x, y, rr, rr * tilt, rot, Math.PI, 2 * Math.PI); ctx.stroke();
@@ -567,7 +571,7 @@
     }
     if (ph === 'flat' && p > 0.4) {
       /* Edge on: one bright line that thins, then a point, then nothing. */
-      var half = ringR * show.sx, a = clamp01((p - 0.4) / 0.2);
+      var half = ringR * show.line, a = clamp01((p - 0.4) / 0.2);
       var line = ctx.createLinearGradient(cx - half, cy, cx + half, cy);
       line.addColorStop(0, 'rgba(255,226,214,0)'); line.addColorStop(0.5, 'rgba(255,240,232,' + a.toFixed(3) + ')'); line.addColorStop(1, 'rgba(255,226,214,0)');
       ctx.fillStyle = line; ctx.fillRect(cx - half, cy - 1.5, half * 2, 3);
@@ -636,7 +640,7 @@
     var homeR = SPHERE * (FOCAL / DIST);
     if (show.scene) {
       ctx.save();
-      if (show.sx !== 1 || show.sy !== 1 || show.zoom !== 1) { ctx.translate(cx, cy); ctx.scale(show.sx * show.zoom, show.sy * show.zoom); ctx.translate(-cx, -cy); }
+      if (show.zoom !== 1) { ctx.translate(cx, cy); ctx.scale(show.zoom, show.zoom); ctx.translate(-cx, -cy); }
       home();
       ctx.restore();
       ctx.globalAlpha = 1;
@@ -669,7 +673,7 @@
       var x = px[i], y = py[i], z = pz[i];
       var X = m00 * x + m01 * y + m02 * z, Y = m10 * x + m11 * y + m12 * z, Z = m20 * x + m21 * y + m22 * z;
       var d = DIST - Z, k = FOCAL / d;
-      sx[i] = cx + X * k; sy[i] = cy - Y * k; sz[i] = Z; sd[i] = k;
+      sx[i] = cx + X * k * show.sx; sy[i] = cy - Y * k * show.sy; sz[i] = Z; sd[i] = k;
     }
     /* Insertion sort, far to near: the order barely changes between frames, so this is close to linear. */
     for (var u = 1; u < M; u++) {
