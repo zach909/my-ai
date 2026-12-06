@@ -304,6 +304,12 @@ export class OpenBrain {
         const info = await this.call<Record<string, unknown>>({ type: "load", dir: choice.dir, threads, maxContext });
         this.status = { state: "ready", model: choice.id, detail: "ready", info };
         log(`ready: ${JSON.stringify(info)}`);
+        // What others taught Kimi on their computers (shared-learning.ts): each skill is checked here before use.
+        if (process.env.NEUROCLAW_SHARED_SKILLS !== "off" && !choice.entry) {
+          this.call<{ installed: number; refused: number }>({ type: "shared-receive", model: choice.id }, log)
+            .then((r) => { if (r.installed) log(`shared skills: ${r.installed} installed, ${r.refused} left out`); })
+            .catch((err) => log(`shared skills not received: ${err instanceof Error ? err.message : String(err)}`));
+        }
         return true;
       } catch (err) {
         this.status = { state: "failed", model: choice.id, detail: err instanceof Error ? err.message : String(err) };
@@ -363,6 +369,24 @@ export class OpenBrain {
    * background (installed only if it answers held-out questions better).
    * NEUROCLAW_NET_SKILLS=off turns this off. Returns the note kept, if any.
    */
+  /**
+   * Share a skill the AI just grew, only when the person turned sharing on
+   * (NEUROCLAW_SHARE_LEARNING=on) and gave a GitHub token of theirs
+   * (NEUROCLAW_GITHUB_TOKEN). Numbers only; see shared-learning.ts.
+   */
+  private async shareIfOn(name: string): Promise<void> {
+    const token = process.env.NEUROCLAW_GITHUB_TOKEN;
+    if (process.env.NEUROCLAW_SHARE_LEARNING !== "on" || !token || !this.choice) return;
+    try {
+      const { listNetSkills } = await import("./net-skills.js");
+      const { shareSkill } = await import("./shared-learning.js");
+      const skill = listNetSkills(this.choice.dir).find((s) => s.info.name === name);
+      if (skill) console.log(`[net skill] shared: ${await shareSkill(skill, this.choice.id, { token })}`);
+    } catch (err) {
+      console.warn(`[net skill] not shared: ${(err as Error).message}`);
+    }
+  }
+
   noticeMessage(text: string): string | null {
     if (/^(0|off|false|no)$/i.test(process.env.NEUROCLAW_NET_SKILLS ?? "") || !this.choice) return null;
     const note = noteFromMessage(text);
@@ -383,6 +407,7 @@ export class OpenBrain {
           // Notes are used once either way; ones that did not take are kept in a separate file to try again with more.
           writeFileSync(file, "");
           if (!r.installed) appendFileSync(path.join(this.choice!.dir, "net-skill-notes-unlearned.txt"), notes.join("\n") + "\n");
+          else void this.shareIfOn(name);
         })
         .catch((err) => console.warn(`[net skill] not made: ${(err as Error).message}`))
         .finally(() => { this.growing = false; });

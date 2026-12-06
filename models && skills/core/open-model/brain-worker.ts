@@ -9,6 +9,7 @@
  *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
  *               { type: "netskills", id }                          list them
  *               { type: "netskill-switch", id, name, enabled }
+ *               { type: "shared-receive", id, model }                skills others shared on GitHub, checked here first
  * Messages out: { type: "loaded", info } | { type: "text", id, text }
  *               { type: "done", id, result } | { type: "error", id?, message }
  *
@@ -20,6 +21,7 @@ import { OpenModel, type SampleOptions } from "./model.js";
 import { chatIds, cleanReply, type ChatTurn } from "./chat-format.js";
 import { convertGgufToText, isModelFolder } from "./text-weights.js";
 import { KimiLinearModel } from "./kimi-model.js";
+import { receiveSharedSkills } from "./shared-learning.js";
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
@@ -67,6 +69,13 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     }
     if (msg.type === "score") {
       parentPort!.postMessage({ type: "done", id: msg.id, result: model.score(msg.text as string) });
+      return;
+    }
+    if (msg.type === "shared-receive") {
+      const id = msg.id!;
+      receiveSharedSkills(model, modelDir, msg.model as string, { log: (line) => parentPort!.postMessage({ type: "text", id, text: line + "\n" }) })
+        .then((result) => parentPort!.postMessage({ type: "done", id, result }))
+        .catch((err) => parentPort!.postMessage({ type: "error", id, message: err instanceof Error ? err.message : String(err) }));
       return;
     }
     if (msg.type === "netskills") {
