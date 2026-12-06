@@ -24,6 +24,10 @@ import path from 'node:path';
 import { dist } from './helpers.mjs';
 
 const { createKernel, GROUP } = await import(dist('models && skills/core/open-model/kernel.js'));
+const { loadNativeAddon, nativeAddonError } = await import(dist('models && skills/core/open-model/native-addon.js'));
+// The Rust kernel is built with rustc the first time it is needed; without rustc the WebAssembly one stands in.
+const NATIVE = loadNativeAddon() ? loadNativeAddon().kind() : null;
+if (!NATIVE) console.log(`# Rust kernel not in use: ${nativeAddonError()}`);
 const { readGguf, readTensorF32, GGML_TYPE } = await import(dist('models && skills/core/open-model/gguf.js'));
 const { convertGgufToText, readVector, quantizeRows, writeMatrix, readMatrixInto } = await import(dist('models && skills/core/open-model/text-weights.js'));
 const { PieceTable } = await import(dist('models && skills/core/open-model/tokenizer.js'));
@@ -193,11 +197,11 @@ tinyModel(moeFile, { experts: 4, used: 2 });
 convertGgufToText(moeFile, moeDir, 'test moe');
 process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 
-test('the WebAssembly kernel computes exactly what plain JavaScript does', () => {
-  const rows = 96, cols = 128, ntok = 3;
+test('the Rust and WebAssembly kernels compute exactly what plain JavaScript does', () => {
+  const rows = 97, cols = 128, ntok = 3;
   const results = [];
-  for (const forceJs of [false, true]) {
-    const k = createKernel(1 << 20, { forceJs });
+  for (const opts of [{ wasm: true }, { forceJs: true }, {}]) {
+    const k = createKernel(1 << 20, opts);
     const I8 = new Int8Array(k.memory.buffer), F = new Float32Array(k.memory.buffer);
     const r = rng(3);
     const w = 0, s = rows * cols, xq = s + (rows * cols / GROUP) * 4, xs = xq + ntok * cols, y = xs + (ntok * cols / GROUP) * 4;
@@ -211,6 +215,9 @@ test('the WebAssembly kernel computes exactly what plain JavaScript does', () =>
   assert.equal(results[0].kind, 'wasm-simd', 'Node has WebAssembly SIMD, so the fast kernel must be the one in use');
   assert.equal(results[1].kind, 'javascript');
   for (let i = 0; i < results[0].y.length; i++) assert.ok(Math.abs(results[0].y[i] - results[1].y[i]) < 1e-4, `output ${i} differs`);
+  // The default is the Rust kernel when it built, and it matches WebAssembly bit for bit.
+  assert.equal(results[2].kind, NATIVE ?? 'wasm-simd');
+  assert.deepEqual(results[2].y, results[0].y, 'the Rust kernel gives exactly the WebAssembly results');
 });
 
 test('a model file round-trips through the reader and the text weights', () => {
@@ -253,7 +260,7 @@ test('the piece table turns text into pieces and back, and typed markers stay te
 test('the runner gives the same pieces with or without the kernel, threads, or its cache', () => {
   const prompt = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40];
   const runs = [];
-  for (const opts of [{ threads: 1 }, { threads: 1, forceJs: true }, { threads: 2 }]) {
+  for (const opts of [{ threads: 1, wasm: true }, { threads: 1, forceJs: true }, { threads: 2, wasm: true }, { threads: 1 }, { threads: 3 }]) {
     const m = new OpenModel(modelDir, opts);
     const a = m.generate(prompt, { maxTokens: 12, temperature: 0, repeatPenalty: 1 });
     const again = m.generate(prompt, { maxTokens: 12, temperature: 0, repeatPenalty: 1 });
@@ -269,6 +276,10 @@ test('the runner gives the same pieces with or without the kernel, threads, or i
   assert.equal(runs[0].n, 12);
   assert.equal(runs[1].text, runs[0].text);
   assert.equal(runs[2].text, runs[0].text);
+  // the default kernel (Rust when it built), alone and split across helper threads
+  assert.equal(runs[3].kind, NATIVE ?? 'wasm-simd');
+  assert.equal(runs[3].text, runs[0].text);
+  assert.equal(runs[4].text, runs[0].text);
 });
 
 test('chat history from the page comes back as clean turns', () => {

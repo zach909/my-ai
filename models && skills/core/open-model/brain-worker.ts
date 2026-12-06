@@ -18,7 +18,8 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { OpenModel, type SampleOptions } from "./model.js";
 import { chatIds, cleanReply, type ChatTurn } from "./chat-format.js";
-import { convertGgufToText } from "./text-weights.js";
+import { convertGgufToText, isModelFolder } from "./text-weights.js";
+import { KimiLinearModel } from "./kimi-model.js";
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
@@ -39,7 +40,9 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (msg.type === "load") {
       model?.close();
       const t0 = Date.now();
-      model = new OpenModel(msg.dir as string, { threads: msg.threads as number | undefined, maxContext: msg.maxContext as number | undefined });
+      const o = { threads: msg.threads as number | undefined, maxContext: msg.maxContext as number | undefined };
+      // A folder of Kimi's own files (config.json + tiktoken.model) runs on kimi-model.ts.
+      model = isModelFolder(msg.dir as string) ? new OpenModel(msg.dir as string, o) : (new KimiLinearModel(msg.dir as string, o) as unknown as OpenModel);
       modelDir = msg.dir as string;
       attachNetSkills(model, modelDir);
       parentPort!.postMessage({
@@ -52,7 +55,8 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (msg.type === "chat") {
       const id = msg.id!;
       const o = (msg.options ?? {}) as SampleOptions & { deadline?: number; think?: boolean };
-      const ids = chatIds(model.pieces, msg.turns as ChatTurn[], { think: o.think });
+      const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
+      const ids = own ? own.call(model, msg.turns as ChatTurn[]) : chatIds(model.pieces, msg.turns as ChatTurn[], { think: o.think });
       const result = model.generate(ids, {
         ...o,
         onText: (text) => parentPort!.postMessage({ type: "text", id, text }),

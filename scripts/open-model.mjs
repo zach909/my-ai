@@ -8,6 +8,14 @@
  *   bun scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
  *   bun scripts/open-model.mjs chat "your message"            one reply, with timings
  *   bun scripts/open-model.mjs bench                          speed and a sanity score
+ *   bun scripts/open-model.mjs get [--convert] [--experts q4|q2]
+ *        Get the AI: the small Kimi (Moonlight 16B-A3B by Moonshot AI, MIT),
+ *        from this repo's GitHub release (4-bit islands, about 14 GB in parts
+ *        under 2 GB). Shrinks to 2-bit from Moonshot's own files instead when
+ *        the disk is short. Stop any time; run again to carry on. Once got,
+ *        it is the app's AI.
+ *   bun scripts/open-model.mjs pack <model folder> <out folder>   pack text weights into release parts
+ *   bun scripts/open-model.mjs score [text]                   score text with the chosen model (lower is better)
  *   bun scripts/open-model.mjs kimi [folder] [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
  *        Kimi K3.1 Pro, read by byte range while it downloads and written as
  *        text islands (default folder: where the app looks for it). The
@@ -77,6 +85,42 @@ if (cmd === 'status') {
   }
   console.log(`  ${JSON.stringify(brain.getStatus().info)}`);
   await brain.close();
+} else if (cmd === 'get') {
+  const { getSmallKimi } = await load('kimi-get');
+  const { smallKimiDir } = await load('open-brain');
+  const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
+  const t0 = Date.now();
+  const r = await getSmallKimi({
+    out: smallKimiDir(),
+    convert: args.includes('--convert'),
+    experts: ['q8', 'q4', 'q2'].includes(opt('experts')) ? opt('experts') : 'auto',
+    from: opt('from'),
+    log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
+  });
+  console.log(r.how === 'already' ? `the small Kimi is already here (${smallKimiDir()})` : `got the small Kimi (${r.how}, islands ${r.format}) in ${smallKimiDir()}; it is now the app's AI`);
+} else if (cmd === 'pack') {
+  const [dir, outDir] = args;
+  if (!dir || !outDir) { console.error('usage: pack <model folder> <out folder>'); process.exit(2); }
+  const { packWeights } = await load('kimi-get');
+  console.log(await packWeights(path.resolve(dir), path.resolve(outDir), { onPart: (f, p) => log(`${p.name}: ${(p.bytes / 1e9).toFixed(2)} GB, ${p.files} files`) }));
+} else if (cmd === 'score') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const { isModelFolder } = await load('text-weights');
+  const text = args.join(' ') || 'The capital of France is Paris. Water boils at one hundred degrees Celsius at sea level. The quick brown fox jumps over the lazy dog.';
+  const t0 = Date.now();
+  let model;
+  if (isModelFolder(choice.dir)) { const { OpenModel } = await load('model'); model = new OpenModel(choice.dir, {}); }
+  else { const { KimiLinearModel } = await load('kimi-model'); model = new KimiLinearModel(choice.dir, {}); }
+  console.log(`${choice.id} loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  const t1 = Date.now();
+  const r = model.score(text);
+  console.log(`score: ${r.nll.toFixed(3)} nats per piece over ${r.pieces} pieces (${((Date.now() - t1) / 1000).toFixed(1)} s)`);
+  if (model.chatIds) {
+    const g = model.generate(model.chatIds([{ role: 'user', content: 'What is the capital of France? Answer in one sentence.' }]), { maxTokens: 24, temperature: 0 });
+    console.log(`reply: ${g.text.trim()} [${g.newTokens} pieces at ${(g.newTokens / Math.max(0.001, g.decodeMs / 1000)).toFixed(2)}/s]`);
+  }
+  model.close();
 } else if (cmd === 'kimi') {
   const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
   const out = args[0] && !args[0].startsWith('--') ? path.resolve(args[0]) : path.join(modelsRoot(), 'kimi-k3.1-pro');

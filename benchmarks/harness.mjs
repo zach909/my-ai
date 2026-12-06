@@ -466,6 +466,10 @@ const ROUNDS = {
       const out = { 'G0+gw': f(32, 8, 8, 128), 'G0+gw-d28': f(28, 8, 8, 112), 'G0+gw-SD7': f(32, 8, 7, 128), 'G0+gw-N7': f(32, 7, 8, 128) };
       for (const [d, h, H] of [[36, 144, 52], [40, 80, 56], [32, 128, 64], [36, 144, 56], [40, 160, 48]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
       return out; },
+    // Round 16: with wide input every neuron already reads the byte, so the driven neuron (its state overwritten by the input each byte)
+    // only spends 1 of 8 neurons on a copy of the input. drive 0 frees it for memory. Also gates that start more closed to change (0.7).
+    16: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'G1-drive0': f(32, 8, 8, 128, { drive: 0 }), 'G1-drive0-SD7': f(32, 8, 7, 128, { drive: 0 }), 'G1-gi0.7': f(32, 8, 8, 128, { gateInit: 0.7 }), 'G1-drive0-gi0.7': f(32, 8, 8, 128, { drive: 0, gateInit: 0.7 }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {

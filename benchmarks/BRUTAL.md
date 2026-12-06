@@ -293,3 +293,21 @@ and the trimmed 33k meshes are 0.064 to 0.072 behind. GRU shapes of almost the s
 
 **After 14 rounds:** the best mesh went from 2.239 (round 1 base, level 3) to 2.022, a large improvement, but the GRU improves just as
 much from the same parameters. The gap to the best same-size GRU has stayed between 0.05 and 0.10 since round 4. The sealed test stays unspent.
+
+### Round 15: gates that read the byte embedding (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Hypothesis: the mesh's gates read the 8-value injection, while a GRU's gates read the full input. New opt-in flag `gateWide` (off by
+default, gradient-checked): each gate also reads the full byte embedding through its own d x (N x SD) map. G0 = round 13's G without
+inject-all and self blocks (36,128 params, 2.0258). Five more GRU shapes (38k-41k) extend the frontier past the largest arm.
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| G0 (round 13) | 36,128 | 2.0258 | 1.9746 | +0.051 |
+| G0 + gateWide, 7 state values | 36,144 | 2.0218 | 1.9746 | +0.047 |
+| G0 + gateWide, embedding 28 | 35,924 | 2.0332 | 1.9746 | +0.059 |
+| G0 + gateWide, 7 neurons | 36,232 | 2.0346 | 1.9746 | +0.060 |
+| G0 + gateWide | 40,224 | **1.9895** | 1.9476 (39,456) | **+0.042** |
+
+**At equal size gateWide does not help** (2.0218 vs 2.0258, inside the ~0.01 noise between rounds). The full-size arm is the best mesh
+so far (1.9895) and the smallest gap so far (+0.042), but that gain comes from 4,000 more parameters, and the GRU frontier also keeps
+falling (1.948 at 39k). After 15 rounds the mesh is 0.04 to 0.06 behind the best GRU at its size.

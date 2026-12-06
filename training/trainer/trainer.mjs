@@ -31,7 +31,9 @@ export const DEFAULTS = {
   minGainAcc: 0.02, minGainLoss: 0.004,   // what counts as "better" on the chosen track
   tolAcc: 0.04, tolLoss: 0.02,            // how much worse any other track may get
   masteredAt: 0.95,      // val accuracy that unlocks the next level
+  minValN: 12,           // a task level with fewer held-out questions than this is skipped (too small to measure)
   plateauAfter: 12,
+  minLrScale: 1 / 16,   // the step size halves on each stall, down to this share of lr; a stall there is a plateau
   workers: undefined,   // worker threads; default: one per CPU core (1 = no workers, everything on this thread)
 };
 
@@ -109,7 +111,11 @@ export class Trainer {
   }
   pick() {
     let best = null, bp = -Infinity;
-    for (const t of this.tracks) { const p = this.priority(t); if (p > bp) { bp = p; best = t; } }
+    for (const t of this.tracks) {
+      const v = this.state.tracks[t.id].val;
+      if (v && t.kind === 'task' && v.n < this.o.minValN) continue;   // too few held-out questions to measure, even at its top level
+      const p = this.priority(t); if (p > bp) { bp = p; best = t; }
+    }
     return best;
   }
 
@@ -137,18 +143,29 @@ export class Trainer {
     return r.done ? null : { input: r.value.input, target: r.value.target };
   }
   async trainBatch(items) { return this.pool ? this.pool.trainBatch(items, this.lrNow()) : this.model.trainBatch(items, this.lrNow()); }
-  lrNow() { const s = this.model.step; return this.o.lr * Math.min(1, (s + 1) / this.o.warmup); }
+  /** Step size: warm-up, then the base rate times lrScale, which halves each time progress stalls (see round()). */
+  lrNow() { const s = this.model.step; return this.o.lr * (this.state.lrScale ?? 1) * Math.min(1, (s + 1) / this.o.warmup); }
 
   /** Make sure every track has a validation score (the first round's "before"). */
   async measureAll() {
-    const out = await this.evaluateMany(this.tracks, 'val');
-    for (const t of this.tracks) this.state.tracks[t.id].val = out[t.id];
+    let out;
+    for (let pass = 0; pass < 8; pass++) {
+      out = await this.evaluateMany(this.tracks, 'val');
+      for (const t of this.tracks) this.state.tracks[t.id].val = out[t.id];
+      // A level whose whole example space is so small that only a handful of questions are held out cannot be measured
+      // (one question flips the score by 20-50%). Such a level moves straight up to the next one.
+      const tiny = this.tracks.filter((t) => t.kind === 'task' && out[t.id].n < this.o.minValN && this.state.tracks[t.id].level + 1 < t.levels);
+      if (!tiny.length) break;
+      for (const t of tiny) { const st = this.state.tracks[t.id]; st.level++; st.progress = 0; st.boredom = 1; this.log({ note: `${t.id}: level ${st.level - 1} holds out only ${out[t.id].n} questions, too few to measure; moved to level ${st.level}` }); }
+    }
     return out;
   }
 
   async round() {
     if (this.tracks.some((t) => !this.state.tracks[t.id].val)) await this.measureAll();
-    const track = this.pick(), st = this.state.tracks[track.id];
+    const track = this.pick();
+    if (!track) throw new Error('no track has enough held-out examples to measure (see minValN)');
+    const st = this.state.tracks[track.id];
     const before = Object.fromEntries(this.tracks.map((t) => [t.id, this.state.tracks[t.id].val]));
     const snap = this.model.snapshot();
     const streams = new Map(), t0 = Date.now();
@@ -161,7 +178,7 @@ export class Trainer {
     const g = this.gain(track, before[track.id], after[track.id]);
     // Harm, in units of each track's tolerance. A small slip on one track is allowed when the other tracks gained more
     // than it in total (learning shared structure moves everything a little); a slip of 3 tolerances or more never is.
-    const others = this.tracks.filter((t) => t !== track && Number.isFinite(before[t.id]?.score) && Number.isFinite(after[t.id]?.score));
+    const others = this.tracks.filter((t) => t !== track && Number.isFinite(before[t.id]?.score) && Number.isFinite(after[t.id]?.score) && !(t.kind === 'task' && before[t.id].n < this.o.minValN));
     const rel = new Map(others.map((t) => [t, this.gain(t, before[t.id], after[t.id]) / this.tol(t, before[t.id])]));
     const net = [...rel.values()].reduce((a, b) => a + b, 0);
     const hurt = others.filter((t) => rel.get(t) < -1 && (net < 0 || rel.get(t) <= -3));
@@ -176,6 +193,13 @@ export class Trainer {
       this.model.restore(snap);
       st.boredom *= 0.5; st.progress *= 0.7;
       this.state.quietRounds++;
+      // Stalled at this step size: halve it and keep going (smaller steps often find gains bigger ones jump over).
+      // Only when it is already at the floor does a stall count as a real plateau.
+      if (this.state.quietRounds >= this.o.plateauAfter && (this.state.lrScale ?? 1) > this.o.minLrScale) {
+        this.state.lrScale = (this.state.lrScale ?? 1) / 2; this.state.quietRounds = 0;
+        for (const t of this.tracks) { const s = this.state.tracks[t.id]; s.boredom = 1; }
+        this.lrHalved = true;
+      }
     }
     for (const t of this.tracks) { const s = this.state.tracks[t.id]; if (t !== track) s.boredom = Math.min(1, s.boredom * 1.15); }
     let unlocked = null;
@@ -190,7 +214,9 @@ export class Trainer {
       gain: +g.toFixed(4), verdict: keep ? 'kept' : 'rolled back',
       reason: keep ? 'better on held-out validation, nothing else worse' : g < this.minGain(track) ? `not better by ${this.minGain(track)}` : `made worse: ${hurt.map((t) => t.id).join(', ')}`,
       ...(unlocked != null ? { unlockedLevel: unlocked } : {}), modelStep: this.model.step,
+      ...(this.lrHalved ? { lrHalvedTo: +(this.o.lr * this.state.lrScale).toFixed(6) } : {}),
     };
+    this.lrHalved = false;
     appendFileSync(this.files.ledger, JSON.stringify(entry) + '\n');
     this.saveState();
     this.log(entry);
