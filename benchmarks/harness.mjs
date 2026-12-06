@@ -458,6 +458,14 @@ const ROUNDS = {
       const g0 = modelSet(f(32, 8, 8, 128, { inject: 'drive', self: true }), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
       const out = {}; for (const [d, h, H] of [[32, 96, 48], [32, 64, 56], [36, 108, 44], [32, 128, 48], [40, 80, 44], [28, 112, 60], [32, 96, 56], [36, 144, 44], [32, 128, 56], [36, 144, 48], [32, 128, 60]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
       return out; },
+    // Round 15: the mesh's gates read the 8-value injection, a GRU's gates read the full input. gateWide adds a d x (N*SD) map from the
+    // byte embedding to each gate. G0 = round 13's G without inject-all and self blocks (36,128 params, val 2.0258). Three arms shrink
+    // G0 + gateWide back to G0's size; five more GRU shapes (38k-41k) extend the frontier past the largest arm.
+    15: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      const out = { 'G0+gw': f(32, 8, 8, 128), 'G0+gw-d28': f(28, 8, 8, 112), 'G0+gw-SD7': f(32, 8, 7, 128), 'G0+gw-N7': f(32, 7, 8, 128) };
+      for (const [d, h, H] of [[36, 144, 52], [40, 80, 56], [32, 128, 64], [36, 144, 56], [40, 160, 48]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
+      return out; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
