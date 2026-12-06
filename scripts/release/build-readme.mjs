@@ -241,10 +241,14 @@ files['docs/media/private.svg'] = card({
 }
 
 // ---- download buttons: images, because GitHub cannot style a link in README.md ----
-// Only files that really exist get a button. Desktop and Chrome installers are not published yet (the GitHub
-// releases hold the three Android .apk files only); add their buttons back when a release carries them.
+// Only files that really exist get a button. The desktop, Chrome and newest Android files come from the newest
+// published release under fixed names (scripts/release/latest-aliases.mjs), so one link always gets the newest build.
 const BUTTONS = [
   ['android-apk', 'Download .apk', true],
+  ['linux-deb', 'Linux .deb', true],
+  ['windows-exe', 'Windows .exe', true],
+  ['macos-dmg', 'macOS .dmg', true],
+  ['chrome-zip', 'Chrome .zip', true],
   ['source-zip', 'Source code .zip', false],
 ];
 for (const [id, label, primary] of BUTTONS) {
@@ -260,12 +264,17 @@ for (const [id, label, primary] of BUTTONS) {
 }
 
 // ---- the HTML README ----
-// Real files only (checked against the repository's releases): the three Android .apk files and the source archive.
+// Real files only: the newest published release (fixed names from latest-aliases.mjs), the three older Android
+// .apk files, and the source archive.
 const REL = `${APP_URL}/releases/download`;
+const LATEST = `${APP_URL}/releases/latest/download`;
 const downloads = [
-  ['Android', 'Sideload the .apk', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`], ['older build .apk', `${REL}/neuroclaw-android-old.apk/old.apk`], ['website wrapper .apk', `${REL}/neuroclaw-android-website.apk/website.apk`]]],
-  ['Source code', 'Run it with npm run app on Linux (Debian)', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
-  ['Linux, Windows, macOS, Chrome', 'No installer is published yet. Run it from source.', []],
+  ['Linux', 'Debian and Ubuntu .deb, or .tar.gz for any distribution', [['.deb', `${LATEST}/neuroclaw-linux-x64.deb`], ['.tar.gz', `${LATEST}/neuroclaw-linux-x64.tar.gz`]]],
+  ['Windows', 'Installer .exe, or a .zip to run in place', [['.exe', `${LATEST}/neuroclaw-windows-x64.exe`], ['.zip', `${LATEST}/neuroclaw-windows-x64.zip`]]],
+  ['macOS', 'Apple silicon. Unsigned: right-click the app and choose Open the first time', [['.dmg', `${LATEST}/neuroclaw-macos-arm64.dmg`], ['.zip', `${LATEST}/neuroclaw-macos-arm64.zip`]]],
+  ['Android', 'Sideload the .apk', [['.apk', `${LATEST}/neuroclaw-android-any.apk`], ['older build .apk', `${REL}/neuroclaw-android-old.apk/old.apk`], ['website wrapper .apk', `${REL}/neuroclaw-android-website.apk/website.apk`]]],
+  ['Chrome', 'Load it unpacked from chrome://extensions', [['.zip', `${LATEST}/neuroclaw-chrome-extension.zip`]]],
+  ['Source code', 'Run it with npm run app', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
 ];
 const features = [
   ['mesh', 'Neural mesh', 'Neurons linked through hubs that relay each signal, which you can watch travel.'],
