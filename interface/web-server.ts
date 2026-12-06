@@ -90,6 +90,7 @@ import { startBackgroundHives } from '../models && skills/core/hive-background.j
 import { titleGroupsWithAgent } from '../models && skills/core/agent-organizer.js';
 import { getRemoteAccessStore, readCookie, RemoteAccessError, SESSION_COOKIE, SESSION_TTL_MS, MIN_PASSWORD_LENGTH } from '../models && skills/core/remote-access.js';
 import { graftNetSkill, graftedSkills, type SkillNeuron } from '../models && skills/core/net-skill-graft.js';
+import { openBrain, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
   STORE_KIND_LABELS,
@@ -2330,6 +2331,12 @@ export class WebServer {
     // start() itself (every short-lived NeuroclawRunner instance calls
     // start() too, and most never call stop()).
     this.runner.startContinuous();
+    // The open model (core/open-model/open-brain.ts): load it, downloading and converting the weights
+    // the first time, in the background. Chat answers through the mesh until it is ready.
+    // NEUROCLAW_OPEN_MODEL=off turns it off; NEUROCLAW_OPEN_MODEL_DOWNLOAD=0 never downloads by itself.
+    if (!process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+      void openBrain().prepare({ log: (line) => console.log(`[open model] ${line}`) });
+    }
     // Store content lives on its own branch now (store-sync.ts), not with
     // the app's own code -- a plain checkout of this branch does not bring
     // the catalogue along anymore, so this pulls it before anything below
@@ -5068,7 +5075,41 @@ export class WebServer {
           hyperPatterns: status.llm.hyperPatternsSeen ?? 0,
           rlmExploration: (status.llm.rlmExplorationRate * 100).toFixed(1) + '%',
         },
+        // The open model that writes chat replies when it is ready (core/open-model/open-brain.ts).
+        openModel: openBrain().getStatus(),
       });
+      return;
+    }
+
+    // GET /api/open-model: is the open model ready, downloading, converting, off?
+    // POST /api/open-model/prepare: download (if needed) and load it now.
+    if (pathname === '/api/open-model' && method === 'GET') {
+      this.sendJson(res, { ...openBrain().getStatus(), catalog: OPEN_MODEL_CATALOG });
+      return;
+    }
+    // Net skills on the open model (core/open-model/net-skills.ts): added-on neurons the model makes from notes.
+    // GET lists them; POST { name, notes: string[], about? } makes one (installed only if it helps);
+    // POST /api/open-model/net-skills/switch { name, enabled } turns one on or off.
+    if (pathname === '/api/open-model/net-skills' && method === 'GET') {
+      try { this.sendJson(res, { skills: await openBrain().netSkills() }, 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 500); }
+      return;
+    }
+    if (pathname === '/api/open-model/net-skills' && method === 'POST') {
+      const body = await this.parseBody(req, 256 * 1024).catch(() => null) as { name?: unknown; notes?: unknown; about?: unknown } | null;
+      const notes = Array.isArray(body?.notes) ? body!.notes.filter((n): n is string => typeof n === 'string' && n.trim().length > 0).slice(0, 200) : [];
+      if (typeof body?.name !== 'string' || !body.name.trim() || notes.length === 0) { this.sendJson(res, { error: 'give a name and some notes' }, 400); return; }
+      try { this.sendJson(res, await openBrain().makeNetSkill(body.name, notes, typeof body.about === 'string' ? body.about : ''), 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 503); }
+      return;
+    }
+    if (pathname === '/api/open-model/net-skills/switch' && method === 'POST') {
+      const body = await this.parseBody(req, 256 * 1024).catch(() => null) as { name?: unknown; enabled?: unknown } | null;
+      if (typeof body?.name !== 'string' || typeof body.enabled !== 'boolean') { this.sendJson(res, { error: 'give a name and enabled true or false' }, 400); return; }
+      try { this.sendJson(res, await openBrain().switchNetSkill(body.name, body.enabled), 200); } catch (err) { this.sendJson(res, { error: (err as Error).message }, 503); }
+      return;
+    }
+    if (pathname === '/api/open-model/prepare' && method === 'POST') {
+      void openBrain().prepare({ allowDownload: true, log: (line) => console.log(`[open model] ${line}`) });
+      this.sendJson(res, openBrain().getStatus(), 202);
       return;
     }
 
