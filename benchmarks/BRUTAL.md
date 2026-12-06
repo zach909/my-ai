@@ -219,3 +219,25 @@ the per-neuron gates make the sparse meshes bigger, so they are matched to stron
 
 **One tick per byte is the best mesh yet** (2.147, 0.019 better than two ticks, at half the mesh compute) and the smallest honest gap
 so far (+0.066 against the best GRU at or below its size). It is still nowhere near a win, so the second sealed test stays unspent.
+
+### Round 11: building on one tick per byte (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Base B1 = B with one tick per byte (round 10's best).
+
+| arm | params | mesh val | mesh - matched GRU | mesh - best GRU at or below its bits |
+|---|---|---|---|---|
+| B1 | 26,144 | 2.1544 | +0.067 | +0.100 |
+| B1 + wide input + all-neuron readout | 29,984 | **2.0905** | +0.079 | +0.058 |
+| B1, 6 neurons x 10 values | 26,204 | 2.1588 | +0.072 | +0.104 |
+| B1 without self blocks | 25,632 | 2.1587 | +0.104 | +0.104 |
+| B1, embedding 28 | 22,836 | 2.1850 | +0.084 | +0.084 |
+
+**The best mesh yet is B1 + wide + concat (2.0905)**, but a GRU of the same size scores 2.011, and the best GRU at or below its size
+scores 2.033. No arm in this round got closer to the GRU than the earlier rounds.
+
+**Two cautions.** B1 is the same configuration as round 10's B-K1, yet scored 2.1544 here against 2.1465 there, so differences under
+about 0.01 between arms are noise. And a GRU shape found this round (d 28, H 42, 25,662 params, 2.055) beats every earlier GRU at
+that size, which widened the honest gap for the 26k meshes to about 0.10.
+
+**After 11 rounds the gap to a same-size GRU stays at 0.06 to 0.10 nats/byte on validation**, whatever the mesh change. The second
+sealed test stays unspent.
