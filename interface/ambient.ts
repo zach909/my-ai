@@ -602,16 +602,26 @@ export const AMBIENT_JS = String.raw`(function () {
     var halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.2);
     halo.addColorStop(0, 'rgba(255,170,150,.45)'); halo.addColorStop(1, 'rgba(255,170,150,0)');
     ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.2832); ctx.fill();
-    var tilt = 0.05 + Math.sin(tt * 2.1) * 0.02, rot = Math.sin(tt * 1.3) * 0.06, rr = r * 2.1;
-    ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5, r * 0.2);
-    ctx.strokeStyle = 'rgb(170,82,68)';
-    ctx.beginPath(); ctx.ellipse(x, y, rr, rr * tilt, rot, Math.PI, 2 * Math.PI); ctx.stroke();
+    /* The ring goes around the sphere: a run of beads orbiting along a nearly edge-on ellipse (-.-), the far half
+       drawn before the sphere and the near half after it, with a few brighter beads so the turning reads. */
+    var tilt = 0.035, rot = 0, rr = r * 2.1, spin = tt * 7;
+    var cr = Math.cos(rot), srt = Math.sin(rot), bw = Math.max(1.2, r * 0.1);
+    function beads(front) {
+      for (var b = 0; b < 96; b++) {
+        var a = spin + b * 0.06545, depth = Math.sin(a);
+        if ((depth > 0) !== front) continue;
+        var ex = Math.cos(a) * rr, ey = depth * rr * tilt;
+        var lit = b % 16 < 2, k = 0.62 + 0.38 * (depth + 1) / 2;
+        ctx.fillStyle = lit ? 'rgba(255,226,210,' + k.toFixed(3) + ')' : 'rgb(' + Math.round(242 * k) + ',' + Math.round(142 * k) + ',' + Math.round(120 * k) + ')';
+        ctx.beginPath(); ctx.arc(x + ex * cr - ey * srt, y + ex * srt + ey * cr, bw * (0.8 + 0.3 * (depth + 1) / 2) * (lit ? 1.25 : 1), 0, 6.2832); ctx.fill();
+      }
+    }
+    beads(false);
     var core = ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.1, x, y, r);
     core.addColorStop(0, 'rgb(96,50,52)'); core.addColorStop(0.6, 'rgb(44,22,26)'); core.addColorStop(1, 'rgb(26,13,16)');
     ctx.fillStyle = core; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
     ctx.fillStyle = 'rgba(143,227,168,.75)'; ctx.beginPath(); ctx.arc(x, y + r * 0.05, r * 0.34, 0, 6.2832); ctx.fill();
-    ctx.strokeStyle = 'rgb(242,142,120)';
-    ctx.beginPath(); ctx.ellipse(x, y, rr, rr * tilt, rot, 0, Math.PI); ctx.stroke();
+    beads(true);
     ctx.globalAlpha = 1;
   }
 
