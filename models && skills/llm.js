@@ -19,6 +19,7 @@ import { ThornsEngine } from "./core/thorns.js";
 import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
+import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
 // No tokenizer: text is its UTF-8 bytes, the same thing the Zip Loop
 // streams. The trainer (character-level n-gram/embedding tables) keeps ids
 // 0-3 for pad/bos/eos/unk, so byte b is id b + BYTE_ID_OFFSET, and its text
@@ -103,6 +104,8 @@ export class NeuroclawLLM {
     lastZipLoopFiles = [];
     /** The Zip Loop's output archive from the last generate(), or null. */
     lastZipLoopOutput = null;
+    /** What the open model did for the last generate() (timings, pieces), or null when the Zip Loop answered. */
+    lastOpenModelRun = null;
     selfExtensionsDir;
     bundledExtensionsDir;
     generationCount = 0;
@@ -336,8 +339,17 @@ export class NeuroclawLLM {
         // still the untruncated prompt; only the copy sent through this
         // doorway is capped, since the doorway's cost is per BIT of
         // archive, not per character of meaning.
+        // The open brain (core/open-model/open-brain.ts, owner's decision
+        // 2026-12-05): when the open-weights model is downloaded and loaded,
+        // it writes the words of the reply. Everything above (THORNS, the
+        // UnifiedBrain pass) and below (value feedback, RLM, memory
+        // extensions, grounding) still runs on every message, so the mesh
+        // keeps learning from the conversation exactly as before. When it is
+        // not ready, or fails, the Zip Loop answers as it always did.
+        this.lastOpenModelRun = null;
+        const openReply = options.useOpenModel === false ? null : await this.openModelReply(prompt, options);
         const oneBrainPrompt = prompt.length > ONE_BRAIN_PROMPT_CHAR_CAP ? prompt.slice(0, ONE_BRAIN_PROMPT_CHAR_CAP) : prompt;
-        const zip = new ZipLoopInterface(this.brain.getHyper(), zipLoopIdsFor(this.brain.getHyper()));
+        const zip = openReply !== null ? null : new ZipLoopInterface(this.brain.getHyper(), zipLoopIdsFor(this.brain.getHyper()));
         // The applicable prompting skills go in WITH the prompt, each in its
         // own prompting-skills/<name>/ folder -- the same shape
         // /api/zip-loop/run uses -- so the network receives the instruction
@@ -369,7 +381,7 @@ export class NeuroclawLLM {
         if (questionsLine)
             zipFiles[`${ZIP_FOLDERS.questions}questions.txt`] = questionsLine;
         this.lastZipLoopFiles = Object.keys(zipFiles);
-        const oneBrainRun = await runUntilStoppedAsync(zip, { files: zipFiles }, {
+        const oneBrainRun = openReply !== null ? { tree: null } : await runUntilStoppedAsync(zip, { files: zipFiles }, {
             quietTicks: 32,
             maxTicks: GENERATE_MAX_TICKS,
             // An absolute wall-clock cutoff, for callers that must answer in
@@ -397,9 +409,11 @@ export class NeuroclawLLM {
         // grafted back into this same mesh on every boot -- see
         // web-server.ts's loadSavedExtensions()) gives it something to
         // write to output/.
-        const generated = oneBrainOutput.length > 0
-            ? oneBrainOutput
-            : ONE_BRAIN_SILENT_REPLY;
+        const generated = openReply !== null
+            ? openReply
+            : oneBrainOutput.length > 0
+                ? oneBrainOutput
+                : ONE_BRAIN_SILENT_REPLY;
         const output = generated.trim();
         // Zero-sum value update: higher-performing experts gain value points
         const perf = thornsOutput.crossCheck.overallConfidence;
@@ -441,7 +455,10 @@ export class NeuroclawLLM {
         // were supplied, ground the response in them so the answer is not
         // computed as an isolated event. Done after createSelfExtension so the
         // stored extension keeps the clean, memory-free output.
-        if (Array.isArray(options.memoryContext) && options.memoryContext.length > 0) {
+        // When the open model wrote the reply, the memory was already in front
+        // of it as the conversation (openModelReply), so it is not pasted
+        // under the answer as well.
+        if (openReply === null && Array.isArray(options.memoryContext) && options.memoryContext.length > 0) {
             const grounding = options.memoryContext.map((m) => `  • ${String(m).slice(0, 120)}`).join('\n');
             finalOutput = `${finalOutput}\n\n[Grounded in ${options.memoryContext.length} related memory]\n${grounding}`;
         }
@@ -514,6 +531,54 @@ export class NeuroclawLLM {
         // their whole process lifetime) permanently grew builder.projects with
         // an entry nothing ever read again -- an unbounded leak on a live path.
         this.builder.deleteProject(extProject.id);
+    }
+    /**
+     * The open model's reply to `prompt`, or null when it is not ready or
+     * fails (the caller then answers through the Zip Loop). The conversation
+     * so far comes from options.memoryContext ("user: ..." / "assistant: ..."
+     * lines, as the chat page sends them); any other memory lines, the
+     * prompting skills and the confidence/effort/questions dials become notes
+     * in the model's instructions.
+     */
+    async openModelReply(prompt, options = {}) {
+        const brain = openBrain();
+        if (!brain.ready)
+            return null;
+        const memory = Array.isArray(options.memoryContext) ? options.memoryContext.map(String) : [];
+        const history = turnsFromHistory(memory.filter((m) => /^(user|human|you|assistant|ai|bot|neuroclaw)\s*:/i.test(m)));
+        const notes = memory.filter((m) => !/^(user|human|you|assistant|ai|bot|neuroclaw)\s*:/i.test(m)).slice(-8);
+        if (history.length && history[history.length - 1].role === "user" && history[history.length - 1].content.trim() === String(prompt).trim())
+            history.pop();
+        if (history.length && history[0].role === "assistant")
+            history.shift();
+        const system = [
+            "You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing.",
+            "Answer in plain text unless the person asks for code or a format.",
+        ];
+        for (const skill of (options.promptingSkills ?? []).slice(0, 6)) {
+            const text = `${skill?.title ?? skill?.name ?? ""}: ${skill?.description ?? ""}`.trim();
+            if (text.length > 2)
+                system.push(`Instruction: ${text.slice(0, 600)}`);
+        }
+        for (const line of [neuronsText(options.neurons), effortText(options.effort), questionsText(options.questions)])
+            if (line)
+                system.push(line);
+        if (notes.length)
+            system.push(`Things you remember that may help:\n${notes.map((n) => `- ${n.slice(0, 300)}`).join("\n")}`);
+        const effort = typeof options.effort === "number" ? options.effort : 50;
+        // Things the person says about themselves are kept; enough of them and the model grows a net skill from them.
+        brain.noticeMessage(String(prompt));
+        try {
+            const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
+                maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
+                ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}),
+            });
+            this.lastOpenModelRun = { model: brain.getStatus().model, ...run };
+            return run.text.trim() ? run.text.trim() : null;
+        }
+        catch {
+            return null;
+        }
     }
     thinkAbout(prompt) {
         return this.thornsEngine.think(prompt);
