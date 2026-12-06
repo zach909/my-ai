@@ -516,18 +516,18 @@
     var halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.2);
     halo.addColorStop(0, 'rgba(255,170,150,.45)'); halo.addColorStop(1, 'rgba(255,170,150,0)');
     ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.2832); ctx.fill();
-    /* The ring goes around the sphere: a run of beads orbiting along a nearly edge-on ellipse (-.-), the far half
-       drawn before the sphere and the near half after it, with a few brighter beads so the turning reads. */
-    var tilt = 0.035, rot = 0, rr = r * 2.1, spin = tt * 7;
+    /* Seen from behind as it flies (⊙): the ring is a full circle round the sphere, turning in its own plane, with a
+       few brighter beads so the turning reads. */
+    var tilt = 1, rot = 0, rr = r * 1.55, spin = tt * 5;
     var cr = Math.cos(rot), srt = Math.sin(rot), bw = Math.max(1.2, r * 0.1);
     function beads(front) {
       for (var b = 0; b < 96; b++) {
         var a = spin + b * 0.06545, depth = Math.sin(a);
         if ((depth > 0) !== front) continue;
         var ex = Math.cos(a) * rr, ey = depth * rr * tilt;
-        var lit = b % 16 < 2, k = 0.62 + 0.38 * (depth + 1) / 2;
+        var lit = b % 16 < 2, k = 0.9;
         ctx.fillStyle = lit ? 'rgba(255,226,210,' + k.toFixed(3) + ')' : 'rgb(' + Math.round(242 * k) + ',' + Math.round(142 * k) + ',' + Math.round(120 * k) + ')';
-        ctx.beginPath(); ctx.arc(x + ex * cr - ey * srt, y + ex * srt + ey * cr, bw * (0.8 + 0.3 * (depth + 1) / 2) * (lit ? 1.25 : 1), 0, 6.2832); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + ex * cr - ey * srt, y + ex * srt + ey * cr, bw * (lit ? 1.3 : 1), 0, 6.2832); ctx.fill();
       }
     }
     beads(false);
