@@ -8,9 +8,11 @@
  *   bun scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
  *   bun scripts/open-model.mjs chat "your message"            one reply, with timings
  *   bun scripts/open-model.mjs bench                          speed and a sanity score
- *   bun scripts/open-model.mjs kimi <folder> [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
+ *   bun scripts/open-model.mjs kimi [folder] [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
  *        Kimi K3.1 Pro, read by byte range while it downloads and written as
- *        text islands into <folder> (about 1.9 TB at mx4, 1.2 TB at q2).
+ *        text islands (default folder: where the app looks for it). The
+ *        format is picked from the free disk unless given (about 2.0 TB at
+ *        mx4, 1.2 TB at q2). Once finished, Kimi is the app's AI.
  *        Stop it any time; run it again and it carries on.
  *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
  *   bun scripts/open-model.mjs skills                         list net skills
@@ -83,7 +85,7 @@ if (cmd === 'status') {
   const r = await convertKimi({
     out,
     source: opt('source'),
-    experts: opt('experts') === 'q2' ? 'q2' : 'mx4',
+    experts: opt('experts') === 'q2' ? 'q2' : opt('experts') === 'mx4' ? 'mx4' : 'auto',
     layers: opt('layers')?.split(',').map(Number),
     log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
   });
