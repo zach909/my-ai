@@ -385,3 +385,27 @@ seed (paired, t-based 95% intervals).
 from choosing the best of many arms on the same 4 seeds. The best GRU at or below D's size beats it by 0.033, with the whole interval
 above zero. D only ties a GRU 10% smaller, and only beats the GRU the old matching rule would have picked, which is exactly the trap the
 frontier rule exists to avoid. **No mesh has beaten the best GRU of its size. The sealed test stays unspent.**
+
+### Round 20: initialisation (v2 split, validation only, test sealed, 4 tuning seeds)
+
+The mesh's mixing weights start at about a third of a GRU's typical scale, and its reset gate starts 0.88 open where a GRU's starts at
+0.5. New opt-in options `wScale` (multiplier on the initial mixing weights) and `rgInit` (initial reset-gate bias), defaults unchanged.
+
+| mesh | val | gap to best GRU at or below (1.946) |
+|---|---|---|
+| D (round 16, same 4 seeds) | **1.9661** | +0.020 |
+| D, mixing weights x2.83 | 1.9730 | +0.027 |
+| D, mixing weights x1.7 | 1.9735 | +0.027 |
+| D, reset gate starts at 0.5 | 1.9756 | +0.029 |
+| D, both | 1.9753 | +0.029 |
+
+**Initialisation is not what holds the mesh back**: every change is slightly worse than D's own start.
+
+## Where this stands after 20 rounds
+
+- The mesh improved a lot: 2.239 (round 1 base, level 3) to 1.966 on validation, through opt-in flags that are all off by default.
+  The changes that mattered: input into every neuron (round 1), gates per value with the neuron's state (4), one tick per byte (10),
+  gates that read every neuron (12), and no driven neuron (16).
+- It has never beaten the best GRU of its size. On 8 fresh seeds the best mesh trails that GRU by 0.033 [0.016, 0.050] (round 19).
+  The changes that helped most made the mesh more like a GRU: gates on every value, gates reading the whole state, one step per byte.
+- The second sealed test has not been run, by the rule that it is spent only once a mesh clearly beats the GRU frontier on validation.
