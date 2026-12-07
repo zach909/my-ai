@@ -488,6 +488,10 @@ const ROUNDS = {
     19: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       const g0 = modelSet(f(32, 8, 8, 128), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
       return { D: f(32, 8, 8, 128), 'gru32-128-64': G(32, 128, 64), 'gru36-144-48': G(36, 144, 48) }; },
+    // Round 20: initialisation. The mesh's mixing weights start at about 1/3 of a GRU's typical scale (weightScale 1/sqrt(N*SD), then the
+    // sum is divided by sqrt(N)), and its reset gate starts at 0.88 open where a GRU's starts at 0.5. wScale and rgInit change only the start.
+    20: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'D-w2.8': f(32, 8, 8, 128, { wScale: 2.83 }), 'D-rg0': f(32, 8, 8, 128, { rgInit: 0 }), 'D-w2.8-rg0': f(32, 8, 8, 128, { wScale: 2.83, rgInit: 0 }), 'D-w1.7': f(32, 8, 8, 128, { wScale: 1.7 }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
