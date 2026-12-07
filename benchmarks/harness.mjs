@@ -478,6 +478,11 @@ const ROUNDS = {
         'D+injall': f(32, 8, 8, 128, { inject: 'all' }), 'D-N9': f(32, 9, 8, 128), 'D-SD9': f(32, 8, 9, 128) };
       for (const [d, h, H] of [[32, 128, 68], [36, 144, 60], [32, 128, 72], [36, 144, 64], [40, 160, 56]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
       return out; },
+    // Round 18: ticks are the one thing a mesh can add without parameters. One tick per byte won in round 10, but that mesh still had the
+    // driven neuron and own-state gates. D (no driven neuron, gates reading every neuron) gets 2 and 3 ticks per byte, same parameters,
+    // 2-3x the mesh compute (complexity_bits matches the GRU; compute does not, and BRUTAL.md says so).
+    18: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'D-K2': f(32, 8, 8, 128, { K: 2 }), 'D-K3': f(32, 8, 8, 128, { K: 3 }), 'D-nogw-K2': f(32, 8, 8, 128, { K: 2, gateWide: false }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
