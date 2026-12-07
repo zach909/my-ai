@@ -347,3 +347,18 @@ D = G1 with no driven neuron (round 16, 1.9661 at 40,224 params, +0.019). Each a
 **D stays the best mesh.** Without gateWide or the reset gate it is smaller and lands 0.025 to 0.027 behind the frontier, about as
 close as D. Self blocks and inject-all now hurt slightly. Growing D (9 neurons or 9 state values) helps the mesh less than the same
 parameters help a GRU, so the gap widens to 0.03-0.04 at 44k. The mesh still loses at every size, by 0.02 to 0.04.
+
+### Round 18: more ticks per byte (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Ticks are the one thing a mesh can add without parameters (complexity_bits is unchanged; mesh compute grows 2-3x). D got 2 and 3 ticks
+per byte. All arms chose the middle learning rate (0.016), so the grid edge is not hiding a better setting.
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| D, 1 tick (round 16) | 40,224 | **1.9661** | 1.9476 | **+0.019** |
+| D, 2 ticks | 40,224 | 1.9906 | 1.9476 | +0.043 |
+| D, 3 ticks | 40,224 | 2.0278 | 1.9476 | +0.080 |
+| D without gateWide, 2 ticks | 36,128 | 2.0132 | 1.9746 | +0.039 |
+
+**More ticks hurt, as in round 10**: each extra tick costs about 0.025-0.04. At 1,500 steps the mesh learns best with one mixing step
+per byte, which makes it a recurrent cell like a GRU, not a settling network.

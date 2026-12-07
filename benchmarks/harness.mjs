@@ -483,6 +483,11 @@ const ROUNDS = {
     // 2-3x the mesh compute (complexity_bits matches the GRU; compute does not, and BRUTAL.md says so).
     18: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'D-K2': f(32, 8, 8, 128, { K: 2 }), 'D-K3': f(32, 8, 8, 128, { K: 3 }), 'D-nogw-K2': f(32, 8, 8, 128, { K: 2, gateWide: false }) }; },
+    // Round 19 (precision check, run with --tune-seeds 104-111 and each arm's chosen LR): is D's +0.019 gap to the nearest GRUs real?
+    // D and the two best GRUs at or below its size, 8 fresh seeds each, compared per seed.
+    19: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      return { D: f(32, 8, 8, 128), 'gru32-128-64': G(32, 128, 64), 'gru36-144-48': G(36, 144, 48) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
