@@ -362,3 +362,26 @@ per byte. All arms chose the middle learning rate (0.016), so the grid edge is n
 
 **More ticks hurt, as in round 10**: each extra tick costs about 0.025-0.04. At 1,500 steps the mesh learns best with one mixing step
 per byte, which makes it a recurrent cell like a GRU, not a settling network.
+
+### Round 19: is D's gap real? (8 fresh seeds, validation only, test sealed)
+
+D and the GRUs nearest its size, retrained on 8 seeds never used before (104-111) at each one's chosen learning rate, compared seed by
+seed (paired, t-based 95% intervals).
+
+| model | params | val, mean of 8 | sd |
+|---|---|---|---|
+| D | 40,224 | 1.9782 | 0.018 |
+| GRU d 32, H 64 (best GRU at or below D's size) | 39,456 | **1.9454** | 0.014 |
+| GRU d 36, H 48 | 36,252 | 1.9751 | 0.015 |
+| GRU d 48, H 24 (D's matched-rule GRU) | 40,728 | 2.0547 | 0.024 |
+
+| comparison | mean gap | 95% interval |
+|---|---|---|
+| D - best GRU at or below its size | **+0.033** | [+0.016, +0.050] |
+| D - GRU d 36, H 48 (smaller) | +0.003 | [-0.013, +0.019] |
+| D - matched-rule GRU | -0.077 | [-0.107, -0.046] |
+
+**The gap is real.** On fresh seeds D scores 1.978, 0.012 worse than the 1.966 it showed on the tuning seeds: that is the winner's curse
+from choosing the best of many arms on the same 4 seeds. The best GRU at or below D's size beats it by 0.033, with the whole interval
+above zero. D only ties a GRU 10% smaller, and only beats the GRU the old matching rule would have picked, which is exactly the trap the
+frontier rule exists to avoid. **No mesh has beaten the best GRU of its size. The sealed test stays unspent.**
