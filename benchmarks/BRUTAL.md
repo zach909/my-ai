@@ -328,3 +328,22 @@ neuron of eight on a copy of the input. `drive: 0` (an existing option) frees it
 **Dropping the driven neuron is the biggest gain at equal size since round 12** (0.023 at 40k, 0.019 at 36k against round 15's
 equal-size arm), and it halves the gap to the GRU frontier: +0.019 at 40k, +0.028 at 36k. Gates starting more closed (0.7) hurt.
 The mesh still loses, but the gap is now about twice the ~0.01 noise between rounds, not five to ten times it.
+
+### Round 17: what still pays in the no-driven-neuron mesh (v2 split, validation only, test sealed, 4 tuning seeds)
+
+D = G1 with no driven neuron (round 16, 1.9661 at 40,224 params, +0.019). Each arm removes or adds one part. Five more GRU shapes
+(41k-46k) extend the frontier: the best GRU there is 1.9228 at 43,980 params.
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| D (round 16) | 40,224 | **1.9661** | 1.9476 | **+0.019** |
+| D without gateWide | 36,128 | 2.0017 | 1.9746 | +0.027 |
+| D without the reset gate | 33,504 | 2.0084 | 1.9836 | +0.025 |
+| D + self blocks | 40,736 | 1.9723 | 1.9476 | +0.025 |
+| D + inject-all | 40,736 | 1.9871 | 1.9476 | +0.040 |
+| D, 9 neurons | 44,600 | 1.9636 | 1.9228 | +0.041 |
+| D, 9 state values | 44,704 | 1.9546 | 1.9228 | +0.032 |
+
+**D stays the best mesh.** Without gateWide or the reset gate it is smaller and lands 0.025 to 0.027 behind the frontier, about as
+close as D. Self blocks and inject-all now hurt slightly. Growing D (9 neurons or 9 state values) helps the mesh less than the same
+parameters help a GRU, so the gap widens to 0.03-0.04 at 44k. The mesh still loses at every size, by 0.02 to 0.04.
