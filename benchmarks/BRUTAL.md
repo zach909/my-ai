@@ -311,3 +311,101 @@ inject-all and self blocks (36,128 params, 2.0258). Five more GRU shapes (38k-41
 **At equal size gateWide does not help** (2.0218 vs 2.0258, inside the ~0.01 noise between rounds). The full-size arm is the best mesh
 so far (1.9895) and the smallest gap so far (+0.042), but that gain comes from 4,000 more parameters, and the GRU frontier also keeps
 falling (1.948 at 39k). After 15 rounds the mesh is 0.04 to 0.06 behind the best GRU at its size.
+
+### Round 16: no driven neuron (v2 split, validation only, test sealed, 4 tuning seeds)
+
+With wide input every neuron already reads the byte, so the driven neuron (its state overwritten by the input every byte) spends one
+neuron of eight on a copy of the input. `drive: 0` (an existing option) frees it for memory. G1 = G0 + gateWide (round 15, 1.9895).
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| G1 (round 15) | 40,224 | 1.9895 | 1.9476 | +0.042 |
+| G1, no driven neuron | 40,224 | **1.9661** | 1.9476 | **+0.019** |
+| G1, no driven neuron, 7 state values | 36,144 | 2.0027 | 1.9746 | +0.028 |
+| G1, gates start at 0.7 | 40,224 | 2.0125 | 1.9476 | +0.065 |
+| G1, no driven neuron, gates start at 0.7 | 40,224 | 1.9990 | 1.9476 | +0.051 |
+
+**Dropping the driven neuron is the biggest gain at equal size since round 12** (0.023 at 40k, 0.019 at 36k against round 15's
+equal-size arm), and it halves the gap to the GRU frontier: +0.019 at 40k, +0.028 at 36k. Gates starting more closed (0.7) hurt.
+The mesh still loses, but the gap is now about twice the ~0.01 noise between rounds, not five to ten times it.
+
+### Round 17: what still pays in the no-driven-neuron mesh (v2 split, validation only, test sealed, 4 tuning seeds)
+
+D = G1 with no driven neuron (round 16, 1.9661 at 40,224 params, +0.019). Each arm removes or adds one part. Five more GRU shapes
+(41k-46k) extend the frontier: the best GRU there is 1.9228 at 43,980 params.
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| D (round 16) | 40,224 | **1.9661** | 1.9476 | **+0.019** |
+| D without gateWide | 36,128 | 2.0017 | 1.9746 | +0.027 |
+| D without the reset gate | 33,504 | 2.0084 | 1.9836 | +0.025 |
+| D + self blocks | 40,736 | 1.9723 | 1.9476 | +0.025 |
+| D + inject-all | 40,736 | 1.9871 | 1.9476 | +0.040 |
+| D, 9 neurons | 44,600 | 1.9636 | 1.9228 | +0.041 |
+| D, 9 state values | 44,704 | 1.9546 | 1.9228 | +0.032 |
+
+**D stays the best mesh.** Without gateWide or the reset gate it is smaller and lands 0.025 to 0.027 behind the frontier, about as
+close as D. Self blocks and inject-all now hurt slightly. Growing D (9 neurons or 9 state values) helps the mesh less than the same
+parameters help a GRU, so the gap widens to 0.03-0.04 at 44k. The mesh still loses at every size, by 0.02 to 0.04.
+
+### Round 18: more ticks per byte (v2 split, validation only, test sealed, 4 tuning seeds)
+
+Ticks are the one thing a mesh can add without parameters (complexity_bits is unchanged; mesh compute grows 2-3x). D got 2 and 3 ticks
+per byte. All arms chose the middle learning rate (0.016), so the grid edge is not hiding a better setting.
+
+| mesh | params | val | best GRU at or below | gap |
+|---|---|---|---|---|
+| D, 1 tick (round 16) | 40,224 | **1.9661** | 1.9476 | **+0.019** |
+| D, 2 ticks | 40,224 | 1.9906 | 1.9476 | +0.043 |
+| D, 3 ticks | 40,224 | 2.0278 | 1.9476 | +0.080 |
+| D without gateWide, 2 ticks | 36,128 | 2.0132 | 1.9746 | +0.039 |
+
+**More ticks hurt, as in round 10**: each extra tick costs about 0.025-0.04. At 1,500 steps the mesh learns best with one mixing step
+per byte, which makes it a recurrent cell like a GRU, not a settling network.
+
+### Round 19: is D's gap real? (8 fresh seeds, validation only, test sealed)
+
+D and the GRUs nearest its size, retrained on 8 seeds never used before (104-111) at each one's chosen learning rate, compared seed by
+seed (paired, t-based 95% intervals).
+
+| model | params | val, mean of 8 | sd |
+|---|---|---|---|
+| D | 40,224 | 1.9782 | 0.018 |
+| GRU d 32, H 64 (best GRU at or below D's size) | 39,456 | **1.9454** | 0.014 |
+| GRU d 36, H 48 | 36,252 | 1.9751 | 0.015 |
+| GRU d 48, H 24 (D's matched-rule GRU) | 40,728 | 2.0547 | 0.024 |
+
+| comparison | mean gap | 95% interval |
+|---|---|---|
+| D - best GRU at or below its size | **+0.033** | [+0.016, +0.050] |
+| D - GRU d 36, H 48 (smaller) | +0.003 | [-0.013, +0.019] |
+| D - matched-rule GRU | -0.077 | [-0.107, -0.046] |
+
+**The gap is real.** On fresh seeds D scores 1.978, 0.012 worse than the 1.966 it showed on the tuning seeds: that is the winner's curse
+from choosing the best of many arms on the same 4 seeds. The best GRU at or below D's size beats it by 0.033, with the whole interval
+above zero. D only ties a GRU 10% smaller, and only beats the GRU the old matching rule would have picked, which is exactly the trap the
+frontier rule exists to avoid. **No mesh has beaten the best GRU of its size. The sealed test stays unspent.**
+
+### Round 20: initialisation (v2 split, validation only, test sealed, 4 tuning seeds)
+
+The mesh's mixing weights start at about a third of a GRU's typical scale, and its reset gate starts 0.88 open where a GRU's starts at
+0.5. New opt-in options `wScale` (multiplier on the initial mixing weights) and `rgInit` (initial reset-gate bias), defaults unchanged.
+
+| mesh | val | gap to best GRU at or below (1.946) |
+|---|---|---|
+| D (round 16, same 4 seeds) | **1.9661** | +0.020 |
+| D, mixing weights x2.83 | 1.9730 | +0.027 |
+| D, mixing weights x1.7 | 1.9735 | +0.027 |
+| D, reset gate starts at 0.5 | 1.9756 | +0.029 |
+| D, both | 1.9753 | +0.029 |
+
+**Initialisation is not what holds the mesh back**: every change is slightly worse than D's own start.
+
+## Where this stands after 20 rounds
+
+- The mesh improved a lot: 2.239 (round 1 base, level 3) to 1.966 on validation, through opt-in flags that are all off by default.
+  The changes that mattered: input into every neuron (round 1), gates per value with the neuron's state (4), one tick per byte (10),
+  gates that read every neuron (12), and no driven neuron (16).
+- It has never beaten the best GRU of its size. On 8 fresh seeds the best mesh trails that GRU by 0.033 [0.016, 0.050] (round 19).
+  The changes that helped most made the mesh more like a GRU: gates on every value, gates reading the whole state, one step per byte.
+- The second sealed test has not been run, by the rule that it is spent only once a mesh clearly beats the GRU frontier on validation.
