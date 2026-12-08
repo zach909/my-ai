@@ -503,3 +503,30 @@ test('the thread pool gives the same answer past 2 GiB with every kernel (it hun
   assert.ok(got.wasm.some((v) => v !== 0));
   assert.deepEqual(got.native, got.wasm);
 });
+
+test('Kimi on the zip loop: bytes in, bytes out, translators learned from the piece table and saved as text', async () => {
+  const zt = await import(dist('models && skills/core/open-model/zip-translator.js'));
+  const dir = path.join(work, 'q8');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const table = RankTable.fromFolder(dir);
+  const teacher = { ids: (t) => table.encode(t), bytesOf: (id) => new Uint8Array(table.decodeBytes([id])) };
+  const texts = ['the cat sat on the mat', 'there is a thing in the hall', 'one, two, three: then the end.', 'reading the rest of the theory', 'an hour later the rain came in'];
+  const t = zt.trainTranslators(model, teacher, { texts, tablePasses: 40, textPasses: 40, statePasses: 20, lr: 3e-3 });
+  const agree = Number(/on ([\d.]+)% of bytes/.exec(t.report.join('\n'))[1]);
+  assert.ok(agree > 90, t.report.join('\n'));
+  const lastTable = t.report.filter((l) => l.startsWith('table pass')).at(-1);
+  assert.ok(Number(/encoder error ([\d.]+)/.exec(lastTable)[1]) < 0.5, lastTable);
+  const cmp = zt.compareWithPieces(model, teacher, t, texts);
+  if (process.env.SHOW_ZIP) console.log(t.report.join('\n'), cmp);
+  assert.ok(Number.isFinite(cmp.pieces) && Number.isFinite(cmp.zip), JSON.stringify(cmp));
+  // saved as text, loaded back: the same numbers
+  zt.saveTranslators(dir, t, 'test\n');
+  assert.ok(zt.hasTranslators(dir));
+  const back = zt.loadTranslators(dir);
+  const a = new zt.ZipKimi(model, t).score(texts[0]), b = new zt.ZipKimi(model, back).score(texts[0]);
+  assert.equal(a.natsPerByte, b.natsPerByte);
+  // bytes in, bytes out: no piece id leaves the translators
+  const out = new zt.ZipKimi(model, back).reply('the cat', { maxBytes: 12 });
+  assert.ok(out instanceof Uint8Array && out.length > 0 && out.length <= 12 + 32);
+  model.close();
+});
