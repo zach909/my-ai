@@ -59,6 +59,8 @@ export const MESH_DEFAULTS = {
   gate: false,      // 'unit': one gate per state element (input-dependent); 'unit-state': also from the neuron's own state at each tick (GRU-style). true: each non-driven neuron's retain fraction is sigmoid(b_n + u_n . injection) per byte, learned, instead of the fixed vale
   rgate: false,     // true: GRU-style reset gate; each neuron's state is scaled per value by sigmoid(b + U.inj + R.own state) before other neurons read it
   self: false,      // true: a neuron's own previous state also feeds its update (ElasticCoreBlock has no self blocks)
+  wScale: 1,        // multiplier on the initial mixing weights (1 = ElasticCoreBlock's weightScale)
+  rgInit: 2,        // initial reset-gate bias (2: starts mostly open, sigmoid(2) = 0.88; 0 starts at 0.5 like a GRU)
   gateWide: false,  // true: the state gate and the reset gate also read the full byte embedding through their own d x (N*SD) maps
   gateAll: false,   // true: the state gate (gate 'unit-state') and the reset gate read every neuron's state, not only the neuron's own
   maskExact: false, // true: density keeps exactly round(P * density) blocks (random per seed) instead of each block independently
@@ -112,7 +114,7 @@ export function createLM(cfg, seed, util = {}) {
     for (let t = 0; t < N; t++) for (let s = 0; s < N; s++) {
       if (t === s && !mesh.self) continue;
       const base = (t * N + s) * SD * SD;
-      for (let i = 0; i < SD * SD; i++) m.mW.w[base + i] = (own() * 2 - 1) * scale;
+      for (let i = 0; i < SD * SD; i++) m.mW.w[base + i] = (own() * 2 - 1) * scale * (mesh.wScale ?? 1);
     }
     for (let i = 0; i < m.mIn.n; i++) m.mIn.w[i] = (own() * 2 - 1) * scale;
     for (let i = 0; i < m.mOut.n; i++) m.mOut.w[i] = (own() * 2 - 1) * scale;
@@ -167,7 +169,7 @@ export function createLM(cfg, seed, util = {}) {
       for (let i = 0; i < m.gtU.n; i++) m.gtU.w[i] = (own() * 2 - 1) * scale;
     }
     if (mesh.rgate) { m.rgB = add('mesh.rgate.b', N * SD, false); m.rgU = add('mesh.rgate.u', N * SD * SD, true); m.rgR = add('mesh.rgate.r', mesh.gateAll ? N * SD * N * SD : N * SD * SD, true);
-      m.rgB.w.fill(2); for (const p of [m.rgU, m.rgR]) { const sc = p === m.rgR && mesh.gateAll ? scale / Math.sqrt(N) : scale; for (let i = 0; i < p.n; i++) p.w[i] = (own() * 2 - 1) * sc; } } // starts mostly open (sigmoid(2) = 0.88)
+      m.rgB.w.fill(mesh.rgInit ?? 2); for (const p of [m.rgU, m.rgR]) { const sc = p === m.rgR && mesh.gateAll ? scale / Math.sqrt(N) : scale; for (let i = 0; i < p.n; i++) p.w[i] = (own() * 2 - 1) * sc; } } // starts mostly open (sigmoid(2) = 0.88)
     if (mesh.inject === 'all') { m.mInA = add('mesh.in.all', N * SD * SD, true); for (let i = 0; i < m.mInA.n; i++) m.mInA.w[i] = (own() * 2 - 1) * scale; }
     if (mesh.gateWide) { const sc = 1 / Math.sqrt(d); // gates also read the full byte embedding (d values), as a GRU's gates do
       if (m.guB) { m.guX = add('mesh.ugate.x', d * N * SD, true); for (let i = 0; i < m.guX.n; i++) m.guX.w[i] = (own() * 2 - 1) * sc; }

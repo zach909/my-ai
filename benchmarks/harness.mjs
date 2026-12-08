@@ -470,6 +470,28 @@ const ROUNDS = {
     // only spends 1 of 8 neurons on a copy of the input. drive 0 frees it for memory. Also gates that start more closed to change (0.7).
     16: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
       return { 'G1-drive0': f(32, 8, 8, 128, { drive: 0 }), 'G1-drive0-SD7': f(32, 8, 7, 128, { drive: 0 }), 'G1-gi0.7': f(32, 8, 8, 128, { gateInit: 0.7 }), 'G1-drive0-gi0.7': f(32, 8, 8, 128, { drive: 0, gateInit: 0.7 }) }; },
+    // Round 17: build on D = G1 with no driven neuron (round 16's best, 1.9661). Which parts still pay: gateWide, the reset gate; and
+    // do self blocks, inject-all, 9 neurons or 9 state values help? Five more GRU shapes (41k-46k) extend the frontier past the largest arm.
+    17: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      const out = { 'D-nogw': f(32, 8, 8, 128, { gateWide: false }), 'D-norgate': f(32, 8, 8, 128, { rgate: false }), 'D+self': f(32, 8, 8, 128, { self: true }),
+        'D+injall': f(32, 8, 8, 128, { inject: 'all' }), 'D-N9': f(32, 9, 8, 128), 'D-SD9': f(32, 8, 9, 128) };
+      for (const [d, h, H] of [[32, 128, 68], [36, 144, 60], [32, 128, 72], [36, 144, 64], [40, 160, 56]]) out[`gru${d}-${h}-${H}`] = G(d, h, H);
+      return out; },
+    // Round 18: ticks are the one thing a mesh can add without parameters. One tick per byte won in round 10, but that mesh still had the
+    // driven neuron and own-state gates. D (no driven neuron, gates reading every neuron) gets 2 and 3 ticks per byte, same parameters,
+    // 2-3x the mesh compute (complexity_bits matches the GRU; compute does not, and BRUTAL.md says so).
+    18: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'D-K2': f(32, 8, 8, 128, { K: 2 }), 'D-K3': f(32, 8, 8, 128, { K: 3 }), 'D-nogw-K2': f(32, 8, 8, 128, { K: 2, gateWide: false }) }; },
+    // Round 19 (precision check, run with --tune-seeds 104-111 and each arm's chosen LR): is D's +0.019 gap to the nearest GRUs real?
+    // D and the two best GRUs at or below its size, 8 fresh seeds each, compared per seed.
+    19: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      const g0 = modelSet(f(32, 8, 8, 128), PREC).models.gru, G = (d, hidden, gruH) => ({ ...g0, d, hidden, gruH });
+      return { D: f(32, 8, 8, 128), 'gru32-128-64': G(32, 128, 64), 'gru36-144-48': G(36, 144, 48) }; },
+    // Round 20: initialisation. The mesh's mixing weights start at about 1/3 of a GRU's typical scale (weightScale 1/sqrt(N*SD), then the
+    // sum is divided by sqrt(N)), and its reset gate starts at 0.88 open where a GRU's starts at 0.5. wScale and rgInit change only the start.
+    20: (mc) => { const S = { gate: 'unit-state', gateInit: 0.5, moe: false, flag: false, rgate: true, K: 1, wide: true, readout: 'concat', gateAll: true, inject: 'drive', self: false, gateWide: true, drive: 0 }, f = (d, N, SD, h, x = {}) => meshCfg(d, N, SD, h, { ...S, ...x });
+      return { 'D-w2.8': f(32, 8, 8, 128, { wScale: 2.83 }), 'D-rg0': f(32, 8, 8, 128, { rgInit: 0 }), 'D-w2.8-rg0': f(32, 8, 8, 128, { wScale: 2.83, rgInit: 0 }), 'D-w1.7': f(32, 8, 8, 128, { wScale: 1.7 }) }; },
 };
 const TUNE_SEEDS = opt('tune-seeds', '100').split(',').map(Number);
 function roundArms() {
