@@ -481,3 +481,54 @@ test('every kernel gives the same answer for weights past 2 GiB (where the real 
   assert.ok(got.js.some((v) => v !== 0), 'the plain JavaScript kernel wrote nothing past 2 GiB');
   for (let i = 0; i < got.js.length; i++) assert.ok(Math.abs(got.js[i] - got.wasm[i]) <= 1e-3 * Math.max(1, Math.abs(got.wasm[i])), `value ${i}: ${got.js[i]} vs ${got.wasm[i]}`);
 });
+
+test('the thread pool gives the same answer past 2 GiB with every kernel (it hung there with the Rust one)', async () => {
+  const { createKernel } = await import(dist('models && skills/core/open-model/kernel.js'));
+  const { MatmulPool } = await import(dist('models && skills/core/open-model/pool.js'));
+  const rows = 512, cols = 64, base = 2 ** 31 + 65536;
+  const got = {};
+  for (const mode of ['native', 'wasm']) {
+    const k = createKernel(base + 2 ** 20, { shared: true, wasm: mode === 'wasm' });
+    const pool = new MatmulPool(k.memory, true, 4, k.kind);
+    const F = new Float32Array(k.memory.buffer), I8 = new Int8Array(k.memory.buffer);
+    const w = base, s = w + rows * cols, xq = s + (rows * cols / 32) * 4, xs = xq + cols, y = xs + (cols / 32) * 4;
+    for (let i = 0; i < rows * cols; i++) I8[w + i] = ((i * 37) % 255) - 127;
+    for (let i = 0; i < rows * cols / 32; i++) F[s / 4 + i] = 0.01 * ((i % 7) + 1);
+    for (let i = 0; i < cols; i++) I8[xq + i] = ((i * 11) % 200) - 100;
+    for (let i = 0; i < cols / 32; i++) F[xs / 4 + i] = 0.02 * (i + 1);
+    pool.matmul(w, s, xq, xs, y, rows, cols, 1);
+    got[mode] = Array.from(F.subarray(y / 4, y / 4 + rows));
+    pool.close();
+  }
+  assert.ok(got.wasm.some((v) => v !== 0));
+  assert.deepEqual(got.native, got.wasm);
+});
+
+test('Kimi on the zip loop: bytes in, bytes out, translators learned from the piece table and saved as text', async () => {
+  const zt = await import(dist('models && skills/core/open-model/zip-translator.js'));
+  const dir = path.join(work, 'q8');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const table = RankTable.fromFolder(dir);
+  const teacher = { ids: (t) => table.encode(t), bytesOf: (id) => new Uint8Array(table.decodeBytes([id])) };
+  const texts = ['the cat sat on the mat', 'there is a thing in the hall', 'one, two, three: then the end.', 'reading the rest of the theory', 'an hour later the rain came in'];
+  const t = zt.trainTranslators(model, teacher, { texts, tablePasses: 40, textPasses: 40, statePasses: 20, lr: 3e-3 });
+  const agree = Number(/on ([\d.]+)% of bytes/.exec(t.report.join('\n'))[1]);
+  assert.ok(agree > 90, t.report.join('\n'));
+  const lastTable = t.report.filter((l) => l.startsWith('table pass')).at(-1);
+  assert.ok(Number(/encoder error ([\d.]+)/.exec(lastTable)[1]) < 0.5, lastTable);
+  const cmp = zt.compareWithPieces(model, teacher, t, texts);
+  if (process.env.SHOW_ZIP) console.log(t.report.join('\n'), cmp);
+  assert.ok(Number.isFinite(cmp.pieces) && Number.isFinite(cmp.zip), JSON.stringify(cmp));
+  // saved as text, loaded back: the same numbers
+  zt.saveTranslators(dir, t, 'test\n');
+  assert.ok(zt.hasTranslators(dir));
+  const back = zt.loadTranslators(dir);
+  const a = new zt.ZipKimi(model, t).score(texts[0]), b = new zt.ZipKimi(model, back).score(texts[0]);
+  assert.equal(a.natsPerByte, b.natsPerByte);
+  // bytes in, bytes out: no piece id leaves the translators
+  const streamed = [];
+  const out = new zt.ZipKimi(model, back).reply('the cat', { maxBytes: 12, onBytes: (b) => streamed.push(...b) });
+  assert.ok(out instanceof Uint8Array && out.length > 0 && out.length <= 12 + 32);
+  assert.deepEqual(Uint8Array.from(streamed), out, 'the loop streams exactly the bytes it returns');
+  model.close();
+});

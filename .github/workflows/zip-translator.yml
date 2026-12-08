@@ -1,0 +1,34 @@
+name: Zip-loop translators
+
+# Teaches the byte translators that put Moonlight 16B on the zip loop (bytes in,
+# bytes out, no piece table), measures what they keep of what Kimi knows, and
+# uploads them as text weights to the pre-release ai-moonlight-16b-zip.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-c1ac78]
+    paths: [.github/workflows/zip-translator.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  teach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p /mnt/small-ai && sudo chown "$USER" /mnt/small-ai
+          df -h . /mnt
+      - name: Build tools
+        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/build-backend.mjs
+      - name: Convert, teach, measure, upload
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SMALL_AI_WORK: /mnt/small-ai
+          ZIP_PHASE_MINUTES: '70'
+        run: node --max-old-space-size=8192 scripts/release/zip-translator-train.mjs

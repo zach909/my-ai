@@ -571,9 +571,10 @@ export class KimiLinearModel {
   private capture: Float32Array[] | null = null;
 
   /** Run pieces `ids` at positions start.. and return the scores for the next piece (or null). */
-  private forward(ids: number[], start: number, wantLogits: boolean): Float32Array | null {
+  private forward(ids: Array<number | Float32Array>, start: number, wantLogits: boolean): Float32Array | null {
     const c = this.config;
-    const xs = ids.map((id) => { const x = new Float32Array(c.dim); this.embedRow(id, x); return x; });
+    // A piece id is looked up in the word table; a vector (from the zip-loop translator) goes in as it is.
+    const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(id, x); return x; });
     for (let l = 0; l < this.layers.length; l++) {
       const L = this.layers[l];
       const normed = xs.map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, L.inNorm); return v; });
@@ -610,6 +611,48 @@ export class KimiLinearModel {
   }
 
   resetCache(): void { this.cached = []; this.resetState(); }
+
+  // ---- for the zip-loop translator (zip-translator.ts) -------------------------
+
+  /** Kimi's own input vector for piece `id` (its word-table row). */
+  inputRow(id: number): Float32Array {
+    const x = new Float32Array(this.config.dim);
+    this.embedRow(id, x);
+    return x;
+  }
+
+  /** Kimi's own output row for piece `id` (the direction its last layer points to for that piece). */
+  outputRow(id: number): Float32Array {
+    const cols = this.config.dim, ng = cols / GROUP, out = new Float32Array(cols);
+    const w = this.output.w + id * cols, s = (this.output.s / 4) + id * ng;
+    for (let i = 0; i < cols; i++) out[i] = this.I8[w + i] * this.F[s + ((i / GROUP) | 0)];
+    return out;
+  }
+
+  /** Number of word-table rows (pieces and markers). */
+  get pieceCount(): number { return this.output.rows; }
+
+  /** The final state after Kimi's last norm, as the output head sees it. */
+  finalNormed(h: Float32Array): Float32Array {
+    const v = new Float32Array(this.config.dim);
+    this.rmsnorm(v, h, this.outNorm);
+    return v;
+  }
+
+  /**
+   * Run input vectors at positions start.. carrying on from what ran before
+   * (call resetCache() to start a new text) and return each one's final state.
+   */
+  stepVectors(vectors: Float32Array[], start: number): Float32Array[] {
+    const before = this.capture;
+    this.capture = [];
+    try {
+      for (let i = 0; i < vectors.length; i += PREFILL_CHUNK) this.forward(vectors.slice(i, i + PREFILL_CHUNK), start + i, false);
+      return this.capture;
+    } finally {
+      this.capture = before;
+    }
+  }
 
   /** The final state (after every layer and net skill) of each piece. */
   hiddenStates(ids: number[]): Float32Array[] {

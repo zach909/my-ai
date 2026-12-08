@@ -5,7 +5,7 @@ name: Kimi K3.1 Pro weights
 # file per job, then writes the list `bun scripts/open-model.mjs get --model
 # kimi-k3.1-pro` reads. The experts are kept bit for bit; `get` shrinks them
 # to fit each machine while it downloads. A file already up is skipped, so a
-# failed or stopped run can simply be run again.
+# failed or stopped run can simply be run again (pushed again 2026-12-08: file 30's runner was lost).
 on:
   workflow_dispatch:
   push:
