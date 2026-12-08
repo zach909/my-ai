@@ -22,9 +22,13 @@
  * pieces, on the same text.
  *
  * Weights are text (one line per matrix: name, rows, cols, base64 floats),
- * in <model folder>/zip-translator/.
+ * in <model folder>/zip-translator/. With the flag NEUROCLAW_NEURON_CODE=on
+ * (off by default) they are written instead as Bun code you can open: one
+ * line per neuron, its bias and the weights it listens with, as plain numbers
+ * (Zach: "no bits but Bun coding neurons"). Both forms load; numbers are
+ * written with 9 digits, which gives back every float32 exactly.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /** Longest chunk the encoder reads and the speller writes, in bytes. */
@@ -331,14 +335,82 @@ function loadParams(file: string): Map<string, Param> {
   return out;
 }
 
+// ---- the same neurons as Bun code ------------------------------------------------
+
+/** Flag: write the translators as neuron code instead of base64 lines. Off by default. */
+export function neuronCodeOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_NEURON_CODE ?? ""); }
+
+const num = (x: number) => (x === 0 ? "0" : Number(x.toPrecision(9)).toString());
+const row = (v: Float32Array, o: number, n: number) => { const a = new Array<string>(n); for (let i = 0; i < n; i++) a[i] = num(v[o + i]); return `[${a.join(",")}]`; };
+
+/**
+ * One translator as a Bun module. A weight matrix and its bias become
+ * neurons: `neuron("enc.W1", 17, bias, [weights])` is neuron 17 of that
+ * layer. A table with no bias (the byte codes a network reads) becomes
+ * `code("enc.emb", 17, [numbers])`. Importing the file in Bun gives
+ * `layers`; loadNeuronCode reads the same lines without running them.
+ */
+export function neuronCodeText(title: string, ps: Param[]): string {
+  const by = new Map(ps.map((p) => [p.name, p]));
+  const out: string[] = [
+    `// ${title}: neurons written as Bun code, not bits. Written by NeuroClaw's zip translator.`,
+    `// Each neuron line is: neuron(layer, number, bias, [the weight it gives each input]).`,
+    `// Each code line is: code(table, number, [numbers]) -- what one input turns into.`,
+    `export const layers: Record<string, { rows: number; cols: number; bias: string | null; w: number[][]; b: number[] }> = {};`,
+    `function layer(name: string, rows: number, cols: number, bias: string | null) { layers[name] = { rows, cols, bias, w: [], b: [] }; }`,
+    `function neuron(name: string, i: number, bias: number, w: number[]) { layers[name].w[i] = w; layers[name].b[i] = bias; }`,
+    `function code(name: string, i: number, w: number[]) { layers[name].w[i] = w; }`,
+  ];
+  for (const p of ps) {
+    if (by.has(p.name.replace(/\.b(\d)$/, ".W$1")) && /\.b\d$/.test(p.name)) continue; // a bias goes with its layer
+    const biasName = /\.W\d$/.test(p.name) ? p.name.replace(/\.W(\d)$/, ".b$1") : null;
+    const bias = biasName ? by.get(biasName) ?? null : null;
+    out.push("", `layer(${JSON.stringify(p.name)}, ${p.rows}, ${p.cols}, ${bias ? JSON.stringify(bias.name) : "null"});`);
+    for (let r = 0; r < p.rows; r++) {
+      out.push(bias ? `neuron(${JSON.stringify(p.name)}, ${r}, ${num(bias.v[r])}, ${row(p.v, r * p.cols, p.cols)});`
+                    : `code(${JSON.stringify(p.name)}, ${r}, ${row(p.v, r * p.cols, p.cols)});`);
+    }
+  }
+  return out.join("\n") + "\n";
+}
+
+/** Read a neuron-code file back into the same matrices, without running it. */
+export function loadNeuronCode(file: string): Map<string, Param> {
+  const out = new Map<string, Param>();
+  const bias = new Map<string, string>();
+  let cur: Param | null = null, curBias: Param | null = null;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    let m = /^layer\("([^"]+)", (\d+), (\d+), (null|"([^"]+)")\);$/.exec(line);
+    if (m) {
+      cur = new Param(m[1], Number(m[2]), Number(m[3]), new Float32Array(Number(m[2]) * Number(m[3])));
+      out.set(cur.name, cur);
+      curBias = m[5] ? new Param(m[5], cur.rows, 1, new Float32Array(cur.rows)) : null;
+      if (curBias) { out.set(curBias.name, curBias); bias.set(cur.name, curBias.name); }
+      continue;
+    }
+    m = /^(neuron|code)\("([^"]+)", (\d+), (?:([^,]+), )?(\[.*\])\);$/.exec(line);
+    if (!m) continue;
+    if (!cur || cur.name !== m[2]) throw new Error(`${file}: ${m[2]} row before its layer line`);
+    const r = Number(m[3]), w = JSON.parse(m[5]) as number[];
+    if (w.length !== cur.cols || r >= cur.rows) throw new Error(`${file}: ${m[2]} row ${r} has ${w.length} numbers, not ${cur.cols}`);
+    cur.v.set(w, r * cur.cols);
+    if (m[1] === "neuron") { if (!curBias) throw new Error(`${file}: ${m[2]} has no bias`); curBias.v[r] = Number(m[4]); }
+  }
+  return out;
+}
+
 export interface Translators { segmenter: Segmenter; encoder: Encoder; speller: Speller }
+
+const PARTS = ["segmenter", "encoder", "speller"] as const;
 
 export function saveTranslators(modelDir: string, t: Translators, note = ""): string {
   const dir = translatorDir(modelDir);
   mkdirSync(dir, { recursive: true });
-  saveParams(path.join(dir, "segmenter.txt"), t.segmenter.params);
-  saveParams(path.join(dir, "encoder.txt"), t.encoder.params);
-  saveParams(path.join(dir, "speller.txt"), t.speller.params);
+  for (const part of PARTS) {
+    const code = path.join(dir, `${part}.neurons.ts`), lines = path.join(dir, `${part}.txt`);
+    if (neuronCodeOn()) { writeFileSync(code, neuronCodeText(`zip translator ${part}`, t[part].params)); rmSync(lines, { force: true }); }
+    else { saveParams(lines, t[part].params); rmSync(code, { force: true }); }
+  }
   if (note) writeFileSync(path.join(dir, "TRAINED.txt"), note);
   return dir;
 }
@@ -353,6 +425,10 @@ export function saveTranslators(modelDir: string, t: Translators, note = ""): st
  */
 export const TRANSLATOR_SKILL = "zip-translator";
 export function translatorSkillOn(modelDir: string): boolean {
+  // Flag NEUROCLAW_ZIP_TRANSLATOR=on|off overrides the switch file; unset, the file decides (off by default).
+  const flag = (process.env.NEUROCLAW_ZIP_TRANSLATOR ?? "").trim().toLowerCase();
+  if (/^(0|off|false|no)$/.test(flag)) return false;
+  if (/^(1|on|true|yes)$/.test(flag)) return hasTranslators(modelDir);
   const f = path.join(translatorDir(modelDir), "SWITCH.txt");
   return hasTranslators(modelDir) && existsSync(f) && readFileSync(f, "utf8").trim() === "on";
 }
@@ -363,12 +439,21 @@ export function setTranslatorSkill(modelDir: string, on: boolean): boolean {
 }
 
 export function hasTranslators(modelDir: string): boolean {
-  return ["segmenter.txt", "encoder.txt", "speller.txt"].every((f) => existsSync(path.join(translatorDir(modelDir), f)));
+  const dir = translatorDir(modelDir);
+  return PARTS.every((p) => existsSync(path.join(dir, `${p}.neurons.ts`)) || existsSync(path.join(dir, `${p}.txt`)));
+}
+
+/** Write translators that exist as base64 lines out again as neuron code (Bun modules). Returns the files. */
+export function writeNeuronCode(modelDir: string): string[] {
+  const dir = translatorDir(modelDir);
+  const t = loadTranslators(modelDir);
+  return PARTS.map((part) => { const f = path.join(dir, `${part}.neurons.ts`); writeFileSync(f, neuronCodeText(`zip translator ${part}`, t[part].params)); return f; });
 }
 
 export function loadTranslators(modelDir: string): Translators {
   const dir = translatorDir(modelDir);
-  const s = loadParams(path.join(dir, "segmenter.txt")), e = loadParams(path.join(dir, "encoder.txt")), p = loadParams(path.join(dir, "speller.txt"));
+  const read = (part: string) => existsSync(path.join(dir, `${part}.neurons.ts`)) ? loadNeuronCode(path.join(dir, `${part}.neurons.ts`)) : loadParams(path.join(dir, `${part}.txt`));
+  const s = read("segmenter"), e = read("encoder"), p = read("speller");
   const get = (m: Map<string, Param>, n: string) => { const v = m.get(n); if (!v) throw new Error(`${dir}: ${n} is missing`); return v; };
   return {
     segmenter: new Segmenter(get(s, "seg.emb"), get(s, "seg.W1"), get(s, "seg.b1"), get(s, "seg.W2"), get(s, "seg.b2")),

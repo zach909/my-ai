@@ -530,5 +530,28 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   const out = new zt.ZipKimi(model, back).reply('the cat', { maxBytes: 12, onBytes: (b) => streamed.push(...b) });
   assert.ok(out instanceof Uint8Array && out.length > 0 && out.length <= 12 + 32);
   assert.deepEqual(Uint8Array.from(streamed), out, 'the loop streams exactly the bytes it returns');
+  // the same neurons written as Bun code (flag NEUROCLAW_NEURON_CODE): one line per neuron, every number back exactly
+  const files = zt.writeNeuronCode(dir);
+  const code = readFileSync(files[1], 'utf8');
+  assert.match(code, /^neuron\("enc\.W1", 0, [^,]+, \[/m);
+  assert.match(code, /^code\("enc\.emb", 0, \[/m);
+  const fromCode = zt.loadTranslators(dir); // prefers the .neurons.ts files now
+  for (const part of ['segmenter', 'encoder', 'speller']) {
+    for (let i = 0; i < back[part].params.length; i++) assert.deepEqual(fromCode[part].params[i].v, back[part].params[i].v, `${part} ${back[part].params[i].name}`);
+  }
+  // and the file is a real module: importing it gives the same layers
+  const mod = await import(files[0]);
+  assert.equal(mod.layers['seg.W1'].w.length, back.segmenter.W1.rows);
+  assert.equal(Math.fround(mod.layers['seg.W1'].b[3]), back.segmenter.b1.v[3]);
+  // the flag: saving with it on writes only code, off writes only lines
+  process.env.NEUROCLAW_NEURON_CODE = 'on';
+  try { zt.saveTranslators(dir, fromCode); } finally { delete process.env.NEUROCLAW_NEURON_CODE; }
+  assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => /^(segmenter|encoder|speller)\.txt$/.test(f)));
+  zt.saveTranslators(dir, fromCode);
+  assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => f.endsWith('.neurons.ts')));
+  // the switch flag overrides the switch file
+  process.env.NEUROCLAW_ZIP_TRANSLATOR = 'on';
+  try { assert.equal(zt.translatorSkillOn(dir), true); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR; }
+  assert.equal(zt.translatorSkillOn(dir), false, 'off by default');
   model.close();
 });
