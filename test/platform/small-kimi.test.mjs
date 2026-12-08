@@ -481,3 +481,25 @@ test('every kernel gives the same answer for weights past 2 GiB (where the real 
   assert.ok(got.js.some((v) => v !== 0), 'the plain JavaScript kernel wrote nothing past 2 GiB');
   for (let i = 0; i < got.js.length; i++) assert.ok(Math.abs(got.js[i] - got.wasm[i]) <= 1e-3 * Math.max(1, Math.abs(got.wasm[i])), `value ${i}: ${got.js[i]} vs ${got.wasm[i]}`);
 });
+
+test('the thread pool gives the same answer past 2 GiB with every kernel (it hung there with the Rust one)', async () => {
+  const { createKernel } = await import(dist('models && skills/core/open-model/kernel.js'));
+  const { MatmulPool } = await import(dist('models && skills/core/open-model/pool.js'));
+  const rows = 512, cols = 64, base = 2 ** 31 + 65536;
+  const got = {};
+  for (const mode of ['native', 'wasm']) {
+    const k = createKernel(base + 2 ** 20, { shared: true, wasm: mode === 'wasm' });
+    const pool = new MatmulPool(k.memory, true, 4, k.kind);
+    const F = new Float32Array(k.memory.buffer), I8 = new Int8Array(k.memory.buffer);
+    const w = base, s = w + rows * cols, xq = s + (rows * cols / 32) * 4, xs = xq + cols, y = xs + (cols / 32) * 4;
+    for (let i = 0; i < rows * cols; i++) I8[w + i] = ((i * 37) % 255) - 127;
+    for (let i = 0; i < rows * cols / 32; i++) F[s / 4 + i] = 0.01 * ((i % 7) + 1);
+    for (let i = 0; i < cols; i++) I8[xq + i] = ((i * 11) % 200) - 100;
+    for (let i = 0; i < cols / 32; i++) F[xs / 4 + i] = 0.02 * (i + 1);
+    pool.matmul(w, s, xq, xs, y, rows, cols, 1);
+    got[mode] = Array.from(F.subarray(y / 4, y / 4 + rows));
+    pool.close();
+  }
+  assert.ok(got.wasm.some((v) => v !== 0));
+  assert.deepEqual(got.native, got.wasm);
+});
