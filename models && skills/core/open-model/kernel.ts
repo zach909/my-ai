@@ -178,6 +178,7 @@ export interface Kernel {
 }
 
 /** A matmul written in plain JavaScript over the same memory, for runtimes without WebAssembly SIMD. */
+// Offsets are divided, not shifted: `>> 2` turns an offset past 2 GiB negative.
 function jsMatmul(memory: WebAssembly.Memory): MatmulFn {
   return (w, s, xq, xs, y, rows, cols, ntok, ystride) => {
     const buf = memory.buffer;
@@ -186,10 +187,10 @@ function jsMatmul(memory: WebAssembly.Memory): MatmulFn {
     const ng = cols / GROUP;
     for (let r = 0; r < rows; r++) {
       const rowW = w + r * cols;
-      const rowS = (s >> 2) + r * ng;
+      const rowS = s / 4 + r * ng;
       for (let t = 0; t < ntok; t++) {
         const xrow = xq + t * cols;
-        const xsrow = (xs >> 2) + t * ng;
+        const xsrow = xs / 4 + t * ng;
         let acc = 0;
         for (let g = 0; g < ng; g++) {
           const wo = rowW + g * GROUP, xo = xrow + g * GROUP;
@@ -197,7 +198,7 @@ function jsMatmul(memory: WebAssembly.Memory): MatmulFn {
           for (let k = 0; k < GROUP; k++) sum += I8[wo + k] * I8[xo + k];
           acc += sum * F[rowS + g] * F[xsrow + g];
         }
-        F[(y >> 2) + t * ystride + r] = acc;
+        F[y / 4 + t * ystride + r] = acc;
       }
     }
   };

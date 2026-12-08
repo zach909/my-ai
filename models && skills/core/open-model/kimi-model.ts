@@ -216,7 +216,7 @@ export class KimiLinearModel {
     this.kernelKind = this.kernel.kind;
     this.I8 = new Int8Array(this.kernel.memory.buffer);
     this.F = new Float32Array(this.kernel.memory.buffer);
-    this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind === "wasm-simd", threads);
+    this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind !== "javascript", threads, this.kernel.kind);
     this.threads = this.pool.threads;
 
     const into = (m: Mat, name: string, rowOffset = 0) => {

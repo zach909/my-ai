@@ -429,4 +429,55 @@ test("Kimi Linear's runner (KDA and MLA layers) gives the same scores as Moonsho
   } finally { model.close(); }
 });
 
+test('a shared skill is numbers only, refused when changed or harmful, installed when it passes this computer’s check', async () => {
+  const { packSharedSkill, readSharedSkill, installSharedSkill } = await import(dist('models && skills/core/open-model/shared-learning.js'));
+  const { NetSkill, listNetSkills } = await import(dist('models && skills/core/open-model/net-skills.js'));
+  const dir = path.join(work, 'q8');
+  const model = new KimiLinearModel(dir, { threads: 1 });
+  try {
+    const dim = model.config.dim;
+    const quiet = new NetSkill({ name: 'about you', enabled: true, dim, hidden: 8, baseLoss: 2, skillLoss: 1, rounds: 3, made: 'x', about: 'my dog Rex lives at 12 Elm St' });
+    const { name, text } = packSharedSkill(quiet, 'moonlight-16b');
+    assert.match(name, /^skill-[0-9a-f]{16}\.txt$/);
+    assert.ok(!/Rex|Elm|about you/.test(text), 'no words from the chat travel');
+    assert.equal(readSharedSkill(text, { modelId: 'moonlight-16b', dim }).skill.w1.length, 8 * dim);
+    assert.throws(() => readSharedSkill(text.replace(/^(w1 .)./m, (m, a) => a + (m.endsWith('A') ? 'B' : 'A'))), /hash/);
+    assert.throws(() => readSharedSkill(text + 'note hello\n'), /unexpected/);
+    assert.throws(() => readSharedSkill(text, { modelId: 'kimi-linear-48b' }), /made on/);
+    // a harmful skill: its gate wide open and a huge push on every piece
+    const loud = new NetSkill({ name: 'bad', enabled: true, dim, hidden: 8, baseLoss: 2, skillLoss: 1, rounds: 1, made: 'x', about: '' }, 5);
+    // pushes every piece hard toward one unused piece (299), so plain text scores far worse
+    const row = W['lm_head.weight'].v.slice(299 * dim, 300 * dim), nw = W['model.norm.weight'].v;
+    loud.g[dim] = 20; loud.b1.fill(5);
+    for (let i = 0; i < dim; i++) for (let j = 0; j < 8; j++) loud.w2[i * 8 + j] = 5 * row[i] / nw[i];
+    const bad = installSharedSkill(model, dir, 'moonlight-16b', packSharedSkill(loud, 'moonlight-16b').text);
+    assert.equal(bad.installed, false, bad.why);
+    assert.match(bad.why, /worse/);
+    // a harmless one (W2 = 0, adds nothing) passes and is installed
+    const ok = installSharedSkill(model, dir, 'moonlight-16b', text);
+    assert.equal(ok.installed, true, ok.why);
+    assert.ok(listNetSkills(dir).some((s) => s.info.name.startsWith('shared-')));
+    assert.equal(installSharedSkill(model, dir, 'moonlight-16b', text).why, 'already installed');
+  } finally { model.close(); }
+});
+
 test.after(() => rmSync(work, { recursive: true, force: true }));
+
+test('every kernel gives the same answer for weights past 2 GiB (where the real Moonlight puts its islands)', async () => {
+  const { createKernel } = await import(dist('models && skills/core/open-model/kernel.js'));
+  const rows = 8, cols = 64, ntok = 2, base = 2 ** 31 + 4096;
+  const got = {};
+  for (const mode of ['wasm', 'js']) {
+    const k = createKernel(base + 64 * 1024, { wasm: true, forceJs: mode === 'js' });
+    const F = new Float32Array(k.memory.buffer), I8 = new Int8Array(k.memory.buffer);
+    const w = base, s = w + rows * cols, xq = s + (rows * cols / 32) * 4, xs = xq + ntok * cols, y = xs + (ntok * cols / 32) * 4;
+    for (let i = 0; i < rows * cols; i++) I8[w + i] = ((i * 37) % 255) - 127;
+    for (let i = 0; i < rows * cols / 32; i++) F[s / 4 + i] = 0.01 * (i + 1);
+    for (let i = 0; i < ntok * cols; i++) I8[xq + i] = ((i * 11) % 200) - 100;
+    for (let i = 0; i < ntok * cols / 32; i++) F[xs / 4 + i] = 0.02 * (i + 1);
+    k.matmul(w, s, xq, xs, y, rows, cols, ntok, rows);
+    got[mode] = Array.from(F.subarray(y / 4, y / 4 + rows * ntok));
+  }
+  assert.ok(got.js.some((v) => v !== 0), 'the plain JavaScript kernel wrote nothing past 2 GiB');
+  for (let i = 0; i < got.js.length; i++) assert.ok(Math.abs(got.js[i] - got.wasm[i]) <= 1e-3 * Math.max(1, Math.abs(got.wasm[i])), `value ${i}: ${got.js[i]} vs ${got.wasm[i]}`);
+});

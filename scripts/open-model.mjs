@@ -15,6 +15,12 @@
  *        shrunk to 2-bit from Moonshot's own files when even that is short).
  *        Both by Moonshot AI, MIT. Stop any time; run again to carry on.
  *        Once got, it is the app's AI.
+ *   bun scripts/open-model.mjs share <skill name> [--file]
+ *        Share what the AI learned: one net skill (numbers only, no chat text)
+ *        as a pull request to this repo, with your own token (GITHUB_TOKEN or
+ *        NEUROCLAW_GITHUB_TOKEN; from your fork if the repo is not yours).
+ *        --file only writes it under shared-skills/ here.
+ *   bun scripts/open-model.mjs receive                        install skills others shared (each checked here first)
  *   bun scripts/open-model.mjs pack <model folder> <out folder>   pack text weights into release parts
  *   bun scripts/open-model.mjs score [text]                   score text with the chosen model (lower is better)
  *   bun scripts/open-model.mjs kimi [folder] [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
@@ -101,6 +107,32 @@ if (cmd === 'status') {
     ? { model: want, dir: path.join(modelsRoot(), want), ...(await getSmallKimi({ ...common, model: want, out: path.join(modelsRoot(), want) })) }
     : await getBestKimi(modelsRoot(), common);
   console.log(r.how === 'already' ? `${r.model} is already here (${r.dir})` : `got ${r.model} (${r.how}, islands ${r.format}) in ${r.dir}; it is now the app's AI`);
+} else if (cmd === 'share' || cmd === 'receive') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const ns = await load('net-skills');
+  const sl = await load('shared-learning');
+  if (cmd === 'share') {
+    const name = args.find((a) => !a.startsWith('--'));
+    const skill = ns.listNetSkills(choice.dir).find((s) => s.info.name === name);
+    if (!skill) { console.error(`no net skill "${name}" (see: skills)`); process.exit(2); }
+    console.log('note: a skill is numbers, but it was learned from your own talk and can carry what you told it.');
+    if (args.includes('--file')) console.log(`wrote ${sl.exportSharedSkill(skill, choice.id, ROOT)}`);
+    else {
+      const token = process.env.NEUROCLAW_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
+      if (!token) { console.error('set GITHUB_TOKEN (a GitHub token of yours) to send it, or use --file'); process.exit(2); }
+      console.log(`shared: ${await sl.shareSkill(skill, choice.id, { token, log })}`);
+    }
+  } else {
+    const { isModelFolder } = await load('text-weights');
+    let model;
+    if (isModelFolder(choice.dir)) { const { OpenModel } = await load('model'); model = new OpenModel(choice.dir, {}); }
+    else { const { KimiLinearModel } = await load('kimi-model'); model = new KimiLinearModel(choice.dir, {}); }
+    ns.attachNetSkills(model, choice.dir);
+    const r = await sl.receiveSharedSkills(model, choice.dir, choice.id, { log });
+    console.log(`${r.installed} shared skill(s) installed, ${r.refused} left out`);
+    model.close();
+  }
 } else if (cmd === 'pack') {
   const [dir, outDir] = args;
   if (!dir || !outDir) { console.error('usage: pack <model folder> <out folder>'); process.exit(2); }
