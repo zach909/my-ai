@@ -343,6 +343,25 @@ export function saveTranslators(modelDir: string, t: Translators, note = ""): st
   return dir;
 }
 
+/**
+ * The translators are a net skill (Zach: "that is why we have the translator
+ * net skill"): listed with the other net skills and switched on or off the
+ * same way. Off until someone turns it on: it becomes the way the app's chat
+ * runs only once its measured score keeps what Kimi knows (the owner's rule:
+ * only validated wins are the default). The zip-loop Kimi (scripts/zip-kimi.mjs)
+ * always runs through it.
+ */
+export const TRANSLATOR_SKILL = "zip-translator";
+export function translatorSkillOn(modelDir: string): boolean {
+  const f = path.join(translatorDir(modelDir), "SWITCH.txt");
+  return hasTranslators(modelDir) && existsSync(f) && readFileSync(f, "utf8").trim() === "on";
+}
+export function setTranslatorSkill(modelDir: string, on: boolean): boolean {
+  if (!hasTranslators(modelDir)) return false;
+  writeFileSync(path.join(translatorDir(modelDir), "SWITCH.txt"), on ? "on\n" : "off\n");
+  return true;
+}
+
 export function hasTranslators(modelDir: string): boolean {
   return ["segmenter.txt", "encoder.txt", "speller.txt"].every((f) => existsSync(path.join(translatorDir(modelDir), f)));
 }
@@ -380,7 +399,7 @@ export class ZipKimi {
   }
 
   /** Bytes in, bytes out: Kimi carries on from `prompt` until `stop` (bytes) or `maxBytes`. */
-  reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[] } = {}): Uint8Array {
+  reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean } = {}): Uint8Array {
     const bytes = typeof prompt === "string" ? new TextEncoder().encode(prompt) : prompt;
     const maxBytes = o.maxBytes ?? 400;
     const stops = (o.stop ?? []).map((s) => Buffer.from(s).toString("latin1"));
@@ -391,14 +410,50 @@ export class ZipKimi {
     const out: number[] = [];
     while (out.length < maxBytes) {
       const next = this.t.speller.spell(this.kimi.finalNormed(states[states.length - 1]));
-      if (stops.includes(Buffer.from(next).toString("latin1"))) break;
+      if (stops.includes(Buffer.from(next).toString("latin1")) || o.shouldStop?.()) break;
       out.push(...next);
+      o.onBytes?.(next);
       states = this.kimi.stepVectors([this.t.encoder.vector(next)], pos++);
     }
     this.kimi.resetCache();
     return Uint8Array.from(out);
   }
 }
+
+/** The files of the translators, as the release ai-<model>-zip holds them (gzipped). */
+export const TRANSLATOR_FILES = ["segmenter.txt", "encoder.txt", "speller.txt", "REPORT.txt"];
+
+/**
+ * Get the translators for `modelId` from the repo's release ai-<model>-zip
+ * (public, no token) into <modelDir>/zip-translator/. Returns false when the
+ * release is not there yet.
+ */
+export async function getTranslators(modelDir: string, modelId: string, repo: string, log: (s: string) => void = () => {}): Promise<boolean> {
+  if (hasTranslators(modelDir)) return true;
+  const { gunzipSync } = await import("node:zlib");
+  const dir = translatorDir(modelDir);
+  mkdirSync(dir, { recursive: true });
+  for (const f of TRANSLATOR_FILES) {
+    const url = `https://github.com/${repo}/releases/download/ai-${modelId}-zip/${f}.gz`;
+    const res = await fetch(url, { redirect: "follow" });
+    if (!res.ok) { if (f === "REPORT.txt") continue; log(`translators not up yet (${url}: HTTP ${res.status})`); return false; }
+    writeFileSync(path.join(dir, f), gunzipSync(Buffer.from(await res.arrayBuffer())));
+    log(`got ${f}`);
+  }
+  return hasTranslators(modelDir);
+}
+
+/** A conversation as bytes in Kimi's (Moonlight's) chat form, ready for the reply. */
+export function chatBytes(turns: Array<{ role: string; content: string }>): Uint8Array {
+  const sys = turns.find((t) => t.role === "system")?.content ?? "You are a helpful assistant";
+  let s = `<|im_system|>system<|im_middle|>${sys}<|im_end|>`;
+  for (const t of turns) {
+    if (t.role === "user") s += `<|im_user|>user<|im_middle|>${t.content}<|im_end|>`;
+    else if (t.role === "assistant") s += `<|im_assistant|>assistant<|im_middle|>${t.content}<|im_end|>`;
+  }
+  return new TextEncoder().encode(`${s}<|im_assistant|>assistant<|im_middle|>`);
+}
+export const CHAT_END = new TextEncoder().encode("<|im_end|>");
 
 // ---- learning, with the piece table as the teacher -------------------------------------
 

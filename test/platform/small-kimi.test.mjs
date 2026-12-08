@@ -526,7 +526,9 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   const a = new zt.ZipKimi(model, t).score(texts[0]), b = new zt.ZipKimi(model, back).score(texts[0]);
   assert.equal(a.natsPerByte, b.natsPerByte);
   // bytes in, bytes out: no piece id leaves the translators
-  const out = new zt.ZipKimi(model, back).reply('the cat', { maxBytes: 12 });
+  const streamed = [];
+  const out = new zt.ZipKimi(model, back).reply('the cat', { maxBytes: 12, onBytes: (b) => streamed.push(...b) });
   assert.ok(out instanceof Uint8Array && out.length > 0 && out.length <= 12 + 32);
+  assert.deepEqual(Uint8Array.from(streamed), out, 'the loop streams exactly the bytes it returns');
   model.close();
 });

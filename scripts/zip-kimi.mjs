@@ -1,0 +1,101 @@
+#!/usr/bin/env bun
+/**
+ * Kimi on the zip loop, as one loop you can open: you type, the bytes go in,
+ * Kimi's bytes come out as it writes, round and round. No piece table runs:
+ * the zip-loop translators (zip-translator.ts) stand between the bytes and
+ * Kimi's islands.
+ *
+ *   bun scripts/zip-kimi.mjs            the loop (gets Moonlight and the translators the first time)
+ *
+ * It multitasks: type a new task while Kimi is still on the last one. Start a
+ * line with "name:" to put it in its own conversation (a plain line goes to
+ * "main"). Each conversation keeps its own history. Kimi runs in helper
+ * threads, one copy each; as many copies as the memory holds work at the same
+ * time (NEUROCLAW_ZIP_KIMIS to choose), and the rest wait their turn.
+ *   bun scripts/zip-kimi.mjs install    adds "Kimi (zip loop)" to the Linux app menu (opens in a terminal window)
+ *   bun scripts/zip-kimi.mjs remove     takes it off the menu again
+ *
+ * Runs on Bun (or Node after node scripts/build-backend.mjs). This repo's own code only.
+ */
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const isBun = typeof globalThis.Bun !== 'undefined';
+const base = isBun ? path.join(ROOT, 'models && skills', 'core', 'open-model') : path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const load = (name) => import(new URL(`file://${path.join(base, name + (isBun ? '.ts' : '.js'))}`).href);
+const [cmd] = process.argv.slice(2);
+const MENU = path.join(homedir(), '.local', 'share', 'applications', 'neuroclaw-zip-kimi.desktop');
+
+if (cmd === 'install') {
+  mkdirSync(path.dirname(MENU), { recursive: true });
+  const run = isBun ? `${process.execPath} ${path.join(ROOT, 'scripts', 'zip-kimi.mjs')}` : `node ${path.join(ROOT, 'scripts', 'zip-kimi.mjs')}`;
+  writeFileSync(MENU, ['[Desktop Entry]', 'Type=Application', 'Name=Kimi (zip loop)', 'Comment=Talk to Kimi in bytes, through the zip loop', `Exec=sh -c "cd '${ROOT}' && ${run}"`, 'Terminal=true', 'Categories=Utility;', ''].join('\n'));
+  console.log(`added to the app menu: ${MENU}`);
+  process.exit(0);
+}
+if (cmd === 'remove') { rmSync(MENU, { force: true }); console.log('taken off the app menu'); process.exit(0); }
+
+const say = (s) => console.log(`  ${s}`);
+const { modelsRoot } = await load('open-brain');
+const { getSmallKimi, weightsRepo } = await load('kimi-get');
+const zt = await load('zip-translator');
+const { Worker } = await import('node:worker_threads');
+const { freemem, cpus } = await import('node:os');
+
+const ID = 'moonlight-16b';
+const dir = path.join(modelsRoot(), ID);
+if (!existsSync(path.join(dir, 'CONVERTED.txt'))) {
+  say('getting Moonlight 16B (Moonshot AI, MIT) the first time; this takes a while');
+  await getSmallKimi({ model: ID, out: dir, log: say });
+}
+if (!(await zt.getTranslators(dir, ID, weightsRepo(), say))) {
+  say('the zip-loop translators are not on GitHub yet (they are still being taught). Try again later.');
+  process.exit(1);
+}
+
+// one Kimi per helper thread: as many as the free memory holds (about 4.5 GB each)
+const copies = Math.max(1, Number(process.env.NEUROCLAW_ZIP_KIMIS) || Math.min(Math.floor((freemem() - 2e9) / 4.5e9), Math.max(1, Math.floor(cpus().length / 4))));
+const threadsEach = Math.max(1, Math.floor(cpus().length / copies));
+const workers = Array.from({ length: copies }, (_, i) => {
+  const w = new Worker(new URL(`file://${path.join(ROOT, 'scripts', 'zip-kimi-worker.mjs')}`), { workerData: { base, ext: isBun ? '.ts' : '.js', dir, threads: threadsEach } });
+  w.busy = 0;
+  w.index = i;
+  return w;
+});
+say(`${copies} Kimi${copies > 1 ? 's' : ''} working at once (${threadsEach} threads each)`);
+
+const homeOf = new Map(); // conversation -> worker (its history lives there)
+let lastShown = '';
+const show = (task, text) => {
+  if (task !== lastShown) { process.stdout.write(`\n[${task}] `); lastShown = task; }
+  process.stdout.write(text);
+};
+for (const w of workers) {
+  w.on('message', (m) => {
+    if (m.bytes) show(m.task, Buffer.from(m.bytes).toString('utf8'));
+    if (m.done) { w.busy--; show(m.task, '\n'); lastShown = ''; rl.prompt(true); }
+    if (m.error) { w.busy--; show(m.task, `\n(failed: ${m.error})\n`); lastShown = ''; }
+  });
+  w.on('error', (e) => console.error(`a Kimi thread stopped: ${e.message}`));
+}
+
+console.log('Kimi on the zip loop. Bytes in, bytes out. Type while it works; "name: task" starts its own conversation. Empty line or Ctrl+D to stop.\n');
+const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: 'you> ' });
+rl.prompt();
+for await (const line of rl) {
+  const text = line.trim();
+  if (!text) break;
+  const m = /^([\w-]{1,24}):\s*(.+)$/.exec(text);
+  const task = m ? m[1] : 'main', said = m ? m[2] : text;
+  let w = homeOf.get(task);
+  if (!w) { w = workers.reduce((a, b) => (b.busy < a.busy ? b : a)); homeOf.set(task, w); }
+  w.busy++;
+  w.postMessage({ task, text: said });
+  rl.prompt();
+}
+await Promise.all(workers.map((w) => w.terminate()));
+rl.close();

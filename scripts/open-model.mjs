@@ -169,14 +169,24 @@ if (cmd === 'status') {
     log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
   });
   console.log(`${r.done ? 'finished' : 'trial done'}: ${r.tensorsWritten} written, ${r.tensorsSkipped} already there, ${(r.bytesFetched / 1e9).toFixed(1)} GB read`);
+} else if (cmd === 'skill-switch') {
+  const choice = chosenModel();
+  const [name, mode] = args;
+  if (!choice || !name || !['on', 'off'].includes(mode)) { console.error('usage: skill-switch <name> on|off'); process.exit(2); }
+  const zt = await load('zip-translator');
+  const ok = name === zt.TRANSLATOR_SKILL ? zt.setTranslatorSkill(choice.dir, mode === 'on') : (await load('net-skills')).setNetSkillEnabled(choice.dir, name, mode === 'on');
+  console.log(ok ? `${name} is ${mode}` : `no net skill "${name}" here`);
+  process.exit(ok ? 0 : 1);
 } else if (cmd === 'skill' || cmd === 'skills' || cmd === 'train-island') {
   const choice = chosenModel();
   if (!choice) { console.error('the open model is off'); process.exit(1); }
-  const { OpenModel } = await load('model');
   const ns = await load('net-skills');
-  const model = new OpenModel(choice.dir, {});
+  const { isModelFolder } = await load('text-weights');
+  const model = isModelFolder(choice.dir) ? new (await load('model')).OpenModel(choice.dir, {}) : new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
   ns.attachNetSkills(model, choice.dir);
   if (cmd === 'skills') {
+    const zt = await load('zip-translator');
+    if (zt.hasTranslators(choice.dir)) console.log(`${zt.translatorSkillOn(choice.dir) ? 'on ' : 'off'} ${zt.TRANSLATOR_SKILL}: bytes in, bytes out through the zip loop, no piece table (switch: skill-switch ${zt.TRANSLATOR_SKILL} on|off)`);
     for (const s of ns.listNetSkills(choice.dir)) console.log(`${s.info.enabled ? 'on ' : 'off'} ${s.info.name}: held-out ${s.info.baseLoss.toFixed(3)} -> ${s.info.skillLoss.toFixed(3)} (${s.info.about})`);
   } else if (cmd === 'skill') {
     const [name, ...notes] = args;
