@@ -14,6 +14,7 @@
  */
 
 import type { ExtensionPermission } from "../plugin_manager/types.js";
+import { privilegeRaise } from "../models && skills/core/linux-access-inspect.js";
 import {
   checkSandbox,
   detectSandboxEnvironment,
@@ -331,6 +332,10 @@ export const LINUX_PERMISSION_TOOLS: LinuxPermissionTool[] = allSpecs.map((spec)
       }
       const problem = validateToolArgs(spec.properties ?? {}, spec.required ?? [], args);
       if (problem) throw new Error(`Invalid arguments for ${name}: ${problem}. No operation was performed.`);
+      // Never on the AI's behalf, whatever is granted: SUID/SGID, added capabilities,
+      // sudo/polkit/PAM/MAC policy edits (linux-access-inspect.ts).
+      const raise = privilegeRaise(spec.permission, args);
+      if (raise) throw new Error(`Refused ${name}: ${raise}. No operation was performed.`);
       if (risk === "high" || risk === "critical" || highRisk.has(spec.permission)) {
         const approved = await context.requestApproval({ tool: name, permission: spec.permission, args, risk });
         if (!approved) throw new Error(`Human approval denied for ${name}; no operation was performed.`);

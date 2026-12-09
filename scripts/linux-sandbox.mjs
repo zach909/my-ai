@@ -11,6 +11,9 @@
  *   node scripts/linux-sandbox.mjs allow-portal <id> <portal>   always allow camera, location, screencast ...
  *   node scripts/linux-sandbox.mjs deny-portal <id> <portal>    always refuse it
  *   node scripts/linux-sandbox.mjs reset-portal <id> [portal]   ask again next time
+ *   node scripts/linux-sandbox.mjs access <path>                 ls -l, ACL, chattr attributes, capabilities, and
+ *                                                               whether NeuroClaw may read / write / execute it
+ *   node scripts/linux-sandbox.mjs inventory                    this process's capabilities, SELinux/AppArmor, sudo/polkit
  *   add --json for machine-readable output
  *
  * Example:
@@ -37,6 +40,28 @@ if (!existsSync(STORE)) {
   process.exit(1);
 }
 const store = await import(pathToFileURL(STORE).href);
+const inspect = await import(pathToFileURL(path.join(ROOT, 'dist', 'models && skills', 'core', 'linux-access-inspect.js')).href);
+
+if (command === 'access' || command === 'inventory') {
+  try {
+    let out;
+    if (command === 'inventory') out = inspect.permissionInventory();
+    else {
+      const p = path.resolve(params[0] ?? '.');
+      out = {
+        file: inspect.inspectFile(p),
+        acl: await inspect.readAcl(p),
+        attributes: await inspect.readAttributes(p),
+        capabilities: await inspect.readFileCapabilities(p),
+        read: await inspect.effectiveAccess(p, 'read'),
+        write: await inspect.effectiveAccess(p, 'write'),
+        execute: await inspect.effectiveAccess(p, 'execute'),
+      };
+    }
+    console.log(JSON.stringify(out, null, 2));
+  } catch (e) { console.error(e.message); process.exit(1); }
+  process.exit(0);
+}
 
 function print(result) {
   if (json) { console.log(JSON.stringify(result, null, 2)); return; }
