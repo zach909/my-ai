@@ -77,7 +77,7 @@ import { CallHistoryPlugin } from "../plugins/call-history.js";
 import { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
 import { LinuxPermissionToolsPlugin } from "../plugins/linux-permission-plugin.js";
-import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings } from "../models && skills/core/linux-privilege-broker.js";
+import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings, runAdminCommand } from "../models && skills/core/linux-privilege-broker.js";
 import { flatpakPermissionsAdapter, loadSandboxFile } from "../models && skills/core/linux-sandbox-store.js";
 import { linuxSandboxEnabled, parseSandboxFlags } from "../plugins/linux-sandbox.js";
 import { ACCESS_INSPECTION_PERMISSIONS, accessInspectionAdapters, processCapabilities } from "../models && skills/core/linux-access-inspect.js";
@@ -917,7 +917,11 @@ export class NeuroclawSystem {
           ...(sandboxOn ? accessInspectionAdapters() : {}),
           "linux-root-access-request": async (args) => rootAccessRequest(String(args.operation ?? ""), String(args.target ?? "")),
           "linux-polkit-elevation": async (args) => manageService(String(args.action ?? "status"), String(args.target ?? "")),
-          "linux-sudo-admin": async (args) => manageService(String(args.action ?? "status"), String(args.target ?? "")),
+          // "run": one administrator command the person allowed in Settings > Access, after the OS asks
+          // them for their password (pkexec, or sudo -A with their askpass). Anything else: a systemd unit.
+          "linux-sudo-admin": async (args) => String(args.action ?? "") === "run"
+            ? runAdminCommand(String(args.target ?? ""))
+            : manageService(String(args.action ?? "status"), String(args.target ?? "")),
           "linux-privileged-helper-manage": async (args) => {
             const action = String(args.action ?? "status");
             if (action !== "status") return { ok: false, error: `"${action}" is not implemented. This app does not install, update, or remove a privileged helper automatically -- add the service you need to the allowlist in Settings > Access instead.` };

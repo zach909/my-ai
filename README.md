@@ -140,6 +140,8 @@ npm run app:terminal # build and use it right in the terminal: no window, no bro
 npm run package    # build the installer for your system into release-artifacts/
 ```
 
+`sudo npm run app` works too: NeuroClaw switches back to you (your home, files and display) before it builds anything, so the AI never runs as root and nothing in your folder becomes root's. Commands that really need root go in Settings > Computer access > Administrator commands, and the system asks for your password each time one runs.
+
 ## Project Structure
 
 ### Top-level overview

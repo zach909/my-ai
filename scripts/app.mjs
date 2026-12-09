@@ -20,8 +20,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnAwait } from './spawn-utils.mjs';
 import { buildWindowHost, hostFileName } from './build-window-host.mjs';
+import { dropSudo } from './sudo-drop.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// `sudo npm run app`: start again as the person who typed sudo, before anything is built or written (no root-owned files).
+dropSudo(fileURLToPath(import.meta.url));
 const rebuild = process.argv.includes('--rebuild');
 const terminal = process.argv.includes('--terminal');
 const passThrough = process.argv.slice(2).filter((a) => a !== '--rebuild');
