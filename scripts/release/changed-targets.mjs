@@ -75,10 +75,12 @@ function main() {
     // A new branch's first push has an all-zero "before"; there is nothing to compare, so build everything.
     if (!base || /^0+$/.test(base)) result = { ...Object.fromEntries(TARGETS.map((t) => [t, true])), desktop: true, tests: true, any: true };
     else {
-      let files;
-      try { files = execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { encoding: 'utf8' }).split('\n').filter(Boolean); }
-      catch { files = execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8' }).split('\n').filter(Boolean); }
-      result = affectedTargets(files);
+      let files = null;
+      const diff = (args) => execFileSync('git', ['diff', '--name-only', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean);
+      try { files = diff([`${base}...${head}`]); }
+      catch { try { files = diff([base, head]); } catch { files = null; } }
+      // A force push leaves "before" pointing at a commit that no longer exists: nothing to compare, so build everything.
+      result = files ? affectedTargets(files) : { ...Object.fromEntries(TARGETS.map((t) => [t, true])), desktop: true, tests: true, any: true };
     }
   }
   console.log(JSON.stringify(result));
