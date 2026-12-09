@@ -78,6 +78,8 @@ import { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
 import { LinuxPermissionToolsPlugin } from "../plugins/linux-permission-plugin.js";
 import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings } from "../models && skills/core/linux-privilege-broker.js";
+import { flatpakPermissionsAdapter, loadSandboxFile } from "../models && skills/core/linux-sandbox-store.js";
+import { linuxSandboxEnabled, parseSandboxFlags } from "../plugins/linux-sandbox.js";
 import type { SkillDefinition } from "../plugin_manager/types.js";
 import { embedText } from "../models && skills/core/neuro-lang.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
@@ -865,12 +867,36 @@ export class NeuroclawSystem {
     // only the systemd-service actions have a real adapter behind them.
     const linuxPermissionTools = this.pluginRegistry.getPluginInstance("linux-permission-tools") as LinuxPermissionToolsPlugin | undefined;
     if (linuxPermissionTools) {
+      // Flatpak-style sandbox (plugins/linux-sandbox.ts), off by default:
+      // NEUROCLAW_LINUX_SANDBOX=1 checks every call against the extension's
+      // sandbox in linux-sandbox.json and lets the AI read (never widen) it
+      // through linux_flatpak_permissions. The person changes it with
+      // `node scripts/linux-sandbox.mjs`.
+      const sandboxOn = linuxSandboxEnabled();
+      const flatpakAdapter = flatpakPermissionsAdapter();
+      const sandboxState = sandboxOn ? loadSandboxFile() : null;
+      for (const problem of sandboxState?.problems ?? []) console.warn(`[linux-sandbox] ${problem}`);
       linuxPermissionTools.configure({
         isGranted: (_extensionId, permission) => {
           if (!loadBrokerSettings().enabled) return false;
           if (permission === "linux-root-access-request" || permission === "linux-polkit-elevation" || permission === "linux-sudo-admin" || permission === "linux-privileged-helper-manage") return true;
+          if (permission === "linux-flatpak-permissions") return sandboxOn;
           return false;
         },
+        sandbox: sandboxOn ? {
+          // Read fresh on each call so a change made with the script applies without a restart.
+          permissionsFor: (extensionId) => {
+            const flags = loadSandboxFile().extensions[extensionId];
+            return flags ? parseSandboxFlags(flags) : null;
+          },
+          get portals() { return loadSandboxFile().portals; },
+          // No portal dialog exists yet: an unanswered portal is refused for
+          // this call, and the refusal says how to allow it.
+          askPortal: async (appId, portal) => {
+            console.warn(`[linux-sandbox] ${appId} asked for portal:${portal}; allow it with: node scripts/linux-sandbox.mjs allow-portal ${appId} ${portal}`);
+            return "deny-once";
+          },
+        } : undefined,
         // pkexec shows its own authentication dialog for every call these
         // adapters make; that dialog IS the approval. Nothing here collects
         // a password or widens access beyond what the adapter itself does.
@@ -883,6 +909,14 @@ export class NeuroclawSystem {
             const action = String(args.action ?? "status");
             if (action !== "status") return { ok: false, error: `"${action}" is not implemented. This app does not install, update, or remove a privileged helper automatically -- add the service you need to the allowlist in Settings > Access instead.` };
             return helperStatus();
+          },
+          "linux-flatpak-permissions": async (args) => {
+            // The AI may look, never widen its own sandbox: changes come from the person.
+            const action = String(args.action ?? "reference");
+            if (!["reference", "check", "show", "portals"].includes(action)) {
+              return { ok: false, error: `"${action}" changes permissions, which only the person can do: node scripts/linux-sandbox.mjs ${action} <id> <flags...>` };
+            }
+            return flatpakAdapter(args);
           },
         },
       });
