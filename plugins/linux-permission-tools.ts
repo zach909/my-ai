@@ -14,6 +14,7 @@
  */
 
 import type { ExtensionPermission } from "../plugin_manager/types.js";
+import { privilegeRaise } from "../models && skills/core/linux-access-inspect.js";
 import {
   checkSandbox,
   detectSandboxEnvironment,
@@ -125,7 +126,7 @@ const specs: ToolSpec[] = [
   { permission: "linux-root-access-request", category: "Privilege broker", description: "Request one narrowly scoped administrator operation through the desktop polkit agent or a preinstalled host-approved privileged helper. The operating system must display its own authentication prompt; this tool cannot silently become root or collect passwords.", properties: { operation: { type: "string", description: "Allowlisted operation requested from the host helper.", enum: ["inspect-protected-system-state", "manage-approved-service", "install-approved-package", "configure-approved-firewall-rule", "manage-approved-local-account", "mount-approved-filesystem", "apply-approved-security-policy"] }, target: { type: "string", description: "Specific service, package, firewall rule ID, account, mount, or policy identifier; validated by the native helper." }, reason: { type: "string", description: "Human-readable reason shown in the elevation confirmation." } }, required: ["operation", "reason"], risk: "critical" },
   { permission: "linux-polkit-elevation", category: "Privilege broker", description: "Request interactive polkit authorization for a single supported action. Requires a desktop authentication agent or an administrator-installed polkit policy; no password capture, persistent root shell, or arbitrary command execution.", properties: { action: { type: "string", description: "Allowlisted polkit action identifier configured by the host administrator." }, target: { type: "string", description: "Specific validated target for the requested action." }, reason: { type: "string", description: "Explanation shown to the user before authorization." } }, required: ["action", "reason"], risk: "critical" },
   { permission: "linux-privileged-helper-manage", category: "Privilege broker", description: "Inspect or request administrator-approved installation, update, or removal of the dedicated least-privilege helper. Installation must require an OS-native admin prompt and verified signed/package source; never write a setuid-root binary directly from app-controlled content.", properties: { action: { type: "string", description: "Requested helper lifecycle action.", enum: ["status", "install-approved-package", "update-approved-package", "remove"] }, package: { type: "string", description: "Exact trusted package identifier configured by the host administrator." } }, required: ["action"], risk: "critical" },
-  { permission: "linux-sudo-admin", category: "Administration", description: "Request a narrowly scoped privileged action through polkit or a host-approved helper; never collect a sudo password.", properties: { ...action, ...target }, required: ["action"] , risk:"critical" },
+  { permission: "linux-sudo-admin", category: "Administration", description: "Run one administrator (sudo) command as root: action \"run\" with target the exact command line, absolute path first (\"/usr/bin/apt-get update\"). Only commands the person allowed in Settings > Access run, each after the OS's own password dialog (pkexec, or sudo -A); every request is logged. Other actions manage an allowed systemd unit. Never collects a password.", properties: { ...action, ...target }, required: ["action"] , risk:"critical" },
   { permission: "linux-process-inspect", category: "Processes", description: "List processes and inspect selected process metadata.", properties: { ...target, pid: { type: "number", description: "Process ID.", minimum: 1 } }, required: [] },
   { permission: "linux-process-control", category: "Processes", description: "Send a named signal to a process after validating PID ownership and approval.", properties: { pid: { type: "number", description: "Process ID.", minimum: 1 }, signal: { type: "string", description: "Signal name.", enum: ["SIGTERM", "SIGINT", "SIGHUP", "SIGKILL"] } }, required: ["pid", "signal"], risk:"critical" },
   { permission: "linux-service-control", category: "Services", description: "Inspect/start/stop/restart an allowlisted system service.", properties: { ...target, action: { type: "string", description: "status, start, stop, restart, enable, disable.", enum: ["status", "start", "stop", "restart", "enable", "disable"] } }, required: ["target", "action"], risk:"critical" },
@@ -331,6 +332,10 @@ export const LINUX_PERMISSION_TOOLS: LinuxPermissionTool[] = allSpecs.map((spec)
       }
       const problem = validateToolArgs(spec.properties ?? {}, spec.required ?? [], args);
       if (problem) throw new Error(`Invalid arguments for ${name}: ${problem}. No operation was performed.`);
+      // Never on the AI's behalf, whatever is granted: SUID/SGID, added capabilities,
+      // sudo/polkit/PAM/MAC policy edits (linux-access-inspect.ts).
+      const raise = privilegeRaise(spec.permission, args);
+      if (raise) throw new Error(`Refused ${name}: ${raise}. No operation was performed.`);
       if (risk === "high" || risk === "critical" || highRisk.has(spec.permission)) {
         const approved = await context.requestApproval({ tool: name, permission: spec.permission, args, risk });
         if (!approved) throw new Error(`Human approval denied for ${name}; no operation was performed.`);

@@ -47,6 +47,9 @@ test('the planner CLI: --all, --files, and a new branch (all-zero base) all beha
     const run = (...a) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/release/changed-targets.mjs'), ...a], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: out } });
     assert.deepEqual(on(JSON.parse(run('--all').stdout)), ['android', 'extension', 'ios', 'linux', 'macos', 'windows']);
     assert.deepEqual(on(JSON.parse(run('--base', '0'.repeat(40), '--head', 'HEAD').stdout)), ['android', 'extension', 'ios', 'linux', 'macos', 'windows'], 'first push of a branch has nothing to diff against');
+    const gone = run('--base', 'deadbeef'.repeat(5), '--head', 'HEAD');
+    assert.equal(gone.status, 0, gone.stderr);
+    assert.deepEqual(on(JSON.parse(gone.stdout)), ['android', 'extension', 'ios', 'linux', 'macos', 'windows'], 'after a force push the old head is gone: build everything');
     writeFileSync(out, '');
     assert.deepEqual(on(JSON.parse(run('--files', 'browser-extension/popup.js').stdout)), ['extension']);
     const lines = readFileSync(out, 'utf8').trim().split('\n');

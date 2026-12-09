@@ -391,5 +391,8 @@ function fatal(reason, logFile, noWindow) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // `sudo neuroclaw`: run as the person who typed sudo, never as root (scripts/sudo-drop.mjs).
+  const sudo = await import('./sudo-drop.mjs').catch(() => null);
+  sudo?.dropSudo(fileURLToPath(import.meta.url), process.argv.slice(2), '[neuroclaw]');
   main().catch((e) => { console.error('[neuroclaw] failed:', e); process.exit(1); });
 }

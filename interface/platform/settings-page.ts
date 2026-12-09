@@ -315,7 +315,41 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       });
       kids.push(h('div', { class: 'cap' }, h('div', null, h('span', { class: 'label', text: c.capability }), ' ', h('span', { class: 'badge ' + (c.effective ? 'ok' : ''), text: c.effective ? 'allowed' : c.blockedBySwitch ? 'blocked by ' + c.blockedBySwitch + ' switch' : 'off' })), sel, h('p', { class: 'help', text: 'Lowest level you can grant: ' + c.minimum + '.' })));
     });
+    var broker = null;
+    try { broker = await api('/api/linux-privilege-broker'); } catch (e) { /* not Linux, or not reachable: no section */ }
+    if (broker && Array.isArray(broker.allowedCommands)) kids.push(adminCommands(broker));
     panel.replaceChildren.apply(panel, kids);
+  }
+
+  /* Administrator (sudo) commands: the exact command lines the AI may ask to run as root. */
+  function adminCommands(b) {
+    var box = h('div', { id: 'admin-commands' });
+    function draw(b) {
+      var line = h('input', { class: 'nc-input', id: 'admin-command', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '/usr/bin/apt-get update', 'aria-label': 'Administrator command to allow' });
+      var add = h('button', { class: 'nc-btn primary', type: 'button', id: 'admin-add', text: 'Allow' });
+      async function save(list, note) {
+        try { var r = await api('/api/linux-privilege-broker', { method: 'POST', body: { allowedCommands: list } }); r.audit = b.audit; draw(r); say(note, 'ok'); }
+        catch (e) { say(e.message, 'err'); }
+      }
+      function allow() { var v = line.value.trim(); if (v) save(b.allowedCommands.concat([v]), 'Allowed: ' + v); }
+      add.addEventListener('click', allow);
+      line.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); allow(); } });
+      var how = b.pkexecAvailable ? 'Each run shows the system password dialog (pkexec).' : b.sudoAskpassAvailable ? 'Each run asks for your password through sudo and your askpass program.' : 'Neither pkexec nor sudo with an askpass program is available, so nothing can run as root yet. Install polkit.';
+      box.replaceChildren(
+        h('h3', { text: 'Administrator (sudo) commands' }),
+        h('p', { class: 'nc-dim', text: 'Exact commands the AI may ask to run as root. ' + how + ' NeuroClaw never sees your password, and every request is logged. End a line with " *" to allow any arguments after it.' }),
+        h('div', { class: 'row' }, h('div', { class: 'txt' }, line), add),
+        b.allowedCommands.length ? h('div', { id: 'admin-list' }, b.allowedCommands.map(function (c) {
+          return h('div', { class: 'row' }, h('div', { class: 'txt' }, h('code', { class: 'label', text: c })),
+            h('button', { class: 'nc-btn', type: 'button', 'aria-label': 'Remove ' + c, text: 'Remove', onclick: function () { save(b.allowedCommands.filter(function (x) { return x !== c; }), 'Removed: ' + c); } }));
+        })) : h('p', { class: 'help', id: 'admin-empty', text: 'No administrator commands are allowed.' }),
+        (b.audit && b.audit.length) ? h('details', null, h('summary', { text: 'Recent requests' }), b.audit.map(function (a) {
+          return h('p', { class: 'help', text: new Date(a.at).toLocaleString() + ' · ' + a.command + ' · ' + (a.ok ? 'ran' : (a.error || 'failed')) });
+        })) : null
+      );
+    }
+    draw(b);
+    return box;
   }
 
   /* ---------- Safety ---------- */

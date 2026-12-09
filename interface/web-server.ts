@@ -4592,9 +4592,9 @@ export class WebServer {
     // because it decides what the agent's pkexec calls are allowed to touch.
     if (pathname === '/api/linux-privilege-broker' && method === 'GET') {
       try {
-        const { loadBrokerSettings, helperStatus } = await import('../models && skills/core/linux-privilege-broker.js');
+        const { loadBrokerSettings, helperStatus, readAudit } = await import('../models && skills/core/linux-privilege-broker.js');
         const settings = loadBrokerSettings();
-        this.sendJson(res, { ...settings, ...(await helperStatus(settings)) });
+        this.sendJson(res, { ...settings, ...(await helperStatus(settings)), audit: readAudit(20) });
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 500);
       }
@@ -4607,12 +4607,16 @@ export class WebServer {
         return;
       }
       try {
-        const body = await this.parseBody(req) as { enabled?: boolean; allowedServices?: string[] } | null;
-        const { loadBrokerSettings, saveBrokerSettings, helperStatus } = await import('../models && skills/core/linux-privilege-broker.js');
+        const body = await this.parseBody(req) as { enabled?: boolean; allowedServices?: string[]; allowedCommands?: string[] } | null;
+        const { loadBrokerSettings, saveBrokerSettings, helperStatus, validCommandEntry } = await import('../models && skills/core/linux-privilege-broker.js');
         const current = loadBrokerSettings();
+        const commands = Array.isArray(body?.allowedCommands) ? body.allowedCommands.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean) : current.allowedCommands;
+        const bad = commands.map((c) => [c, validCommandEntry(c)] as const).find(([, why]) => why !== null);
+        if (bad) { this.sendJson(res, { error: `${bad[0]}: ${bad[1]}.` }, 400); return; }
         const next = {
           enabled: typeof body?.enabled === 'boolean' ? body.enabled : current.enabled,
           allowedServices: Array.isArray(body?.allowedServices) ? body.allowedServices.filter((s): s is string => typeof s === 'string') : current.allowedServices,
+          allowedCommands: [...new Set(commands)],
         };
         const status = saveBrokerSettings(next);
         if (!status.ok) {

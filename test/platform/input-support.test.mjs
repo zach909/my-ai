@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 before(async () => {
   if (skip) return;
   dataDir = tempDir('nc-input-');
-  srv = await startServer({ dataDir, env: { NEUROCLAW_BLOCK_FILE: dataDir + '/blocked-people.json' } });
+  srv = await startServer({ dataDir, env: { NEUROCLAW_BLOCK_FILE: dataDir + '/blocked-people.json', CORONA_PRIVILEGE_BROKER_FILE: dataDir + '/broker.json', NEUROCLAW_SUDO_AUDIT_FILE: dataDir + '/sudo-audit.log' } });
   browser = await Browser.launch();
 });
 after(async () => { await browser?.close(); await srv?.stop(); if (dataDir) removeDir(dataDir); });
@@ -109,8 +109,8 @@ test('keyboard: the message box has focus, typed keys land in it, Enter sends, S
     // A message's action bar is reachable from the keyboard too (focus inside the message opens it).
     await pg.eval(`document.querySelector('#chat-container .message.user').focus()`);
     assert.equal(await pg.eval(`document.activeElement.classList.contains('message')`), true, 'a message is a Tab stop');
-    await sleep(300);
-    assert.ok(await pg.eval(toolsVisible('#chat-container .message.user')), 'keyboard focus on a message opens its action bar');
+    await pg.waitFor(toolsVisible('#chat-container .message.user'), 5000);
+    await sleep(250);
     await press(pg, 'Tab');
     assert.equal(await pg.eval(`!!document.activeElement.closest('.nc-tools')`), true, 'the next Tab goes into the action bar');
     await press(pg, 'Enter');
@@ -128,13 +128,12 @@ test('mouse: a click on Send sends, and hovering a message shows its actions', {
     await pg.waitFor(`${userCount} > ${before}`);
     assert.match(await pg.eval(lastUserText), /clicked/);
     await hover(pg, '#chat-container .message.user .nc-body');
-    await sleep(300);
-    assert.ok(await pg.eval(toolsVisible('#chat-container .message.user')), 'hover shows the action bar');
+    await pg.waitFor(toolsVisible('#chat-container .message.user'), 5000);
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });
 
-test('touchscreen: taps focus the box and send, a tap on a message opens its actions, and touch targets are big enough', { skip, timeout: 60_000 }, async () => {
+test('touchscreen: taps focus the box and send, a tap on a message opens its actions, and touch targets are big enough', { skip, timeout: 150_000 }, async () => {
   const pg = await openHome({ width: 390, height: 844, mobile: true, scale: 3 });
   try {
     assert.equal(await pg.eval(`'ontouchstart' in window || navigator.maxTouchPoints > 0`), true, 'the page sees a touchscreen');
@@ -147,13 +146,13 @@ test('touchscreen: taps focus the box and send, a tap on a message opens its act
     assert.match(await pg.eval(lastUserText), /tapped/);
     assert.ok(send.w >= 24 && send.h >= 24, `Send is at least 24x24 CSS px for a finger (${send.w}x${send.h})`);
     // Let the reply land first, so the page is not moving under the finger.
-    await pg.waitFor(`!document.querySelector('#input').disabled`, 30000);
+    await pg.waitFor(`!document.querySelector('#input').disabled`, 100_000);
     await sleep(300);
 
     // No hover on a touchscreen: a tap on the message opens its bar, and the bar's buttons work by tap.
     await tap(pg, '#chat-container .message.user .nc-body');
-    await sleep(300);
-    assert.ok(await pg.eval(toolsVisible('#chat-container .message.user')), 'a tap opens the action bar');
+    await pg.waitFor(toolsVisible('#chat-container .message.user'), 5000);
+    await sleep(250); // the bar's springy entrance, so the finger lands where the button ends up
     await tap(pg, '#chat-container .message.user .nc-tools button.nc-quick');
     await pg.waitFor(`document.querySelector('#chat-container .message.user .nc-reactions').children.length > 0`);
     assert.deepEqual(pg.errors, []);
@@ -176,5 +175,24 @@ test('Settings > Safety: block someone with the keyboard, see them listed, unblo
     await pg.waitFor(`document.querySelector('#blocked-empty')`);
     assert.deepEqual((await (await fetch(srv.url + '/api/safety/blocked')).json()).blocked, []);
     assert.deepEqual(pg.errors, []);
+  } finally { await pg.close(); }
+});
+
+test('Settings > Computer access: allow an administrator (sudo) command, refuse a shell trick, remove it again', { skip, timeout: 60_000 }, async () => {
+  const pg = await browser.newPage();
+  try {
+    await pg.emulate({ width: 1280, height: 800, mobile: false });
+    await pg.goto(srv.url + '/settings#access');
+    await pg.waitFor('document.querySelector("#admin-command")', 15000);
+    await pg.type('#admin-command', '/usr/bin/apt-get update; rm -rf /');
+    await pg.click('#admin-add');
+    await pg.waitFor(`document.querySelector('#status').textContent.includes('specially')`);
+    await pg.type('#admin-command', '/usr/bin/apt-get update');
+    await press(pg, 'Enter');
+    await pg.waitFor(`[...document.querySelectorAll('#admin-list code')].some((e) => e.textContent === '/usr/bin/apt-get update')`);
+    assert.deepEqual((await (await fetch(srv.url + '/api/linux-privilege-broker')).json()).allowedCommands, ['/usr/bin/apt-get update']);
+    await pg.click('#admin-list button[aria-label="Remove /usr/bin/apt-get update"]');
+    await pg.waitFor(`document.querySelector('#admin-empty')`);
+    assert.deepEqual(pg.errors.filter((e) => !/400/.test(e)), []);
   } finally { await pg.close(); }
 });

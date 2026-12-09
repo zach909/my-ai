@@ -77,9 +77,10 @@ import { CallHistoryPlugin } from "../plugins/call-history.js";
 import { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
 import { LinuxPermissionToolsPlugin } from "../plugins/linux-permission-plugin.js";
-import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings } from "../models && skills/core/linux-privilege-broker.js";
+import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings, runAdminCommand } from "../models && skills/core/linux-privilege-broker.js";
 import { flatpakPermissionsAdapter, loadSandboxFile } from "../models && skills/core/linux-sandbox-store.js";
 import { linuxSandboxEnabled, parseSandboxFlags } from "../plugins/linux-sandbox.js";
+import { ACCESS_INSPECTION_PERMISSIONS, accessInspectionAdapters, processCapabilities } from "../models && skills/core/linux-access-inspect.js";
 import type { SkillDefinition } from "../plugin_manager/types.js";
 import { embedText } from "../models && skills/core/neuro-lang.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
@@ -876,11 +877,22 @@ export class NeuroclawSystem {
       const flatpakAdapter = flatpakPermissionsAdapter();
       const sandboxState = sandboxOn ? loadSandboxFile() : null;
       for (const problem of sandboxState?.problems ?? []) console.warn(`[linux-sandbox] ${problem}`);
+      // NeuroClaw needs no special rights: say so loudly if it was started as root, SUID, or with capabilities.
+      if (sandboxOn && process.platform === "linux") {
+        try {
+          const own = processCapabilities();
+          if (own.realUid !== own.effectiveUid) console.warn(`[linux-sandbox] Running with another user's rights (real uid ${own.realUid}, effective ${own.effectiveUid}). NeuroClaw must never be SUID.`);
+          if (own.effective.length) console.warn(`[linux-sandbox] Running with ${own.effective.length} capabilities (${own.effective.slice(0, 4).join(", ")}${own.effective.length > 4 ? ", ..." : ""}). Run it as your own user; it needs none.`);
+        } catch { /* no /proc: nothing to say */ }
+      }
       linuxPermissionTools.configure({
         isGranted: (_extensionId, permission) => {
           if (!loadBrokerSettings().enabled) return false;
           if (permission === "linux-root-access-request" || permission === "linux-polkit-elevation" || permission === "linux-sudo-admin" || permission === "linux-privileged-helper-manage") return true;
           if (permission === "linux-flatpak-permissions") return sandboxOn;
+          // Looking at Linux access control (modes, ACLs, attributes, capabilities, SELinux/AppArmor)
+          // is read-only and comes with the same switch; file paths still need the sandbox's filesystem grant.
+          if (ACCESS_INSPECTION_PERMISSIONS.includes(permission)) return sandboxOn;
           return false;
         },
         sandbox: sandboxOn ? {
@@ -902,9 +914,14 @@ export class NeuroclawSystem {
         // a password or widens access beyond what the adapter itself does.
         requestApproval: async () => true,
         adapters: {
+          ...(sandboxOn ? accessInspectionAdapters() : {}),
           "linux-root-access-request": async (args) => rootAccessRequest(String(args.operation ?? ""), String(args.target ?? "")),
           "linux-polkit-elevation": async (args) => manageService(String(args.action ?? "status"), String(args.target ?? "")),
-          "linux-sudo-admin": async (args) => manageService(String(args.action ?? "status"), String(args.target ?? "")),
+          // "run": one administrator command the person allowed in Settings > Access, after the OS asks
+          // them for their password (pkexec, or sudo -A with their askpass). Anything else: a systemd unit.
+          "linux-sudo-admin": async (args) => String(args.action ?? "") === "run"
+            ? runAdminCommand(String(args.target ?? ""))
+            : manageService(String(args.action ?? "status"), String(args.target ?? "")),
           "linux-privileged-helper-manage": async (args) => {
             const action = String(args.action ?? "status");
             if (action !== "status") return { ok: false, error: `"${action}" is not implemented. This app does not install, update, or remove a privileged helper automatically -- add the service you need to the allowlist in Settings > Access instead.` };
