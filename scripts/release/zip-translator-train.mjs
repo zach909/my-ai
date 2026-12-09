@@ -62,7 +62,8 @@ for (const f of readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.
   }
 }
 const texts = paras.map((p, i) => (i % 5 === 4 && i > 0 ? chat(paras[i - 1].slice(0, 200), p) : p));
-const heldOut = [...GENERAL_TEXT, ...texts.filter((_, i) => i % 23 === 0).slice(0, 12)];
+// held out short: every scored piece is a full Kimi step on a 4-core runner
+const heldOut = [...GENERAL_TEXT, ...texts.filter((_, i) => i % 23 === 0).slice(0, 4).map((x) => x.slice(0, 400))];
 const train = texts.filter((_, i) => i % 23 !== 0);
 log(`${train.length} training texts, ${heldOut.length} held out`);
 
@@ -78,16 +79,18 @@ const t = zt.trainTranslators(model, teacher, {
   skip: (id) => !table.decodeBytes([id]).length,
 });
 zt.saveTranslators(out, t, `${new Date().toISOString()}\n${t.report.join('\n')}\n`);
+await upload(); // up before measuring, so a run that runs out of time still keeps them
 
-// 3. what is kept
-const cmp = zt.compareWithPieces(model, teacher, t, heldOut);
-log(`held-out text: ${cmp.pieces.toFixed(3)} nats per byte with Kimi's pieces, ${cmp.zip.toFixed(3)} through the zip-loop translators`);
+// 3. what is kept: the Paris question first (short), then held-out text
 const q = 'What is the capital of France? Answer in one sentence.';
 const g = model.generate(teacher.ids(chat(q)), { maxTokens: 24, temperature: 0 });
 const zk = new zt.ZipKimi(model, t);
 const zr = Buffer.from(zk.reply(chat(q), { maxBytes: 160, stop: [new TextEncoder().encode('<|im_end|>')] })).toString('utf8');
 log(`Paris with pieces: ${JSON.stringify(g.text)}`);
 log(`Paris through the zip loop: ${JSON.stringify(zr)}`);
+const cmp = zt.compareWithPieces(model, teacher, t, heldOut);
+log(`held-out text: ${cmp.pieces.toFixed(3)} nats per byte with Kimi's pieces, ${cmp.zip.toFixed(3)} through the zip-loop translators`);
+log(`islands: ${JSON.stringify(model.islandStats)}`);
 const report = [
   `Moonlight 16B on the zip loop (bytes in, bytes out), translators taught on ${new Date().toISOString()}`,
   ...t.report,
@@ -98,9 +101,11 @@ const report = [
 writeFileSync(path.join(zt.translatorDir(out), 'REPORT.txt'), report);
 console.log(report);
 model.close();
+await upload();
 
-// 4. upload
-if (process.argv.includes('--dry-run') || !process.env.GITHUB_TOKEN) process.exit(0);
+// 4. upload (whatever is in the translator folder)
+async function upload() {
+if (process.argv.includes('--dry-run') || !process.env.GITHUB_TOKEN) return;
 const gh = releases({ log });
 const rel = await gh.ensure('ai-moonlight-16b-zip', {
   name: 'Moonlight 16B on the zip loop: translators (text weights)',
@@ -115,3 +120,4 @@ for (const f of readdirSync(zt.translatorDir(out))) {
   await gh.upload(rel, gz, `${f}.gz`, existing);
 }
 log('uploaded');
+}

@@ -229,6 +229,20 @@ test("the small Kimi's runner gives the same scores as Moonshot's float forward 
   } finally { model.close(); }
 });
 
+test('islands kept in ordinary memory give exactly the same numbers as islands read from their files', async () => {
+  const dir = path.join(work, 'q8');
+  const run = (ramMB) => {
+    process.env.NEUROCLAW_KIMI_RAM_MB = String(ramMB);
+    const m = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    try { const a = m.logitsAfter(ids), b = m.logitsAfter(ids); return { a, b, stats: { ...m.islandStats } }; } finally { m.close(); delete process.env.NEUROCLAW_KIMI_RAM_MB; }
+  };
+  const off = run(0), on = run(64);
+  assert.equal(off.stats.fromRam, 0);
+  assert.ok(on.stats.fromRam > 0, JSON.stringify(on.stats));
+  assert.deepEqual(Array.from(on.a), Array.from(off.a));
+  assert.deepEqual(Array.from(on.b), Array.from(off.b));
+});
+
 test("4-bit islands stay close to Moonshot's scores", async () => {
   const dir = path.join(work, 'q4');
   await convertKimi({ source: src, out: dir, model: 'moonlight-16b', experts: 'q4' });
