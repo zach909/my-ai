@@ -135,7 +135,8 @@ Every page in the [wiki](wiki/Home.md) has its own animation. Click one to open 
 ## Run it from source
 
 ```bash
-npm run app        # build and open it in its own window
+npm run app          # build and open it in its own window (no browser; falls back to the terminal if no window can open)
+npm run app:terminal # build and use it right in the terminal: no window, no browser
 npm run package    # build the installer for your system into release-artifacts/
 ```
 

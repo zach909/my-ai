@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "app": "node scripts/app.mjs",
+    "app:terminal": "node scripts/app.mjs --terminal",
     "dev": "node scripts/dev.mjs",
     "server": "node scripts/server.mjs",
     "launch": "node scripts/launcher.mjs",
