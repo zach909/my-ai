@@ -296,6 +296,18 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [v('test/core/linux-privilege-broker.test.ts')], onlyOn: ['linux'],
   },
   {
+    id: 'linux-sandbox', title: 'Flatpak-style Linux permissions', description: 'Every item of Flatpak\'s permissions reference (subsystems, sockets, devices, features, filesystem with :ro/:rw/:create, D-Bus talk/own names, USB queries, portals) as a sandbox per extension. When NEUROCLAW_LINUX_SANDBOX=1 (off by default) each Linux permission tool call is also checked against it before its adapter runs. Reads and writes Flatpak override keyfiles. No portal dialog yet: an unanswered portal is refused and the person allows it with scripts/linux-sandbox.mjs.',
+    implementation: ['plugins/linux-sandbox.ts', 'models && skills/core/linux-sandbox-store.ts', 'scripts/linux-sandbox.mjs', 'plugins/linux-permission-tools.ts'],
+    routes: [],
+    needs: [['localEngine']], tests: [v('test/core/linux-sandbox.test.ts')], onlyOn: ['linux'],
+  },
+  {
+    id: 'blocked-people', title: 'Block people', description: 'Settings > Safety > Blocked people: messages from someone blocked are dropped before they are kept or shown, nothing is sent to them, and they are not told. Kept on this computer only.',
+    implementation: ['models && skills/core/block-list.ts', 'plugins/messaging.ts', 'interface/safety-routes.ts', 'interface/platform/settings-page.ts'],
+    routes: ['GET /api/safety/blocked', 'POST /api/safety/blocked'],
+    needs: [['localEngine'], ['remoteEngine']], tests: [v('test/core/block-list.test.ts'), n('test/platform/input-support.test.mjs')],
+  },
+  {
     id: 'all-permissions', title: 'All permissions', description: 'A typed confirmation phrase ("give it complete access") turns off every approval hold at once: no tool asks first until it is turned back off. Real and already wired (models && skills/core/tool-safety.ts’s fullAccess flag), shown in Commons > Safety. This is a software-level switch on the approval gate, not an OS permission grant — it does not reach further than the capabilities granted elsewhere (Computer access, Root access).',
     implementation: ['models && skills/core/tool-safety.ts', 'interface/safety-routes.ts', 'interface/commons-page.ts'],
     routes: ['GET /api/safety', 'POST /api/safety/complete-access'],

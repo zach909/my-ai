@@ -65,6 +65,23 @@ export function metainfo({ version, date }) {
   <developer_name>zach909</developer_name>
   <provides><binary>${APP_ID}</binary></provides>
   <categories><category>Utility</category></categories>
+  <!-- Input the app works with, so software centres show Keyboard, Mouse and
+       Touchscreen as supported instead of "Unknown". "supports", not
+       "requires": none of them is needed on its own. -->
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <!-- Content rating (OARS 1.1), what the app really does. Anything left out is "none".
+       social-chat mild: people can message each other through the app (plugins/messaging.ts), and each person
+       can block anyone (Settings > Safety > Blocked people; models && skills/core/block-list.ts), so it is
+       moderated by the person receiving it. social-info mild: the app checks for a newer version of itself
+       (scripts/update-check.mjs; NEUROCLAW_AUTO_UPDATE=0 turns it off). Nothing else leaves the computer by default. -->
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">mild</content_attribute>
+    <content_attribute id="social-info">mild</content_attribute>
+  </content_rating>
   <releases><release version="${version}" date="${date}"/></releases>
 </component>
 `;

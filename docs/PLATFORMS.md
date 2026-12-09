@@ -85,6 +85,8 @@ and the permissions each OS prompts for.
 | Chrome extension launcher | no | no | no | yes | no | no |
 | Versioning, release manifest, change-driven builds | yes | yes | yes | yes | yes | yes |
 | Root / system access | no | yes | no | no | no | no |
+| Flatpak-style Linux permissions | no | yes | no | no | no | no |
+| Block people | yes | yes | yes | yes | yes | yes |
 | All permissions | yes | yes | yes | no | partly | partly |
 | System permissions, multi-desktop, multi-mouse and multi-keyboard | no | partly | no | no | partly | no |
 | Terminal | yes | yes | yes | no | partly | partly |

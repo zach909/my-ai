@@ -340,7 +340,35 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     kids.push(h('h3', { text: 'Complete access' }));
     kids.push(h('div', { class: 'banner' + (s.fullAccess ? '' : ' ok'), text: s.fullAccess ? 'Complete access is ON: every capability is granted and nothing asks first.' : 'Complete access is off.' }));
     kids.push(h('div', { class: 'stack', style: 'margin-top:12px' }, s.fullAccess ? null : h('label', null, 'To turn it on, type: ' + s.completeAccessPhrase, phrase), h('div', { class: 'actions' }, ca)));
+    kids.push(blockedSection((await api('/api/safety/blocked')).blocked));
     panel.replaceChildren.apply(panel, kids);
+  }
+
+  /* Blocked people: their messages are dropped and nothing is sent to them. */
+  function blockedSection(list) {
+    var box = h('div', { id: 'blocked' });
+    function draw(people) {
+      var name = h('input', { class: 'nc-input', id: 'block-name', type: 'text', autocomplete: 'off', maxlength: '100', placeholder: 'Name or address', 'aria-label': 'Who to block' });
+      var add = h('button', { class: 'nc-btn primary', type: 'button', id: 'block-add', text: 'Block' });
+      async function change(who, on) {
+        try { draw((await api('/api/safety/blocked', { method: 'POST', body: { name: who, blocked: on } })).blocked); say(on ? 'Blocked ' + who + '.' : 'Unblocked ' + who + '.', 'ok'); }
+        catch (e) { say(e.message, 'err'); }
+      }
+      add.addEventListener('click', function () { if (name.value.trim()) change(name.value.trim(), true); });
+      name.addEventListener('keydown', function (e) { if (e.key === 'Enter' && name.value.trim()) { e.preventDefault(); change(name.value.trim(), true); } });
+      box.replaceChildren(
+        h('h3', { text: 'Blocked people' }),
+        h('p', { class: 'nc-dim', text: 'Messages from someone you block are dropped before they reach you, and nothing is sent to them. They are not told. Unblock them here at any time.' }),
+        h('div', { class: 'row' }, h('div', { class: 'txt' }, name), add),
+        people.length ? h('div', { id: 'blocked-list' }, people.map(function (p) {
+          return h('div', { class: 'row' },
+            h('div', { class: 'txt' }, h('div', { class: 'label', text: p.name }), h('p', { class: 'help', text: 'Blocked ' + new Date(p.at).toLocaleDateString() + (p.reason ? ' · ' + p.reason : '') })),
+            h('button', { class: 'nc-btn', type: 'button', 'aria-label': 'Unblock ' + p.name, text: 'Unblock', onclick: function () { change(p.name, false); } }));
+        })) : h('p', { class: 'help', id: 'blocked-empty', text: 'Nobody is blocked.' })
+      );
+    }
+    draw(list);
+    return box;
   }
 
   /* ---------- Data ---------- */

@@ -1397,6 +1397,10 @@ ${CHAT_KIT_CSS}
       toolButton(bar, 'Delete', 'Delete this message', () => deleteEntry(entry));
       div.appendChild(bar);
       div.appendChild(reactions);
+      // Keyboard: the bar is hidden until the message has focus, and a hidden button cannot take focus, so the
+      // message itself is a Tab stop. Focus on it opens the bar (:focus-within); the next Tab goes into the bar.
+      div.tabIndex = 0;
+      div.setAttribute('aria-label', (type === 'user' ? 'Your message' : 'Reply') + '. Tab for actions.');
       // A tap on a phone opens the bar for this message (and closes it on the others).
       div.addEventListener('click', (e) => {
         if (e.target.closest('button, a, textarea, input, .nc-visual')) return;
