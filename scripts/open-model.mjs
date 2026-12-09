@@ -169,6 +169,13 @@ if (cmd === 'status') {
     log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
   });
   console.log(`${r.done ? 'finished' : 'trial done'}: ${r.tensorsWritten} written, ${r.tensorsSkipped} already there, ${(r.bytesFetched / 1e9).toFixed(1)} GB read`);
+} else if (cmd === 'neuron-code') {
+  // Write the zip translator's neurons out as Bun code you can open (one line per neuron).
+  const choice = chosenModel();
+  const zt = await load('zip-translator');
+  if (!choice || !zt.hasTranslators(choice.dir)) { console.error('no zip translator here yet (bun scripts/zip-kimi.mjs gets it)'); process.exit(1); }
+  for (const f of zt.writeNeuronCode(choice.dir)) console.log(`wrote ${f}`);
+  process.exit(0);
 } else if (cmd === 'skill-switch') {
   const choice = chosenModel();
   const [name, mode] = args;
