@@ -28,7 +28,10 @@
  * Flags: --embedded (no window of its own: the parent process is the window and speaks
  *        the line protocol on this process's stdin/stdout, used by the macOS app),
  *        --no-window (start/attach the web server and print "READY <url>"),
- *        --browser, --stop (stop what this launcher started), --port <n>, --help.
+ *        --browser, --stop (stop what this launcher started), --port <n>, --help,
+ *        --terminal (no window at all: the terminal interface, `main.js tui`, in this terminal).
+ * NEUROCLAW_TERMINAL_FALLBACK=1 (what `npm run app` sets): if the window cannot open (no WebKitGTK, no display, no
+ * window program, or Windows, which has none yet), use the terminal interface instead of a browser or an error.
  *        Window shape (the native window only): --page </path> (open on another of the app's pages, e.g. /pill for
  *        the Ctrl+Alt+Space popup; it runs as its own instance next to the main window), --size <W>x<H>,
  *        --keep-above, --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>.
@@ -41,6 +44,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TERMINAL_FALLBACK = process.env.NEUROCLAW_TERMINAL_FALLBACK === '1';
 export const DEFAULT_PORT = 7861;
 
 /** Where the per-user app copy lives. */
@@ -203,10 +207,11 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     const exe = windowHostPath();
     // Windows has no native window program yet (docs/PLATFORMS.md), so it keeps showing the app in Edge's or Chrome's
     // app window over the loopback server, exactly as before. It says so.
+    if (!exe && TERMINAL_FALLBACK) { log('No window program for this system: using the terminal interface instead (no browser).'); return 'terminal'; }
     if (!exe && process.platform === 'win32') { log('No native window for Windows yet: opening the app in Edge or Chrome\'s app window over the loopback server.'); return 'legacy'; }
     if (!exe) return fatalWindow('This copy of NeuroClaw has no window program for this system, so it cannot open its window.', logFile);
     host = spawn(exe, shape.hostArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: false });
-    host.on('error', (e) => fatalWindow(`The window could not be started: ${e.message}`, logFile));
+    host.on('error', (e) => { if (!TERMINAL_FALLBACK) fatalWindow(`The window could not be started: ${e.message}`, logFile); });
     hostIn = host.stdin; hostOut = host.stdout;
     hostIn.on('error', () => { /* the window closed */ });
     host.stderr.on('data', (d) => { try { writeFileSync(logFile, d, { flag: 'a' }); } catch { /* the log is best effort */ } });
@@ -248,8 +253,17 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   process.on('exit', () => { rmSync(pidFile, { force: true }); try { engine?.kill(); } catch { /* gone */ } });
 
   // The window closing ends the session.
-  const windowClosed = host ? new Promise((r) => host.on('exit', (code) => r(code))) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
+  const windowClosed = host ? new Promise((r) => { host.on('exit', (code) => r(code)); host.on('error', () => r(-1)); }) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
   const code = await windowClosed;
+  // 3 = no GTK/WebKitGTK, 4 = no display, -1 = the program would not start: the terminal instead, when asked for.
+  if (host && TERMINAL_FALLBACK && (code === 3 || code === 4 || code === -1)) {
+    stopEngine();
+    await new Promise((r) => (engine && engine.exitCode === null ? engine.once('exit', r) : r()));
+    log(code === 3 ? 'No system web view (WebKitGTK) for a window: using the terminal interface instead. For the window, install libwebkit2gtk-4.1-0.'
+      : code === 4 ? 'No display to open a window on: using the terminal interface instead.'
+        : 'The window program would not start: using the terminal interface instead.');
+    return 'terminal';
+  }
   if (code === 3 && host) { stopEngine(); return fatalWindow('NeuroClaw needs the system web view to draw its window, and it was not found. On Linux that is WebKitGTK (package libwebkit2gtk-4.1-0 on Debian and Ubuntu). Install it from your system, then open NeuroClaw again.', logFile); }
   stopEngine();
   await new Promise((r) => (engine && engine.exitCode === null ? engine.once('exit', r) : r()));
@@ -264,7 +278,7 @@ function fatalWindow(reason, logFile) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.includes('--help')) { console.log('neuroclaw [--embedded] [--no-window] [--browser] [--stop] [--port <n>] [--page </path>] [--size <W>x<H>] [--keep-above] [--fullscreen] [--undecorated] [--title <t>]'); return; }
+  if (args.includes('--help')) { console.log('neuroclaw [--embedded] [--no-window] [--terminal] [--browser] [--stop] [--port <n>] [--page </path>] [--size <W>x<H>] [--keep-above] [--fullscreen] [--undecorated] [--title <t>]'); return; }
   const dataDir = process.env.CORONA_DATA_DIR || path.join(homedir(), '.neuroclaw');
   mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
   const pidFile = path.join(dataDir, 'launcher.json');
@@ -294,10 +308,13 @@ async function main() {
 
   // The macOS app is the window: it speaks the line protocol on this process's stdin and stdout.
   if (args.includes('--embedded')) { await runWindow({ home, dataDir, logFile, port, hostIsParent: true }); return; }
+  if (args.includes('--terminal') || process.env.NEUROCLAW_WINDOW === 'terminal') { await runTerminal(home); return; }
   // The app's own window (the default): the engine on a pipe, no port, no browser.
   const wantsBrowser = args.includes('--browser') || process.env.NEUROCLAW_WINDOW === 'browser';
   if (!noWindow && !wantsBrowser) {
-    if ((await runWindow({ home, dataDir, logFile, port, hostIsParent: false, shape: windowShape(args) })) !== 'legacy') return;
+    const r = await runWindow({ home, dataDir, logFile, port, hostIsParent: false, shape: windowShape(args) });
+    if (r === 'terminal') { await runTerminal(home); return; }
+    if (r !== 'legacy') return;
   }
 
   // 2. Attach to a running server, or start one.
@@ -348,6 +365,15 @@ async function main() {
   // 4. The window closing ends the session.
   await new Promise((r) => win.on('exit', r));
   stopServer();
+}
+
+/** The terminal interface (interface/workbench/tui.ts) in this terminal: no window, no port, no browser. */
+async function runTerminal(home) {
+  const tui = spawn(process.execPath, ['dist/interface/main.js', 'tui'], { cwd: home, stdio: 'inherit', env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' } });
+  const ignore = () => { /* the terminal interface handles Ctrl+C itself */ };
+  process.on('SIGINT', ignore);
+  process.exitCode = await new Promise((r) => { tui.on('exit', (c) => r(c ?? 0)); tui.on('error', (e) => { log('the terminal interface could not start:', e.message); r(1); }); });
+  process.off('SIGINT', ignore);
 }
 
 function openDefault(url) {

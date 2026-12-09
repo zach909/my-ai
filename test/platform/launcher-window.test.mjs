@@ -124,3 +124,25 @@ test('launcher: with no window program at all it says so and fails', { skip: !po
     assert.match(l.log(), /no window program/i);
   } finally { removeDir(dir); }
 });
+
+test('launcher (npm run app): with no web view it falls back to the terminal interface, never a browser', { skip: !posix }, async () => {
+  const out = stage(); const dir = tempDir('nc-lw5-');
+  try {
+    const w = fakeWindow(dir, { asks: [], exitCode: 3 });
+    const l = runLauncher(out, dir, { NEUROCLAW_WINDOW_HOST: w.exe, NEUROCLAW_TERMINAL_FALLBACK: '1', NEUROCLAW_BROWSER: '/nonexistent-browser' });
+    await l.exited;
+    // Not a TTY here, so the terminal interface says it needs one: that line proves it was the one started.
+    assert.match(l.log(), /using the terminal interface instead/i, l.log());
+    assert.match(l.log(), /terminal interface needs a terminal/i, l.log());
+    assert.ok(!/xdg-open|app window|default browser/i.test(l.log()), 'no browser involved: ' + l.log());
+  } finally { removeDir(dir); }
+});
+
+test('launcher (npm run app): with no window program it falls back to the terminal interface', { skip: !posix }, async () => {
+  const out = stage(); const dir = tempDir('nc-lw6-');
+  try {
+    const l = runLauncher(out, dir, { NEUROCLAW_WINDOW_HOST: path.join(dir, 'missing'), NEUROCLAW_TERMINAL_FALLBACK: '1' });
+    await l.exited;
+    assert.match(l.log(), /terminal interface needs a terminal/i, l.log());
+  } finally { removeDir(dir); }
+});

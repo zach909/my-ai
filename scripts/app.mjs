@@ -8,9 +8,12 @@
  *   1. build the backend into dist/ (scripts/build-backend.mjs)
  *   2. Linux: build native/target/neuroclaw-window with rustc if it is missing or older than its sources
  *      (macOS has NeuroClaw.app as its window; Windows has no native window yet, see docs/PLATFORMS.md)
- *   3. run the desktop launcher from this source tree, with no browser fallback
+ *   3. run the desktop launcher from this source tree. It never opens a browser: if the window cannot open (no
+ *      WebKitGTK, no display, no rustc to build the window, or Windows, which has no window yet) it runs the terminal
+ *      interface in this terminal instead.
  *
- * Closing the window stops the engine. Pass `--rebuild` to force the window program to be rebuilt.
+ * Closing the window stops the engine. Pass `--rebuild` to force the window program to be rebuilt, and `--terminal`
+ * (or `npm run app:terminal`) to skip the window and use the terminal interface. Other flags go to the launcher.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -20,6 +23,8 @@ import { buildWindowHost, hostFileName } from './build-window-host.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rebuild = process.argv.includes('--rebuild');
+const terminal = process.argv.includes('--terminal');
+const passThrough = process.argv.slice(2).filter((a) => a !== '--rebuild');
 
 function newestMtime(dir) {
   let t = 0;
@@ -34,18 +39,19 @@ console.log('[app] building the backend...');
 const built = await spawnAwait(process.execPath, ['scripts/build-backend.mjs'], { cwd: ROOT });
 if (built !== 0) { console.error(`[app] backend build failed (exit ${built})`); process.exit(built); }
 
-if (process.platform === 'linux') {
+if (process.platform === 'linux' && !terminal) {
   const exe = path.join(ROOT, 'native', 'target', hostFileName());
   const stale = !existsSync(exe) || statSync(exe).mtimeMs < Math.max(newestMtime(path.join(ROOT, 'native', 'host')), statSync(path.join(ROOT, 'native', 'lib.rs')).mtimeMs);
   if (rebuild || stale) {
     console.log('[app] building the window program (rustc)...');
-    try { buildWindowHost(); } catch (e) { console.error(`[app] ${e.message}`); process.exit(1); }
+    // No rustc is not the end: the launcher finds no window program and uses the terminal interface.
+    try { buildWindowHost(); } catch (e) { console.error(`[app] ${e.message}`); console.error('[app] no window program: continuing with the terminal interface.'); }
   }
 }
 
-const code = await spawnAwait(process.execPath, ['scripts/desktop-launcher.mjs'], {
+const code = await spawnAwait(process.execPath, ['scripts/desktop-launcher.mjs', ...passThrough], {
   cwd: ROOT,
-  // Run from the source tree. (Windows has no native window yet, so there the launcher still uses Edge/Chrome's app window.)
-  env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0' },
+  // Run from the source tree, and fall back to the terminal (never a browser) when the window cannot open.
+  env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0', NEUROCLAW_TERMINAL_FALLBACK: '1' },
 });
 process.exit(code);
