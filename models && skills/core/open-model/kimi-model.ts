@@ -31,7 +31,7 @@
  * fixed number of slots, least recently used first out
  * (NEUROCLAW_KIMI_CACHE_MB, default 2048 with more than 12 GB of memory, else 768), so the model runs in a few GB.
  */
-import { cpus, totalmem } from "node:os";
+import { cpus, freemem, totalmem } from "node:os";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
@@ -161,7 +161,16 @@ export class KimiLinearModel {
   private ropeFreq: Float32Array | null = null;
   private cached: number[] = [];
   /** Islands read from disk and slot hits since loading. */
-  readonly islandStats = { loads: 0, hits: 0 };
+  readonly islandStats = { loads: 0, hits: 0, fromRam: 0 };
+  /**
+   * Islands already read once, kept as their exact bytes in ordinary memory
+   * (outside the 4 GiB WebAssembly memory), so a slot miss is a copy, not a
+   * file read and parse. Same numbers either way; only speed and memory use
+   * change. Size: NEUROCLAW_KIMI_RAM_MB, or what the machine has free at
+   * start less 3 GB, at most 12 GB. 0 turns it off.
+   */
+  private readonly ram = new Map<string, Uint8Array>();
+  private ramLeft = 0;
   netSkills: Array<{ enabled: boolean; apply(x: Float32Array): void }> = [];
 
   constructor(dir: string, opts: { threads?: number; maxContext?: number; forceJs?: boolean; cacheMB?: number } = {}) {
@@ -203,6 +212,8 @@ export class KimiLinearModel {
     // One WebAssembly memory holds at most 4 GiB: the slots get what the rest leaves.
     const room = Math.floor((4 * 2 ** 30 - 64 * 2 ** 20 - top - 2 * PREFILL_CHUNK * 4 * 16384 * 4) / slotBytes);
     const nslots = Math.max(c.expertsUsed + 1, Math.min(want, room));
+    const ramMB = process.env.NEUROCLAW_KIMI_RAM_MB !== undefined && process.env.NEUROCLAW_KIMI_RAM_MB !== "" ? Number(process.env.NEUROCLAW_KIMI_RAM_MB) : Math.min(12288, Math.max(0, (freemem() - 3e9) / 2 ** 20));
+    this.ramLeft = Number.isFinite(ramMB) ? Math.max(0, ramMB) * 2 ** 20 : 0;
     for (let i = 0; i < nslots; i++) this.slots.push({ gateUp: mat(2 * c.expertFfn, c.dim), down: mat(c.dim, c.expertFfn), key: "", used: 0 });
     const maxCols = Math.max(c.dim, P, c.heads * c.vHead, c.ffnDim, c.expertFfn * Math.max(1, c.sharedExperts), hk);
     const maxRows = Math.max(3 * P + 2 * hk + c.kdaHeads, c.heads * qHead + c.kvLora + c.qkRope, 2 * c.ffnDim, 2 * c.expertFfn * Math.max(1, c.sharedExperts), c.dim, P);
@@ -348,10 +359,31 @@ export class KimiLinearModel {
       const dir = islandDir(this.dir, l, e);
       const { gateUp, down } = slot;
       const ffn = this.config.expertFfn, cols = this.config.dim;
-      const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(this.kernel.memory.buffer, m.w + row * c, rows * c), new Float32Array(this.kernel.memory.buffer, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
-      readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
-      readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
-      readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
+      const buf = this.kernel.memory.buffer;
+      // the slot's bytes, in one fixed order: gateUp weights, gateUp scales, down weights, down scales
+      const parts = [
+        new Uint8Array(buf, gateUp.w, 2 * ffn * cols), new Uint8Array(buf, gateUp.s, (2 * ffn * cols / GROUP) * 4),
+        new Uint8Array(buf, down.w, cols * ffn), new Uint8Array(buf, down.s, (cols * ffn / GROUP) * 4),
+      ];
+      const kept = this.ram.get(key);
+      if (kept) {
+        let at = 0;
+        for (const p of parts) { p.set(kept.subarray(at, at + p.length)); at += p.length; }
+        this.islandStats.fromRam++;
+      } else {
+        const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(buf, m.w + row * c, rows * c), new Float32Array(buf, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
+        readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
+        readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
+        readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
+        const size = parts.reduce((a, p) => a + p.length, 0);
+        if (size <= this.ramLeft) {
+          const copy = new Uint8Array(size);
+          let at = 0;
+          for (const p of parts) { copy.set(p, at); at += p.length; }
+          this.ram.set(key, copy);
+          this.ramLeft -= size;
+        }
+      }
       slot.key = key;
       this.islandStats.loads++;
     }
