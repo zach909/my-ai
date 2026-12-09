@@ -215,8 +215,13 @@ export class Encoder {
     affine(this.W2, this.b2, h, y);
     return y;
   }
-  /** Learn chunk -> target; loss is |y - t|^2 / |t|^2. */
-  learn(chunk: Uint8Array, target: Float32Array): number {
+  /**
+   * Learn chunk -> target; loss is |y - t|^2 / scale, with scale the typical
+   * |t|^2 of the table (pass it). Dividing by each row's own |t|^2 blew up on
+   * Moonlight: a few of its input rows are near zero, and their tiny norms
+   * turned into huge steps (the encoder error climbed past 200000).
+   */
+  learn(chunk: Uint8Array, target: Float32Array, scale?: number): number {
     const { x, slots } = this.bag(chunk);
     const h = new Float32Array(this.W1.rows);
     affine(this.W1, this.b1, x, h);
@@ -225,7 +230,7 @@ export class Encoder {
     affine(this.W2, this.b2, h, y);
     let tt = 0, err = 0;
     for (let i = 0; i < y.length; i++) tt += target[i] * target[i];
-    const k = 1 / (tt + 1e-12), dy = new Float32Array(y.length);
+    const k = 1 / ((scale ?? tt) + 1e-12), dy = new Float32Array(y.length);
     for (let i = 0; i < y.length; i++) { const d = y[i] - target[i]; err += d * d; dy[i] = 2 * d * k; }
     const dh = new Float32Array(h.length), dx = new Float32Array(x.length);
     affineBack(this.W2, this.b2, h, dy, dh);
@@ -606,11 +611,15 @@ export function trainTranslators(kimi: KimiLike, teacher: PieceTeacher, o: Trans
   const count = Math.min(o.pieces ?? kimi.pieceCount, kimi.pieceCount);
   const ids = Array.from({ length: count }, (_, i) => i).filter((id) => !(o.skip?.(id)) && teacher.bytesOf(id).length > 0);
   const encOpt = new Adam(t.encoder.params, o.lr ?? 1e-3), spOpt = new Adam(t.speller.params, o.lr ?? 1e-3);
+  let rowScale = 0, sampled = 0;
+  for (let i = 0; i < ids.length; i += Math.max(1, Math.floor(ids.length / 4096))) { const v = kimi.inputRow(ids[i]); let q = 0; for (const x of v) q += x * x; rowScale += q; sampled++; }
+  rowScale /= Math.max(1, sampled);
+  say(`input rows: typical squared length ${rowScale.toFixed(4)}`);
   for (let pass = 0; pass < (o.tablePasses ?? 3); pass++) {
     let el = 0, sl = 0, n = 0;
     for (const id of shuffle([...ids])) {
       const bytes = teacher.bytesOf(id);
-      el += t.encoder.learn(bytes, kimi.inputRow(id));
+      el += t.encoder.learn(bytes, kimi.inputRow(id), rowScale);
       sl += t.speller.learn(kimi.outputRow(id), bytes);
       n++;
       if (n % 16 === 0) { encOpt.step(1 / 16); spOpt.step(1 / 16); if (n % 4096 === 0) log(`  table pass ${pass + 1}: ${n}/${ids.length}, encoder ${(el / n).toFixed(4)}, speller ${(sl / n).toFixed(3)}`); if (timeUp()) break; }

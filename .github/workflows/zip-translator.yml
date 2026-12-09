@@ -2,7 +2,8 @@ name: Zip-loop translators
 
 # Teaches the byte translators that put Moonlight 16B on the zip loop (bytes in,
 # bytes out, no piece table), measures what they keep of what Kimi knows, and
-# uploads them as text weights to the pre-release ai-moonlight-16b-zip.
+# uploads them as text weights to the pre-release ai-moonlight-16b-zip (right
+# after teaching, so a run that runs out of time still keeps them).
 on:
   workflow_dispatch:
   push:
@@ -30,5 +31,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SMALL_AI_WORK: /mnt/small-ai
-          ZIP_PHASE_MINUTES: '70'
+          ZIP_PHASE_MINUTES: '60'
         run: node --max-old-space-size=8192 scripts/release/zip-translator-train.mjs
