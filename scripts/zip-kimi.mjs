@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 /**
  * Kimi on the zip loop, as one loop you can open: you type, the bytes go in,
- * Kimi's bytes come out as it writes, round and round. No piece table runs:
- * the zip-loop translators (zip-translator.ts) stand between the bytes and
- * Kimi's islands.
+ * Kimi's bytes come out as it writes, round and round. The zip-loop
+ * translator (zip-translator.ts) stands between the bytes and Kimi's
+ * islands; it keeps Kimi's piece table as its memory, so Kimi keeps all it
+ * knows (NEUROCLAW_ZIP_TRANSLATOR_NET=on tries the small learned networks).
  *
- *   bun scripts/zip-kimi.mjs            the loop (gets Moonlight and the translators the first time)
+ *   bun scripts/zip-kimi.mjs            the loop (gets Moonlight the first time)
  *
  * It multitasks: type a new task while Kimi is still on the last one. Start a
  * line with "name:" to put it in its own conversation (a plain line goes to
@@ -52,8 +53,8 @@ if (!existsSync(path.join(dir, 'CONVERTED.txt'))) {
   say('getting Moonlight 16B (Moonshot AI, MIT) the first time; this takes a while');
   await getSmallKimi({ model: ID, out: dir, log: say });
 }
-if (!(await zt.getTranslators(dir, ID, weightsRepo(), say))) {
-  say('the zip-loop translators are not on GitHub yet (they are still being taught). Try again later.');
+if (zt.translatorNetworksOn() && !(await zt.getTranslators(dir, ID, weightsRepo(), say))) {
+  say('the small translator networks are not on GitHub yet. Try again later, or leave NEUROCLAW_ZIP_TRANSLATOR_NET off.');
   process.exit(1);
 }
 

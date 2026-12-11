@@ -67,6 +67,31 @@ const heldOut = [...GENERAL_TEXT, ...texts.filter((_, i) => i % 23 === 0).slice(
 const train = texts.filter((_, i) => i % 23 !== 0);
 log(`${train.length} training texts, ${heldOut.length} held out`);
 
+// The translator with a memory (Zach's choice, Dec 11): check on the real Moonlight that it keeps all of Kimi.
+if (process.env.ZIP_MEMORY_ONLY) {
+  const mem = new zt.MemoryZipKimi(model);
+  const q = 'What is the capital of France? Answer in one sentence.';
+  const g = model.generate(teacher.ids(chat(q)), { maxTokens: 24, temperature: 0 });
+  const mr = Buffer.from(mem.reply(chat(q), { maxBytes: 160 })).toString('utf8');
+  let pn = 0, pb = 0, mn = 0, mb = 0;
+  for (const text of heldOut) {
+    const ids = teacher.ids(text), s = model.score(ids);
+    pn += s.nll * (ids.length - 1);
+    for (let i = 1; i < ids.length; i++) pb += teacher.bytesOf(ids[i]).length;
+    const m = mem.score(text);
+    mn += m.natsPerByte * m.bytes; mb += m.bytes;
+  }
+  const lines = [
+    `Moonlight 16B on the zip loop through the translator with a memory, checked ${new Date().toISOString()}`,
+    `held-out text: ${(pn / pb).toFixed(4)} nats per byte with Kimi's pieces, ${(mn / mb).toFixed(4)} through the translator with a memory`,
+    `"${q}" with pieces: ${g.text}`,
+    `"${q}" through the zip loop: ${mr}`,
+  ];
+  console.log(lines.join('\n'));
+  model.close();
+  process.exit(Math.abs(pn / pb - mn / mb) < 1e-9 * (pn / pb) && mr.startsWith(g.text.slice(0, 20)) ? 0 : 1);
+}
+
 // 2. teach
 const t = zt.trainTranslators(model, teacher, {
   texts: train,

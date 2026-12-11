@@ -566,6 +566,30 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   // the switch flag overrides the switch file
   process.env.NEUROCLAW_ZIP_TRANSLATOR = 'on';
   try { assert.equal(zt.translatorSkillOn(dir), true); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR; }
-  assert.equal(zt.translatorSkillOn(dir), false, 'off by default');
+  // the small networks are off unless switched on; the memory translator is on unless switched off
+  process.env.NEUROCLAW_ZIP_TRANSLATOR_NET = 'on';
+  try { assert.equal(zt.translatorSkillOn(dir), false, 'the networks are off by default'); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR_NET; }
+  assert.equal(zt.translatorSkillOn(dir), true, 'the memory translator is on by default');
+  zt.setTranslatorSkill(dir, false);
+  assert.equal(zt.translatorSkillOn(dir), false);
+  zt.setTranslatorSkill(dir, true);
+
+  // the translator with a memory: bytes in, bytes out, and exactly what Kimi knows
+  const mem = zt.openZipKimi(model, dir);
+  assert.ok(mem instanceof zt.MemoryZipKimi);
+  const text = texts[1];
+  const ids = table.encode(text);
+  let bytes = 0;
+  for (let i = 1; i < ids.length; i++) bytes += table.decodeBytes([ids[i]]).length;
+  const s = model.score(ids);
+  assert.equal(mem.score(text).natsPerByte, (s.nll * (ids.length - 1)) / bytes, 'the same score as Kimi through its pieces');
+  const chat = zt.chatBytes([{ role: 'user', content: 'the cat' }]);
+  assert.deepEqual(mem.ids(chat), kimiLinearChatIds(table, [{ role: 'user', content: 'the cat' }]), 'the same chat pieces as Kimi');
+  const said = [];
+  const r = mem.reply(chat, { maxBytes: 16, onBytes: (b) => said.push(...b) });
+  assert.deepEqual(Uint8Array.from(said), r, 'it streams exactly the bytes it returns');
+  const g = model.generate(mem.ids(chat), { maxTokens: 8, temperature: 0 });
+  const want = new TextEncoder().encode(g.text);
+  assert.deepEqual(r.subarray(0, Math.min(r.length, want.length)), want.subarray(0, Math.min(r.length, want.length)), 'the same answer as Kimi with its pieces');
   model.close();
 });

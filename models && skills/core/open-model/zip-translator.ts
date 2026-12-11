@@ -433,12 +433,17 @@ export function translatorSkillOn(modelDir: string): boolean {
   // Flag NEUROCLAW_ZIP_TRANSLATOR=on|off overrides the switch file; unset, the file decides (off by default).
   const flag = (process.env.NEUROCLAW_ZIP_TRANSLATOR ?? "").trim().toLowerCase();
   if (/^(0|off|false|no)$/.test(flag)) return false;
-  if (/^(1|on|true|yes)$/.test(flag)) return hasTranslators(modelDir);
   const f = path.join(translatorDir(modelDir), "SWITCH.txt");
+  const nets = translatorNetworksOn();
+  if (/^(1|on|true|yes)$/.test(flag)) return nets ? hasTranslators(modelDir) : true;
+  // The memory translator keeps all of Kimi (same scores, same answers), so it is on unless switched off.
+  // The small networks lose most of it: with them, on only when switched on.
+  if (!nets) return !(existsSync(f) && readFileSync(f, "utf8").trim() === "off");
   return hasTranslators(modelDir) && existsSync(f) && readFileSync(f, "utf8").trim() === "on";
 }
 export function setTranslatorSkill(modelDir: string, on: boolean): boolean {
-  if (!hasTranslators(modelDir)) return false;
+  if (translatorNetworksOn() && !hasTranslators(modelDir)) return false;
+  mkdirSync(translatorDir(modelDir), { recursive: true });
   writeFileSync(path.join(translatorDir(modelDir), "SWITCH.txt"), on ? "on\n" : "off\n");
   return true;
 }
@@ -489,7 +494,7 @@ export class ZipKimi {
   }
 
   /** Bytes in, bytes out: Kimi carries on from `prompt` until `stop` (bytes) or `maxBytes`. */
-  reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean } = {}): Uint8Array {
+  reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number } = {}): Uint8Array {
     const bytes = typeof prompt === "string" ? new TextEncoder().encode(prompt) : prompt;
     const maxBytes = o.maxBytes ?? 400;
     const stops = (o.stop ?? []).map((s) => Buffer.from(s).toString("latin1"));
@@ -508,6 +513,62 @@ export class ZipKimi {
     this.kimi.resetCache();
     return Uint8Array.from(out);
   }
+}
+
+/**
+ * The translator with a memory (Zach chose this on Dec 11, after the small
+ * networks lost most of what Kimi knows: 7.67 nats per byte against Kimi's
+ * own 0.80, and no Paris answer). The zip loop still sends bytes and gets
+ * bytes back; inside, the translator remembers Kimi's piece table and uses
+ * it to turn bytes into the rows Kimi learned and Kimi's choices back into
+ * bytes. So it keeps everything Kimi knows: same scores, same answers.
+ */
+export interface MemoryKimi extends KimiLike {
+  pieces: { encode(text: string): number[]; idOf(marker: string): number; markers: Map<string, number>; decodeBytes(ids: number[]): Buffer };
+  generate(prompt: number[], o: { maxTokens?: number; temperature?: number; onText?: (t: string) => void; shouldStop?: () => boolean; seed?: number }): { text: string; newTokens: number };
+  score(ids: number[]): { pieces: number; nll: number };
+}
+
+export class MemoryZipKimi {
+  private readonly markerRe: RegExp | null;
+  constructor(readonly kimi: MemoryKimi) {
+    const ms = [...kimi.pieces.markers.keys()].sort((a, b) => b.length - a.length);
+    this.markerRe = ms.length ? new RegExp(`(${ms.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`) : null;
+  }
+  /** Bytes -> the pieces Kimi learned (chat markers are their own pieces). */
+  ids(bytes: Uint8Array | string): number[] {
+    const text = typeof bytes === "string" ? bytes : new TextDecoder().decode(bytes);
+    const parts = this.markerRe ? text.split(this.markerRe) : [text];
+    return parts.flatMap((part, i) => (i % 2 ? [this.kimi.pieces.idOf(part)] : part ? this.kimi.pieces.encode(part) : []));
+  }
+  /** Nats per byte of `text`, the same number Kimi gives through its pieces. */
+  score(text: string | Uint8Array): { bytes: number; natsPerByte: number; chunks: number } {
+    const ids = this.ids(text);
+    const s = this.kimi.score(ids);
+    let bytes = 0;
+    for (let i = 1; i < ids.length; i++) bytes += this.kimi.pieces.decodeBytes([ids[i]]).length;
+    return { bytes, natsPerByte: (s.nll * (ids.length - 1)) / Math.max(1, bytes), chunks: ids.length };
+  }
+  /** Bytes in, bytes out, streamed as Kimi writes them. Stops at Kimi's end of turn. */
+  reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number } = {}): Uint8Array {
+    const enc = new TextEncoder(), out: number[] = [];
+    const maxBytes = o.maxBytes ?? 400;
+    this.kimi.generate(this.ids(prompt), {
+      maxTokens: Math.max(1, Math.ceil(maxBytes / 2)),
+      temperature: o.temperature ?? 0,
+      onText: (t) => { const b = enc.encode(t); out.push(...b); o.onBytes?.(b); },
+      shouldStop: () => out.length >= maxBytes || !!o.shouldStop?.(),
+    });
+    return Uint8Array.from(out);
+  }
+}
+
+/** Flag: use the small learned networks instead of the memory (they lose most of what Kimi knows). Off by default. */
+export function translatorNetworksOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_ZIP_TRANSLATOR_NET ?? ""); }
+
+/** The zip-loop Kimi for a model folder: the memory translator, or the small networks when that flag is on and they are there. */
+export function openZipKimi(kimi: MemoryKimi, modelDir: string): ZipKimi | MemoryZipKimi {
+  return translatorNetworksOn() && hasTranslators(modelDir) ? new ZipKimi(kimi, loadTranslators(modelDir)) : new MemoryZipKimi(kimi);
 }
 
 /** The files of the translators, as the release ai-<model>-zip holds them (gzipped). */

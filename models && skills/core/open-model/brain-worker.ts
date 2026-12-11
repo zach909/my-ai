@@ -21,7 +21,7 @@ import { OpenModel, type SampleOptions } from "./model.js";
 import { chatIds, cleanReply, type ChatTurn } from "./chat-format.js";
 import { convertGgufToText, isModelFolder } from "./text-weights.js";
 import { KimiLinearModel } from "./kimi-model.js";
-import { CHAT_END, ZipKimi, chatBytes, loadTranslators, translatorSkillOn } from "./zip-translator.js";
+import { CHAT_END, chatBytes, openZipKimi, translatorSkillOn } from "./zip-translator.js";
 import { receiveSharedSkills } from "./shared-learning.js";
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 
@@ -58,12 +58,13 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (msg.type === "chat") {
       const id = msg.id!;
       const o = (msg.options ?? {}) as SampleOptions & { deadline?: number; think?: boolean };
-      // The translator net skill on: Kimi hears bytes and answers in bytes, no piece table (zip-translator.ts).
+      // The translator net skill on: Kimi hears bytes and answers in bytes (zip-translator.ts).
       if (model instanceof KimiLinearModel && translatorSkillOn(modelDir)) {
         const t0 = Date.now(), dec = new TextDecoder();
         let chunks = 0;
-        const out = new ZipKimi(model, loadTranslators(modelDir)).reply(chatBytes(msg.turns as ChatTurn[]), {
+        const out = openZipKimi(model, modelDir).reply(chatBytes(msg.turns as ChatTurn[]), {
           maxBytes: (o.maxTokens ?? 300) * 4,
+          temperature: o.temperature,
           stop: [CHAT_END],
           onBytes: (b) => { chunks++; parentPort!.postMessage({ type: "text", id, text: dec.decode(b, { stream: true }) }); },
           shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),

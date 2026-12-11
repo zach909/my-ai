@@ -10,7 +10,7 @@ const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).h
 const { KimiLinearModel } = await load('kimi-model');
 const zt = await load('zip-translator');
 const kimi = new KimiLinearModel(dir, { threads });
-const zip = new zt.ZipKimi(kimi, zt.loadTranslators(dir));
+const zip = zt.openZipKimi(kimi, dir);
 const enc = new TextEncoder();
 const END = enc.encode('<|im_end|>');
 const histories = new Map(); // task -> [[user, kimi], ...]
