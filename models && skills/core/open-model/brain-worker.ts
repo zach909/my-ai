@@ -48,7 +48,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       model = isModelFolder(msg.dir as string) ? new OpenModel(msg.dir as string, o) : (new KimiLinearModel(msg.dir as string, o) as unknown as OpenModel);
       modelDir = msg.dir as string;
       // the zip translator's net skills, one on each side of Kimi (no change until trained)
-      if (model instanceof KimiLinearModel && translatorSkillOn(modelDir)) installTranslatorSkills(modelDir, model.config.dim);
+      if ((model as unknown) instanceof KimiLinearModel && translatorSkillOn(modelDir)) installTranslatorSkills(modelDir, model.config.dim);
       attachNetSkills(model, modelDir);
       parentPort!.postMessage({
         type: "loaded",
