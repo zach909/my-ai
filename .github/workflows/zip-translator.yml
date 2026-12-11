@@ -6,6 +6,11 @@ name: Zip-loop translators
 # after teaching, so a run that runs out of time still keeps them).
 on:
   workflow_dispatch:
+    inputs:
+      memory_only:
+        description: Only check the translator with a memory (no teaching)
+        type: boolean
+        default: false
   push:
     branches: [claude/project-thread-c1ac78]
     paths: [.github/workflows/zip-translator.yml]
@@ -32,4 +37,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SMALL_AI_WORK: /mnt/small-ai
           ZIP_PHASE_MINUTES: '60'
+          # a push runs the memory check only (about 30 minutes); teach the networks by dispatch
+          ZIP_MEMORY_ONLY: ${{ github.event_name == 'push' || inputs.memory_only && '1' || '' }}
         run: node --max-old-space-size=8192 scripts/release/zip-translator-train.mjs

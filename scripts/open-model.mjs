@@ -193,7 +193,7 @@ if (cmd === 'status') {
   ns.attachNetSkills(model, choice.dir);
   if (cmd === 'skills') {
     const zt = await load('zip-translator');
-    if (zt.hasTranslators(choice.dir)) console.log(`${zt.translatorSkillOn(choice.dir) ? 'on ' : 'off'} ${zt.TRANSLATOR_SKILL}: bytes in, bytes out through the zip loop, no piece table (switch: skill-switch ${zt.TRANSLATOR_SKILL} on|off)`);
+    if (model instanceof (await load('kimi-model')).KimiLinearModel) console.log(`${zt.translatorSkillOn(choice.dir) ? 'on ' : 'off'} ${zt.TRANSLATOR_SKILL}: bytes in, bytes out through the zip loop, ${zt.translatorNetworksOn() ? 'small learned networks' : "Kimi's piece table as its memory"} (switch: skill-switch ${zt.TRANSLATOR_SKILL} on|off)`);
     for (const s of ns.listNetSkills(choice.dir)) console.log(`${s.info.enabled ? 'on ' : 'off'} ${s.info.name}: held-out ${s.info.baseLoss.toFixed(3)} -> ${s.info.skillLoss.toFixed(3)} (${s.info.about})`);
   } else if (cmd === 'skill') {
     const [name, ...notes] = args;
