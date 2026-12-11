@@ -302,6 +302,7 @@ export class OpenModel {
       if (c.embedScale !== 1) for (let i = 0; i < dim; i++) x[i] *= c.embedScale;
       return x;
     });
+    for (const skill of this.netSkills) if (skill.enabled && skill.side === "in") for (const x of xs) skill.apply(x);
     const tmp = new Float32Array(Math.max(dim, qDim, ffn));
     const att = new Float32Array(qDim);
     const scores = new Float32Array(start + n);
@@ -372,7 +373,7 @@ export class OpenModel {
     }
     // Net skills: added-on networks after the last layer. Each reads what the
     // islands and the skills before it wrote, and adds its own answer.
-    for (const skill of this.netSkills) if (skill.enabled) for (const x of xs) skill.apply(x);
+    for (const skill of this.netSkills) if (skill.enabled && skill.side !== "in") for (const x of xs) skill.apply(x);
     if (this.capture) for (const x of xs) this.capture.push(x.slice());
     this.lastHidden = xs[n - 1];
     if (!wantLogits) return null;
@@ -386,7 +387,7 @@ export class OpenModel {
   }
 
   /** Added-on networks that run after the last layer (net-skills.ts). Off ones are skipped. */
-  netSkills: Array<{ enabled: boolean; apply(x: Float32Array): void }> = [];
+  netSkills: Array<{ enabled: boolean; side?: "in" | "out"; apply(x: Float32Array): void }> = [];
   private capture: Float32Array[] | null = null;
   private islandCapture: { index: number; rows: Array<{ pos: number; weight: number; act: Float32Array }> } | null = null;
 
