@@ -15,6 +15,13 @@
  * A new skill starts with W2 = 0, so installing it changes nothing until it
  * has been trained.
  *
+ * A skill sits on one side of the model: "out" (the usual: after the last
+ * layer, before the word scores) or "in" (right after the input rows, before
+ * the first layer). Both are in the model's own dimension, and each reads
+ * what the islands and the skills before it wrote, so skills connect to each
+ * other and grow together. The zip translator is one skill on each side
+ * (installTranslatorSkills), gated like an island: closed until it is needed.
+ *
  * Training is the repeat loop: a round of passes over the training text, then
  * a score on held-out text the round never saw. A round that scores better is
  * kept; one that does not is rolled back and the next round steps more
@@ -84,6 +91,8 @@ export interface NetSkillInfo {
   made: string;
   /** What it was made for, in words. */
   about: string;
+  /** Where it sits: after the input rows ("in") or after the last layer ("out", the default). */
+  side?: "in" | "out";
 }
 
 export class NetSkill {
@@ -109,6 +118,7 @@ export class NetSkill {
   }
 
   get enabled(): boolean { return this.info.enabled; }
+  get side(): "in" | "out" { return this.info.side ?? "out"; }
 
   private normed(x: Float32Array): Float32Array {
     let ss = 0;
@@ -208,6 +218,7 @@ export function loadNetSkill(dir: string): NetSkill {
   const info: NetSkillInfo = {
     name: raw.name, enabled: raw.enabled !== "false", dim: Number(raw.dim), hidden: Number(raw.hidden),
     baseLoss: Number(raw.baseLoss), skillLoss: Number(raw.skillLoss), rounds: Number(raw.rounds ?? 0), made: raw.made ?? "", about: raw.about ?? "",
+    side: raw.side === "in" ? "in" : "out",
   };
   const s = new NetSkill(info);
   s.w1.set(readVec(path.join(dir, "w1.txt")));
@@ -232,6 +243,33 @@ export function attachNetSkills(model: OpenModel, modelDir: string): NetSkill[] 
   model.netSkills = skills;
   model.resetCache();
   return skills;
+}
+
+/** The zip translator's two net skills: one where the bytes come in, one where they go out. */
+export const TRANSLATOR_SKILLS = { in: "zip-translator-in", out: "zip-translator-out" } as const;
+
+/**
+ * Install the zip translator as net skills, one on each side of the model,
+ * in the model's own dimension. Each starts with W2 = 0 and its gate shut,
+ * so it is skipped entirely (like an island the router does not pick) and
+ * Kimi answers exactly as before until a skill is trained (the
+ * out side trains with the repeat loop: `open-model.mjs translator-skill
+ * <text file>`). Already installed ones are kept as they are.
+ */
+export function installTranslatorSkills(modelDir: string, dim: number, hidden = 64): NetSkill[] {
+  const made: NetSkill[] = [];
+  for (const side of ["in", "out"] as const) {
+    const name = TRANSLATOR_SKILLS[side];
+    if (existsSync(path.join(netSkillsDir(modelDir), safeName(name), "skill.txt"))) continue;
+    const s = new NetSkill({
+      name, enabled: true, dim, hidden, baseLoss: 0, skillLoss: 0, rounds: 0, made: new Date().toISOString(), side,
+      about: side === "in" ? "zip translator, input side: what the bytes mean, added to the rows Kimi reads" : "zip translator, output side: added to Kimi's last state before it picks the next bytes",
+    });
+    s.g[dim] = -6; // gate shut (0.25%, under the 2% cut): not connected at all until training opens it
+    saveNetSkill(modelDir, s);
+    made.push(s);
+  }
+  return made;
 }
 
 /** Switch a skill on or off (kept on disk either way). */

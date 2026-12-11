@@ -176,6 +176,25 @@ if (cmd === 'status') {
   if (!choice || !zt.hasTranslators(choice.dir)) { console.error('no zip translator here yet (bun scripts/zip-kimi.mjs gets it)'); process.exit(1); }
   for (const f of zt.writeNeuronCode(choice.dir)) console.log(`wrote ${f}`);
   process.exit(0);
+} else if (cmd === 'translator-skill') {
+  // The zip translator as net skills, one on each side of Kimi; with text files, the output side learns them (repeat loop).
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const ns = await load('net-skills');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const made = ns.installTranslatorSkills(choice.dir, model.config.dim);
+  console.log(made.length ? `installed ${made.map((s) => s.info.name).join(' and ')} (no change until trained)` : 'the translator skills are already installed');
+  const [trainFile, heldFile] = args;
+  if (trainFile && heldFile) {
+    const { readFileSync } = await import('node:fs');
+    const lines = (f) => readFileSync(f, 'utf8').split('\n').filter((l) => l.trim());
+    ns.attachNetSkills(model, choice.dir);
+    model.netSkills = model.netSkills.filter((s) => s.info.name !== ns.TRANSLATOR_SKILLS.out);
+    const r = ns.makeNetSkill(model, choice.dir, { name: ns.TRANSLATOR_SKILLS.out, about: 'zip translator, output side (trained)', train: lines(trainFile), heldOut: lines(heldFile) }, { log });
+    console.log(r.kept ? 'the output side learned and was kept' : 'the output side did not beat Kimi without it: left as it was (no change)');
+  }
+  model.close();
+  process.exit(0);
 } else if (cmd === 'skill-switch') {
   const choice = chosenModel();
   const [name, mode] = args;

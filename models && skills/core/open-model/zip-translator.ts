@@ -444,6 +444,11 @@ export function translatorSkillOn(modelDir: string): boolean {
 export function setTranslatorSkill(modelDir: string, on: boolean): boolean {
   if (translatorNetworksOn() && !hasTranslators(modelDir)) return false;
   mkdirSync(translatorDir(modelDir), { recursive: true });
+  // its two net skills (input side, output side) follow the same switch
+  for (const name of ["zip-translator-in", "zip-translator-out"]) {
+    const f = path.join(modelDir, "net-skills", name, "skill.txt");
+    if (existsSync(f)) writeFileSync(f, readFileSync(f, "utf8").replace(/^enabled .*$/m, `enabled ${on}`));
+  }
   writeFileSync(path.join(translatorDir(modelDir), "SWITCH.txt"), on ? "on\n" : "off\n");
   return true;
 }

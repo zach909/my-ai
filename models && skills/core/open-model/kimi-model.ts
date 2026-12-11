@@ -171,7 +171,7 @@ export class KimiLinearModel {
    */
   private readonly ram = new Map<string, Uint8Array>();
   private ramLeft = 0;
-  netSkills: Array<{ enabled: boolean; apply(x: Float32Array): void }> = [];
+  netSkills: Array<{ enabled: boolean; side?: "in" | "out"; apply(x: Float32Array): void }> = [];
 
   constructor(dir: string, opts: { threads?: number; maxContext?: number; forceJs?: boolean; cacheMB?: number } = {}) {
     this.dir = dir;
@@ -607,6 +607,8 @@ export class KimiLinearModel {
     const c = this.config;
     // A piece id is looked up in the word table; a vector (from the zip-loop translator) goes in as it is.
     const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(id, x); return x; });
+    // net skills on the input side (the zip translator's "in" half): added to the rows before the first layer
+    for (const skill of this.netSkills) if (skill.enabled && skill.side === "in") for (const x of xs) skill.apply(x);
     for (let l = 0; l < this.layers.length; l++) {
       const L = this.layers[l];
       const normed = xs.map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, L.inNorm); return v; });
@@ -616,7 +618,7 @@ export class KimiLinearModel {
       const f = L.dense ? this.swiglu(L.dense.gateUp, L.dense.down, normed2) : this.islands(l, L, normed2);
       xs.forEach((x, t) => { const r = f[t]; for (let i = 0; i < c.dim; i++) x[i] += r[i]; });
     }
-    for (const skill of this.netSkills) if (skill.enabled) for (const x of xs) skill.apply(x);
+    for (const skill of this.netSkills) if (skill.enabled && skill.side !== "in") for (const x of xs) skill.apply(x);
     if (this.capture) for (const x of xs) this.capture.push(x.slice());
     if (!wantLogits) return null;
     const v = new Float32Array(c.dim);
