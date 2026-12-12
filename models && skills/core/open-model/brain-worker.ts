@@ -22,6 +22,7 @@ import { chatIds, cleanReply, type ChatTurn } from "./chat-format.js";
 import { convertGgufToText, isModelFolder } from "./text-weights.js";
 import { KimiLinearModel } from "./kimi-model.js";
 import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator.js";
+import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
 import { receiveSharedSkills } from "./shared-learning.js";
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 
@@ -48,9 +49,11 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       model = isModelFolder(msg.dir as string) ? new OpenModel(msg.dir as string, o) : (new KimiLinearModel(msg.dir as string, o) as unknown as OpenModel);
       modelDir = msg.dir as string;
       attachNetSkills(model, modelDir);
+      // Kimi's built-in memory snapshot (kimi-memory.ts; only with NEUROCLAW_KIMI_SNAPSHOT=on).
+      const remembered = (model as unknown) instanceof KimiLinearModel ? openKimiMemory(model as unknown as KimiLinearModel, modelDir) : 0;
       parentPort!.postMessage({
         type: "loaded",
-        info: { name: model.config.name, netSkills: model.netSkills.length, kernel: model.kernelKind, threads: model.threads, memoryMB: Math.round(model.memoryBytes / 2 ** 20), loadMs: Date.now() - t0, maxContext: model.maxContext },
+        info: { name: model.config.name, netSkills: model.netSkills.length, kernel: model.kernelKind, threads: model.threads, memoryMB: Math.round(model.memoryBytes / 2 ** 20), loadMs: Date.now() - t0, maxContext: model.maxContext, memoryPieces: remembered },
       });
       return;
     }
@@ -71,6 +74,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         });
         const text = new TextDecoder().decode(out);
         parentPort!.postMessage({ type: "done", id, result: { text: cleanReply(text), promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
+        rememberAfterChat(msg.turns as ChatTurn[], cleanReply(text));
         return;
       }
       const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
@@ -81,6 +85,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
       });
       parentPort!.postMessage({ type: "done", id, result: { ...result, text: cleanReply(result.text) } });
+      rememberAfterChat(msg.turns as ChatTurn[], cleanReply(result.text));
       return;
     }
     if (msg.type === "score") {
@@ -117,3 +122,11 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     parentPort!.postMessage({ type: "error", id: msg.id, message: err instanceof Error ? err.message : String(err) });
   }
 });
+
+/** After the reply is sent: Kimi folds this exchange into its memory snapshot (flag NEUROCLAW_KIMI_SNAPSHOT). */
+function rememberAfterChat(turns: ChatTurn[], reply: string): void {
+  const kimi = model as unknown;
+  if (!(kimi instanceof KimiLinearModel)) return;
+  const said = [...turns].reverse().find((t) => t.role === "user")?.content ?? "";
+  try { rememberExchange(kimi, modelDir, said, reply); } catch { /* memory is a bonus; a failure never breaks chat */ }
+}

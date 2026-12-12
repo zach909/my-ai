@@ -161,6 +161,13 @@ export class KimiLinearModel {
   private clock = 0;
   private ropeFreq: Float32Array | null = null;
   private cached: number[] = [];
+  /**
+   * Kimi's built-in memory (kimi-memory.ts, flag NEUROCLAW_KIMI_SNAPSHOT):
+   * the model's own state after it read a short memory text, kept as a
+   * snapshot. Every chat starts from that state instead of from blank, so
+   * Kimi remembers without the memory being in the chat it is given.
+   */
+  private memory: { ids: number[]; kda: Array<{ state: Float32Array; convHist: Float32Array } | null>; mla: Array<{ lat: Float32Array; rot: Float32Array } | null> } | null = null;
   /** Islands read from disk and slot hits since loading. */
   readonly islandStats = { loads: 0, hits: 0, fromRam: 0 };
   /**
@@ -645,12 +652,15 @@ export class KimiLinearModel {
     return this.F.slice(this.y / 4, (this.y / 4) + this.output.rows);
   }
 
-  private prefill(ids: number[]): { logits: Float32Array; reused: number } {
-    // KDA keeps a running state, so a changed history means starting again;
-    // the same history plus more pieces carries on.
+  private prefill(prompt: number[]): { logits: Float32Array; reused: number } {
+    // KDA keeps a running state, so a changed history means starting again
+    // (from the memory snapshot, when there is one); the same history plus
+    // more pieces carries on.
+    const base = this.memory?.ids ?? [];
+    const ids = base.length ? [...base, ...prompt] : prompt;
     let same = 0;
     while (same < this.cached.length && same < ids.length - 1 && this.cached[same] === ids[same]) same++;
-    if (same < this.cached.length) { this.resetState(); same = 0; }
+    if (same < this.cached.length || same < base.length) { this.restoreMemory(); same = base.length; }
     this.cached = ids.slice(0, same);
     let logits: Float32Array | null = null;
     for (let i = same; i < ids.length; i += PREFILL_CHUNK) {
@@ -658,7 +668,91 @@ export class KimiLinearModel {
       logits = this.forward(chunk, i, i + chunk.length >= ids.length);
       this.cached.push(...chunk);
     }
-    return { logits: logits!, reused: same };
+    return { logits: logits!, reused: same - base.length };
+  }
+
+  /** Back to the memory snapshot (or to blank when there is none). */
+  private restoreMemory(): void {
+    const m = this.memory;
+    if (!m) { this.resetCache(); return; }
+    this.layers.forEach((L, i) => {
+      const a = L.attn;
+      if (a.kind === "kda") { a.state.set(m.kda[i]!.state); a.convHist.set(m.kda[i]!.convHist); }
+      else { this.ensureMla(a, m.ids.length); a.lat.set(m.mla[i]!.lat); a.rot.set(m.mla[i]!.rot); }
+    });
+    this.cached = m.ids.slice();
+  }
+
+  /** Pieces Kimi's memory snapshot was made from ([] when it has none). */
+  get memoryIds(): number[] { return this.memory?.ids.slice() ?? []; }
+
+  /**
+   * Reads `ids` from blank and keeps the state it ends in as Kimi's memory.
+   * After this every chat, generate and prefill starts from that state;
+   * score and logitsAfter still start from blank. [] forgets.
+   */
+  setMemory(ids: number[]): void {
+    this.memory = null;
+    this.resetCache();
+    if (!ids.length) return;
+    if (ids.length >= this.maxContext / 2) throw new Error(`memory of ${ids.length} pieces is too long for a ${this.maxContext}-piece context`);
+    const c = this.config;
+    for (let i = 0; i < ids.length; i += PREFILL_CHUNK) this.forward(ids.slice(i, i + PREFILL_CHUNK), i, false);
+    const n = ids.length;
+    this.memory = {
+      ids: ids.slice(),
+      kda: this.layers.map((L) => (L.attn.kind === "kda" ? { state: L.attn.state.slice(), convHist: L.attn.convHist.slice() } : null)),
+      mla: this.layers.map((L) => (L.attn.kind === "mla" ? { lat: L.attn.lat.slice(0, n * c.kvLora), rot: L.attn.rot.slice(0, n * c.qkRope) } : null)),
+    };
+    this.cached = ids.slice();
+  }
+
+  /**
+   * The memory snapshot as text: the pieces, then each layer's state as
+   * base64 of its exact float32 numbers (so a reload is bit-identical).
+   */
+  memorySnapshotText(): string | null {
+    const m = this.memory;
+    if (!m) return null;
+    const b64 = (f: Float32Array) => Buffer.from(f.buffer, f.byteOffset, f.byteLength).toString("base64");
+    const lines = [
+      "# Kimi memory snapshot: Kimi's own state after reading memory.txt (exact float32, base64).",
+      `model ${this.config.name} layers ${this.layers.length} kvLora ${this.config.kvLora} rope ${this.config.qkRope}`,
+      `islands-off ${[...this.islandsOff].sort().join(",") || "-"}`,
+      `ids ${m.ids.join(" ")}`,
+    ];
+    this.layers.forEach((_, i) => {
+      const k = m.kda[i], a = m.mla[i];
+      if (k) lines.push(`layer ${i} kda state ${b64(k.state)}`, `layer ${i} kda conv ${b64(k.convHist)}`);
+      if (a) lines.push(`layer ${i} mla lat ${b64(a.lat)}`, `layer ${i} mla rot ${b64(a.rot)}`);
+    });
+    return lines.join("\n") + "\n";
+  }
+
+  /** Loads a snapshot from memorySnapshotText. False (memory unchanged) when it was made by another model or other islands. */
+  loadMemorySnapshot(text: string): boolean {
+    const lines = text.split("\n");
+    const head = `model ${this.config.name} layers ${this.layers.length} kvLora ${this.config.kvLora} rope ${this.config.qkRope}`;
+    if (lines[1] !== head || lines[2] !== `islands-off ${[...this.islandsOff].sort().join(",") || "-"}` || !lines[3]?.startsWith("ids ")) return false;
+    const ids = lines[3].slice(4).trim().split(" ").filter(Boolean).map(Number);
+    const c = this.config, n = ids.length;
+    const f32 = (s: string) => { const b = Buffer.from(s, "base64"); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+    const kda: Array<{ state: Float32Array; convHist: Float32Array } | null> = this.layers.map(() => null);
+    const mla: Array<{ lat: Float32Array; rot: Float32Array } | null> = this.layers.map(() => null);
+    for (const line of lines.slice(4)) {
+      const m = /^layer (\d+) (kda|mla) (state|conv|lat|rot) (\S*)$/.exec(line);
+      if (!m) continue;
+      const i = Number(m[1]), v = f32(m[4]);
+      if (m[2] === "kda") (kda[i] ??= { state: new Float32Array(0), convHist: new Float32Array(0) })[m[3] === "state" ? "state" : "convHist"] = v;
+      else (mla[i] ??= { lat: new Float32Array(0), rot: new Float32Array(0) })[m[3] as "lat" | "rot"] = v;
+    }
+    const ok = n > 0 && this.layers.every((L, i) => L.attn.kind === "kda"
+      ? kda[i]?.state.length === L.attn.state.length && kda[i]?.convHist.length === L.attn.convHist.length
+      : mla[i]?.lat.length === n * c.kvLora && mla[i]?.rot.length === n * c.qkRope);
+    if (!ok) return false;
+    this.memory = { ids, kda, mla };
+    this.resetCache();
+    return true;
   }
 
   resetCache(): void { this.cached = []; this.resetState(); }
@@ -760,7 +854,8 @@ export class KimiLinearModel {
     if (on) this.islandsOff.delete(`${l}.${e}`); else this.islandsOff.add(`${l}.${e}`);
     mkdirSync(path.join(this.dir, "islands"), { recursive: true });
     writeFileSync(path.join(this.dir, "islands", "OFF.txt"), [...this.islandsOff].sort().join("\n") + (this.islandsOff.size ? "\n" : ""));
-    this.resetCache();
+    // The memory snapshot was made with the old islands: read it again with the new ones.
+    if (this.memory) this.setMemory(this.memory.ids); else this.resetCache();
   }
 
   /** Islands switched off, as "layer.island". */
@@ -793,7 +888,8 @@ export class KimiLinearModel {
 
   generate(prompt: number[], o: SampleOptions = {}): GenerateResult {
     const maxTokens = o.maxTokens ?? 512;
-    if (prompt.length + maxTokens > this.maxContext) prompt = prompt.slice(prompt.length + maxTokens - this.maxContext);
+    const room = this.maxContext - (this.memory?.ids.length ?? 0);
+    if (prompt.length + maxTokens > room) prompt = prompt.slice(prompt.length + maxTokens - room);
     let seed = (o.seed ?? (Date.now() & 0x7fffffff)) >>> 0;
     const rng = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     const t0 = Date.now();

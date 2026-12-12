@@ -656,3 +656,62 @@ test('Kimi writes a document it can move around in, saved as a plain file', asyn
   assert.equal(readFileSync(path.join(work, 'doc', 'notes.md'), 'utf8'), '# Notes\na line in between\nfirst line\n');
   assert.match(seen[1], /  2 first line/, 'Kimi sees the document with line numbers');
 });
+
+test("Kimi's built-in memory: a snapshot of its own state, not context; exact after a reload", async () => {
+  const km = await import(dist('models && skills/core/open-model/kimi-memory.js'));
+  const dir = path.join(work, 'linear'); // KDA and MLA layers: both kinds of state are kept
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const mem = [5, 40, 77, 12, 9, 130, 61, 3, 88, 21], prompt = [17, 44, 102, 8];
+  const greedy = (m, ids) => m.generate(ids, { maxTokens: 6, temperature: 0, seed: 1 }).text;
+  const scoreBefore = model.score([...prompt, 1, 2]).nll;
+  const withContext = greedy(model, [...mem, ...prompt]);
+  const blank = greedy(model, prompt);
+  assert.notEqual(blank, withContext, 'the memory changes what Kimi says');
+  model.setMemory(mem);
+  assert.deepEqual(model.memoryIds, mem);
+  const r1 = model.generate(prompt, { maxTokens: 6, temperature: 0, seed: 1 });
+  assert.equal(r1.text, withContext, 'remembering = as if the memory had been read first, without it being in the prompt');
+  assert.equal(r1.promptTokens, prompt.length);
+  assert.equal(greedy(model, prompt), withContext, 'every chat starts again from the snapshot');
+  assert.equal(model.score([...prompt, 1, 2]).nll, scoreBefore, 'scoring still starts from blank');
+  assert.equal(greedy(model, prompt), withContext, 'and the snapshot survives a score');
+  // saved as text and loaded into a fresh model: the same numbers exactly
+  const snap = model.memorySnapshotText();
+  assert.match(snap, /^# Kimi memory snapshot/);
+  assert.match(snap, /layer 1 kda state /); assert.match(snap, /layer 2 mla lat /);
+  const m2 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  assert.ok(m2.loadMemorySnapshot(snap));
+  assert.equal(m2.memorySnapshotText(), snap);
+  assert.equal(greedy(m2, prompt), withContext);
+  assert.equal(m2.loadMemorySnapshot(snap.replace(/^model .*$/m, 'model other')), false, 'a snapshot from another model is refused');
+  m2.setMemory([]);
+  assert.deepEqual(m2.memoryIds, []);
+  m2.close();
+  // the flag-gated notes: memory.txt a person can read, snapshot.txt beside it
+  assert.equal(km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!'), null, 'off by default');
+  process.env.NEUROCLAW_KIMI_SNAPSHOT = 'on';
+  process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES = '120';
+  try {
+    km.forgetMemory(model, dir);
+    const a = km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!');
+    assert.ok(a.pieces > 0 && a.pieces <= 120);
+    const txt = readFileSync(path.join(dir, 'memory', 'memory.txt'), 'utf8');
+    assert.match(txt, /They said: my dog is called Rex \| I said: Nice name!/);
+    for (let i = 0; i < 6; i++) km.rememberExchange(model, dir, `note number ${i} about the garden and the beans`, 'ok');
+    const notes = km.readNotes(dir);
+    assert.ok(notes.length < 7 && /note number 5/.test(notes.at(-1)), 'oldest notes drop out to keep it small');
+    assert.ok(model.memoryIds.length <= 120);
+    const m3 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    assert.equal(km.openKimiMemory(m3, dir), model.memoryIds.length);
+    assert.deepEqual(m3.memoryIds, model.memoryIds);
+    assert.equal(greedy(m3, prompt), greedy(model, prompt), 'after a restart Kimi is in the same remembered state');
+    // an island switched off: the snapshot is read again with the islands now on
+    m3.setIsland(1, 0, false);
+    assert.deepEqual(m3.memoryIds, model.memoryIds);
+    m3.setIsland(1, 0, true);
+    m3.close();
+    km.forgetMemory(model, dir);
+    assert.deepEqual(model.memoryIds, []);
+  } finally { delete process.env.NEUROCLAW_KIMI_SNAPSHOT; delete process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES; }
+  model.close();
+});
