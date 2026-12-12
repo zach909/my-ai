@@ -7,6 +7,9 @@ import type { NeuroPipeline, PipelineResult } from "../models && skills/core/pip
 import type { PluginRegistry } from "../plugin_manager/registry.js";
 import { embedTranscript, formatTurn, type Speaker } from "../models && skills/core/neuro-lang.js";
 import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
+import { agentToolsOn, chatToolTurn, pluginAccessFrom } from "./workbench/agent-executor.js";
+import { sharedWorkbenchService } from "./workbench/service.js";
+import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 
 /** Auto routing for one message: the switches, and where to report what it decided (per call, so two chats never share a result). */
@@ -65,6 +68,11 @@ export class NeuroclawRunner extends EventEmitter {
     this.encryptionManager = new EncryptionManager();
     this.systemAccess = systemAccess ?? new SystemAccess({ multiDesktop: true, multiMouse: true, multiKeyboard: true });
     this.multiDesktopManager = multiDesktopManager ?? this.systemAccess.getMultiDesktop();
+    // The agent tool harness for chat replies (NEUROCLAW_AGENT_TOOLS=1; interface/workbench/agent-executor.ts). Off, it answers null and nothing changes.
+    llm.setToolLoop?.((req) => chatToolTurn(req, {
+      workbench: () => sharedWorkbenchService().get(),
+      plugins: () => pluginAccessFrom(this.pluginRegistry),
+    }));
   }
 
   /**
@@ -109,8 +117,11 @@ export class NeuroclawRunner extends EventEmitter {
     const thornsOut = await this.llm.thinkAbout(prompt);
     this.emit('thought', thornsOut);
 
-    // Try plugin dispatch: active plugins get first chance at the intent
-    const pluginResult = await this.pluginRegistry.dispatch(prompt, thornsOut.intent.intent);
+    // Try plugin dispatch: active plugins get first chance at the intent. Not with the agent tool harness on and the
+    // model ready: then the model reads every message first and uses a plugin only when it chooses to (use_plugin),
+    // so a plugin that matched a word no longer takes an ordinary message ("write a poem") away from it.
+    const harness = agentToolsOn() && openBrain().ready;
+    const pluginResult = harness ? null : await this.pluginRegistry.dispatch(prompt, thornsOut.intent.intent);
     if (pluginResult != null) {
       this.emit('plugin-response', { intent: thornsOut.intent.intent, result: pluginResult });
       return `[Plugin] ${pluginResult}`;

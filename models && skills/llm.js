@@ -107,6 +107,13 @@ export class NeuroclawLLM {
     lastZipLoopOutput = null;
     /** What the open model did for the last generate() (timings, pieces), or null when the Zip Loop answered. */
     lastOpenModelRun = null;
+    /** The last chat reply's agent tool run (interface/workbench/tool-loop.ts), or null when the harness did not answer. */
+    lastToolRun = null;
+    /** The agent tool harness for chat replies (set by the runner; interface/workbench/agent-executor.ts chatToolTurn). */
+    toolLoop = null;
+    setToolLoop(fn) {
+        this.toolLoop = typeof fn === "function" ? fn : null;
+    }
     selfExtensionsDir;
     bundledExtensionsDir;
     generationCount = 0;
@@ -571,6 +578,19 @@ export class NeuroclawLLM {
         const effort = typeof options.effort === "number" ? options.effort : 50;
         // Things the person says about themselves are kept; enough of them and the model grows a net skill from them.
         brain.noticeMessage(String(prompt));
+        this.lastToolRun = null;
+        // With NEUROCLAW_AGENT_TOOLS=1 the reply comes from the agent tool loop: the same model, able to use tools.
+        // The hook answers null when the harness is off, and anything wrong falls through to the plain reply below.
+        if (this.toolLoop) {
+            try {
+                const looped = await this.toolLoop({ system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1536 : 1024 });
+                if (looped && looped.text.trim()) {
+                    this.lastToolRun = looped.result;
+                    return looped.text.trim();
+                }
+            }
+            catch { /* the plain reply answers */ }
+        }
         try {
             const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,

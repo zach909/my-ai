@@ -61,6 +61,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/workbench-core.test.mjs'), n('test/platform/workbench-clients.test.mjs'), n('test/platform/workbench-turn.test.mjs')],
   },
   {
+    id: 'agent-tools', title: 'Agent tool harness', description: 'The tools a big coding agent has, driven by the open model in a tool-call loop: read, write and edit files, list folders, glob and grep, run shell commands, web search (SearXNG) and fetch, a task list, remember and recall, sub-agents, any switched-on plugin, and tool-server tools. Every call goes through the workbench permission rules, hooks and checkpoints; risky ones wait for approval in the agent tool gate. Off by default: NEUROCLAW_AGENT_TOOLS=1 turns it on for workbench turns and chat (where plugins then stop grabbing ordinary messages).',
+    implementation: ['interface/workbench/agent-tools.ts', 'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/agent-executor.ts', 'models && skills/core/open-model/chat-format.ts', 'models && skills/core/tool-safety.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/agent-tools.test.mjs')],
+  },
+  {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a typing bubble, read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
     implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts'],
     routes: [],
