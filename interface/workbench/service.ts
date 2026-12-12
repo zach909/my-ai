@@ -8,7 +8,8 @@ import path from 'node:path';
 import { dataRoot } from '../platform/app-paths.js';
 import { Workbench, type EngineCall, type Executor } from './workbench.js';
 import { installGateBridge, type GateLike } from './gate-bridge.js';
-import { needsApproval, loadSafety, normalizeToolId } from '../../models && skills/core/tool-safety.js';
+import { needsApproval, loadSafety, normalizeToolId, sharedToolGate } from '../../models && skills/core/tool-safety.js';
+import { gateApprover, toolLoopExecutor, type PluginAccess } from './agent-executor.js';
 import type { ToolRequest } from './workbench.js';
 import type { Decision } from './permissions.js';
 
@@ -29,7 +30,12 @@ export function defaultWorkspace(env: NodeJS.ProcessEnv = process.env, cwd = pro
 }
 
 /** Hands a turn's text to the engine. A read-only agent gets the text-only path, so it cannot use a tool at all. */
-export interface Engine { act(message: string): Promise<string>; text(message: string): Promise<string> }
+export interface Engine {
+  act(message: string): Promise<string>;
+  text(message: string): Promise<string>;
+  /** NeuroClaw's plugins, for the agent tool harness's use_plugin tool (agent-executor.ts). */
+  plugins?: PluginAccess;
+}
 
 const SYSTEM_CAP = 2000;
 const HISTORY_MSGS = 6;
@@ -72,15 +78,32 @@ export class WorkbenchService {
   /** The instance, created on first use so a server that never uses it pays nothing. */
   get(): Workbench {
     if (!this.wb) {
-      this.wb = new Workbench({ root: defaultWorkspace(), executor: engineExecutor(() => this.als.getStore() ?? null), gate: toolGateVerdict });
+      // With NEUROCLAW_AGENT_TOOLS=1 a turn runs the agent tool loop on the open model (agent-executor.ts); otherwise, or
+      // while the model is not ready, the engine answers as before. Held tools wait in the agent's own tool gate.
+      const fallback = engineExecutor(() => this.als.getStore() ?? null);
+      this.wb = new Workbench({
+        root: defaultWorkspace(), gate: toolGateVerdict, approve: gateApprover(() => sharedToolGate()),
+        executor: toolLoopExecutor(fallback, { workbench: () => this.wb, plugins: () => this.als.getStore()?.plugins ?? this.plugins }),
+      });
     }
     return this.wb;
   }
 
   within<T>(engine: Engine, fn: () => Promise<T>): Promise<T> { return this.als.run(engine, fn); }
 
+  /** Plugins for turns that come from outside a request (the chat hook). */
+  private plugins: PluginAccess | null = null;
+  usePlugins(p: PluginAccess | null): void { this.plugins = p; }
+
   /** Add the workbench's refusals to the agent's tool gate. Safe to call once; only ever adds refusals. */
   bridge(gate: GateLike): void { this.unbridge?.(); this.unbridge = installGateBridge(this.get(), gate); }
 
   close(): void { this.unbridge?.(); this.unbridge = null; this.wb?.close(); this.wb = null; }
+}
+
+let shared: WorkbenchService | null = null;
+/** The one workbench service the server uses (the routes, and the chat's tool harness). */
+export function sharedWorkbenchService(): WorkbenchService {
+  if (!shared) shared = new WorkbenchService();
+  return shared;
 }

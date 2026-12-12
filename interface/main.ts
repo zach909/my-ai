@@ -192,17 +192,27 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
   const { workbenchCli } = await import('./workbench/cli.js');
   const { defaultWorkspace, engineExecutor, toolGateVerdict } = await import('./workbench/service.js');
   const needsEngine = mode === 'run' || mode === 'tui';
+  const { agentToolsOn, pluginAccessFrom, toolLoopExecutor } = await import('./workbench/agent-executor.js');
   let engine: { act(m: string): Promise<string>; text(m: string): Promise<string> } | null = null;
+  let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
   if (needsEngine) {
     const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
     const runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
     engine = { act: (m) => runner.generate(m), text: (m) => runner.generateText(m) };
+    plugins = pluginAccessFrom(pluginRegistry);
+    // The agent tool harness (NEUROCLAW_AGENT_TOOLS=1) needs the open model loaded before the first turn.
+    if (agentToolsOn()) {
+      const { openBrain } = await import('../models && skills/core/open-model/open-brain.js');
+      await openBrain().prepare({ log: (line) => process.stderr.write(`[open model] ${line}\n`) }).catch(() => false);
+    }
   }
   const approveRef: { fn: ((req: { tool: string; target?: string }, why: string) => Promise<boolean>) | null } = { fn: null };
+  let wbRef: InstanceType<typeof Workbench> | null = null;
   const wb = new Workbench({
-    root: defaultWorkspace(), executor: engineExecutor(() => engine), gate: toolGateVerdict,
+    root: defaultWorkspace(), executor: toolLoopExecutor(engineExecutor(() => engine), { workbench: () => wbRef, plugins: () => plugins }), gate: toolGateVerdict,
     approve: async (req, why) => (approveRef.fn ? approveRef.fn(req, why) : false),
   });
+  wbRef = wb;
   const io = { out: (s: string) => { process.stdout.write(s); }, err: (s: string) => { process.stderr.write(s); } };
   try {
     const args = mode === 'tui' ? ['tui'] : mode === 'run' ? ['run', ...argv] : ['wb', ...argv];
