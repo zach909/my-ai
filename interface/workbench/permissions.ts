@@ -207,7 +207,10 @@ export class PermissionEngine {
 
 /** Rules every layer starts from: read-only tools go ahead, everything that changes something asks. */
 export const BUILTIN_RULES: PermissionConfig = {
-  allow: ['read(**)', 'search'],
+  // todo, memory, agent, websearch and plugin are the agent tool harness's own (agent-tools.ts): a task list, the
+  // workbench memory, a sub-agent (whose own tools are judged again), a search through the owner's SearXNG, and a
+  // plugin (which the plugin registry puts through the tool gate itself).
+  allow: ['read(**)', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin'],
   ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'mcp:*'],
   // A secrets file is never read or written without a person saying so.
   deny: [],

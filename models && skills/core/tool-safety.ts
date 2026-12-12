@@ -100,6 +100,8 @@ export const RISKY_TOOLS: readonly RiskyTool[] = [
   { id: "calendar", label: "Calendar", why: "Reads or changes your calendar.", level: "medium" },
   { id: "call-history", label: "Call history", why: "Reads who you have called.", level: "medium" },
   { id: "account-info", label: "Account info", why: "Reads details of your accounts.", level: "medium" },
+  // The agent tool loop (interface/workbench/agent-tools.ts): tool servers, and any of its tools without an entry above.
+  { id: "agent-tools", label: "Agent tools", why: "Runs tool-server tools and other agent tools that have no entry of their own.", level: "high" },
 ];
 
 const RISK_BY_ID = new Map(RISKY_TOOLS.map(t => [t.id, t]));
@@ -210,6 +212,11 @@ export interface Approval {
   /** The security model's answer to this ask (security-model.ts), and the id its history and learning use. Null while there is none. */
   securityId: string | null;
   security: { verdict: SecurityVerdict; reasons: string[]; warm: boolean; pBad: number | null; anomaly: number | null } | null;
+  /**
+   * Held for the agent tool loop (interface/workbench/agent-tools.ts): the loop is waiting on this answer and runs the
+   * tool itself once it is yes, so deciding it runs nothing through the plugin registry.
+   */
+  inline?: boolean;
 }
 
 export class SafetyError extends Error {
@@ -319,7 +326,7 @@ export class ToolGate implements ToolGateLike {
     return held;
   }
 
-  private checkCore(pluginId: string, input: string, score: number, acts?: boolean): GateDecision {
+  private checkCore(pluginId: string, input: string, score: number, acts?: boolean, inline = false): GateDecision {
     // The plugin knows whether it will act; the router's score is only a ranking.
     // A plugin that says it will act is held however weakly the router scored it,
     // and one that says it will not is not held however strongly it scored.
@@ -342,12 +349,12 @@ export class ToolGate implements ToolGateLike {
     const id = normalizeToolId(pluginId);
     const request = String(input ?? "").slice(0, MAX_REQUEST_CHARS);
     // Asking twice for the same thing is one question, not two.
-    let a = this.approvals.find(x => x.status === "pending" && x.toolId === id && x.request === request);
+    let a = this.approvals.find(x => x.status === "pending" && x.toolId === id && x.request === request && !!x.inline === inline);
     if (!a) {
       a = {
         id: randomBytes(5).toString("hex"), toolId: id, label: RISK_BY_ID.get(id)?.label ?? id, request, requestedAt: this.now(),
         status: "pending", decidedAt: null, result: null, decidedBy: null, reason: null, autonomous: isAutonomous(),
-        securityId: null, security: null,
+        securityId: null, security: null, ...(inline ? { inline: true } : {}),
       };
       this.approvals.push(a);
     }
@@ -376,8 +383,8 @@ export class ToolGate implements ToolGateLike {
    * danger protocol, which are checked first; and if it gives no clear answer,
    * is slow, or fails, the call stays held for you.
    */
-  async checkAsync(pluginId: string, input: string, score: number, acts?: boolean): Promise<GateDecision> {
-    const held = this.checkCore(pluginId, input, score, acts);
+  async checkAsync(pluginId: string, input: string, score: number, acts?: boolean, opts: { inline?: boolean } = {}): Promise<GateDecision> {
+    const held = this.checkCore(pluginId, input, score, acts, opts.inline === true);
     // Only a call the other checks would let through, and only one that is about to act, goes to the extra check.
     if (held.allow === true && this.extra && (acts === undefined ? score >= HOLD_SCORE : acts)) {
       let refusal: string | null = null;
@@ -412,6 +419,8 @@ export class ToolGate implements ToolGateLike {
         await this.decide(a.id, false, judge.run, "agent", why);
         return { allow: false, approvalId: a.id, message: `[The security model refused ${a.label}] ${why}` };
       }
+      // The tool loop runs its own tools, so it cannot be put in the sandbox folder: that call goes to a person.
+      if (sec.verdict === "sandbox" && a.inline) return held;
       if (sec.verdict === "sandbox") {
         // Contained: the call runs, but only inside the sandbox folder, so it is not held back by the high-risk rule.
         const done = await this.decide(a.id, true, (t, r) => runSandboxed(() => judge.run(t, r)), "agent", why);
@@ -470,6 +479,34 @@ export class ToolGate implements ToolGateLike {
   /** Throw away everything waiting. Used when the agent is removed: nothing it asked for should run later. */
   expireAll(): void {
     for (const a of this.approvals) if (a.status === "pending") { a.status = "expired"; a.decidedAt = this.now(); }
+    this.wake();
+  }
+
+  private waiters = new Set<() => void>();
+  private wake(): void {
+    for (const w of [...this.waiters]) { try { w(); } catch { /* a waiter never breaks the gate */ } }
+  }
+
+  /**
+   * Wait for one held call to be decided: what the agent tool loop does while a person looks at it. Resolves with the
+   * request's status once it is not pending, or "pending" when `ms` runs out (the request stays in the list; the loop
+   * just stops waiting and tells the model nobody answered).
+   */
+  waitFor(id: string, ms: number): Promise<ApprovalStatus> {
+    return new Promise((resolve) => {
+      const now = () => this.get(id)?.status ?? "expired";
+      if (now() !== "pending") return resolve(now());
+      let timer: NodeJS.Timeout | null = null;
+      const done = () => {
+        if (now() === "pending") return;
+        this.waiters.delete(done);
+        if (timer) clearTimeout(timer);
+        resolve(now());
+      };
+      this.waiters.add(done);
+      // Not unref'd: someone is waiting on this answer, so the process stays up until it comes or the wait ends.
+      timer = setTimeout(() => { this.waiters.delete(done); resolve(now()); }, Math.max(0, ms));
+    });
   }
 
   list(): Approval[] {
@@ -507,10 +544,17 @@ export class ToolGate implements ToolGateLike {
       a.status = "denied";
       // Something the agent asked for on its own, turned down: that counts against it.
       if (a.autonomous) recordEvent("denied", `${a.label} was turned down`, { force: true });
+      this.wake();
       return a;
     }
     a.status = "approved";
     if (a.autonomous && by === "you") recordEvent("approved", `${a.label} was approved`, { force: true });
+    if (a.inline) {
+      // The tool loop that asked is waiting and runs the tool itself; nothing runs here.
+      a.result = "Approved. The agent runs it now.";
+      this.wake();
+      return a;
+    }
     try {
       const out = await run(a.toolId, a.request);
       a.result = out === null ? "That tool did not need to do anything for this request." : out.slice(0, 2000);
