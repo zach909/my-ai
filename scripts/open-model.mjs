@@ -176,31 +176,35 @@ if (cmd === 'status') {
   if (!choice || !zt.hasTranslators(choice.dir)) { console.error('no zip translator here yet (bun scripts/zip-kimi.mjs gets it)'); process.exit(1); }
   for (const f of zt.writeNeuronCode(choice.dir)) console.log(`wrote ${f}`);
   process.exit(0);
-} else if (cmd === 'translator-skill') {
-  // The zip translator as net skills, one on each side of Kimi; with text files, the output side learns them (repeat loop).
+} else if (cmd === 'meanings') {
+  // Kimi's meaning space: pieces with the same meaning joined into one unit, written to meanings.txt (open it and read it).
   const choice = chosenModel();
   if (!choice) { console.error('the open model is off'); process.exit(1); }
-  const ns = await load('net-skills');
+  const mn = await load('meanings');
   const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
-  const made = ns.installTranslatorSkills(choice.dir, model.config.dim);
-  console.log(made.length ? `installed ${made.map((s) => s.info.name).join(' and ')} (no change until trained)` : 'the translator skills are already installed');
-  const [trainFile, heldFile] = args;
-  if (trainFile && heldFile) {
-    const { readFileSync } = await import('node:fs');
-    const lines = (f) => readFileSync(f, 'utf8').split('\n').filter((l) => l.trim());
-    ns.attachNetSkills(model, choice.dir);
-    model.netSkills = model.netSkills.filter((s) => s.info.name !== ns.TRANSLATOR_SKILLS.out);
-    const r = ns.makeNetSkill(model, choice.dir, { name: ns.TRANSLATOR_SKILLS.out, about: 'zip translator, output side (trained)', train: lines(trainFile), heldOut: lines(heldFile) }, { log });
-    console.log(r.kept ? 'the output side learned and was kept' : 'the output side did not beat Kimi without it: left as it was (no change)');
-  }
+  const units = mn.buildMeanings(model.pieces, (id) => model.inputRow(id));
+  const f = mn.writeMeanings(choice.dir, model.pieces, units);
+  const close = units.filter((u) => u.closeness !== undefined);
+  console.log(`wrote ${f}: ${units.length} meanings joining ${units.reduce((a, u) => a + u.members.length, 0)} pieces; members are ${(close.reduce((a, u) => a + u.closeness, 0) / Math.max(1, close.length)).toFixed(2)} alike in Kimi's space on average (1 = the same)`);
+  console.log('NEUROCLAW_MEANING_SPACE=on makes Kimi hear every piece as its meaning (off by default: it changes what Kimi reads)');
+  model.close();
+  process.exit(0);
+} else if (cmd === 'island-switch') {
+  // Each island (expert) of Kimi is a skill: switch one off and the router picks among the rest.
+  const choice = chosenModel();
+  const [which, mode] = args;
+  const m = /^(\d+)\.(\d+)$/.exec(which ?? '');
+  if (!choice || !m || !['on', 'off'].includes(mode)) { console.error('usage: island-switch <layer>.<island> on|off'); process.exit(2); }
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  model.setIsland(Number(m[1]), Number(m[2]), mode === 'on');
+  console.log(`island ${which} is ${mode}; switched off now: ${model.islandsSwitchedOff.join(', ') || 'none'}`);
   model.close();
   process.exit(0);
 } else if (cmd === 'skill-switch') {
   const choice = chosenModel();
   const [name, mode] = args;
   if (!choice || !name || !['on', 'off'].includes(mode)) { console.error('usage: skill-switch <name> on|off'); process.exit(2); }
-  const zt = await load('zip-translator');
-  const ok = name === zt.TRANSLATOR_SKILL ? zt.setTranslatorSkill(choice.dir, mode === 'on') : (await load('net-skills')).setNetSkillEnabled(choice.dir, name, mode === 'on');
+  const ok = (await load('net-skills')).setNetSkillEnabled(choice.dir, name, mode === 'on');
   console.log(ok ? `${name} is ${mode}` : `no net skill "${name}" here`);
   process.exit(ok ? 0 : 1);
 } else if (cmd === 'skill' || cmd === 'skills' || cmd === 'train-island') {
@@ -211,8 +215,10 @@ if (cmd === 'status') {
   const model = isModelFolder(choice.dir) ? new (await load('model')).OpenModel(choice.dir, {}) : new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
   ns.attachNetSkills(model, choice.dir);
   if (cmd === 'skills') {
-    const zt = await load('zip-translator');
-    if (model instanceof (await load('kimi-model')).KimiLinearModel) console.log(`${zt.translatorSkillOn(choice.dir) ? 'on ' : 'off'} ${zt.TRANSLATOR_SKILL}: bytes in, bytes out through the zip loop, ${zt.translatorNetworksOn() ? 'small learned networks' : "Kimi's piece table as its memory"} (switch: skill-switch ${zt.TRANSLATOR_SKILL} on|off)`);
+    if (model instanceof (await load('kimi-model')).KimiLinearModel) {
+      const c = model.config, off = model.islandsSwitchedOff;
+      console.log(`islands: ${c.experts} a layer in ${c.layers - c.firstDense} layers, each a skill; ${off.length ? `off: ${off.join(', ')}` : 'all on'} (island-switch <layer>.<island> on|off)`);
+    }
     for (const s of ns.listNetSkills(choice.dir)) console.log(`${s.info.enabled ? 'on ' : 'off'} ${s.info.name}: held-out ${s.info.baseLoss.toFixed(3)} -> ${s.info.skillLoss.toFixed(3)} (${s.info.about})`);
   } else if (cmd === 'skill') {
     const [name, ...notes] = args;
