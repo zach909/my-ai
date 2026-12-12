@@ -61,6 +61,9 @@ export function splitRule(name: string): RegExp {
   return /^qwen/i.test(name) ? SPLIT : SPLIT_GPT2;
 }
 
+/** Markers decoded as their own spelling instead of dropped. */
+export const KEPT_MARKERS = ["<tool_call>", "</tool_call>"];
+
 export class PieceTable {
   readonly size: number;
   private readonly ids = new Map<string, number>();
@@ -80,6 +83,9 @@ export class PieceTable {
     merges.forEach((m, i) => this.ranks.set(m, i));
     this.byteToChar.forEach((c, b) => this.charToByte.set(c, b));
     for (const id of markerIds) this.markers.add(id);
+    // Tool-call markers are kept in the text: the agent tool loop reads them to see which tool the model chose
+    // (interface/workbench/tool-protocol.ts). Every other marker is still dropped.
+    for (const m of KEPT_MARKERS) { const id = this.ids.get(m); if (id !== undefined) this.markers.delete(id); }
   }
 
   /** The id of a piece spelled exactly so (a marker like `<|im_end|>`), or -1. */

@@ -18,7 +18,7 @@
  */
 import { parentPort, workerData } from "node:worker_threads";
 import { OpenModel, type SampleOptions } from "./model.js";
-import { chatIds, cleanReply, type ChatTurn } from "./chat-format.js";
+import { chatIds, cleanReply, flattenToolTurns, type ChatTurn } from "./chat-format.js";
 import { convertGgufToText, isModelFolder } from "./text-weights.js";
 import { KimiLinearModel } from "./kimi-model.js";
 import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator.js";
@@ -65,7 +65,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
         const t0 = Date.now(), dec = new TextDecoder();
         let chunks = 0;
-        const out = openZipKimi(model, modelDir).reply(chatBytes(msg.turns as ChatTurn[]), {
+        const out = openZipKimi(model, modelDir).reply(chatBytes(flattenToolTurns(msg.turns as ChatTurn[])), {
           maxBytes: (o.maxTokens ?? 300) * 4,
           temperature: o.temperature,
           stop: [CHAT_END],
@@ -78,7 +78,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         return;
       }
       const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
-      const ids = own ? own.call(model, msg.turns as ChatTurn[]) : chatIds(model.pieces, msg.turns as ChatTurn[], { think: o.think });
+      const ids = own ? own.call(model, flattenToolTurns(msg.turns as ChatTurn[])) : chatIds(model.pieces, msg.turns as ChatTurn[], { think: o.think });
       const result = model.generate(ids, {
         ...o,
         onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
