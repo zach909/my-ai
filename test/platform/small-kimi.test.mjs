@@ -591,5 +591,26 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   const g = model.generate(mem.ids(chat), { maxTokens: 8, temperature: 0 });
   const want = new TextEncoder().encode(g.text);
   assert.deepEqual(r.subarray(0, Math.min(r.length, want.length)), want.subarray(0, Math.min(r.length, want.length)), 'the same answer as Kimi with its pieces');
+
+  // the translator as net skills, one on each side of Kimi, in Kimi's own dimension: no change until trained
+  const ns = await import(dist('models && skills/core/open-model/net-skills.js'));
+  const before = model.logitsAfter(ids);
+  const made = ns.installTranslatorSkills(dir, model.config.dim);
+  assert.deepEqual(made.map((x) => [x.info.name, x.side]), [['zip-translator-in', 'in'], ['zip-translator-out', 'out']]);
+  ns.attachNetSkills(model, dir);
+  assert.deepEqual(Array.from(model.logitsAfter(ids)), Array.from(before), 'installed but untrained: Kimi answers exactly as before');
+  assert.ok(model.netSkills.filter((x) => x.info.name.startsWith('zip-translator-')).every((x) => x.opened === 0), 'gates shut: not connected until needed');
+  // the input side is wired before the first layer: an open gate with weights changes what Kimi reads
+  const inSkill = model.netSkills.find((x) => x.side === 'in');
+  inSkill.g[model.config.dim] = 8;
+  for (let i = 0; i < inSkill.w2.length; i++) inSkill.w2[i] = ((i % 7) - 3) * 0.05;
+  model.resetCache();
+  assert.notDeepEqual(Array.from(model.logitsAfter(ids)), Array.from(before));
+  // the translator's switch turns both sides off
+  zt.setTranslatorSkill(dir, false);
+  ns.attachNetSkills(model, dir);
+  assert.ok(model.netSkills.filter((x) => x.info.name.startsWith('zip-translator-')).every((x) => !x.enabled));
+  assert.deepEqual(Array.from(model.logitsAfter(ids)), Array.from(before));
+  zt.setTranslatorSkill(dir, true);
   model.close();
 });
