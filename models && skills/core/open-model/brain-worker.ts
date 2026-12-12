@@ -21,9 +21,9 @@ import { OpenModel, type SampleOptions } from "./model.js";
 import { chatIds, cleanReply, type ChatTurn } from "./chat-format.js";
 import { convertGgufToText, isModelFolder } from "./text-weights.js";
 import { KimiLinearModel } from "./kimi-model.js";
-import { CHAT_END, chatBytes, openZipKimi, translatorSkillOn } from "./zip-translator.js";
+import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator.js";
 import { receiveSharedSkills } from "./shared-learning.js";
-import { attachNetSkills, installTranslatorSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
+import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
 let model: OpenModel | null = null;
@@ -47,8 +47,6 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       // A folder of Kimi's own files (config.json + tiktoken.model) runs on kimi-model.ts.
       model = isModelFolder(msg.dir as string) ? new OpenModel(msg.dir as string, o) : (new KimiLinearModel(msg.dir as string, o) as unknown as OpenModel);
       modelDir = msg.dir as string;
-      // the zip translator's net skills, one on each side of Kimi (no change until trained)
-      if ((model as unknown) instanceof KimiLinearModel && translatorSkillOn(modelDir)) installTranslatorSkills(modelDir, model.config.dim);
       attachNetSkills(model, modelDir);
       parentPort!.postMessage({
         type: "loaded",
@@ -60,8 +58,8 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (msg.type === "chat") {
       const id = msg.id!;
       const o = (msg.options ?? {}) as SampleOptions & { deadline?: number; think?: boolean };
-      // The translator net skill on: Kimi hears bytes and answers in bytes (zip-translator.ts).
-      if (model instanceof KimiLinearModel && translatorSkillOn(modelDir)) {
+      // Kimi hears bytes and answers in bytes through its translator (zip-translator.ts), part of Kimi.
+      if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
         const t0 = Date.now(), dec = new TextDecoder();
         let chunks = 0;
         const out = openZipKimi(model, modelDir).reply(chatBytes(msg.turns as ChatTurn[]), {

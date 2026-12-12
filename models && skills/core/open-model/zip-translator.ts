@@ -421,36 +421,16 @@ export function saveTranslators(modelDir: string, t: Translators, note = ""): st
 }
 
 /**
- * The translators are a net skill (Zach: "that is why we have the translator
- * net skill"): listed with the other net skills and switched on or off the
- * same way. Off until someone turns it on: it becomes the way the app's chat
- * runs only once its measured score keeps what Kimi knows (the owner's rule:
- * only validated wins are the default). The zip-loop Kimi (scripts/zip-kimi.mjs)
- * always runs through it.
+ * The translator is part of Kimi, not a skill (Zach, Dec 12: "each MoE is a
+ * skill, not the translator ... just like one AI model"). With its memory it
+ * keeps all of Kimi, so it is always how the app and the zip loop talk to
+ * Kimi. NEUROCLAW_ZIP_TRANSLATOR=off turns it off (the app then hands Kimi
+ * its pieces directly, which gives the same answers); with
+ * NEUROCLAW_ZIP_TRANSLATOR_NET=on it uses the small networks, if they are there.
  */
-export const TRANSLATOR_SKILL = "zip-translator";
-export function translatorSkillOn(modelDir: string): boolean {
-  // Flag NEUROCLAW_ZIP_TRANSLATOR=on|off overrides the switch file; unset, the file decides (off by default).
-  const flag = (process.env.NEUROCLAW_ZIP_TRANSLATOR ?? "").trim().toLowerCase();
-  if (/^(0|off|false|no)$/.test(flag)) return false;
-  const f = path.join(translatorDir(modelDir), "SWITCH.txt");
-  const nets = translatorNetworksOn();
-  if (/^(1|on|true|yes)$/.test(flag)) return nets ? hasTranslators(modelDir) : true;
-  // The memory translator keeps all of Kimi (same scores, same answers), so it is on unless switched off.
-  // The small networks lose most of it: with them, on only when switched on.
-  if (!nets) return !(existsSync(f) && readFileSync(f, "utf8").trim() === "off");
-  return hasTranslators(modelDir) && existsSync(f) && readFileSync(f, "utf8").trim() === "on";
-}
-export function setTranslatorSkill(modelDir: string, on: boolean): boolean {
-  if (translatorNetworksOn() && !hasTranslators(modelDir)) return false;
-  mkdirSync(translatorDir(modelDir), { recursive: true });
-  // its two net skills (input side, output side) follow the same switch
-  for (const name of ["zip-translator-in", "zip-translator-out"]) {
-    const f = path.join(modelDir, "net-skills", name, "skill.txt");
-    if (existsSync(f)) writeFileSync(f, readFileSync(f, "utf8").replace(/^enabled .*$/m, `enabled ${on}`));
-  }
-  writeFileSync(path.join(translatorDir(modelDir), "SWITCH.txt"), on ? "on\n" : "off\n");
-  return true;
+export function translatorOn(modelDir: string): boolean {
+  if (/^(0|off|false|no)$/i.test((process.env.NEUROCLAW_ZIP_TRANSLATOR ?? "").trim())) return false;
+  return translatorNetworksOn() ? hasTranslators(modelDir) : true;
 }
 
 export function hasTranslators(modelDir: string): boolean {

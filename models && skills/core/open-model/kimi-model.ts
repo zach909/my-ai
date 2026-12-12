@@ -32,7 +32,7 @@
  * (NEUROCLAW_KIMI_CACHE_MB, default 2048 with more than 12 GB of memory, else 768), so the model runs in a few GB.
  */
 import { cpus, freemem, totalmem } from "node:os";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
@@ -40,6 +40,7 @@ import { islandDir, matrixShape, readMatrixFileInto, readMatrixInto, readVector 
 import { sample, type GenerateResult, type SampleOptions } from "./model.js";
 import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
+import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 
 interface Mat { w: number; s: number; rows: number; cols: number }
 
@@ -163,6 +164,16 @@ export class KimiLinearModel {
   /** Islands read from disk and slot hits since loading. */
   readonly islandStats = { loads: 0, hits: 0, fromRam: 0 };
   /**
+   * Each island (expert) is a skill: it can be switched off, and then the
+   * router picks among the islands still on (Zach, Dec 12: "each MoE is a
+   * skill"). Switched-off islands are listed in islands/OFF.txt, one "layer.island" a line.
+   */
+  private readonly islandsOff = new Set<string>();
+  /** How many times each island was picked since loading, by "layer.island". */
+  readonly islandUses = new Map<string, number>();
+  /** Meaning space (flag NEUROCLAW_MEANING_SPACE, off by default): piece -> its meaning unit's head. */
+  private meaningMap: Map<number, number> | null = null;
+  /**
    * Islands already read once, kept as their exact bytes in ordinary memory
    * (outside the 4 GiB WebAssembly memory), so a slot miss is a copy, not a
    * file read and parse. Same numbers either way; only speed and memory use
@@ -177,6 +188,9 @@ export class KimiLinearModel {
     this.dir = dir;
     const c = (this.config = readKimiLinearConfig(dir));
     this.pieces = RankTable.fromFolder(dir);
+    const offFile = path.join(dir, "islands", "OFF.txt");
+    if (existsSync(offFile)) for (const line of readFileSync(offFile, "utf8").split("\n")) if (/^\d+\.\d+$/.test(line.trim())) this.islandsOff.add(line.trim());
+    if (meaningSpaceOn()) this.meaningMap = loadMeaningMap(dir);
     for (const m of ["<|im_end|>", "[EOS]"]) { const id = this.pieces.idOf(m); if (id >= 0 && !c.eosIds.includes(id)) c.eosIds.push(id); }
     if (c.ropeTheta !== null) {
       const half = c.qkRope / 2;
@@ -570,11 +584,13 @@ export class KimiLinearModel {
         for (let i = 0; i < c.dim; i++) s += L.router![row + i] * x[i];
         score[e] = 1 / (1 + Math.exp(-s));
       }
-      const order = Array.from({ length: E }, (_, e) => e).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
+      const order = Array.from({ length: E }, (_, e) => e).filter((e) => !this.islandsOff.has(`${l}.${e}`)).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
       const weight = (e: number) => (c.biasInWeight ? score[e] + L.routerBias![e] : score[e]);
       let sum = 0;
       for (const e of order) sum += weight(e);
       for (const e of order) {
+        const k = `${l}.${e}`;
+        this.islandUses.set(k, (this.islandUses.get(k) ?? 0) + 1);
         const w = (c.renormalize && c.expertsUsed > 1 ? weight(e) / (sum + 1e-20) : weight(e)) * c.routedScale;
         if (!picks.has(e)) picks.set(e, []);
         picks.get(e)!.push([t, w]);
@@ -606,7 +622,8 @@ export class KimiLinearModel {
   private forward(ids: Array<number | Float32Array>, start: number, wantLogits: boolean): Float32Array | null {
     const c = this.config;
     // A piece id is looked up in the word table; a vector (from the zip-loop translator) goes in as it is.
-    const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(id, x); return x; });
+    const mm = this.meaningMap;
+    const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(mm?.get(id) ?? id, x); return x; });
     // net skills on the input side (the zip translator's "in" half): added to the rows before the first layer
     for (const skill of this.netSkills) if (skill.enabled && skill.side === "in") for (const x of xs) skill.apply(x);
     for (let l = 0; l < this.layers.length; l++) {
@@ -734,6 +751,21 @@ export class KimiLinearModel {
   }
 
   /** Average negative log-likelihood (nats per piece) of `text`. */
+  /** Whether island `e` of layer `l` is on (every island is, until switched off). */
+  islandOn(l: number, e: number): boolean { return !this.islandsOff.has(`${l}.${e}`); }
+
+  /** Switch island `e` of layer `l` on or off, here and in islands/OFF.txt. */
+  setIsland(l: number, e: number, on: boolean): void {
+    if (l < 0 || l >= this.layers.length || e < 0 || e >= this.config.experts) throw new Error(`there is no island ${l}.${e}`);
+    if (on) this.islandsOff.delete(`${l}.${e}`); else this.islandsOff.add(`${l}.${e}`);
+    mkdirSync(path.join(this.dir, "islands"), { recursive: true });
+    writeFileSync(path.join(this.dir, "islands", "OFF.txt"), [...this.islandsOff].sort().join("\n") + (this.islandsOff.size ? "\n" : ""));
+    this.resetCache();
+  }
+
+  /** Islands switched off, as "layer.island". */
+  get islandsSwitchedOff(): string[] { return [...this.islandsOff].sort(); }
+
   score(text: string | number[]): { pieces: number; nll: number } {
     const ids = typeof text === "string" ? this.pieces.encode(text) : text;
     this.resetCache();

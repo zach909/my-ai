@@ -563,16 +563,10 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => /^(segmenter|encoder|speller)\.txt$/.test(f)));
   zt.saveTranslators(dir, fromCode);
   assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => f.endsWith('.neurons.ts')));
-  // the switch flag overrides the switch file
-  process.env.NEUROCLAW_ZIP_TRANSLATOR = 'on';
-  try { assert.equal(zt.translatorSkillOn(dir), true); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR; }
-  // the small networks are off unless switched on; the memory translator is on unless switched off
-  process.env.NEUROCLAW_ZIP_TRANSLATOR_NET = 'on';
-  try { assert.equal(zt.translatorSkillOn(dir), false, 'the networks are off by default'); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR_NET; }
-  assert.equal(zt.translatorSkillOn(dir), true, 'the memory translator is on by default');
-  zt.setTranslatorSkill(dir, false);
-  assert.equal(zt.translatorSkillOn(dir), false);
-  zt.setTranslatorSkill(dir, true);
+  // the translator is part of Kimi: on unless NEUROCLAW_ZIP_TRANSLATOR=off; the small networks only with their flag
+  assert.equal(zt.translatorOn(dir), true);
+  process.env.NEUROCLAW_ZIP_TRANSLATOR = 'off';
+  try { assert.equal(zt.translatorOn(dir), false); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR; }
 
   // the translator with a memory: bytes in, bytes out, and exactly what Kimi knows
   const mem = zt.openZipKimi(model, dir);
@@ -592,25 +586,73 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   const want = new TextEncoder().encode(g.text);
   assert.deepEqual(r.subarray(0, Math.min(r.length, want.length)), want.subarray(0, Math.min(r.length, want.length)), 'the same answer as Kimi with its pieces');
 
-  // the translator as net skills, one on each side of Kimi, in Kimi's own dimension: no change until trained
+  // net skills on the input side run before Kimi's first layer: one with weights and an open gate changes what Kimi reads
   const ns = await import(dist('models && skills/core/open-model/net-skills.js'));
   const before = model.logitsAfter(ids);
-  const made = ns.installTranslatorSkills(dir, model.config.dim);
-  assert.deepEqual(made.map((x) => [x.info.name, x.side]), [['zip-translator-in', 'in'], ['zip-translator-out', 'out']]);
-  ns.attachNetSkills(model, dir);
-  assert.deepEqual(Array.from(model.logitsAfter(ids)), Array.from(before), 'installed but untrained: Kimi answers exactly as before');
-  assert.ok(model.netSkills.filter((x) => x.info.name.startsWith('zip-translator-')).every((x) => x.opened === 0), 'gates shut: not connected until needed');
-  // the input side is wired before the first layer: an open gate with weights changes what Kimi reads
-  const inSkill = model.netSkills.find((x) => x.side === 'in');
+  const inSkill = new ns.NetSkill({ name: 'test-in', enabled: true, dim: model.config.dim, hidden: 8, baseLoss: 0, skillLoss: 0, rounds: 0, made: '', about: '', side: 'in' });
   inSkill.g[model.config.dim] = 8;
   for (let i = 0; i < inSkill.w2.length; i++) inSkill.w2[i] = ((i % 7) - 3) * 0.05;
+  model.netSkills = [inSkill];
   model.resetCache();
-  assert.notDeepEqual(Array.from(model.logitsAfter(ids)), Array.from(before));
-  // the translator's switch turns both sides off
-  zt.setTranslatorSkill(dir, false);
-  ns.attachNetSkills(model, dir);
-  assert.ok(model.netSkills.filter((x) => x.info.name.startsWith('zip-translator-')).every((x) => !x.enabled));
+  assert.notDeepEqual(Array.from(model.logitsAfter(ids)), Array.from(before), 'in-skill changes');
+  model.netSkills = [];
+  model.resetCache();
   assert.deepEqual(Array.from(model.logitsAfter(ids)), Array.from(before));
-  zt.setTranslatorSkill(dir, true);
+
+  // each island is a skill: switch one off and the router picks among the rest; on again, exactly as before
+  const usesBefore = new Map(model.islandUses);
+  model.logitsAfter(ids);
+  const used = [...model.islandUses.entries()].map(([k, v]) => [k, v - (usesBefore.get(k) ?? 0)]).sort((x, y) => y[1] - x[1])[0][0].split('.').map(Number);
+  model.setIsland(used[0], used[1], false);
+  assert.deepEqual(model.islandsSwitchedOff, [`${used[0]}.${used[1]}`]);
+  assert.match(readFileSync(path.join(dir, 'islands', 'OFF.txt'), 'utf8'), new RegExp(`^${used[0]}\\.${used[1]}$`, 'm'));
+  const uses0 = model.islandUses.get(`${used[0]}.${used[1]}`);
+  const without = model.logitsAfter(ids);
+  assert.equal(model.islandUses.get(`${used[0]}.${used[1]}`), uses0, 'a switched-off island is never picked');
+  assert.notDeepEqual(Array.from(without), Array.from(before), 'island off changes');
+  const reopened = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  assert.deepEqual(reopened.islandsSwitchedOff, [`${used[0]}.${used[1]}`], 'kept on disk');
+  reopened.close();
+  model.setIsland(used[0], used[1], true);
+  assert.deepEqual(Array.from(model.logitsAfter(ids)), Array.from(before));
+
+  // the meaning space: pieces with the same meaning joined, written as a file anyone can read
+  const mn = await import(dist('models && skills/core/open-model/meanings.js'));
+  assert.equal(mn.meaningOf(' The'), 'the');
+  assert.equal(mn.meaningOf('   '), null);
+  const units = mn.buildMeanings(table, (id) => model.inputRow(id));
+  const f = mn.writeMeanings(dir, table, units);
+  const map = mn.loadMeaningMap(dir);
+  for (const u of units) for (const id of u.members.slice(1)) assert.equal(map.get(id), u.members[0]);
+  assert.match(readFileSync(f, 'utf8'), /^# Kimi's meaning space/);
+  if (units.length) {
+    const u = units[0];
+    process.env.NEUROCLAW_MEANING_SPACE = 'on';
+    let heard;
+    try { const m2 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 }); heard = m2.logitsAfter([u.members[1]]); m2.close(); } finally { delete process.env.NEUROCLAW_MEANING_SPACE; }
+    assert.deepEqual(Array.from(heard), Array.from(model.logitsAfter([u.members[0]])), 'with the flag on, a piece is heard as its meaning');
+  }
   model.close();
+});
+
+test('Kimi writes a document it can move around in, saved as a plain file', async () => {
+  const { KimiDocument, writeDocument } = await import(dist('models && skills/core/open-model/kimi-document.js'));
+  const file = path.join(work, 'doc', 'plan.md');
+  const d = new KimiDocument(file);
+  let r = d.apply('# Plan\nwater the beans\nwater the beans\n@write pick tomatoes');
+  assert.deepEqual(d.lines, ['# Plan', 'water the beans', 'water the beans', 'pick tomatoes']);
+  r = d.apply('@goto 3\n@delete\n@find Plan\n@replace Plan => Garden plan\n@goto 2\n@write buy seeds\n@goto 99\n@frobnicate');
+  assert.deepEqual(d.lines, ['# Garden plan', 'buy seeds', 'water the beans', 'pick tomatoes']);
+  assert.equal(r.errors.length, 2, r.errors.join('; '));
+  assert.match(d.view(), />> cursor/);
+  d.save();
+  assert.equal(readFileSync(file, 'utf8'), '# Garden plan\nbuy seeds\nwater the beans\npick tomatoes\n');
+  // the loop: a writer that answers with commands; the file is saved after every step
+  const replies = ['# Notes\nfirst line', '@goto 2\n@write a line in between\n@done'];
+  const seen = [];
+  const out = writeDocument({ reply: (sys, user) => { seen.push(user); return replies.shift() ?? '@done'; } }, path.join(work, 'doc', 'notes.md'), 'notes');
+  assert.ok(out.done);
+  assert.equal(out.steps, 2);
+  assert.equal(readFileSync(path.join(work, 'doc', 'notes.md'), 'utf8'), '# Notes\na line in between\nfirst line\n');
+  assert.match(seen[1], /  2 first line/, 'Kimi sees the document with line numbers');
 });
