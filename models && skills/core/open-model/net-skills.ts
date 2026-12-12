@@ -19,8 +19,7 @@
  * layer, before the word scores) or "in" (right after the input rows, before
  * the first layer). Both are in the model's own dimension, and each reads
  * what the islands and the skills before it wrote, so skills connect to each
- * other and grow together. The zip translator is one skill on each side
- * (installTranslatorSkills), gated like an island: closed until it is needed.
+ * other and grow together.
  *
  * Training is the repeat loop: a round of passes over the training text, then
  * a score on held-out text the round never saw. A round that scores better is
@@ -243,33 +242,6 @@ export function attachNetSkills(model: OpenModel, modelDir: string): NetSkill[] 
   model.netSkills = skills;
   model.resetCache();
   return skills;
-}
-
-/** The zip translator's two net skills: one where the bytes come in, one where they go out. */
-export const TRANSLATOR_SKILLS = { in: "zip-translator-in", out: "zip-translator-out" } as const;
-
-/**
- * Install the zip translator as net skills, one on each side of the model,
- * in the model's own dimension. Each starts with W2 = 0 and its gate shut,
- * so it is skipped entirely (like an island the router does not pick) and
- * Kimi answers exactly as before until a skill is trained (the
- * out side trains with the repeat loop: `open-model.mjs translator-skill
- * <text file>`). Already installed ones are kept as they are.
- */
-export function installTranslatorSkills(modelDir: string, dim: number, hidden = 64): NetSkill[] {
-  const made: NetSkill[] = [];
-  for (const side of ["in", "out"] as const) {
-    const name = TRANSLATOR_SKILLS[side];
-    if (existsSync(path.join(netSkillsDir(modelDir), safeName(name), "skill.txt"))) continue;
-    const s = new NetSkill({
-      name, enabled: true, dim, hidden, baseLoss: 0, skillLoss: 0, rounds: 0, made: new Date().toISOString(), side,
-      about: side === "in" ? "zip translator, input side: what the bytes mean, added to the rows Kimi reads" : "zip translator, output side: added to Kimi's last state before it picks the next bytes",
-    });
-    s.g[dim] = -6; // gate shut (0.25%, under the 2% cut): not connected at all until training opens it
-    saveNetSkill(modelDir, s);
-    made.push(s);
-  }
-  return made;
 }
 
 /** Switch a skill on or off (kept on disk either way). */

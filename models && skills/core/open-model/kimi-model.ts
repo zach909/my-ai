@@ -32,7 +32,7 @@
  * (NEUROCLAW_KIMI_CACHE_MB, default 2048 with more than 12 GB of memory, else 768), so the model runs in a few GB.
  */
 import { cpus, freemem, totalmem } from "node:os";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
@@ -40,6 +40,7 @@ import { islandDir, matrixShape, readMatrixFileInto, readMatrixInto, readVector 
 import { sample, type GenerateResult, type SampleOptions } from "./model.js";
 import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
+import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 
 interface Mat { w: number; s: number; rows: number; cols: number }
 
@@ -160,8 +161,25 @@ export class KimiLinearModel {
   private clock = 0;
   private ropeFreq: Float32Array | null = null;
   private cached: number[] = [];
+  /**
+   * Kimi's built-in memory (kimi-memory.ts, flag NEUROCLAW_KIMI_SNAPSHOT):
+   * the model's own state after it read a short memory text, kept as a
+   * snapshot. Every chat starts from that state instead of from blank, so
+   * Kimi remembers without the memory being in the chat it is given.
+   */
+  private memory: { ids: number[]; kda: Array<{ state: Float32Array; convHist: Float32Array } | null>; mla: Array<{ lat: Float32Array; rot: Float32Array } | null> } | null = null;
   /** Islands read from disk and slot hits since loading. */
   readonly islandStats = { loads: 0, hits: 0, fromRam: 0 };
+  /**
+   * Each island (expert) is a skill: it can be switched off, and then the
+   * router picks among the islands still on (Zach, Dec 12: "each MoE is a
+   * skill"). Switched-off islands are listed in islands/OFF.txt, one "layer.island" a line.
+   */
+  private readonly islandsOff = new Set<string>();
+  /** How many times each island was picked since loading, by "layer.island". */
+  readonly islandUses = new Map<string, number>();
+  /** Meaning space (flag NEUROCLAW_MEANING_SPACE, off by default): piece -> its meaning unit's head. */
+  private meaningMap: Map<number, number> | null = null;
   /**
    * Islands already read once, kept as their exact bytes in ordinary memory
    * (outside the 4 GiB WebAssembly memory), so a slot miss is a copy, not a
@@ -177,6 +195,9 @@ export class KimiLinearModel {
     this.dir = dir;
     const c = (this.config = readKimiLinearConfig(dir));
     this.pieces = RankTable.fromFolder(dir);
+    const offFile = path.join(dir, "islands", "OFF.txt");
+    if (existsSync(offFile)) for (const line of readFileSync(offFile, "utf8").split("\n")) if (/^\d+\.\d+$/.test(line.trim())) this.islandsOff.add(line.trim());
+    if (meaningSpaceOn()) this.meaningMap = loadMeaningMap(dir);
     for (const m of ["<|im_end|>", "[EOS]"]) { const id = this.pieces.idOf(m); if (id >= 0 && !c.eosIds.includes(id)) c.eosIds.push(id); }
     if (c.ropeTheta !== null) {
       const half = c.qkRope / 2;
@@ -570,11 +591,13 @@ export class KimiLinearModel {
         for (let i = 0; i < c.dim; i++) s += L.router![row + i] * x[i];
         score[e] = 1 / (1 + Math.exp(-s));
       }
-      const order = Array.from({ length: E }, (_, e) => e).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
+      const order = Array.from({ length: E }, (_, e) => e).filter((e) => !this.islandsOff.has(`${l}.${e}`)).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
       const weight = (e: number) => (c.biasInWeight ? score[e] + L.routerBias![e] : score[e]);
       let sum = 0;
       for (const e of order) sum += weight(e);
       for (const e of order) {
+        const k = `${l}.${e}`;
+        this.islandUses.set(k, (this.islandUses.get(k) ?? 0) + 1);
         const w = (c.renormalize && c.expertsUsed > 1 ? weight(e) / (sum + 1e-20) : weight(e)) * c.routedScale;
         if (!picks.has(e)) picks.set(e, []);
         picks.get(e)!.push([t, w]);
@@ -606,7 +629,8 @@ export class KimiLinearModel {
   private forward(ids: Array<number | Float32Array>, start: number, wantLogits: boolean): Float32Array | null {
     const c = this.config;
     // A piece id is looked up in the word table; a vector (from the zip-loop translator) goes in as it is.
-    const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(id, x); return x; });
+    const mm = this.meaningMap;
+    const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(mm?.get(id) ?? id, x); return x; });
     // net skills on the input side (the zip translator's "in" half): added to the rows before the first layer
     for (const skill of this.netSkills) if (skill.enabled && skill.side === "in") for (const x of xs) skill.apply(x);
     for (let l = 0; l < this.layers.length; l++) {
@@ -628,12 +652,15 @@ export class KimiLinearModel {
     return this.F.slice(this.y / 4, (this.y / 4) + this.output.rows);
   }
 
-  private prefill(ids: number[]): { logits: Float32Array; reused: number } {
-    // KDA keeps a running state, so a changed history means starting again;
-    // the same history plus more pieces carries on.
+  private prefill(prompt: number[]): { logits: Float32Array; reused: number } {
+    // KDA keeps a running state, so a changed history means starting again
+    // (from the memory snapshot, when there is one); the same history plus
+    // more pieces carries on.
+    const base = this.memory?.ids ?? [];
+    const ids = base.length ? [...base, ...prompt] : prompt;
     let same = 0;
     while (same < this.cached.length && same < ids.length - 1 && this.cached[same] === ids[same]) same++;
-    if (same < this.cached.length) { this.resetState(); same = 0; }
+    if (same < this.cached.length || same < base.length) { this.restoreMemory(); same = base.length; }
     this.cached = ids.slice(0, same);
     let logits: Float32Array | null = null;
     for (let i = same; i < ids.length; i += PREFILL_CHUNK) {
@@ -641,7 +668,91 @@ export class KimiLinearModel {
       logits = this.forward(chunk, i, i + chunk.length >= ids.length);
       this.cached.push(...chunk);
     }
-    return { logits: logits!, reused: same };
+    return { logits: logits!, reused: same - base.length };
+  }
+
+  /** Back to the memory snapshot (or to blank when there is none). */
+  private restoreMemory(): void {
+    const m = this.memory;
+    if (!m) { this.resetCache(); return; }
+    this.layers.forEach((L, i) => {
+      const a = L.attn;
+      if (a.kind === "kda") { a.state.set(m.kda[i]!.state); a.convHist.set(m.kda[i]!.convHist); }
+      else { this.ensureMla(a, m.ids.length); a.lat.set(m.mla[i]!.lat); a.rot.set(m.mla[i]!.rot); }
+    });
+    this.cached = m.ids.slice();
+  }
+
+  /** Pieces Kimi's memory snapshot was made from ([] when it has none). */
+  get memoryIds(): number[] { return this.memory?.ids.slice() ?? []; }
+
+  /**
+   * Reads `ids` from blank and keeps the state it ends in as Kimi's memory.
+   * After this every chat, generate and prefill starts from that state;
+   * score and logitsAfter still start from blank. [] forgets.
+   */
+  setMemory(ids: number[]): void {
+    this.memory = null;
+    this.resetCache();
+    if (!ids.length) return;
+    if (ids.length >= this.maxContext / 2) throw new Error(`memory of ${ids.length} pieces is too long for a ${this.maxContext}-piece context`);
+    const c = this.config;
+    for (let i = 0; i < ids.length; i += PREFILL_CHUNK) this.forward(ids.slice(i, i + PREFILL_CHUNK), i, false);
+    const n = ids.length;
+    this.memory = {
+      ids: ids.slice(),
+      kda: this.layers.map((L) => (L.attn.kind === "kda" ? { state: L.attn.state.slice(), convHist: L.attn.convHist.slice() } : null)),
+      mla: this.layers.map((L) => (L.attn.kind === "mla" ? { lat: L.attn.lat.slice(0, n * c.kvLora), rot: L.attn.rot.slice(0, n * c.qkRope) } : null)),
+    };
+    this.cached = ids.slice();
+  }
+
+  /**
+   * The memory snapshot as text: the pieces, then each layer's state as
+   * base64 of its exact float32 numbers (so a reload is bit-identical).
+   */
+  memorySnapshotText(): string | null {
+    const m = this.memory;
+    if (!m) return null;
+    const b64 = (f: Float32Array) => Buffer.from(f.buffer, f.byteOffset, f.byteLength).toString("base64");
+    const lines = [
+      "# Kimi memory snapshot: Kimi's own state after reading memory.txt (exact float32, base64).",
+      `model ${this.config.name} layers ${this.layers.length} kvLora ${this.config.kvLora} rope ${this.config.qkRope}`,
+      `islands-off ${[...this.islandsOff].sort().join(",") || "-"}`,
+      `ids ${m.ids.join(" ")}`,
+    ];
+    this.layers.forEach((_, i) => {
+      const k = m.kda[i], a = m.mla[i];
+      if (k) lines.push(`layer ${i} kda state ${b64(k.state)}`, `layer ${i} kda conv ${b64(k.convHist)}`);
+      if (a) lines.push(`layer ${i} mla lat ${b64(a.lat)}`, `layer ${i} mla rot ${b64(a.rot)}`);
+    });
+    return lines.join("\n") + "\n";
+  }
+
+  /** Loads a snapshot from memorySnapshotText. False (memory unchanged) when it was made by another model or other islands. */
+  loadMemorySnapshot(text: string): boolean {
+    const lines = text.split("\n");
+    const head = `model ${this.config.name} layers ${this.layers.length} kvLora ${this.config.kvLora} rope ${this.config.qkRope}`;
+    if (lines[1] !== head || lines[2] !== `islands-off ${[...this.islandsOff].sort().join(",") || "-"}` || !lines[3]?.startsWith("ids ")) return false;
+    const ids = lines[3].slice(4).trim().split(" ").filter(Boolean).map(Number);
+    const c = this.config, n = ids.length;
+    const f32 = (s: string) => { const b = Buffer.from(s, "base64"); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+    const kda: Array<{ state: Float32Array; convHist: Float32Array } | null> = this.layers.map(() => null);
+    const mla: Array<{ lat: Float32Array; rot: Float32Array } | null> = this.layers.map(() => null);
+    for (const line of lines.slice(4)) {
+      const m = /^layer (\d+) (kda|mla) (state|conv|lat|rot) (\S*)$/.exec(line);
+      if (!m) continue;
+      const i = Number(m[1]), v = f32(m[4]);
+      if (m[2] === "kda") (kda[i] ??= { state: new Float32Array(0), convHist: new Float32Array(0) })[m[3] === "state" ? "state" : "convHist"] = v;
+      else (mla[i] ??= { lat: new Float32Array(0), rot: new Float32Array(0) })[m[3] as "lat" | "rot"] = v;
+    }
+    const ok = n > 0 && this.layers.every((L, i) => L.attn.kind === "kda"
+      ? kda[i]?.state.length === L.attn.state.length && kda[i]?.convHist.length === L.attn.convHist.length
+      : mla[i]?.lat.length === n * c.kvLora && mla[i]?.rot.length === n * c.qkRope);
+    if (!ok) return false;
+    this.memory = { ids, kda, mla };
+    this.resetCache();
+    return true;
   }
 
   resetCache(): void { this.cached = []; this.resetState(); }
@@ -734,6 +845,22 @@ export class KimiLinearModel {
   }
 
   /** Average negative log-likelihood (nats per piece) of `text`. */
+  /** Whether island `e` of layer `l` is on (every island is, until switched off). */
+  islandOn(l: number, e: number): boolean { return !this.islandsOff.has(`${l}.${e}`); }
+
+  /** Switch island `e` of layer `l` on or off, here and in islands/OFF.txt. */
+  setIsland(l: number, e: number, on: boolean): void {
+    if (l < 0 || l >= this.layers.length || e < 0 || e >= this.config.experts) throw new Error(`there is no island ${l}.${e}`);
+    if (on) this.islandsOff.delete(`${l}.${e}`); else this.islandsOff.add(`${l}.${e}`);
+    mkdirSync(path.join(this.dir, "islands"), { recursive: true });
+    writeFileSync(path.join(this.dir, "islands", "OFF.txt"), [...this.islandsOff].sort().join("\n") + (this.islandsOff.size ? "\n" : ""));
+    // The memory snapshot was made with the old islands: read it again with the new ones.
+    if (this.memory) this.setMemory(this.memory.ids); else this.resetCache();
+  }
+
+  /** Islands switched off, as "layer.island". */
+  get islandsSwitchedOff(): string[] { return [...this.islandsOff].sort(); }
+
   score(text: string | number[]): { pieces: number; nll: number } {
     const ids = typeof text === "string" ? this.pieces.encode(text) : text;
     this.resetCache();
@@ -761,7 +888,8 @@ export class KimiLinearModel {
 
   generate(prompt: number[], o: SampleOptions = {}): GenerateResult {
     const maxTokens = o.maxTokens ?? 512;
-    if (prompt.length + maxTokens > this.maxContext) prompt = prompt.slice(prompt.length + maxTokens - this.maxContext);
+    const room = this.maxContext - (this.memory?.ids.length ?? 0);
+    if (prompt.length + maxTokens > room) prompt = prompt.slice(prompt.length + maxTokens - room);
     let seed = (o.seed ?? (Date.now() & 0x7fffffff)) >>> 0;
     const rng = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     const t0 = Date.now();
