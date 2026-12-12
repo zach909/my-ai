@@ -8179,6 +8179,15 @@ export class WebServer {
 
     if (await serveDashboard(req, res, pathname)) return;
 
+    // The React dashboard that used to live at /app was removed with React; its
+    // /app home already only forwarded to the chat. Keep that, so the phone's web
+    // view and old bookmarks open the app instead of a "Not Found".
+    if ((pathname === '/app' || pathname === '/app/') && (method === 'GET' || method === 'HEAD')) {
+      res.writeHead(302, { Location: '/' });
+      res.end();
+      return;
+    }
+
     this.sendJson(res, { error: 'Not Found' }, 404);
   }
 }

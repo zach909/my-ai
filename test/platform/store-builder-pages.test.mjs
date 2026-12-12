@@ -59,3 +59,25 @@ test('every builder template is a statement the NeuroLang parser accepts', async
     assert.equal(parsed.success, true, `${kind} template: ${JSON.stringify(parsed.errors)}`);
   }
 });
+
+test('the store keeps the old dashboard\'s tabs and the wiki\'s full set of actions', () => {
+  const js = script(storePage());
+  for (const tab of ['store', 'prompting', 'planning', 'mods', 'wiki', 'uploads', 'chat']) {
+    assert.match(js, new RegExp("\\['" + tab + "', '"), `tab ${tab}`);
+  }
+  // Wiki: read, write, delete, saved versions, restore, a page's files, a chat room per page.
+  assert.match(js, /'\/api\/wiki'/);
+  assert.match(js, /method: 'DELETE'/);
+  assert.match(js, /\/backups'/);
+  assert.match(js, /\/restore'/);
+  assert.match(js, /'\/api\/skill-uploads\/'/);
+  assert.match(js, /'\/api\/shared-chat\/rooms'/);
+  assert.match(js, /id: 'wiki-search-input'/);
+});
+
+test('the wiki\'s Markdown renderer turns [[links]] into in-page links and never runs page text as markup', () => {
+  const js = script(storePage());
+  assert.match(js, /function renderMarkdown/);
+  assert.match(js, /\\\[\\\[/, 'a [[Page]] link pattern');
+  assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});

@@ -446,10 +446,9 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/accounts', 'Accounts', 'Admin and user accounts; each person keeps their own data.'],
       ['/commons', 'Commons', 'Points, leaderboard, projects and the hive.'],
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
-      ['/app/store', 'Store', 'Browse and publish skills, plugins and files.'],
+      ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
-      ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.'],
-      ['/app', 'Full dashboard', 'The older dashboard. Needs a device with WebGL for its animation.']
+      ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
     ];
     panel.replaceChildren(h('h2', { text: 'More' }), h('p', { class: 'nc-dim', text: 'Other pages of the app.' }),
       h('div', { class: 'grid' }, links.map(function (l) { return h('a', { href: l[0] }, h('b', { text: l[1] }), h('span', { text: l[2] })); })));
