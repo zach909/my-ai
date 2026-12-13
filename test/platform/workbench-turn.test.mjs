@@ -244,8 +244,8 @@ test('terminal interface: drawing fits the screen, highlights code, colours diff
   assert.ok(small.split('\n').length <= 14, 'the drawing never exceeds the screen height');
   const s = TUI.initialState({ width: 50, height: 40, session: 'abc123', lines });
   const out = TUI.render(s), plain = TUI.stripAnsi(out); assert.match(plain, /NeuroClaw/); assert.match(plain, /session abc123/); assert.match(plain, /INSERT/);
-  assert.match(out, /\x1b\[38;2;227;169;157mconst/); assert.match(out, /\x1b\[38;2;143;227;168m"hi"/); assert.match(out, /\x1b\[38;2;255;154;168m-old/); assert.match(out, /\x1b\[38;2;143;227;168m\+new/);
-  assert.ok(!/\x1b\[(?:34|94|44|104|36)m/.test(out), 'no blue or cyan'); assert.ok(!/38;2;(?:\d{1,2}|1[0-3]\d);(?:\d{1,3});(?:2[0-9]{2})m/.test(out.replace(/38;2;(?:227;169;157|239;208;200|201;132;118|143;227;168|255;154;168|248;237;233)/g, '')), 'only palette colours');
+  assert.match(out, /\x1b\[38;2;214;214;214mconst/); assert.match(out, /\x1b\[38;2;143;227;168m"hi"/); assert.match(out, /\x1b\[38;2;255;154;168m-old/); assert.match(out, /\x1b\[38;2;143;227;168m\+new/);
+  assert.ok(!/\x1b\[(?:34|94|44|104|36)m/.test(out), 'no blue or cyan'); assert.ok(!/38;2;(?:\d{1,2}|1[0-3]\d);(?:\d{1,3});(?:2[0-9]{2})m/.test(out.replace(/38;2;(?:214;214;214|236;236;236|160;160;160|143;227;168|255;154;168|240;240;240)/g, '')), 'only palette colours');
   assert.ok(TUI.render(TUI.initialState({ pending: { text: 'bash ls' } })).includes('APPROVE'));
   assert.equal(TUI.highlight('x = 1', 'brainfuck'), 'x = 1');
   assert.match(TUI.highlight('def f(): return None  # c', 'python'), /def/);

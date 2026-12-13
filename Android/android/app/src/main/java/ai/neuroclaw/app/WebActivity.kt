@@ -143,18 +143,18 @@ class WebActivity : Activity() {
     /** The house look, in the two pages that cannot come from the server (it is the server that is not up yet). */
     private fun card(body: String): String =
         "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
-            "<body style='margin:0;padding:24px;background:radial-gradient(120% 90% at 50% 40%,#1b1216,#110c0e 70%) fixed,#110c0e;" +
-            "color:#f8ede9;font-family:ui-rounded,system-ui,sans-serif'>" +
-            "<div style='background:rgba(255,240,232,.08);border:1px solid rgba(255,228,218,.2);border-radius:32px;padding:24px'>$body</div></body>"
+            "<body style='margin:0;padding:24px;background:radial-gradient(120% 90% at 50% 40%,#151515,#0e0e0e 70%) fixed,#0e0e0e;" +
+            "color:#f0f0f0;font-family:ui-rounded,system-ui,sans-serif'>" +
+            "<div style='background:rgba(244,244,244,.08);border:1px solid rgba(235,235,235,.2);border-radius:32px;padding:24px'>$body</div></body>"
 
     private fun startingPage(): String =
-        card("<h2 style='margin-top:0'>Starting NeuroClaw</h2><p style='color:rgba(248,237,233,.62)'>NeuroClaw runs on this phone. The first start takes a little while.</p>")
+        card("<h2 style='margin-top:0'>Starting NeuroClaw</h2><p style='color:rgba(240,240,240,.62)'>NeuroClaw runs on this phone. The first start takes a little while.</p>")
 
     private fun errorPage(reason: String): String {
         val why = android.text.TextUtils.htmlEncode(reason)
         return card(
-            "<h2 style='margin-top:0'>NeuroClaw did not start</h2><p style='color:rgba(248,237,233,.62)'>$why</p>" +
-                "<p style='color:rgba(248,237,233,.62)'>Press Back and open it again. If this keeps happening, the phone may be low on memory: close other apps first.</p>",
+            "<h2 style='margin-top:0'>NeuroClaw did not start</h2><p style='color:rgba(240,240,240,.62)'>$why</p>" +
+                "<p style='color:rgba(240,240,240,.62)'>Press Back and open it again. If this keeps happening, the phone may be low on memory: close other apps first.</p>",
         )
     }
 

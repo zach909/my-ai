@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeuroClaw - Local-First AI Agent and Neural Mesh Engine</title>
     <meta name="description" content="NeuroClaw is a local-first, open-source AI agent built on OneBrain, a neural mesh engine with mixture-of-experts routing, hyperdimensional computing and self-improvement. Runs on Windows, Linux, macOS, Android and Chrome.">
-    <meta name="theme-color" content="#110c0e">
+    <meta name="theme-color" content="#0e0e0e">
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <meta property="og:type" content="website">
@@ -27,16 +27,16 @@
         }
         
         :root {
-            --primary: #e3a99d;
-            --primary-light: #efd0c8;
-            --primary-dark: #c98476;
-            --accent: #e3b9a0;
-            --bg-dark: #110c0e;
-            --bg-card: #1b1216;
-            --text-primary: #f8ede9;
-            --text-secondary: rgba(248, 237, 233, 0.62);
-            --border: rgba(255, 228, 218, 0.2);
-            --glow: rgba(227,169,157, 0.4);
+            --primary: #b9b9b9;
+            --primary-light: #d8d8d8;
+            --primary-dark: #979797;
+            --accent: #c3c3c3;
+            --bg-dark: #0e0e0e;
+            --bg-card: #151515;
+            --text-primary: #f0f0f0;
+            --text-secondary: rgba(240, 240, 240, 0.62);
+            --border: rgba(235, 235, 235, 0.2);
+            --glow: rgba(185,185,185, 0.4);
         }
         
         body {
@@ -51,7 +51,7 @@
         }
         
         .container {
-            background: rgba(255, 240, 232, 0.08);
+            background: rgba(244, 244, 244, 0.08);
             backdrop-filter: blur(26px) saturate(1.5);
             border-radius: 36px;
             padding: 50px;
@@ -59,7 +59,7 @@
             text-align: center;
             box-shadow: 
                 0 25px 80px rgba(0, 0, 0, 0.4),
-                0 0 0 1px rgba(255, 228, 218, 0.2),
+                0 0 0 1px rgba(235, 235, 235, 0.2),
                 inset 0 1px 0 rgba(255, 255, 255, 0.1);
             position: relative;
             z-index: 1;
@@ -73,7 +73,7 @@
         
         .icon {
             font-size: 72px;
-            filter: drop-shadow(0 0 30px rgba(227,169,157, 0.5));
+            filter: drop-shadow(0 0 30px rgba(185,185,185, 0.5));
             animation: float 3s ease-in-out infinite;
         }
         
@@ -89,7 +89,7 @@
             transform: translate(-50%, -50%);
             width: 120px;
             height: 120px;
-            background: radial-gradient(circle, rgba(227,169,157, 0.3) 0%, transparent 70%);
+            background: radial-gradient(circle, rgba(185,185,185, 0.3) 0%, transparent 70%);
             border-radius: 50%;
             animation: glow 2s ease-in-out infinite;
         }
@@ -105,7 +105,7 @@
             font-weight: 700;
             margin-bottom: 8px;
             letter-spacing: -0.02em;
-            background: linear-gradient(135deg, #fff 0%, #efd0c8 100%);
+            background: linear-gradient(135deg, #fff 0%, #d8d8d8 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
@@ -139,11 +139,11 @@
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            background: rgba(227,169,157, 0.16);
+            background: rgba(185,185,185, 0.16);
             color: var(--primary-light);
             padding: 14px 32px;
             border-radius: 999px;
-            border: 1px solid rgba(227,169,157, 0.5);
+            border: 1px solid rgba(185,185,185, 0.5);
             backdrop-filter: blur(12px);
             text-decoration: none;
             font-size: 1em;
@@ -171,11 +171,11 @@
         
         .btn:hover {
             transform: translateY(-2px);
-            box-shadow: 0 15px 40px rgba(227,169,157, 0.4);
+            box-shadow: 0 15px 40px rgba(185,185,185, 0.4);
         }
         
         .btn-secondary {
-            background: rgba(255, 238, 230, 0.07);
+            background: rgba(242, 242, 242, 0.07);
             color: var(--text-primary);
             border: 1px solid var(--border);
         }
@@ -194,7 +194,7 @@
         .spinner {
             width: 36px;
             height: 36px;
-            border: 2px solid rgba(227,169,157, 0.2);
+            border: 2px solid rgba(185,185,185, 0.2);
             border-top-color: var(--primary);
             border-radius: 50%;
             animation: spin 1s linear infinite;
@@ -217,7 +217,7 @@
             padding: 16px;
             background: rgba(255, 255, 255, 0.03);
             border-radius: 22px;
-            border: 1px solid rgba(255, 228, 218, 0.12);
+            border: 1px solid rgba(235, 235, 235, 0.12);
             transition: all 0.3s;
             display: flex;
             align-items: center;
@@ -226,7 +226,7 @@
         
         .feature:hover {
             background: rgba(255, 255, 255, 0.06);
-            border-color: rgba(227,169,157, 0.3);
+            border-color: rgba(185,185,185, 0.3);
             transform: translateY(-2px);
         }
         
@@ -320,7 +320,7 @@
                 }
             })
             .catch(() => {
-                document.getElementById('loading').innerHTML = '<p style="color: #ff9800;">⏳ Starting server...</p>';
+                document.getElementById('loading').innerHTML = '<p style="color: #a5a5a5;">⏳ Starting server...</p>';
             });
     </script>
 </body>
