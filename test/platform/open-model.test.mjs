@@ -306,7 +306,7 @@ test('NEUROCLAW_OPEN_MODEL chooses the model or turns it off', () => {
     process.env.NEUROCLAW_OPEN_MODEL = 'qwen3-1.7b';
     assert.equal(chosenModel().id, 'qwen3-1.7b');
     delete process.env.NEUROCLAW_OPEN_MODEL;
-    assert.equal(chosenModel().id, 'qwen3-0.6b');
+    assert.match(chosenModel().id, /^(kimi-best|kimi-linear-48b|moonlight-16b)$/, 'nothing configured: Kimi');
   } finally {
     if (before === undefined) delete process.env.NEUROCLAW_OPEN_MODEL;
     else process.env.NEUROCLAW_OPEN_MODEL = before;
@@ -562,14 +562,21 @@ test('Kimi: the expert format is picked from the free disk, a started run keeps 
   try {
     process.env.CORONA_DATA_DIR = data;
     delete process.env.NEUROCLAW_OPEN_MODEL;
-    assert.equal(choose().id, 'qwen3-0.6b', 'no Kimi yet: the small model');
+    assert.equal(choose().id, 'kimi-best', 'no Kimi yet: the best Kimi this computer holds is got (never Qwen)');
+    assert.equal(new OpenBrain().getStatus().model, 'kimi-best');
     const kdir = path.join(data, 'open-models', KIMI_ID);
     mkdirSync(kdir, { recursive: true });
     writeFileSync(path.join(kdir, 'CONVERTED.txt'), 'done\n');
-    assert.equal(choose().id, KIMI_ID, 'Kimi downloaded: Kimi is the AI');
+    assert.equal(choose().id, KIMI_RUNS ? KIMI_ID : 'kimi-best', 'K3.1 Pro downloaded: the AI once its layers run');
+    process.env.NEUROCLAW_OPEN_MODEL = 'kimi';
     const status = new OpenBrain().getStatus();
     assert.equal(status.kimi.downloaded, true);
-    if (!KIMI_RUNS) assert.match(status.kimi.note, /small model answers/);
+    if (!KIMI_RUNS) { assert.match(status.kimi.note, /best Kimi that runs answers/); assert.equal(status.model, 'kimi-best'); }
+    delete process.env.NEUROCLAW_OPEN_MODEL;
+    const mdir = path.join(data, 'open-models', 'moonlight-16b');
+    mkdirSync(mdir, { recursive: true });
+    writeFileSync(path.join(mdir, 'CONVERTED.txt'), 'done\n');
+    assert.equal(choose().id, 'moonlight-16b', 'a Kimi that is here is the AI');
     process.env.NEUROCLAW_OPEN_MODEL = 'qwen3-1.7b';
     assert.equal(choose().id, 'qwen3-1.7b', 'a model named by hand still wins');
   } finally {

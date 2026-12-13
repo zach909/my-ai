@@ -510,7 +510,7 @@ export class ZipKimi {
  */
 export interface MemoryKimi extends KimiLike {
   pieces: { encode(text: string): number[]; idOf(marker: string): number; markers: Map<string, number>; decodeBytes(ids: number[]): Buffer };
-  generate(prompt: number[], o: { maxTokens?: number; temperature?: number; onText?: (t: string) => void; shouldStop?: () => boolean; seed?: number }): { text: string; newTokens: number };
+  generate(prompt: number[], o: { maxTokens?: number; temperature?: number; onText?: (t: string) => void; shouldStop?: () => boolean; seed?: number; loop?: (h: Float32Array, pieces: number) => "go" | "stop" }): { text: string; newTokens: number };
   score(ids: number[]): { pieces: number; nll: number };
 }
 
@@ -535,7 +535,7 @@ export class MemoryZipKimi {
     return { bytes, natsPerByte: (s.nll * (ids.length - 1)) / Math.max(1, bytes), chunks: ids.length };
   }
   /** Bytes in, bytes out, streamed as Kimi writes them. Stops at Kimi's end of turn. */
-  reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number } = {}): Uint8Array {
+  reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number; loop?: (h: Float32Array, pieces: number) => "go" | "stop" } = {}): Uint8Array {
     const enc = new TextEncoder(), out: number[] = [];
     const maxBytes = o.maxBytes ?? 400;
     this.kimi.generate(this.ids(prompt), {
@@ -543,6 +543,7 @@ export class MemoryZipKimi {
       temperature: o.temperature ?? 0,
       onText: (t) => { const b = enc.encode(t); out.push(...b); o.onBytes?.(b); },
       shouldStop: () => out.length >= maxBytes || !!o.shouldStop?.(),
+      loop: o.loop,
     });
     return Uint8Array.from(out);
   }

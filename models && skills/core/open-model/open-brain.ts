@@ -23,7 +23,7 @@
  * answers the way it always did.
  *
  * Settings (environment):
- *   NEUROCLAW_OPEN_MODEL           off | moonlight (the small Kimi; default once got) | qwen3-0.6b (default before) | qwen3-1.7b | a model folder path
+ *   NEUROCLAW_OPEN_MODEL           off | kimi-best (default: the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
  *   NEUROCLAW_OPEN_MODEL_DOWNLOAD  0 = never download by itself (use the fetch command)
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
  *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
@@ -65,7 +65,14 @@ export const CATALOG: CatalogEntry[] = [
   },
 ];
 
+/** Qwen: only when asked for by name (NEUROCLAW_OPEN_MODEL=qwen3-0.6b). Kimi is the AI (Zach, Dec 12). */
 export const DEFAULT_MODEL = "qwen3-0.6b";
+/**
+ * The default with nothing configured and no Kimi got yet: the best Kimi this
+ * computer holds (kimi-get.ts getBestKimi: Kimi Linear when the disk holds it,
+ * else Moonlight), got from this repo's GitHub releases on install or first start.
+ */
+export const KIMI_BEST = "kimi-best";
 
 function dataRoot(): string {
   return process.env.CORONA_DATA_DIR ? path.resolve(process.env.CORONA_DATA_DIR) : path.join(homedir(), ".neuroclaw");
@@ -123,16 +130,23 @@ export function kimiDownloaded(): boolean {
  * is the AI once its weights are downloaded; before that, the small model.
  */
 export function chosenModel(): { id: string; dir: string; entry: CatalogEntry | null } | null {
-  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiLinearReady() ? KIMI_LINEAR : smallKimiReady() ? SMALL_KIMI : kimiDownloaded() ? KIMI_ID : DEFAULT_MODEL)).trim();
+  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiLinearReady() ? KIMI_LINEAR : smallKimiReady() ? SMALL_KIMI : kimiDownloaded() && KIMI_RUNS ? KIMI_ID : KIMI_BEST)).trim();
   if (/^(off|0|false|no|none|mesh)$/i.test(raw)) return null;
+  if (/^kimi-?best$/i.test(raw) || raw === "") return bestKimiChoice();
   if (/^(moonlight|small-?kimi)/i.test(raw)) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
   if (/^kimi-?linear/i.test(raw)) return { id: KIMI_LINEAR, dir: kimiLinearDir(), entry: null };
   if (/^kimi/i.test(raw)) return { id: KIMI_ID, dir: kimiDir(), entry: null };
   const entry = CATALOG.find((e) => e.id === raw.toLowerCase()) ?? null;
   if (entry) return { id: entry.id, dir: path.join(modelsRoot(), entry.id), entry };
   if (raw.includes("/") || raw.includes("\\")) return { id: path.basename(raw), dir: path.resolve(raw), entry: null };
-  const fallback = CATALOG.find((e) => e.id === DEFAULT_MODEL)!;
-  return { id: fallback.id, dir: path.join(modelsRoot(), fallback.id), entry: fallback };
+  return bestKimiChoice();
+}
+
+/** The best Kimi already here, else "get the best Kimi" (resolved in prepare). */
+function bestKimiChoice(): { id: string; dir: string; entry: CatalogEntry | null } {
+  if (kimiLinearReady()) return { id: KIMI_LINEAR, dir: kimiLinearDir(), entry: null };
+  if (smallKimiReady()) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
+  return { id: KIMI_BEST, dir: modelsRoot(), entry: null };
 }
 
 export type BrainState = "off" | "missing" | "downloading" | "converting" | "loading" | "ready" | "failed";
@@ -193,7 +207,7 @@ export class OpenBrain {
   /** One reply at a time: the model has one cache and one set of threads. */
   private queue: Promise<unknown> = Promise.resolve();
 
-  private readonly choice: ReturnType<typeof chosenModel>;
+  private choice: ReturnType<typeof chosenModel>;
   /** Why the model answering is not the one chosen (Kimi chosen, but its layers do not run yet). */
   private readonly standIn: string | null = null;
 
@@ -201,10 +215,9 @@ export class OpenBrain {
     let choice = requested;
     if (choice?.id === KIMI_ID && !KIMI_RUNS) {
       this.standIn = isModelFolder(choice.dir) || kimiDownloaded()
-        ? "Kimi's weights are here, but Kimi's own layers are not written yet, so the small model answers for now"
-        : "Kimi is chosen but not downloaded (bun scripts/open-model.mjs kimi); the small model answers for now";
-      const small = CATALOG.find((e) => e.id === DEFAULT_MODEL)!;
-      choice = { id: small.id, dir: path.join(modelsRoot(), small.id), entry: small };
+        ? "Kimi K3.1 Pro's weights are here, but its own layers are not written yet, so the best Kimi that runs answers for now"
+        : "Kimi K3.1 Pro is chosen but not downloaded; the best Kimi that runs answers for now";
+      choice = bestKimiChoice();
     }
     this.choice = choice;
     this.status = !choice
@@ -263,12 +276,19 @@ export class OpenBrain {
   prepare(opts: { allowDownload?: boolean; log?: (s: string) => void } = {}): Promise<boolean> {
     if (this.status.state === "ready") return Promise.resolve(true);
     if (this.preparing) return this.preparing;
-    const choice = this.choice;
+    let choice = this.choice;
     if (!choice) return Promise.resolve(false);
     const log = opts.log ?? (() => {});
     this.preparing = (async () => {
       try {
-        if (choice.id === SMALL_KIMI && !smallKimiReady()) {
+        if (choice.id === KIMI_BEST) {
+          const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
+          if (!allow) throw new Error("Kimi is not here yet (run: bun scripts/open-model.mjs get)");
+          this.status = { state: "downloading", model: choice.id, detail: "getting Kimi from GitHub" };
+          const { getBestKimi } = await import("./kimi-get.js");
+          const got = await getBestKimi(modelsRoot(), { log: (s) => { this.status.detail = s; log(s); } });
+          this.choice = choice = { id: got.model, dir: got.dir, entry: null };
+        } else if (choice.id === SMALL_KIMI && !smallKimiReady()) {
           const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
           if (!allow) throw new Error("the small Kimi is not here yet (run: bun scripts/open-model.mjs get)");
           this.status = { state: "downloading", model: choice.id, detail: "getting the small Kimi from GitHub" };

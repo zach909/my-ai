@@ -715,3 +715,62 @@ test("Kimi's built-in memory: a snapshot of its own state, not context; exact af
   } finally { delete process.env.NEUROCLAW_KIMI_SNAPSHOT; delete process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES; }
   model.close();
 });
+
+test('Kimi writes a whole reply in a loop (each word fed back in), and the thinking skill thinks first', async () => {
+  const th = await import(dist('models && skills/core/open-model/kimi-thinking.js'));
+  const zt = await import(dist('models && skills/core/open-model/zip-translator.js'));
+  // the loop: on the real runner, many pieces come out, one after another, each fed back in
+  const model = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
+  const steps = [];
+  const r = model.generate([17, 44, 102, 8], { maxTokens: 10, temperature: 0, onText: (t) => steps.push(t) });
+  assert.ok(r.newTokens > 1 || r.stoppedBy === 'end', `only ${r.newTokens} piece(s), stopped by ${r.stoppedBy}`);
+  model.close();
+  // the thinking skill: a hidden pass, then the answer with the thinking in front of Kimi
+  const seen = [];
+  const replies = ['the person greets me; I should greet back<|im_end|>', 'Hello there!'];
+  const streamed = [];
+  const out = th.thinkThenReply((p) => { seen.push(new TextDecoder().decode(p)); return new TextEncoder().encode(replies.shift()); },
+    zt.chatBytes([{ role: 'user', content: 'hi' }]), { onBytes: (b) => streamed.push(b) });
+  assert.equal(new TextDecoder().decode(out.answer), 'Hello there!');
+  assert.equal(out.thoughts, 'the person greets me; I should greet back');
+  assert.ok(seen[0].endsWith(th.THINK_START), 'the first pass is Kimi thinking');
+  assert.match(seen[1], /my thinking<\|im_middle\|>the person greets me/);
+  assert.ok(seen[1].endsWith('<|im_assistant|>assistant<|im_middle|>'), 'the second pass is the answer');
+  assert.equal(th.thinkingOn(), false, 'off by default');
+});
+
+test('the loop skill: a learned neuron on Kimi’s state decides when the reply is done; saved as text', async () => {
+  const ls = await import(dist('models && skills/core/open-model/loop-skill.js'));
+  const dir = path.join(work, 'linear');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const eos = model.config.eosIds[0];
+  // generate runs the loop and asks the skill after every piece
+  const asked = [];
+  const r = model.generate([17, 44, 102, 8], { maxTokens: 10, temperature: 0, loop: (h, n) => { asked.push(n); return n >= 3 ? 'stop' : 'go'; } });
+  if (r.stoppedBy === 'end' && r.newTokens < 3) assert.ok(true); else { assert.equal(r.newTokens, 3); assert.deepEqual(asked, [1, 2, 3]); assert.equal(r.stoppedBy, 'end'); }
+  // taught on chats that end the same way: it finds the ends and does not stop elsewhere
+  const g = rng(5), pick = () => 5 + Math.floor(g() * 200);
+  const chats = Array.from({ length: 16 }, () => [...Array.from({ length: 6 + Math.floor(g() * 6) }, pick), 251, eos]);
+  // thinking passes end their own way: stop (01), not send (11)
+  const thinks = Array.from({ length: 16 }, () => [...Array.from({ length: 6 + Math.floor(g() * 6) }, pick), 252, eos]);
+  const ex = ls.loopExamplesFromChats(model, chats, true), exT = ls.loopExamplesFromChats(model, thinks, false);
+  assert.deepEqual(ex[0].ends, [chats[0].length - 2]);
+  const t = ls.trainLoopSkill(model, [...ex.slice(0, 12), ...exT.slice(0, 12)], [...ex.slice(12), ...exT.slice(12)], { passes: 40 });
+  assert.ok(t.heldOut.stopsFound >= 6, `ends found ${t.heldOut.stopsFound}/${t.heldOut.stops}`);
+  assert.ok(t.heldOut.falseStops / t.heldOut.goes <= 0.1, `false stops ${t.heldOut.falseStops}/${t.heldOut.goes}`);
+  assert.ok(t.heldOut.codesRight >= t.heldOut.stopsFound - 1, `right codes ${t.heldOut.codesRight}/${t.heldOut.stopsFound}`);
+  const endOf = (ids) => model.hiddenStates(ids)[ids.length - 2];
+  assert.equal(t.skill.code(endOf(chats[14])), '11', 'the end of a reply: send');
+  assert.equal(t.skill.code(endOf(thinks[14])), '01', 'the end of thinking: stop, nothing sent');
+  assert.equal(t.skill.code(model.hiddenStates(chats[14])[2]).at(-1), '0', 'mid-reply: go on');
+  const f = ls.saveLoopSkill(dir, t.skill, 'test');
+  assert.match(readFileSync(f, 'utf8'), /^# The loop skill/);
+  const back = ls.loadLoopSkill(dir);
+  const h = model.hiddenStates(chats[13])[chats[13].length - 2];
+  assert.ok(Math.abs(back.pStop(h) - t.skill.pStop(h)) < 1e-4, 'reloads the same');
+  assert.equal(ls.loopFor(dir), undefined, 'off by default');
+  process.env.NEUROCLAW_LOOP_SKILL = 'on';
+  try { const lf = ls.loopFor(dir); assert.equal(lf(endOf(chats[14])), 'stop'); assert.equal(lf.last, '11'); } finally { delete process.env.NEUROCLAW_LOOP_SKILL; }
+  rmSync(path.dirname(f), { recursive: true, force: true });
+  model.close();
+});
