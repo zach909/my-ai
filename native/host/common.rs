@@ -155,7 +155,7 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-const STYLE: &str = "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#110c0e;color:#f8ede9;font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;padding:16px;box-sizing:border-box}main{max-width:34rem;padding:28px;border:1px solid rgba(255,228,218,.2);border-radius:32px;background:rgba(255,240,232,.08);text-align:center}h1{font-size:1.2rem;margin:0 0 .5rem}p{margin:.4rem 0;color:rgba(248,237,233,.75);overflow-wrap:anywhere}";
+const STYLE: &str = "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e0e0e;color:#f0f0f0;font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;padding:16px;box-sizing:border-box}main{max-width:34rem;padding:28px;border:1px solid rgba(235,235,235,.2);border-radius:32px;background:rgba(244,244,244,.08);text-align:center}h1{font-size:1.2rem;margin:0 0 .5rem}p{margin:.4rem 0;color:rgba(240,240,240,.75);overflow-wrap:anywhere}";
 
 /// Shown until the engine says it is ready.
 pub fn starting_page() -> String {

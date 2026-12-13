@@ -149,7 +149,7 @@ export declare class NeuroclawLLM {
     lastZipLoopOutput: import("./core/zip-halt.js").ZipTree | null;
     /** The last chat reply's agent tool run, or null when the tool harness did not answer. */
     lastToolRun: import("../interface/workbench/tool-loop.js").LoopResult | null;
-    toolLoop: ((req: { system: string; history: import("./core/open-model/chat-format.js").ChatTurn[]; prompt: string; maxTokens: number }) => Promise<{ text: string; result: import("../interface/workbench/tool-loop.js").LoopResult } | null>) | null;
+    toolLoop: ((req: { system: string; history: import("./core/open-model/chat-format.js").ChatTurn[]; prompt: string; maxTokens: number; effort?: number | null; questions?: number | null }) => Promise<{ text: string; result: import("../interface/workbench/tool-loop.js").LoopResult } | null>) | null;
     setToolLoop(fn: NeuroclawLLM["toolLoop"]): void;
     /** What the open model did for the last generate(), or null when the Zip Loop answered. */
     lastOpenModelRun: (import("./core/open-model/open-brain.js").ChatResult & { model: string | null }) | null;

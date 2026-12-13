@@ -10,6 +10,8 @@ import { chooserEnabled, routeMessage, type Route } from "../models && skills/co
 import { agentToolsOn, chatToolTurn, pluginAccessFrom } from "./workbench/agent-executor.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { setToolZipRedactor, sharedToolZip } from "../models && skills/core/tool-zip.js";
+import { redactSecrets } from "./workbench/passwords.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 
 /** Auto routing for one message: the switches, and where to report what it decided (per call, so two chats never share a result). */
@@ -79,6 +81,8 @@ export class NeuroclawRunner extends EventEmitter {
     this.systemAccess = systemAccess ?? new SystemAccess({ multiDesktop: true, multiMouse: true, multiKeyboard: true });
     this.multiDesktopManager = multiDesktopManager ?? this.systemAccess.getMultiDesktop();
     // The agent tool harness for chat replies (NEUROCLAW_AGENT_TOOLS=1; interface/workbench/agent-executor.ts). Off, it answers null and nothing changes.
+    // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts).
+    setToolZipRedactor((t) => redactSecrets(t));
     llm.setToolLoop?.((req) => chatToolTurn(req, {
       workbench: () => sharedWorkbenchService().get(),
       plugins: () => pluginAccessFrom(this.pluginRegistry),
@@ -118,6 +122,8 @@ export class NeuroclawRunner extends EventEmitter {
     // word in AGENTS.md ("web search through ...") sent EVERY turn to the Research plugin, so "hello" got a search
     // of the rules back. With `opts.request` the model answers the request too, given the rules and turns as such.
     const request = opts?.request?.trim() ? opts.request : prompt;
+    // What the tool harness did is per turn: a turn the harness does not answer must not show the last one's.
+    this.llm.lastToolRun = null;
 
     // Section 4.1/7: every real prompt also feeds the continuous output
     // loop's own queue -- "the model never stopped and was autonomous and
@@ -140,6 +146,8 @@ export class NeuroclawRunner extends EventEmitter {
     const harness = agentToolsOn() && openBrain().ready;
     const pluginResult = harness ? null : await this.pluginRegistry.dispatch(request, thornsOut.intent.intent);
     if (pluginResult != null) {
+      // The plugin's input (the message) and its answer go into the Zip Loop's plugins/ folder (core/tool-zip.ts).
+      sharedToolZip().record({ plugin: 'dispatch', tool: thornsOut.intent.intent || 'message', input: prompt, response: String(pluginResult), ok: true });
       this.emit('plugin-response', { intent: thornsOut.intent.intent, result: pluginResult });
       return `[Plugin] ${pluginResult}`;
     }
@@ -170,8 +178,9 @@ export class NeuroclawRunner extends EventEmitter {
           return auto.answer;
         }
         sendPrompt = auto.prompt;
-        sendEffort = auto.plan.effort.level;
-        sendQuestions = auto.plan.questions.level;
+        // A dial set by hand (or by the active behaviour profile) wins over the plan's pick.
+        sendEffort = typeof effort === 'number' ? effort : auto.plan.effort.level;
+        sendQuestions = typeof questions === 'number' ? questions : auto.plan.questions.level;
       }
     }
     if (!auto && chooserEnabled()) {
@@ -214,6 +223,9 @@ export class NeuroclawRunner extends EventEmitter {
     this.injectInput(response, 'ai');
     return response;
   }
+
+  /** What the agent tool harness did for the last generate() (its tool steps and texting actions), or null. */
+  lastToolRun(): NeuroclawLLM['lastToolRun'] { return this.llm.lastToolRun; }
 
   async start(): Promise<void> {
     if (this.running) return;

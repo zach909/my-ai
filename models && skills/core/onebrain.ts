@@ -907,6 +907,7 @@ export class BackgroundQuantizer {
 // ============================================================================
 
 import type { NeuronState } from '../../interface/types.js';
+import { compileEdgeOp, compileCombine, connectionOpsFlagFromEnv, HISTORY as OP_HISTORY, type EdgeOpSpec, type CompiledEdgeOp, type CompiledCombine } from './connection-ops/edge-ops.js';
 
 export interface ValueRangeConfig {
   enabled: boolean;
@@ -1154,6 +1155,14 @@ export interface MeshConfig {
   /** See NeuronMesh.parallelMinNodes. Only relevant once a
    *  ParallelMeshBackend has been attached via setParallelBackend(). */
   parallelMinNodes?: number;
+  /**
+   * Let connections apply operations other than weight * activation, and
+   * neurons combine inputs other than by summing (connection-ops/). Off by
+   * default (the owner's rule: anything not yet shown to help stays behind a
+   * flag); NEUROCLAW_CONNECTION_OPS=on turns it on for meshes that don't say.
+   * With it off, ops can still be set and saved, but propagate() ignores them.
+   */
+  connectionOps?: boolean;
 }
 
 /** Cap on a node's retained settle trace when recordHistory is on. Bounded so
@@ -1269,6 +1278,25 @@ export class NeuronMesh {
   private denseLayout: boolean = false;
 
   /**
+   * Connection operations (connection-ops/edge-ops.ts). edgeOps[to][from] is
+   * what the connection from `from` into `to` computes instead of
+   * weight * activation; nodeCombine[id] is how `id` combines its inputs
+   * instead of summing. Both are kept whether or not the feature is on;
+   * propagate() only reads the compiled copies when connectionOpsOn is true.
+   */
+  private edgeOps: Map<number, Map<number, EdgeOpSpec>> = new Map();
+  private nodeCombine: Map<number, EdgeOpSpec> = new Map();
+  private connectionOpsOn: boolean = false;
+  private flatOps: (CompiledEdgeOp | null)[] = [];
+  private rowCombine: (CompiledCombine | null)[] = [];
+  private opsPresent: boolean = false;
+  private opsTemporal: boolean = false;
+  /** Ring buffer of each neuron's last OP_HISTORY activations, for temporal ops. */
+  private opHist: Float64Array = new Float64Array(0);
+  private opHistHead: number = 0;
+  private opHistFilled: number = 0;
+
+  /**
    * Source of randomness for biases and weights. `seed` used to be stored in
    * the config and then ignored: every bias and weight came from Math.random(),
    * so two meshes built with the same seed differed. A caller that passes a
@@ -1304,6 +1332,7 @@ export class NeuronMesh {
       parallelMinNodes: config.parallelMinNodes,
     };
     if (config.parallelMinNodes !== undefined) this.parallelMinNodes = config.parallelMinNodes;
+    this.connectionOpsOn = config.connectionOps ?? connectionOpsFlagFromEnv();
     this.nodes = new Map();
     const tempIds: number[] = [];
     for (let i = 0; i < this.config.initialNodeCount; i++) {
@@ -1406,7 +1435,165 @@ export class NeuronMesh {
     } else if (this.denseWeights.length > 0) {
       this.denseWeights = new Float32Array(0);
     }
+    this.rebuildOpsCache();
     this.cacheValid = true;
+  }
+
+  /** Compiles edgeOps / nodeCombine into arrays aligned with the CSR layout. */
+  private rebuildOpsCache(): void {
+    const N = this.cachedNodes.length;
+    this.flatOps = new Array(this.flatWeights.length).fill(null);
+    this.rowCombine = new Array(N).fill(null);
+    let present = false, temporal = false;
+    for (let i = 0; i < N; i++) {
+      const id = this.cachedNodes[i].id;
+      const comb = this.nodeCombine.get(id);
+      if (comb && comb.op !== 'sum') { this.rowCombine[i] = compileCombine(comb); present = true; }
+      const ops = this.edgeOps.get(id);
+      if (!ops || ops.size === 0) continue;
+      for (let k = this.rowStarts[i]; k < this.rowStarts[i + 1]; k++) {
+        const spec = ops.get(this.cachedNodes[this.flatIndices[k]].id);
+        if (spec && spec.op !== 'mul') {
+          const c = compileEdgeOp(spec);
+          this.flatOps[k] = c; present = true; if (c.temporal) temporal = true;
+        }
+      }
+    }
+    this.opsPresent = present;
+    this.opsTemporal = temporal;
+    if (this.opHist.length !== N * OP_HISTORY) { this.opHist = new Float64Array(N * OP_HISTORY); this.opHistHead = 0; this.opHistFilled = 0; }
+  }
+
+  // ---- connection operations: public API -------------------------------------
+
+  /** Whether propagate() applies connection operations. */
+  connectionOpsEnabled(): boolean { return this.connectionOpsOn; }
+  setConnectionOpsEnabled(on: boolean): void { this.connectionOpsOn = !!on; }
+
+  /**
+   * Sets what the connection from `fromId` into `toId` computes (see
+   * connection-ops/edge-ops.ts EDGE_OPS for names). `null` or {op: 'mul'}
+   * restores the classic weight * activation. Throws on an unknown op or a
+   * connection that does not exist. Connections are directional here even
+   * though their weights are shared both ways.
+   */
+  setConnectionOp(toId: number, fromId: number, spec: EdgeOpSpec | null): void {
+    const to = this.nodes.get(toId);
+    if (!to || !to.connections.has(fromId)) throw new RangeError(`no connection ${fromId} -> ${toId}`);
+    if (spec === null || spec.op === 'mul') {
+      this.edgeOps.get(toId)?.delete(fromId);
+    } else {
+      compileEdgeOp(spec); // validate now, not mid-propagate
+      let m = this.edgeOps.get(toId);
+      if (!m) { m = new Map(); this.edgeOps.set(toId, m); }
+      m.set(fromId, { ...spec });
+    }
+    this.cacheValid = false;
+  }
+  getConnectionOp(toId: number, fromId: number): EdgeOpSpec { return this.edgeOps.get(toId)?.get(fromId) ?? { op: 'mul' }; }
+
+  /** Sets how neuron `id` combines its incoming contributions (COMBINE_OPS); null or 'sum' restores summing. */
+  setNodeCombine(id: number, spec: EdgeOpSpec | null): void {
+    if (!this.nodes.has(id)) throw new RangeError(`no neuron ${id}`);
+    if (spec === null || spec.op === 'sum') this.nodeCombine.delete(id);
+    else { compileCombine(spec); this.nodeCombine.set(id, { ...spec }); }
+    this.cacheValid = false;
+  }
+  getNodeCombine(id: number): EdgeOpSpec { return this.nodeCombine.get(id) ?? { op: 'sum' }; }
+
+  /** Every non-default op, for saving. */
+  exportConnectionOps(): { edges: [number, number, EdgeOpSpec][]; combine: [number, EdgeOpSpec][] } {
+    const edges: [number, number, EdgeOpSpec][] = [];
+    for (const [to, m] of this.edgeOps) for (const [from, spec] of m) edges.push([to, from, spec]);
+    return { edges, combine: [...this.nodeCombine] };
+  }
+  /** Restores ops saved by exportConnectionOps (entries whose neurons are gone are skipped). */
+  importConnectionOps(data: { edges?: [number, number, EdgeOpSpec][]; combine?: [number, EdgeOpSpec][] }): void {
+    for (const [to, from, spec] of data.edges ?? []) if (this.nodes.get(to)?.connections.has(from)) this.setConnectionOp(to, from, spec);
+    for (const [id, spec] of data.combine ?? []) if (this.nodes.has(id)) this.setNodeCombine(id, spec);
+  }
+
+  /**
+   * Keep-or-rollback choice of one connection's operation: tries each
+   * candidate, scores it with `loss` (lower is better, typically a held-out
+   * error after propagate()), and keeps the best only if it beats what the
+   * connection had. Returns the kept spec and its loss.
+   */
+  chooseConnectionOp(toId: number, fromId: number, candidates: EdgeOpSpec[], loss: (mesh: NeuronMesh) => number): { spec: EdgeOpSpec; loss: number } {
+    const original = this.getConnectionOp(toId, fromId);
+    let best = original, bestLoss = loss(this);
+    if (!Number.isFinite(bestLoss)) bestLoss = Infinity;
+    for (const c of candidates) {
+      this.setConnectionOp(toId, fromId, c);
+      const l = loss(this);
+      if (Number.isFinite(l) && l < bestLoss) { best = c; bestLoss = l; }
+    }
+    this.setConnectionOp(toId, fromId, best);
+    return { spec: best, loss: bestLoss };
+  }
+
+  /**
+   * The settle loop used when connection ops are on and any are set. Same
+   * shape as the general path below (gates, vale), but each edge goes through
+   * its compiled op and each neuron through its combine rule. Not unrolled or
+   * parallel: it is the slow, flexible path.
+   */
+  private settleWithOps(curr: Float32Array, next: Float32Array, maxIters: number, activate: (x: number) => number,
+    activeGroups: Set<string> | undefined, vale: Map<number, number> | undefined, recordHistory: boolean) {
+    const nodes = this.cachedNodes, N = nodes.length;
+    const { flatWeights, flatIndices, rowStarts, biases, flatOps, rowCombine } = this;
+    const gates = new Uint8Array(N), vs = new Float32Array(N), hasV = new Uint8Array(N);
+    if (activeGroups || vale) for (let i = 0; i < N; i++) {
+      const g = this.nodeGroups.get(nodes[i].id);
+      gates[i] = (activeGroups && g !== undefined && !activeGroups.has(g)) ? 1 : 0;
+      const v = vale?.get(nodes[i].id);
+      if (v !== undefined) { vs[i] = v; hasV[i] = 1; }
+    }
+    const H = OP_HISTORY, hist = this.opHist;
+    let src = 0;
+    const past = (lag: number) => {
+      if (lag < 1 || lag > this.opHistFilled) return 0;
+      const slot = (this.opHistHead - lag + H * 2) % H;
+      return hist[src * H + slot];
+    };
+    const scratch: number[] = [];
+    let iteration = 0, converged = false, residual = 0;
+    const threshold = this.config.convergenceThreshold;
+    for (; iteration < maxIters; iteration++) {
+      residual = 0;
+      for (let i = 0; i < N; i++) {
+        let nextVal: number;
+        if (gates[i]) nextVal = curr[i];
+        else {
+          const comb = rowCombine[i];
+          let sum = 0; scratch.length = 0;
+          for (let k = rowStarts[i], end = rowStarts[i + 1]; k < end; k++) {
+            const j = flatIndices[k], op = flatOps[k];
+            let c: number;
+            if (op) { src = j; c = op.fn(curr[j], flatWeights[k], past); }
+            else c = curr[j] * flatWeights[k];
+            if (comb) scratch.push(c); else sum += c;
+          }
+          let total = biases[i] + (comb ? comb.fn(scratch) : sum);
+          if (total !== total) total = 0;
+          const comp = activate(total);
+          nextVal = hasV[i] ? vs[i] * curr[i] + (1 - vs[i]) * comp : comp;
+          if (!Number.isFinite(nextVal)) nextVal = nextVal !== nextVal ? 0 : nextVal > 0 ? 3.4e38 : -3.4e38;
+        }
+        next[i] = nextVal;
+        if (recordHistory) this.historyScratch[i * maxIters + iteration] = nextVal;
+        const diff = nextVal - curr[i];
+        residual += diff < 0 ? -diff : diff;
+      }
+      if (this.opsTemporal) {
+        for (let i = 0; i < N; i++) hist[i * H + this.opHistHead] = curr[i];
+        this.opHistHead = (this.opHistHead + 1) % H;
+        if (this.opHistFilled < H) this.opHistFilled++;
+      }
+      const tmp = curr; curr = next; next = tmp;
+      if (residual < threshold) { converged = true; break; }
+    }
+    return { curr, next, iteration, converged, residual };
   }
 
   /**
@@ -1571,6 +1758,11 @@ export class NeuronMesh {
         next.buffer as SharedArrayBuffer,
       );
 
+    // Connection operations (off by default): the flexible, slower settle loop.
+    if (this.connectionOpsOn && this.opsPresent) {
+      const r = this.settleWithOps(curr, next, maxIters, activate, activeGroups, vale, recordHistory);
+      curr = r.curr; next = r.next; iteration = r.iteration; converged = r.converged; residual = r.residual;
+    } else
     // Fast-path: When there are no gates and no vale gating (most common case)
     if (!activeGroups && !vale) {
       // Densest-common-case path: no index indirection at all (see denseWeights).
@@ -1914,6 +2106,9 @@ export class NeuronMesh {
     }
     this.nodes.delete(id);
     this.nodeGroups.delete(id);
+    this.edgeOps.delete(id);
+    for (const m of this.edgeOps.values()) m.delete(id);
+    this.nodeCombine.delete(id);
     this.cacheValid = false;
     return true;
   }
@@ -2056,6 +2251,14 @@ export class NeuronMesh {
           }
 
           if (!foundFrom || !foundTo) this.cacheValid = false;
+          // The dense fast path reads denseWeights, not flatWeights. Without
+          // this, a weight change on a fully connected mesh was invisible to
+          // propagate() until something else rebuilt the cache.
+          else if (this.denseLayout) {
+            const N = this.cachedNodes.length;
+            this.denseWeights[fromIdx * N + toIdx] = newWeight;
+            this.denseWeights[toIdx * N + fromIdx] = newWeight;
+          }
         } else {
           this.cacheValid = false;
         }

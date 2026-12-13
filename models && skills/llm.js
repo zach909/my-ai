@@ -19,6 +19,7 @@ import { ThornsEngine } from "./core/thorns.js";
 import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
+import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
 import { installNativeKernels } from "./core/native-kernels.js";
 // No tokenizer: text is its UTF-8 bytes, the same thing the Zip Loop
@@ -390,7 +391,18 @@ export class NeuroclawLLM {
         const questionsLine = questionsText(options.questions);
         if (questionsLine)
             zipFiles[`${ZIP_FOLDERS.questions}questions.txt`] = questionsLine;
+        // Tool calls since the last run (the agent's tools, plugins): input in plugins/<plugin>/<tool>.json, response
+        // in <tool>.result.json, failures in plugins/error/ (core/tool-zip.ts). On with the agent tool harness.
+        const toolFiles = toolZipOn() && sharedToolZip().size ? toolZipFiles(sharedToolZip().drain()) : null;
+        if (toolFiles)
+            Object.assign(zipFiles, toolFiles);
         this.lastZipLoopFiles = Object.keys(zipFiles);
+        // With the open model answering, the Zip Loop does not write the reply; it still gets a short run with the
+        // prompt and the tool calls, so the network sees its tool use come in through its own doorway.
+        if (toolFiles && openReply !== null) {
+            const watch = new ZipLoopInterface(this.brain.getHyper(), zipLoopIdsFor(this.brain.getHyper()));
+            await runUntilStoppedAsync(watch, { files: zipFiles }, { quietTicks: 8, maxTicks: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
+        }
         const oneBrainRun = openReply !== null ? { tree: null } : await runUntilStoppedAsync(zip, { files: zipFiles }, {
             quietTicks: 32,
             maxTicks: GENERATE_MAX_TICKS,
@@ -587,9 +599,15 @@ export class NeuroclawLLM {
         // The hook answers null when the harness is off, and anything wrong falls through to the plain reply below.
         if (this.toolLoop) {
             try {
-                const looped = await this.toolLoop({ system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1536 : 1024 });
+                const looped = await this.toolLoop({ system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1536 : 1024, effort: typeof options.effort === "number" ? options.effort : null, questions: typeof options.questions === "number" ? options.questions : null });
                 if (looped && looped.text.trim()) {
                     this.lastToolRun = looped.result;
+                    // Each tool call's input and response go into the Zip Loop's plugins/ folder (core/tool-zip.ts).
+                    for (const st of looped.result?.steps ?? []) {
+                        const where = pluginOf(st.tool, st.arguments);
+                        sharedToolZip().record({ plugin: where.plugin, tool: where.tool, input: st.arguments, response: st.result, ok: st.ok });
+                    }
+                    brain.noticeTurn?.(String(prompt), looped.text.trim());
                     return looped.text.trim();
                 }
             }
@@ -601,6 +619,8 @@ export class NeuroclawLLM {
                 ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}),
             });
             this.lastOpenModelRun = { model: brain.getStatus().model, ...run };
+            // Every turn may end up in a snapshot: memory grown into the weights, not kept in the context.
+            if (run.text.trim()) brain.noticeTurn?.(String(prompt), run.text.trim());
             return run.text.trim() ? run.text.trim() : null;
         }
         catch {

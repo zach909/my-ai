@@ -30,20 +30,20 @@ import android.widget.TextView
  * the same ring) and the rounded system type (the phone's own sans-serif is used; no font is shipped).
  */
 object Look {
-    val GROUND = Color.parseColor("#110c0e")
-    val GROUND_2 = Color.parseColor("#1b1216")
-    val INK = Color.parseColor("#f8ede9")
-    val DIM = Color.argb(0x9E, 0xf8, 0xed, 0xe9)         // rgba(248,237,233,.62)
+    val GROUND = Color.parseColor("#0e0e0e")
+    val GROUND_2 = Color.parseColor("#151515")
+    val INK = Color.parseColor("#f0f0f0")
+    val DIM = Color.argb(0x9E, 0xf8, 0xed, 0xe9)         // rgba(240,240,240,.62)
     val FAINT = Color.argb(0x66, 0xf8, 0xed, 0xe9)       // placeholder text, .4
-    val LINE = Color.argb(0x33, 0xff, 0xe4, 0xda)        // rgba(255,228,218,.2)
+    val LINE = Color.argb(0x33, 0xff, 0xe4, 0xda)        // rgba(235,235,235,.2)
     val LINE_FOCUS = Color.argb(0xB3, 0xff, 0x9a, 0x84)  // focused input, .7
-    val GLASS = Color.argb(0x14, 0xff, 0xf0, 0xe8)       // rgba(255,240,232,.08)
-    val BUTTON = Color.argb(0x12, 0xff, 0xee, 0xe6)      // rgba(255,238,230,.07)
-    val INPUT = Color.argb(0x66, 0x14, 0x0c, 0x0e)       // rgba(20,12,14,.4)
-    val ACCENT = Color.parseColor("#e3a99d")
-    val SOFT = Color.parseColor("#efd0c8")
-    val PRIMARY_FILL = Color.argb(0x29, 0xff, 0x9a, 0x84) // rgba(227,169,157,.16)
-    val PRIMARY_LINE = Color.argb(0x80, 0xff, 0x9a, 0x84) // rgba(227,169,157,.5)
+    val GLASS = Color.argb(0x14, 0xff, 0xf0, 0xe8)       // rgba(244,244,244,.08)
+    val BUTTON = Color.argb(0x12, 0xff, 0xee, 0xe6)      // rgba(242,242,242,.07)
+    val INPUT = Color.argb(0x66, 0x14, 0x0c, 0x0e)       // rgba(15,15,15,.4)
+    val ACCENT = Color.parseColor("#b9b9b9")
+    val SOFT = Color.parseColor("#d8d8d8")
+    val PRIMARY_FILL = Color.argb(0x29, 0xff, 0x9a, 0x84) // rgba(185,185,185,.16)
+    val PRIMARY_LINE = Color.argb(0x80, 0xff, 0x9a, 0x84) // rgba(185,185,185,.5)
     val ERROR = Color.parseColor("#ff9aa8")
     val ONLINE = Color.parseColor("#8fe3a8")
 

@@ -14,12 +14,12 @@ export const HIVE_PAGE = String.raw`<!DOCTYPE html>
 <title>Hive</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin:0; min-height:100vh; background:#110c0e; color:#f8ede9; }
+  body { margin:0; min-height:100vh; background:#0e0e0e; color:#f0f0f0; }
   main { position:relative; z-index:2; max-width:1100px; margin:0 auto; padding:28px 16px 60px; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; pointer-events:none; }
   h1 { font-size:22px; margin:6px 6px 0; }
   .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin:0 8px; font-size:14px; }
   #tip { position:fixed; z-index:3; pointer-events:none; opacity:0; transform:translate(-50%,-130%); padding:8px 14px; border-radius:999px; font-size:13px;
-         background:rgba(20,12,14,.72); border:1px solid rgba(255,154,132,.5); color:#ffc4b4; white-space:nowrap; transition:opacity .2s ease; }
+         background:rgba(15,15,15,.72); border:1px solid rgba(182,182,182,.5); color:#d4d4d4; white-space:nowrap; transition:opacity .2s ease; }
 </style>
 </head>
 <body class="nc-soft">
