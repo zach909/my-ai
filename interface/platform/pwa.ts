@@ -20,8 +20,8 @@ export function webManifest(version = appVersion()): string {
     scope: '/',
     display: 'standalone',
     orientation: 'any',
-    background_color: '#110c0e',
-    theme_color: '#110c0e',
+    background_color: '#0e0e0e',
+    theme_color: '#0e0e0e',
     categories: ['productivity', 'utilities'],
     icons: [
       { src: '/app-icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -45,7 +45,7 @@ export function serviceWorkerSource(version = appVersion()): string {
   return `// NeuroClaw offline shell (app version ${version}).
 const CACHE = 'neuroclaw-shell-${version}';
 const SHELL = ['/', '/settings', '/ambient.css', '/ambient.js', '/manifest.webmanifest'];
-const OFFLINE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Server not reachable</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#110c0e;color:#f8ede9;font-family:ui-rounded,system-ui,sans-serif"><main style="max-width:26rem;padding:24px;text-align:center"><h1 style="font-size:1.2rem">The NeuroClaw server is not reachable</h1><p style="color:rgba(248,237,233,.62)">Start it on its computer, or check this device is on the same network, then try again.</p><button onclick="location.reload()" style="font:inherit;padding:10px 20px;border-radius:999px;border:1px solid rgba(227,169,157,.5);background:rgba(227,169,157,.16);color:#efd0c8">Try again</button></main>';
+const OFFLINE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Server not reachable</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0e0e0e;color:#f0f0f0;font-family:ui-rounded,system-ui,sans-serif"><main style="max-width:26rem;padding:24px;text-align:center"><h1 style="font-size:1.2rem">The NeuroClaw server is not reachable</h1><p style="color:rgba(240,240,240,.62)">Start it on its computer, or check this device is on the same network, then try again.</p><button onclick="location.reload()" style="font:inherit;padding:10px 20px;border-radius:999px;border:1px solid rgba(185,185,185,.5);background:rgba(185,185,185,.16);color:#d8d8d8">Try again</button></main>';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));

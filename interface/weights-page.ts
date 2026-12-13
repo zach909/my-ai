@@ -16,25 +16,25 @@ export const WEIGHTS_PAGE = `<!DOCTYPE html>
 <title>Weights</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin:0; min-height:100vh; background:#110c0e; color:#f8ede9; }
+  body { margin:0; min-height:100vh; background:#0e0e0e; color:#f0f0f0; }
   main { position:relative; z-index:1; max-width:900px; margin:0 auto; padding:28px 16px 90px; display:grid; grid-template-columns:minmax(0,1fr); gap:18px; }
   h1 { font-size:22px; margin:6px 6px 0; }
   h2 { font-size:17px; margin:0 0 4px; }
   section { padding:24px 26px; }
   p { margin:6px 0 12px; font-size:14px; line-height:1.5; }
-  a { color:#efd0c8; }
+  a { color:#d8d8d8; }
   .links { margin:0 8px; font-size:14px; }
   .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
   .row > .grow { flex:1 1 140px; min-width:0; }
   textarea.nc-input { border-radius:24px; width:100%; box-sizing:border-box; min-height:150px; resize:vertical; font:13px ui-monospace, Menlo, Consolas, monospace; }
-  pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; font:13px/1.5 ui-monospace, Menlo, Consolas, monospace; color:rgba(248,237,233,.85); }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; font:13px/1.5 ui-monospace, Menlo, Consolas, monospace; color:rgba(240,240,240,.85); }
   .chip { display:inline-block; padding:2px 10px; margin:2px 4px 2px 0; border-radius:999px; font-size:12px;
-          border:1px solid rgba(255,228,218,.2); background:rgba(255,238,230,.07); color:rgba(248,237,233,.62); }
-  .chip.frozen { color:#efd0c8; border-color:rgba(227,169,157,.5); }
+          border:1px solid rgba(235,235,235,.2); background:rgba(242,242,242,.07); color:rgba(240,240,240,.62); }
+  .chip.frozen { color:#d8d8d8; border-color:rgba(185,185,185,.5); }
   .chip.io { color:#8fe3a8; border-color:rgba(143,227,168,.4); }
   .line { padding:8px 14px; margin:6px 0; border-radius:24px; font-size:13px; line-height:1.45;
-          background:rgba(255,240,232,.06); border:1px solid rgba(255,228,218,.14); }
-  .line.hot { border-color:rgba(227,169,157,.5); background:rgba(227,169,157,.1); }
+          background:rgba(244,244,244,.06); border:1px solid rgba(235,235,235,.14); }
+  .line.hot { border-color:rgba(185,185,185,.5); background:rgba(185,185,185,.1); }
   .line.ro { opacity:.6; }
   #msg { min-height:20px; margin:0 8px; font-size:14px; }
   .err { color:#ff9aa8; } .on { color:#8fe3a8; }

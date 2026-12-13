@@ -245,8 +245,8 @@ test('installable app: a valid manifest, real PNG icons at the sizes they claim,
   const m = man.json;
   assert.equal(m.display, 'standalone');
   assert.equal(m.start_url, '/');
-  assert.equal(m.theme_color, '#110c0e', 'the house colour, not the old blue');
-  assert.equal(m.background_color, '#110c0e');
+  assert.equal(m.theme_color, '#0e0e0e', 'the house colour, not the old blue');
+  assert.equal(m.background_color, '#0e0e0e');
   for (const icon of m.icons) {
     const r = await fetch(srv.url + icon.src);
     assert.equal(r.headers.get('content-type'), 'image/png');

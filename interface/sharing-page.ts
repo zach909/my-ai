@@ -15,7 +15,7 @@ export const SHARING_PAGE = `<!DOCTYPE html>
 <title>Sharing</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin:0; min-height:100vh; background:#110c0e; color:#f8ede9; }
+  body { margin:0; min-height:100vh; background:#0e0e0e; color:#f0f0f0; }
   main { position:relative; z-index:1; max-width:760px; margin:0 auto; padding:28px 16px 80px; display:grid; grid-template-columns:minmax(0,1fr); gap:18px; }
   h1 { font-size:22px; margin:6px 6px 0; }
   h2 { font-size:17px; margin:0 0 4px; }
@@ -24,13 +24,13 @@ export const SHARING_PAGE = `<!DOCTYPE html>
   .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
   .row > .grow { flex:1 1 140px; min-width:0; }
   .item { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:10px 14px; margin:8px 0;
-          background:rgba(255,240,232,.06); border:1px solid rgba(255,228,218,.14); border-radius:24px; font-size:14px; }
-  .item small { display:block; color:rgba(248,237,233,.62); }
+          background:rgba(244,244,244,.06); border:1px solid rgba(235,235,235,.14); border-radius:24px; font-size:14px; }
+  .item small { display:block; color:rgba(240,240,240,.62); }
   .on { color:#8fe3a8; } .err { color:#ff9aa8; }
   .tok { word-break:break-all; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; padding:12px 16px;
-         background:rgba(20,12,14,.5); border:1px solid rgba(227,169,157,.5); border-radius:24px; margin:10px 0; }
+         background:rgba(15,15,15,.5); border:1px solid rgba(185,185,185,.5); border-radius:24px; margin:10px 0; }
   label.chk { display:inline-flex; gap:6px; align-items:center; font-size:14px; margin-right:12px; }
-  input[type=checkbox] { accent-color:#e3a99d; }
+  input[type=checkbox] { accent-color:#b9b9b9; }
   #msg { min-height:20px; margin:0 8px; font-size:14px; }
   textarea.nc-input { border-radius:24px; width:100%; box-sizing:border-box; min-height:70px; resize:vertical; }
 </style>
@@ -38,7 +38,7 @@ export const SHARING_PAGE = `<!DOCTYPE html>
 <body class="nc-soft">
 <main>
   <h1>Sharing</h1>
-  <div class="nc-dim" style="margin:0 8px;font-size:14px">Earn points for working together, set what your compute is worth, and run projects: <a href="/commons" style="color:#efd0c8">Commons</a></div>
+  <div class="nc-dim" style="margin:0 8px;font-size:14px">Earn points for working together, set what your compute is worth, and run projects: <a href="/commons" style="color:#d8d8d8">Commons</a></div>
   <div id="msg" class="nc-dim"></div>
 
   <section class="nc-glass">

@@ -47,6 +47,8 @@ export interface SampleOptions {
   onText?: (text: string) => void;
   /** Return true to stop early (a deadline, a cancelled request). */
   shouldStop?: () => boolean;
+  /** The loop skill: after each piece, given the model's final state, "go" on or "stop" (Kimi runner only). */
+  loop?: (hidden: Float32Array, pieces: number) => "go" | "stop";
 }
 
 export interface GenerateResult {

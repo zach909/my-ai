@@ -14,7 +14,11 @@
  *      once more,
  *   3. if npm still fails and Bun is installed, installs with Bun instead and
  *      removes the bun.lock it leaves (the third-party check rejects it),
- *   4. turns on the git hooks, the same as `npm install` does.
+ *   4. turns on the git hooks, the same as `npm install` does,
+ *   5. gets Kimi, the app's AI (the best Kimi this machine holds, from this
+ *      repo's GitHub releases; scripts/open-model.mjs get). Resumable and
+ *      best-effort: the app gets it on first start if this fails.
+ *      NEUROCLAW_SKIP_KIMI=1 or NEUROCLAW_OPEN_MODEL=off skips it.
  * Node built-ins only.
  */
 import { spawnSync } from 'node:child_process';
@@ -85,3 +89,13 @@ if (!ok || !toolsPresent()) {
 
 run(process.execPath, [path.join(ROOT, 'scripts', 'install-hooks.mjs')]);
 say('done: typescript, vitest and @types/node are installed.');
+
+if (process.env.NEUROCLAW_SKIP_KIMI === '1' || process.env.NEUROCLAW_OPEN_MODEL === 'off') {
+  say('Kimi skipped (NEUROCLAW_SKIP_KIMI=1 or NEUROCLAW_OPEN_MODEL=off).');
+} else {
+  say('getting Kimi, the AI you talk to (resumable; run setup again to carry on)');
+  const viaBun = has('bun');
+  const built = viaBun || run(process.execPath, [path.join(ROOT, 'scripts', 'build-backend.mjs')]);
+  const got = built && run(viaBun ? 'bun' : process.execPath, [path.join(ROOT, 'scripts', 'open-model.mjs'), 'get']);
+  say(got ? 'done: Kimi is installed and is the AI you talk to.' : 'Kimi could not be got now; the app gets it on its first start.');
+}

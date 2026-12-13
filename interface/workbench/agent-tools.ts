@@ -43,6 +43,10 @@ export interface ToolContext {
   mcp?: { call(server: string, tool: string, args: unknown, agent?: string): Promise<{ ok: boolean; text: string }> };
   /** The job's task list, kept by todo_write. */
   todos: Todo[];
+  /** In chat only: what the page should show besides the answer (reactions, a quoted reply, extra bubbles, ideas). chat-tools.ts. */
+  chat?: import('./chat-tools.js').ChatActions;
+  /** Set by the tool loop: cleans the loop's own context now and says what it took out (context-cleaner.ts). */
+  cleanContext?: () => string;
   agent?: string;
 }
 

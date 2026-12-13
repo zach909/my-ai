@@ -23,6 +23,14 @@ import { openBrain } from '../../models && skills/core/open-model/open-brain.js'
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { HOLD_SCORE, type ToolGate } from '../../models && skills/core/tool-safety.js';
 import { BUILTIN_TOOLS, mcpTool, toolsForAgent, type AgentTool, type ToolContext } from './agent-tools.js';
+import { kosTools } from './kos-tools.js';
+import { CHAT_TOOLS, TEXTING_GUIDE, newChatActions, type ChatActions } from './chat-tools.js';
+import { AutonomyLoop, autonomyOn, autonomyTools, isKilled, recentWants, sharedAutonomy, type AgendaTask, type Checker } from './autonomy.js';
+import { activeProfile, dialsFor, loadProfiles } from './dial-profiles.js';
+import { CLEAN_CONTEXT } from './context-cleaner.js';
+import { passwordTools } from './passwords.js';
+import { extensionTools, sharedExtensions } from './extensions.js';
+import { runAutonomously } from '../../models && skills/core/user-context.js';
 import { runToolLoop, toolsUsedLine, type LoopModel, type LoopResult } from './tool-loop.js';
 import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.js';
 import type { AgentDef } from './agents.js';
@@ -77,10 +85,19 @@ export function gateApprover(gate: () => Pick<ToolGate, 'checkAsync' | 'get' | '
 
 /** Every tool for one job: the built-in ones, use_plugin when plugins are reachable, and the tool servers' tools. */
 export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: PluginAccess | null): Promise<AgentTool[]> {
-  let all = BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins);
+  // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
+  const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
+  // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...passwordTools()];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
+  // The expandable part (extensions.ts): the tools for making things, and the tools the AI made that are switched on.
+  // A made chain calls the tools above, each judged as itself.
+  const base = all;
+  const ext = sharedExtensions();
+  const make = extensionTools({ known: () => base.map(t => t.name), log: (_k, text) => { try { sharedAutonomy().log.add('planted', text, { from: 'agent' }); } catch { /* the log is best effort */ } } });
+  all = [...base, ...make, ...ext.tools(() => base).filter(t => !base.some(b => b.name === t.name))];
   return toolsForAgent(all, agent);
 }
 
@@ -133,10 +150,24 @@ export function withToolsLine(r: LoopResult): string {
  * One chat reply through the harness (the hook llm.js openModelReply calls). Returns null when the harness is off or the
  * model is not ready, and the chat answers as it always did.
  */
+/**
+ * The chat page's dials, in the harness: effort is how persistent the agent is (how many tool steps it may take before
+ * it must answer, 4 at 0 up to 24 at 100), questions is how readily it stops to ask instead of guessing.
+ */
+export function stepsForEffort(effort: unknown): number | undefined {
+  return typeof effort === 'number' && Number.isFinite(effort) ? Math.round(4 + Math.min(100, Math.max(0, effort)) / 5) : undefined;
+}
+export function questionsGuide(questions: unknown): string {
+  if (typeof questions !== 'number' || !Number.isFinite(questions)) return '';
+  if (questions >= 67) return 'When the request is unclear or a step is risky, stop and ask the person a short question before going on.';
+  if (questions <= 33) return 'Do not stop to ask questions: make a sensible choice, do the work, and say what you assumed.';
+  return 'Ask a question only when you really cannot tell what the person wants.';
+}
+
 export async function chatToolTurn(
-  req: { system: string; history: ChatTurn[]; prompt: string; maxTokens: number },
+  req: { system: string; history: ChatTurn[]; prompt: string; maxTokens: number; effort?: number | null; questions?: number | null },
   deps: HarnessDeps,
-): Promise<{ text: string; result: LoopResult } | null> {
+): Promise<{ text: string; result: LoopResult & { chat: ChatActions } } | null> {
   if (!(deps.on ?? agentToolsOn)()) return null;
   const model = (deps.model ?? openModelLoop)();
   const wb = deps.workbench();
@@ -148,14 +179,18 @@ export async function chatToolTurn(
     runTool: ((r, fn) => wb.runTool({ ...r, agent: r.agent ?? agent.name }, fn)) as EngineCall['runTool'],
     subagents: (jobs: Array<{ agent: string; prompt: string }>) => wb.subagents(jobs, 0),
   };
-  const tools = await toolsFor(agent, wb, plugins);
-  const system = [req.system, wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
+  const tools = [...await toolsFor(agent, wb, plugins), ...CHAT_TOOLS];
+  const system = [req.system, TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
+  const chat = newChatActions();
   // One checkpoint for the reply, as a workbench turn has, so undo puts back everything this reply changed.
   const opened = !wb.checkpoints.open;
   if (opened) wb.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
-    const result = await runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx: contextFor(call, wb, wb.root, plugins), maxTokens: req.maxTokens });
-    return { text: withToolsLine(result), result };
+    const ctx = { ...contextFor(call, wb, wb.root, plugins), chat };
+    const result = await runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: stepsForEffort(req.effort) });
+    // The texting tools are not "work", so they are left out of the tools-used line.
+    const work = { ...result, steps: result.steps.filter(st => !CHAT_TOOLS.some(t => t.name === st.tool)) };
+    return { text: withToolsLine(work), result: { ...result, chat } };
   } finally {
     if (opened) wb.checkpoints.end();
   }
@@ -171,3 +206,85 @@ export function pluginAccessFrom(registry: {
     run: (id, request) => registry.runTool(id, request),
   };
 }
+
+// ── autonomy: running a task the agent gave itself ──
+
+/** One agenda task through the tool loop, as the agent acting on its own (the danger protocol judges it so). */
+export async function runAgendaTask(task: AgendaTask, deps: HarnessDeps): Promise<string> {
+  const model = (deps.model ?? openModelLoop)();
+  const wb = deps.workbench();
+  if (!model || !wb) throw new Error('The open model is not ready, so the task waits.');
+  const agent = wb.agents().find(a => a.name === 'general') ?? wb.agents().find(a => a.name === 'build')!;
+  const plugins = deps.plugins?.() ?? null;
+  const call = {
+    agent,
+    runTool: ((r, fn) => wb.runTool({ ...r, agent: r.agent ?? agent.name }, fn)) as EngineCall['runTool'],
+    subagents: (jobs: Array<{ agent: string; prompt: string }>) => wb.subagents(jobs, 0),
+  };
+  // The task's own dials win, then the profile in force now (work, chill ...).
+  const dials = dialsFor(task.dials, activeProfile(loadProfiles()).profile);
+  return runAutonomously(async () => {
+    const tools = await toolsFor(agent, wb, plugins);
+    const opened = !wb.checkpoints.open;
+    if (opened) wb.checkpoints.begin(`task: ${task.text.slice(0, 60)}`);
+    try {
+      const r = await runToolLoop({
+        model, tools, ctx: contextFor(call, wb, wb.root, plugins), prompt: task.text,
+        maxSteps: stepsForEffort(dials.effort),
+        // The kill switch stops a running task at its next step.
+        shouldStop: () => isKilled(),
+        system: [agent.prompt, 'You are working on a task from your own agenda, with nobody watching. Do the safe part; anything that sends, buys, deletes or installs must wait for the owner. If the task has clear next steps, add them as follow-up tasks with add_task and after set to this task\'s id (' + task.id + '). When done, say in two or three sentences what you did and found.', questionsGuide(dials.questions), wb.instructions.render(wb.instructions.load(wb.root))].filter(Boolean).join('\n\n'),
+      });
+      return withToolsLine(r);
+    } finally { if (opened) wb.checkpoints.end(); }
+  });
+}
+
+/** With nothing on the agenda: one useful task, from what the agent remembers about the owner, or null. */
+export async function proposeAgendaTask(deps: HarnessDeps): Promise<string | null> {
+  const model = (deps.model ?? openModelLoop)();
+  const wb = deps.workbench();
+  if (!model || !wb) return null;
+  const memory = wb.memory.all().slice(-12).map(m => `- ${m.text}`).join('\n');
+  const done = sharedAutonomy().agenda.list().slice(-8).map(t => `- [${t.status}${t.feedback ? `, owner said ${t.feedback === 'up' ? 'good' : 'not useful'}` : ''}] ${t.text}`).join('\n');
+  const wants = recentWants(8).map(w => `- ${w}`).join('\n');
+  const reply = await model([
+    { role: 'system', content: 'You pick ONE small, useful, safe task to do next for your owner, on your own: research, checking, tidying notes, preparing a draft. Never anything that sends, buys, deletes or installs. Answer with the task as one instruction to yourself, or NONE if nothing is worth doing.' },
+    { role: 'user', content: `What you remember about the owner and their work:\n${memory || '(nothing yet)'}\n\nThings that happened that the owner may want (noticed, not acted on):\n${wants || '(none)'}\n\nRecent tasks:\n${done || '(none)'}\n\nOne task, or NONE:` },
+  ], { maxTokens: 80 });
+  const t = reply.replace(/^["'\s-]+|["'\s]+$/g, '').split('\n')[0].slice(0, 300);
+  return t && !/^none\b/i.test(t) ? t : null;
+}
+
+let loop: AutonomyLoop | null = null;
+/** Start the autonomy loop (the server does this when NEUROCLAW_AUTONOMY=1). One loop per process. */
+/**
+ * More for the watcher to look at, from NeuroClaw's own calendar and email plugins (local files, nothing leaves the
+ * computer): the next day's events and unread mail subjects. Screen and sound are not read.
+ */
+export function pluginSenses(instance: (id: string) => unknown, now: () => number = Date.now): () => Promise<Array<{ source: string; key: string; text: string }>> {
+  return async () => {
+    const out: Array<{ source: string; key: string; text: string }> = [];
+    const cal = instance('calendar') as { list?: (from?: number, to?: number) => Promise<Array<{ id: string; title: string; startTime: number; location?: string }>> } | undefined;
+    if (cal?.list) {
+      const t = now();
+      for (const e of (await cal.list(t, t + 24 * 3600_000).catch(() => [])).slice(0, 20)) out.push({ source: 'calendar', key: `${e.id}@${e.startTime}`, text: `${e.title} at ${new Date(e.startTime).toISOString().slice(0, 16).replace('T', ' ')}${e.location ? ` in ${e.location}` : ''}` });
+    }
+    const mail = instance('email') as { inbox?: () => Promise<Array<{ id: string; from: string; subject: string; read: boolean }>> } | undefined;
+    if (mail?.inbox) {
+      for (const m of (await mail.inbox().catch(() => [])).filter(m => !m.read).slice(-20)) out.push({ source: 'email', key: m.id, text: `mail from ${m.from}: ${m.subject}` });
+    }
+    return out;
+  };
+}
+
+export function startAutonomy(deps: HarnessDeps & { checker?: () => Checker | null; notify?: (title: string, body: string) => void; senses?: () => Promise<Array<{ source: string; key: string; text: string }>> }, opts: { tickMs?: number; perDay?: number } = {}): AutonomyLoop {
+  if (loop) return loop;
+  const n = (k: string, d: number) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : d; };
+  loop = new AutonomyLoop({
+    run: (t) => runAgendaTask(t, deps), propose: () => proposeAgendaTask(deps), checker: deps.checker, notify: deps.notify, senses: deps.senses,
+  }, { tickMs: opts.tickMs ?? n('NEUROCLAW_AUTONOMY_TICK_MS', 5 * 60_000), perDay: opts.perDay ?? n('NEUROCLAW_AUTONOMY_PER_DAY', 12), selfTask: process.env.NEUROCLAW_AUTONOMY_SELF_TASK !== '0' });
+  loop.start();
+  return loop;
+}
+export const autonomyLoop = (): AutonomyLoop | null => loop;

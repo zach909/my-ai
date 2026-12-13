@@ -209,9 +209,18 @@ export class PermissionEngine {
 export const BUILTIN_RULES: PermissionConfig = {
   // todo, memory, agent, websearch and plugin are the agent tool harness's own (agent-tools.ts): a task list, the
   // workbench memory, a sub-agent (whose own tools are judged again), a search through the owner's SearXNG, and a
-  // plugin (which the plugin registry puts through the tool gate itself).
-  allow: ['read(**)', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin'],
-  ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'mcp:*'],
+  // plugin (which the plugin registry puts through the tool gate itself). kos is KOS's tools (kos-tools.ts): its apps
+  // and layers go through the same tool gate, a plan runs nothing until the owner types the password in KOS, and the
+  // command line runs only commands that ask no password and change nothing. chat is texting (chat-tools.ts: a
+  // reaction, a quoted reply, an extra message, ideas), which only changes what the page shows. autonomy is the
+  // agent's own agenda and its triggers (autonomy.ts): every one is written to the autonomy log, a trigger's prompt
+  // always says to ask before changing anything, its fires go through this gate again, and the kill switch stops it.
+  // extend is the AI making things (extensions.ts): a skin, a picture, or a tool or connector that waits for the owner's
+  // Accept before it can be used (a made tool then runs as bash, fetch or the tools it chains, judged as those).
+  // passwords lists sites and makes new passwords (passwords.ts; no tool returns a password); fill types a login
+  // into another program, so it asks. context is clean_context (context-cleaner.ts).
+  allow: ['read(**)', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context'],
+  ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*'],
   // A secrets file is never read or written without a person saying so.
   deny: [],
   default: 'ask',
