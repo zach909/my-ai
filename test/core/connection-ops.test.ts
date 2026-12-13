@@ -268,6 +268,18 @@ describe('NeuronMesh with connection ops', () => {
     const r = m.propagate(new Map([[0, 1]]), new Map([[1, 0.5]]), new Set(['other']));
     expect(r.finalStates.get(id)).toBe(frozen);
   });
+  it('updateConnection takes effect on a dense mesh without a cache rebuild', () => {
+    const m = new NeuronMesh({ nodeCount: 5, seed: 9, connectionOps: false, activationFn: 'tanh' });
+    const input = () => new Map([[0, 1], [1, 0.5], [2, 0], [3, 0], [4, 0]]);
+    const before = m.propagate(input()).finalStates.get(2);
+    m.updateConnection(2, 0, 3);
+    const after = m.propagate(input()).finalStates.get(2);
+    const fresh = new NeuronMesh({ nodeCount: 5, seed: 9, connectionOps: false, activationFn: 'tanh' });
+    fresh.updateConnection(2, 0, 3); fresh.setConnectionOpsEnabled(false);
+    (fresh as any).cacheValid = false;
+    expect(after).not.toBe(before);
+    expect(after).toBe(fresh.propagate(input()).finalStates.get(2));
+  });
   it('export / import round-trips and removeNode cleans up', () => {
     const m = new NeuronMesh({ nodeCount: 4, seed: 2, connectionOps: true });
     m.setConnectionOp(1, 0, { op: 'mod_pow', p: 11 }); m.setNodeCombine(2, { op: 'median' });

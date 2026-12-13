@@ -2251,6 +2251,14 @@ export class NeuronMesh {
           }
 
           if (!foundFrom || !foundTo) this.cacheValid = false;
+          // The dense fast path reads denseWeights, not flatWeights. Without
+          // this, a weight change on a fully connected mesh was invisible to
+          // propagate() until something else rebuilt the cache.
+          else if (this.denseLayout) {
+            const N = this.cachedNodes.length;
+            this.denseWeights[fromIdx * N + toIdx] = newWeight;
+            this.denseWeights[toIdx * N + fromIdx] = newWeight;
+          }
         } else {
           this.cacheValid = false;
         }
