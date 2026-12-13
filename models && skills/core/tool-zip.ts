@@ -8,7 +8,7 @@
  * response, plugins/error/<plugin>/<tool>.json for one that failed. So the network sees its tool use come in through
  * the one doorway, as bytes, like everything else, and can learn from it.
  *
- * Off by default: NEUROCLAW_TOOL_ZIP=1 turns it on. What goes in is bounded (the last MAX_ENTRIES calls, each cut to
+ * Part of the agent tool harness: on with it (NEUROCLAW_AGENT_TOOLS=1), see toolZipOn. What goes in is bounded (the last MAX_ENTRIES calls, each cut to
  * ENTRY_CHARS), argument values under names like password, token or secret are dropped, and the text passes through
  * the redactor the server sets (the password keeper's: a saved password never goes in).
  *
@@ -28,7 +28,17 @@ export interface ToolZipEntry {
 
 export const MAX_ENTRIES = 16;
 export const ENTRY_CHARS = 2000;
-export const toolZipOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_TOOL_ZIP ?? "").trim());
+/**
+ * Part of the agent tool harness (owner, 2026-12-13: "make it part of harness"): on whenever the harness is on
+ * (NEUROCLAW_AGENT_TOOLS=1). NEUROCLAW_TOOL_ZIP=0 turns just this off; NEUROCLAW_TOOL_ZIP=1 turns it on without the
+ * harness (for plugins that answer a message by themselves).
+ */
+export function toolZipOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  const own = (env.NEUROCLAW_TOOL_ZIP ?? "").trim();
+  if (/^(0|off|false|no)$/i.test(own)) return false;
+  if (/^(1|on|true|yes)$/i.test(own)) return true;
+  return /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AGENT_TOOLS ?? "").trim());
+}
 
 let redactor: (text: string) => string = (t) => t;
 /** The server sets this to the password keeper's redactSecrets. */

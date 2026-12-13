@@ -209,13 +209,16 @@ test('self-improvement keeps a change only when it is measurably better, refuses
 
 // ── tool calls into the Zip Loop ──
 
-test('tool calls go into the zip at the tool neurons\' places, secrets left out, off by default', async () => {
+test('tool calls go into the zip at the tool neurons\' places, secrets left out, part of the harness', async () => {
   const TZ = await import(dist('models && skills/core/tool-zip.js'));
   const log = new TZ.ToolZipLog();
   delete process.env.NEUROCLAW_TOOL_ZIP;
+  delete process.env.NEUROCLAW_AGENT_TOOLS;
   log.record({ plugin: 'agent', tool: 'bash', input: { command: 'ls' }, response: 'a b', ok: true });
-  assert.equal(log.size, 0, 'off by default');
-  process.env.NEUROCLAW_TOOL_ZIP = '1';
+  assert.equal(log.size, 0, 'off while the harness is off');
+  assert.equal(TZ.toolZipOn({ NEUROCLAW_AGENT_TOOLS: '1' }), true, 'part of the harness');
+  assert.equal(TZ.toolZipOn({ NEUROCLAW_AGENT_TOOLS: '1', NEUROCLAW_TOOL_ZIP: '0' }), false);
+  process.env.NEUROCLAW_AGENT_TOOLS = '1';
   TZ.setToolZipRedactor((t) => t.split('hunter2-long').join('[password hidden]'));
   for (let i = 0; i < 20; i++) log.record({ plugin: 'Weather Plugin', tool: 'now', input: `q${i}`, response: `r${i}`, ok: true });
   log.record({ plugin: 'agent', tool: 'bash', input: { command: 'ls' }, response: 'a b', ok: true });
@@ -236,6 +239,6 @@ test('tool calls go into the zip at the tool neurons\' places, secrets left out,
   assert.deepEqual(TZ.pluginOf('use_plugin', { plugin: 'weather', request: 'x' }), { plugin: 'weather', tool: 'run' });
   assert.deepEqual(TZ.pluginOf('mcp__docs__search', {}), { plugin: 'mcp-docs', tool: 'search' });
   assert.deepEqual(TZ.pluginOf('read_file', {}), { plugin: 'agent', tool: 'read_file' });
-  delete process.env.NEUROCLAW_TOOL_ZIP;
+  delete process.env.NEUROCLAW_AGENT_TOOLS;
   TZ.setToolZipRedactor((t) => t);
 });

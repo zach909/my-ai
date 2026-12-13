@@ -392,7 +392,7 @@ export class NeuroclawLLM {
         if (questionsLine)
             zipFiles[`${ZIP_FOLDERS.questions}questions.txt`] = questionsLine;
         // Tool calls since the last run (the agent's tools, plugins): input in plugins/<plugin>/<tool>.json, response
-        // in <tool>.result.json, failures in plugins/error/ (core/tool-zip.ts). NEUROCLAW_TOOL_ZIP=1, off by default.
+        // in <tool>.result.json, failures in plugins/error/ (core/tool-zip.ts). On with the agent tool harness.
         const toolFiles = toolZipOn() && sharedToolZip().size ? toolZipFiles(sharedToolZip().drain()) : null;
         if (toolFiles)
             Object.assign(zipFiles, toolFiles);

@@ -196,7 +196,7 @@ nothing runs; started by the agent itself, a winning change only waits for the o
 `<workbench>/self-improve.jsonl`; "Undo last change" takes it back. `NEUROCLAW_HARNESS_CONFIG=off` runs without the
 learned settings.
 
-## Tool calls into the Zip Loop (off by default: `NEUROCLAW_TOOL_ZIP=1`)
+## Tool calls into the Zip Loop (part of the harness)
 
 `models && skills/core/tool-zip.ts`. Every tool the agent uses, and every plugin that answers a message by itself, is
 written into the Zip Loop's archive the next time it runs, at the tool neurons' own places: the input in
@@ -204,4 +204,5 @@ written into the Zip Loop's archive the next time it runs, at the tool neurons' 
 `plugins/error/<plugin>/<tool>.json` (the harness's own tools under `plugins/agent/`, a tool server's under
 `plugins/mcp-<server>/`). While the open model writes the replies, the Zip Loop gets a short run with the prompt and
 these files, so the network still sees its tool use. The last 16 calls at most, each cut to 2000 characters; argument
-values named like password, token or secret are left out, and saved passwords are blanked.
+values named like password, token or secret are left out, and saved passwords are blanked. It is on whenever the
+harness is (`NEUROCLAW_AGENT_TOOLS=1`); `NEUROCLAW_TOOL_ZIP=0` turns just this part off.
