@@ -715,3 +715,26 @@ test("Kimi's built-in memory: a snapshot of its own state, not context; exact af
   } finally { delete process.env.NEUROCLAW_KIMI_SNAPSHOT; delete process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES; }
   model.close();
 });
+
+test('Kimi writes a whole reply in a loop (each word fed back in), and the thinking skill thinks first', async () => {
+  const th = await import(dist('models && skills/core/open-model/kimi-thinking.js'));
+  const zt = await import(dist('models && skills/core/open-model/zip-translator.js'));
+  // the loop: on the real runner, many pieces come out, one after another, each fed back in
+  const model = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
+  const steps = [];
+  const r = model.generate([17, 44, 102, 8], { maxTokens: 10, temperature: 0, onText: (t) => steps.push(t) });
+  assert.ok(r.newTokens > 1 || r.stoppedBy === 'end', `only ${r.newTokens} piece(s), stopped by ${r.stoppedBy}`);
+  model.close();
+  // the thinking skill: a hidden pass, then the answer with the thinking in front of Kimi
+  const seen = [];
+  const replies = ['the person greets me; I should greet back<|im_end|>', 'Hello there!'];
+  const streamed = [];
+  const out = th.thinkThenReply((p) => { seen.push(new TextDecoder().decode(p)); return new TextEncoder().encode(replies.shift()); },
+    zt.chatBytes([{ role: 'user', content: 'hi' }]), { onBytes: (b) => streamed.push(b) });
+  assert.equal(new TextDecoder().decode(out.answer), 'Hello there!');
+  assert.equal(out.thoughts, 'the person greets me; I should greet back');
+  assert.ok(seen[0].endsWith(th.THINK_START), 'the first pass is Kimi thinking');
+  assert.match(seen[1], /my thinking<\|im_middle\|>the person greets me/);
+  assert.ok(seen[1].endsWith('<|im_assistant|>assistant<|im_middle|>'), 'the second pass is the answer');
+  assert.equal(th.thinkingOn(), false, 'off by default');
+});
