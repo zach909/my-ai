@@ -9,7 +9,7 @@
 //!   matmul(mem: Uint8Array, w, s, xq, xs, y, rows, cols, ntok, ystride)
 //!     the q8 matmul over `mem` (a view of the model's WebAssembly memory),
 //!     every pointer a byte offset into it, exactly as kernel.ts takes them.
-//!   hyperRows(...), numericUpdate(...)
+//!   hyperRows(...), numericUpdate(...), ojaLearn(...)
 //!     the two hot loops of HyperDimensionalEngine.settle() (native/hyper.rs);
 //!     arguments as in native-kernels.ts, every array checked for type and size.
 
@@ -234,6 +234,24 @@ unsafe extern "C" fn js_numeric_update(env: Env, info: CallbackInfo) -> Value {
     out
 }
 
+unsafe extern "C" fn js_oja_learn(env: Env, info: CallbackInfo) -> Value {
+    // (states, selfStates, connDiag, connShift, rates, deltaSums, n, d, skipIdle)
+    let mut a = Args::new(env, info, 9);
+    let n = a.size(6);
+    let dd = a.size(7);
+    let skip = a.num(8);
+    let nd = n * dd;
+    let states = a.array::<f32>(0, FLOAT32, nd);
+    let self_states = a.array::<f32>(1, FLOAT32, nd);
+    let conn_diag = a.array::<f32>(2, FLOAT32, nd * n);
+    let conn_shift = a.array::<f32>(3, FLOAT32, nd * n);
+    let rates = a.array::<f32>(4, FLOAT32, n);
+    let deltas = a.array::<f32>(5, FLOAT32, n);
+    if let Some(e) = a.done() { return e; }
+    hyper::oja_learn(hyper::Shape { n, d: dd }, states, self_states, conn_diag, conn_shift, rates, deltas, skip != 0.0);
+    ptr::null_mut()
+}
+
 unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
     let mut f = ptr::null_mut();
     let mut n = name.as_bytes().to_vec();
@@ -249,5 +267,6 @@ pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Va
     export(env, exports, "matmul", js_matmul);
     export(env, exports, "hyperRows", js_hyper_rows);
     export(env, exports, "numericUpdate", js_numeric_update);
+    export(env, exports, "ojaLearn", js_oja_learn);
     exports
 }

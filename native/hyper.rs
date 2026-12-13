@@ -421,6 +421,94 @@ fn grouped_dot(x: &[f32], w: &[f32]) -> f64 {
     sum
 }
 
+/// The Hebbian (Oja) weight update and the row normalisation of
+/// `applyWeightLearning` (onebrain.ts), for every receiver at once.
+///
+/// For receiver i with rate r, dimension d, sender j != i:
+///   w' = clamp(w + r*s_i[d]*s[d][j] - r*s_i[d]^2*w, -2, 2)   (connDiag; connShift reads s[d-1])
+///   delta[i] += |w' - w|   (Diag then Shift for each j, j ascending, as the TS)
+/// then every row whose squared length is above 1 is scaled back to length 1.
+/// `self_states` is [neuron][dim] (each neuron's own state, as the TS reads it).
+/// Receivers are independent, so big meshes split them across threads.
+#[allow(clippy::too_many_arguments)]
+pub fn oja_learn(sh: Shape, states: &[f32], self_states: &[f32], conn_diag: &mut [f32], conn_shift: &mut [f32],
+                 rates: &[f32], delta_sums: &mut [f32], skip_idle: bool) {
+    let (n, dd) = (sh.n, sh.d);
+    let dn = dd * n;
+    let one = |i: usize, cd: &mut [f32], cs: &mut [f32]| -> f32 {
+        let rate = rates[i] as f64;
+        let mut delta = 0f64;
+        if !(skip_idle && rate == 0.0) {
+            let si = &self_states[i * dd..i * dd + dd];
+            for d in 0..dd {
+                let sj = &states[d * n..d * n + n];
+                let src = (d + dd - 1) % dd;
+                let sjs = &states[src * n..src * n + n];
+                let sid = si[d] as f64;
+                let rate_sid = rate * sid;
+                let oja = rate * sid * sid;
+                let wd = &mut cd[d * n..d * n + n];
+                let ws = &mut cs[d * n..d * n + n];
+                for j in 0..n {
+                    if j == i {
+                        continue;
+                    }
+                    let old = wd[j] as f64;
+                    let v = old + rate_sid * sj[j] as f64 - oja * old;
+                    let new = if v < -2.0 { -2.0 } else if v > 2.0 { 2.0 } else { v };
+                    wd[j] = new as f32;
+                    delta += (new - old).abs();
+                    let old = ws[j] as f64;
+                    let v = old + rate_sid * sjs[j] as f64 - oja * old;
+                    let new = if v < -2.0 { -2.0 } else if v > 2.0 { 2.0 } else { v };
+                    ws[j] = new as f32;
+                    delta += (new - old).abs();
+                }
+            }
+        }
+        // the row normalisation (its own pass in the TS, after every receiver's update;
+        // rows of other receivers are untouched by this one, so doing it here is the same)
+        if rate != 0.0 {
+            for d in 0..dd {
+                for w in [&mut cd[d * n..d * n + n], &mut cs[d * n..d * n + n]] {
+                    let mut norm = 0f64;
+                    for &v in w.iter() {
+                        norm += v as f64 * v as f64;
+                    }
+                    if norm > 1.0 {
+                        let k = 1.0 / norm.sqrt();
+                        for v in w.iter_mut() {
+                            *v = (*v as f64 * k) as f32;
+                        }
+                    }
+                }
+            }
+        }
+        delta as f32
+    };
+    let threads = threads_for(n * dn);
+    if threads <= 1 {
+        for i in 0..n {
+            let (cd, cs) = (&mut conn_diag[i * dn..(i + 1) * dn], &mut conn_shift[i * dn..(i + 1) * dn]);
+            delta_sums[i] = one(i, cd, cs);
+        }
+        return;
+    }
+    let per = (n + threads - 1) / threads;
+    let one = &one;
+    std::thread::scope(|scope| {
+        for (t, ((cd, cs), ds)) in conn_diag[..n * dn].chunks_mut(per * dn).zip(conn_shift[..n * dn].chunks_mut(per * dn))
+            .zip(delta_sums[..n].chunks_mut(per)).enumerate() {
+            scope.spawn(move || {
+                for (h, out) in ds.iter_mut().enumerate() {
+                    let i = t * per + h;
+                    *out = one(i, &mut cd[h * dn..(h + 1) * dn], &mut cs[h * dn..(h + 1) * dn]);
+                }
+            });
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

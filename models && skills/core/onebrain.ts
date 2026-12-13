@@ -3999,6 +3999,8 @@ export class HyperDimensionalEngine {
   /** How hard each neuron was driven this event -- the other half of the elastic core. */
   private forceScratch: Float32Array;
   private deltaSumsScratch: Float32Array;
+  /** Every neuron's own state side by side, [neuron][dim], for the Rust weight update. */
+  private selfStatesScratch: Float32Array = new Float32Array(0);
 
   /** Per-neuron wave phase (radians, wraps at 2*PI) -- advances every settle() iteration at that neuron's own waveFreq. */
   private wavePhase: Float32Array;
@@ -7545,257 +7547,266 @@ export class HyperDimensionalEngine {
     const deltaSums = this.deltaSumsScratch;
     deltaSums.fill(0);
 
-    // Keep i as outer loop and d as middle loop to ensure perfect sequential cache-friendly access to connDiag/connShift
-    for (let i = 0; i < N; i++) {
-      const rate = rates[i];
-      // With thresholds on, a neuron with a zero rate (held, or silent this
-      // tick) has nothing to update: every term below is a multiple of the rate,
-      // so the whole sweep over its N * D connections would add zero. Skipped
-      // only then, so with thresholds off this loop is exactly what it was.
-      if (skipIdle && rate === 0) continue;
-      const si = this.neurons[i].state;
-      let deltaSum = 0;
+    if (hyperNative?.ojaLearn) {
+      // The two loops below in Rust (native/hyper.rs oja_learn): the same
+      // update, the same order, the same stored weights and delta sums.
+      const own = this.selfStatesScratch.length === N * D ? this.selfStatesScratch : (this.selfStatesScratch = new Float32Array(N * D));
+      for (let i = 0; i < N; i++) own.set(this.neurons[i].state.subarray(0, D), i * D);
+      hyperNative.ojaLearn(this.allStates, own, connDiag, connShift, rates, deltaSums, N, D, skipIdle ? 1 : 0);
+    } else {
+      // Keep i as outer loop and d as middle loop to ensure perfect sequential cache-friendly access to connDiag/connShift
+      for (let i = 0; i < N; i++) {
+        const rate = rates[i];
+        // With thresholds on, a neuron with a zero rate (held, or silent this
+        // tick) has nothing to update: every term below is a multiple of the rate,
+        // so the whole sweep over its N * D connections would add zero. Skipped
+        // only then, so with thresholds off this loop is exactly what it was.
+        if (skipIdle && rate === 0) continue;
+        const si = this.neurons[i].state;
+        let deltaSum = 0;
 
-      for (let d = 0; d < D; d++) {
-        const sjRow = stateViews[d];
-        const srcD = (d - 1 + D) % D;
-        const sjShiftRow = stateViews[srcD];
+        for (let d = 0; d < D; d++) {
+          const sjRow = stateViews[d];
+          const srcD = (d - 1 + D) % D;
+          const sjShiftRow = stateViews[srcD];
 
-        const sid = si[d];
-        const rateSid = rate * sid;
-        // Oja's term. Plain Hebb (w += rate*s_i*s_j) only ever GROWS a weight
-        // whose two ends agree, and in an all-connected mesh that is a runaway:
-        // bigger weights -> bigger sums into tanh -> states pinned at +-1 ->
-        // the two ends agree perfectly and forever -> bigger weights. Measured,
-        // 96% of neurons saturated within 10-40 learning ticks at every
-        // learning rate tried (0.005 through 0.08; a lower rate only delayed
-        // it), and a saturated mesh represents nothing -- every region
-        // responded 1.0000 to every input, including inputs it had never seen.
-        //
-        // Subtracting rate*s_i^2*w is the standard local fix: it is still
-        // Hebbian and still only reads the two ends of the connection, but a
-        // weight stops growing once the receiver is loud, so the row settles
-        // at a finite length instead of running to the clamp.
-        const ojaDecay = rate * sid * sid;
-        const rowOffset = (i * D + d) * N;
+          const sid = si[d];
+          const rateSid = rate * sid;
+          // Oja's term. Plain Hebb (w += rate*s_i*s_j) only ever GROWS a weight
+          // whose two ends agree, and in an all-connected mesh that is a runaway:
+          // bigger weights -> bigger sums into tanh -> states pinned at +-1 ->
+          // the two ends agree perfectly and forever -> bigger weights. Measured,
+          // 96% of neurons saturated within 10-40 learning ticks at every
+          // learning rate tried (0.005 through 0.08; a lower rate only delayed
+          // it), and a saturated mesh represents nothing -- every region
+          // responded 1.0000 to every input, including inputs it had never seen.
+          //
+          // Subtracting rate*s_i^2*w is the standard local fix: it is still
+          // Hebbian and still only reads the two ends of the connection, but a
+          // weight stops growing once the receiver is loud, so the row settles
+          // at a finite length instead of running to the clamp.
+          const ojaDecay = rate * sid * sid;
+          const rowOffset = (i * D + d) * N;
 
-        // Unroll j loop from 0 to i by 4x manually with sequential index offsets
-        let j = 0;
-        const limit1 = i - 3;
-        let wdIdx = rowOffset;
-        for (; j < limit1; j += 4) {
-          const oldWd0 = connDiag[wdIdx];
-          const valWd0 = oldWd0 + rateSid * sjRow[j] - ojaDecay * oldWd0;
-          const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
-          connDiag[wdIdx] = newWd0;
-          const diffWd0 = newWd0 - oldWd0;
-          deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
+          // Unroll j loop from 0 to i by 4x manually with sequential index offsets
+          let j = 0;
+          const limit1 = i - 3;
+          let wdIdx = rowOffset;
+          for (; j < limit1; j += 4) {
+            const oldWd0 = connDiag[wdIdx];
+            const valWd0 = oldWd0 + rateSid * sjRow[j] - ojaDecay * oldWd0;
+            const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
+            connDiag[wdIdx] = newWd0;
+            const diffWd0 = newWd0 - oldWd0;
+            deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
 
-          const oldWs0 = connShift[wdIdx];
-          const valWs0 = oldWs0 + rateSid * sjShiftRow[j] - ojaDecay * oldWs0;
-          const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
-          connShift[wdIdx] = newWs0;
-          const diffWs0 = newWs0 - oldWs0;
-          deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
+            const oldWs0 = connShift[wdIdx];
+            const valWs0 = oldWs0 + rateSid * sjShiftRow[j] - ojaDecay * oldWs0;
+            const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
+            connShift[wdIdx] = newWs0;
+            const diffWs0 = newWs0 - oldWs0;
+            deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
 
-          const oldWd1 = connDiag[wdIdx + 1];
-          const valWd1 = oldWd1 + rateSid * sjRow[j + 1] - ojaDecay * oldWd1;
-          const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
-          connDiag[wdIdx + 1] = newWd1;
-          const diffWd1 = newWd1 - oldWd1;
-          deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
+            const oldWd1 = connDiag[wdIdx + 1];
+            const valWd1 = oldWd1 + rateSid * sjRow[j + 1] - ojaDecay * oldWd1;
+            const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
+            connDiag[wdIdx + 1] = newWd1;
+            const diffWd1 = newWd1 - oldWd1;
+            deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
 
-          const oldWs1 = connShift[wdIdx + 1];
-          const valWs1 = oldWs1 + rateSid * sjShiftRow[j + 1] - ojaDecay * oldWs1;
-          const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
-          connShift[wdIdx + 1] = newWs1;
-          const diffWs1 = newWs1 - oldWs1;
-          deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
+            const oldWs1 = connShift[wdIdx + 1];
+            const valWs1 = oldWs1 + rateSid * sjShiftRow[j + 1] - ojaDecay * oldWs1;
+            const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
+            connShift[wdIdx + 1] = newWs1;
+            const diffWs1 = newWs1 - oldWs1;
+            deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
 
-          const oldWd2 = connDiag[wdIdx + 2];
-          const valWd2 = oldWd2 + rateSid * sjRow[j + 2] - ojaDecay * oldWd2;
-          const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
-          connDiag[wdIdx + 2] = newWd2;
-          const diffWd2 = newWd2 - oldWd2;
-          deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
+            const oldWd2 = connDiag[wdIdx + 2];
+            const valWd2 = oldWd2 + rateSid * sjRow[j + 2] - ojaDecay * oldWd2;
+            const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
+            connDiag[wdIdx + 2] = newWd2;
+            const diffWd2 = newWd2 - oldWd2;
+            deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
 
-          const oldWs2 = connShift[wdIdx + 2];
-          const valWs2 = oldWs2 + rateSid * sjShiftRow[j + 2] - ojaDecay * oldWs2;
-          const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
-          connShift[wdIdx + 2] = newWs2;
-          const diffWs2 = newWs2 - oldWs2;
-          deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
+            const oldWs2 = connShift[wdIdx + 2];
+            const valWs2 = oldWs2 + rateSid * sjShiftRow[j + 2] - ojaDecay * oldWs2;
+            const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
+            connShift[wdIdx + 2] = newWs2;
+            const diffWs2 = newWs2 - oldWs2;
+            deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
 
-          const oldWd3 = connDiag[wdIdx + 3];
-          const valWd3 = oldWd3 + rateSid * sjRow[j + 3] - ojaDecay * oldWd3;
-          const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
-          connDiag[wdIdx + 3] = newWd3;
-          const diffWd3 = newWd3 - oldWd3;
-          deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
+            const oldWd3 = connDiag[wdIdx + 3];
+            const valWd3 = oldWd3 + rateSid * sjRow[j + 3] - ojaDecay * oldWd3;
+            const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
+            connDiag[wdIdx + 3] = newWd3;
+            const diffWd3 = newWd3 - oldWd3;
+            deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
 
-          const oldWs3 = connShift[wdIdx + 3];
-          const valWs3 = oldWs3 + rateSid * sjShiftRow[j + 3] - ojaDecay * oldWs3;
-          const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
-          connShift[wdIdx + 3] = newWs3;
-          const diffWs3 = newWs3 - oldWs3;
-          deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
+            const oldWs3 = connShift[wdIdx + 3];
+            const valWs3 = oldWs3 + rateSid * sjShiftRow[j + 3] - ojaDecay * oldWs3;
+            const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
+            connShift[wdIdx + 3] = newWs3;
+            const diffWs3 = newWs3 - oldWs3;
+            deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
 
-          wdIdx += 4;
+            wdIdx += 4;
+          }
+          for (; j < i; j++) {
+            const oldWd = connDiag[wdIdx];
+            const valWd = oldWd + rateSid * sjRow[j] - ojaDecay * oldWd;
+            const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
+            connDiag[wdIdx] = newWd;
+            const diffWd = newWd - oldWd;
+            deltaSum += diffWd < 0 ? -diffWd : diffWd;
+
+            const oldWs = connShift[wdIdx];
+            const valWs = oldWs + rateSid * sjShiftRow[j] - ojaDecay * oldWs;
+            const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
+            connShift[wdIdx] = newWs;
+            const diffWs = newWs - oldWs;
+            deltaSum += diffWs < 0 ? -diffWs : diffWs;
+            wdIdx++;
+          }
+
+          // Unroll j loop from i + 1 to N by 4x manually with sequential index offsets
+          let j2 = i + 1;
+          const limit2 = N - 3;
+          let wdIdx2 = rowOffset + j2;
+          for (; j2 < limit2; j2 += 4) {
+            const oldWd0 = connDiag[wdIdx2];
+            const valWd0 = oldWd0 + rateSid * sjRow[j2] - ojaDecay * oldWd0;
+            const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
+            connDiag[wdIdx2] = newWd0;
+            const diffWd0 = newWd0 - oldWd0;
+            deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
+
+            const oldWs0 = connShift[wdIdx2];
+            const valWs0 = oldWs0 + rateSid * sjShiftRow[j2] - ojaDecay * oldWs0;
+            const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
+            connShift[wdIdx2] = newWs0;
+            const diffWs0 = newWs0 - oldWs0;
+            deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
+
+            const oldWd1 = connDiag[wdIdx2 + 1];
+            const valWd1 = oldWd1 + rateSid * sjRow[j2 + 1] - ojaDecay * oldWd1;
+            const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
+            connDiag[wdIdx2 + 1] = newWd1;
+            const diffWd1 = newWd1 - oldWd1;
+            deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
+
+            const oldWs1 = connShift[wdIdx2 + 1];
+            const valWs1 = oldWs1 + rateSid * sjShiftRow[j2 + 1] - ojaDecay * oldWs1;
+            const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
+            connShift[wdIdx2 + 1] = newWs1;
+            const diffWs1 = newWs1 - oldWs1;
+            deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
+
+            const oldWd2 = connDiag[wdIdx2 + 2];
+            const valWd2 = oldWd2 + rateSid * sjRow[j2 + 2] - ojaDecay * oldWd2;
+            const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
+            connDiag[wdIdx2 + 2] = newWd2;
+            const diffWd2 = newWd2 - oldWd2;
+            deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
+
+            const oldWs2 = connShift[wdIdx2 + 2];
+            const valWs2 = oldWs2 + rateSid * sjShiftRow[j2 + 2] - ojaDecay * oldWs2;
+            const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
+            connShift[wdIdx2 + 2] = newWs2;
+            const diffWs2 = newWs2 - oldWs2;
+            deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
+
+            const oldWd3 = connDiag[wdIdx2 + 3];
+            const valWd3 = oldWd3 + rateSid * sjRow[j2 + 3] - ojaDecay * oldWd3;
+            const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
+            connDiag[wdIdx2 + 3] = newWd3;
+            const diffWd3 = newWd3 - oldWd3;
+            deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
+
+            const oldWs3 = connShift[wdIdx2 + 3];
+            const valWs3 = oldWs3 + rateSid * sjShiftRow[j2 + 3] - ojaDecay * oldWs3;
+            const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
+            connShift[wdIdx2 + 3] = newWs3;
+            const diffWs3 = newWs3 - oldWs3;
+            deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
+
+            wdIdx2 += 4;
+          }
+          for (; j2 < N; j2++) {
+            const oldWd = connDiag[wdIdx2];
+            const valWd = oldWd + rateSid * sjRow[j2] - ojaDecay * oldWd;
+            const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
+            connDiag[wdIdx2] = newWd;
+            const diffWd = newWd - oldWd;
+            deltaSum += diffWd < 0 ? -diffWd : diffWd;
+
+            const oldWs = connShift[wdIdx2];
+            const valWs = oldWs + rateSid * sjShiftRow[j2] - ojaDecay * oldWs;
+            const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
+            connShift[wdIdx2] = newWs;
+            const diffWs = newWs - oldWs;
+            deltaSum += diffWs < 0 ? -diffWs : diffWs;
+            wdIdx2++;
+          }
         }
-        for (; j < i; j++) {
-          const oldWd = connDiag[wdIdx];
-          const valWd = oldWd + rateSid * sjRow[j] - ojaDecay * oldWd;
-          const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
-          connDiag[wdIdx] = newWd;
-          const diffWd = newWd - oldWd;
-          deltaSum += diffWd < 0 ? -diffWd : diffWd;
 
-          const oldWs = connShift[wdIdx];
-          const valWs = oldWs + rateSid * sjShiftRow[j] - ojaDecay * oldWs;
-          const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
-          connShift[wdIdx] = newWs;
-          const diffWs = newWs - oldWs;
-          deltaSum += diffWs < 0 ? -diffWs : diffWs;
-          wdIdx++;
-        }
+        deltaSums[i] = deltaSum;
+      }
 
-        // Unroll j loop from i + 1 to N by 4x manually with sequential index offsets
-        let j2 = i + 1;
-        const limit2 = N - 3;
-        let wdIdx2 = rowOffset + j2;
-        for (; j2 < limit2; j2 += 4) {
-          const oldWd0 = connDiag[wdIdx2];
-          const valWd0 = oldWd0 + rateSid * sjRow[j2] - ojaDecay * oldWd0;
-          const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
-          connDiag[wdIdx2] = newWd0;
-          const diffWd0 = newWd0 - oldWd0;
-          deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
-
-          const oldWs0 = connShift[wdIdx2];
-          const valWs0 = oldWs0 + rateSid * sjShiftRow[j2] - ojaDecay * oldWs0;
-          const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
-          connShift[wdIdx2] = newWs0;
-          const diffWs0 = newWs0 - oldWs0;
-          deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
-
-          const oldWd1 = connDiag[wdIdx2 + 1];
-          const valWd1 = oldWd1 + rateSid * sjRow[j2 + 1] - ojaDecay * oldWd1;
-          const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
-          connDiag[wdIdx2 + 1] = newWd1;
-          const diffWd1 = newWd1 - oldWd1;
-          deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
-
-          const oldWs1 = connShift[wdIdx2 + 1];
-          const valWs1 = oldWs1 + rateSid * sjShiftRow[j2 + 1] - ojaDecay * oldWs1;
-          const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
-          connShift[wdIdx2 + 1] = newWs1;
-          const diffWs1 = newWs1 - oldWs1;
-          deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
-
-          const oldWd2 = connDiag[wdIdx2 + 2];
-          const valWd2 = oldWd2 + rateSid * sjRow[j2 + 2] - ojaDecay * oldWd2;
-          const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
-          connDiag[wdIdx2 + 2] = newWd2;
-          const diffWd2 = newWd2 - oldWd2;
-          deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
-
-          const oldWs2 = connShift[wdIdx2 + 2];
-          const valWs2 = oldWs2 + rateSid * sjShiftRow[j2 + 2] - ojaDecay * oldWs2;
-          const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
-          connShift[wdIdx2 + 2] = newWs2;
-          const diffWs2 = newWs2 - oldWs2;
-          deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
-
-          const oldWd3 = connDiag[wdIdx2 + 3];
-          const valWd3 = oldWd3 + rateSid * sjRow[j2 + 3] - ojaDecay * oldWd3;
-          const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
-          connDiag[wdIdx2 + 3] = newWd3;
-          const diffWd3 = newWd3 - oldWd3;
-          deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
-
-          const oldWs3 = connShift[wdIdx2 + 3];
-          const valWs3 = oldWs3 + rateSid * sjShiftRow[j2 + 3] - ojaDecay * oldWs3;
-          const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
-          connShift[wdIdx2 + 3] = newWs3;
-          const diffWs3 = newWs3 - oldWs3;
-          deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
-
-          wdIdx2 += 4;
-        }
-        for (; j2 < N; j2++) {
-          const oldWd = connDiag[wdIdx2];
-          const valWd = oldWd + rateSid * sjRow[j2] - ojaDecay * oldWd;
-          const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
-          connDiag[wdIdx2] = newWd;
-          const diffWd = newWd - oldWd;
-          deltaSum += diffWd < 0 ? -diffWd : diffWd;
-
-          const oldWs = connShift[wdIdx2];
-          const valWs = oldWs + rateSid * sjShiftRow[j2] - ojaDecay * oldWs;
-          const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
-          connShift[wdIdx2] = newWs;
-          const diffWs = newWs - oldWs;
-          deltaSum += diffWs < 0 ? -diffWs : diffWs;
-          wdIdx2++;
+      // Hold every weight ROW to unit length.
+      //
+      // Oja's per-weight decay is the right shape but it only normalises a row
+      // when the receiver is linear, and these receivers are tanh: s_i is the
+      // squashed output, not the sum that produced it, so the property it
+      // relies on does not hold and the row is free to keep growing in the
+      // direction learning keeps pushing it. That is what still saturated a
+      // long-lived mesh -- an aligned row of N weights each near 1 puts
+      // something of order N into tanh, every neuron pins at +-1, and every
+      // region then answers the same number to every input.
+      //
+      // Measured before this: separation between an input a region was trained
+      // on and one nothing had seen fell from 0.0152 to 0.0071 as the mesh
+      // saturated, while the absolute responses ballooned to 0.79. The
+      // capability-gap signal is exactly that separation, so a long-running
+      // agent quietly lost the ability to notice it was missing something.
+      //
+      // Normalising the row makes |sum| <= ||w||*||s|| = ||s|| by
+      // Cauchy-Schwarz, which with the 1/sqrt(N) already on the sum is O(1) for
+      // any neuron count. Only rows that have OVERGROWN are pulled back, so a
+      // fresh or lightly-trained network is left exactly as it was.
+      for (let i = 0; i < N; i++) {
+        // Only where learning is actually happening. Rescaling the row of a
+        // neuron pinned to a zero learning rate would move weights that are
+        // supposed to be frozen -- normalisation is part of the learning step,
+        // not something done to the network behind it.
+        if (rates[i] === 0) continue;
+        for (let d = 0; d < D; d++) {
+          const rowOffset = (i * D + d) * N;
+          let normDiag = 0;
+          let normShift = 0;
+          for (let j = 0; j < N; j++) {
+            const wd = connDiag[rowOffset + j];
+            const ws = connShift[rowOffset + j];
+            normDiag += wd * wd;
+            normShift += ws * ws;
+          }
+          if (normDiag > 1) {
+            const k = 1 / Math.sqrt(normDiag);
+            for (let j = 0; j < N; j++) connDiag[rowOffset + j] *= k;
+          }
+          if (normShift > 1) {
+            const k = 1 / Math.sqrt(normShift);
+            for (let j = 0; j < N; j++) connShift[rowOffset + j] *= k;
+          }
         }
       }
 
-      deltaSums[i] = deltaSum;
+      // Everything the hyperdimensional term introduced has to learn too. A
+      // per-connection bias that never moves is a constant; a per-neuron
+      // modulation variable that never moves means every neuron says the same
+      // fixed thing about every connection forever, which is a fancy way of
+      // saying nothing.
     }
 
-    // Hold every weight ROW to unit length.
-    //
-    // Oja's per-weight decay is the right shape but it only normalises a row
-    // when the receiver is linear, and these receivers are tanh: s_i is the
-    // squashed output, not the sum that produced it, so the property it
-    // relies on does not hold and the row is free to keep growing in the
-    // direction learning keeps pushing it. That is what still saturated a
-    // long-lived mesh -- an aligned row of N weights each near 1 puts
-    // something of order N into tanh, every neuron pins at +-1, and every
-    // region then answers the same number to every input.
-    //
-    // Measured before this: separation between an input a region was trained
-    // on and one nothing had seen fell from 0.0152 to 0.0071 as the mesh
-    // saturated, while the absolute responses ballooned to 0.79. The
-    // capability-gap signal is exactly that separation, so a long-running
-    // agent quietly lost the ability to notice it was missing something.
-    //
-    // Normalising the row makes |sum| <= ||w||*||s|| = ||s|| by
-    // Cauchy-Schwarz, which with the 1/sqrt(N) already on the sum is O(1) for
-    // any neuron count. Only rows that have OVERGROWN are pulled back, so a
-    // fresh or lightly-trained network is left exactly as it was.
-    for (let i = 0; i < N; i++) {
-      // Only where learning is actually happening. Rescaling the row of a
-      // neuron pinned to a zero learning rate would move weights that are
-      // supposed to be frozen -- normalisation is part of the learning step,
-      // not something done to the network behind it.
-      if (rates[i] === 0) continue;
-      for (let d = 0; d < D; d++) {
-        const rowOffset = (i * D + d) * N;
-        let normDiag = 0;
-        let normShift = 0;
-        for (let j = 0; j < N; j++) {
-          const wd = connDiag[rowOffset + j];
-          const ws = connShift[rowOffset + j];
-          normDiag += wd * wd;
-          normShift += ws * ws;
-        }
-        if (normDiag > 1) {
-          const k = 1 / Math.sqrt(normDiag);
-          for (let j = 0; j < N; j++) connDiag[rowOffset + j] *= k;
-        }
-        if (normShift > 1) {
-          const k = 1 / Math.sqrt(normShift);
-          for (let j = 0; j < N; j++) connShift[rowOffset + j] *= k;
-        }
-      }
-    }
-
-    // Everything the hyperdimensional term introduced has to learn too. A
-    // per-connection bias that never moves is a constant; a per-neuron
-    // modulation variable that never moves means every neuron says the same
-    // fixed thing about every connection forever, which is a fancy way of
-    // saying nothing.
     if (this.config.connectionBias) this.learnConnectionBias(rates);
     if (this.config.hyperGain !== 0 || this.config.hyperAdd !== 0) this.learnNetworkVariables(rates);
     if (this.config.waveGain !== 0) {
@@ -8596,6 +8607,9 @@ export interface HyperNativeKernels {
     connBiasRowSum: Float32Array | null, scale: Float32Array, gain: Float32Array, add: Float32Array, mean: Float32Array,
     waveTerm: Float32Array, next: Float32Array, drive: Float64Array, which: Int32Array, count: number, n: number, d: number,
     strength: number, invConnN: number, recordDrive: number, energy0: number): number;
+  /** applyWeightLearning's Oja update and row normalisation (absent in addons built before it). */
+  ojaLearn?(states: Float32Array, selfStates: Float32Array, connDiag: Float32Array, connShift: Float32Array,
+    rates: Float32Array, deltaSums: Float32Array, n: number, d: number, skipIdle: number): void;
 }
 
 let hyperNative: HyperNativeKernels | null = null;
