@@ -239,7 +239,8 @@ jobs:
           if (-not $exe) { throw 'the installer was not built' }
           Start-Process -FilePath $exe.FullName -Wait
           $dest = Join-Path $env:LOCALAPPDATA 'Programs\NeuroClaw'
-          if (-not (Test-Path (Join-Path $dest 'NeuroClaw.vbs'))) { throw 'installer did not install NeuroClaw.vbs' }
+          $log = Join-Path $env:TEMP 'NeuroClaw-install.log'
+          if (-not (Test-Path (Join-Path $dest 'NeuroClaw.vbs'))) { if (Test-Path $log) { Get-Content $log } else { 'the installer wrote no log, so install.ps1 never ran' }; throw 'installer did not install NeuroClaw.vbs' }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'NeuroClaw.lnk'))) { throw 'no Start menu entry was created' }
           node scripts/release/smoke-package.mjs (Join-Path $dest 'app') (Join-Path $dest 'runtime\node.exe')
           Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $dest 'uninstall.ps1') -Wait

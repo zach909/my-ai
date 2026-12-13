@@ -53,6 +53,7 @@ try {
   let a = launch();
   const first = await a.ready;
   check('engine starts and reports READY', /READY /.test(first), /FAILED.*/.exec(first)?.[0] ?? '');
+  if (!/READY /.test(first)) console.log(`--- launcher output (last 3000 chars) ---\n${first.slice(-3000) || '(nothing: it printed no output before it exited or the 100 s wait ran out)'}\n---`);
   if (/READY /.test(first)) {
     const status = await get('/api/status');
     check('/api/status answers as NeuroClaw', status.r.ok && JSON.parse(status.text).running === true);
