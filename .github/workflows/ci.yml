@@ -239,7 +239,8 @@ jobs:
           if (-not $exe) { throw 'the installer was not built' }
           Start-Process -FilePath $exe.FullName -Wait
           $dest = Join-Path $env:LOCALAPPDATA 'Programs\NeuroClaw'
-          if (-not (Test-Path (Join-Path $dest 'NeuroClaw.vbs'))) { throw 'installer did not install NeuroClaw.vbs' }
+          $log = Join-Path $env:TEMP 'NeuroClaw-install.log'
+          if (-not (Test-Path (Join-Path $dest 'NeuroClaw.vbs'))) { if (Test-Path $log) { Get-Content $log } else { 'the installer wrote no log, so install.ps1 never ran' }; throw 'installer did not install NeuroClaw.vbs' }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'NeuroClaw.lnk'))) { throw 'no Start menu entry was created' }
           node scripts/release/smoke-package.mjs (Join-Path $dest 'app') (Join-Path $dest 'runtime\node.exe')
           Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $dest 'uninstall.ps1') -Wait
@@ -306,6 +307,7 @@ jobs:
           app="$(mktemp -d)"
           ditto -x -k release-artifacts/neuroclaw-*-macos-*.zip "$app"
           res="$app/NeuroClaw.app/Contents/Resources"
+          "$res/runtime/node" --version || { echo "the bundled Node does not run (exit $?)"; codesign -dv --entitlements - "$res/runtime/node" 2>&1 || true; }
           node scripts/release/smoke-package.mjs "$res/app" "$res/runtime/node"
           codesign --verify --deep --strict "$app/NeuroClaw.app"
           hdiutil verify release-artifacts/neuroclaw-*-macos-*.dmg

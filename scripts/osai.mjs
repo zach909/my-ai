@@ -92,7 +92,11 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
 }
 
 import { fileURLToPath } from 'node:url';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths: Node gives import.meta.url with symlinks resolved, so started through a symlinked folder
+// (macOS's /var -> /private/var, a linked install) the plain comparison was false and the script silently did nothing.
+const realOrSame = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+if (process.argv[1] && realOrSame(process.argv[1]) === realOrSame(fileURLToPath(import.meta.url))) {
   main().then((code) => { process.exitCode = code; });
 }

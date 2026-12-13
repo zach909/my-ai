@@ -14,6 +14,10 @@ import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// These checks are about the mesh and the app around it, never the open model. Left on, the engine starts
+// downloading Qwen3 (639 MB) in the background and, once it lands mid-run, writes chat replies itself, so
+// checks on the mesh's reply (the memory grounding line, for one) passed or failed by download speed.
+process.env.NEUROCLAW_OPEN_MODEL ??= 'off';
 const ROOT = resolve(process.cwd(), 'dist');
 const load = (rel) => import(pathToFileURL(join(ROOT, rel)).href);
 

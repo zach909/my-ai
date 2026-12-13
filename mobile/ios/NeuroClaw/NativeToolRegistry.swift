@@ -212,7 +212,7 @@ enum NativeToolRegistry {
             return (403, ["error": "reminders_permission_denied", "status": eventLabel(status)])
         }
         return await withCheckedContinuation { continuation in
-            let predicate = incompleteOnly ? store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil) : store.predicateForReminders(in: nil)
+            let predicate = incompleteOnly ? store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil) : store.predicateForReminders(in: nil)
             store.fetchReminders(matching: predicate) { reminders in
                 let rows: [[String: Any]] = (reminders ?? []).prefix(200).map { reminder in
                     var row: [String: Any] = ["id": reminder.calendarItemIdentifier, "title": reminder.title ?? "", "completed": reminder.isCompleted]

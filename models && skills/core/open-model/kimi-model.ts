@@ -161,6 +161,8 @@ export class KimiLinearModel {
   private clock = 0;
   private ropeFreq: Float32Array | null = null;
   private cached: number[] = [];
+  /** Final state of the last piece run with logits (the loop skill reads it). */
+  private lastHidden: Float32Array | null = null;
   /**
    * Kimi's built-in memory (kimi-memory.ts, flag NEUROCLAW_KIMI_SNAPSHOT):
    * the model's own state after it read a short memory text, kept as a
@@ -645,6 +647,7 @@ export class KimiLinearModel {
     for (const skill of this.netSkills) if (skill.enabled && skill.side !== "in") for (const x of xs) skill.apply(x);
     if (this.capture) for (const x of xs) this.capture.push(x.slice());
     if (!wantLogits) return null;
+    this.lastHidden = xs[xs.length - 1];
     const v = new Float32Array(c.dim);
     this.rmsnorm(v, xs[xs.length - 1], this.outNorm);
     this.quantizeRow(v, 0, c.dim);
@@ -914,6 +917,8 @@ export class KimiLinearModel {
       }
       logits = this.forward([next], this.cached.length, true)!;
       this.cached.push(next);
+      // The loop skill (loop-skill.ts): a learned net skill reading Kimi's state decides when the reply is done.
+      if (o.loop && this.lastHidden && o.loop(this.lastHidden, out.length) === "stop") { stoppedBy = "end"; break; }
     }
     return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs, decodeMs: Date.now() - t1, stoppedBy };
   }
