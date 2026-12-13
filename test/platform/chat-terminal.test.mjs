@@ -124,6 +124,15 @@ test('a session sends with the chat so far, saves both sides, and /open carries 
   assert.match((await s.command({ name: 'nope', arg: '' }, off, 80)).map(stripAnsi).join('\n'), /No command \/nope/);
 });
 
+test('a stopped reply is left out of the chat and of Chat History', async () => {
+  const store = memStore();
+  const s = new ct.ChatSession({ status: () => '', store, async send() { return { text: 'unwanted' }; } });
+  const r = await s.send('tell me a long story', () => undefined, { cancelled: () => true });
+  assert.equal(r.ok, false);
+  assert.deepEqual(s.lines.map(l => l.role), ['user']);
+  assert.deepEqual(store.listThreads()[0].messages.map(m => m.content), ['tell me a long story']);
+});
+
 test('a failing turn is reported, not thrown', async () => {
   const s = new ct.ChatSession({ status: () => '', async send() { throw new Error('boom'); } });
   const r = await s.send('x', () => undefined);

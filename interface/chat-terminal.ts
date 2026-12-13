@@ -124,7 +124,8 @@ export function formatBody(text: string, width: number, p: Paint): string[] {
   const w = Math.max(20, width) - INDENT.length;
   const out: string[] = [];
   let fence: string | null = null;
-  for (const raw of text.replace(/\r/g, '').split('\n')) {
+  for (const line of text.replace(/\r/g, '').split('\n')) {
+    const raw = fence === null ? line.replace(/\s+$/, '') : line;
     const f = /^\s*```\s*([\w+-]*)/.exec(raw);
     if (f) {
       fence = fence === null ? (f[1] || 'text') : null;
@@ -138,6 +139,7 @@ export function formatBody(text: string, width: number, p: Paint): string[] {
         : p.on ? highlight(shown, fence) : shown));
       continue;
     }
+    if (!raw.trim()) { out.push(''); continue; }
     const h = /^(#{1,6})\s+(.*)$/.exec(raw);
     if (h) { for (const piece of wrap(h[2], w)) out.push(INDENT + paint(p, BOLD, piece)); continue; }
     const b = /^(\s*)[-*+]\s+(.*)$/.exec(raw);
@@ -355,12 +357,14 @@ export class ChatSession {
   }
 
   /** One turn. The person's message is kept and saved first; the reply after it. */
-  async send(text: string, onText: (t: string) => void, opts: { keepUser?: boolean } = {}): Promise<{ text: string; texting?: Texting | null; ok: boolean }> {
+  async send(text: string, onText: (t: string) => void, opts: { keepUser?: boolean; cancelled?: () => boolean } = {}): Promise<{ text: string; texting?: Texting | null; ok: boolean }> {
     const history = this.lines.slice(-12);
     if (!opts.keepUser) { const u: ChatLine = { role: 'user', content: text, timestamp: Date.now() }; this.lines.push(u); this.save(u); }
     try {
       const r = await this.deps.send(text, opts.keepUser ? history.slice(0, -1) : history, onText);
       const reply = (r.text ?? '').trim() || '(no reply)';
+      // A reply the person stopped is left out of the chat and of Chat History: they did not want it.
+      if (opts.cancelled?.()) return { text: reply, ok: false };
       const a: ChatLine = { role: 'assistant', content: reply, timestamp: Date.now() };
       this.lines.push(a); this.save(a);
       this.ideas = r.texting?.ideas?.length ? r.texting.ideas.slice(0, 4) : []; this.ideaAt = 0;
@@ -520,7 +524,7 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
       streamed += t;
       out(t.replace(/\r/g, '').replace(/\n/g, `\n${INDENT}`));
     };
-    const work = again ? chat.send(text, gotText, { keepUser: true }) : chat.send(text, gotText);
+    const work = chat.send(text, gotText, { keepUser: again, cancelled: () => cancelled });
     const r = await new Promise<{ text: string; texting?: Texting | null; ok: boolean } | null>(res => {
       stop = () => { cancelled = true; res(null); };
       work.then(res, (e) => res({ text: String(e), ok: false }));
@@ -528,9 +532,9 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
     clearInterval(spin);
     stop = null;
     if (!r) {
-      out(`${streamed ? '\n' : `\r\x1b[2K${label}\n`}${INDENT}${paint(p, DIM, '(stopped: the AI finishes this answer in the background and it is left out)')}\n\n`);
-      // The answer still lands in the chat when it comes; take it back out so the next turn does not build on it.
-      void work.then(() => { const last = chat.lines[chat.lines.length - 1]; if (last?.role === 'assistant') chat.lines.pop(); });
+      // The model cannot be interrupted mid-answer: it finishes in the background (the next message waits for it), and
+      // what it writes is left out of the chat.
+      out(`${streamed ? '\n' : `\r\x1b[2K${label}\n`}${INDENT}${paint(p, DIM, '(stopped: this answer is left out of the chat)')}\n\n`);
     } else {
       const body = r.ok ? formatBody(r.text, width(), p) : [`${INDENT}${paint(p, PAL.pink, r.text)}`];
       const extra = textingLines(r.texting, chat.lines, p);
@@ -630,9 +634,11 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
   return new Promise<number>(resolve => {
     let chain: Promise<void> = Promise.resolve();
     const onData = (chunk: string) => {
-      const keys = parseKeys(normaliseInput(chunk));
-      // Ctrl+C / Esc must reach a reply in progress at once, not wait behind it in the queue.
-      if (busy && keys.some(k => (k.ctrl && k.name === 'c') || k.name === 'escape')) stop?.();
+      let keys = parseKeys(normaliseInput(chunk));
+      // Ctrl+C / Esc must reach a reply in progress at once, not wait behind it in the queue; and having stopped the
+      // reply, it is used up (queued, it would then clear what was typed ahead, or arm quitting).
+      const isStop = (k: Key) => (k.ctrl && k.name === 'c') || k.name === 'escape';
+      if (busy && keys.some(isStop)) { stop?.(); keys = keys.filter(k => !isStop(k)); }
       chain = chain.then(async () => { for (const k of keys) { if (finished) return; await onKey(k); } }).catch(() => undefined);
     };
     const onResize = () => drawPrompt();
