@@ -38,7 +38,7 @@
  * Node built-ins only.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -390,7 +390,10 @@ function fatal(reason, logFile, noWindow) {
   process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths: Node gives import.meta.url with symlinks resolved, so started through a symlinked folder
+// (macOS's /var -> /private/var, a linked install) the plain comparison was false and the script silently did nothing.
+const realOrSame = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+if (process.argv[1] && realOrSame(process.argv[1]) === realOrSame(fileURLToPath(import.meta.url))) {
   // `sudo neuroclaw`: run as the person who typed sudo, never as root (scripts/sudo-drop.mjs).
   const sudo = await import('./sudo-drop.mjs').catch(() => null);
   sudo?.dropSudo(fileURLToPath(import.meta.url), process.argv.slice(2), '[neuroclaw]');
