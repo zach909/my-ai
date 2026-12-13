@@ -565,6 +565,10 @@ export class NeuroclawLLM {
             "You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing.",
             "Answer in plain text unless the person asks for code or a format.",
         ];
+        // A workbench turn (the terminal interface) sends its agent's rules and the project's instructions here, as
+        // rules, instead of pasted in front of the question where the model took them for the question itself.
+        if (typeof options.system === "string" && options.system.trim())
+            system.push(options.system.trim().slice(0, 2000));
         for (const skill of (options.promptingSkills ?? []).slice(0, 6)) {
             const text = `${skill?.title ?? skill?.name ?? ""}: ${skill?.description ?? ""}`.trim();
             if (text.length > 2)

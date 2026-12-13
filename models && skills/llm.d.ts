@@ -29,6 +29,8 @@ export interface GenerateOptions {
     temperature: number;
     /** Relevant prior conversation turns to ground the response in (Section 7). */
     memoryContext: string[];
+    /** Extra rules for the open model's system prompt (a workbench turn's agent rules and project instructions). */
+    system: string;
     /**
      * Prompting skills that apply to this prompt. Each is streamed through the
      * Zip Loop with the prompt, as prompting-skills/<name>/SKILL.txt.

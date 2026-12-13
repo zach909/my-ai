@@ -4,7 +4,8 @@
  * except the thin loop at the bottom can be tested with no terminal.
  *
  *   insert mode   type; Enter sends; `!cmd` runs a shell command (through the permission rules); `@` completes a file name
- *                 by fuzzy match; Tab completes or cycles the agent mode; pasting an image path attaches the image; Esc leaves
+ *                 by fuzzy match; Tab completes or cycles the agent mode; pasting an image path attaches the image; Esc leaves;
+ *                 /quit, /exit, quit or exit on its own quits
  *   normal mode   j/k or arrows scroll, g/G top/bottom, Ctrl-D/U half page, i/a insert, `:` command, `/` search, u undo, Ctrl-R redo, q quit
  *   command mode  :agent NAME  :undo  :redo  :rewind ID [code|conversation|both]  :fork  :sessions  :share  :diff ID  :quit
  *
@@ -168,6 +169,8 @@ export function reduce(s: TuiState, k: Key): { state: TuiState; effects: Effect[
   if (s.mode === 'insert') {
     if (k.name === 'escape') { n.mode = 'normal'; n.suggestions = []; }
     else if (k.name === 'enter') {
+      // `/quit`, `/exit`, `quit` or `exit` on its own leaves, as in any chat program: it was sent to the agent as a message.
+      if (/^(?:\/?(?:quit|exit)|\/q)$/i.test(n.input.trim())) { effects.push({ type: 'quit' }); return { state: n, effects }; }
       if (n.suggestions.length) { n = complete(n); }
       else if (n.input.trim() && !s.busy) {
         const text = n.input.trim();

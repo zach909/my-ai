@@ -217,6 +217,9 @@ test('terminal interface: modes, sending, shell passthrough, agent cycling, scro
   assert.deepEqual(TUI.reduce(typed(TUI.reduce(s, key('char', { ch: ':' })).state, 'q'), key('enter')).effects, [{ type: 'quit' }]);
   assert.deepEqual(TUI.reduce(s, key('char', { ch: 'u' })).effects, [{ type: 'command', name: 'undo', args: [] }]);
   assert.deepEqual(TUI.reduce(s, key('c', { ctrl: true })).effects, [{ type: 'quit' }]);
+  // Typed in the message box, the usual ways out of a chat program quit instead of going to the AI as a message.
+  for (const word of ['/quit', '/exit', 'quit', 'exit', 'EXIT', '/q', ' /quit ']) assert.deepEqual(TUI.reduce(typed(TUI.initialState(), word), key('enter')).effects, [{ type: 'quit' }], word);
+  for (const text of ['quit smoking tips', 'how do I exit vim', 'q']) assert.equal(TUI.reduce(typed(TUI.initialState(), text), key('enter')).effects[0].type, 'send', text);
 });
 
 test('terminal interface: @ completes files by fuzzy match, a pasted image path attaches, approvals take y or n, busy blocks sending', () => {
@@ -296,6 +299,15 @@ test('the service: a safe workspace is chosen, the engine message is bounded, re
   const call = (name) => ({ system: '', history: [], prompt: 'p', agent: A.BUILTIN_AGENTS.find((a) => a.name === name) });
   await ex(call('plan')); await ex(call('explore')); await ex(call('build')); await ex(call('general'));
   assert.deepEqual(used, ['text', 'text', 'act', 'act']);
+  // The act path gets the turn in parts: plugins and intent read the request alone (AGENTS.md's "web search through ..."
+  // sent every message to the Research plugin), and the model is told it has no tools here, so it cannot claim it made a change.
+  const seen = [];
+  const ex2 = SV.engineExecutor(() => ({ act: async (m, turn) => { seen.push({ m, turn }); return 'a'; }, text: async () => 't' }));
+  await ex2({ system: 'RULES: web search through SearXNG', history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }, { role: 'system', content: 'summary' }], prompt: 'write a poem', agent: A.BUILTIN_AGENTS.find((a) => a.name === 'build') });
+  assert.equal(seen[0].turn.request, 'write a poem');
+  assert.ok(seen[0].m.includes('RULES') && seen[0].m.endsWith('write a poem'), 'the composed message is still there for callers that use it');
+  assert.ok(seen[0].turn.system.startsWith(SV.NO_TOOLS_NOTE) && seen[0].turn.system.includes('RULES'));
+  assert.deepEqual(seen[0].turn.history, [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }]);
   await assert.rejects(SV.engineExecutor(() => null)(call('build')), /not reachable/);
   removeDir(proj);
 });
