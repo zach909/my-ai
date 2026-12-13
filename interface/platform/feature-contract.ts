@@ -67,6 +67,18 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/agent-tools.test.mjs')],
   },
   {
+    id: 'agent-autonomy', title: 'Ideas, texting and autonomy', description: 'The harness beyond answering: KOS tools (apps, AI OS layers, Agent Bridge plans, read-only kos commands); texting (the AI reacts, replies to a message, sends more than one message); Ideas (three things you might say next, tap to use, thumbs feed the watcher); an agenda the AI keeps for itself with chained follow-up tasks; a small watcher network that scores what happens (and the calendar and unread mail) against what you want; invisible triggers planted in the always-on mapper; three levels (ask, auto check by the security model, full control); a stop switch; an audit log behind a quiet dot (Ctrl+Alt+L) with a daily digest; behaviour profiles (work, chill) by time or app; and snapshots that grow a recent memory into the open model\'s weights. Autonomy is off by default: NEUROCLAW_AUTONOMY=1.',
+    implementation: ['interface/workbench/kos-tools.ts', 'interface/workbench/chat-tools.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/dial-profiles.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'models && skills/core/open-model/open-brain.ts'],
+    routes: ['POST /api/chat/ideas', 'GET /api/autonomy', 'POST /api/autonomy', 'GET /api/dials/profiles', 'POST /api/dials/profiles'],
+    needs: ENGINE, tests: [n('test/platform/harness-autonomy.test.mjs'), n('test/platform/harness-ui.test.mjs')],
+  },
+  {
+    id: 'agent-expand', title: 'Expandable harness, passwords, context cleaner, self-improvement', description: 'The AI makes its own tools (a template, one shell command, an https read, or a chain of existing tools; anything that runs a command or reads the web waits for Accept), colour skins (no blue, readable), SVG pictures (plain shapes only) and connectors (tool servers, after Accept). A password keeper, encrypted on this computer, makes strong passwords and types a login only into a window that names the site; the AI never sees a password, and any that turns up in a tool result is blanked out. A context cleaner takes repeats, thinking and old tool output out of what the model reads and folds old turns into a summary. Self-improvement runs a frozen suite of ten jobs and keeps a change to the agent\'s own guidance only when it passes more jobs on every seed; the improved agent proposes the next change. With NEUROCLAW_TOOL_ZIP=1 every tool and plugin call\'s input and response go into the Zip Loop\'s plugins/ folder.',
+    implementation: ['models && skills/core/tool-zip.ts', 'interface/workbench/extensions.ts', 'interface/workbench/passwords.ts', 'interface/workbench/context-cleaner.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/harness-config.ts', 'interface/harness-ui.ts', 'interface/web-server.ts'],
+    routes: ['GET /api/extensions', 'POST /api/extensions', 'GET /api/passwords', 'POST /api/passwords', 'GET /api/self-improve', 'POST /api/self-improve'],
+    needs: ENGINE, tests: [n('test/platform/harness-expand.test.mjs'), n('test/platform/harness-ui.test.mjs')],
+  },
+  {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a typing bubble, read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
     implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts'],
     routes: [],
