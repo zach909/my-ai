@@ -5291,6 +5291,11 @@ async function main() {
   // scratch directory with asking turned off for just those two, as a person would in Settings. The person's
   // real safety settings are never read or written.
   process.env.CORONA_SAFETY_FILE = join(generatedScratchDir, 'tool-safety.json');
+  // These suites check the mesh's own replies (grounding markers, self-heal on prediction surprise). The web backend
+  // starts downloading the open model in the background, and whether it is ready by the time a check runs depended on
+  // the runner's network speed: on a fast download the model wrote the reply and three checks failed, on a slow one
+  // they passed. The open model is tested in test/platform; here it stays off unless the run asks for it.
+  process.env.NEUROCLAW_OPEN_MODEL ??= 'off';
   const { setAsk } = await load('models && skills/core/tool-safety.js');
   for (const id of ['skill-maker', 'plugin-maker']) setAsk(id, false);
 
