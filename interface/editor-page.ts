@@ -23,46 +23,46 @@ export const EDITOR_PAGE = `<!DOCTYPE html>
 <title>Editor</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin:0; min-height:100vh; background:#110c0e; color:#f8ede9; }
+  body { margin:0; min-height:100vh; background:#0e0e0e; color:#f0f0f0; }
   main { position:relative; z-index:1; max-width:1200px; margin:0 auto; padding:24px 14px 80px; display:grid; gap:16px;
          grid-template-columns:minmax(0,300px) minmax(0,1fr); align-items:start; }
   @media (max-width:820px) { main { grid-template-columns:minmax(0,1fr); } }
   h1 { font-size:22px; margin:4px 6px 0; grid-column:1/-1; }
   section { padding:18px 20px; }
-  a { color:#efd0c8; }
-  .dim { color:rgba(248,237,233,.62); font-size:13px; }
+  a { color:#d8d8d8; }
+  .dim { color:rgba(240,240,240,.62); font-size:13px; }
   #files { max-height:70vh; overflow:auto; margin-top:10px; }
   .file { display:block; width:100%; text-align:left; padding:7px 12px; margin:3px 0; border-radius:999px; font-size:13px; cursor:pointer;
-          color:inherit; background:rgba(255,240,232,.05); border:1px solid rgba(255,228,218,.12); overflow-wrap:anywhere; font:inherit; font-size:13px; }
-  .file:hover { background:rgba(227,169,157,.16); }
-  .file.sel { border-color:rgba(227,169,157,.55); background:rgba(227,169,157,.14); }
-  .chip { display:inline-block; padding:2px 10px; margin-left:6px; border-radius:999px; font-size:12px; border:1px solid rgba(255,228,218,.2);
-          background:rgba(255,238,230,.07); color:rgba(248,237,233,.62); }
+          color:inherit; background:rgba(244,244,244,.05); border:1px solid rgba(235,235,235,.12); overflow-wrap:anywhere; font:inherit; font-size:13px; }
+  .file:hover { background:rgba(185,185,185,.16); }
+  .file.sel { border-color:rgba(185,185,185,.55); background:rgba(185,185,185,.14); }
+  .chip { display:inline-block; padding:2px 10px; margin-left:6px; border-radius:999px; font-size:12px; border:1px solid rgba(235,235,235,.2);
+          background:rgba(242,242,242,.07); color:rgba(240,240,240,.62); }
   .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
   .grow { flex:1 1 160px; min-width:0; }
   .ok { color:#8fe3a8; } .err { color:#ff9aa8; }
   .pane { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
   .pane.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
   @media (max-width:820px) { .pane.two { grid-template-columns:minmax(0,1fr); } }
-  .code { display:flex; border-radius:24px; overflow:hidden; border:1px solid rgba(255,228,218,.2); background:rgba(0,0,0,.28); }
-  .gutter { margin:0; padding:12px 8px 12px 14px; text-align:right; color:rgba(248,237,233,.35); user-select:none; overflow:hidden;
+  .code { display:flex; border-radius:24px; overflow:hidden; border:1px solid rgba(235,235,235,.2); background:rgba(0,0,0,.28); }
+  .gutter { margin:0; padding:12px 8px 12px 14px; text-align:right; color:rgba(240,240,240,.35); user-select:none; overflow:hidden;
             font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; white-space:pre; }
-  textarea.ta { flex:1; min-width:0; min-height:420px; max-height:70vh; padding:12px 14px; border:0; outline:0; resize:vertical; background:transparent; color:#f8ede9;
+  textarea.ta { flex:1; min-width:0; min-height:420px; max-height:70vh; padding:12px 14px; border:0; outline:0; resize:vertical; background:transparent; color:#f0f0f0;
                 font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; white-space:pre; overflow:auto; tab-size:2; }
-  .tree { border-radius:24px; border:1px solid rgba(255,228,218,.2); background:rgba(0,0,0,.2); padding:12px 14px; max-height:70vh; overflow:auto; font-size:13px; }
-  .tree .node { margin:4px 0 4px 14px; } .tree .k { color:#efd0c8; margin-right:6px; }
-  .tree input[type=text], .tree input[type=number] { font:inherit; color:inherit; background:rgba(255,238,230,.07); border:1px solid rgba(255,228,218,.2);
+  .tree { border-radius:24px; border:1px solid rgba(235,235,235,.2); background:rgba(0,0,0,.2); padding:12px 14px; max-height:70vh; overflow:auto; font-size:13px; }
+  .tree .node { margin:4px 0 4px 14px; } .tree .k { color:#d8d8d8; margin-right:6px; }
+  .tree input[type=text], .tree input[type=number] { font:inherit; color:inherit; background:rgba(242,242,242,.07); border:1px solid rgba(235,235,235,.2);
                 border-radius:999px; padding:3px 10px; min-width:80px; max-width:100%; }
-  .tree input[type=checkbox] { accent-color:#e3a99d; }
-  .tree summary { cursor:pointer; } .tree .tp { color:rgba(248,237,233,.45); font-size:12px; margin-left:6px; }
-  .md { border-radius:24px; border:1px solid rgba(255,228,218,.2); background:rgba(0,0,0,.2); padding:12px 18px; max-height:70vh; overflow:auto; font-size:14px; line-height:1.55; }
-  .md h1,.md h2,.md h3 { margin:12px 0 6px; } .md code { background:rgba(255,238,230,.1); border-radius:8px; padding:1px 6px; }
+  .tree input[type=checkbox] { accent-color:#b9b9b9; }
+  .tree summary { cursor:pointer; } .tree .tp { color:rgba(240,240,240,.45); font-size:12px; margin-left:6px; }
+  .md { border-radius:24px; border:1px solid rgba(235,235,235,.2); background:rgba(0,0,0,.2); padding:12px 18px; max-height:70vh; overflow:auto; font-size:14px; line-height:1.55; }
+  .md h1,.md h2,.md h3 { margin:12px 0 6px; } .md code { background:rgba(242,242,242,.1); border-radius:8px; padding:1px 6px; }
   .md pre { background:rgba(0,0,0,.35); border-radius:18px; padding:10px 14px; overflow:auto; } .md p { margin:6px 0; } .md li { margin:2px 0; }
-  .diff { border-radius:24px; border:1px solid rgba(255,228,218,.2); background:rgba(0,0,0,.28); max-height:46vh; overflow:auto; padding:8px 0;
+  .diff { border-radius:24px; border:1px solid rgba(235,235,235,.2); background:rgba(0,0,0,.28); max-height:46vh; overflow:auto; padding:8px 0;
           font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   .dl { display:flex; white-space:pre-wrap; overflow-wrap:anywhere; padding:0 14px; }
-  .dl b { flex:none; width:2.6em; font-weight:400; color:rgba(248,237,233,.35); user-select:none; }
-  .dl.add { background:rgba(143,227,168,.13); } .dl.del { background:rgba(255,154,168,.13); } .dl.gap { color:rgba(248,237,233,.35); }
+  .dl b { flex:none; width:2.6em; font-weight:400; color:rgba(240,240,240,.35); user-select:none; }
+  .dl.add { background:rgba(143,227,168,.13); } .dl.del { background:rgba(255,154,168,.13); } .dl.gap { color:rgba(240,240,240,.35); }
   #find { max-width:200px; }
 </style>
 </head>

@@ -13,7 +13,7 @@ export const LEARN_TASK_PAGE = String.raw`<!DOCTYPE html>
 <title>Learn a task</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin:0; min-height:100vh; background:#110c0e; color:#f8ede9; font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  body { margin:0; min-height:100vh; background:#0e0e0e; color:#f0f0f0; font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; }
   main { position:relative; z-index:2; max-width:980px; margin:0 auto; padding:28px 16px 60px; display:grid; gap:14px; }
   h1 { font-size:22px; margin:6px 8px 0; }
   .panel { padding:20px 22px; border-radius:32px; }
@@ -22,10 +22,10 @@ export const LEARN_TASK_PAGE = String.raw`<!DOCTYPE html>
   label { font-size:13px; display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; }
   #reports { display:grid; gap:8px; }
   .row { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:12px 16px; border-radius:24px; cursor:pointer;
-         background:rgba(255,240,232,.05); border:1px solid rgba(255,228,218,.14); transition:background .25s ease, transform .25s cubic-bezier(.34,1.56,.64,1); }
-  .row:hover { background:rgba(255,240,232,.1); transform:translateY(-1px); }
-  .row.sel { border-color:rgba(227,169,157,.5); }
-  .tag { font-size:12px; padding:3px 10px; border-radius:999px; border:1px solid rgba(255,228,218,.2); white-space:nowrap; }
+         background:rgba(244,244,244,.05); border:1px solid rgba(235,235,235,.14); transition:background .25s ease, transform .25s cubic-bezier(.34,1.56,.64,1); }
+  .row:hover { background:rgba(244,244,244,.1); transform:translateY(-1px); }
+  .row.sel { border-color:rgba(185,185,185,.5); }
+  .tag { font-size:12px; padding:3px 10px; border-radius:999px; border:1px solid rgba(235,235,235,.2); white-space:nowrap; }
   .tag.installed { color:#8fe3a8; border-color:rgba(143,227,168,.45); }
   .tag.not-installed { color:#ff9aa8; border-color:rgba(255,154,168,.45); }
   #report { white-space:pre-wrap; font-size:14px; line-height:1.55; margin:0; font-family:inherit; }

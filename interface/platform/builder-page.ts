@@ -12,8 +12,8 @@ export function builderPage(): string {
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: linear-gradient(135deg, #110c0e 0%, #1b1216 100%);
-    color: #f8ede9;
+    background: linear-gradient(135deg, #0e0e0e 0%, #151515 100%);
+    color: #f0f0f0;
     font-family: ui-rounded, system-ui, sans-serif;
     font-size: 16px;
     line-height: 1.5;
@@ -26,28 +26,28 @@ export function builderPage(): string {
   h1 {
     font-size: 1.5rem;
     margin: 0 0 24px;
-    color: #efd0c8;
+    color: #d8d8d8;
   }
   .tabs {
     display: flex;
     gap: 8px;
     margin-bottom: 24px;
-    border-bottom: 1px solid rgba(227,169,157, 0.2);
+    border-bottom: 1px solid rgba(185,185,185, 0.2);
     flex-wrap: wrap;
   }
   .tab-button {
     padding: 12px 16px;
     background: transparent;
     border: none;
-    color: rgba(248, 237, 233, 0.62);
+    color: rgba(240, 240, 240, 0.62);
     font-family: inherit;
     font-size: 1rem;
     cursor: pointer;
     border-bottom: 2px solid transparent;
   }
   .tab-button.active {
-    color: #efd0c8;
-    border-bottom-color: #e3a99d;
+    color: #d8d8d8;
+    border-bottom-color: #b9b9b9;
   }
   .tab-content {
     display: none;
@@ -66,19 +66,19 @@ export function builderPage(): string {
     }
   }
   .card {
-    background: rgba(227,169,157, 0.08);
-    border: 1px solid rgba(227,169,157, 0.2);
+    background: rgba(185,185,185, 0.08);
+    border: 1px solid rgba(185,185,185, 0.2);
     border-radius: 12px;
     padding: 20px;
   }
   .card h2 {
     margin: 0 0 12px;
     font-size: 1.1rem;
-    color: #efd0c8;
+    color: #d8d8d8;
   }
   .card p {
     margin: 0 0 16px;
-    color: rgba(248, 237, 233, 0.75);
+    color: rgba(240, 240, 240, 0.75);
     font-size: 0.95rem;
   }
   .form-group {
@@ -87,15 +87,15 @@ export function builderPage(): string {
   label {
     display: block;
     margin-bottom: 8px;
-    color: #efd0c8;
+    color: #d8d8d8;
     font-size: 0.95rem;
   }
   input, textarea {
     width: 100%;
     padding: 10px 12px;
-    background: rgba(248, 237, 233, 0.05);
-    border: 1px solid rgba(227,169,157, 0.3);
-    color: #f8ede9;
+    background: rgba(240, 240, 240, 0.05);
+    border: 1px solid rgba(185,185,185, 0.3);
+    color: #f0f0f0;
     border-radius: 8px;
     font-family: inherit;
     font-size: 0.95rem;
@@ -106,9 +106,9 @@ export function builderPage(): string {
     font-family: 'Courier New', monospace;
   }
   button {
-    background: rgba(227,169,157, 0.16);
-    border: 1px solid rgba(227,169,157, 0.5);
-    color: #efd0c8;
+    background: rgba(185,185,185, 0.16);
+    border: 1px solid rgba(185,185,185, 0.5);
+    color: #d8d8d8;
     padding: 10px 20px;
     border-radius: 999px;
     font-family: inherit;
@@ -118,18 +118,18 @@ export function builderPage(): string {
     margin-right: 8px;
   }
   button:hover {
-    background: rgba(227,169,157, 0.24);
+    background: rgba(185,185,185, 0.24);
   }
   .info {
-    background: rgba(227,169,157, 0.04);
-    border-left: 3px solid #e3a99d;
+    background: rgba(185,185,185, 0.04);
+    border-left: 3px solid #b9b9b9;
     padding: 16px;
     border-radius: 4px;
     margin-bottom: 24px;
   }
   .info p {
     margin: 0;
-    color: rgba(248, 237, 233, 0.75);
+    color: rgba(240, 240, 240, 0.75);
     font-size: 0.95rem;
   }
 </style>
@@ -218,7 +218,7 @@ export function builderPage(): string {
   function setResult(text, isError) {
     var box = document.getElementById('build-result');
     box.textContent = text;
-    box.style.color = isError ? '#e3a99d' : '';
+    box.style.color = isError ? '#b9b9b9' : '';
   }
 
   async function saveExtension() {
@@ -264,7 +264,7 @@ export function builderPage(): string {
       }));
     } catch (e) {
       var err = h('div', 'Could not load extensions: ' + e.message);
-      err.style.color = '#e3a99d';
+      err.style.color = '#b9b9b9';
       list.replaceChildren(err);
     }
   }

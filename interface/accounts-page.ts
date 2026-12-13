@@ -15,27 +15,27 @@ export const ACCOUNTS_PAGE = `<!DOCTYPE html>
 <title>Accounts</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin:0; min-height:100vh; background:#110c0e; color:#f8ede9; }
+  body { margin:0; min-height:100vh; background:#0e0e0e; color:#f0f0f0; }
   main { position:relative; z-index:1; max-width:560px; margin:0 auto; padding:40px 16px 80px; display:grid; grid-template-columns:minmax(0,1fr); gap:18px; }
   h1 { font-size:22px; margin:6px 6px 0; }
   h2 { font-size:17px; margin:0 0 4px; }
   section { padding:24px 26px; }
   p { margin:6px 0 12px; font-size:14px; line-height:1.5; }
-  a { color:#efd0c8; }
+  a { color:#d8d8d8; }
   .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
   .row > .grow { flex:1 1 160px; min-width:0; }
   .item { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:10px 14px; margin:8px 0;
-          background:rgba(255,240,232,.06); border:1px solid rgba(255,228,218,.14); border-radius:24px; font-size:14px; }
+          background:rgba(244,244,244,.06); border:1px solid rgba(235,235,235,.14); border-radius:24px; font-size:14px; }
   .item > div:first-child { min-width:0; overflow-wrap:anywhere; }
-  .item small { display:block; color:rgba(248,237,233,.62); }
+  .item small { display:block; color:rgba(240,240,240,.62); }
   .item.gone { opacity:.55; }
   .btns { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
-  .chip { display:inline-block; padding:2px 10px; margin-left:6px; border-radius:999px; font-size:12px; border:1px solid rgba(255,228,218,.2); background:rgba(255,238,230,.07); color:rgba(248,237,233,.62); }
-  .chip.hot { color:#efd0c8; border-color:rgba(227,169,157,.5); }
+  .chip { display:inline-block; padding:2px 10px; margin-left:6px; border-radius:999px; font-size:12px; border:1px solid rgba(235,235,235,.2); background:rgba(242,242,242,.07); color:rgba(240,240,240,.62); }
+  .chip.hot { color:#d8d8d8; border-color:rgba(185,185,185,.5); }
   .err { color:#ff9aa8; } .on { color:#8fe3a8; }
   #msg { min-height:20px; margin:0 8px; font-size:14px; }
   label.chk { display:inline-flex; gap:6px; align-items:center; font-size:14px; }
-  input[type=checkbox] { accent-color:#e3a99d; }
+  input[type=checkbox] { accent-color:#b9b9b9; }
   [hidden] { display:none !important; }
 </style>
 </head>

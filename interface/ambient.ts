@@ -20,56 +20,56 @@
  */
 
 export const AMBIENT_CSS = String.raw`
-:root { --nc-bg: #110c0e; --nc-bg-2: #1b1216; --nc-accent: #e3a99d; --nc-accent-soft: #efd0c8; --nc-ink: #f8ede9; --nc-line: rgba(255, 228, 218, 0.2); }
+:root { --nc-bg: #0e0e0e; --nc-bg-2: #151515; --nc-accent: #b9b9b9; --nc-accent-soft: #d8d8d8; --nc-ink: #f0f0f0; --nc-line: rgba(235, 235, 235, 0.2); }
 html { background: radial-gradient(120% 90% at 50% 40%, var(--nc-bg-2) 0%, var(--nc-bg) 70%) fixed, var(--nc-bg) !important; }
 body { background: transparent !important; }
 #nc-ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 #nc-ambient canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 #nc-ambient .nc-a { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.5; }
-#nc-ambient .nc-a1 { width: 46vmax; height: 46vmax; left: -12vmax; top: -14vmax; background: radial-gradient(circle, rgba(214,150,138, 0.55), transparent 65%); animation: nc-drift-a 19s ease-in-out infinite alternate; }
-#nc-ambient .nc-a2 { width: 40vmax; height: 40vmax; right: -14vmax; bottom: -12vmax; background: radial-gradient(circle, rgba(226,190,170, 0.4), transparent 65%); animation: nc-drift-b 23s ease-in-out infinite alternate; }
-#nc-ambient .nc-a3 { width: 30vmax; height: 30vmax; left: 38%; top: 55%; background: radial-gradient(circle, rgba(236, 110, 140, 0.32), transparent 65%); animation: nc-drift-c 17s ease-in-out infinite alternate; }
+#nc-ambient .nc-a1 { width: 46vmax; height: 46vmax; left: -12vmax; top: -14vmax; background: radial-gradient(circle, rgba(168,168,168, 0.55), transparent 65%); animation: nc-drift-a 19s ease-in-out infinite alternate; }
+#nc-ambient .nc-a2 { width: 40vmax; height: 40vmax; right: -14vmax; bottom: -12vmax; background: radial-gradient(circle, rgba(198,198,198, 0.4), transparent 65%); animation: nc-drift-b 23s ease-in-out infinite alternate; }
+#nc-ambient .nc-a3 { width: 30vmax; height: 30vmax; left: 38%; top: 55%; background: radial-gradient(circle, rgba(151, 151, 151, 0.32), transparent 65%); animation: nc-drift-c 17s ease-in-out infinite alternate; }
 /* Ready-made pieces for stand-alone pages (class="nc-soft" on <body>): the same glass, buttons and inputs as the terminal page. */
 .nc-soft { color: var(--nc-ink); font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-.nc-glass { background: rgba(255, 240, 232, 0.08); border: 1px solid var(--nc-line); border-radius: 32px; backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 90px rgba(214,150,138, 0.12); }
-.nc-btn { font: inherit; font-weight: 700; color: var(--nc-ink); cursor: pointer; background: rgba(255, 238, 230, 0.07); border: 1px solid var(--nc-line); border-radius: 999px; padding: 9px 18px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 6px 16px rgba(0, 0, 0, 0.18); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s, border-color 0.2s; }
-.nc-btn:hover { background: rgba(255, 238, 230, 0.14); border-color: rgba(255, 228, 218, 0.4); transform: translateY(-2px) scale(1.03); }
+.nc-glass { background: rgba(244, 244, 244, 0.08); border: 1px solid var(--nc-line); border-radius: 32px; backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 90px rgba(168,168,168, 0.12); }
+.nc-btn { font: inherit; font-weight: 700; color: var(--nc-ink); cursor: pointer; background: rgba(242, 242, 242, 0.07); border: 1px solid var(--nc-line); border-radius: 999px; padding: 9px 18px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 6px 16px rgba(0, 0, 0, 0.18); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s, border-color 0.2s; }
+.nc-btn:hover { background: rgba(242, 242, 242, 0.14); border-color: rgba(235, 235, 235, 0.4); transform: translateY(-2px) scale(1.03); }
 .nc-btn:active { transform: translateY(0) scale(0.95); }
 .nc-btn:disabled { opacity: 0.5; cursor: default; transform: none; }
-.nc-btn.primary { color: var(--nc-accent-soft); background: rgba(227,169,157, 0.16); border-color: rgba(227,169,157, 0.5); box-shadow: 0 1px 0 rgba(255, 220, 208, 0.3) inset, 0 8px 22px rgba(214,150,138, 0.18); }
-.nc-btn.primary:hover { background: rgba(227,169,157, 0.28); border-color: rgba(227,169,157, 0.8); }
-.nc-input { font: inherit; color: var(--nc-ink); background: rgba(20, 12, 14, 0.4); border: 1px solid var(--nc-line); border-radius: 999px; padding: 10px 18px; outline: none; transition: border-color 0.2s, box-shadow 0.25s; }
-.nc-input::placeholder { color: rgba(248, 237, 233, 0.4); }
-.nc-input:focus { border-color: rgba(227,169,157, 0.7); box-shadow: 0 0 0 4px rgba(227,169,157, 0.14); }
-.nc-dim { color: rgba(248, 237, 233, 0.62); }
+.nc-btn.primary { color: var(--nc-accent-soft); background: rgba(185,185,185, 0.16); border-color: rgba(185,185,185, 0.5); box-shadow: 0 1px 0 rgba(229, 229, 229, 0.3) inset, 0 8px 22px rgba(168,168,168, 0.18); }
+.nc-btn.primary:hover { background: rgba(185,185,185, 0.28); border-color: rgba(185,185,185, 0.8); }
+.nc-input { font: inherit; color: var(--nc-ink); background: rgba(15, 15, 15, 0.4); border: 1px solid var(--nc-line); border-radius: 999px; padding: 10px 18px; outline: none; transition: border-color 0.2s, box-shadow 0.25s; }
+.nc-input::placeholder { color: rgba(240, 240, 240, 0.4); }
+.nc-input:focus { border-color: rgba(185,185,185, 0.7); box-shadow: 0 0 0 4px rgba(185,185,185, 0.14); }
+.nc-dim { color: rgba(240, 240, 240, 0.62); }
 
 /* The built dashboard (Tailwind tokens): same palette, see-through surfaces so the ring shows, rounder corners. */
 :root, .dark {
-  --background: oklch(14% .015 20 / .55); --foreground: oklch(95% .015 40);
-  --card: oklch(20% .02 20 / .55); --card-foreground: oklch(95% .015 40);
-  --popover: oklch(20% .02 20 / .94); --popover-foreground: oklch(95% .015 40);
-  --primary: oklch(78% .13 35); --primary-foreground: oklch(18% .03 20);
-  --secondary: oklch(28% .03 25 / .6); --secondary-foreground: oklch(88% .04 40);
-  --muted: oklch(22% .02 20 / .5); --muted-foreground: oklch(74% .025 40);
-  --accent: oklch(80% .11 55); --accent-foreground: oklch(18% .03 20);
-  --border: oklch(95% .03 40 / .16); --input: oklch(95% .03 40 / .16); --ring: oklch(78% .13 35);
-  --chart-1: oklch(78% .13 35); --chart-2: oklch(80% .11 55); --chart-3: oklch(72% .12 150); --chart-4: oklch(70% .13 10); --chart-5: oklch(76% .1 80);
-  --sidebar: oklch(13% .015 20 / .6); --sidebar-foreground: oklch(95% .015 40);
-  --sidebar-primary: oklch(78% .13 35); --sidebar-primary-foreground: oklch(18% .03 20);
-  --sidebar-accent: oklch(28% .03 25 / .6); --sidebar-accent-foreground: oklch(95% .015 40);
-  --sidebar-border: oklch(95% .03 40 / .16); --sidebar-ring: oklch(78% .13 35);
+  --background: oklch(14% 0 0 / .55); --foreground: oklch(95% 0 0);
+  --card: oklch(20% 0 0 / .55); --card-foreground: oklch(95% 0 0);
+  --popover: oklch(20% 0 0 / .94); --popover-foreground: oklch(95% 0 0);
+  --primary: oklch(78% 0 0); --primary-foreground: oklch(18% 0 0);
+  --secondary: oklch(28% 0 0 / .6); --secondary-foreground: oklch(88% 0 0);
+  --muted: oklch(22% 0 0 / .5); --muted-foreground: oklch(74% 0 0);
+  --accent: oklch(80% 0 0); --accent-foreground: oklch(18% 0 0);
+  --border: oklch(95% 0 0 / .16); --input: oklch(95% 0 0 / .16); --ring: oklch(78% 0 0);
+  --chart-1: oklch(86% 0 0); --chart-2: oklch(64% 0 0); --chart-3: oklch(72% .12 150); --chart-4: oklch(70% .13 10); --chart-5: oklch(76% .1 80);
+  --sidebar: oklch(13% 0 0 / .6); --sidebar-foreground: oklch(95% 0 0);
+  --sidebar-primary: oklch(78% 0 0); --sidebar-primary-foreground: oklch(18% 0 0);
+  --sidebar-accent: oklch(28% 0 0 / .6); --sidebar-accent-foreground: oklch(95% 0 0);
+  --sidebar-border: oklch(95% 0 0 / .16); --sidebar-ring: oklch(78% 0 0);
   --radius: 1.25rem;
 }
 .nc-agent-note { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2147483000; max-width: min(92vw, 520px);
   padding: 10px 20px; border-radius: 999px; font: 14px ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  color: #f8ede9; background: rgba(255,240,232,.08); border: 1px solid rgba(255,228,218,.2); -webkit-backdrop-filter: blur(26px) saturate(1.5);
-  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(214,150,138,.12); pointer-events: none; text-align: center;
+  color: #f0f0f0; background: rgba(244,244,244,.08); border: 1px solid rgba(235,235,235,.2); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(168,168,168,.12); pointer-events: none; text-align: center;
   animation: nc-note-in .7s cubic-bezier(.34,1.56,.64,1) both; }
 @keyframes nc-note-in { from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(.96); } }
 .nc-escape-note { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 2147483001; max-width: min(92vw, 560px);
   padding: 10px 20px; border-radius: 999px; font: 14px ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  color: #efd6d0; background: rgba(214,150,138,.22); border: 1px solid rgba(214,150,138,.55); -webkit-backdrop-filter: blur(26px) saturate(1.5);
-  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(214,150,138,.25); text-align: center;
+  color: #dddddd; background: rgba(168,168,168,.22); border: 1px solid rgba(168,168,168,.55); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(168,168,168,.25); text-align: center;
   animation: nc-note-in .5s cubic-bezier(.34,1.56,.64,1) both; }
 .nc-escape-note a { color: inherit; text-decoration: underline; }
 @keyframes nc-drift-a { to { transform: translate(14vmax, 10vmax) scale(1.2); } }
@@ -128,9 +128,9 @@ export const AMBIENT_JS = String.raw`(function () {
     var g = cv.getContext('2d');
     var mix = function (c) { return 'rgb(' + Math.min(255, Math.round(c[0] * b)) + ',' + Math.min(255, Math.round(c[1] * b)) + ',' + Math.min(255, Math.round(c[2] * b)) + ')'; };
     var grad = g.createRadialGradient(size * 0.44, size * 0.36, size * 0.02, size * 0.5, size * 0.5, size * 0.5);
-    grad.addColorStop(0, mix([250, 176, 154]));
-    grad.addColorStop(0.45, mix([242, 142, 120]));
-    grad.addColorStop(1, mix([170, 82, 68]));
+    grad.addColorStop(0, mix([236, 236, 236]));
+    grad.addColorStop(0.45, mix([212, 212, 212]));
+    grad.addColorStop(1, mix([120, 120, 120]));
     g.fillStyle = grad;
     g.beginPath(); g.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2); g.fill();
     return cv;
@@ -316,17 +316,17 @@ export const AMBIENT_JS = String.raw`(function () {
       var r = sl.r * (1 + (reduce ? 0 : Math.sin(t * 1.4 + ph) * 0.015));
       var glow = a ? (a.thinking ? 0.6 + (reduce ? 0 : Math.sin(t * 4 + ph) * 0.4) : a.working ? 0.3 + (reduce ? 0 : Math.sin(t * 2 + ph) * 0.15) : 0) : 0;
       var halo = ctx.createRadialGradient(x, y, r * 0.8, x, y, r * 1.25);
-      halo.addColorStop(0, 'rgba(255,138,112,' + (0.16 + glow * 0.16).toFixed(3) + ')'); halo.addColorStop(1, 'rgba(255,138,112,0)');
+      halo.addColorStop(0, 'rgba(170,170,170,' + (0.16 + glow * 0.16).toFixed(3) + ')'); halo.addColorStop(1, 'rgba(170,170,170,0)');
       ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 1.25, 0, 6.2832); ctx.fill();
       var core = ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.1, x, y, r);
-      core.addColorStop(0, 'rgb(96,50,52)'); core.addColorStop(0.6, 'rgb(44,22,26)'); core.addColorStop(1, 'rgb(26,13,16)');
+      core.addColorStop(0, 'rgb(64,64,64)'); core.addColorStop(0.6, 'rgb(29,29,29)'); core.addColorStop(1, 'rgb(17,17,17)');
       ctx.fillStyle = core; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
       if (a) {
         var fu = figureScale(r);
         drawShoggoth(x, y + figureLift(fu, tt), fu, 0, 1, tt);
         tips.push({ x: x, y: y - r, label: 'Hive agent · ' + a.name + (a.thinking ? ' (thinking)' : a.working ? ' (working)' : ''), kind: 'agent' });
       }
-      ctx.strokeStyle = 'rgba(255,196,180,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.stroke();
+      ctx.strokeStyle = 'rgba(212,212,212,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.stroke();
     }
     ctx.restore();
   }
@@ -381,7 +381,7 @@ export const AMBIENT_JS = String.raw`(function () {
   function drawShoggoth(x, y, u, crawl, alpha, tt) {
     if (alpha <= 0.01) return;
     var speed = 1.3 + crawl * 4.2, amp = 0.16 + crawl * 0.2;
-    var GREEN = 'rgb(141,178,127)', EDGE = '#110c0e', SPOT = '#f8ede9';
+    var GREEN = 'rgb(141,178,127)', EDGE = '#0e0e0e', SPOT = '#f0f0f0';
     ctx.save();
     ctx.globalAlpha *= alpha;
     ctx.translate(x, y);
@@ -548,12 +548,12 @@ export const AMBIENT_JS = String.raw`(function () {
       if (shHit[i]) shLife[i] -= dt * 2.2;
       if (rd > Math.hypot(W, H)) shLife[i] = 0;
       var al = clamp01(shLife[i]);
-      ctx.strokeStyle = 'rgba(242,142,120,' + (al * 0.55).toFixed(3) + ')'; ctx.lineWidth = 8;
+      ctx.strokeStyle = 'rgba(169,169,169,' + (al * 0.55).toFixed(3) + ')'; ctx.lineWidth = 8;
       ctx.beginPath(); ctx.moveTo(ox - (shX[i] - ox) * 2, oy - (shY[i] - oy) * 2); ctx.lineTo(shX[i], shY[i]); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,228,210,' + al.toFixed(3) + ')'; ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(234,234,234,' + al.toFixed(3) + ')'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(ox - (shX[i] - ox), oy - (shY[i] - oy)); ctx.lineTo(shX[i], shY[i]); ctx.stroke();
     }
-    ctx.fillStyle = 'rgb(255,214,170)';
+    ctx.fillStyle = 'rgb(221,221,221)';
     for (var s = 0; s < SPARKS; s++) {
       if (spLife[s] <= 0) continue;
       spLife[s] -= dt * 1.6; spX[s] += spVX[s] * dt; spY[s] += spVY[s] * dt; spVX[s] *= 0.96; spVY[s] *= 0.96;
@@ -565,14 +565,14 @@ export const AMBIENT_JS = String.raw`(function () {
 
   /* Space: a warm deep ground and a field of stars that stretch into streaks as the warp speeds up. */
   var STARS = 360, stX = new Float32Array(STARS), stY = new Float32Array(STARS), stZ = new Float32Array(STARS), stC = new Uint8Array(STARS);
-  var STAR_TONES = ['255,240,232', '239,208,200', '227,169,157', '255,196,150', '236,128,150'];
+  var STAR_TONES = ['242,242,242', '214,214,214', '185,185,185', '206,206,206', '160,160,160'];
   for (var q2 = 0; q2 < STARS; q2++) { stX[q2] = Math.random() * 2 - 1; stY[q2] = Math.random() * 2 - 1; stZ[q2] = Math.random(); stC[q2] = Math.floor(Math.random() * STAR_TONES.length); }
   var warpV = 0;
   function drawSpace(cx, cy, dt, alpha, speed) {
     warpV += (speed - warpV) * (1 - Math.exp(-dt * 3));
     ctx.globalAlpha = alpha;
     var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(W, H) * 0.6);
-    g.addColorStop(0, 'rgb(34,16,22)'); g.addColorStop(0.5, 'rgb(14,8,11)'); g.addColorStop(1, 'rgb(6,4,5)');
+    g.addColorStop(0, 'rgb(22,22,22)'); g.addColorStop(0.5, 'rgb(10,10,10)'); g.addColorStop(1, 'rgb(6,4,5)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     var F = Math.max(W, H) * 0.32, trail = 0.006 + warpV * 0.09, move = 0.04 + warpV * 1.9;
     ctx.lineCap = 'round';
@@ -589,7 +589,7 @@ export const AMBIENT_JS = String.raw`(function () {
     }
     if (warpV > 0.05) {
       var glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(W, H) * 0.45);
-      glow.addColorStop(0, 'rgba(236,128,150,' + (0.22 * warpV * alpha).toFixed(3) + ')'); glow.addColorStop(1, 'rgba(236,128,150,0)');
+      glow.addColorStop(0, 'rgba(163,163,163,' + (0.22 * warpV * alpha).toFixed(3) + ')'); glow.addColorStop(1, 'rgba(163,163,163,0)');
       ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
     }
     ctx.globalAlpha = 1;
@@ -600,7 +600,7 @@ export const AMBIENT_JS = String.raw`(function () {
     if (r < 0.5 || alpha <= 0.01) return;
     ctx.globalAlpha = alpha;
     var halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.2);
-    halo.addColorStop(0, 'rgba(255,170,150,.45)'); halo.addColorStop(1, 'rgba(255,170,150,0)');
+    halo.addColorStop(0, 'rgba(193,193,193,.45)'); halo.addColorStop(1, 'rgba(193,193,193,0)');
     ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.2832); ctx.fill();
     /* Seen from behind as it flies (⊙): the ring is a full circle round the sphere, turning in its own plane, with a
        few brighter beads so the turning reads. */
@@ -612,13 +612,13 @@ export const AMBIENT_JS = String.raw`(function () {
         if ((depth > 0) !== front) continue;
         var ex = Math.cos(a) * rr, ey = depth * rr * tilt;
         var lit = b % 16 < 2, k = 0.9;
-        ctx.fillStyle = lit ? 'rgba(255,226,210,' + k.toFixed(3) + ')' : 'rgb(' + Math.round(242 * k) + ',' + Math.round(142 * k) + ',' + Math.round(120 * k) + ')';
+        ctx.fillStyle = lit ? 'rgba(233,233,233,' + k.toFixed(3) + ')' : 'rgb(' + Math.round(196 * k) + ',' + Math.round(196 * k) + ',' + Math.round(196 * k) + ')';
         ctx.beginPath(); ctx.arc(x + ex * cr - ey * srt, y + ex * srt + ey * cr, bw * (lit ? 1.3 : 1), 0, 6.2832); ctx.fill();
       }
     }
     beads(false);
     var core = ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.1, x, y, r);
-    core.addColorStop(0, 'rgb(96,50,52)'); core.addColorStop(0.6, 'rgb(44,22,26)'); core.addColorStop(1, 'rgb(26,13,16)');
+    core.addColorStop(0, 'rgb(64,64,64)'); core.addColorStop(0.6, 'rgb(29,29,29)'); core.addColorStop(1, 'rgb(17,17,17)');
     ctx.fillStyle = core; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
     ctx.fillStyle = 'rgba(143,227,168,.75)'; ctx.beginPath(); ctx.arc(x, y + r * 0.05, r * 0.34, 0, 6.2832); ctx.fill();
     beads(true);
@@ -638,8 +638,8 @@ export const AMBIENT_JS = String.raw`(function () {
     cv.width = Math.round(titleW * DPR); cv.height = Math.round(titleH * DPR);
     g.scale(DPR, DPR); g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
     var fill = g.createLinearGradient(0, pad, 0, pad + fs);
-    fill.addColorStop(0, '#fff1ea'); fill.addColorStop(0.5, '#efd0c8'); fill.addColorStop(1, '#c98476');
-    g.shadowColor = 'rgba(227,169,157,.85)'; g.shadowBlur = fs * 0.35;
+    fill.addColorStop(0, '#f4f4f4'); fill.addColorStop(0.5, '#d8d8d8'); fill.addColorStop(1, '#979797');
+    g.shadowColor = 'rgba(185,185,185,.85)'; g.shadowBlur = fs * 0.35;
     g.fillStyle = fill; g.fillText('NeuroClaw', titleW / 2, titleH / 2);
     g.shadowBlur = 0; g.fillText('NeuroClaw', titleW / 2, titleH / 2);
     title = cv;
@@ -662,14 +662,14 @@ export const AMBIENT_JS = String.raw`(function () {
       /* The cord is a blur now: a faint spun shell where it sweeps. */
       var blur = ease(clamp01((p - 0.35) / 0.65)) * 0.35;
       var shell = ctx.createRadialGradient(cx, cy, ringR * 0.75, cx, cy, ringR * 1.08);
-      shell.addColorStop(0, 'rgba(242,142,120,0)'); shell.addColorStop(0.8, 'rgba(242,142,120,' + blur.toFixed(3) + ')'); shell.addColorStop(1, 'rgba(242,142,120,0)');
+      shell.addColorStop(0, 'rgba(169,169,169,0)'); shell.addColorStop(0.8, 'rgba(169,169,169,' + blur.toFixed(3) + ')'); shell.addColorStop(1, 'rgba(169,169,169,0)');
       ctx.fillStyle = shell; ctx.beginPath(); ctx.arc(cx, cy, ringR * 1.08, 0, 6.2832); ctx.fill();
     }
     if (ph === 'flat' && p > 0.4) {
       /* Edge on: one bright line that thins, then a point, then nothing. */
       var half = ringR * show.line, a = clamp01((p - 0.4) / 0.2);
       var line = ctx.createLinearGradient(cx - half, cy, cx + half, cy);
-      line.addColorStop(0, 'rgba(255,226,214,0)'); line.addColorStop(0.5, 'rgba(255,240,232,' + a.toFixed(3) + ')'); line.addColorStop(1, 'rgba(255,226,214,0)');
+      line.addColorStop(0, 'rgba(233,233,233,0)'); line.addColorStop(0.5, 'rgba(244,244,244,' + a.toFixed(3) + ')'); line.addColorStop(1, 'rgba(233,233,233,0)');
       ctx.fillStyle = line; ctx.fillRect(cx - half, cy - 1.5, half * 2, 3);
       if (p > 0.92) showFlash = Math.max(showFlash, 0.5);
     }
@@ -696,10 +696,10 @@ export const AMBIENT_JS = String.raw`(function () {
       wave += dt;
       var wr = wave * Math.max(W, H) * 1.2, wa = clamp01(1 - wave / 0.9);
       if (wave > 1) wave = -2;
-      if (wa > 0) { ctx.strokeStyle = 'rgba(255,214,196,' + (wa * 0.7).toFixed(3) + ')'; ctx.lineWidth = 3 + 14 * wa; ctx.beginPath(); ctx.arc(cx, cy, wr, 0, 6.2832); ctx.stroke(); }
+      if (wa > 0) { ctx.strokeStyle = 'rgba(224,224,224,' + (wa * 0.7).toFixed(3) + ')'; ctx.lineWidth = 3 + 14 * wa; ctx.beginPath(); ctx.arc(cx, cy, wr, 0, 6.2832); ctx.stroke(); }
     }
     if (showFlash > 0.01) {
-      ctx.fillStyle = 'rgba(255,232,222,' + (showFlash * 0.55).toFixed(3) + ')';
+      ctx.fillStyle = 'rgba(238,238,238,' + (showFlash * 0.55).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       showFlash *= Math.exp(-dt * 4);
     }
@@ -753,9 +753,9 @@ export const AMBIENT_JS = String.raw`(function () {
 
     /* No agent: only a hollow sphere is left. */
     if (agent.mode === 'gone') {
-      ctx.fillStyle = 'rgba(26,13,16,.55)';
+      ctx.fillStyle = 'rgba(17,17,17,.55)';
       ctx.beginPath(); ctx.arc(cx, cy, sr, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(227,169,157,.16)'; ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(185,185,185,.16)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(cx, cy, sr, 0, Math.PI * 2); ctx.stroke();
       return;
     }
@@ -800,8 +800,8 @@ export const AMBIENT_JS = String.raw`(function () {
     /* Glow behind the sphere */
     ctx.globalAlpha = ringAlpha * coreAlpha;
     var halo = ctx.createRadialGradient(cx, cy, sr * 0.8, cx, cy, sr * 1.5);
-    halo.addColorStop(0, 'rgba(214,150,138,' + (0.2 + energy * 0.12).toFixed(3) + ')');
-    halo.addColorStop(1, 'rgba(214,150,138,0)');
+    halo.addColorStop(0, 'rgba(168,168,168,' + (0.2 + energy * 0.12).toFixed(3) + ')');
+    halo.addColorStop(1, 'rgba(168,168,168,0)');
     ctx.fillStyle = halo;
     ctx.beginPath(); ctx.arc(cx, cy, sr * 1.5, 0, Math.PI * 2); ctx.fill();
 
@@ -816,9 +816,9 @@ export const AMBIENT_JS = String.raw`(function () {
 
     ctx.globalAlpha = ringAlpha * coreAlpha;
     var core = ctx.createRadialGradient(cx - sr * 0.28, cy - sr * 0.32, sr * 0.1, cx, cy, sr);
-    core.addColorStop(0, 'rgb(96,50,52)');
-    core.addColorStop(0.6, 'rgb(44,22,26)');
-    core.addColorStop(1, 'rgb(26,13,16)');
+    core.addColorStop(0, 'rgb(64,64,64)');
+    core.addColorStop(0.6, 'rgb(29,29,29)');
+    core.addColorStop(1, 'rgb(17,17,17)');
     ctx.fillStyle = core;
     ctx.beginPath(); ctx.arc(cx, cy, sr, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
@@ -838,8 +838,8 @@ export const AMBIENT_JS = String.raw`(function () {
     if (!figureDone) figure();
     if (flash > 0.01) {
       var fl = ctx.createRadialGradient(cx + off, cy, 0, cx + off, cy, sr * 1.3);
-      fl.addColorStop(0, 'rgba(255,226,214,' + (flash * 0.55).toFixed(3) + ')');
-      fl.addColorStop(1, 'rgba(227,169,157,0)');
+      fl.addColorStop(0, 'rgba(233,233,233,' + (flash * 0.55).toFixed(3) + ')');
+      fl.addColorStop(1, 'rgba(185,185,185,0)');
       ctx.fillStyle = fl;
       ctx.beginPath(); ctx.arc(cx + off, cy, sr * 1.3, 0, Math.PI * 2); ctx.fill();
       flash *= Math.exp(-dt * 5);
@@ -924,7 +924,7 @@ export function injectAmbient(html: string): string {
   if (!/<link[^>]+rel=["']manifest["']/i.test(out)) extra.push('<link rel="manifest" href="/manifest.webmanifest">');
   if (!/<meta[^>]+name=["']viewport["']/i.test(out)) extra.push('<meta name="viewport" content="width=device-width, initial-scale=1">');
   if (/<meta[^>]+name=["']theme-color["']/i.test(out)) out = out.replace(/(<meta[^>]+name=["']theme-color["'][^>]*content=["'])#[0-9a-fA-F]{6}(["'])/i, '$1#110c0e$2');
-  else extra.push('<meta name="theme-color" content="#110c0e">');
+  else extra.push('<meta name="theme-color" content="#0e0e0e">');
   const head = link + extra.join('');
   if (/<\/head>/i.test(out)) out = out.replace(/<\/head>/i, `${head}</head>`);
   else if (/<body[\s>]/i.test(out)) out = out.replace(/<body/i, `${head}<body`);
