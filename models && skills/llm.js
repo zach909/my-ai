@@ -617,6 +617,8 @@ export class NeuroclawLLM {
             const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
                 ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}),
+                // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
+                ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });
             this.lastOpenModelRun = { model: brain.getStatus().model, ...run };
             // Every turn may end up in a snapshot: memory grown into the weights, not kept in the context.
