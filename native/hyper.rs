@@ -421,6 +421,191 @@ fn grouped_dot(x: &[f32], w: &[f32]) -> f64 {
     sum
 }
 
+/// The Hebbian (Oja) weight update and the row normalisation of
+/// `applyWeightLearning` (onebrain.ts), for every receiver at once.
+///
+/// For receiver i with rate r, dimension d, sender j != i:
+///   w' = clamp(w + r*s_i[d]*s[d][j] - r*s_i[d]^2*w, -2, 2)   (connDiag; connShift reads s[d-1])
+///   delta[i] += |w' - w|   (Diag then Shift for each j, j ascending, as the TS)
+/// then every row whose squared length is above 1 is scaled back to length 1.
+/// `self_states` is [neuron][dim] (each neuron's own state, as the TS reads it).
+/// Receivers are independent, so big meshes split them across threads.
+#[allow(clippy::too_many_arguments)]
+pub fn oja_learn(sh: Shape, states: &[f32], self_states: &[f32], conn_diag: &mut [f32], conn_shift: &mut [f32],
+                 rates: &[f32], delta_sums: &mut [f32], skip_idle: bool) {
+    let (n, dd) = (sh.n, sh.d);
+    let dn = dd * n;
+    let one = |i: usize, cd: &mut [f32], cs: &mut [f32]| -> f32 {
+        let rate = rates[i] as f64;
+        let mut delta = 0f64;
+        if !(skip_idle && rate == 0.0) {
+            let si = &self_states[i * dd..i * dd + dd];
+            for d in 0..dd {
+                let sj = &states[d * n..d * n + n];
+                let src = (d + dd - 1) % dd;
+                let sjs = &states[src * n..src * n + n];
+                let sid = si[d] as f64;
+                let rate_sid = rate * sid;
+                let oja = rate * sid * sid;
+                let wd = &mut cd[d * n..d * n + n];
+                let ws = &mut cs[d * n..d * n + n];
+                for j in 0..n {
+                    if j == i {
+                        continue;
+                    }
+                    let old = wd[j] as f64;
+                    let v = old + rate_sid * sj[j] as f64 - oja * old;
+                    let new = if v < -2.0 { -2.0 } else if v > 2.0 { 2.0 } else { v };
+                    wd[j] = new as f32;
+                    delta += (new - old).abs();
+                    let old = ws[j] as f64;
+                    let v = old + rate_sid * sjs[j] as f64 - oja * old;
+                    let new = if v < -2.0 { -2.0 } else if v > 2.0 { 2.0 } else { v };
+                    ws[j] = new as f32;
+                    delta += (new - old).abs();
+                }
+            }
+        }
+        // the row normalisation (its own pass in the TS, after every receiver's update;
+        // rows of other receivers are untouched by this one, so doing it here is the same)
+        if rate != 0.0 {
+            for d in 0..dd {
+                for w in [&mut cd[d * n..d * n + n], &mut cs[d * n..d * n + n]] {
+                    let mut norm = 0f64;
+                    for &v in w.iter() {
+                        norm += v as f64 * v as f64;
+                    }
+                    if norm > 1.0 {
+                        let k = 1.0 / norm.sqrt();
+                        for v in w.iter_mut() {
+                            *v = (*v as f64 * k) as f32;
+                        }
+                    }
+                }
+            }
+        }
+        delta as f32
+    };
+    let threads = threads_for(n * dn);
+    if threads <= 1 {
+        for i in 0..n {
+            let (cd, cs) = (&mut conn_diag[i * dn..(i + 1) * dn], &mut conn_shift[i * dn..(i + 1) * dn]);
+            delta_sums[i] = one(i, cd, cs);
+        }
+        return;
+    }
+    let per = (n + threads - 1) / threads;
+    let one = &one;
+    std::thread::scope(|scope| {
+        for (t, ((cd, cs), ds)) in conn_diag[..n * dn].chunks_mut(per * dn).zip(conn_shift[..n * dn].chunks_mut(per * dn))
+            .zip(delta_sums[..n].chunks_mut(per)).enumerate() {
+            scope.spawn(move || {
+                for (h, out) in ds.iter_mut().enumerate() {
+                    let i = t * per + h;
+                    *out = one(i, &mut cd[h * dn..(h + 1) * dn], &mut cs[h * dn..(h + 1) * dn]);
+                }
+            });
+        }
+    });
+}
+
+/// The wave inputs one tick of settle() reads for every receiver.
+pub struct WaveIn<'a> {
+    pub prev_wave_re: &'a [f32],
+    pub prev_wave_im: &'a [f32],
+    pub conn_gain: &'a [f32],
+    pub conn_cos: &'a [f32],
+    pub conn_sin: &'a [f32],
+    pub sender_gain: &'a [f32],
+    pub net_weight_re: &'a [f32],
+    pub net_weight_im: &'a [f32],
+    pub net_bias_re: &'a [f32],
+    pub net_bias_im: &'a [f32],
+    pub conn_bias_re: &'a [f32],
+    pub conn_bias_im: &'a [f32],
+    pub conn_shift: &'a [f32],
+    pub wave_bin: &'a [i32],
+    pub prev_pool_re: &'a [f32],
+    pub prev_pool_im: &'a [f32],
+    pub bins: usize,
+}
+
+/// What each receiver hears along its connections (settle()'s wave block, the
+/// N*N part): every sender's wave edited by the connection and multiplied in,
+/// the size kept in logs. `out[4i..4i+4]` = running product re, im, sum of log
+/// magnitudes, count. The nth root and everything per neuron stay in the TS.
+///
+/// Same arithmetic in the same order as the TS. The one call that can differ is
+/// the log: this is the C library's, which is what Bun's Math.log is too, so
+/// under Bun it is identical; Node's Math.log is V8's own and is off in the last
+/// bit for about one value in ten.
+pub fn wave_hear(n: usize, w: &WaveIn, out: &mut [f64]) {
+    let one = |i: usize, o: &mut [f64]| {
+        let row = i * n;
+        let (nwr, nwi) = (w.net_weight_re[i] as f64, w.net_weight_im[i] as f64);
+        let (nbr, nbi) = (w.net_bias_re[i] as f64, w.net_bias_im[i] as f64);
+        let (mut hr, mut hi, mut lm, mut count) = (1f64, 0f64, 0f64, 0f64);
+        for k in 0..n {
+            if k == i {
+                continue;
+            }
+            let in_re = w.prev_wave_re[k] as f64;
+            let in_im = w.prev_wave_im[k] as f64;
+            let gain = w.conn_gain[row + k] as f64;
+            let own_re = gain * w.conn_cos[row + k] as f64;
+            let own_im = gain * w.conn_sin[row + k] as f64;
+            let share = w.sender_gain[k] as f64;
+            let weight_re = own_re + nwr * share;
+            let weight_im = own_im + nwi * share;
+            let bias_re = w.conn_bias_re[row + k] as f64 + nbr * share;
+            let bias_im = w.conn_bias_im[row + k] as f64 + nbi * share;
+            let edit_re = weight_re + bias_re;
+            let edit_im = weight_im + bias_im;
+            let mut re = edit_re * in_re - edit_im * in_im;
+            let mut im = edit_re * in_im + edit_im * in_re;
+            let shift = w.conn_shift[row + k] as f64;
+            if shift != 0.0 {
+                let b = w.wave_bin[k] as usize;
+                let nb = if b == 0 { w.bins - 1 } else { b - 1 };
+                re += shift * w.prev_pool_re[nb] as f64;
+                im += shift * w.prev_pool_im[nb] as f64;
+            }
+            let mag = (re * re + im * im).sqrt();
+            if mag > 0.0 {
+                lm += mag.ln();
+                let ur = re / mag;
+                let ui = im / mag;
+                let nr = hr * ur - hi * ui;
+                hi = hr * ui + hi * ur;
+                hr = nr;
+                count += 1.0;
+            }
+        }
+        o[0] = hr;
+        o[1] = hi;
+        o[2] = lm;
+        o[3] = count;
+    };
+    let threads = threads_for(n * n * 4);
+    if threads <= 1 {
+        for i in 0..n {
+            one(i, &mut out[i * 4..i * 4 + 4]);
+        }
+        return;
+    }
+    let per = (n + threads - 1) / threads;
+    let one = &one;
+    std::thread::scope(|scope| {
+        for (t, chunk) in out[..n * 4].chunks_mut(per * 4).enumerate() {
+            scope.spawn(move || {
+                for (h, o) in chunk.chunks_mut(4).enumerate() {
+                    one(t * per + h, o);
+                }
+            });
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
