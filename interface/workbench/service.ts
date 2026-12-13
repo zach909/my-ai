@@ -12,6 +12,7 @@ import { needsApproval, loadSafety, normalizeToolId, sharedToolGate } from '../.
 import { gateApprover, toolLoopExecutor, type PluginAccess } from './agent-executor.js';
 import type { ToolRequest } from './workbench.js';
 import type { Decision } from './permissions.js';
+import type { EngineTurn } from '../runner.js';
 
 /**
  * The folder the workbench treats as the project. Never a filesystem root or the home folder itself (every write under it
@@ -31,13 +32,16 @@ export function defaultWorkspace(env: NodeJS.ProcessEnv = process.env, cwd = pro
 
 /** Hands a turn's text to the engine. A read-only agent gets the text-only path, so it cannot use a tool at all. */
 export interface Engine {
-  act(message: string): Promise<string>;
+  /** `turn` is `message` in parts (the request, the rules, the last turns), so routing and the model read the request itself. */
+  act(message: string, turn?: EngineTurn): Promise<string>;
   text(message: string): Promise<string>;
   /** NeuroClaw's plugins, for the agent tool harness's use_plugin tool (agent-executor.ts). */
   plugins?: PluginAccess;
 }
 
 const SYSTEM_CAP = 2000;
+export const NO_TOOLS_NOTE = 'You have no tools in this conversation: you cannot read or change files or run commands. Never say you did. '
+  + 'Answer what the person says; when they ask for a change, say what you would change and how.';
 const HISTORY_MSGS = 6;
 const HISTORY_CHARS = 500;
 
@@ -58,7 +62,13 @@ export function engineExecutor(engine: () => Engine | null): Executor {
     const e = engine();
     if (!e) throw new Error('The engine is not reachable from here.');
     const message = composeMessage(call);
-    return READ_ONLY(call.agent.tools) ? e.text(message) : e.act(message);
+    if (READ_ONLY(call.agent.tools)) return e.text(message);
+    // This path has no tools (the agent tool harness, NEUROCLAW_AGENT_TOOLS=1, is the one with tools), so the model is
+    // told so: given "make the change and verify it" and no tools, it answered "hello" with a change it never made.
+    const system = [NO_TOOLS_NOTE, call.system.trim().slice(0, SYSTEM_CAP)].filter(Boolean).join('\n\n');
+    const history = call.history.filter(m => m.role === 'user' || m.role === 'assistant').slice(-HISTORY_MSGS)
+      .map(m => ({ role: m.role, content: m.content.replace(/\s+/g, ' ').slice(0, HISTORY_CHARS) }));
+    return e.act(message, { request: call.prompt, system, history });
   };
 }
 

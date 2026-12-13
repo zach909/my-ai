@@ -317,7 +317,10 @@ export class PluginRegistry {
     const intentToPlugins: Record<string, string[]> = {
       ...{
         command: ['tools', 'self-heal', 'terminal', 'file-system'],
-        creation: ['skill-maker', 'plugin-maker', 'wiki', 'file-system', 'browser'],
+        // Not skill-maker or plugin-maker: both answer ANY text (they always make something), so "write a haiku about
+        // rain" came back as a generated skill file instead of a haiku. dispatch() puts them back when the message
+        // names a skill, plugin or extension; skill-creation / extension-creation reach them directly.
+        creation: ['wiki', 'file-system', 'browser'],
         // skill-maker always succeeds (even on empty input, it returns a
         // usage message rather than null), so the generic "creation" bucket
         // above can never actually reach plugin-maker regardless of caller

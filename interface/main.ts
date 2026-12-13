@@ -193,17 +193,26 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
   const { defaultWorkspace, engineExecutor, toolGateVerdict } = await import('./workbench/service.js');
   const needsEngine = mode === 'run' || mode === 'tui';
   const { agentToolsOn, pluginAccessFrom, toolLoopExecutor } = await import('./workbench/agent-executor.js');
-  let engine: { act(m: string): Promise<string>; text(m: string): Promise<string> } | null = null;
+  let engine: { act(m: string, turn?: import('./runner.js').EngineTurn): Promise<string>; text(m: string): Promise<string> } | null = null;
   let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
   if (needsEngine) {
     const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
     const runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
-    engine = { act: (m) => runner.generate(m), text: (m) => runner.generateText(m) };
+    engine = { act: (m, turn) => runner.generate(m, undefined, undefined, undefined, undefined, undefined, undefined, turn), text: (m) => runner.generateText(m) };
     plugins = pluginAccessFrom(pluginRegistry);
-    // The agent tool harness (NEUROCLAW_AGENT_TOOLS=1) needs the open model loaded before the first turn.
-    if (agentToolsOn()) {
+    // The open model writes the replies, here exactly as in the window. This path never loaded it unless the agent tool
+    // harness was on, so the terminal interface (what `npm run app` falls back to with no window) always answered from
+    // the untrained mesh: "one brain has nothing trained to say here yet". Weights already on disk are loaded before
+    // the first turn; in the terminal interface, weights still to download come in the background (quietly: the terminal interface owns the
+    // screen) and replies use the model once it is ready. NEUROCLAW_OPEN_MODEL=off still turns it off.
+    {
       const { openBrain } = await import('../models && skills/core/open-model/open-brain.js');
-      await openBrain().prepare({ log: (line) => process.stderr.write(`[open model] ${line}\n`) }).catch(() => false);
+      const log = (line: string) => process.stderr.write(`[open model] ${line}\n`);
+      const loaded = await openBrain().prepare({ allowDownload: false, log }).catch(() => false);
+      if (!loaded && openBrain().getStatus().state !== 'off') {
+        if (agentToolsOn()) await openBrain().prepare({ log }).catch(() => false);
+        else if (mode === 'tui') { log('not on this computer yet: getting it in the background; replies come from the mesh until it is ready'); void openBrain().prepare({}).catch(() => false); }
+      }
     }
   }
   const approveRef: { fn: ((req: { tool: string; target?: string }, why: string) => Promise<boolean>) | null } = { fn: null };
