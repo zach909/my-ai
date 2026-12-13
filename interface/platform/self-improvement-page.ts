@@ -12,8 +12,8 @@ export function selfImprovementPage(): string {
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: linear-gradient(135deg, #110c0e 0%, #1b1216 100%);
-    color: #f8ede9;
+    background: linear-gradient(135deg, #0e0e0e 0%, #151515 100%);
+    color: #f0f0f0;
     font-family: ui-rounded, system-ui, sans-serif;
     font-size: 16px;
     line-height: 1.5;
@@ -26,28 +26,28 @@ export function selfImprovementPage(): string {
   h1 {
     font-size: 1.5rem;
     margin: 0 0 24px;
-    color: #efd0c8;
+    color: #d8d8d8;
   }
   .tabs {
     display: flex;
     gap: 8px;
     margin-bottom: 24px;
-    border-bottom: 1px solid rgba(227,169,157, 0.2);
+    border-bottom: 1px solid rgba(185,185,185, 0.2);
     flex-wrap: wrap;
   }
   .tab-button {
     padding: 12px 16px;
     background: transparent;
     border: none;
-    color: rgba(248, 237, 233, 0.62);
+    color: rgba(240, 240, 240, 0.62);
     font-family: inherit;
     font-size: 1rem;
     cursor: pointer;
     border-bottom: 2px solid transparent;
   }
   .tab-button.active {
-    color: #efd0c8;
-    border-bottom-color: #e3a99d;
+    color: #d8d8d8;
+    border-bottom-color: #b9b9b9;
   }
   .tab-content {
     display: none;
@@ -56,8 +56,8 @@ export function selfImprovementPage(): string {
     display: block;
   }
   .metric {
-    background: rgba(227,169,157, 0.08);
-    border: 1px solid rgba(227,169,157, 0.2);
+    background: rgba(185,185,185, 0.08);
+    border: 1px solid rgba(185,185,185, 0.2);
     border-radius: 12px;
     padding: 20px;
     margin-bottom: 16px;
@@ -65,42 +65,42 @@ export function selfImprovementPage(): string {
   .metric h2 {
     margin: 0 0 12px;
     font-size: 1.1rem;
-    color: #efd0c8;
+    color: #d8d8d8;
   }
   .metric-value {
     font-size: 2.5rem;
-    color: #e3a99d;
+    color: #b9b9b9;
     font-weight: 500;
     margin-bottom: 8px;
   }
   .metric-label {
-    color: rgba(248, 237, 233, 0.62);
+    color: rgba(240, 240, 240, 0.62);
     font-size: 0.95rem;
   }
   .progress-bar {
     width: 100%;
     height: 12px;
-    background: rgba(227,169,157, 0.1);
+    background: rgba(185,185,185, 0.1);
     border-radius: 6px;
     overflow: hidden;
     margin-top: 12px;
   }
   .progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, #e3a99d 0%, #efd0c8 100%);
+    background: linear-gradient(90deg, #b9b9b9 0%, #d8d8d8 100%);
     border-radius: 6px;
     transition: width 0.3s ease;
   }
   .info {
-    background: rgba(227,169,157, 0.04);
-    border-left: 3px solid #e3a99d;
+    background: rgba(185,185,185, 0.04);
+    border-left: 3px solid #b9b9b9;
     padding: 16px;
     border-radius: 4px;
     margin-bottom: 24px;
   }
   .info p {
     margin: 0;
-    color: rgba(248, 237, 233, 0.75);
+    color: rgba(240, 240, 240, 0.75);
     font-size: 0.95rem;
   }
   .grid {
@@ -114,25 +114,25 @@ export function selfImprovementPage(): string {
     }
   }
   .stat-box {
-    background: rgba(227,169,157, 0.06);
-    border: 1px solid rgba(227,169,157, 0.15);
+    background: rgba(185,185,185, 0.06);
+    border: 1px solid rgba(185,185,185, 0.15);
     border-radius: 8px;
     padding: 12px;
   }
   .stat-label {
-    color: rgba(248, 237, 233, 0.62);
+    color: rgba(240, 240, 240, 0.62);
     font-size: 0.85rem;
   }
   .stat-value {
-    color: #efd0c8;
+    color: #d8d8d8;
     font-size: 1.3rem;
     font-weight: 500;
     margin-top: 4px;
   }
   button {
-    background: rgba(227,169,157, 0.16);
-    border: 1px solid rgba(227,169,157, 0.5);
-    color: #efd0c8;
+    background: rgba(185,185,185, 0.16);
+    border: 1px solid rgba(185,185,185, 0.5);
+    color: #d8d8d8;
     padding: 10px 20px;
     border-radius: 999px;
     font-family: inherit;
@@ -140,7 +140,7 @@ export function selfImprovementPage(): string {
     font-size: 0.95rem;
   }
   button:hover {
-    background: rgba(227,169,157, 0.24);
+    background: rgba(185,185,185, 0.24);
   }
   button:disabled {
     opacity: 0.5;
@@ -153,13 +153,13 @@ export function selfImprovementPage(): string {
     justify-content: space-between;
     flex-wrap: wrap;
     padding: 10px 0;
-    border-top: 1px solid rgba(255, 228, 218, 0.2);
+    border-top: 1px solid rgba(235, 235, 235, 0.2);
   }
   .sd-row:first-of-type {
     border-top: none;
   }
   .sd-dim {
-    color: rgba(248, 237, 233, 0.62);
+    color: rgba(240, 240, 240, 0.62);
     font-size: 0.9rem;
   }
   .sd-line {
@@ -170,18 +170,18 @@ export function selfImprovementPage(): string {
     overflow-wrap: anywhere;
   }
   .sd-debugger {
-    background: rgba(227, 169, 157, 0.1);
-    border: 1px solid rgba(227, 169, 157, 0.25);
+    background: rgba(185, 185, 185, 0.1);
+    border: 1px solid rgba(185, 185, 185, 0.25);
   }
   .sd-critic {
-    background: rgba(255, 240, 232, 0.07);
-    border: 1px solid rgba(255, 228, 218, 0.2);
+    background: rgba(244, 244, 244, 0.07);
+    border: 1px solid rgba(235, 235, 235, 0.2);
   }
   .sd-who {
     font-size: 0.75rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: #e3a99d;
+    color: #b9b9b9;
     margin-right: 8px;
   }
   .sd-kept { color: #8fe3a8; }
@@ -273,7 +273,7 @@ export function selfImprovementPage(): string {
       var show = { overview: displayOverview, skills: displaySkills, reasoning: displayReasoning, history: displayHistory }[tab];
       target.innerHTML = show(data);
     } catch (e) {
-      target.innerHTML = '<div style="color: #e3a99d;">' + esc(e.message) + '</div>';
+      target.innerHTML = '<div style="color: #b9b9b9;">' + esc(e.message) + '</div>';
     }
   }
 

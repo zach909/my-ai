@@ -10,10 +10,10 @@
  */
 
 export const LED_PILL_CSS = String.raw`
-.nc-led { position: relative; display: block; width: 232px; height: 56px; margin: 0 auto; padding: 0; border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px; background: rgba(16, 10, 12, 0.72); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset, 0 18px 46px rgba(0, 0, 0, 0.45), 0 0 40px rgba(214, 150, 138, 0.16); cursor: pointer; overflow: hidden; transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s; }
-.nc-led:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 22px 52px rgba(0, 0, 0, 0.5), 0 0 56px rgba(214, 150, 138, 0.28); }
+.nc-led { position: relative; display: block; width: 232px; height: 56px; margin: 0 auto; padding: 0; border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 999px; background: rgba(12, 12, 12, 0.72); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset, 0 18px 46px rgba(0, 0, 0, 0.45), 0 0 40px rgba(168, 168, 168, 0.16); cursor: pointer; overflow: hidden; transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s; }
+.nc-led:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 22px 52px rgba(0, 0, 0, 0.5), 0 0 56px rgba(168, 168, 168, 0.28); }
 .nc-led:active { transform: scale(0.95); }
-.nc-led:focus-visible { outline: 2px solid rgba(227, 169, 157, 0.7); outline-offset: 3px; }
+.nc-led:focus-visible { outline: 2px solid rgba(185, 185, 185, 0.7); outline-offset: 3px; }
 .nc-led canvas { display: block; width: 100%; height: 100%; }
 @media (prefers-reduced-motion: reduce) { .nc-led, .nc-led:hover, .nc-led:active { transition: none; transform: none; } }
 `;
@@ -64,8 +64,8 @@ var ncLed = (function () {
       for (var r = 0; r < ROWS; r++) {
         for (var c = 0; c < COLS; c++) {
           var x = PAD_X + c * PITCH_X + PITCH_X / 2, y = PAD_Y + r * PITCH_Y + PITCH_Y / 2;
-          if (mask[r * COLS + c]) { g.fillStyle = 'rgba(239, 208, 200, 0.95)'; g.shadowColor = 'rgba(227, 169, 157, 0.9)'; g.shadowBlur = 4; }
-          else { g.fillStyle = 'rgba(255, 228, 218, 0.1)'; g.shadowBlur = 0; }
+          if (mask[r * COLS + c]) { g.fillStyle = 'rgba(216, 216, 216, 0.95)'; g.shadowColor = 'rgba(185, 185, 185, 0.9)'; g.shadowBlur = 4; }
+          else { g.fillStyle = 'rgba(235, 235, 235, 0.1)'; g.shadowBlur = 0; }
           g.beginPath(); g.arc(x, y, 1.25, 0, Math.PI * 2); g.fill();
         }
       }

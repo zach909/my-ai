@@ -190,7 +190,7 @@ export function renderTranscript(h: SessionHeader, messages: SessionMessage[]): 
     return `<section class="nc-glass msg ${m.role}"><h3>${escapeHtml(m.role)}</h3>${inner}</section>`;
   }).join('\n');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(redactSecrets(h.title))}</title>
-<style>.wrap{max-width:860px;margin:0 auto;padding:28px 16px 64px}.msg{margin:14px 0;padding:16px 22px;border-radius:32px}.msg h3{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#e3a99d}.text{line-height:1.55;word-break:break-word}
+<style>.wrap{max-width:860px;margin:0 auto;padding:28px 16px 64px}.msg{margin:14px 0;padding:16px 22px;border-radius:32px}.msg h3{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#b9b9b9}.text{line-height:1.55;word-break:break-word}
 pre.diff{margin:0;overflow:auto;font:12.5px ui-monospace,monospace}.diff .add{color:#8fe3a8}.diff .del{color:#ff9aa8}.note{opacity:.62;font-size:13px}</style></head>
 <body class="nc-soft"><div class="wrap"><h1>${escapeHtml(redactSecrets(h.title))}</h1><p class="note">A read-only copy of a conversation. Anything that looked like a password or key was removed.</p>${body}</div></body></html>`;
 }

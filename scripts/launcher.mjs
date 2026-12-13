@@ -69,7 +69,7 @@ function startingPageHtml() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>${LOOK_CSS}</style>
 <style>
-  body{box-sizing:border-box;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:#110c0e}
+  body{box-sizing:border-box;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:#0e0e0e}
   .card{max-width:420px;text-align:center;padding:28px 36px}
   h1{font-size:18px;margin:0 0 8px}
   p{font-size:13px;margin:0}
@@ -97,11 +97,11 @@ function fallbackPageHtml(command, reason) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>${LOOK_CSS}</style>
 <style>
-  body{box-sizing:border-box;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#110c0e}
+  body{box-sizing:border-box;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0e0e0e}
   .card{max-width:520px;padding:30px 34px}
   h1{font-size:20px;margin:0 0 8px}
   p{font-size:13px;line-height:1.5}
-  pre{background:rgba(20,12,14,.55);border:1px solid var(--nc-line);border-radius:22px;padding:14px 18px;
+  pre{background:rgba(15,15,15,.55);border:1px solid var(--nc-line);border-radius:22px;padding:14px 18px;
     font-size:13px;overflow-x:auto;user-select:all}
   .nc-btn{margin-top:10px;font-size:13px}
   .note{margin-top:18px;padding-top:14px;border-top:1px solid var(--nc-line)}
