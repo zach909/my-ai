@@ -21,7 +21,8 @@ export function thinkingOn(): boolean { return /^(1|on|true|yes)$/i.test(process
 export const THINK_START = "Let me think this through step by step before I answer.\n";
 
 /** Anything that answers a Kimi chat prompt (bytes in, bytes out): MemoryZipKimi.reply. */
-export type Replier = (prompt: Uint8Array, o: { maxBytes?: number; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number }) => Uint8Array;
+type Loop = (h: Float32Array, pieces: number) => "go" | "stop";
+export type Replier = (prompt: Uint8Array, o: { maxBytes?: number; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number; loop?: Loop }) => Uint8Array;
 
 const ASSISTANT = "<|im_assistant|>assistant<|im_middle|>";
 
@@ -29,18 +30,18 @@ const ASSISTANT = "<|im_assistant|>assistant<|im_middle|>";
  * `chat` is a whole chat prompt ending where Kimi's turn starts (chatBytes).
  * Returns the answer and the thinking behind it.
  */
-export function thinkThenReply(reply: Replier, chat: Uint8Array, o: { maxBytes?: number; thinkBytes?: number; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number } = {}): { answer: Uint8Array; thoughts: string } {
+export function thinkThenReply(reply: Replier, chat: Uint8Array, o: { maxBytes?: number; thinkBytes?: number; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number; loop?: Loop } = {}): { answer: Uint8Array; thoughts: string } {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const text = dec.decode(chat);
   if (!text.endsWith(ASSISTANT)) throw new Error("the chat prompt must end where Kimi's turn starts");
   const before = text.slice(0, -ASSISTANT.length);
   const thinkBytes = o.thinkBytes ?? (Number(process.env.NEUROCLAW_KIMI_THINK_BYTES) || 1200);
   // 1. the hidden pass: Kimi's turn starts with the thinking opener, so it carries on thinking
-  const raw = dec.decode(reply(enc.encode(text + THINK_START), { maxBytes: thinkBytes, temperature: o.temperature, shouldStop: o.shouldStop }));
+  const raw = dec.decode(reply(enc.encode(text + THINK_START), { maxBytes: thinkBytes, temperature: o.temperature, shouldStop: o.shouldStop, loop: o.loop }));
   const thoughts = raw.replace(/<\|im_end\|>[\s\S]*$/, "").trim();
   if (o.shouldStop?.()) return { answer: new Uint8Array(0), thoughts };
   // 2. the answer, with the thinking as Kimi's own note just before its turn
   const withThoughts = `${before}<|im_system|>my thinking<|im_middle|>${thoughts || "(nothing to add)"}\nNow I write the answer for the person, without repeating the thinking.<|im_end|>${ASSISTANT}`;
-  const answer = reply(enc.encode(withThoughts), { maxBytes: o.maxBytes, temperature: o.temperature, onBytes: o.onBytes, shouldStop: o.shouldStop });
+  const answer = reply(enc.encode(withThoughts), { maxBytes: o.maxBytes, temperature: o.temperature, onBytes: o.onBytes, shouldStop: o.shouldStop, loop: o.loop });
   return { answer, thoughts };
 }

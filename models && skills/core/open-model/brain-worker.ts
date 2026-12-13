@@ -24,6 +24,7 @@ import { KimiLinearModel } from "./kimi-model.js";
 import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator.js";
 import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
 import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
+import { loopFor } from "./loop-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 
@@ -74,14 +75,17 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
           stop: [CHAT_END],
           onBytes: (b: Uint8Array) => { chunks++; parentPort!.postMessage({ type: "text", id, text: dec.decode(b, { stream: true }) }); },
           shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+          // The loop skill (loop-skill.ts, NEUROCLAW_LOOP_SKILL=on): a learned neuron on Kimi's state says when the reply is done.
+          loop: loopFor(modelDir),
         };
         // The thinking skill (kimi-thinking.ts, NEUROCLAW_KIMI_THINK=on): a hidden thinking pass, then the answer.
         let thoughts: string | undefined;
+        const loop = ro.loop;
         let out: Uint8Array;
         if (thinkingOn()) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
         else out = zk.reply(prompt, ro);
         const text = new TextDecoder().decode(out);
-        parentPort!.postMessage({ type: "done", id, result: { text: cleanReply(text), thoughts, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
+        parentPort!.postMessage({ type: "done", id, result: { text: cleanReply(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
         rememberAfterChat(msg.turns as ChatTurn[], cleanReply(text));
         return;
       }
@@ -89,6 +93,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       const ids = own ? own.call(model, flattenToolTurns(msg.turns as ChatTurn[])) : chatIds(model.pieces, msg.turns as ChatTurn[], { think: o.think });
       const result = model.generate(ids, {
         ...o,
+        loop: loopFor(modelDir),
         onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
         shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
       });
