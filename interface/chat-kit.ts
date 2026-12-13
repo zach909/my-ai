@@ -156,9 +156,9 @@ export const EMOJI_RECENT_MAX = 24;
 export const CHAT_KIT_CSS = `
   /* The emoji button beside the message box. */
   .nc-emoji-btn {
-    background: rgba(255, 238, 230, 0.07);
-    border: 1px solid rgba(255, 228, 218, 0.2);
-    color: #f8ede9;
+    background: rgba(242, 242, 242, 0.07);
+    border: 1px solid rgba(235, 235, 235, 0.2);
+    color: #f0f0f0;
     border-radius: 999px;
     min-width: 44px; min-height: 44px;
     padding: 0 10px;
@@ -167,7 +167,7 @@ export const CHAT_KIT_CSS = `
     backdrop-filter: blur(12px);
     transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
-  .nc-emoji-btn:hover, .nc-emoji-btn[aria-expanded="true"] { background: rgba(227,169,157, 0.28); transform: translateY(-2px) scale(1.03); }
+  .nc-emoji-btn:hover, .nc-emoji-btn[aria-expanded="true"] { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
   .nc-emoji-btn:active { transform: scale(0.95); }
 
   /* The picker: a glass panel above the button. */
@@ -175,12 +175,12 @@ export const CHAT_KIT_CSS = `
     position: fixed; z-index: 50;
     display: flex; flex-direction: column; gap: 8px;
     padding: 10px;
-    background: rgba(27, 18, 22, 0.86);
-    border: 1px solid rgba(255, 228, 218, 0.2);
+    background: rgba(21, 21, 21, 0.86);
+    border: 1px solid rgba(235, 235, 235, 0.2);
     border-radius: 24px;
     backdrop-filter: blur(26px) saturate(1.5);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 18px 44px rgba(0, 0, 0, 0.45), 0 0 32px rgba(227,169,157, 0.12);
-    color: #f8ede9;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 18px 44px rgba(0, 0, 0, 0.45), 0 0 32px rgba(185,185,185, 0.12);
+    color: #f0f0f0;
     font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
     animation: ncEmojiIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
@@ -188,28 +188,28 @@ export const CHAT_KIT_CSS = `
   @keyframes ncEmojiIn { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
   .nc-emoji-search {
     width: 100%; box-sizing: border-box;
-    background: rgba(255, 240, 232, 0.07); color: #f8ede9;
-    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    background: rgba(244, 244, 244, 0.07); color: #f0f0f0;
+    border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 999px;
     padding: 8px 14px; font: inherit; font-size: 13px; outline: none;
   }
-  .nc-emoji-search:focus { border-color: rgba(227,169,157, 0.6); }
+  .nc-emoji-search:focus { border-color: rgba(185,185,185, 0.6); }
   .nc-emoji-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
   .nc-emoji-tabs button {
     background: none; border: 1px solid transparent; border-radius: 999px;
     font-size: 17px; line-height: 1; padding: 5px 7px; cursor: pointer; flex: 0 0 auto;
     opacity: 0.7; transition: all 0.2s;
   }
-  .nc-emoji-tabs button:hover, .nc-emoji-tabs button[aria-selected="true"] { opacity: 1; background: rgba(227,169,157, 0.16); border-color: rgba(227,169,157, 0.4); }
+  .nc-emoji-tabs button:hover, .nc-emoji-tabs button[aria-selected="true"] { opacity: 1; background: rgba(185,185,185, 0.16); border-color: rgba(185,185,185, 0.4); }
   .nc-emoji-grid { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
-  .nc-emoji-grid h5 { margin: 6px 4px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: #e3a99d; text-transform: uppercase; }
+  .nc-emoji-grid h5 { margin: 6px 4px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: #b9b9b9; text-transform: uppercase; }
   .nc-emoji-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); }
   .nc-emoji-cells button {
     background: none; border: none; border-radius: 12px;
     font-size: 22px; line-height: 1; height: 38px; cursor: pointer;
     transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
   }
-  .nc-emoji-cells button:hover, .nc-emoji-cells button:focus-visible { background: rgba(227,169,157, 0.2); transform: scale(1.18); outline: none; }
-  .nc-emoji-none { padding: 18px 6px; text-align: center; font-size: 13px; color: rgba(248,237,233,.62); }
+  .nc-emoji-cells button:hover, .nc-emoji-cells button:focus-visible { background: rgba(185,185,185, 0.2); transform: scale(1.18); outline: none; }
+  .nc-emoji-none { padding: 18px 6px; text-align: center; font-size: 13px; color: rgba(240,240,240,.62); }
 
   /* Per-message bar: shown on hover, on keyboard focus, or after a tap. Hidden, not removed, so it takes no tap
      target on a phone until the message is tapped. */
@@ -218,8 +218,8 @@ export const CHAT_KIT_CSS = `
     width: max-content; max-width: calc(100vw - 48px); flex-wrap: wrap;
     display: flex; align-items: center; gap: 2px;
     padding: 3px 5px;
-    background: rgba(27, 18, 22, 0.9);
-    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    background: rgba(21, 21, 21, 0.9);
+    border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 999px;
     backdrop-filter: blur(20px);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
     visibility: hidden; opacity: 0; transform: translateY(4px) scale(0.96);
@@ -232,28 +232,28 @@ export const CHAT_KIT_CSS = `
   }
   .nc-tools button {
     background: none; border: none; border-radius: 999px;
-    color: #efd0c8; font: inherit; font-size: 12px; line-height: 1;
+    color: #d8d8d8; font: inherit; font-size: 12px; line-height: 1;
     padding: 6px 8px; cursor: pointer; white-space: nowrap;
     transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
   }
   .nc-tools button.nc-quick { font-size: 16px; padding: 4px 5px; }
-  .nc-tools button:hover, .nc-tools button:focus-visible { background: rgba(227,169,157, 0.22); transform: scale(1.12); }
-  .nc-tools .nc-sep { width: 1px; height: 16px; background: rgba(255, 228, 218, 0.2); margin: 0 3px; }
+  .nc-tools button:hover, .nc-tools button:focus-visible { background: rgba(185,185,185, 0.22); transform: scale(1.12); }
+  .nc-tools .nc-sep { width: 1px; height: 16px; background: rgba(235, 235, 235, 0.2); margin: 0 3px; }
   .message.nc-flash { animation: ncFlash 1.2s ease-out; }
-  @keyframes ncFlash { 0% { box-shadow: 0 0 0 3px rgba(227,169,157, 0.7); } 100% { box-shadow: 0 0 0 3px rgba(227,169,157, 0); } }
+  @keyframes ncFlash { 0% { box-shadow: 0 0 0 3px rgba(185,185,185, 0.7); } 100% { box-shadow: 0 0 0 3px rgba(185,185,185, 0); } }
 
   /* Reactions under the bubble. */
   .nc-reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .nc-reactions:empty { display: none; }
   .nc-reaction {
     display: inline-flex; align-items: center; gap: 4px;
-    background: rgba(227,169,157, 0.14); color: #efd0c8;
-    border: 1px solid rgba(227,169,157, 0.45); border-radius: 999px;
+    background: rgba(185,185,185, 0.14); color: #d8d8d8;
+    border: 1px solid rgba(185,185,185, 0.45); border-radius: 999px;
     padding: 2px 10px; font: inherit; font-size: 15px; line-height: 1.5; cursor: pointer;
     animation: ncPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
     transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s;
   }
-  .nc-reaction:hover { background: rgba(227,169,157, 0.28); transform: scale(1.06); }
+  .nc-reaction:hover { background: rgba(185,185,185, 0.28); transform: scale(1.06); }
   .nc-reaction small { font-size: 11px; opacity: 0.8; }
   @keyframes ncPop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 
@@ -261,12 +261,12 @@ export const CHAT_KIT_CSS = `
   .nc-quote {
     display: block; width: 100%; box-sizing: border-box; text-align: left;
     margin: 0 0 8px; padding: 6px 12px;
-    background: rgba(227,169,157, 0.08); color: rgba(248,237,233,.72);
-    border: none; border-left: 3px solid #e3a99d; border-radius: 4px 14px 14px 4px;
+    background: rgba(185,185,185, 0.08); color: rgba(240,240,240,.72);
+    border: none; border-left: 3px solid #b9b9b9; border-radius: 4px 14px 14px 4px;
     font: inherit; font-size: 12px; cursor: pointer;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .nc-quote b { color: #e3a99d; font-weight: 600; margin-right: 6px; }
+  .nc-quote b { color: #b9b9b9; font-weight: 600; margin-right: 6px; }
   #nc-replying {
     position: relative; z-index: 1;
     display: flex; align-items: center; gap: 10px;
@@ -278,27 +278,27 @@ export const CHAT_KIT_CSS = `
   #nc-replying[hidden] { display: none; }
   #nc-replying .nc-quote { margin: 0; flex: 1 1 auto; min-width: 0; cursor: default; }
   #nc-replying button {
-    background: rgba(255, 238, 230, 0.07); color: #f8ede9;
-    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    background: rgba(242, 242, 242, 0.07); color: #f0f0f0;
+    border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 999px;
     min-width: 44px; min-height: 44px; cursor: pointer; font: inherit; flex: 0 0 auto;
   }
 
   /* Text of a user's own message keeps its line breaks; links are coral and underlined softly. */
   .message .nc-body { white-space: pre-wrap; }
-  .message a.nc-link { color: #efd0c8; text-decoration: underline; text-decoration-color: rgba(227,169,157, 0.5); text-underline-offset: 2px; overflow-wrap: anywhere; }
-  .message a.nc-link:hover { color: #e3a99d; }
+  .message a.nc-link { color: #d8d8d8; text-decoration: underline; text-decoration-color: rgba(185,185,185, 0.5); text-underline-offset: 2px; overflow-wrap: anywhere; }
+  .message a.nc-link:hover { color: #b9b9b9; }
 
   /* A date between the messages of two days. */
   .nc-day {
     align-self: center; font-size: 11px; letter-spacing: 0.04em;
-    color: rgba(248,237,233,.62);
+    color: rgba(240,240,240,.62);
     padding: 4px 14px;
-    background: rgba(255, 238, 230, 0.06);
-    border: 1px solid rgba(255, 228, 218, 0.14); border-radius: 999px;
+    background: rgba(242, 242, 242, 0.06);
+    border: 1px solid rgba(235, 235, 235, 0.14); border-radius: 999px;
   }
 
   /* Read receipt and retry on your own messages. */
-  .nc-receipt { margin-left: 8px; color: #e3a99d; }
+  .nc-receipt { margin-left: 8px; color: #b9b9b9; }
   .nc-receipt.failed { color: #ff9aa8; }
   .nc-retry {
     background: rgba(255, 154, 168, 0.12); color: #ff9aa8;
@@ -311,9 +311,9 @@ export const CHAT_KIT_CSS = `
     display: inline-flex; align-items: center; gap: 5px;
     padding: 14px 18px; font-style: normal; opacity: 1; animation: none;
     background: rgba(232, 234, 237, 0.05);
-    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 24px;
+    border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 24px;
   }
-  .nc-typing i { width: 7px; height: 7px; border-radius: 50%; background: #e3a99d; display: block; animation: ncDot 1.2s ease-in-out infinite; }
+  .nc-typing i { width: 7px; height: 7px; border-radius: 50%; background: #b9b9b9; display: block; animation: ncDot 1.2s ease-in-out infinite; }
   .nc-typing i:nth-child(2) { animation-delay: 0.15s; }
   .nc-typing i:nth-child(3) { animation-delay: 0.3s; }
   @keyframes ncDot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-5px); opacity: 1; } }
@@ -321,8 +321,8 @@ export const CHAT_KIT_CSS = `
   /* Jump to the latest message, when you have scrolled up. */
   #nc-jump {
     position: absolute; right: 24px; bottom: 100%; margin-bottom: 12px; z-index: 2;
-    background: rgba(227,169,157, 0.2); color: #efd0c8;
-    border: 1px solid rgba(227,169,157, 0.55); border-radius: 999px;
+    background: rgba(185,185,185, 0.2); color: #d8d8d8;
+    border: 1px solid rgba(185,185,185, 0.55); border-radius: 999px;
     min-height: 44px; padding: 0 16px; font: inherit; font-size: 13px; cursor: pointer;
     backdrop-filter: blur(20px);
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
@@ -335,7 +335,7 @@ export const CHAT_KIT_CSS = `
     position: relative; z-index: 1;
     display: flex; align-items: center; gap: 10px;
     padding: 10px 24px;
-    border-bottom: 1px solid rgba(255, 228, 218, 0.2);
+    border-bottom: 1px solid rgba(235, 235, 235, 0.2);
     background: rgba(20, 23, 28, 0.4);
     backdrop-filter: blur(30px);
     font-size: 12px;
@@ -343,35 +343,35 @@ export const CHAT_KIT_CSS = `
   #nc-search[hidden] { display: none; }
   #nc-search input {
     flex: 1 1 auto; min-width: 0;
-    background: rgba(11, 13, 16, 0.5); color: #f8ede9;
-    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    background: rgba(11, 13, 16, 0.5); color: #f0f0f0;
+    border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 999px;
     padding: 10px 16px; min-height: 44px; box-sizing: border-box; font: inherit; font-size: 14px; outline: none;
   }
-  #nc-search input:focus { border-color: #e3a99d; }
+  #nc-search input:focus { border-color: #b9b9b9; }
   #nc-search button {
-    background: rgba(255, 238, 230, 0.07); color: #f8ede9;
-    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    background: rgba(242, 242, 242, 0.07); color: #f0f0f0;
+    border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 999px;
     min-height: 44px; padding: 0 14px; font: inherit; cursor: pointer;
   }
-  #nc-search output { white-space: nowrap; color: rgba(248,237,233,.62); }
+  #nc-search output { white-space: nowrap; color: rgba(240,240,240,.62); }
   .nc-search-miss { display: none !important; }
-  mark.nc-hit { background: rgba(227,169,157, 0.4); color: inherit; border-radius: 4px; padding: 0 1px; }
+  mark.nc-hit { background: rgba(185,185,185, 0.4); color: inherit; border-radius: 4px; padding: 0 1px; }
 
   /* A short note at the bottom with an Undo. */
   #nc-toast {
     position: fixed; left: 50%; bottom: 96px; z-index: 60; transform: translateX(-50%);
     display: flex; align-items: center; gap: 12px;
     padding: 6px 8px 6px 18px; max-width: calc(100vw - 32px); box-sizing: border-box;
-    background: rgba(27, 18, 22, 0.92); color: #f8ede9;
-    border: 1px solid rgba(255, 228, 218, 0.2); border-radius: 999px;
+    background: rgba(21, 21, 21, 0.92); color: #f0f0f0;
+    border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 999px;
     backdrop-filter: blur(20px); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
     font-size: 13px;
     animation: ncPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   #nc-toast[hidden] { display: none; }
   #nc-toast button {
-    background: rgba(227,169,157, 0.16); color: #efd0c8;
-    border: 1px solid rgba(227,169,157, 0.5); border-radius: 999px;
+    background: rgba(185,185,185, 0.16); color: #d8d8d8;
+    border: 1px solid rgba(185,185,185, 0.5); border-radius: 999px;
     min-height: 44px; padding: 0 16px; font: inherit; cursor: pointer;
   }
 

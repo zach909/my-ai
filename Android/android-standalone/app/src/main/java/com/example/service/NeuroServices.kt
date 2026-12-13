@@ -213,8 +213,8 @@ class FloatingOrbService : Service() {
             setTextColor(Color.parseColor("#8FE3A8"))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#E61B1216"))
-                setStroke((2.5f * resources.displayMetrics.density).toInt(), Color.parseColor("#E3A99D"))
+                setColor(Color.parseColor("#E6151515"))
+                setStroke((2.5f * resources.displayMetrics.density).toInt(), Color.parseColor("#B9B9B9"))
             }
             contentDescription = "NeuroClaw floating orb"
         }
