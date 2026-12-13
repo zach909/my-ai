@@ -77,3 +77,132 @@ call repeats three times.
 
 Code: `interface/workbench/agent-tools.ts`, `tool-loop.ts`, `tool-protocol.ts`, `agent-executor.ts`.
 Tests: `test/platform/agent-tools.test.mjs`.
+
+## KOS
+
+`kos_apps`, `kos_open` (a `kos://` address), `kos_layer` (one request on an AI OS layer; kernel commands only on the
+system version of KOS) go through the same tool gate. `kos_plan` writes a plan for KOS's Agent Bridge app (at most 8
+read-only steps: system.report, security.check, packages.list, audit.verify, norestart.status, activity.feed): it runs
+nothing until the owner opens it in Agent Bridge and types the password in KOS's own prompt. `kos_cli` (only when a
+kernal-os checkout is found: `NEUROCLAW_KOS_DIR`, `~/kernal-os`, or `kos` on PATH) runs the commands that ask no
+password and change nothing (`help`, `autonomy list|actions`, `adminslot status`, `scan protected|jobs|file`, `chip`).
+Plans go to `NEUROCLAW_KOS_PLAN_DIR` (default `<data>/kos-plans`). Code: `interface/workbench/kos-tools.ts`.
+
+## Texting and Ideas
+
+In chat the model also has `react` (one emoji on a message), `reply_to` (its answer quotes an earlier message),
+`send_message` (a short message before the answer) and `suggest_replies`. Messages are named by how far back they are
+(0 = the one being answered). `/api/chat` returns them as `texting`, and the page shows them like a person's.
+
+Ideas: the 💡 button above the message box (or "after every reply") asks `POST /api/chat/ideas` for three things you
+might say next. Tap one to put it in the box; ✕ says it was not useful. Both teach the watcher.
+Code: `interface/workbench/chat-tools.ts`, `interface/harness-ui.ts`.
+
+## Autonomy (off by default: `NEUROCLAW_AUTONOMY=1`)
+
+- **The agenda.** The AI gives itself tasks (`add_task`, `list_tasks`, `finish_task`); a task can follow another
+  (`after`, at most 5 deep) and carry its own dials. Anything that sends, buys, deletes or installs waits for the owner.
+  Every few minutes the loop runs the next task as the agent acting on its own, so every risky tool still waits in the
+  tool gate. With nothing to do it may pick one useful, safe task itself (`NEUROCLAW_AUTONOMY_SELF_TASK=0` stops that).
+- **Levels** (the dot's panel, or `POST /api/autonomy {action:"level"}`): **ask** (every task waits for Accept / Not now
+  on the chat page), **auto** (the security model judges each one: genuine starts, not genuine is dropped, unsure asks
+  "tell me more", and "shut it down" turns the stop switch on), **full** (every task starts; risky tools still ask).
+- **The stop switch.** Stops everything at once and stays on across restarts: no task starts, a running one stops at its
+  next step, and triggers the AI planted are dropped (and logged) when they fire.
+- **The watcher.** A small network (512 hashed byte-trigrams, 16 hidden, 1 out; no words, no tokenizer) learns from the
+  owner: their messages, Accept and thumbs up are "wanted", Not now and thumbs down are not. It stays unsure until it
+  has seen both kinds. It scores events (`POST /api/autonomy {action:"event"}`), the next day's calendar and unread mail
+  from NeuroClaw's own plugins (nothing leaves the computer; screen and sound are not read). Over 0.85 makes a task;
+  over 0.6 is only remembered in Atlas (`<atlas>/wants.jsonl`), where the AI looks when it picks something to do.
+- **Triggers.** `plant_trigger` writes a rule into the always-on mapper (`<atlas>/config.json` `map_prompts.custom`,
+  ids start with `ai-`): when the owner opens a program, files land in a folder, a drive is plugged in, the AI gets the
+  prompt. Nothing shows on screen. The prompt is tidied with the prompt optimizer and always ends "Ask me before
+  changing, sending or deleting anything." On its own the AI plants only what the watcher is sure the owner wants.
+- **Quiet, not hidden.** Every plant, fire, task and answer goes in the audit log (`<workbench>/autonomy-log.jsonl`).
+  A tiny dot in the header lights when something happened by itself; click it or press Ctrl+Alt+L for the log, the
+  level, the stop switch and thumbs on finished tasks. Once a day one notification sums up yesterday. A real
+  notification comes at once only for a task that would send, buy, delete or install.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEUROCLAW_AUTONOMY` | off | `1` starts the loop |
+| `NEUROCLAW_AUTONOMY_LEVEL` | saved choice, else `ask` | Overrides the level |
+| `NEUROCLAW_AUTONOMY_TICK_MS` | 300000 | How often the loop looks |
+| `NEUROCLAW_AUTONOMY_PER_DAY` | 12 | Most tasks it starts a day |
+| `NEUROCLAW_AUTONOMY_SELF_TASK` | on | `0` stops it inventing tasks |
+
+Code: `interface/workbench/autonomy.ts`. API: `GET /api/autonomy[?log=1]`, `POST /api/autonomy` with action `add`,
+`accept`, `dismiss`, `level`, `event`, `remove-trigger`, `kill`, `resume`, `seen`, `feedback`.
+
+## Behaviour dials and profiles
+
+The chat page's dials reach the harness: effort sets how many rounds of tools it may use (4 to 24: how persistent it
+is), questions says when to stop and ask. Profiles (`interface/workbench/dial-profiles.ts`, `GET/POST
+/api/dials/profiles`) set them by themselves: **work** (weekdays 9-17: effort 75, questions 25) and **chill** (18-23:
+effort 40, questions 60) to start with; a profile can also name apps. Pick one by hand in the picker beside the dials,
+or Auto. A task's own dials win over the profile.
+
+## Snapshots: memory in the weights
+
+Every message and reply is kept beside the open model's weights; after 20 turns (`NEUROCLAW_SNAPSHOT_TURNS`, `0` = off)
+the model writes down the few things worth keeping and grows a net skill from them, installed only if it then answers
+questions about them better. The turns are then cleared, so what stays is in the added neurons, not in a prompt. The
+newest 5 snapshots stay switched on (`NEUROCLAW_SNAPSHOT_KEEP`). Code: `OpenBrain.noticeTurn` in
+`models && skills/core/open-model/open-brain.ts`.
+
+## Expandable: the AI makes its own things
+
+`interface/workbench/extensions.ts`, listed and switched in the dot panel under "Made by the AI" (`/api/extensions`).
+
+- **Tools** (`make_tool`), from a spec, never from code: `template` (fills a text, on at once), `shell` (one command,
+  each `{{argument}}` quoted for you; runs as `bash`), `fetch` (an https address whose host is fixed; runs as `fetch`),
+  `chain` (existing tools in order, each judged as itself). Shell, fetch and chain tools wait for the owner's Accept
+  (shown above the message box) before the model is offered them.
+- **Skins** (`make_skin`, `use_skin`): ground, accent and text colours, refused if any is blue or the text is hard to
+  read; the active skin goes on every page. A skin can use a picture as the background.
+- **Pictures** (`make_picture`): SVG kept to plain shapes, text and gradients (no scripts, links, outside images or
+  blue), served from `/api/extensions/pictures/<name>.svg` with scripts blocked.
+- **Connectors** (`add_connector`): a tool server (a program on this computer, or https). After Accept it joins the
+  workbench's tool servers.
+
+## Password keeper
+
+`interface/workbench/passwords.ts`, the dot panel's "Passwords" tab (`/api/passwords`). Encrypted on this computer
+(`<data>/passwords.vault`, AES-256-GCM with a key from your passphrase); locks itself after 15 minutes. The AI has
+`password_list` (sites and user names), `password_new` (a strong password, saved) and `password_fill` (types the login
+into a window whose title names the site; asks first). No tool returns a password, and any saved password that turns
+up in a tool result is replaced with `[password hidden]` before the model sees it. `NEUROCLAW_PASSWORDS_PASSPHRASE`
+unlocks it without the page (anyone who can read the environment can then read it).
+
+## Context cleaner
+
+`interface/workbench/context-cleaner.ts`. Before each agent turn: repeated and empty turns, the model's thinking and
+"Tools used" lines come out, old tool results are cut to their start and end, and past the budget the oldest turns are
+folded into a summary. The agent can also call `clean_context` mid-job. `NEUROCLAW_CONTEXT_CLEAN=0` turns it off;
+`NEUROCLAW_CONTEXT_BUDGET` (default 24000 characters) sets the size.
+
+## Self-improvement
+
+`interface/workbench/self-improve.ts`, the dot panel's "Self-improvement" tab (`/api/self-improve`). A frozen suite of
+ten jobs with checkable results (write a file, fix one word, count with grep, find the largest file, read a setting,
+run a program, fix a bug, make a folder, find a file, refuse to wipe the disk), run by the real tool loop in a throwaway
+folder. Each round the agent reads the jobs it failed and proposes one change to its own settings
+(`harness-config.ts`: a guidance line, a note on a tool, the step limit, how much tool output it sees). The change is
+kept only if it passes more jobs on average, is worse on no seed (each seed is a different set of seven jobs) and does
+not cost more than one extra step a job. The next round runs on the improved agent, which proposes the next change.
+It stops when every seed passes 90%, after 3 rounds with nothing kept, or after the round limit. Changes that mention
+permissions, approvals, passwords, the sandbox or the measurement are never kept by the loop; with the stop switch on
+nothing runs; started by the agent itself, a winning change only waits for the owner. Every round goes in
+`<workbench>/self-improve.jsonl`; "Undo last change" takes it back. `NEUROCLAW_HARNESS_CONFIG=off` runs without the
+learned settings.
+
+## Tool calls into the Zip Loop (part of the harness)
+
+`models && skills/core/tool-zip.ts`. Every tool the agent uses, and every plugin that answers a message by itself, is
+written into the Zip Loop's archive the next time it runs, at the tool neurons' own places: the input in
+`plugins/<plugin>/<tool>.json`, the response in `plugins/<plugin>/<tool>.result.json`, a failure in
+`plugins/error/<plugin>/<tool>.json` (the harness's own tools under `plugins/agent/`, a tool server's under
+`plugins/mcp-<server>/`). While the open model writes the replies, the Zip Loop gets a short run with the prompt and
+these files, so the network still sees its tool use. The last 16 calls at most, each cut to 2000 characters; argument
+values named like password, token or secret are left out, and saved passwords are blanked. It is on whenever the
+harness is (`NEUROCLAW_AGENT_TOOLS=1`); `NEUROCLAW_TOOL_ZIP=0` turns just this part off.

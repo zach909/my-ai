@@ -415,6 +415,65 @@ export class OpenBrain {
     return note;
   }
 
+  private snapping = false;
+
+  /**
+   * Memory in the weights, not in the context (owner, 2026-12-12: "remember not from context, but just from how the
+   * model is", "like snapshot"). Every message and its reply are kept in snapshot-turns.txt beside the weights; after
+   * snapshotTurns() of them the model writes down the few things worth keeping from that stretch of conversation and
+   * grows a net skill from them ("snapshot <time>"), installed only if it answers held-out questions about them better
+   * (the repeat loop). The turns are then cleared: what stays is in the added neurons, not in a prompt. Only the
+   * newest SNAPSHOT_KEEP snapshot skills stay switched on, so the model holds a small, recent memory.
+   * NEUROCLAW_SNAPSHOT_TURNS=0 turns it off. Returns true when a snapshot started.
+   */
+  noticeTurn(user: string, reply: string): boolean {
+    const every = snapshotTurns();
+    if (!every || !this.choice || !String(reply ?? "").trim()) return false;
+    const file = path.join(this.choice.dir, "snapshot-turns.txt");
+    try {
+      mkdirSync(this.choice.dir, { recursive: true });
+      appendFileSync(file, JSON.stringify({ u: String(user).slice(0, 600), a: String(reply).slice(0, 600) }) + "\n");
+    } catch {
+      return false;
+    }
+    const turns = readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l) as { u: string; a: string }]; } catch { return []; } });
+    if (turns.length < every || !this.ready || this.snapping || this.growing) return false;
+    this.snapping = true;
+    void this.snapshot(turns)
+      .then((r) => { if (r) console.log(`[snapshot] ${r.installed ? "kept in the weights" : "did not take"} (${r.baseLoss.toFixed(3)} -> ${r.finalLoss.toFixed(3)})`); })
+      .catch((err) => console.warn(`[snapshot] not made: ${(err as Error).message}`))
+      .finally(() => { this.snapping = false; });
+    return true;
+  }
+
+  /** One snapshot: the facts worth keeping from these turns, grown into a net skill. Null when nothing was. */
+  async snapshot(turns: Array<{ u: string; a: string }>): Promise<NetSkillResult | null> {
+    const file = this.choice ? path.join(this.choice.dir, "snapshot-turns.txt") : null;
+    const convo = turns.map((t) => `Person: ${t.u}\nYou: ${t.a}`).join("\n\n").slice(-6000);
+    const r = await this.chat([
+      { role: "system", content: "You keep a small memory of a conversation in your own weights. Write the things worth remembering from it, at most 6, one per line, each a short sentence that faces the person: \"You asked me to ...\", \"We decided ...\", \"Your sister is visiting on Friday\". Only what was really said. Nothing else on the lines. If nothing is worth keeping, write NONE." },
+      { role: "user", content: convo },
+    ], { maxTokens: 300, temperature: 0 });
+    // The turns are used once either way: the snapshot is the memory, not the transcript.
+    if (file) writeFileSync(file, "");
+    const notes = snapshotNotes(r.text);
+    if (notes.length < 2) return null;
+    const name = `snapshot ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
+    const res = await this.makeNetSkill(name, notes, "what we talked about recently", (line) => console.log(`[snapshot] ${line.trim()}`));
+    if (res.installed) {
+      if (this.choice) appendFileSync(path.join(this.choice.dir, "snapshot-notes.txt"), `# ${name}\n${notes.join("\n")}\n`);
+      await this.keepRecentSnapshots().catch(() => undefined);
+    }
+    return res;
+  }
+
+  /** Switches off all but the newest SNAPSHOT_KEEP snapshot skills (they stay on disk and can be switched back on). */
+  private async keepRecentSnapshots(): Promise<void> {
+    const on = (await this.netSkills()).filter((s) => String(s.name ?? "").startsWith("snapshot ") && s.enabled === true)
+      .sort((a, b) => String(b.made ?? b.name).localeCompare(String(a.made ?? a.name)));
+    for (const s of on.slice(snapshotKeep())) await this.switchNetSkill(String(s.name), false);
+  }
+
   /** Stop the reply being written now (it returns what it has so far). */
   stopCurrent(): void {
     Atomics.store(this.cancel, 0, this.nextId - 1);
@@ -449,6 +508,25 @@ export interface ChatResult {
 
 /** How many things the person told it before the model grows a net skill from them. */
 export const NOTES_PER_SKILL = 6;
+
+/** Turns (a message and its reply) per snapshot. NEUROCLAW_SNAPSHOT_TURNS, default 20; 0 or off turns snapshots off. */
+export function snapshotTurns(env: NodeJS.ProcessEnv = process.env): number {
+  const v = (env.NEUROCLAW_SNAPSHOT_TURNS ?? "").trim();
+  if (/^(0|off|false|no)$/i.test(v)) return 0;
+  const n = Number(v);
+  return v && Number.isInteger(n) && n >= 2 ? Math.min(n, 500) : 20;
+}
+/** How many snapshot skills stay switched on. NEUROCLAW_SNAPSHOT_KEEP, default 5. */
+export function snapshotKeep(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NEUROCLAW_SNAPSHOT_KEEP);
+  return Number.isInteger(n) && n >= 1 ? Math.min(n, 50) : 5;
+}
+/** The lines of a snapshot reply that are facts: list marks off, 8-300 characters, at most 6; NONE gives none. */
+export function snapshotNotes(text: string): string[] {
+  if (/^\s*none\b/i.test(text)) return [];
+  return String(text).split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    .filter((l) => l.length >= 8 && l.length <= 300 && !/^none\b/i.test(l)).slice(0, 6);
+}
 
 /**
  * A fact the person states about themselves, turned to face them ("my dog

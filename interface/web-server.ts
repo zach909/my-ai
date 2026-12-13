@@ -46,6 +46,7 @@ import { IMAGE_SOURCE_CSP, SOURCE_CLIENT_JS, SOURCE_CSS, extractPageText, looksL
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonError, OsButtonStore, isUnavailable as osButtonUnavailable } from '../models && skills/core/os-buttons.js';
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
+import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS, parseVisualEvent, plainText, visualAppPage, visualEventMessage, visualSkillsFor } from './visuals.js';
 import { OS_REQUEST_MAX, OS_TOOLS, VisualAppError, VisualAppStore, isUnavailable } from '../models && skills/core/visual-apps.js';
@@ -91,6 +92,15 @@ import { startBackgroundHives } from '../models && skills/core/hive-background.j
 import { titleGroupsWithAgent } from '../models && skills/core/agent-organizer.js';
 import { getRemoteAccessStore, readCookie, RemoteAccessError, SESSION_COOKIE, SESSION_TTL_MS, MIN_PASSWORD_LENGTH } from '../models && skills/core/remote-access.js';
 import { graftNetSkill, graftedSkills, type SkillNeuron } from '../models && skills/core/net-skill-graft.js';
+import { hasChatActions, ideasFor } from './workbench/chat-tools.js';
+import { answerTask, autonomyLevel, autonomyOn, autonomyState, giveFeedback, killAutonomy, markSeen, noticeEvent, resumeAutonomy, setAutonomyLevel, sharedAutonomy, teachWatcher, triggerFired, unseenCount } from './workbench/autonomy.js';
+import { activeProfile, loadProfiles, saveProfiles } from './workbench/dial-profiles.js';
+import { activeSkinCss, approveExtension, sharedExtensions, type ExtKind } from './workbench/extensions.js';
+import { makePassword, sharedKeeper } from './workbench/passwords.js';
+import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
+import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
+import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
+import { sharedWorkbenchService } from './workbench/service.js';
 import { openBrain, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
@@ -800,6 +810,7 @@ ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
 ${CHAT_KIT_CSS}
+${HARNESS_CSS}
 </style>
 </head>
 <body>
@@ -809,6 +820,7 @@ ${CHAT_KIT_CSS}
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
     <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
     <button id="clear-btn" aria-label="Clear chat history">Clear</button>
+    ${HARNESS_HEADER_HTML}
     <div id="status-text" style="font-size:12px; color:var(--text); opacity:0.6;">Starting...</div>
   </div>
 </div>
@@ -819,6 +831,7 @@ ${CHAT_KIT_CSS}
   <button type="button" id="nc-search-close" aria-label="Close search">Close</button>
 </div>
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
+${HARNESS_BAR_HTML}
 <div id="nc-replying" hidden></div>
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
@@ -834,6 +847,7 @@ ${CHAT_KIT_CSS}
     <input type="range" id="questions" min="0" max="100" step="5" value="50" aria-label="Questions, how often the AI asks when it is not sure, 0 to 100" aria-valuetext="50, sometimes">
     <output id="questions-out" for="questions">50</output>
   </label>
+  ${HARNESS_DIALS_HTML}
   <span id="route-wrap" role="group" aria-label="How the AI picks effort and processor">
     <label class="route-opt" for="route-auto" title="Auto: for each message it picks how hard to try, whether to answer on this device or a bigger computer, and how much of its network to run."><input type="checkbox" id="route-auto" checked><span>Auto</span></label>
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
@@ -1178,6 +1192,16 @@ ${CHAT_KIT_CSS}
       r.title = 'You reacted ' + emoji + '. Click to take it back.';
       r.setAttribute('aria-label', 'Remove your ' + emoji + ' reaction');
       r.onclick = () => toggleReaction(box, entry, emoji);
+      box.appendChild(r);
+    });
+    // The AI's own reactions (chat-tools.ts react): shown, not clickable.
+    (entry.aiReactions || []).forEach((emoji) => {
+      const r = document.createElement('span');
+      r.className = 'nc-reaction nc-ai';
+      r.textContent = emoji;
+      r.title = 'Neuroclaw reacted ' + emoji;
+      r.setAttribute('role', 'img');
+      r.setAttribute('aria-label', 'Neuroclaw reacted ' + emoji);
       box.appendChild(r);
     });
   }
@@ -1600,7 +1624,9 @@ ${CHAT_KIT_CSS}
           buttons: true,
           sources: sourceMode !== 'off',
           neurons: Number(neuronsEl.value),
-          questions: routeAutoEl.checked ? null : Number(questionsEl.value),
+          // A behaviour profile in force sets the Questions dial and the effort, even with Auto on.
+          questions: routeAutoEl.checked && !(window.ncHarness && ncHarness.effort() !== undefined) ? null : Number(questionsEl.value),
+          effort: window.ncHarness ? ncHarness.effort() : undefined,
           auto: routeAutoEl.checked,
           instant: routeInstantEl.checked,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
@@ -1619,10 +1645,15 @@ ${CHAT_KIT_CSS}
         // The entry is pushed BEFORE the message is rendered, and handed to
         // it: the pen edits this object in place, so it has to be the same
         // object the transcript is saved from.
+        // Texting (chat-tools.ts): its extra messages come first, then the answer, quoted as a reply if it chose one.
+        const tx = data.texting || null;
+        if (tx && window.ncHarness) ncHarness.extraMessages(tx);
         const entry = {role: 'assistant', content: data.response, time: aiTime, at: aiAt, id: newId(), details: data.details, prediction: data.prediction};
+        if (tx && window.ncHarness) { const rt = ncHarness.replyFor(tx, userEntry); if (rt) entry.replyTo = rt; }
         chatHistory.push(entry);
         addMessage('ai', data.response, aiTime, entry);
         save();
+        if (window.ncHarness) ncHarness.afterReply(tx, userEntry);
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
       } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error); }
     } catch (e) {
@@ -1764,6 +1795,7 @@ ${CHAT_KIT_CSS}
   })();
   renderAll();
 </script>
+<script>${HARNESS_CLIENT_JS}</script>
 </body>
 </html>`;
 
@@ -2084,6 +2116,9 @@ export class WebServer {
   private stopExperts: (() => void) | null = null;
   private stopScheduler: (() => void) | null = null;
   private stopMapPrompts: (() => void) | null = null;
+  private improving: Promise<void> | null = null;
+  private lastImprove: ImproveResult | null = null;
+  private improveLog: string[] = [];
   private decoyTimer: ReturnType<typeof setInterval> | null = null;
   private healTimer: ReturnType<typeof setInterval> | null = null;
   private port = 0;
@@ -2342,6 +2377,23 @@ export class WebServer {
     if (!process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
       void openBrain().prepare({ log: (line) => console.log(`[open model] ${line}`) });
     }
+    // Autonomy (interface/workbench/autonomy.ts): with NEUROCLAW_AUTONOMY=1 (off by default) the agent works through
+    // its own agenda every few minutes, as the agent acting on its own; risky tools still wait in the tool gate.
+    if (autonomyOn() && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+      const { getNeuroclawSystem } = await import('../src/index.js');
+      const registry = async () => (await getNeuroclawSystem()).pluginRegistry;
+      let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
+      let registryNow: { getPluginInstance(id: string): unknown } | null = null;
+      void registry().then(r => { plugins = pluginAccessFrom(r); registryNow = r as unknown as { getPluginInstance(id: string): unknown }; }).catch(() => undefined);
+      startAutonomy({
+        workbench: () => sharedWorkbenchService().get(),
+        plugins: () => plugins,
+        checker: () => sharedSecurityModel(),
+        notify: (title, text) => { void registry().then(r => (r.getPluginInstance('notifications') as { show?: (t: string, b: string) => Promise<string> } | undefined)?.show?.(title, text)).catch(() => undefined); },
+        senses: async () => pluginSenses(id => registryNow?.getPluginInstance(id))(),
+      });
+      console.log(`[autonomy] on, level ${autonomyLevel()}`);
+    }
     // Store content lives on its own branch now (store-sync.ts), not with
     // the app's own code -- a plain checkout of this branch does not bring
     // the catalogue along anymore, so this pulls it before anything below
@@ -2428,7 +2480,8 @@ export class WebServer {
     if (process.env.NEUROCLAW_MAP_PROMPTS !== '0' && !process.env.VITEST) {
       this.stopMapPrompts = startMapPrompts({
         each: run => this.eachPerson(async () => { if (isOwnerOrAdmin()) await run(); }),
-        deps: async () => ({ act: m => withTimeout(this.runner.generate(m)) }),
+        // Every fire is written to the autonomy log; one the agent planted is dropped while the kill switch is on.
+        deps: async () => ({ act: async m => (triggerFired(m) ? withTimeout(this.runner.generate(m)) : 'Dropped: the kill switch is on.') }),
       });
     }
     // Same reasoning, same placement: loading every saved extension is
@@ -2800,7 +2853,11 @@ export class WebServer {
 
   private sendHtml(res: http.ServerResponse, html: string): void {
     this.setSecurityHeaders(res);
-    sendBody(res, 200, 'text/html; charset=utf-8', injectAmbient(html), { etag: true });
+    // A skin the AI or the owner switched to (extensions.ts) goes on every page, after the house look.
+    let page = injectAmbient(html);
+    const skin = activeSkinCss();
+    if (skin) page = /<\/head>/i.test(page) ? page.replace(/<\/head>/i, `${skin}</head>`) : skin + page;
+    sendBody(res, 200, 'text/html; charset=utf-8', page, { etag: true });
   }
 
   /**
@@ -5487,7 +5544,200 @@ export class WebServer {
         if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
         // What the mesh expects the user to say next, so the reply can carry it (prediction/ in the reply zip) and it can be scored.
         const prediction = await this.currentNextMessageGuess();
-        this.sendJson(res, { response, details, prediction, timestamp: Date.now() });
+        // Texting (interface/workbench/chat-tools.ts): reactions, a quoted reply, extra bubbles and ideas the agent
+        // chose with the tool harness on. The page draws them; nothing here acts on anything.
+        const toolRun = this.runner.lastToolRun();
+        const texting = toolRun?.chat && hasChatActions(toolRun.chat) ? toolRun.chat : undefined;
+        // The owner's own words teach the autonomy watcher what "wanted" looks like (autonomy.ts; only with autonomy on).
+        if (autonomyOn() && isOwnerOrAdmin() && !visualEvent && typeof message === 'string') { try { teachWatcher(message, true); } catch { /* learning never fails a reply */ } }
+        this.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    // POST /api/chat/ideas — Ideas: three things the person might say next (chat-tools.ts ideasFor). One short turn of
+    // the open model, only when the page asks (the Ideas button, or "after every reply" switched on there).
+    if (pathname === '/api/chat/ideas' && method === 'POST') {
+      try {
+        const body = await this.parseBody(req) as { history?: Array<{ role?: string; content?: string }> } | null;
+        const model = openModelLoop();
+        if (!model) { this.sendJson(res, { ideas: [], note: 'Ideas need the open model, and it is not ready yet.' }); return; }
+        const turns = (Array.isArray(body?.history) ? body!.history : [])
+          .filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string')
+          .slice(-8).map(h => ({ role: (h.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: plainText(h.content).slice(0, 1000) }));
+        this.sendJson(res, { ideas: await ideasFor(model, turns) });
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    // /api/autonomy — the agent's own agenda, its triggers, the watcher and how much it may start by itself
+    // (interface/workbench/autonomy.ts). Owner or admin only.
+    //   GET                                   { on, level, tasks, triggers, watcher }
+    //   POST { action: "add", task }          the owner adds a task
+    //   POST { action: "accept" | "dismiss", id }   answer a task that is waiting (teaches the watcher)
+    //   POST { action: "level", level }       ask | auto | full
+    //   POST { action: "event", text }        something happened: the watcher scores it, and over the line makes a task
+    //   POST { action: "remove-trigger", id } remove a trigger the agent planted
+    if (pathname === '/api/autonomy') {
+      try {
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can manage autonomy.' }, 403); return; }
+        const a = sharedAutonomy();
+        if (method === 'GET') {
+          const st = autonomyState();
+          const wantLog = parsedUrl.searchParams.get('log') === '1';
+          this.sendJson(res, {
+            on: autonomyOn(), running: !!autonomyLoop()?.running, level: autonomyLevel(),
+            killed: st.killed === true, killedWhy: st.killedWhy ?? null, unseen: unseenCount(a),
+            tasks: a.agenda.list().slice(-50).reverse(), triggers: a.triggers.list(), mapperOn: a.triggers.mapperOn(), watcher: { examples: a.watcher.seen },
+            ...(wantLog ? { log: a.log.list(200).reverse() } : {}),
+          });
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; task?: unknown; id?: unknown; level?: unknown; text?: unknown; kind?: unknown; good?: unknown; after?: unknown; effort?: unknown; questions?: unknown };
+        const id = typeof body.id === 'string' ? body.id : '';
+        switch (body.action) {
+          case 'add': {
+            const r = a.agenda.add(String(body.task ?? ''), 'owner', undefined, { after: typeof body.after === 'string' && body.after ? body.after : undefined, dials: { effort: body.effort, questions: body.questions } });
+            if (r.ok) a.log.add('task-added', r.task.text, { id: r.task.id, from: 'owner' });
+            this.sendJson(res, r, r.ok ? 200 : 400); return;
+          }
+          case 'kill': this.sendJson(res, killAutonomy(typeof body.text === 'string' && body.text.trim() ? body.text.slice(0, 300) : 'The owner pressed stop.', a)); return;
+          case 'resume': this.sendJson(res, resumeAutonomy(a)); return;
+          case 'seen': markSeen(a); this.sendJson(res, { ok: true }); return;
+          case 'feedback': {
+            const kind = body.kind === 'task' ? 'task' : 'idea';
+            const r = giveFeedback(kind, body.good === true, { id, text: typeof body.text === 'string' ? body.text : undefined }, a);
+            this.sendJson(res, r, r.ok ? 200 : 400); return;
+          }
+          case 'accept': case 'dismiss': { const t = answerTask(id, body.action === 'accept'); this.sendJson(res, t ? { task: t } : { error: 'No waiting task with that id.' }, t ? 200 : 404); return; }
+          case 'level': { try { this.sendJson(res, { level: setAutonomyLevel(body.level) }); } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); } return; }
+          case 'event': this.sendJson(res, noticeEvent(String(body.text ?? ''))); return;
+          case 'remove-trigger': { const removed = a.triggers.remove(id); if (removed) a.log.add('removed', id, { id, from: 'owner' }); this.sendJson(res, { removed }); return; }
+          default: this.sendJson(res, { error: 'action must be add, accept, dismiss, level, event, remove-trigger, kill, resume, seen or feedback.' }, 400); return;
+        }
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    // /api/extensions — what the AI made (extensions.ts): tools, skins, pictures, connectors. Owner or admin to change.
+    //   GET                                          { items, skin }
+    //   POST { action: "approve"|"on"|"off"|"remove", kind, name }    POST { action: "use-skin", name|null }
+    // GET /api/extensions/pictures/<name>.svg       a picture it drew (plain shapes only; served with no scripts allowed)
+    if (pathname.startsWith('/api/extensions/pictures/') && method === 'GET') {
+      const m = /^\/api\/extensions\/pictures\/([a-z][a-z0-9_]{1,31})\.svg$/.exec(pathname);
+      const svg = m ? sharedExtensions().picture(m[1]) : null;
+      if (!svg) { this.sendJson(res, { error: 'No such picture.' }, 404); return; }
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+      sendBody(res, 200, 'image/svg+xml', svg, { etag: true });
+      return;
+    }
+    if (pathname === '/api/extensions') {
+      try {
+        const ext = sharedExtensions();
+        if (method === 'GET') { this.sendJson(res, { items: ext.list(), skin: ext.activeSkinName() }); return; }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can change what the AI made.' }, 403); return; }
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; kind?: unknown; name?: unknown };
+        const kind = String(body.kind ?? '') as ExtKind, name = typeof body.name === 'string' ? body.name : '';
+        const log = (t: string) => { try { sharedAutonomy().log.add('answered', t, { from: 'owner' }); } catch { /* best effort */ } };
+        switch (body.action) {
+          case 'approve': {
+            const r = approveExtension(kind, name, { addConnector: (c) => { const wb = sharedWorkbenchService().get(); return wb ? wb.mcp.add('user', c.name, c.transport === 'http' ? { transport: 'http', url: c.url } : { transport: 'stdio', command: c.command }) : { ok: false, reason: 'The workbench is not running.' }; } });
+            if (r.ok) log(`accepted ${kind} ${name}`);
+            this.sendJson(res, r, r.ok ? 200 : 400); return;
+          }
+          case 'on': case 'off': { const e = ext.set(kind, name, body.action); if (e) log(`turned ${body.action} ${kind} ${name}`); this.sendJson(res, e ? { item: e } : { error: 'Nothing by that name.' }, e ? 200 : 404); return; }
+          case 'remove': { const ok = ext.remove(kind, name); if (ok) log(`removed ${kind} ${name}`); this.sendJson(res, { removed: ok }); return; }
+          case 'use-skin': { try { ext.useSkin(name && name !== 'house' ? name : null); this.sendJson(res, { skin: ext.activeSkinName() }); } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); } return; }
+          default: this.sendJson(res, { error: 'action must be approve, on, off, remove or use-skin.' }, 400); return;
+        }
+      } catch (err) { this.sendError(res, err); }
+      return;
+    }
+
+    // /api/passwords — the password keeper (passwords.ts). Owner only. No answer ever carries a password except
+    // "copy", which the owner asks for to paste it themselves.
+    //   GET                                          { exists, unlocked, logins: [{id, site, username, updated}] }
+    //   POST { action: "unlock", passphrase } | { action: "lock" } | { action: "add", site, username, password? }
+    //        | { action: "remove", id } | { action: "copy", site, username? } | { action: "generate", length? }
+    if (pathname === '/api/passwords') {
+      try {
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner can open the password keeper.' }, 403); return; }
+        const k = sharedKeeper();
+        if (method === 'GET') {
+          let logins: unknown[] = [];
+          try { if (k.unlocked) logins = k.list(); } catch { /* locked */ }
+          this.sendJson(res, { exists: k.exists(), unlocked: k.unlocked, logins });
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as Record<string, unknown>;
+        try {
+          switch (body.action) {
+            case 'unlock': k.unlock(String(body.passphrase ?? '')); this.sendJson(res, { unlocked: true, logins: k.list() }); return;
+            case 'lock': k.lock(); this.sendJson(res, { unlocked: false }); return;
+            case 'add': { const password = typeof body.password === 'string' && body.password ? body.password : makePassword(Number(body.length) || 20); this.sendJson(res, { saved: k.add({ site: body.site, username: body.username, password, notes: body.notes }), generated: !body.password }); return; }
+            case 'remove': this.sendJson(res, { removed: k.remove(String(body.id ?? '')) }); return;
+            case 'copy': { const l = k.secretFor(String(body.site ?? ''), typeof body.username === 'string' ? body.username : undefined); this.sendJson(res, l ? { password: l.password } : { error: 'No login for that site.' }, l ? 200 : 404); return; }
+            case 'generate': this.sendJson(res, { password: makePassword(Number(body.length) || 20, body.symbols !== false) }); return;
+            default: this.sendJson(res, { error: 'action must be unlock, lock, add, remove, copy or generate.' }, 400); return;
+          }
+        } catch (e) { this.sendJson(res, { error: (e as Error).message }, (e as { status?: number }).status === 423 ? 423 : 400); }
+      } catch (err) { this.sendError(res, err); }
+      return;
+    }
+
+    // /api/self-improve — the harness improves itself on the frozen reliability suite (self-improve.ts). Owner only.
+    //   GET                                          { running, last, config, versions }
+    //   POST { action: "start", rounds? } | { action: "undo" }
+    if (pathname === '/api/self-improve') {
+      try {
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner can run self-improvement.' }, 403); return; }
+        if (method === 'GET') { const c = loadHarnessConfig(); this.sendJson(res, { running: !!this.improving, last: this.lastImprove, log: this.improveLog.slice(-40), config: c.approved, versions: c.versions.length }); return; }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        const body = (await this.parseBody(req, 4 * 1024) ?? {}) as { action?: unknown; rounds?: unknown };
+        if (body.action === 'undo') { this.sendJson(res, { config: undoHarnessConfig() }); return; }
+        if (body.action !== 'start') { this.sendJson(res, { error: 'action must be start or undo.' }, 400); return; }
+        if (this.improving) { this.sendJson(res, { error: 'Already running.' }, 409); return; }
+        const model = openModelLoop();
+        if (!model) { this.sendJson(res, { error: 'The open model is not ready yet.' }, 409); return; }
+        this.improveLog = [];
+        this.improving = improveHarness({ model, rounds: Math.min(20, Math.max(1, Number(body.rounds) || 8)), onLog: (l) => { this.improveLog.push(l); console.log(`[self-improve] ${l}`); } })
+          .then((r) => { this.lastImprove = r; })
+          .catch((e) => { this.improveLog.push(`failed: ${(e as Error).message}`); })
+          .finally(() => { this.improving = null; });
+        this.sendJson(res, { started: true });
+      } catch (err) { this.sendError(res, err); }
+      return;
+    }
+
+    // /api/dials/profiles — behaviour-dial profiles (work, chill ...) that switch by time or app (dial-profiles.ts).
+    //   GET ?app=<program>                     { profiles, chosen, active, why }
+    //   POST { profiles?, chosen? }            save; chosen "auto" or null = by the clock
+    if (pathname === '/api/dials/profiles') {
+      try {
+        if (method === 'GET') {
+          const f = loadProfiles();
+          const act = activeProfile(f, new Date(), parsedUrl.searchParams.get('app'));
+          this.sendJson(res, { ...f, active: act.profile, why: act.why });
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can change the profiles.' }, 403); return; }
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { profiles?: unknown; chosen?: unknown };
+        try {
+          const f = saveProfiles(body);
+          const act = activeProfile(f);
+          this.sendJson(res, { ...f, active: act.profile, why: act.why });
+        } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); }
       } catch (err) {
         this.sendError(res, err);
       }

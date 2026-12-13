@@ -17,6 +17,9 @@
 import type { ChatTurn, ToolCall } from '../../models && skills/core/open-model/chat-format.js';
 import { checkArgs, parseToolCalls, toolsPrompt } from './tool-protocol.js';
 import { ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
+import { cleanTurns, contextCleanOn, reportLine } from './context-cleaner.js';
+import { redactSecrets } from './passwords.js';
+import { harnessConfig, type HarnessConfig } from './harness-config.js';
 
 export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number }) => Promise<string>;
 
@@ -47,6 +50,8 @@ export interface LoopOptions {
   onEvent?: (e: LoopEvent) => void;
   /** Return true to stop between steps (a cancelled request). */
   shouldStop?: () => boolean;
+  /** The self-improved settings (harness-config.ts); default the approved ones on disk. */
+  config?: HarnessConfig;
 }
 
 export interface LoopResult {
@@ -54,6 +59,8 @@ export interface LoopResult {
   steps: ToolStep[];
   stoppedBy: 'answer' | 'max-steps' | 'repeat' | 'stopped' | 'error';
   todos: ToolContext['todos'];
+  /** In chat: what the page shows besides the answer (chat-tools.ts). */
+  chat?: import('./chat-tools.js').ChatActions;
 }
 
 const envInt = (name: string, d: number, lo: number, hi: number): number => {
@@ -74,15 +81,23 @@ function cut(text: string, max: number): string {
   return `${text.slice(0, head)}\n[... ${text.length - max} characters cut ...]\n${text.slice(-tail)}`;
 }
 
+const sizeOfTurns = (t: ChatTurn[]): number => t.reduce((n, x) => n + x.content.length + 8, 0);
+
 const callKey = (c: ToolCall): string => `${c.name}:${JSON.stringify(c.arguments ?? {})}`;
 
 export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
-  const maxSteps = o.maxSteps ?? envInt('NEUROCLAW_AGENT_MAX_STEPS', 12, 1, 100);
-  const resultChars = o.resultChars ?? envInt('NEUROCLAW_AGENT_RESULT_CHARS', 6000, 500, 100_000);
+  const cfg = o.config ?? harnessConfig();
+  const maxSteps = o.maxSteps ?? cfg.maxSteps ?? envInt('NEUROCLAW_AGENT_MAX_STEPS', 12, 1, 100);
+  const resultChars = o.resultChars ?? cfg.resultChars ?? envInt('NEUROCLAW_AGENT_RESULT_CHARS', 6000, 500, 100_000);
   const maxTokens = o.maxTokens ?? 1024;
-  const byName = new Map(o.tools.map(t => [t.name, t]));
-  const system = [o.system.trim(), o.tools.length ? AGENT_GUIDE : '', toolsPrompt(o.tools)].filter(Boolean).join('\n\n');
-  const turns: ChatTurn[] = [{ role: 'system', content: system }, ...(o.history ?? []), { role: 'user', content: o.prompt }];
+  // A tool note the harness learned (self-improvement) goes at the end of that tool's description.
+  const tools = o.tools.map(t => (cfg.toolNotes?.[t.name] ? { ...t, description: `${t.description} ${cfg.toolNotes[t.name]}` } : t));
+  const byName = new Map(tools.map(t => [t.name, t]));
+  const guide = [AGENT_GUIDE, ...(cfg.guide ?? [])].join('\n');
+  const system = [o.system.trim(), tools.length ? guide : '', toolsPrompt(tools)].filter(Boolean).join('\n\n');
+  // The context cleaner takes out what only takes up room before the model reads the history (context-cleaner.ts).
+  const history = o.history && contextCleanOn() ? cleanTurns(o.history).turns : (o.history ?? []);
+  const turns: ChatTurn[] = [{ role: 'system', content: system }, ...history, { role: 'user', content: o.prompt }];
   const steps: ToolStep[] = [];
   const recent: string[] = [];
   const firstToolTurn = turns.length;
@@ -91,6 +106,14 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   const squeeze = () => {
     const toolIdx = turns.map((t, i) => (t.role === 'tool' && i >= firstToolTurn ? i : -1)).filter(i => i >= 0);
     for (const i of toolIdx.slice(0, -4)) turns[i] = { ...turns[i], content: cut(turns[i].content, Math.max(300, Math.floor(resultChars / 5))) };
+  };
+
+  // clean_context (the agent's own tool) cuts every tool result but the newest one, and folds old turns.
+  o.ctx.cleanContext = () => {
+    const head = turns.slice(0, 1), rest = turns.slice(1);
+    const r = cleanTurns(rest, { keepTools: 1, toolChars: 300, budgetChars: Math.min(12_000, Math.floor(sizeOfTurns(rest) * 0.6) + 2000) });
+    turns.splice(0, turns.length, ...head, ...r.turns);
+    return reportLine(r.report);
   };
 
   for (let step = 1; ; step++) {
@@ -142,6 +165,8 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
           catch (e) { result = e instanceof ToolError ? `[not done] ${e.message}` : `[not done] It failed: ${(e as Error).message}`; ok = false; }
         }
       }
+      // A saved password never reaches the model, whichever tool turned it up (passwords.ts).
+      result = redactSecrets(result);
       steps.push({ tool: call.name, arguments: call.arguments, result: result.slice(0, 2000), ms: Date.now() - t0, ok });
       turns.push({ role: 'tool', content: cut(result, resultChars) });
     }
