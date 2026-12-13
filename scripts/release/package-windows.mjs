@@ -56,7 +56,10 @@ if (Test-Path $oldNode) {
 }
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 New-Item -ItemType Directory -Path $dest | Out-Null
-Expand-Archive -Path (Join-Path $here 'payload.zip') -DestinationPath $dest -Force
+# Not Expand-Archive: started from PowerShell 7, Windows PowerShell picks up 7's Archive module, which calls a
+# .NET overload .NET Framework lacks ("Cannot find an overload for ExtractToDirectory"). Call .NET directly.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $here 'payload.zip'), $dest)
 
 # The osai command (the AI OS layers) on this user's PATH. Per user, no administrator rights; undone by uninstall.
 $bin = Join-Path $dest 'bin'

@@ -307,6 +307,7 @@ jobs:
           app="$(mktemp -d)"
           ditto -x -k release-artifacts/neuroclaw-*-macos-*.zip "$app"
           res="$app/NeuroClaw.app/Contents/Resources"
+          "$res/runtime/node" --version || { echo "the bundled Node does not run (exit $?)"; codesign -dv --entitlements - "$res/runtime/node" 2>&1 || true; }
           node scripts/release/smoke-package.mjs "$res/app" "$res/runtime/node"
           codesign --verify --deep --strict "$app/NeuroClaw.app"
           hdiutil verify release-artifacts/neuroclaw-*-macos-*.dmg

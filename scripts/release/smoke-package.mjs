@@ -40,8 +40,9 @@ function launch() {
   child.stderr.on('data', (d) => { out += d; });
   const ready = new Promise((resolve) => {
     const t = setInterval(() => { if (/READY |FAILED /.test(out)) { clearInterval(t); resolve(out); } }, 200);
-    child.on('exit', () => { clearInterval(t); resolve(out); });
-    setTimeout(() => { clearInterval(t); resolve(out); }, 100_000);
+    child.on('exit', (code, signal) => { clearInterval(t); out += `\n[launcher exited: code ${code}, signal ${signal}]`; resolve(out); });
+    child.on('error', (err) => { clearInterval(t); out += `\n[launcher did not start: ${err.message}]`; resolve(out); });
+    setTimeout(() => { clearInterval(t); out += '\n[no READY after 100 s; the launcher is still running]'; resolve(out); }, 100_000);
   });
   return { child, ready };
 }

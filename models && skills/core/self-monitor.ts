@@ -38,6 +38,13 @@ export interface SelfMonitorConfig {
   failThreshold?: number;
   /** EMA smoothing for the adaptive baseline (default 0.2). */
   alpha?: number;
+  /**
+   * Observations an adaptive baseline must have before a deviation from it can
+   * be a warning or failure (default 3). The first sighting's scale is a guess
+   * (10% of that one value), so judging the second or third value against it
+   * flagged ordinary noise as a failure and made processQuery() self-heal at random.
+   */
+  minSamples?: number;
 }
 
 interface Baseline {
@@ -54,11 +61,13 @@ export class SelfMonitor {
   private readonly warn: number;
   private readonly fail: number;
   private readonly alpha: number;
+  private readonly minSamples: number;
 
   constructor(cfg: SelfMonitorConfig = {}) {
     this.warn = cfg.warnThreshold ?? 2;
     this.fail = cfg.failThreshold ?? 4;
     this.alpha = cfg.alpha ?? 0.2;
+    this.minSamples = Math.max(1, cfg.minSamples ?? 3);
   }
 
   /**
@@ -85,7 +94,9 @@ export class SelfMonitor {
     const scale = expected !== undefined ? Math.max(1e-9, Math.abs(expected) * 0.1 || 1e-9) : Math.max(1e-9, base!.scale);
     const rawDev = Math.abs(actual - exp);
     const deviation = rawDev / scale;
-    const severity: Severity = deviation >= this.fail ? "failure" : deviation >= this.warn ? "warning" : "normal";
+    // While an adaptive baseline is still learning its scale, nothing it sees is an anomaly.
+    const learning = expected === undefined && base !== undefined && base.count < this.minSamples;
+    const severity: Severity = learning ? "normal" : deviation >= this.fail ? "failure" : deviation >= this.warn ? "warning" : "normal";
 
     // Adapt the baseline toward the observation (skip on failure so an outlier
     // does not become the new "expected").
