@@ -252,6 +252,42 @@ unsafe extern "C" fn js_oja_learn(env: Env, info: CallbackInfo) -> Value {
     ptr::null_mut()
 }
 
+unsafe extern "C" fn js_wave_hear(env: Env, info: CallbackInfo) -> Value {
+    // (prevWaveRe, prevWaveIm, connWaveGain, connWaveCos, connWaveSin, senderGain,
+    //  netWaveWeightRe, netWaveWeightIm, netWaveBiasRe, netWaveBiasIm, connWaveBias, connWaveBiasIm,
+    //  connWaveShift, waveBin, prevPoolRe, prevPoolIm, out, n, bins)
+    let mut a = Args::new(env, info, 19);
+    let n = a.size(17);
+    let bins = a.size(18);
+    let nn = n * n;
+    let prev_wave_re = a.array::<f32>(0, FLOAT32, n);
+    let prev_wave_im = a.array::<f32>(1, FLOAT32, n);
+    let conn_gain = a.array::<f32>(2, FLOAT32, nn);
+    let conn_cos = a.array::<f32>(3, FLOAT32, nn);
+    let conn_sin = a.array::<f32>(4, FLOAT32, nn);
+    let sender_gain = a.array::<f32>(5, FLOAT32, n);
+    let net_weight_re = a.array::<f32>(6, FLOAT32, n);
+    let net_weight_im = a.array::<f32>(7, FLOAT32, n);
+    let net_bias_re = a.array::<f32>(8, FLOAT32, n);
+    let net_bias_im = a.array::<f32>(9, FLOAT32, n);
+    let conn_bias_re = a.array::<f32>(10, FLOAT32, nn);
+    let conn_bias_im = a.array::<f32>(11, FLOAT32, nn);
+    let conn_shift = a.array::<f32>(12, FLOAT32, nn);
+    let wave_bin = a.array::<i32>(13, INT32, n);
+    let prev_pool_re = a.array::<f32>(14, FLOAT32, bins);
+    let prev_pool_im = a.array::<f32>(15, FLOAT32, bins);
+    let out = a.array::<f64>(16, FLOAT64, n * 4);
+    if a.err.is_none() && (bins == 0 || wave_bin[..n].iter().any(|&b| b < 0 || b as usize >= bins)) {
+        a.fail("a wave bin is out of range".into());
+    }
+    if let Some(e) = a.done() { return e; }
+    let w = hyper::WaveIn { prev_wave_re, prev_wave_im, conn_gain, conn_cos, conn_sin, sender_gain,
+        net_weight_re, net_weight_im, net_bias_re, net_bias_im, conn_bias_re, conn_bias_im, conn_shift,
+        wave_bin, prev_pool_re, prev_pool_im, bins };
+    hyper::wave_hear(n, &w, out);
+    ptr::null_mut()
+}
+
 unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
     let mut f = ptr::null_mut();
     let mut n = name.as_bytes().to_vec();
@@ -268,5 +304,6 @@ pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Va
     export(env, exports, "hyperRows", js_hyper_rows);
     export(env, exports, "numericUpdate", js_numeric_update);
     export(env, exports, "ojaLearn", js_oja_learn);
+    export(env, exports, "waveHear", js_wave_hear);
     exports
 }

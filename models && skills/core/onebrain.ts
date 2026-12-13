@@ -4001,6 +4001,8 @@ export class HyperDimensionalEngine {
   private deltaSumsScratch: Float32Array;
   /** Every neuron's own state side by side, [neuron][dim], for the Rust weight update. */
   private selfStatesScratch: Float32Array = new Float32Array(0);
+  /** Per receiver: running product re, im, sum of log magnitudes, count (Rust wave kernel output). */
+  private waveHeardScratch: Float64Array = new Float64Array(0);
 
   /** Per-neuron wave phase (radians, wraps at 2*PI) -- advances every settle() iteration at that neuron's own waveFreq. */
   private wavePhase: Float32Array;
@@ -6723,6 +6725,16 @@ export class HyperDimensionalEngine {
         let loudest = 0;
         for (let i = 0; i < N; i++) if (waveAmp[i] > loudest) loudest = waveAmp[i];
         const invMaxAmp = loudest > 1e-9 ? 1 / loudest : 1 / Math.sqrt(Math.max(1, D - 1));
+        // What every receiver hears along its connections, the N*N part of
+        // the wave, in Rust when it is loaded (see HyperNativeKernels.waveHear).
+        let waveHeard: Float64Array | null = null;
+        if (hyperNative?.waveHear) {
+          if (this.waveHeardScratch.length !== N * 4) this.waveHeardScratch = new Float64Array(N * 4);
+          waveHeard = this.waveHeardScratch;
+          hyperNative.waveHear(prevWaveRe, prevWaveIm, connWaveGain, connWaveCos, connWaveSin, senderGain,
+            this.netWaveWeightReScratch, this.netWaveWeightImScratch, this.netWaveBiasReScratch, this.netWaveBiasImScratch,
+            connWaveBias, connWaveBiasIm, connWaveShift, waveBin, prevPoolRe, prevPoolIm, waveHeard, N, WAVE_BINS);
+        }
         for (let i = 0; i < N; i++) {
           const amp = waveAmp[i];
           const ownBin = waveBin[i];
@@ -6742,109 +6754,117 @@ export class HyperDimensionalEngine {
           let heardIm = 0;
           let heardLogMag = 0;
           let heardCount = 0;
-          for (let k = 0; k < N; k++) {
-            // Not from itself. A neuron hearing its own wave back through its
-            // own connection is a loop with nothing opposing it; what it does
-            // hear of itself is the pool read below, and that is subtracted
-            // exactly.
-            if (k === i) continue;
+          if (waveHeard) {
+            // Worked out in Rust for every receiver before this loop.
+            heardRe = waveHeard[i * 4];
+            heardIm = waveHeard[i * 4 + 1];
+            heardLogMag = waveHeard[i * 4 + 2];
+            heardCount = waveHeard[i * 4 + 3];
+          } else {
+            for (let k = 0; k < N; k++) {
+              // Not from itself. A neuron hearing its own wave back through its
+              // own connection is a loop with nothing opposing it; what it does
+              // hear of itself is the pool read below, and that is subtracted
+              // exactly.
+              if (k === i) continue;
 
-            const inRe = prevWaveRe[k];
-            const inIm = prevWaveIm[k];
+              const inRe = prevWaveRe[k];
+              const inIm = prevWaveIm[k];
 
-            const gain = connWaveGain[editRow + k];
-            // The connection's own wave weight, as a wave: how much of what
-            // arrives gets through, and how far it is turned. cos and sin of
-            // the turn are kept beside the phase and refreshed when learning
-            // moves it -- see connWaveCos.
-            const ownWeightRe = gain * connWaveCos[editRow + k];
-            const ownWeightIm = gain * connWaveSin[editRow + k];
+              const gain = connWaveGain[editRow + k];
+              // The connection's own wave weight, as a wave: how much of what
+              // arrives gets through, and how far it is turned. cos and sin of
+              // the turn are kept beside the phase and refreshed when learning
+              // moves it -- see connWaveCos.
+              const ownWeightRe = gain * connWaveCos[editRow + k];
+              const ownWeightIm = gain * connWaveSin[editRow + k];
 
-            // The two weights added, and the two biases added. This pair IS
-            // the wave of this connection -- part it, part what the entire
-            // network is doing -- and running it against the wave of the
-            // neuron that is giving one is a complex multiply, which is what
-            // one wave does to another.
-            // The receiver's reading of the pool, scaled by who is sending:
-            // this connection's own share of the network's wave weight.
-            const share = senderGain[k];
-            const weightRe = ownWeightRe + netWaveWeightRe[i] * share;
-            const weightIm = ownWeightIm + netWaveWeightIm[i] * share;
-            const biasRe = connWaveBias[editRow + k] + netWaveBiasRe[i] * share;
-            const biasIm = connWaveBiasIm[editRow + k] + netWaveBiasIm[i] * share;
+              // The two weights added, and the two biases added. This pair IS
+              // the wave of this connection -- part it, part what the entire
+              // network is doing -- and running it against the wave of the
+              // neuron that is giving one is a complex multiply, which is what
+              // one wave does to another.
+              // The receiver's reading of the pool, scaled by who is sending:
+              // this connection's own share of the network's wave weight.
+              const share = senderGain[k];
+              const weightRe = ownWeightRe + netWaveWeightRe[i] * share;
+              const weightIm = ownWeightIm + netWaveWeightIm[i] * share;
+              const biasRe = connWaveBias[editRow + k] + netWaveBiasRe[i] * share;
+              const biasIm = connWaveBiasIm[editRow + k] + netWaveBiasIm[i] * share;
 
-            // The weight and the bias MAKE A WAVE, and that wave multiplies
-            // the sender's.
-            //
-            // This used to be `weight * wave + bias` -- the numeric step's
-            // shape, x*w + b, borrowed for the wave. It is the wrong shape
-            // here. On the numeric side the bias is what a connection
-            // contributes with nothing arriving; on the wave side there is no
-            // such thing, because a wave with nothing arriving is not a small
-            // wave, it is no wave. Adding a bias gave every connection a
-            // standing wave of its own that no sender could cancel, and a
-            // standing wave that cannot be cancelled is exactly what
-            // interference is not.
-            //
-            // So the two combined numbers become one editing wave, added the
-            // same way the weights and biases were each combined, and the
-            // edit is a pure complex multiply: amplitudes multiply, phases
-            // add. A silent sender stays silent through every connection it
-            // has, and two edited copies of opposite waves are still exactly
-            // opposite when they meet in the pool.
-            const editRe = weightRe + biasRe;
-            const editIm = weightIm + biasIm;
-            let editedRe = editRe * inRe - editIm * inIm;
-            let editedIm = editRe * inIm + editIm * inRe;
+              // The weight and the bias MAKE A WAVE, and that wave multiplies
+              // the sender's.
+              //
+              // This used to be `weight * wave + bias` -- the numeric step's
+              // shape, x*w + b, borrowed for the wave. It is the wrong shape
+              // here. On the numeric side the bias is what a connection
+              // contributes with nothing arriving; on the wave side there is no
+              // such thing, because a wave with nothing arriving is not a small
+              // wave, it is no wave. Adding a bias gave every connection a
+              // standing wave of its own that no sender could cancel, and a
+              // standing wave that cannot be cancelled is exactly what
+              // interference is not.
+              //
+              // So the two combined numbers become one editing wave, added the
+              // same way the weights and biases were each combined, and the
+              // edit is a pure complex multiply: amplitudes multiply, phases
+              // add. A silent sender stays silent through every connection it
+              // has, and two edited copies of opposite waves are still exactly
+              // opposite when they meet in the pool.
+              const editRe = weightRe + biasRe;
+              const editIm = weightIm + biasIm;
+              let editedRe = editRe * inRe - editIm * inIm;
+              let editedIm = editRe * inIm + editIm * inRe;
 
-            // ...and its shift weight, reaching across to the neighbouring
-            // frequency in the shared pool the way connShift reaches across to
-            // the neighbouring dimension. Zero on a fresh network, so it
-            // contributes nothing until learning gives it a reason to.
-            const shiftWeight = connWaveShift[editRow + k];
-            if (shiftWeight !== 0) {
-              const sourceBin = waveBin[k];
-              const neighbour = sourceBin === 0 ? WAVE_BINS - 1 : sourceBin - 1;
-              editedRe += shiftWeight * prevPoolRe[neighbour];
-              editedIm += shiftWeight * prevPoolIm[neighbour];
-            }
+              // ...and its shift weight, reaching across to the neighbouring
+              // frequency in the shared pool the way connShift reaches across to
+              // the neighbouring dimension. Zero on a fresh network, so it
+              // contributes nothing until learning gives it a reason to.
+              const shiftWeight = connWaveShift[editRow + k];
+              if (shiftWeight !== 0) {
+                const sourceBin = waveBin[k];
+                const neighbour = sourceBin === 0 ? WAVE_BINS - 1 : sourceBin - 1;
+                editedRe += shiftWeight * prevPoolRe[neighbour];
+                editedIm += shiftWeight * prevPoolIm[neighbour];
+              }
 
-            // The receiving neuron MULTIPLIES the waves coming into it.
-            //
-            // Adding them was the numeric side's habit again. Multiplying is
-            // what one wave does to another: amplitudes multiply and phases
-            // add, so a connection that turns a wave turns everything that
-            // reaches this neuron through it.
-            //
-            // Two things make the literal product unusable in an
-            // all-connected mesh, and both are handled here rather than
-            // pretended away:
-            //
-            //   A silent sender would annihilate everything. Zero times
-            //   anything is zero, and on a fresh network most neurons have no
-            //   wave yet, so one silent connection would leave the whole mesh
-            //   permanently silent. Senders with no wave are skipped -- they
-            //   contribute nothing, which is what having nothing to say
-            //   should mean.
-            //
-            //   The magnitude would vanish or explode with neuron count. Sixty
-            //   connections each around 0.5 multiply to 1e-19. So the
-            //   magnitudes are combined as a GEOMETRIC mean -- the nth root of
-            //   the product -- which is to multiplication exactly what the
-            //   mean is to addition, and is the same rule the rest of this
-            //   file already follows for every network-wide combination.
-            //
-            // The running product is kept at unit magnitude and the size
-            // carried separately in logs, so it cannot underflow on the way.
-            const mag = Math.sqrt(editedRe * editedRe + editedIm * editedIm);
-            if (mag > 0) {
-              heardLogMag += Math.log(mag);
-              const ur = editedRe / mag;
-              const ui = editedIm / mag;
-              const nr = heardRe * ur - heardIm * ui;
-              heardIm = heardRe * ui + heardIm * ur;
-              heardRe = nr;
-              heardCount++;
+              // The receiving neuron MULTIPLIES the waves coming into it.
+              //
+              // Adding them was the numeric side's habit again. Multiplying is
+              // what one wave does to another: amplitudes multiply and phases
+              // add, so a connection that turns a wave turns everything that
+              // reaches this neuron through it.
+              //
+              // Two things make the literal product unusable in an
+              // all-connected mesh, and both are handled here rather than
+              // pretended away:
+              //
+              //   A silent sender would annihilate everything. Zero times
+              //   anything is zero, and on a fresh network most neurons have no
+              //   wave yet, so one silent connection would leave the whole mesh
+              //   permanently silent. Senders with no wave are skipped -- they
+              //   contribute nothing, which is what having nothing to say
+              //   should mean.
+              //
+              //   The magnitude would vanish or explode with neuron count. Sixty
+              //   connections each around 0.5 multiply to 1e-19. So the
+              //   magnitudes are combined as a GEOMETRIC mean -- the nth root of
+              //   the product -- which is to multiplication exactly what the
+              //   mean is to addition, and is the same rule the rest of this
+              //   file already follows for every network-wide combination.
+              //
+              // The running product is kept at unit magnitude and the size
+              // carried separately in logs, so it cannot underflow on the way.
+              const mag = Math.sqrt(editedRe * editedRe + editedIm * editedIm);
+              if (mag > 0) {
+                heardLogMag += Math.log(mag);
+                const ur = editedRe / mag;
+                const ui = editedIm / mag;
+                const nr = heardRe * ur - heardIm * ui;
+                heardIm = heardRe * ui + heardIm * ur;
+                heardRe = nr;
+                heardCount++;
+              }
             }
           }
 
@@ -8610,6 +8630,17 @@ export interface HyperNativeKernels {
   /** applyWeightLearning's Oja update and row normalisation (absent in addons built before it). */
   ojaLearn?(states: Float32Array, selfStates: Float32Array, connDiag: Float32Array, connShift: Float32Array,
     rates: Float32Array, deltaSums: Float32Array, n: number, d: number, skipIdle: number): void;
+  /**
+   * The N*N part of settle()'s wave block: what each receiver hears along its
+   * connections, into out[4i..4i+4] (product re, im, sum of log magnitudes,
+   * count). Its log is the C library's: identical to Bun's Math.log, last-bit
+   * different from Node's for about one value in ten (absent in older addons).
+   */
+  waveHear?(prevWaveRe: Float32Array, prevWaveIm: Float32Array, connWaveGain: Float32Array, connWaveCos: Float32Array,
+    connWaveSin: Float32Array, senderGain: Float32Array, netWaveWeightRe: Float32Array, netWaveWeightIm: Float32Array,
+    netWaveBiasRe: Float32Array, netWaveBiasIm: Float32Array, connWaveBias: Float32Array, connWaveBiasIm: Float32Array,
+    connWaveShift: Float32Array, waveBin: Int32Array, prevPoolRe: Float32Array, prevPoolIm: Float32Array,
+    out: Float64Array, n: number, bins: number): void;
 }
 
 let hyperNative: HyperNativeKernels | null = null;

@@ -42,6 +42,7 @@ const cases = [
   ['plain', { neuronCount: 16, dimensions: 8 }, 30],
   ['as the chat brain runs it, then grown', { neuronCount: 16, dimensions: 64, hyperGain: 1, hyperAdd: 1, hyperWaveGain: 1, hyperWaveAdd: 1, waveGain: 0.1, grow: 20 }, 24],
   ['firing thresholds, connection bias, scale', { neuronCount: 40, dimensions: 30, hyperGain: 1, hyperAdd: 1, hyperScale: 0.5, connectionBias: true, firingScale: 1, waveGain: 0.1 }, 24],
+  ['strong waves, long run (Rust log vs Math.log)', { neuronCount: 32, dimensions: 65, hyperGain: 1, hyperAdd: 1, hyperWaveGain: 1, hyperWaveAdd: 1, waveGain: 0.3, waveFeedback: 0.9 }, 120],
   ['big enough to use threads', { neuronCount: 120, dimensions: 33, hyperGain: 1, hyperAdd: 1, waveGain: 0.1 }, 4],
 ];
 
