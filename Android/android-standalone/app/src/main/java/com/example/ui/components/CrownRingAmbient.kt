@@ -191,9 +191,9 @@ private fun DrawScope.drawCordHalf(
     palette: NeuroPalette
 ) {
     val backBeadTone = if (palette.isDark) {
-        lerp(palette.coralDeep, Color(0xFF4A2521), 0.35f)
+        lerp(palette.coralDeep, Color(0xFF303030), 0.35f)
     } else {
-        lerp(palette.coralDeep, Color(0xFF74322A), 0.35f)
+        lerp(palette.coralDeep, Color(0xFF454545), 0.35f)
     }
     val frontBeadTone = if (palette.isDark) {
         lerp(palette.coralAccent, palette.coralSoft, 0.35f)
@@ -288,9 +288,9 @@ private fun DrawScope.drawShoggothMascot(
     palette: NeuroPalette
 ) {
     val bobY = cy - u * 0.14f + if (reducedMotion) 0f else sin(t * 1.6f) * u * 0.03f
-    val edge = if (palette.isDark) palette.ground else Color(0xFF1F1618)
+    val edge = if (palette.isDark) palette.ground else Color(0xFF191919)
     val green = palette.shoggothBody
-    val spot = if (palette.isDark) palette.ink else Color(0xFFFFF8F5)
+    val spot = if (palette.isDark) palette.ink else Color(0xFFFAFAFA)
 
     // Lower tentacles
     val tentOffsets = floatArrayOf(-1.1f, -0.7f, -0.3f, 0.25f, 0.7f, 1.05f)

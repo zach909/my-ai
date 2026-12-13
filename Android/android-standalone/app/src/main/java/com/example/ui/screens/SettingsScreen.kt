@@ -292,7 +292,7 @@ fun SettingsScreen(
 
                         SettingSwitchRow(
                             title = "Crown Ring & Shoggoth Ambient",
-                            subtitle = "Live 3D-projected coral cord and skill tentacles behind the interface",
+                            subtitle = "Live 3D-projected silver cord and skill tentacles behind the interface",
                             checked = settings.ambientRingEnabled,
                             onCheckedChange = { enabled -> onUpdateSettings { it.copy(ambientRingEnabled = enabled) } },
                             tag = "ambient_ring_switch"

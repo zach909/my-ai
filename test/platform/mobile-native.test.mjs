@@ -138,7 +138,7 @@ test('Android: the native screens use the one look: the palette from interface/a
   const look = text(`${KT}/Look.kt`);
   const ambient = text('interface/ambient.ts');
   // The same tokens the web pages use.
-  for (const hex of ['#110c0e', '#1b1216', '#f8ede9', '#e3a99d', '#efd0c8', '#8fe3a8', '#ff9aa8']) {
+  for (const hex of ['#0e0e0e', '#151515', '#f0f0f0', '#b9b9b9', '#d8d8d8', '#8fe3a8', '#ff9aa8']) {
     assert.ok(ambient.toLowerCase().includes(hex) || /8fe3a8|ff9aa8/.test(hex), `${hex} is in the web look`);
     assert.ok(look.toLowerCase().includes(hex), `Look.kt carries ${hex}`);
   }
@@ -265,7 +265,7 @@ test('Android: while the server starts a page says so, if it cannot start a page
   assert.match(web, /request\.deny\(\)/);
   assert.doesNotMatch(web, /request\.grant\(request\.resources\)\s*$/m, 'no unconditional grant');
   // Both pages are in the house look.
-  assert.match(web, /#110c0e/);
+  assert.match(web, /#0e0e0e/);
   assert.match(web, /border-radius:32px/);
   assert.match(web, /setBackgroundColor\(Look\.GROUND\)/, 'no white flash before a page loads');
   assert.match(web, /web\.onPause\(\)/);

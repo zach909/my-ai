@@ -1,5 +1,5 @@
 /**
- * The terminal interface: keyboard-driven, modal, in the project's own colours (soft coral on dark, green and pink for
+ * The terminal interface: keyboard-driven, modal, in the project's own colours (neutral silver on dark, green and pink for
  * added and removed, no blue). The state change and the drawing are pure functions (`reduce`, `render`), so everything
  * except the thin loop at the bottom can be tested with no terminal.
  *
@@ -20,7 +20,7 @@ import type { Workbench } from './workbench.js';
 // ── Colours (24-bit; the project's palette) ──
 const RESET = '\x1b[0m', DIM = '\x1b[2m', BOLD = '\x1b[1m';
 const fg = (r: number, g: number, b: number) => `\x1b[38;2;${r};${g};${b}m`;
-export const COLOR = { coral: fg(227, 169, 157), soft: fg(239, 208, 200), deep: fg(201, 132, 118), green: fg(143, 227, 168), pink: fg(255, 154, 168), text: fg(248, 237, 233), dim: `${fg(248, 237, 233)}${DIM}` };
+export const COLOR = { coral: fg(214, 214, 214), soft: fg(236, 236, 236), deep: fg(160, 160, 160), green: fg(143, 227, 168), pink: fg(255, 154, 168), text: fg(240, 240, 240), dim: `${fg(240, 240, 240)}${DIM}` };
 export const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 
 // ── Highlighting ──
