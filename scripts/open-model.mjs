@@ -36,7 +36,7 @@
  * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
  * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -187,6 +187,43 @@ if (cmd === 'status') {
   const close = units.filter((u) => u.closeness !== undefined);
   console.log(`wrote ${f}: ${units.length} meanings joining ${units.reduce((a, u) => a + u.members.length, 0)} pieces; members are ${(close.reduce((a, u) => a + u.closeness, 0) / Math.max(1, close.length)).toFixed(2)} alike in Kimi's space on average (1 = the same)`);
   console.log('NEUROCLAW_MEANING_SPACE=on makes Kimi hear every piece as its meaning (off by default: it changes what Kimi reads)');
+  model.close();
+  process.exit(0);
+} else if (cmd === 'loop-skill') {
+  // The loop skill: a learned neuron on Kimi's state that says when a reply is done. Taught on Kimi's own replies.
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const ls = await load('loop-skill');
+  const zt = await load('zip-translator');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const zk = new zt.MemoryZipKimi(model);
+  const prompts = args[0] ? readFileSync(args[0], 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [
+    'What is the capital of France?', 'Say hello.', 'Give me three colours.', 'What is 7 times 8?', 'Write one sentence about the sea.',
+    'Who wrote Romeo and Juliet?', 'Name a fruit that is yellow.', 'How many legs does a spider have?', 'Tell me a short fact about the Moon.',
+    'What day comes after Monday?', 'Explain what a noun is in one line.', 'Suggest a name for a cat.', 'What is water made of?', 'Count from one to five.',
+    'What is the opposite of hot?', 'Write a two-line poem about rain.',
+  ];
+  const chats = [], thoughts = [];
+  const th = await load('kimi-thinking');
+  for (const q of prompts) {
+    const prompt = zk.ids(zt.chatBytes([{ role: 'user', content: q }]));
+    const r = model.generate(prompt, { maxTokens: 160, temperature: 0 });
+    if (r.stoppedBy !== 'end') { log(`"${q}": Kimi did not finish in 160 pieces; left out`); continue; }
+    chats.push([...prompt, ...zk.ids(r.text), model.config.eosIds[0]]);
+    log(`"${q}" -> ${JSON.stringify(r.text.slice(0, 60))}`);
+    // and a thinking pass: its end is "stop" (01), not "send" (11)
+    const tp = zk.ids(new TextDecoder().decode(zt.chatBytes([{ role: 'user', content: q }])) + th.THINK_START);
+    const t = model.generate(tp, { maxTokens: 160, temperature: 0 });
+    if (t.stoppedBy === 'end') thoughts.push([...tp, ...zk.ids(t.text), model.config.eosIds[0]]);
+  }
+  const mix = (a, b) => a.flatMap((x, i) => (b[i] ? [x, b[i]] : [x])).concat(b.slice(a.length));
+  const ex = mix(ls.loopExamplesFromChats(model, chats, true), ls.loopExamplesFromChats(model, thoughts, false));
+  const cut = Math.max(1, Math.floor(ex.length * 0.75));
+  const r = ls.trainLoopSkill(model, ex.slice(0, cut), ex.slice(cut), { log });
+  const pct = (a, b) => `${a}/${b}`;
+  const about = `taught ${new Date().toISOString()} on ${chats.length} of Kimi's own replies and ${thoughts.length} thinking passes; held out: ends found ${pct(r.heldOut.stopsFound, r.heldOut.stops)}, right code (11 send / 01 stop) ${pct(r.heldOut.codesRight, r.heldOut.stopsFound)}, false stops ${pct(r.heldOut.falseStops, r.heldOut.goes)}`;
+  console.log(`wrote ${ls.saveLoopSkill(choice.dir, r.skill, about)}\n${about}`);
+  console.log('NEUROCLAW_LOOP_SKILL=on lets it run the reply loop (off by default)');
   model.close();
   process.exit(0);
 } else if (cmd === 'island-switch') {

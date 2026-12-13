@@ -211,29 +211,29 @@ export function orbMedia(entries: ZipEntry[]): OrbMedia {
 /** Styles for the overlay. Same tokens as the rest of the page (AGENTS.md, VISUAL STYLE): coral on warm dark, round, glass, no blue. */
 export const ORB_CSS = `
   #nc-orb { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-    background: rgba(17, 12, 14, 0.76); backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5);
-    opacity: 0; transition: opacity 0.35s ease; color: #f8ede9; font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    background: rgba(14, 14, 14, 0.76); backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+    opacity: 0; transition: opacity 0.35s ease; color: #f0f0f0; font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; }
   #nc-orb[hidden] { display: none; }
   #nc-orb.on { opacity: 1; }
   #nc-orb-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
   #nc-orb-visual { position: absolute; border-radius: 50%; overflow: hidden; clip-path: circle(50%); pointer-events: none; transform-origin: 50% 50%;
-    box-shadow: 0 0 60px rgba(227, 169, 157, 0.25); }
+    box-shadow: 0 0 60px rgba(185, 185, 185, 0.25); }
   #nc-orb-visual[hidden] { display: none; }
   #nc-orb-visual iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
   #nc-orb-low { position: relative; z-index: 1; width: min(600px, calc(100% - 32px)); margin-bottom: max(22px, env(safe-area-inset-bottom)); text-align: center; }
-  #nc-orb-caption { min-height: 3em; max-height: 7em; overflow: auto; padding: 0 8px 10px; font-size: 16px; line-height: 1.5; color: rgba(248, 237, 233, 0.86); }
-  #nc-orb-status { min-height: 1.4em; margin-bottom: 12px; font-size: 12.5px; color: rgba(248, 237, 233, 0.62); }
+  #nc-orb-caption { min-height: 3em; max-height: 7em; overflow: auto; padding: 0 8px 10px; font-size: 16px; line-height: 1.5; color: rgba(240, 240, 240, 0.86); }
+  #nc-orb-status { min-height: 1.4em; margin-bottom: 12px; font-size: 12.5px; color: rgba(240, 240, 240, 0.62); }
   #nc-orb-controls { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 8px; border-radius: 999px;
-    border: 1px solid rgba(255, 228, 218, 0.2); background: rgba(255, 240, 232, 0.07); backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 12px 28px rgba(0, 0, 0, 0.28), 0 0 24px rgba(227, 169, 157, 0.06); }
-  #nc-orb-controls button { font: inherit; font-size: 14px; color: #f8ede9; background: rgba(255, 238, 230, 0.07); border: 1px solid rgba(255, 228, 218, 0.2);
+    border: 1px solid rgba(235, 235, 235, 0.2); background: rgba(244, 244, 244, 0.07); backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 12px 28px rgba(0, 0, 0, 0.28), 0 0 24px rgba(185, 185, 185, 0.06); }
+  #nc-orb-controls button { font: inherit; font-size: 14px; color: #f0f0f0; background: rgba(242, 242, 242, 0.07); border: 1px solid rgba(235, 235, 235, 0.2);
     border-radius: 999px; padding: 10px 18px; min-height: 44px; cursor: pointer; transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s; }
-  #nc-orb-controls button:hover:not(:disabled) { background: rgba(227, 169, 157, 0.28); transform: translateY(-2px) scale(1.03); }
+  #nc-orb-controls button:hover:not(:disabled) { background: rgba(185, 185, 185, 0.28); transform: translateY(-2px) scale(1.03); }
   #nc-orb-controls button:active:not(:disabled) { transform: scale(0.95); }
   #nc-orb-controls button:disabled { opacity: 0.4; cursor: default; }
-  #nc-orb-controls button.primary { background: rgba(227, 169, 157, 0.16); border-color: rgba(227, 169, 157, 0.5); color: #efd0c8; }
-  #nc-orb-controls button:focus-visible, #nc-orb-canvas:focus-visible { outline: 2px solid rgba(227, 169, 157, 0.8); outline-offset: 2px; }
-  #nc-orb.drop #nc-orb-controls { border-color: rgba(227, 169, 157, 0.7); }
+  #nc-orb-controls button.primary { background: rgba(185, 185, 185, 0.16); border-color: rgba(185, 185, 185, 0.5); color: #d8d8d8; }
+  #nc-orb-controls button:focus-visible, #nc-orb-canvas:focus-visible { outline: 2px solid rgba(185, 185, 185, 0.8); outline-offset: 2px; }
+  #nc-orb.drop #nc-orb-controls { border-color: rgba(185, 185, 185, 0.7); }
   .orb-btn { margin-left: 4px; }
   @media (prefers-reduced-motion: reduce) { #nc-orb, #nc-orb-controls button { transition: none; } }
 `;
@@ -257,7 +257,7 @@ var ncOrb = (function () {
   var img = null, imgReady = false, frame = null;
   var pts = makePoints(DOTS);
   var xs = [[], [], [], []];
-  var COLORS = ['rgba(201,132,118,.30)', 'rgba(201,132,118,.55)', 'rgba(227,169,157,.82)', 'rgba(239,208,200,.96)'];
+  var COLORS = ['rgba(151,151,151,.30)', 'rgba(151,151,151,.55)', 'rgba(185,185,185,.82)', 'rgba(216,216,216,.96)'];
 
   function makePoints(n) {
     var out = [], ga = Math.PI * (3 - Math.sqrt(5));
@@ -355,7 +355,7 @@ var ncOrb = (function () {
     g.save(); g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.clip();
     g.drawImage(img, cx - iw * s / 2, cy - ih * s / 2, iw * s, ih * s);
     var v = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, r);
-    v.addColorStop(0, 'rgba(17,12,14,0)'); v.addColorStop(1, 'rgba(17,12,14,.38)');
+    v.addColorStop(0, 'rgba(14,14,14,0)'); v.addColorStop(1, 'rgba(14,14,14,.38)');
     g.fillStyle = v; g.fillRect(cx - r, cy - r, r * 2, r * 2);
     g.restore();
   }
@@ -391,7 +391,7 @@ var ncOrb = (function () {
     var cx = W / 2, cy = H * 0.42;
     var r = R0 * (1 + (still ? 0.22 : 0.5) * Math.pow(level, 0.8) + (still ? 0 : 0.025 * Math.sin(clock * 1.6)));
     var gl = g.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 2.2);
-    gl.addColorStop(0, 'rgba(227,169,157,' + (0.16 + 0.3 * level).toFixed(3) + ')'); gl.addColorStop(1, 'rgba(227,169,157,0)');
+    gl.addColorStop(0, 'rgba(185,185,185,' + (0.16 + 0.3 * level).toFixed(3) + ')'); gl.addColorStop(1, 'rgba(185,185,185,0)');
     g.fillStyle = gl; g.fillRect(cx - r * 2.2, cy - r * 2.2, r * 4.4, r * 4.4);
     if (frame || (img && imgReady)) drawPicture(cx, cy, r); else drawDots(cx, cy, r, still);
   }

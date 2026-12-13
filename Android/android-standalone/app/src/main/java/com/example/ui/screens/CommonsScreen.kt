@@ -253,7 +253,7 @@ fun CommonsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Floating Shoggoth Orb", style = MaterialTheme.typography.bodyLarge, color = NeuroColors.Ink)
-                                Text("Hover coral/green orb over other apps (requires Overlay)", style = MaterialTheme.typography.bodySmall, color = NeuroColors.InkDim)
+                                Text("Hover silver/green orb over other apps (requires Overlay)", style = MaterialTheme.typography.bodySmall, color = NeuroColors.InkDim)
                             }
                             Switch(
                                 checked = state.settings.floatingOrbEnabled,

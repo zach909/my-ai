@@ -19,6 +19,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, extname, basename } from 'node:path';
 import { DOMAINS, byId } from '../echo/domains.mjs';
 import { makeSample, grade, tasksFor } from '../echo/echo.mjs';
+import { makeExample as musicExample, rng as musicRng, LEVELS as MUSIC_LEVELS } from '../music/generate.mjs';
 
 const enc = (s) => new Uint8Array(Buffer.from(String(s), 'utf8'));
 
@@ -79,7 +80,23 @@ const arithmetic = {
   },
 };
 
-export const BUILTIN_TASK_TRACKS = [...DOMAINS.map(echoTrack), arithmetic];
+/** Music theory (training/music): keys, signatures, the circle of fifths, relative minors, scales, chords and
+ *  progressions, from the owner's circle-of-fifths drawing. Open questions ("what key", "what can come next", "write a
+ *  progression") are scored by the rules, not by one stored answer. */
+const music = {
+  id: 'music:theory', kind: 'task', source: 'training/music', levels: MUSIC_LEVELS,
+  describe: 'keys, key signatures, circle of fifths, relative minors, scales, chords, progressions (rule-judged)',
+  gen(level, seed) {
+    return (i) => {
+      const ex = musicExample(level, musicRng(seed * 1_000_003 + i), { mix: true });
+      const judge = ex.judge;
+      return { input: enc(ex.q), target: enc(ex.a), key: `music|${ex.q}`, task: ex.task,
+        judge: (ans) => judge(Buffer.from(ans ?? []).toString('utf8')), maxLen: ex.a.length + 8 };
+    };
+  },
+};
+
+export const BUILTIN_TASK_TRACKS = [...DOMAINS.map(echoTrack), arithmetic, music];
 
 /** A question/answer track from the inbox: { q, a } pairs, scored exact. */
 function qaTrack(id, pairs, source) {

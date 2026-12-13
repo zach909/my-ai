@@ -40,7 +40,7 @@ describe('pcmToBytes', () => {
 })
 
 describe('the avatar page', () => {
-  it('is in the shared look: glass, pills, coral, no blue', () => {
+  it('is in the shared look: glass, pills, neutral silver, no blue', () => {
     expect(AVATAR_HTML).toContain('nc-soft')
     expect(AVATAR_HTML).toContain('nc-glass')
     expect(AVATAR_HTML).not.toMatch(/#4a7dff|#1e3a5f|indigo|cyan/i)

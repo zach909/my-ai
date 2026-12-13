@@ -80,6 +80,73 @@ fn sums_over_senders(st: &[f32], w: &[f32], a: &[f32], dd: usize, m: &mut [f64],
 mod avx {
     use std::arch::x86_64::*;
 
+    /// The grouped dot products of four dimensions at once, one per lane.
+    /// Lane k of every register belongs to dimension d0+k and does exactly
+    /// the scalar sequence for it: each run of eight products added left to
+    /// right, then added to the total, then the n%8 leftovers one by one.
+    /// (A product of two 32-bit floats is exact in 64 bits, so only the
+    /// order of the adds matters, and that is kept.) Returns how many leading
+    /// dimensions it filled (a multiple of four); the caller does the rest.
+    #[target_feature(enable = "avx2")]
+    pub unsafe fn dots(xt: &super::Transposed, cd: &[f32], cs: &[f32], n: usize, dd: usize, diag: &mut [f64], shift: &mut [f64]) -> usize {
+        let blocks = dd / 4;
+        let full = n / 8 * 8;
+        let xp = xt.x.as_ptr();
+        let xsp = xt.xs.as_ptr();
+        for b in 0..blocks {
+            let d0 = b * 4;
+            let mut sd = _mm256_setzero_pd();
+            let mut ss = _mm256_setzero_pd();
+            let mut j = 0;
+            while j < full {
+                // connDiag/connShift rows d0..d0+4, senders j..j+8, turned into
+                // eight columns of four (one per sender).
+                let cdc = columns(cd.as_ptr(), d0, n, j);
+                let csc = columns(cs.as_ptr(), d0, n, j);
+                let mut gd = _mm256_mul_pd(_mm256_loadu_pd(xp.add(j * dd + d0)), cdc[0]);
+                let mut gs = _mm256_mul_pd(_mm256_loadu_pd(xsp.add(j * dd + d0)), csc[0]);
+                for k in 1..8 {
+                    gd = _mm256_add_pd(gd, _mm256_mul_pd(_mm256_loadu_pd(xp.add((j + k) * dd + d0)), cdc[k]));
+                    gs = _mm256_add_pd(gs, _mm256_mul_pd(_mm256_loadu_pd(xsp.add((j + k) * dd + d0)), csc[k]));
+                }
+                sd = _mm256_add_pd(sd, gd);
+                ss = _mm256_add_pd(ss, gs);
+                j += 8;
+            }
+            _mm256_storeu_pd(diag.as_mut_ptr().add(d0), sd);
+            _mm256_storeu_pd(shift.as_mut_ptr().add(d0), ss);
+            for k in 0..4 {
+                let d = d0 + k;
+                for jj in full..n {
+                    diag[d] += *xt.x.get_unchecked(jj * dd + d) * *cd.get_unchecked(d * n + jj) as f64;
+                    shift[d] += *xt.xs.get_unchecked(jj * dd + d) * *cs.get_unchecked(d * n + jj) as f64;
+                }
+            }
+        }
+        blocks * 4
+    }
+
+    /// Rows d0..d0+4 of an [dim][sender] block, senders j..j+8, as eight
+    /// registers of four 64-bit floats: column k holds sender j+k of each row.
+    #[inline(always)]
+    unsafe fn columns(base: *const f32, d0: usize, n: usize, j: usize) -> [__m256d; 8] {
+        let r0 = _mm256_loadu_ps(base.add(d0 * n + j));
+        let r1 = _mm256_loadu_ps(base.add((d0 + 1) * n + j));
+        let r2 = _mm256_loadu_ps(base.add((d0 + 2) * n + j));
+        let r3 = _mm256_loadu_ps(base.add((d0 + 3) * n + j));
+        let t0 = _mm256_unpacklo_ps(r0, r1);
+        let t1 = _mm256_unpackhi_ps(r0, r1);
+        let t2 = _mm256_unpacklo_ps(r2, r3);
+        let t3 = _mm256_unpackhi_ps(r2, r3);
+        let u0 = _mm256_shuffle_ps::<0x44>(t0, t2);
+        let u1 = _mm256_shuffle_ps::<0xEE>(t0, t2);
+        let u2 = _mm256_shuffle_ps::<0x44>(t1, t3);
+        let u3 = _mm256_shuffle_ps::<0xEE>(t1, t3);
+        let lo = |v: __m256| _mm256_cvtps_pd(_mm256_castps256_ps128(v));
+        let hi = |v: __m256| _mm256_cvtps_pd(_mm256_extractf128_ps::<1>(v));
+        [lo(u0), lo(u1), lo(u2), lo(u3), hi(u0), hi(u1), hi(u2), hi(u3)]
+    }
+
     /// Four dimensions per 256-bit register of 64-bit floats: each lane does
     /// exactly the scalar sequence for its own dimension (multiply, then add,
     /// never fused), so the sums are the same bits.
@@ -166,10 +233,15 @@ pub fn numeric_update(sh: Shape, states: &[f32], conn_diag: &[f32], conn_shift: 
     // every receiver's new states (64-bit, before storing) and drive, in `which` order
     let mut cs = vec![0f64; which.len() * dd];
     let mut zsq = vec![0f64; which.len()];
+    // The states as 64-bit floats laid out [sender][dim] (and the same for the
+    // dimension each one is shifted from), shared by every receiver: four
+    // consecutive dimensions of one sender are then one 256-bit load.
+    let xt = Transposed::new(states, n, dd);
+    let xt = &xt;
     let threads = threads_for(which.len() * dd * n);
     if threads <= 1 {
         for (h, &iv) in which.iter().enumerate() {
-            zsq[h] = receiver(sh, states, conn_diag, conn_shift, inp, iv as usize, &mut cs[h * dd..h * dd + dd]);
+            zsq[h] = receiver(sh, states, xt, conn_diag, conn_shift, inp, iv as usize, &mut cs[h * dd..h * dd + dd]);
         }
     } else {
         let per = (which.len() + threads - 1) / threads;
@@ -177,7 +249,7 @@ pub fn numeric_update(sh: Shape, states: &[f32], conn_diag: &[f32], conn_shift: 
             for ((w, c), z) in which.chunks(per).zip(cs.chunks_mut(per * dd)).zip(zsq.chunks_mut(per)) {
                 scope.spawn(move || {
                     for (h, &iv) in w.iter().enumerate() {
-                        z[h] = receiver(sh, states, conn_diag, conn_shift, inp, iv as usize, &mut c[h * dd..h * dd + dd]);
+                        z[h] = receiver(sh, states, xt, conn_diag, conn_shift, inp, iv as usize, &mut c[h * dd..h * dd + dd]);
                     }
                 });
             }
@@ -216,45 +288,77 @@ fn threads_for(work: usize) -> usize {
     cap.min(work / 125_000).max(1)
 }
 
+/// States as 64-bit floats, [sender][dim]: `x[j*d + k]` = states[k][j] and
+/// `xs[j*d + k]` = states[(k-1) mod d][j] (the row each shift dot reads).
+pub struct Transposed {
+    x: Vec<f64>,
+    xs: Vec<f64>,
+}
+
+impl Transposed {
+    fn new(states: &[f32], n: usize, dd: usize) -> Transposed {
+        let mut x = vec![0f64; n * dd];
+        let mut xs = vec![0f64; n * dd];
+        for k in 0..dd {
+            let src = (k + dd - 1) % dd;
+            for j in 0..n {
+                x[j * dd + k] = states[k * n + j] as f64;
+                xs[j * dd + k] = states[src * n + j] as f64;
+            }
+        }
+        Transposed { x, xs }
+    }
+}
+
 /// One receiver's new states into `out` (64-bit); returns its sum of z^2 over
-/// the content dimensions. Two dimensions at a time, so four independent sums
-/// are in flight (each is still added up strictly in the TS order).
+/// the content dimensions.
 #[allow(clippy::too_many_arguments)]
-fn receiver(sh: Shape, states: &[f32], conn_diag: &[f32], conn_shift: &[f32], inp: &NumericIn, i: usize, out: &mut [f64]) -> f64 {
+fn receiver(sh: Shape, states: &[f32], xt: &Transposed, conn_diag: &[f32], conn_shift: &[f32], inp: &NumericIn, i: usize, out: &mut [f64]) -> f64 {
     let (n, dd) = (sh.n, sh.d);
     let dn = dd * n;
+    // Every dimension's two dot products first...
+    let mut diag = vec![0f64; dd];
+    let mut shift = vec![0f64; dd];
+    let block = &conn_diag[i * dn..i * dn + dn];
+    let sblock = &conn_shift[i * dn..i * dn + dn];
+    let mut done = 0;
+    #[cfg(target_arch = "x86_64")]
+    {
+        if n >= 8 && std::is_x86_feature_detected!("avx2") {
+            done = unsafe { avx::dots(xt, block, sblock, n, dd, &mut diag, &mut shift) };
+        }
+    }
     let row = |d: usize| &states[d * n..d * n + n];
+    let mut d = done;
+    while d < dd {
+        if d + 1 < dd {
+            let (a0, b0, a1, b1) = grouped_dot4(row(d), &block[d * n..d * n + n], row((d + dd - 1) % dd), &sblock[d * n..d * n + n],
+                                                row(d + 1), &block[(d + 1) * n..(d + 2) * n], row(d), &sblock[(d + 1) * n..(d + 2) * n]);
+            diag[d] = a0;
+            shift[d] = b0;
+            diag[d + 1] = a1;
+            shift[d + 1] = b1;
+            d += 2;
+        } else {
+            diag[d] = grouped_dot(row(d), &block[d * n..d * n + n]);
+            shift[d] = grouped_dot(row((d + dd - 1) % dd), &sblock[d * n..d * n + n]);
+            d += 1;
+        }
+    }
+    // ...then z and tanh, dimension by dimension as the TS goes.
     let mut z_sq = 0f64;
-    let finish = |d: usize, dot_diag: f64, dot_shift: f64| -> f64 {
+    for d in 0..dd {
         let at = i * dd + d;
         let conn = match inp.conn_bias_row_sum {
-            Some(cb) => (dot_diag + dot_shift * inp.strength) * inp.inv_conn_n + cb[at] as f64,
-            None => (dot_diag + dot_shift * inp.strength) * inp.inv_conn_n,
+            Some(cb) => (diag[d] + shift[d] * inp.strength) * inp.inv_conn_n + cb[at] as f64,
+            None => (diag[d] + shift[d] * inp.strength) * inp.inv_conn_n,
         };
-        inp.bias[at] as f64 + conn * inp.scale[at] as f64 + inp.gain[at] as f64 * inp.mean[d] as f64
-            + inp.add[at] as f64 + inp.wave_term[i] as f64
-    };
-    let mut d = 0;
-    while d < dd {
-        let pair = d + 1 < dd;
-        let ro = i * dn + d * n;
-        let (a0, b0, a1, b1) = if pair {
-            grouped_dot4(row(d), &conn_diag[ro..ro + n], row((d + dd - 1) % dd), &conn_shift[ro..ro + n],
-                         row(d + 1), &conn_diag[ro + n..ro + 2 * n], row(d), &conn_shift[ro + n..ro + 2 * n])
-        } else {
-            (grouped_dot(row(d), &conn_diag[ro..ro + n]), grouped_dot(row((d + dd - 1) % dd), &conn_shift[ro..ro + n]), 0.0, 0.0)
-        };
-        let z = finish(d, a0, b0);
+        let z = inp.bias[at] as f64 + conn * inp.scale[at] as f64 + inp.gain[at] as f64 * inp.mean[d] as f64
+            + inp.add[at] as f64 + inp.wave_term[i] as f64;
         out[d] = z.tanh();
         if d > 0 {
             z_sq += z * z;
         }
-        if pair {
-            let z = finish(d + 1, a1, b1);
-            out[d + 1] = z.tanh();
-            z_sq += z * z;
-        }
-        d += 2;
     }
     z_sq
 }
@@ -264,28 +368,38 @@ fn receiver(sh: Shape, states: &[f32], conn_diag: &[f32], conn_shift: &[f32], in
 #[inline(always)]
 fn grouped_dot4(x0: &[f32], w0: &[f32], x1: &[f32], w1: &[f32], x2: &[f32], w2: &[f32], x3: &[f32], w3: &[f32]) -> (f64, f64, f64, f64) {
     let n = x0.len();
-    let (x1, x2, x3, w0, w1, w2, w3) = (&x1[..n], &x2[..n], &x3[..n], &w0[..n], &w1[..n], &w2[..n], &w3[..n]);
-    let (mut s0, mut s1, mut s2, mut s3) = (0f64, 0f64, 0f64, 0f64);
-    let mut j = 0;
-    while j + 7 < n {
-        let g = |x: &[f32], w: &[f32]| {
-            let p = |k: usize| x[j + k] as f64 * w[j + k] as f64;
-            p(0) + p(1) + p(2) + p(3) + p(4) + p(5) + p(6) + p(7)
-        };
-        s0 += g(x0, w0);
-        s1 += g(x1, w1);
-        s2 += g(x2, w2);
-        s3 += g(x3, w3);
-        j += 8;
+    assert!(x1.len() >= n && x2.len() >= n && x3.len() >= n && w0.len() >= n && w1.len() >= n && w2.len() >= n && w3.len() >= n);
+    // SAFETY: every index below is < n, and every slice holds at least n values (checked above).
+    unsafe {
+        let p = |x: &[f32], w: &[f32], j: usize| *x.get_unchecked(j) as f64 * *w.get_unchecked(j) as f64;
+        let (mut s0, mut s1, mut s2, mut s3) = (0f64, 0f64, 0f64, 0f64);
+        let mut j = 0;
+        while j + 7 < n {
+            let mut g0 = p(x0, w0, j);
+            let mut g1 = p(x1, w1, j);
+            let mut g2 = p(x2, w2, j);
+            let mut g3 = p(x3, w3, j);
+            for k in 1..8 {
+                g0 += p(x0, w0, j + k);
+                g1 += p(x1, w1, j + k);
+                g2 += p(x2, w2, j + k);
+                g3 += p(x3, w3, j + k);
+            }
+            s0 += g0;
+            s1 += g1;
+            s2 += g2;
+            s3 += g3;
+            j += 8;
+        }
+        while j < n {
+            s0 += p(x0, w0, j);
+            s1 += p(x1, w1, j);
+            s2 += p(x2, w2, j);
+            s3 += p(x3, w3, j);
+            j += 1;
+        }
+        (s0, s1, s2, s3)
     }
-    while j < n {
-        s0 += x0[j] as f64 * w0[j] as f64;
-        s1 += x1[j] as f64 * w1[j] as f64;
-        s2 += x2[j] as f64 * w2[j] as f64;
-        s3 += x3[j] as f64 * w3[j] as f64;
-        j += 1;
-    }
-    (s0, s1, s2, s3)
 }
 
 /// sum_j x[j]*w[j] with the TS grouping: each run of eight is added up left
@@ -350,4 +464,60 @@ mod tests {
             assert_eq!(o[d].to_bits(), ov.to_bits());
         }
     }
+
+    /// The TS loop, written plainly, for the shapes below.
+    fn reference(sh: Shape, st: &[f32], cd: &[f32], cs: &[f32], inp: &NumericIn, which: &[i32]) -> (Vec<f32>, f64) {
+        let (n, dd) = (sh.n, sh.d);
+        let mut next = vec![0f32; n * dd];
+        let mut energy = 0.25f64;
+        for &iv in which {
+            let i = iv as usize;
+            for d in 0..dd {
+                let src = (d + dd - 1) % dd;
+                let ro = i * dd * n + d * n;
+                let dot = |row: usize, w: &[f32]| {
+                    let mut s = 0f64;
+                    let mut j = 0i64;
+                    while j < n as i64 - 7 {
+                        let ju = j as usize;
+                        let mut g = st[row * n + ju] as f64 * w[ro + ju] as f64;
+                        for k in 1..8 { g += st[row * n + ju + k] as f64 * w[ro + ju + k] as f64; }
+                        s += g;
+                        j += 8;
+                    }
+                    while (j as usize) < n { s += st[row * n + j as usize] as f64 * w[ro + j as usize] as f64; j += 1; }
+                    s
+                };
+                let at = i * dd + d;
+                let conn = (dot(d, cd) + dot(src, cs) * inp.strength) * inp.inv_conn_n;
+                let z = inp.bias[at] as f64 + conn * inp.scale[at] as f64 + inp.gain[at] as f64 * inp.mean[d] as f64
+                    + inp.add[at] as f64 + inp.wave_term[i] as f64;
+                let c = z.tanh();
+                next[at] = c as f32;
+                if d > 0 { energy += c * c; }
+            }
+        }
+        (next, energy)
+    }
+
+    #[test]
+    fn numeric_update_matches_the_plain_loop_bit_for_bit() {
+        for &(n, dd) in &[(5usize, 3usize), (8, 4), (16, 65), (19, 9), (33, 13), (130, 33)] {
+            let f = |len: usize, a: usize, b: usize, sc: f32| -> Vec<f32> { (0..len).map(|i| ((i * a % b) as f32 / (b as f32 / 2.0) - 1.0) * sc).collect() };
+            let st = f(n * dd, 37, 101, 0.9);
+            let cd = f(n * dd * n, 53, 97, 0.4);
+            let cs = f(n * dd * n, 29, 89, 0.4);
+            let (bias, scale, gain, add) = (f(n * dd, 7, 13, 0.1), f(n * dd, 11, 17, 1.0), f(n * dd, 3, 19, 0.2), f(n * dd, 5, 23, 0.1));
+            let (mean, wave) = (f(dd, 3, 7, 0.3), f(n, 5, 11, 0.05));
+            let inp = NumericIn { bias: &bias, conn_bias_row_sum: None, scale: &scale, gain: &gain, add: &add, mean: &mean, wave_term: &wave, strength: 0.37, inv_conn_n: 1.0 / (n as f64).sqrt() };
+            let which: Vec<i32> = (0..n as i32).filter(|i| i % 3 != 1).collect();
+            let (want, want_e) = reference(Shape { n, d: dd }, &st, &cd, &cs, &inp, &which);
+            let mut next = vec![0f32; n * dd];
+            let mut drive = vec![0f64; n];
+            let e = numeric_update(Shape { n, d: dd }, &st, &cd, &cs, &inp, &mut next, &mut drive, &which, true, 0.25);
+            assert_eq!(e.to_bits(), want_e.to_bits(), "energy n {n} d {dd}");
+            for k in 0..next.len() { assert_eq!(next[k].to_bits(), want[k].to_bits(), "n {n} d {dd} at {k}"); }
+        }
+    }
 }
+
