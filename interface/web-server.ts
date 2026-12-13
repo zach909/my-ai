@@ -3463,7 +3463,7 @@ export class WebServer {
       chat: message => this.runner.generate(message),
       // Text only, never a tool: see NeuroclawRunner.generateText().
       text: message => this.whileAgentLives(() => this.runner.generateText(message)),
-      act: message => this.whileAgentLives(() => this.runner.generate(message)),
+      act: (message, turn) => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn)),
       running: () => this.runner.getStatus().running,
       uptime: () => this.runner.getStatus().uptime,
       // A getter, not a value: the store throws for a visitor who is not logged in,

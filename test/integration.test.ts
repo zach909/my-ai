@@ -325,6 +325,16 @@ describe('Neuroclaw Integration Tests', () => {
       expect(result).toBeNull();
     });
 
+    it("an ordinary 'creation' request (write a haiku) never reaches skill-maker or plugin-maker, which answer any text by making a file", async () => {
+      const registry = new PluginRegistry();
+      const skillDef = { id: 'skill-maker', name: 'Skill Maker', type: 'api-connection' as const, capabilities: ['skill-maker'] };
+      registry.register(skillDef, new SkillMakerExtension(skillDef));
+      await registry.activate('skill-maker');
+      expect(await registry.dispatch('write a haiku about rain', 'creation')).toBeNull();
+      // Naming a skill still reaches it from the same intent.
+      expect(await registry.dispatch('create a skill for sorting numbers', 'creation')).toContain('skill-maker');
+    });
+
     it('WikiPlugin.search() finds a real existing wiki page by keyword overlap (read-only against the repo\'s real wiki/ content)', async () => {
       const wikiDef = { id: 'wiki', name: 'Wiki', type: 'api-connection' as const, capabilities: ['wiki'] };
       const plugin = new WikiPlugin(wikiDef);
