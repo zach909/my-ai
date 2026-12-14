@@ -261,7 +261,8 @@ private fun NeuroClawApp(viewModel: NeuroViewModel) {
                                 dreamLabels = viewModel::dreamLabels,
                                 onSaveDreamsUri = viewModel::saveDreamsToUri,
                                 onTeachYesNo = viewModel::teachYesNo,
-                                onAskYesNo = viewModel::askYesNo
+                                onAskYesNo = viewModel::askYesNo,
+                                onSetIslandTuning = viewModel::setIslandTuning
                             )
                         }
                         composable<CommonsRoute> {

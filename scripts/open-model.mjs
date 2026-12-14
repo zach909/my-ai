@@ -1,0 +1,276 @@
+#!/usr/bin/env bun
+/**
+ * The open model from the command line. Runs on Bun straight from the
+ * TypeScript sources, or on Node from the built dist/ copy.
+ *
+ *   bun scripts/open-model.mjs status
+ *   bun scripts/open-model.mjs fetch [qwen3-0.6b|qwen3-1.7b]   download + convert to text weights
+ *   bun scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
+ *   bun scripts/open-model.mjs chat "your message"            one reply, with timings
+ *   bun scripts/open-model.mjs bench                          speed and a sanity score
+ *   bun scripts/open-model.mjs get [--model kimi-linear-48b|moonlight-16b] [--convert] [--experts q4|q2]
+ *        Get the AI: the best Kimi the disk holds, from this repo's GitHub
+ *        releases (text weights in parts under 2 GB, 4-bit islands): Kimi
+ *        Linear 48B-A3B (about 42 GB), else Moonlight 16B-A3B (about 14 GB,
+ *        shrunk to 2-bit from Moonshot's own files when even that is short).
+ *        Both by Moonshot AI, MIT. Stop any time; run again to carry on.
+ *        Once got, it is the app's AI.
+ *   bun scripts/open-model.mjs share <skill name> [--file]
+ *        Share what the AI learned: one net skill (numbers only, no chat text)
+ *        as a pull request to this repo, with your own token (GITHUB_TOKEN or
+ *        NEUROCLAW_GITHUB_TOKEN; from your fork if the repo is not yours).
+ *        --file only writes it under shared-skills/ here.
+ *   bun scripts/open-model.mjs receive                        install skills others shared (each checked here first)
+ *   bun scripts/open-model.mjs pack <model folder> <out folder>   pack text weights into release parts
+ *   bun scripts/open-model.mjs score [text]                   score text with the chosen model (lower is better)
+ *   bun scripts/open-model.mjs kimi [folder] [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
+ *        Kimi K3.1 Pro, read by byte range while it downloads and written as
+ *        text islands (default folder: where the app looks for it). The
+ *        format is picked from the free disk unless given (about 2.0 TB at
+ *        mx4, 1.2 TB at q2). Once finished, Kimi is the app's AI.
+ *        Stop it any time; run it again and it carries on.
+ *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
+ *   bun scripts/open-model.mjs skills                         list net skills
+ *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
+ *
+ * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
+ * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const isBun = typeof globalThis.Bun !== 'undefined';
+const src = path.join(ROOT, 'models && skills', 'core', 'open-model');
+const dist = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const base = isBun ? src : dist;
+const ext = isBun ? '.ts' : '.js';
+if (!existsSync(path.join(base, `open-brain${ext}`))) {
+  console.error(isBun ? `missing ${base}` : 'Build first (node scripts/build-backend.mjs), or run this with bun.');
+  process.exit(1);
+}
+const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
+const { OpenBrain, CATALOG, chosenModel, modelsRoot } = await load('open-brain');
+
+const [cmd = 'status', ...args] = process.argv.slice(2);
+const log = (s) => console.log(`  ${s}`);
+
+if (cmd === 'status') {
+  const choice = chosenModel();
+  console.log(`models folder: ${modelsRoot()}`);
+  console.log(`chosen: ${choice ? `${choice.id} (${choice.dir})` : 'off'}`);
+  for (const e of CATALOG) console.log(`  ${e.id.padEnd(12)} ${e.title}, ${e.licence}. ${e.about}`);
+  console.log(`state: ${JSON.stringify(new OpenBrain(choice).getStatus())}`);
+} else if (cmd === 'fetch') {
+  if (args[0]) process.env.NEUROCLAW_OPEN_MODEL = args[0];
+  const brain = new OpenBrain(chosenModel());
+  const ok = await brain.prepare({ allowDownload: true, log });
+  await brain.close();
+  process.exit(ok ? 0 : 1);
+} else if (cmd === 'convert') {
+  const [file, id] = args;
+  if (!file || !id) { console.error('usage: convert <file.gguf> <id>'); process.exit(2); }
+  const { convertGgufToText } = await load('text-weights');
+  const dir = path.join(modelsRoot(), id);
+  convertGgufToText(path.resolve(file), dir, `converted from ${path.basename(file)} on ${new Date().toISOString()}`, log);
+  console.log(`wrote ${dir}. Use it with NEUROCLAW_OPEN_MODEL=${id}`);
+} else if (cmd === 'chat' || cmd === 'bench') {
+  const brain = new OpenBrain(chosenModel());
+  if (!(await brain.prepare({ allowDownload: false, log }))) { console.error(brain.getStatus().detail); process.exit(1); }
+  const messages = cmd === 'chat'
+    ? [args.join(' ') || 'Hello! Who are you?']
+    : ['What is the capital of France?', 'Write a haiku about a computer that dreams.', 'Explain in two sentences why the sky is blue.'];
+  for (const m of messages) {
+    console.log(`\n> ${m}`);
+    const r = await brain.chat([
+      { role: 'system', content: 'You are NeuroClaw, a personal AI that runs locally on its owner\'s own computer. You are helpful, direct and honest.' },
+      { role: 'user', content: m },
+    ], { maxTokens: 300, onText: (t) => process.stdout.write(t) });
+    const tps = r.newTokens / Math.max(0.001, r.decodeMs / 1000);
+    console.log(`\n  [${r.promptTokens} prompt pieces in ${r.prefillMs} ms, ${r.newTokens} reply pieces at ${tps.toFixed(1)}/s]`);
+  }
+  console.log(`  ${JSON.stringify(brain.getStatus().info)}`);
+  await brain.close();
+} else if (cmd === 'get') {
+  const { getSmallKimi, getBestKimi } = await load('kimi-get');
+  const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
+  const t0 = Date.now();
+  const common = {
+    convert: args.includes('--convert') ? true : undefined,
+    experts: ['q8', 'q4', 'q2'].includes(opt('experts')) ? opt('experts') : 'auto',
+    from: opt('from'),
+    log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
+  };
+  const want = opt('model');
+  const r = want
+    ? { model: want, dir: path.join(modelsRoot(), want), ...(await getSmallKimi({ ...common, model: want, out: path.join(modelsRoot(), want) })) }
+    : await getBestKimi(modelsRoot(), common);
+  console.log(r.how === 'already' ? `${r.model} is already here (${r.dir})` : `got ${r.model} (${r.how}, islands ${r.format}) in ${r.dir}; it is now the app's AI`);
+} else if (cmd === 'share' || cmd === 'receive') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const ns = await load('net-skills');
+  const sl = await load('shared-learning');
+  if (cmd === 'share') {
+    const name = args.find((a) => !a.startsWith('--'));
+    const skill = ns.listNetSkills(choice.dir).find((s) => s.info.name === name);
+    if (!skill) { console.error(`no net skill "${name}" (see: skills)`); process.exit(2); }
+    console.log('note: a skill is numbers, but it was learned from your own talk and can carry what you told it.');
+    if (args.includes('--file')) console.log(`wrote ${sl.exportSharedSkill(skill, choice.id, ROOT)}`);
+    else {
+      const token = process.env.NEUROCLAW_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
+      if (!token) { console.error('set GITHUB_TOKEN (a GitHub token of yours) to send it, or use --file'); process.exit(2); }
+      console.log(`shared: ${await sl.shareSkill(skill, choice.id, { token, log })}`);
+    }
+  } else {
+    const { isModelFolder } = await load('text-weights');
+    let model;
+    if (isModelFolder(choice.dir)) { const { OpenModel } = await load('model'); model = new OpenModel(choice.dir, {}); }
+    else { const { KimiLinearModel } = await load('kimi-model'); model = new KimiLinearModel(choice.dir, {}); }
+    ns.attachNetSkills(model, choice.dir);
+    const r = await sl.receiveSharedSkills(model, choice.dir, choice.id, { log });
+    console.log(`${r.installed} shared skill(s) installed, ${r.refused} left out`);
+    model.close();
+  }
+} else if (cmd === 'pack') {
+  const [dir, outDir] = args;
+  if (!dir || !outDir) { console.error('usage: pack <model folder> <out folder>'); process.exit(2); }
+  const { packWeights } = await load('kimi-get');
+  console.log(await packWeights(path.resolve(dir), path.resolve(outDir), { onPart: (f, p) => log(`${p.name}: ${(p.bytes / 1e9).toFixed(2)} GB, ${p.files} files`) }));
+} else if (cmd === 'score') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const { isModelFolder } = await load('text-weights');
+  const text = args.join(' ') || 'The capital of France is Paris. Water boils at one hundred degrees Celsius at sea level. The quick brown fox jumps over the lazy dog.';
+  const t0 = Date.now();
+  let model;
+  if (isModelFolder(choice.dir)) { const { OpenModel } = await load('model'); model = new OpenModel(choice.dir, {}); }
+  else { const { KimiLinearModel } = await load('kimi-model'); model = new KimiLinearModel(choice.dir, {}); }
+  console.log(`${choice.id} loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  const t1 = Date.now();
+  const r = model.score(text);
+  console.log(`score: ${r.nll.toFixed(3)} nats per piece over ${r.pieces} pieces (${((Date.now() - t1) / 1000).toFixed(1)} s)`);
+  if (model.chatIds) {
+    const g = model.generate(model.chatIds([{ role: 'user', content: 'What is the capital of France? Answer in one sentence.' }]), { maxTokens: 24, temperature: 0 });
+    console.log(`reply: ${g.text.trim()} [${g.newTokens} pieces at ${(g.newTokens / Math.max(0.001, g.decodeMs / 1000)).toFixed(2)}/s]`);
+  }
+  model.close();
+} else if (cmd === 'kimi') {
+  const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
+  const out = args[0] && !args[0].startsWith('--') ? path.resolve(args[0]) : path.join(modelsRoot(), 'kimi-k3.1-pro');
+  const { convertKimi } = await load('kimi-convert');
+  const t0 = Date.now();
+  const r = await convertKimi({
+    out,
+    source: opt('source'),
+    experts: opt('experts') === 'q2' ? 'q2' : opt('experts') === 'mx4' ? 'mx4' : 'auto',
+    layers: opt('layers')?.split(',').map(Number),
+    log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`),
+  });
+  console.log(`${r.done ? 'finished' : 'trial done'}: ${r.tensorsWritten} written, ${r.tensorsSkipped} already there, ${(r.bytesFetched / 1e9).toFixed(1)} GB read`);
+} else if (cmd === 'neuron-code') {
+  // Write the zip translator's neurons out as Bun code you can open (one line per neuron).
+  const choice = chosenModel();
+  const zt = await load('zip-translator');
+  if (!choice || !zt.hasTranslators(choice.dir)) { console.error('no zip translator here yet (bun scripts/zip-kimi.mjs gets it)'); process.exit(1); }
+  for (const f of zt.writeNeuronCode(choice.dir)) console.log(`wrote ${f}`);
+  process.exit(0);
+} else if (cmd === 'meanings') {
+  // Kimi's meaning space: pieces with the same meaning joined into one unit, written to meanings.txt (open it and read it).
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const mn = await load('meanings');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const units = mn.buildMeanings(model.pieces, (id) => model.inputRow(id));
+  const f = mn.writeMeanings(choice.dir, model.pieces, units);
+  const close = units.filter((u) => u.closeness !== undefined);
+  console.log(`wrote ${f}: ${units.length} meanings joining ${units.reduce((a, u) => a + u.members.length, 0)} pieces; members are ${(close.reduce((a, u) => a + u.closeness, 0) / Math.max(1, close.length)).toFixed(2)} alike in Kimi's space on average (1 = the same)`);
+  console.log('NEUROCLAW_MEANING_SPACE=on makes Kimi hear every piece as its meaning (off by default: it changes what Kimi reads)');
+  model.close();
+  process.exit(0);
+} else if (cmd === 'loop-skill') {
+  // The loop skill: a learned neuron on Kimi's state that says when a reply is done. Taught on Kimi's own replies.
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const ls = await load('loop-skill');
+  const zt = await load('zip-translator');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const zk = new zt.MemoryZipKimi(model);
+  const prompts = args[0] ? readFileSync(args[0], 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [
+    'What is the capital of France?', 'Say hello.', 'Give me three colours.', 'What is 7 times 8?', 'Write one sentence about the sea.',
+    'Who wrote Romeo and Juliet?', 'Name a fruit that is yellow.', 'How many legs does a spider have?', 'Tell me a short fact about the Moon.',
+    'What day comes after Monday?', 'Explain what a noun is in one line.', 'Suggest a name for a cat.', 'What is water made of?', 'Count from one to five.',
+    'What is the opposite of hot?', 'Write a two-line poem about rain.',
+  ];
+  const chats = [], thoughts = [];
+  const th = await load('kimi-thinking');
+  for (const q of prompts) {
+    const prompt = zk.ids(zt.chatBytes([{ role: 'user', content: q }]));
+    const r = model.generate(prompt, { maxTokens: 160, temperature: 0 });
+    if (r.stoppedBy !== 'end') { log(`"${q}": Kimi did not finish in 160 pieces; left out`); continue; }
+    chats.push([...prompt, ...zk.ids(r.text), model.config.eosIds[0]]);
+    log(`"${q}" -> ${JSON.stringify(r.text.slice(0, 60))}`);
+    // and a thinking pass: its end is "stop" (01), not "send" (11)
+    const tp = zk.ids(new TextDecoder().decode(zt.chatBytes([{ role: 'user', content: q }])) + th.THINK_START);
+    const t = model.generate(tp, { maxTokens: 160, temperature: 0 });
+    if (t.stoppedBy === 'end') thoughts.push([...tp, ...zk.ids(t.text), model.config.eosIds[0]]);
+  }
+  const mix = (a, b) => a.flatMap((x, i) => (b[i] ? [x, b[i]] : [x])).concat(b.slice(a.length));
+  const ex = mix(ls.loopExamplesFromChats(model, chats, true), ls.loopExamplesFromChats(model, thoughts, false));
+  const cut = Math.max(1, Math.floor(ex.length * 0.75));
+  const r = ls.trainLoopSkill(model, ex.slice(0, cut), ex.slice(cut), { log });
+  const pct = (a, b) => `${a}/${b}`;
+  const about = `taught ${new Date().toISOString()} on ${chats.length} of Kimi's own replies and ${thoughts.length} thinking passes; held out: ends found ${pct(r.heldOut.stopsFound, r.heldOut.stops)}, right code (11 send / 01 stop) ${pct(r.heldOut.codesRight, r.heldOut.stopsFound)}, false stops ${pct(r.heldOut.falseStops, r.heldOut.goes)}`;
+  console.log(`wrote ${ls.saveLoopSkill(choice.dir, r.skill, about)}\n${about}`);
+  console.log('NEUROCLAW_LOOP_SKILL=on lets it run the reply loop (off by default)');
+  model.close();
+  process.exit(0);
+} else if (cmd === 'island-switch') {
+  // Each island (expert) of Kimi is a skill: switch one off and the router picks among the rest.
+  const choice = chosenModel();
+  const [which, mode] = args;
+  const m = /^(\d+)\.(\d+)$/.exec(which ?? '');
+  if (!choice || !m || !['on', 'off'].includes(mode)) { console.error('usage: island-switch <layer>.<island> on|off'); process.exit(2); }
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  model.setIsland(Number(m[1]), Number(m[2]), mode === 'on');
+  console.log(`island ${which} is ${mode}; switched off now: ${model.islandsSwitchedOff.join(', ') || 'none'}`);
+  model.close();
+  process.exit(0);
+} else if (cmd === 'skill-switch') {
+  const choice = chosenModel();
+  const [name, mode] = args;
+  if (!choice || !name || !['on', 'off'].includes(mode)) { console.error('usage: skill-switch <name> on|off'); process.exit(2); }
+  const ok = (await load('net-skills')).setNetSkillEnabled(choice.dir, name, mode === 'on');
+  console.log(ok ? `${name} is ${mode}` : `no net skill "${name}" here`);
+  process.exit(ok ? 0 : 1);
+} else if (cmd === 'skill' || cmd === 'skills' || cmd === 'train-island') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const ns = await load('net-skills');
+  const { isModelFolder } = await load('text-weights');
+  const model = isModelFolder(choice.dir) ? new (await load('model')).OpenModel(choice.dir, {}) : new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  ns.attachNetSkills(model, choice.dir);
+  if (cmd === 'skills') {
+    if (model instanceof (await load('kimi-model')).KimiLinearModel) {
+      const c = model.config, off = model.islandsSwitchedOff;
+      console.log(`islands: ${c.experts} a layer in ${c.layers - c.firstDense} layers, each a skill; ${off.length ? `off: ${off.join(', ')}` : 'all on'} (island-switch <layer>.<island> on|off)`);
+    }
+    for (const s of ns.listNetSkills(choice.dir)) console.log(`${s.info.enabled ? 'on ' : 'off'} ${s.info.name}: held-out ${s.info.baseLoss.toFixed(3)} -> ${s.info.skillLoss.toFixed(3)} (${s.info.about})`);
+  } else if (cmd === 'skill') {
+    const [name, ...notes] = args;
+    if (!name || notes.length === 0) { console.error('usage: skill <name> "note" ...'); process.exit(2); }
+    const r = ns.makeSkillFromNotes(model, choice.dir, { name, notes }, { log });
+    console.log(r.kept ? `installed "${name}"` : `"${name}" did not help, not installed`);
+  } else {
+    const { readFileSync } = await import('node:fs');
+    const [index, trainFile, heldFile] = args;
+    const lines = (f) => readFileSync(f, 'utf8').split('\n').filter((l) => l.trim());
+    const r = ns.trainIsland(model, Number(index), { train: lines(trainFile), heldOut: lines(heldFile) }, { log });
+    console.log(r.kept ? 'island kept' : 'island left as it was');
+  }
+  model.close();
+} else {
+  console.error(`unknown command ${cmd}`);
+  process.exit(2);
+}

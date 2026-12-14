@@ -1,7 +1,7 @@
 /**
  * The access manager: what the agent is ALLOWED to do to this computer.
  *
- * The GNOME access layer can reach very deep -- terminals, files, windows,
+ * The desktop access layer can reach very deep -- terminals, files, windows,
  * input synthesis, system services. The spec is explicit that this must not be
  * "an unrestricted remote-control interface", and the thing that makes it not
  * one is this file. Every capability the layer offers is checked here first,
@@ -109,7 +109,7 @@ export const CAPABILITY_MINIMUM: Record<Capability, AccessLevel> = {
  * exactly what was there before rather than a guess at it.
  *
  * "all" is the master switch and covers both halves. The other two match the
- * two plug-ins: the GNOME graphical layer, and the non-graphical terminal and
+ * two plug-ins: the graphical desktop layer, and the non-graphical terminal and
  * files layer. Being able to turn off the desktop half while keeping the
  * terminal half is the common case -- an agent that may run builds but may not
  * touch the screen.
@@ -119,7 +119,7 @@ export type AccessSwitch = (typeof ACCESS_SWITCHES)[number];
 
 export const SWITCH_LABEL: Record<AccessSwitch, string> = {
   all: "All computer access",
-  desktop: "GNOME desktop access",
+  desktop: "Desktop access",
   workspace: "Terminal and files access",
 };
 

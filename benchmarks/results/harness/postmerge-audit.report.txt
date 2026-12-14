@@ -1,0 +1,236 @@
+runs by the commit they ran on: 734011cb1d (clean) x51, 27652981b5 (clean) x330  <-- MIXED: results come from more than one commit / tree state
+
+=== Experiment 1 + controls (8-bit, level 3, steps 1500) — held-out = test split (800 windows = 51,200 bytes), nats/byte ===
+model               n  params  complexity_bits  test loss mean ± sd [95% CI]                 ms/step  peakMB  effective bits (held-out)
+attn                5   22880      183040      2.5441 ± 0.0639 [2.4647, 2.6234]       69     66  59555  (unigram 3.3503)
+gru                 5   22918      183344      2.1337 ± 0.0085 [2.1232, 2.1442]       59     64  89868  (unigram 3.3503)
+rnn                 5   22984      183872      2.1505 ± 0.0163 [2.1302, 2.1707]       59     64  88629  (unigram 3.3503)
+mesh                5   22944      184872      2.3569 ± 0.0285 [2.3215, 2.3924]       76     71  73379  (unigram 3.3503)
+mesh-nocarry        5   22944      184872      2.7269 ± 0.0044 [2.7215, 2.7323]       75     69  46051  (unigram 3.3503)
+mesh-frozen-mixing  5   22944      184872      2.6714 ± 0.0336 [2.6297, 2.7131]       75     71  50148  (unigram 3.3503)
+no-mixing           5   18784      150272      2.7266 ± 0.0046 [2.7209, 2.7323]       51     62  46070  (unigram 3.3503)
+
+per-mechanism complexity bits (mesh, all on):
+  embeddings+positions                             81920  44.312%
+  layer norms                                       1536  0.831%
+  MLP                                              66816  36.142%
+  mesh: mixing weights                             28672  15.509%
+  mesh: biases                                       512  0.277%
+  mesh: input/output projections                    4096  2.216%
+  Vale ledger (zero-sum values)                       56  0.030%
+  MoE router signatures (frozen random)              496  0.268%
+  QIL proxy phases (frozen random)                   768  0.415%
+per-mechanism (attn):
+  embeddings+positions                             81920  44.755%
+  layer norms                                       1536  0.839%
+  MLP                                              66816  36.503%
+  attention mixer                                  32768  17.902%
+per-mechanism (gru):
+  embeddings+positions                             71680  39.096%
+  layer norms                                       1344  0.733%
+  MLP                                              51296  27.978%
+  GRU mixer                                        59024  32.193%
+per-mechanism (rnn):
+  embeddings+positions                             81920  44.553%
+  layer norms                                       1536  0.835%
+  MLP                                              66816  36.338%
+  RNN mixer                                        33600  18.274%
+
+paired test-loss differences (same seed = same batches); negative = first is better
+  mesh - attn: -0.1871  95% CI [-0.2548, -0.1195]  n=5  CI excludes 0
+  mesh - gru: 0.2232  95% CI [0.1862, 0.2602]  n=5  CI excludes 0
+  mesh - rnn: 0.2065  95% CI [0.1598, 0.2531]  n=5  CI excludes 0
+  gru - attn: -0.4104  95% CI [-0.4877, -0.3331]  n=5  CI excludes 0
+  gru - rnn: -0.0168  95% CI [-0.0299, -0.0036]  n=5  CI excludes 0
+  mesh - mesh-nocarry: -0.3700  95% CI [-0.4004, -0.3395]  n=5  CI excludes 0
+  mesh - mesh-frozen-mixing: -0.3145  95% CI [-0.3694, -0.2596]  n=5  CI excludes 0
+  mesh - no-mixing: -0.3697  95% CI [-0.4002, -0.3392]  n=5  CI excludes 0
+wiring: mesh mixing-weight relative drift 3.82e+0 (learned), frozen control 0.00e+0; router gated fraction 0.313
+
+=== Experiment 2: resource cost at matched size ===
+model   trainFLOPs(est)  ms/step  inference ms/byte  peakMB  | packed MB-equivalent bytes at 4/8/16/32 bit
+attn    1.04e+11        68.7      0.0514          66   | 12162 / 23602 / 46482 / 91520
+gru     9.55e+10        58.9      0.0528          64   | 12187 / 23646 / 46564 / 91672
+rnn     9.47e+10        58.8      0.0460          64   | 12218 / 23710 / 46694 / 91936
+mesh    1.11e+11        75.9      0.0559          71   | 12468 / 24196 / 47652 / 93824
+held-out (val subset) loss vs cumulative training FLOPs, mean over seeds:
+  attn  1.3e+10:2.959  2.6e+10:2.811  3.9e+10:2.761  5.2e+10:2.686  6.5e+10:2.608  7.8e+10:2.562  9.1e+10:2.526  1.0e+11:2.499
+  gru   1.2e+10:2.675  2.4e+10:2.375  3.6e+10:2.237  4.8e+10:2.132  6.0e+10:2.054  7.2e+10:2.017  8.4e+10:1.988  9.5e+10:1.966
+  rnn   1.2e+10:2.626  2.4e+10:2.392  3.6e+10:2.266  4.7e+10:2.176  5.9e+10:2.097  7.1e+10:2.066  8.3e+10:2.030  9.5e+10:2.006
+  mesh  1.4e+10:2.716  2.8e+10:2.556  4.2e+10:2.473  5.5e+10:2.400  6.9e+10:2.343  8.3e+10:2.309  9.7e+10:2.282  1.1e+11:2.261
+
+=== Matched COMPUTE (baselines sized to the mesh's forward MACs per window; same seeds, data and schedule) — test nats/byte ===
+model  n  params  complexity_bits  MACs/window   test loss mean ± sd [95% CI]
+mesh   5   22944      184872      1540096   2.3569 ± 0.0285 [2.3215, 2.3924]
+attn   5   24180      193440      1523712   2.5585 ± 0.0430 [2.5051, 2.6120]
+gru    5   26970      215760      1549056   2.1533 ± 0.0151 [2.1345, 2.1721]
+rnn    5   26502      212016      1520896   2.1346 ± 0.0072 [2.1257, 2.1435]
+  mesh - attn@compute: -0.2016  95% CI [-0.2636, -0.1396]  n=5  HELPS (beats seed noise)
+  mesh - gru@compute: 0.2036  95% CI [0.1837, 0.2235]  n=5  HURTS (beats seed noise)
+  mesh - rnn@compute: 0.2223  95% CI [0.1879, 0.2567]  n=5  HURTS (beats seed noise)
+
+=== Feature ablations: each variant vs the full mesh (all mechanisms on), same seeds; negative = variant better ===
+variant        n  params  complexity_bits  test loss mean ± sd     paired diff vs full [95% CI]   verdict
+full           5   22944      184872  2.3569 ± 0.0285   (reference)
+all-off        5   22944      183552  2.2798 ± 0.0066   -0.0771 [-0.1156, -0.0386]  HELPS (beats seed noise)
+vale-off       5   22944      184816  2.3539 ± 0.0155   -0.0031 [-0.0230, 0.0169]  within noise
+vale-static    5   22944      184816  2.3706 ± 0.0251   +0.0137 [0.0060, 0.0214]  CI excludes 0 but gap <= seed sd
+vale-learned   5   22952      184880  2.3725 ± 0.0212   +0.0156 [0.0049, 0.0263]  CI excludes 0 but gap <= seed sd
+qil-off        5   22944      184104  2.3387 ± 0.0260   -0.0183 [-0.0670, 0.0304]  within noise
+qil-learned    5   23040      184872  2.3457 ± 0.0291   -0.0112 [-0.0190, -0.0034]  CI excludes 0 but gap <= seed sd
+moe-off        5   22944      184376  2.2778 ± 0.0087   -0.0791 [-0.1095, -0.0488]  HELPS (beats seed noise)
+flag-off       5   22944      184872  2.3549 ± 0.0172   -0.0020 [-0.0251, 0.0211]  within noise
+grow-N10       5   25136      202424  2.3293 ± 0.0159   -0.0276 [-0.0654, 0.0102]  within noise
+drive-3        5   22944      184872  2.4242 ± 0.0786   +0.0673 [-0.0194, 0.1539]  within noise
+  full - all-off (every mechanism together): 0.0771 [0.0386, 0.1156]  HURTS (beats seed noise)
+  QIL proxy (fixed phases) - learned taps of the same size: 0.0112 [0.0034, 0.0190]  CI excludes 0 but gap <= seed sd
+  Vale wiring: ledger updates per run 0; mesh weight drift full 3.82e+0 vs vale-off 3.74e+0
+
+=== Pruning: dense vs magnitude pruning vs random sparsity at the SAME kept connection count, same seeds ===
+arm                      n  kept entries  complexity_bits  test loss mean ± sd      paired diff vs dense [95% CI]   verdict
+NOTE: the owner's own pruning mechanism was not found in the repo. `synapse-fade` is a labelled PORT of the fade/delete rule of SynapseGraph (Android, claude/youthful-franklin-llrb97), not that code; magnitude / random arms are generic proxies. @sg arms keep exactly the SynapseGraph port's final weight count, per seed.
+dense                    5          all      184872  2.3569 ± 0.0285   (reference)
+synapse-fade             5         3584      184872  2.3563 ± 0.0277   -0.0006 [-0.0096, 0.0084]  within noise
+synapse-fade-global      5         3136  181315.7890358238  2.4594 ± 0.0211   +0.1025 [0.0898, 0.1151]  HURTS (beats seed noise)
+magnitude@sg             5         3584      184872  2.3573 ± 0.0285   +0.0004 [-0.0005, 0.0012]  within noise
+random-at@sg             5         3584      184872  2.3567 ± 0.0285   -0.0002 [-0.0007, 0.0003]  within noise
+random-init@sg           5         3584      184872  2.3556 ± 0.0285   -0.0013 [-0.0061, 0.0035]  within noise
+magnitude@0.3            5         1075  167952.19836035726  2.3666 ± 0.0270   +0.0097 [0.0061, 0.0132]  CI excludes 0 but gap <= seed sd
+random-at@0.3            5         1075  167952.19836035726  2.4073 ± 0.0326   +0.0504 [0.0353, 0.0654]  HURTS (beats seed noise)
+random-init@0.3          5         1075  167952.19836035726  2.4107 ± 0.0349   +0.0537 [0.0265, 0.0809]  HURTS (beats seed noise)
+magnitude@0.1            5          358  160738.11979609446  2.4129 ± 0.0286   +0.0559 [0.0409, 0.0710]  HURTS (beats seed noise)
+random-at@0.1            5          358  160738.11979609446  2.5090 ± 0.0176   +0.1521 [0.1249, 0.1793]  HURTS (beats seed noise)
+random-init@0.1          5          358  160738.11979609446  2.4820 ± 0.0412   +0.1251 [0.0945, 0.1556]  HURTS (beats seed noise)
+  same count as the SynapseGraph port: synapse-fade - magnitude@sg: -0.0010 [-0.0092, 0.0072]  within noise
+  same count as the SynapseGraph port: synapse-fade - random-at@sg: -0.0004 [-0.0098, 0.0091]  within noise
+  same count as the SynapseGraph port: synapse-fade - random-init@sg: 0.0007 [-0.0128, 0.0142]  within noise
+  synapse-fade: final kept blocks 56/55/55/56/56 of 56; deleted 0/1/1/0/0; first deletion at step NaN/689/712/NaN/NaN; dense cost is paid until each block is deleted
+  synapse-fade-global: final kept blocks 49/49/49/49/49 of 56; deleted 7/7/7/7/7; first deletion at step 459/459/459/459/459; dense cost is paid until each block is deleted
+magnitude pruning vs the random controls at the same count (negative = magnitude better):
+  keep 0.3: magnitude - random-at: -0.0407 [-0.0589, -0.0225]  HELPS (beats seed noise)
+  keep 0.3: magnitude - random-init: -0.0441 [-0.0716, -0.0165]  HELPS (beats seed noise)
+  keep 0.1: magnitude - random-at: -0.0961 [-0.1151, -0.0771]  HELPS (beats seed noise)
+  keep 0.1: magnitude - random-init: -0.0691 [-0.1129, -0.0254]  HELPS (beats seed noise)
+
+=== Serial single-core timing (pinned to core 0, one run at a time, JIT warm-up excluded) ===
+model   n  ms/step after warm-up mean ± sd   inference ms/byte   pinned  max loadavg1 at start
+attn    3  52.27 ± 0.69            0.0394            yes      1.00
+gru     3  45.41 ± 1.36            0.0341            yes      1.00
+rnn     3  46.85 ± 1.09            0.0440            yes      1.00
+mesh    3  55.43 ± 1.73            0.0406            yes      1.16
+
+=== Experiment 3: size sweep (test loss, mean of 2 seeds) ===
+level model  steps  params  complexity_bits  train FLOPs   test loss
+L1    attn    100    3484      27872  5.21e+8  3.3252
+L1    attn    400    3484      27872  2.08e+9  3.0446
+L2    attn    100    8764      70112  1.32e+9  3.3001
+L2    attn    400    8764      70112  5.27e+9  2.9788
+L3    attn    100   22880     183040  3.46e+9  3.2420
+L3    attn    400   22880     183040  1.38e+10  2.9185
+L4    attn    100   75256     602048  1.14e+10  3.1776
+L4    attn    400   75256     602048  4.58e+10  2.9604
+L5    attn    100  169232    1353856  2.58e+10  3.1548
+L5    attn    400  169232    1353856  1.03e+11  2.8365
+L1    gru     100    3360      26880  4.23e+8  3.3139
+L1    gru     400    3360      26880  1.69e+9  2.9652
+L2    gru     100    8828      70624  1.17e+9  3.2513
+L2    gru     400    8828      70624  4.67e+9  2.6939
+L3    gru     100   22918     183344  3.18e+9  3.2286
+L3    gru     400   22918     183344  1.27e+10  2.6044
+L4    gru     100   75258     602064  1.08e+10  2.9922
+L4    gru     400   75258     602064  4.34e+10  2.4295
+L5    gru     100  170304    1362432  2.50e+10  2.8210
+L5    gru     400  170304    1362432  1.00e+11  2.3374
+L1    rnn     100    3508      28064  4.45e+8  3.2094
+L1    rnn     400    3508      28064  1.78e+9  2.8217
+L2    rnn     100    8712      69696  1.15e+9  3.1321
+L2    rnn     400    8712      69696  4.60e+9  2.6764
+L3    rnn     100   22984     183872  3.16e+9  3.0628
+L3    rnn     400   22984     183872  1.26e+10  2.6007
+L4    rnn     100   75114     600912  1.07e+10  2.8369
+L4    rnn     400   75114     600912  4.30e+10  2.4034
+L5    rnn     100  171640    1373120  2.51e+10  2.7444
+L5    rnn     400  171640    1373120  1.00e+11  2.3464
+L1    mesh    100    3432      27784  4.62e+8  3.2267
+L1    mesh    400    3432      27784  1.85e+9  2.9041
+L2    mesh    100    8652      69880  1.30e+9  3.1163
+L2    mesh    400    8652      69880  5.22e+9  2.8231
+L3    mesh    100   22944     184872  3.70e+9  3.0035
+L3    mesh    400   22944     184872  1.48e+10  2.6449
+L4    mesh    100   74640     599752  1.36e+10  2.8883
+L4    mesh    400   74640     599752  5.45e+10  2.5380
+L5    mesh    100  170272    1366120  3.44e+10  2.8526
+L5    mesh    400  170272    1366120  1.38e+11  2.5479
+fixed budget (400 steps) attn: pure power law alpha 0.0145 (A 3.515, resid 6.87e-4); with offset E=0.000 alpha 0.0145 (resid 6.87e-4)
+fixed budget (400 steps) gru: pure power law alpha 0.0579 (A 5.260, resid 8.65e-4); with offset E=0.000 alpha 0.0579 (resid 8.65e-4)
+fixed budget (400 steps) rnn: pure power law alpha 0.0482 (A 4.611, resid 3.17e-4); with offset E=0.000 alpha 0.0482 (resid 3.17e-4)
+fixed budget (400 steps) mesh: pure power law alpha 0.0372 (A 4.231, resid 1.07e-3); with offset E=0.000 alpha 0.0372 (resid 1.07e-3)
+pure-power-law crossing mesh vs attn (fitted, extrapolated beyond data if outside 27784..1366120 bits): none in 1e4..1e9 bits
+pure-power-law crossing mesh vs gru (fitted, extrapolated beyond data if outside 27784..1366120 bits): 3.77e+4
+pure-power-law crossing mesh vs rnn (fitted, extrapolated beyond data if outside 27784..1366120 bits): none in 1e4..1e9 bits
+compute frontier: best test loss at train FLOPs <= C (over all levels and budgets)
+  C=4.23e+8  attn -   gru 3.3139 (L1,100st)   rnn -   mesh -
+  C=4.45e+8  attn -   gru 3.3139 (L1,100st)   rnn 3.2094 (L1,100st)   mesh -
+  C=4.62e+8  attn -   gru 3.3139 (L1,100st)   rnn 3.2094 (L1,100st)   mesh 3.2267 (L1,100st)
+  C=5.21e+8  attn 3.3252 (L1,100st)   gru 3.3139 (L1,100st)   rnn 3.2094 (L1,100st)   mesh 3.2267 (L1,100st)
+  C=1.15e+9  attn 3.3252 (L1,100st)   gru 3.3139 (L1,100st)   rnn 3.1321 (L2,100st)   mesh 3.2267 (L1,100st)
+  C=1.17e+9  attn 3.3252 (L1,100st)   gru 3.2513 (L2,100st)   rnn 3.1321 (L2,100st)   mesh 3.2267 (L1,100st)
+  C=1.30e+9  attn 3.3252 (L1,100st)   gru 3.2513 (L2,100st)   rnn 3.1321 (L2,100st)   mesh 3.1163 (L2,100st)
+  C=1.32e+9  attn 3.3001 (L2,100st)   gru 3.2513 (L2,100st)   rnn 3.1321 (L2,100st)   mesh 3.1163 (L2,100st)
+  C=1.69e+9  attn 3.3001 (L2,100st)   gru 2.9652 (L1,400st)   rnn 3.1321 (L2,100st)   mesh 3.1163 (L2,100st)
+  C=1.78e+9  attn 3.3001 (L2,100st)   gru 2.9652 (L1,400st)   rnn 2.8217 (L1,400st)   mesh 3.1163 (L2,100st)
+  C=1.85e+9  attn 3.3001 (L2,100st)   gru 2.9652 (L1,400st)   rnn 2.8217 (L1,400st)   mesh 2.9041 (L1,400st)
+  C=2.08e+9  attn 3.0446 (L1,400st)   gru 2.9652 (L1,400st)   rnn 2.8217 (L1,400st)   mesh 2.9041 (L1,400st)
+  C=3.16e+9  attn 3.0446 (L1,400st)   gru 2.9652 (L1,400st)   rnn 2.8217 (L1,400st)   mesh 2.9041 (L1,400st)
+  C=3.18e+9  attn 3.0446 (L1,400st)   gru 2.9652 (L1,400st)   rnn 2.8217 (L1,400st)   mesh 2.9041 (L1,400st)
+  C=3.46e+9  attn 3.0446 (L1,400st)   gru 2.9652 (L1,400st)   rnn 2.8217 (L1,400st)   mesh 2.9041 (L1,400st)
+  C=3.70e+9  attn 3.0446 (L1,400st)   gru 2.9652 (L1,400st)   rnn 2.8217 (L1,400st)   mesh 2.9041 (L1,400st)
+  C=4.60e+9  attn 3.0446 (L1,400st)   gru 2.9652 (L1,400st)   rnn 2.6764 (L2,400st)   mesh 2.9041 (L1,400st)
+  C=4.67e+9  attn 3.0446 (L1,400st)   gru 2.6939 (L2,400st)   rnn 2.6764 (L2,400st)   mesh 2.9041 (L1,400st)
+  C=5.22e+9  attn 3.0446 (L1,400st)   gru 2.6939 (L2,400st)   rnn 2.6764 (L2,400st)   mesh 2.8231 (L2,400st)
+  C=5.27e+9  attn 2.9788 (L2,400st)   gru 2.6939 (L2,400st)   rnn 2.6764 (L2,400st)   mesh 2.8231 (L2,400st)
+  C=1.07e+10  attn 2.9788 (L2,400st)   gru 2.6939 (L2,400st)   rnn 2.6764 (L2,400st)   mesh 2.8231 (L2,400st)
+  C=1.08e+10  attn 2.9788 (L2,400st)   gru 2.6939 (L2,400st)   rnn 2.6764 (L2,400st)   mesh 2.8231 (L2,400st)
+  C=1.14e+10  attn 2.9788 (L2,400st)   gru 2.6939 (L2,400st)   rnn 2.6764 (L2,400st)   mesh 2.8231 (L2,400st)
+  C=1.26e+10  attn 2.9788 (L2,400st)   gru 2.6939 (L2,400st)   rnn 2.6007 (L3,400st)   mesh 2.8231 (L2,400st)
+  C=1.27e+10  attn 2.9788 (L2,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.8231 (L2,400st)
+  C=1.36e+10  attn 2.9788 (L2,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.8231 (L2,400st)
+  C=1.38e+10  attn 2.9185 (L3,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.8231 (L2,400st)
+  C=1.48e+10  attn 2.9185 (L3,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.6449 (L3,400st)
+  C=2.50e+10  attn 2.9185 (L3,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.6449 (L3,400st)
+  C=2.51e+10  attn 2.9185 (L3,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.6449 (L3,400st)
+  C=2.58e+10  attn 2.9185 (L3,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.6449 (L3,400st)
+  C=3.44e+10  attn 2.9185 (L3,400st)   gru 2.6044 (L3,400st)   rnn 2.6007 (L3,400st)   mesh 2.6449 (L3,400st)
+  C=4.30e+10  attn 2.9185 (L3,400st)   gru 2.6044 (L3,400st)   rnn 2.4034 (L4,400st)   mesh 2.6449 (L3,400st)
+  C=4.34e+10  attn 2.9185 (L3,400st)   gru 2.4295 (L4,400st)   rnn 2.4034 (L4,400st)   mesh 2.6449 (L3,400st)
+  C=4.58e+10  attn 2.9185 (L3,400st)   gru 2.4295 (L4,400st)   rnn 2.4034 (L4,400st)   mesh 2.6449 (L3,400st)
+  C=5.45e+10  attn 2.9185 (L3,400st)   gru 2.4295 (L4,400st)   rnn 2.4034 (L4,400st)   mesh 2.5380 (L4,400st)
+  C=1.00e+11  attn 2.9185 (L3,400st)   gru 2.3374 (L5,400st)   rnn 2.4034 (L4,400st)   mesh 2.5380 (L4,400st)
+  C=1.00e+11  attn 2.9185 (L3,400st)   gru 2.3374 (L5,400st)   rnn 2.3464 (L5,400st)   mesh 2.5380 (L4,400st)
+  C=1.03e+11  attn 2.8365 (L5,400st)   gru 2.3374 (L5,400st)   rnn 2.3464 (L5,400st)   mesh 2.5380 (L4,400st)
+  C=1.38e+11  attn 2.8365 (L5,400st)   gru 2.3374 (L5,400st)   rnn 2.3464 (L5,400st)   mesh 2.5380 (L4,400st)
+
+=== Experiment 4: quantisation (post-training, per-64 group symmetric) — test loss ===
+fixed PARAMETERS (the 8-bit matched models, quantised after training); loss mean over seeds, and increase vs 32-bit:
+  attn  32b 2.5441 (+0.0000)   16b 2.5441 (-0.0000)   8b 2.5448 (+0.0007)   4b 2.7113 (+0.1673)
+  gru   32b 2.1337 (+0.0000)   16b 2.1337 (+0.0000)   8b 2.1341 (+0.0004)   4b 2.2816 (+0.1479)
+  rnn   32b 2.1505 (+0.0000)   16b 2.1505 (+0.0000)   8b 2.1508 (+0.0003)   4b 2.2930 (+0.1426)
+  mesh  32b 2.3569 (+0.0000)   16b 2.3569 (-0.0000)   8b 2.3569 (-0.0001)   4b 2.4357 (+0.0787)
+fixed COMPLEXITY (same complexity_bits as level 3 at 8-bit; params = C/b; model trained at fp then quantised to b; 8-bit = exp1):
+  32b attn  n=3 params 5800 bits 185600  fp-test 2.6824  quantised-to-32 test 2.6824 ± 0.0352 [2.5948, 2.7699]
+  32b gru   n=3 params 5826 bits 186432  fp-test 2.4525  quantised-to-32 test 2.4525 ± 0.0133 [2.4195, 2.4856]
+  32b rnn   n=3 params 5850 bits 187200  fp-test 2.4432  quantised-to-32 test 2.4432 ± 0.0111 [2.4156, 2.4709]
+  32b mesh  n=3 params 5769 bits 186592  fp-test 2.5763  quantised-to-32 test 2.5763 ± 0.0188 [2.5297, 2.6229]
+  16b attn  n=3 params 11256 bits 180096  fp-test 2.5710  quantised-to-16 test 2.5710 ± 0.0857 [2.3580, 2.7840]
+  16b gru   n=3 params 11458 bits 183328  fp-test 2.2762  quantised-to-16 test 2.2762 ± 0.0136 [2.2424, 2.3100]
+  16b rnn   n=3 params 11206 bits 179296  fp-test 2.3146  quantised-to-16 test 2.3146 ± 0.0194 [2.2665, 2.3627]
+  16b mesh  n=3 params 11176 bits 180464  fp-test 2.4236  quantised-to-16 test 2.4236 ± 0.0094 [2.4003, 2.4469]
+   8b attn  n=5 params 22880 bits 183040  fp-test 2.5441  quantised-to-8 test 2.5448 ± 0.0641 [2.4652, 2.6244]
+   8b gru   n=5 params 22918 bits 183344  fp-test 2.1337  quantised-to-8 test 2.1341 ± 0.0084 [2.1237, 2.1445]
+   8b rnn   n=5 params 22984 bits 183872  fp-test 2.1505  quantised-to-8 test 2.1508 ± 0.0162 [2.1307, 2.1709]
+   8b mesh  n=5 params 22944 bits 184872  fp-test 2.3569  quantised-to-8 test 2.3569 ± 0.0287 [2.3213, 2.3924]
+   4b attn  n=3 params 46252 bits 185008  fp-test 2.5809  quantised-to-4 test 2.6446 ± 0.0440 [2.5353, 2.7540]
+   4b gru   n=3 params 46502 bits 186008  fp-test 2.0213  quantised-to-4 test 2.0978 ± 0.0210 [2.0456, 2.1499]
+   4b rnn   n=3 params 46594 bits 186376  fp-test 2.0750  quantised-to-4 test 2.1622 ± 0.0199 [2.1127, 2.2117]
+   4b mesh  n=3 params 46152 bits 185444  fp-test 2.2447  quantised-to-4 test 2.3252 ± 0.0283 [2.2549, 2.3954]
+artifact: benchmarks/results/harness/full.json

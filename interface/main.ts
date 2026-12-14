@@ -192,17 +192,36 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
   const { workbenchCli } = await import('./workbench/cli.js');
   const { defaultWorkspace, engineExecutor, toolGateVerdict } = await import('./workbench/service.js');
   const needsEngine = mode === 'run' || mode === 'tui';
-  let engine: { act(m: string): Promise<string>; text(m: string): Promise<string> } | null = null;
+  const { agentToolsOn, pluginAccessFrom, toolLoopExecutor } = await import('./workbench/agent-executor.js');
+  let engine: { act(m: string, turn?: import('./runner.js').EngineTurn): Promise<string>; text(m: string): Promise<string> } | null = null;
+  let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
   if (needsEngine) {
     const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
     const runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
-    engine = { act: (m) => runner.generate(m), text: (m) => runner.generateText(m) };
+    engine = { act: (m, turn) => runner.generate(m, undefined, undefined, undefined, undefined, undefined, undefined, turn), text: (m) => runner.generateText(m) };
+    plugins = pluginAccessFrom(pluginRegistry);
+    // The open model writes the replies, here exactly as in the window. This path never loaded it unless the agent tool
+    // harness was on, so the terminal interface (what `npm run app` falls back to with no window) always answered from
+    // the untrained mesh: "one brain has nothing trained to say here yet". Weights already on disk are loaded before
+    // the first turn; in the terminal interface, weights still to download come in the background (quietly: the terminal interface owns the
+    // screen) and replies use the model once it is ready. NEUROCLAW_OPEN_MODEL=off still turns it off.
+    {
+      const { openBrain } = await import('../models && skills/core/open-model/open-brain.js');
+      const log = (line: string) => process.stderr.write(`[open model] ${line}\n`);
+      const loaded = await openBrain().prepare({ allowDownload: false, log }).catch(() => false);
+      if (!loaded && openBrain().getStatus().state !== 'off') {
+        if (agentToolsOn()) await openBrain().prepare({ log }).catch(() => false);
+        else if (mode === 'tui') { log('not on this computer yet: getting it in the background; replies come from the mesh until it is ready'); void openBrain().prepare({}).catch(() => false); }
+      }
+    }
   }
   const approveRef: { fn: ((req: { tool: string; target?: string }, why: string) => Promise<boolean>) | null } = { fn: null };
+  let wbRef: InstanceType<typeof Workbench> | null = null;
   const wb = new Workbench({
-    root: defaultWorkspace(), executor: engineExecutor(() => engine), gate: toolGateVerdict,
+    root: defaultWorkspace(), executor: toolLoopExecutor(engineExecutor(() => engine), { workbench: () => wbRef, plugins: () => plugins }), gate: toolGateVerdict,
     approve: async (req, why) => (approveRef.fn ? approveRef.fn(req, why) : false),
   });
+  wbRef = wb;
   const io = { out: (s: string) => { process.stdout.write(s); }, err: (s: string) => { process.stderr.write(s); } };
   try {
     const args = mode === 'tui' ? ['tui'] : mode === 'run' ? ['run', ...argv] : ['wb', ...argv];
@@ -210,9 +229,98 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
   } finally { wb.close(); }
 }
 
+/**
+ * `chat`: the terminal chat (interface/chat-terminal.ts). The same AI as the window's chat, built the same way and asked
+ * the same way as POST /api/chat (a learned task first, then the runner with the chat so far), with the reply shown
+ * while the open model writes it. Chats go into the same Chat History as the window's. No window, no port, no browser.
+ */
+async function startChat(): Promise<number> {
+  const { runChatTerminal } = await import('./chat-terminal.js');
+  const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
+  // `npm run app` with no window and no terminal either (a desktop entry on a machine with no display): there is no one
+  // to chat with, so say so instead of starting the engine to read an empty stdin. Piped input started by hand still works.
+  if (!process.stdin.isTTY && process.env.NEUROCLAW_TERMINAL_FALLBACK === '1') {
+    process.stderr.write('The terminal interface needs a terminal: run `npm run chat` in one.\n');
+    return 1;
+  }
+  // Starting the engine prints a lot; in a terminal it goes to the chat's log file, not over the chat.
+  const { homedir } = await import('node:os');
+  const path = await import('node:path');
+  const { appendFileSync, mkdirSync } = await import('node:fs');
+  const logFile = path.join(homedir(), '.neuroclaw', 'logs', 'terminal-chat.log');
+  const realOut = process.stdout.write, realErr = process.stderr.write;
+  if (tty) {
+    try { mkdirSync(path.dirname(logFile), { recursive: true }); } catch { /* best effort */ }
+    process.stdout.write('NeuroClaw is starting...');
+    const quiet = ((chunk: unknown, ...rest: unknown[]) => { try { appendFileSync(logFile, typeof chunk === 'string' || Buffer.isBuffer(chunk) ? chunk : String(chunk)); } catch { /* best effort */ } const cb = rest.find(r => typeof r === 'function') as (() => void) | undefined; cb?.(); return true; }) as typeof process.stdout.write;
+    process.stdout.write = quiet; process.stderr.write = quiet;
+  }
+  const { openBrain } = await import('../models && skills/core/open-model/open-brain.js');
+  const { ideasFor } = await import('./workbench/chat-tools.js');
+  const { openModelLoop } = await import('./workbench/agent-executor.js');
+  const { ChatHistoryStore } = await import('../models && skills/core/chat-history-store.js');
+  let runner: NeuroclawRunner;
+  const notices: Array<(t: string) => void> = [];
+  let pendingNotice = '';
+  const notify = (t: string) => { if (notices.length) notices.forEach(n => n(t)); else pendingNotice = t; };
+  try {
+    const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
+    runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
+    // The open model writes the replies, as in the window. Weights on disk load before the first message; weights still
+    // to download come in the background, and the chat says when they are ready. NEUROCLAW_OPEN_MODEL=off turns it off.
+    const log = (line: string) => process.stderr.write(`[open model] ${line}\n`);
+    const loaded = await openBrain().prepare({ allowDownload: false, log }).catch(() => false);
+    if (!loaded && openBrain().getStatus().state !== 'off') {
+      void openBrain().prepare({ log }).then(ok => notify(ok ? `The open model (${openBrain().getStatus().model}) is ready: it writes the replies from now on.` : `The open model could not load: ${openBrain().getStatus().detail}. The mesh keeps answering.`), () => undefined);
+    }
+  } finally {
+    if (tty) { process.stdout.write = realOut; process.stderr.write = realErr; process.stdout.write('\r\x1b[2K'); }
+  }
+  let store: InstanceType<typeof ChatHistoryStore> | null = null;
+  try { store = new ChatHistoryStore(); } catch { store = null; }
+  const status = (): string => {
+    const st = openBrain().getStatus();
+    if (openBrain().ready) return `Replies come from the open model (${st.model}); the mesh runs on every message too.`;
+    if (st.state === 'off') return 'Replies come from the mesh (Zip Loop): the open model is turned off (NEUROCLAW_OPEN_MODEL=off).';
+    return `Replies come from the mesh (Zip Loop) until the open model is ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 80)}` : ''}).`;
+  };
+  const code = await runChatTerminal({
+    status,
+    store: store as unknown as import('./chat-terminal.js').ChatStoreLike,
+    logFile,
+    watch: (n) => { notices.push(n); if (pendingNotice) { n(pendingNotice); pendingNotice = ''; } },
+    async send(message, history, onText) {
+      // "learn how to X", or a task it already learned: answered by the method that held up, as in the window.
+      try {
+        const { getNeuroclawSystem } = await import('../src/index.js');
+        const task = await (await getNeuroclawSystem()).taskTurn(message);
+        if (task) return { text: task.text };
+      } catch { /* never fail the chat for it */ }
+      const text = await runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText });
+      const run = runner.lastToolRun();
+      const chat = run?.chat;
+      return { text, texting: chat && (chat.reactions.length || chat.replyTo !== null || chat.messages.length || chat.ideas.length) ? chat : null };
+    },
+    async ideas(history) {
+      const model = openModelLoop();
+      if (!model) return [];
+      return ideasFor(model, history.slice(-8).map(h => ({ role: h.role, content: h.content.slice(0, 1000) })));
+    },
+    async correct(original, corrected, prompt) {
+      const { getNeuroclawSystem } = await import('../src/index.js');
+      const r = await (await getNeuroclawSystem()).recordCorrection({ original, corrected, prompt: prompt || undefined });
+      return r.applied ? `Taught. ${r.forgot ? `Forgot ${r.forgot} wrong answer${r.forgot === 1 ? '' : 's'}; ` : ''}the better answer is remembered.` : `Not taught: ${r.reason ?? 'no change'}.`;
+    },
+  });
+  await runner.stop().catch(() => undefined);
+  return code;
+}
+
 if (isEntryPoint()) {
   const [mode, portArg] = process.argv.slice(2);
-  if (mode === 'run' || mode === 'tui' || mode === 'wb') {
+  if (mode === 'chat') {
+    startChat().then(code => process.exit(code), err => { console.error('The chat failed:', err); process.exit(1); });
+  } else if (mode === 'run' || mode === 'tui' || mode === 'wb') {
     startWorkbench(mode, process.argv.slice(3)).then(code => process.exit(code), err => { console.error('The workbench failed:', err); process.exit(1); });
   } else if (mode === 'embedded') {
     startEmbedded().catch(err => { console.error('Failed to start the engine:', err); process.exit(1); });

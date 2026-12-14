@@ -311,3 +311,52 @@ class TestSystemIntegration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFullConnectionsAndPruning(unittest.TestCase):
+    def make(self, n=6, dims=256, **kw):
+        return HDThinkingSystem(n_neurons=n, dimensions=dims, n_input=2, seed=7, full_connections=True, **kw)
+
+    def test_every_neuron_connects_to_every_other(self):
+        s = self.make()
+        self.assertEqual(len(s.edge_weights), 6 * 5)
+
+    def test_default_is_still_sparse(self):
+        s = HDThinkingSystem(n_neurons=12, dimensions=128, n_input=2, seed=7)
+        self.assertLess(len(s.edge_weights), 12 * 11)
+
+    def test_connection_vector_holds_every_connection_and_decodes_exactly(self):
+        s = self.make()
+        est = s.decode_connections(0, passes=6)
+        self.assertEqual(sorted(est), [1, 2, 3, 4, 5])
+        for j, w in est.items():
+            self.assertAlmostEqual(w, s.edge_weights[(0, j)], places=3)
+
+    def test_more_passes_are_more_accurate(self):
+        s = self.make(n=20, dims=128)
+        one = s.connection_error(0, passes=1)
+        many = s.connection_error(0, passes=8)
+        self.assertLess(many, one)
+
+    def test_prune_cuts_weak_edges_and_keeps_everyone_connected(self):
+        s = self.make()
+        before = len(s.edge_weights)
+        removed = s.prune(threshold=0.3)
+        self.assertGreater(removed, 0)
+        self.assertEqual(len(s.edge_weights), before - removed)
+        for nid in range(6):
+            self.assertTrue(any(k[0] == nid for k in s.edge_weights))
+            self.assertTrue(any(k[1] == nid for k in s.edge_weights))
+
+    def test_prune_keep_fraction(self):
+        s = self.make()
+        s.prune(keep_fraction=0.5)
+        self.assertLessEqual(len(s.edge_weights), 30 // 2 + 12)
+
+    def test_auto_prune_during_ticks(self):
+        cfg = HDConfig(dimensions=128, prune_every=2, prune_threshold=0.3)
+        s = HDThinkingSystem(n_neurons=6, dimensions=128, n_input=2, seed=7, full_connections=True, config=cfg)
+        before = len(s.edge_weights)
+        s.tick()
+        s.tick()
+        self.assertLess(len(s.edge_weights), before)

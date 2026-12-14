@@ -7,6 +7,11 @@ import type { NeuroPipeline, PipelineResult } from "../models && skills/core/pip
 import type { PluginRegistry } from "../plugin_manager/registry.js";
 import { embedTranscript, formatTurn, type Speaker } from "../models && skills/core/neuro-lang.js";
 import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
+import { agentToolsOn, chatToolTurn, pluginAccessFrom } from "./workbench/agent-executor.js";
+import { sharedWorkbenchService } from "./workbench/service.js";
+import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { setToolZipRedactor, sharedToolZip } from "../models && skills/core/tool-zip.js";
+import { redactSecrets } from "./workbench/passwords.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 
 /** Auto routing for one message: the switches, and where to report what it decided (per call, so two chats never share a result). */
@@ -15,6 +20,18 @@ export interface AutoRouteCall {
   onPlan?: (summary: RouteSummary) => void;
   /** Islands and region scores when a clean partition is known. Without them the whole network runs. */
   context?: AutoRouteContext;
+}
+
+/**
+ * A workbench turn in parts: what the person asked, the agent's rules, and the last few turns. With it, intent, plugins
+ * and the model all read the request itself; the rules go to the model as rules and the turns as the conversation.
+ */
+export interface EngineTurn {
+  request?: string;
+  system?: string;
+  history?: Array<{ role: string; content: string }>;
+  /** Each piece of the open model's reply as it is written (the terminal chat shows it live). */
+  onText?: (text: string) => void;
 }
 
 export class NeuroclawRunner extends EventEmitter {
@@ -65,6 +82,13 @@ export class NeuroclawRunner extends EventEmitter {
     this.encryptionManager = new EncryptionManager();
     this.systemAccess = systemAccess ?? new SystemAccess({ multiDesktop: true, multiMouse: true, multiKeyboard: true });
     this.multiDesktopManager = multiDesktopManager ?? this.systemAccess.getMultiDesktop();
+    // The agent tool harness for chat replies (NEUROCLAW_AGENT_TOOLS=1; interface/workbench/agent-executor.ts). Off, it answers null and nothing changes.
+    // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts).
+    setToolZipRedactor((t) => redactSecrets(t));
+    llm.setToolLoop?.((req) => chatToolTurn(req, {
+      workbench: () => sharedWorkbenchService().get(),
+      plugins: () => pluginAccessFrom(this.pluginRegistry),
+    }));
   }
 
   /**
@@ -91,8 +115,17 @@ export class NeuroclawRunner extends EventEmitter {
     effort?: number | null,
     questions?: number | null,
     autoCall?: AutoRouteCall | null,
+    opts?: EngineTurn,
   ): Promise<string> {
     if (!this.running) await this.start();
+    // What the person actually asked. A workbench turn (the terminal interface, `npm run app` without a window, the
+    // workbench routes) sends one composed message: the agent's rules and the project's AGENTS.md, the last few turns,
+    // then the request. Intent and plugin routing must read only the request: matched against the whole message, a
+    // word in AGENTS.md ("web search through ...") sent EVERY turn to the Research plugin, so "hello" got a search
+    // of the rules back. With `opts.request` the model answers the request too, given the rules and turns as such.
+    const request = opts?.request?.trim() ? opts.request : prompt;
+    // What the tool harness did is per turn: a turn the harness does not answer must not show the last one's.
+    this.llm.lastToolRun = null;
 
     // Section 4.1/7: every real prompt also feeds the continuous output
     // loop's own queue -- "the model never stopped and was autonomous and
@@ -101,17 +134,22 @@ export class NeuroclawRunner extends EventEmitter {
     // nothing actually called, so the loop (once started) just ticked on
     // the mesh's own recurrent dynamics with no real user input reaching
     // it at all.
-    this.injectInput(prompt, 'user');
+    this.injectInput(request, 'user');
 
     // Run THORNS analysis first to determine intent. Intent detection and
     // plugin routing always use the raw prompt, so recalled memory never
     // distorts which capability handles the request.
-    const thornsOut = await this.llm.thinkAbout(prompt);
+    const thornsOut = await this.llm.thinkAbout(request);
     this.emit('thought', thornsOut);
 
-    // Try plugin dispatch: active plugins get first chance at the intent
-    const pluginResult = await this.pluginRegistry.dispatch(prompt, thornsOut.intent.intent);
+    // Try plugin dispatch: active plugins get first chance at the intent. Not with the agent tool harness on and the
+    // model ready: then the model reads every message first and uses a plugin only when it chooses to (use_plugin),
+    // so a plugin that matched a word no longer takes an ordinary message ("write a poem") away from it.
+    const harness = agentToolsOn() && openBrain().ready;
+    const pluginResult = harness ? null : await this.pluginRegistry.dispatch(request, thornsOut.intent.intent);
     if (pluginResult != null) {
+      // The plugin's input (the message) and its answer go into the Zip Loop's plugins/ folder (core/tool-zip.ts).
+      sharedToolZip().record({ plugin: 'dispatch', tool: thornsOut.intent.intent || 'message', input: prompt, response: String(pluginResult), ok: true });
       this.emit('plugin-response', { intent: thornsOut.intent.intent, result: pluginResult });
       return `[Plugin] ${pluginResult}`;
     }
@@ -126,12 +164,14 @@ export class NeuroclawRunner extends EventEmitter {
     // Auto route (models && skills/core/auto-route.ts): picks effort, where to answer and how much of the network
     // to run for this one message, and applies the two switches (instant, optimize prompt). It replaces the
     // chooser below for this message rather than running beside it. A dial set by hand still wins.
-    let sendPrompt = prompt;
+    // With the turn in parts, the request is what is answered; the composed message is only the fallback.
+    const parts = !!opts?.request?.trim();
+    let sendPrompt = parts ? request : prompt;
     let sendEffort = effort;
     let sendQuestions = questions;
     let auto: AutoRoute | null = null;
     if (autoCall && (autoCall.request.auto || autoRouteForced())) {
-      auto = await runAutoRoute(prompt, memoryContext ?? [], { ...autoCall.request, auto: true }, autoCall.context).catch(() => null);
+      auto = await runAutoRoute(sendPrompt, memoryContext ?? [], { ...autoCall.request, auto: true }, autoCall.context).catch(() => null);
       if (auto) {
         autoCall.onPlan?.(routeSummary(auto.plan, auto.prompt));
         this.emit('auto-route', auto.plan);
@@ -140,12 +180,13 @@ export class NeuroclawRunner extends EventEmitter {
           return auto.answer;
         }
         sendPrompt = auto.prompt;
-        sendEffort = auto.plan.effort.level;
-        sendQuestions = auto.plan.questions.level;
+        // A dial set by hand (or by the active behaviour profile) wins over the plan's pick.
+        sendEffort = typeof effort === 'number' ? effort : auto.plan.effort.level;
+        sendQuestions = typeof questions === 'number' ? questions : auto.plan.questions.level;
       }
     }
     if (!auto && chooserEnabled()) {
-      const route = await routeMessage(prompt, memoryContext).catch(() => null);
+      const route = await routeMessage(sendPrompt, memoryContext).catch(() => null);
       this.lastRoute = route;
       if (route && route.answer !== null) {
         this.emit('route', route);
@@ -159,8 +200,11 @@ export class NeuroclawRunner extends EventEmitter {
     const localStart = Date.now();
     let response: string;
     try {
+      const turns = parts ? (opts?.history ?? []).map(m => `${m.role === 'assistant' ? 'assistant' : 'user'}: ${m.content}`) : [];
+      const context = [...(memoryContext ?? []), ...turns];
       response = await this.llm.generate(sendPrompt, {
-        ...(memoryContext && memoryContext.length ? { memoryContext } : {}),
+        ...(context.length ? { memoryContext: context } : {}),
+        ...(parts && opts?.system?.trim() ? { system: opts.system } : {}),
         // Prompting skills go into the Zip Loop with the prompt (llm.generate).
         ...(promptingSkills && promptingSkills.length ? { promptingSkills } : {}),
         // Neurons (how confident to act) is its own Zip Loop input beside the prompt.
@@ -169,6 +213,7 @@ export class NeuroclawRunner extends EventEmitter {
         ...(typeof sendEffort === 'number' ? { effort: sendEffort } : {}),
         // Questions (how often to ask when unsure) is the third, on Port 9.
         ...(typeof sendQuestions === 'number' ? { questions: sendQuestions } : {}),
+        ...(opts?.onText ? { onText: opts.onText } : {}),
       });
     } catch (err) {
       (auto ?? this.lastRoute)?.finish(false, Date.now() - localStart);
@@ -181,6 +226,9 @@ export class NeuroclawRunner extends EventEmitter {
     this.injectInput(response, 'ai');
     return response;
   }
+
+  /** What the agent tool harness did for the last generate() (its tool steps and texting actions), or null. */
+  lastToolRun(): NeuroclawLLM['lastToolRun'] { return this.llm.lastToolRun; }
 
   async start(): Promise<void> {
     if (this.running) return;

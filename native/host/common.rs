@@ -11,6 +11,46 @@ use std::sync::Mutex;
 
 pub const ORIGIN: &str = "nc://app";
 
+/// How the launcher wants this window: which of the app's pages it opens on, how big, and whether it stays on top
+/// (the Ctrl+Alt+Space popup) or fills the screen (the live USB). Every NeuroClaw window is this program, never a
+/// browser (AGENTS.md, "NO BROWSER").
+#[derive(Debug, PartialEq)]
+pub struct WindowOptions {
+    pub title: String,
+    pub page: String,
+    pub width: i32,
+    pub height: i32,
+    pub keep_above: bool,
+    pub fullscreen: bool,
+    pub undecorated: bool,
+}
+
+/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated`; anything odd falls back to the
+/// main window's defaults. A page has to be a path of this app (it starts with one `/`), so it can never point the
+/// window somewhere else.
+pub fn window_options(args: &[String]) -> WindowOptions {
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let page = value("--page")
+        .filter(|p| p.starts_with('/') && !p.starts_with("//") && p.chars().all(|c| c.is_ascii_graphic()))
+        .unwrap_or_else(|| "/".to_string());
+    let (width, height) = value("--size")
+        .and_then(|s| {
+            let (w, h) = s.split_once('x')?;
+            Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?))
+        })
+        .filter(|&(w, h)| (120..=10000).contains(&w) && (80..=10000).contains(&h))
+        .unwrap_or((1100, 800));
+    WindowOptions {
+        title: value("--title").unwrap_or_else(|| "NeuroClaw".to_string()),
+        page,
+        width,
+        height,
+        keep_above: args.iter().any(|a| a == "--keep-above"),
+        fullscreen: args.iter().any(|a| a == "--fullscreen"),
+        undecorated: args.iter().any(|a| a == "--undecorated"),
+    }
+}
+
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub fn b64_encode(data: &[u8]) -> String {
@@ -115,7 +155,7 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-const STYLE: &str = "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#110c0e;color:#f8ede9;font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;padding:16px;box-sizing:border-box}main{max-width:34rem;padding:28px;border:1px solid rgba(255,228,218,.2);border-radius:32px;background:rgba(255,240,232,.08);text-align:center}h1{font-size:1.2rem;margin:0 0 .5rem}p{margin:.4rem 0;color:rgba(248,237,233,.75);overflow-wrap:anywhere}";
+const STYLE: &str = "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e0e0e;color:#f0f0f0;font-family:ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif;padding:16px;box-sizing:border-box}main{max-width:34rem;padding:28px;border:1px solid rgba(235,235,235,.2);border-radius:32px;background:rgba(244,244,244,.08);text-align:center}h1{font-size:1.2rem;margin:0 0 .5rem}p{margin:.4rem 0;color:rgba(240,240,240,.75);overflow-wrap:anywhere}";
 
 /// Shown until the engine says it is ready.
 pub fn starting_page() -> String {
@@ -155,6 +195,33 @@ pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn opts(a: &[&str]) -> WindowOptions {
+        let mut v = vec!["neuroclaw-window".to_string()];
+        v.extend(a.iter().map(|s| s.to_string()));
+        window_options(&v)
+    }
+
+    #[test]
+    fn window_options_default_to_the_main_window() {
+        let o = opts(&[]);
+        assert_eq!((o.title.as_str(), o.page.as_str(), o.width, o.height), ("NeuroClaw", "/", 1100, 800));
+        assert!(!o.keep_above && !o.fullscreen && !o.undecorated);
+    }
+
+    #[test]
+    fn window_options_open_the_popup_page() {
+        let o = opts(&["--title", "NeuroClaw Popup", "--page", "/pill", "--size", "340x210", "--keep-above"]);
+        assert_eq!((o.title.as_str(), o.page.as_str(), o.width, o.height, o.keep_above), ("NeuroClaw Popup", "/pill", 340, 210, true));
+    }
+
+    #[test]
+    fn window_options_never_leave_the_app() {
+        for bad in ["//evil.example/", "https://evil.example/", "pill", "/a b", ""] {
+            assert_eq!(opts(&["--page", bad]).page, "/", "{bad}");
+        }
+        assert_eq!((opts(&["--size", "5x5"]).width, opts(&["--size", "wide"]).height), (1100, 800));
+    }
 
     #[test]
     fn base64_round_trips_every_length() {

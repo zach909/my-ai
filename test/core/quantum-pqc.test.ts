@@ -151,6 +151,7 @@ describe('OneBrain quantum stage', () => {
   }, 60_000);
 
   it('switches to the wave net and back, and the stage stays on either way', async () => {
+    process.env.NEUROCLAW_QUANTUM_WAVES = '1';
     const { brain, dir } = await makeBrain();
     try {
       brain.setQuantumBackend('waves');
@@ -183,7 +184,24 @@ describe('OneBrain quantum stage', () => {
     }
   }, 60_000);
 
-  it('NEUROCLAW_QUANTUM_BACKEND=waves starts the brain on the wave net', async () => {
+  it('waves are refused without the flag, and the circuit stays the default', async () => {
+    delete process.env.NEUROCLAW_QUANTUM_WAVES;
+    process.env.NEUROCLAW_QUANTUM_BACKEND = 'waves';
+    try {
+      const { brain, dir } = await makeBrain();
+      try {
+        expect(brain.getQuantumBackend()).toBe('pqc');
+        expect(() => brain.setQuantumBackend('waves')).toThrow(/flag/);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    } finally {
+      delete process.env.NEUROCLAW_QUANTUM_BACKEND;
+    }
+  }, 60_000);
+
+  it('NEUROCLAW_QUANTUM_BACKEND=waves with the flag starts the brain on the wave net', async () => {
+    process.env.NEUROCLAW_QUANTUM_WAVES = '1';
     process.env.NEUROCLAW_QUANTUM_BACKEND = 'waves';
     try {
       const { brain, dir } = await makeBrain();

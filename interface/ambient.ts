@@ -20,56 +20,56 @@
  */
 
 export const AMBIENT_CSS = String.raw`
-:root { --nc-bg: #110c0e; --nc-bg-2: #1b1216; --nc-accent: #e3a99d; --nc-accent-soft: #efd0c8; --nc-ink: #f8ede9; --nc-line: rgba(255, 228, 218, 0.2); }
+:root { --nc-bg: #0e0e0e; --nc-bg-2: #151515; --nc-accent: #b9b9b9; --nc-accent-soft: #d8d8d8; --nc-ink: #f0f0f0; --nc-line: rgba(235, 235, 235, 0.2); }
 html { background: radial-gradient(120% 90% at 50% 40%, var(--nc-bg-2) 0%, var(--nc-bg) 70%) fixed, var(--nc-bg) !important; }
 body { background: transparent !important; }
 #nc-ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 #nc-ambient canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 #nc-ambient .nc-a { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.5; }
-#nc-ambient .nc-a1 { width: 46vmax; height: 46vmax; left: -12vmax; top: -14vmax; background: radial-gradient(circle, rgba(214,150,138, 0.55), transparent 65%); animation: nc-drift-a 19s ease-in-out infinite alternate; }
-#nc-ambient .nc-a2 { width: 40vmax; height: 40vmax; right: -14vmax; bottom: -12vmax; background: radial-gradient(circle, rgba(226,190,170, 0.4), transparent 65%); animation: nc-drift-b 23s ease-in-out infinite alternate; }
-#nc-ambient .nc-a3 { width: 30vmax; height: 30vmax; left: 38%; top: 55%; background: radial-gradient(circle, rgba(236, 110, 140, 0.32), transparent 65%); animation: nc-drift-c 17s ease-in-out infinite alternate; }
+#nc-ambient .nc-a1 { width: 46vmax; height: 46vmax; left: -12vmax; top: -14vmax; background: radial-gradient(circle, rgba(168,168,168, 0.55), transparent 65%); animation: nc-drift-a 19s ease-in-out infinite alternate; }
+#nc-ambient .nc-a2 { width: 40vmax; height: 40vmax; right: -14vmax; bottom: -12vmax; background: radial-gradient(circle, rgba(198,198,198, 0.4), transparent 65%); animation: nc-drift-b 23s ease-in-out infinite alternate; }
+#nc-ambient .nc-a3 { width: 30vmax; height: 30vmax; left: 38%; top: 55%; background: radial-gradient(circle, rgba(151, 151, 151, 0.32), transparent 65%); animation: nc-drift-c 17s ease-in-out infinite alternate; }
 /* Ready-made pieces for stand-alone pages (class="nc-soft" on <body>): the same glass, buttons and inputs as the terminal page. */
 .nc-soft { color: var(--nc-ink); font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-.nc-glass { background: rgba(255, 240, 232, 0.08); border: 1px solid var(--nc-line); border-radius: 32px; backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 90px rgba(214,150,138, 0.12); }
-.nc-btn { font: inherit; font-weight: 700; color: var(--nc-ink); cursor: pointer; background: rgba(255, 238, 230, 0.07); border: 1px solid var(--nc-line); border-radius: 999px; padding: 9px 18px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 6px 16px rgba(0, 0, 0, 0.18); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s, border-color 0.2s; }
-.nc-btn:hover { background: rgba(255, 238, 230, 0.14); border-color: rgba(255, 228, 218, 0.4); transform: translateY(-2px) scale(1.03); }
+.nc-glass { background: rgba(244, 244, 244, 0.08); border: 1px solid var(--nc-line); border-radius: 32px; backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 90px rgba(168,168,168, 0.12); }
+.nc-btn { font: inherit; font-weight: 700; color: var(--nc-ink); cursor: pointer; background: rgba(242, 242, 242, 0.07); border: 1px solid var(--nc-line); border-radius: 999px; padding: 9px 18px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 6px 16px rgba(0, 0, 0, 0.18); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s, border-color 0.2s; }
+.nc-btn:hover { background: rgba(242, 242, 242, 0.14); border-color: rgba(235, 235, 235, 0.4); transform: translateY(-2px) scale(1.03); }
 .nc-btn:active { transform: translateY(0) scale(0.95); }
 .nc-btn:disabled { opacity: 0.5; cursor: default; transform: none; }
-.nc-btn.primary { color: var(--nc-accent-soft); background: rgba(227,169,157, 0.16); border-color: rgba(227,169,157, 0.5); box-shadow: 0 1px 0 rgba(255, 220, 208, 0.3) inset, 0 8px 22px rgba(214,150,138, 0.18); }
-.nc-btn.primary:hover { background: rgba(227,169,157, 0.28); border-color: rgba(227,169,157, 0.8); }
-.nc-input { font: inherit; color: var(--nc-ink); background: rgba(20, 12, 14, 0.4); border: 1px solid var(--nc-line); border-radius: 999px; padding: 10px 18px; outline: none; transition: border-color 0.2s, box-shadow 0.25s; }
-.nc-input::placeholder { color: rgba(248, 237, 233, 0.4); }
-.nc-input:focus { border-color: rgba(227,169,157, 0.7); box-shadow: 0 0 0 4px rgba(227,169,157, 0.14); }
-.nc-dim { color: rgba(248, 237, 233, 0.62); }
+.nc-btn.primary { color: var(--nc-accent-soft); background: rgba(185,185,185, 0.16); border-color: rgba(185,185,185, 0.5); box-shadow: 0 1px 0 rgba(229, 229, 229, 0.3) inset, 0 8px 22px rgba(168,168,168, 0.18); }
+.nc-btn.primary:hover { background: rgba(185,185,185, 0.28); border-color: rgba(185,185,185, 0.8); }
+.nc-input { font: inherit; color: var(--nc-ink); background: rgba(15, 15, 15, 0.4); border: 1px solid var(--nc-line); border-radius: 999px; padding: 10px 18px; outline: none; transition: border-color 0.2s, box-shadow 0.25s; }
+.nc-input::placeholder { color: rgba(240, 240, 240, 0.4); }
+.nc-input:focus { border-color: rgba(185,185,185, 0.7); box-shadow: 0 0 0 4px rgba(185,185,185, 0.14); }
+.nc-dim { color: rgba(240, 240, 240, 0.62); }
 
 /* The built dashboard (Tailwind tokens): same palette, see-through surfaces so the ring shows, rounder corners. */
 :root, .dark {
-  --background: oklch(14% .015 20 / .55); --foreground: oklch(95% .015 40);
-  --card: oklch(20% .02 20 / .55); --card-foreground: oklch(95% .015 40);
-  --popover: oklch(20% .02 20 / .94); --popover-foreground: oklch(95% .015 40);
-  --primary: oklch(78% .13 35); --primary-foreground: oklch(18% .03 20);
-  --secondary: oklch(28% .03 25 / .6); --secondary-foreground: oklch(88% .04 40);
-  --muted: oklch(22% .02 20 / .5); --muted-foreground: oklch(74% .025 40);
-  --accent: oklch(80% .11 55); --accent-foreground: oklch(18% .03 20);
-  --border: oklch(95% .03 40 / .16); --input: oklch(95% .03 40 / .16); --ring: oklch(78% .13 35);
-  --chart-1: oklch(78% .13 35); --chart-2: oklch(80% .11 55); --chart-3: oklch(72% .12 150); --chart-4: oklch(70% .13 10); --chart-5: oklch(76% .1 80);
-  --sidebar: oklch(13% .015 20 / .6); --sidebar-foreground: oklch(95% .015 40);
-  --sidebar-primary: oklch(78% .13 35); --sidebar-primary-foreground: oklch(18% .03 20);
-  --sidebar-accent: oklch(28% .03 25 / .6); --sidebar-accent-foreground: oklch(95% .015 40);
-  --sidebar-border: oklch(95% .03 40 / .16); --sidebar-ring: oklch(78% .13 35);
+  --background: oklch(14% 0 0 / .55); --foreground: oklch(95% 0 0);
+  --card: oklch(20% 0 0 / .55); --card-foreground: oklch(95% 0 0);
+  --popover: oklch(20% 0 0 / .94); --popover-foreground: oklch(95% 0 0);
+  --primary: oklch(78% 0 0); --primary-foreground: oklch(18% 0 0);
+  --secondary: oklch(28% 0 0 / .6); --secondary-foreground: oklch(88% 0 0);
+  --muted: oklch(22% 0 0 / .5); --muted-foreground: oklch(74% 0 0);
+  --accent: oklch(80% 0 0); --accent-foreground: oklch(18% 0 0);
+  --border: oklch(95% 0 0 / .16); --input: oklch(95% 0 0 / .16); --ring: oklch(78% 0 0);
+  --chart-1: oklch(86% 0 0); --chart-2: oklch(64% 0 0); --chart-3: oklch(72% .12 150); --chart-4: oklch(70% .13 10); --chart-5: oklch(76% .1 80);
+  --sidebar: oklch(13% 0 0 / .6); --sidebar-foreground: oklch(95% 0 0);
+  --sidebar-primary: oklch(78% 0 0); --sidebar-primary-foreground: oklch(18% 0 0);
+  --sidebar-accent: oklch(28% 0 0 / .6); --sidebar-accent-foreground: oklch(95% 0 0);
+  --sidebar-border: oklch(95% 0 0 / .16); --sidebar-ring: oklch(78% 0 0);
   --radius: 1.25rem;
 }
 .nc-agent-note { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2147483000; max-width: min(92vw, 520px);
   padding: 10px 20px; border-radius: 999px; font: 14px ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  color: #f8ede9; background: rgba(255,240,232,.08); border: 1px solid rgba(255,228,218,.2); -webkit-backdrop-filter: blur(26px) saturate(1.5);
-  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(214,150,138,.12); pointer-events: none; text-align: center;
+  color: #f0f0f0; background: rgba(244,244,244,.08); border: 1px solid rgba(235,235,235,.2); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(168,168,168,.12); pointer-events: none; text-align: center;
   animation: nc-note-in .7s cubic-bezier(.34,1.56,.64,1) both; }
 @keyframes nc-note-in { from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(.96); } }
 .nc-escape-note { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 2147483001; max-width: min(92vw, 560px);
   padding: 10px 20px; border-radius: 999px; font: 14px ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  color: #efd6d0; background: rgba(214,150,138,.22); border: 1px solid rgba(214,150,138,.55); -webkit-backdrop-filter: blur(26px) saturate(1.5);
-  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(214,150,138,.25); text-align: center;
+  color: #dddddd; background: rgba(168,168,168,.22); border: 1px solid rgba(168,168,168,.55); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 10px 40px rgba(0,0,0,.35), 0 0 30px rgba(168,168,168,.25); text-align: center;
   animation: nc-note-in .5s cubic-bezier(.34,1.56,.64,1) both; }
 .nc-escape-note a { color: inherit; text-decoration: underline; }
 @keyframes nc-drift-a { to { transform: translate(14vmax, 10vmax) scale(1.2); } }
@@ -128,9 +128,9 @@ export const AMBIENT_JS = String.raw`(function () {
     var g = cv.getContext('2d');
     var mix = function (c) { return 'rgb(' + Math.min(255, Math.round(c[0] * b)) + ',' + Math.min(255, Math.round(c[1] * b)) + ',' + Math.min(255, Math.round(c[2] * b)) + ')'; };
     var grad = g.createRadialGradient(size * 0.44, size * 0.36, size * 0.02, size * 0.5, size * 0.5, size * 0.5);
-    grad.addColorStop(0, mix([250, 176, 154]));
-    grad.addColorStop(0.45, mix([242, 142, 120]));
-    grad.addColorStop(1, mix([170, 82, 68]));
+    grad.addColorStop(0, mix([236, 236, 236]));
+    grad.addColorStop(0.45, mix([212, 212, 212]));
+    grad.addColorStop(1, mix([120, 120, 120]));
     g.fillStyle = grad;
     g.beginPath(); g.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2); g.fill();
     return cv;
@@ -158,7 +158,9 @@ export const AMBIENT_JS = String.raw`(function () {
   var energy = 0, energyTarget = 0;
   function excite(a) { energyTarget = Math.min(1, energyTarget + a); }
   var frames = 0, drawMs = 0;
-  window.ncAmbient = { excite: excite, tips: function () { return tips; }, stats: function () { return { stride: STRIDE, beads: M, dpr: DPR, frames: frames, avgDrawMs: frames ? drawMs / frames : 0, paused: hidden || reduce }; } };
+  window.ncAmbient = { excite: excite, tips: function () { return tips; }, stats: function () { return { stride: STRIDE, beads: M, dpr: DPR, frames: frames, avgDrawMs: frames ? drawMs / frames : 0, paused: hidden || reduce, show: show.phase }; },
+    /* Jump the show to a moment (seconds into the loop): for checking a frame by hand. */
+    seek: function (t) { showT = Math.max(0, +t || 0); } };
   document.addEventListener('input', function () { excite(0.12); }, true);
   document.addEventListener('submit', function () { excite(1); }, true);
   document.addEventListener('click', function () { excite(0.25); }, true);
@@ -314,17 +316,17 @@ export const AMBIENT_JS = String.raw`(function () {
       var r = sl.r * (1 + (reduce ? 0 : Math.sin(t * 1.4 + ph) * 0.015));
       var glow = a ? (a.thinking ? 0.6 + (reduce ? 0 : Math.sin(t * 4 + ph) * 0.4) : a.working ? 0.3 + (reduce ? 0 : Math.sin(t * 2 + ph) * 0.15) : 0) : 0;
       var halo = ctx.createRadialGradient(x, y, r * 0.8, x, y, r * 1.25);
-      halo.addColorStop(0, 'rgba(255,138,112,' + (0.16 + glow * 0.16).toFixed(3) + ')'); halo.addColorStop(1, 'rgba(255,138,112,0)');
+      halo.addColorStop(0, 'rgba(170,170,170,' + (0.16 + glow * 0.16).toFixed(3) + ')'); halo.addColorStop(1, 'rgba(170,170,170,0)');
       ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 1.25, 0, 6.2832); ctx.fill();
       var core = ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.1, x, y, r);
-      core.addColorStop(0, 'rgb(96,50,52)'); core.addColorStop(0.6, 'rgb(44,22,26)'); core.addColorStop(1, 'rgb(26,13,16)');
+      core.addColorStop(0, 'rgb(64,64,64)'); core.addColorStop(0.6, 'rgb(29,29,29)'); core.addColorStop(1, 'rgb(17,17,17)');
       ctx.fillStyle = core; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
       if (a) {
         var fu = figureScale(r);
         drawShoggoth(x, y + figureLift(fu, tt), fu, 0, 1, tt);
         tips.push({ x: x, y: y - r, label: 'Hive agent · ' + a.name + (a.thinking ? ' (thinking)' : a.working ? ' (working)' : ''), kind: 'agent' });
       }
-      ctx.strokeStyle = 'rgba(255,196,180,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.stroke();
+      ctx.strokeStyle = 'rgba(212,212,212,.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.stroke();
     }
     ctx.restore();
   }
@@ -379,7 +381,7 @@ export const AMBIENT_JS = String.raw`(function () {
   function drawShoggoth(x, y, u, crawl, alpha, tt) {
     if (alpha <= 0.01) return;
     var speed = 1.3 + crawl * 4.2, amp = 0.16 + crawl * 0.2;
-    var GREEN = 'rgb(141,178,127)', EDGE = '#110c0e', SPOT = '#f8ede9';
+    var GREEN = 'rgb(141,178,127)', EDGE = '#0e0e0e', SPOT = '#f0f0f0';
     ctx.save();
     ctx.globalAlpha *= alpha;
     ctx.translate(x, y);
@@ -470,6 +472,239 @@ export const AMBIENT_JS = String.raw`(function () {
   setInterval(pollAgent, 4000);
   pollAgent();
 
+  /* ---- The show: the loop the ring plays, over and over (owner's request, 2026-12-05) ----
+     1. rest   the sphere and agent with the ring turning, as always
+     2. spin   the ring turns faster and faster while shots fly in at it; it keeps turning and throws them off
+     3. flat   at top speed it goes flat like a fast-spun roll of tape seen edge on, thinner and thinner, then gone
+     4. gap    a new world opens: warm deep space
+     5. warp   the sphere and its ring reappear and go into warp drive, stars streaking past
+     6. hit    the NeuroClaw name rushes in and the sphere slams into it
+     7. title  the camera pulls back to the name
+     8. dive   the camera dives through the name, back in on the AI, and it starts again
+     Coral, rose and amber only (no blue). Stars, shots and sparks live in fixed-size typed arrays, so nothing is
+     allocated per frame; the name is drawn once per resize into its own small canvas and only scaled after that. */
+  var SHOW = [['rest', 6], ['spin', 6.5], ['flat', 2.6], ['gap', 0.9], ['warp', 5], ['hit', 1.1], ['title', 3.4], ['dive', 2.4]];
+  var SHOW_LEN = 0; for (var q = 0; q < SHOW.length; q++) SHOW_LEN += SHOW[q][1];
+  var showT = 0, showFlash = 0, showShake = 0, wave = -1;
+  var show = { phase: 'rest', p: 0, spin: 0, sx: 1, sy: 1, line: 1, zoom: 1, scene: true, space: 0 };
+  function showStep(dt) {
+    if (!reduce && agent.mode === 'alive') showT = (showT + dt) % SHOW_LEN; else showT = 0;
+    var t = showT, k = 0;
+    while (k < SHOW.length - 1 && t >= SHOW[k][1]) { t -= SHOW[k][1]; k++; }
+    var p = clamp01(t / SHOW[k][1]), ph = SHOW[k][0];
+    show.phase = ph; show.p = p; show.spin = 0; show.sx = 1; show.sy = 1; show.line = 1; show.zoom = 1; show.scene = true; show.space = 0;
+    if (ph === 'spin') show.spin = 22 * Math.pow(p, 2.2);
+    else if (ph === 'flat') {
+      show.spin = 22;
+      /* -.- : the ring goes edge on into a line while the sphere shrinks to a dot in the middle of it; then both go. */
+      var line = 1 - ease(clamp01((p - 0.75) / 0.25));
+      show.zoom = Math.max(0.001, (1 - 0.86 * ease(clamp01(p / 0.6))) * line);
+      show.sx = line / show.zoom;
+      show.sy = (1 - 0.995 * ease(clamp01(p / 0.6))) / show.zoom;
+      show.line = line;
+      show.scene = line > 0.002;
+    } else if (ph === 'gap') { show.scene = false; show.space = ease(p); }
+    else if (ph === 'warp' || ph === 'hit' || ph === 'title') { show.scene = false; show.space = 1; }
+    else if (ph === 'dive') {
+      show.space = 1 - ease(clamp01((p - 0.2) / 0.8));
+      show.scene = p > 0.22;
+      show.zoom = 0.04 + 0.96 * (1 - Math.pow(1 - clamp01((p - 0.22) / 0.78), 3));
+    }
+    return show;
+  }
+
+  /* Shots: fly in from off screen at the ring, glance off it and fade. Sparks: what a hit throws. */
+  var SHOTS = 48, shX = new Float32Array(SHOTS), shY = new Float32Array(SHOTS), shVX = new Float32Array(SHOTS), shVY = new Float32Array(SHOTS), shLife = new Float32Array(SHOTS), shHit = new Uint8Array(SHOTS);
+  var SPARKS = 192, spX = new Float32Array(SPARKS), spY = new Float32Array(SPARKS), spVX = new Float32Array(SPARKS), spVY = new Float32Array(SPARKS), spLife = new Float32Array(SPARKS), spNext = 0, shNext = 0, shotClock = 0;
+  function fireShot(cx, cy, ringR) {
+    var a = Math.random() * 6.2832, far = Math.hypot(W, H) * 0.6, i = shNext; shNext = (shNext + 1) % SHOTS;
+    var aim = a + (Math.random() - 0.5) * 0.5, speed = far / (0.45 + Math.random() * 0.3);
+    shX[i] = cx + Math.cos(a) * far; shY[i] = cy + Math.sin(a) * far;
+    shVX[i] = -Math.cos(aim) * speed; shVY[i] = -Math.sin(aim) * speed; shLife[i] = 1; shHit[i] = 0;
+  }
+  function spark(x, y, vx, vy, n) {
+    for (var j = 0; j < n; j++) {
+      var i = spNext; spNext = (spNext + 1) % SPARKS;
+      var a = Math.random() * 6.2832, s = 60 + Math.random() * 260;
+      spX[i] = x; spY[i] = y; spVX[i] = vx * 0.35 + Math.cos(a) * s; spVY[i] = vy * 0.35 + Math.sin(a) * s; spLife[i] = 0.5 + Math.random() * 0.5;
+    }
+  }
+  function drawShots(cx, cy, ringR, dt, spinRate, firing) {
+    if (firing > 0) { shotClock += dt * firing; while (shotClock > 1) { shotClock -= 1; fireShot(cx, cy, ringR); } }
+    ctx.lineCap = 'round';
+    for (var i = 0; i < SHOTS; i++) {
+      if (shLife[i] <= 0) continue;
+      var ox = shX[i], oy = shY[i];
+      shX[i] += shVX[i] * dt; shY[i] += shVY[i] * dt;
+      var rx = shX[i] - cx, ry = shY[i] - cy, rd = Math.hypot(rx, ry) || 1;
+      if (!shHit[i] && rd < ringR) {
+        /* Glance off: keep the along-the-ring part, throw back the inward part, and add the ring's own turn. */
+        var nx = rx / rd, ny = ry / rd, dot = shVX[i] * nx + shVY[i] * ny, kick = Math.min(1400, spinRate * ringR * 0.25);
+        shVX[i] = (shVX[i] - 1.7 * dot * nx) * 0.6 - ny * kick; shVY[i] = (shVY[i] - 1.7 * dot * ny) * 0.6 + nx * kick;
+        shX[i] = cx + nx * ringR; shY[i] = cy + ny * ringR; shHit[i] = 1;
+        spark(shX[i], shY[i], shVX[i], shVY[i], 7);
+        excite(0.06);
+      }
+      if (shHit[i]) shLife[i] -= dt * 2.2;
+      if (rd > Math.hypot(W, H)) shLife[i] = 0;
+      var al = clamp01(shLife[i]);
+      ctx.strokeStyle = 'rgba(169,169,169,' + (al * 0.55).toFixed(3) + ')'; ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(ox - (shX[i] - ox) * 2, oy - (shY[i] - oy) * 2); ctx.lineTo(shX[i], shY[i]); ctx.stroke();
+      ctx.strokeStyle = 'rgba(234,234,234,' + al.toFixed(3) + ')'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(ox - (shX[i] - ox), oy - (shY[i] - oy)); ctx.lineTo(shX[i], shY[i]); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgb(221,221,221)';
+    for (var s = 0; s < SPARKS; s++) {
+      if (spLife[s] <= 0) continue;
+      spLife[s] -= dt * 1.6; spX[s] += spVX[s] * dt; spY[s] += spVY[s] * dt; spVX[s] *= 0.96; spVY[s] *= 0.96;
+      ctx.globalAlpha = clamp01(spLife[s]);
+      ctx.fillRect(spX[s] - 1.5, spY[s] - 1.5, 3, 3);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* Space: a warm deep ground and a field of stars that stretch into streaks as the warp speeds up. */
+  var STARS = 360, stX = new Float32Array(STARS), stY = new Float32Array(STARS), stZ = new Float32Array(STARS), stC = new Uint8Array(STARS);
+  var STAR_TONES = ['242,242,242', '214,214,214', '185,185,185', '206,206,206', '160,160,160'];
+  for (var q2 = 0; q2 < STARS; q2++) { stX[q2] = Math.random() * 2 - 1; stY[q2] = Math.random() * 2 - 1; stZ[q2] = Math.random(); stC[q2] = Math.floor(Math.random() * STAR_TONES.length); }
+  var warpV = 0;
+  function drawSpace(cx, cy, dt, alpha, speed) {
+    warpV += (speed - warpV) * (1 - Math.exp(-dt * 3));
+    ctx.globalAlpha = alpha;
+    var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(W, H) * 0.6);
+    g.addColorStop(0, 'rgb(22,22,22)'); g.addColorStop(0.5, 'rgb(10,10,10)'); g.addColorStop(1, 'rgb(6,4,5)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    var F = Math.max(W, H) * 0.32, trail = 0.006 + warpV * 0.09, move = 0.04 + warpV * 1.9;
+    ctx.lineCap = 'round';
+    for (var i = 0; i < STARS; i++) {
+      stZ[i] -= dt * move;
+      if (stZ[i] <= 0.03) { stZ[i] = 1; stX[i] = Math.random() * 2 - 1; stY[i] = Math.random() * 2 - 1; }
+      var z = stZ[i], z0 = Math.min(1, z + trail);
+      var x1 = cx + stX[i] * F / z, y1 = cy + stY[i] * F / z, x0 = cx + stX[i] * F / z0, y0 = cy + stY[i] * F / z0;
+      if (x1 < -50 || x1 > W + 50 || y1 < -50 || y1 > H + 50) { stZ[i] = 1; continue; }
+      var near = 1 - z;
+      ctx.strokeStyle = 'rgba(' + STAR_TONES[stC[i]] + ',' + (alpha * (0.25 + near * 0.75)).toFixed(3) + ')';
+      ctx.lineWidth = 0.6 + near * 2.2;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1 + 0.01, y1); ctx.stroke();
+    }
+    if (warpV > 0.05) {
+      var glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(W, H) * 0.45);
+      glow.addColorStop(0, 'rgba(163,163,163,' + (0.22 * warpV * alpha).toFixed(3) + ')'); glow.addColorStop(1, 'rgba(163,163,163,0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* The sphere and its ring, small, flying ahead of us through space. The ring is drawn in two halves around the sphere. */
+  function drawMiniOrb(x, y, r, tt, alpha) {
+    if (r < 0.5 || alpha <= 0.01) return;
+    ctx.globalAlpha = alpha;
+    var halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.2);
+    halo.addColorStop(0, 'rgba(193,193,193,.45)'); halo.addColorStop(1, 'rgba(193,193,193,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.2832); ctx.fill();
+    /* Seen from behind as it flies (⊙): the ring is a full circle round the sphere, turning in its own plane, with a
+       few brighter beads so the turning reads. */
+    var tilt = 1, rot = 0, rr = r * 1.55, spin = tt * 5;
+    var cr = Math.cos(rot), srt = Math.sin(rot), bw = Math.max(1.2, r * 0.1);
+    function beads(front) {
+      for (var b = 0; b < 96; b++) {
+        var a = spin + b * 0.06545, depth = Math.sin(a);
+        if ((depth > 0) !== front) continue;
+        var ex = Math.cos(a) * rr, ey = depth * rr * tilt;
+        var lit = b % 16 < 2, k = 0.9;
+        ctx.fillStyle = lit ? 'rgba(233,233,233,' + k.toFixed(3) + ')' : 'rgb(' + Math.round(196 * k) + ',' + Math.round(196 * k) + ',' + Math.round(196 * k) + ')';
+        ctx.beginPath(); ctx.arc(x + ex * cr - ey * srt, y + ex * srt + ey * cr, bw * (lit ? 1.3 : 1), 0, 6.2832); ctx.fill();
+      }
+    }
+    beads(false);
+    var core = ctx.createRadialGradient(x - r * 0.28, y - r * 0.32, r * 0.1, x, y, r);
+    core.addColorStop(0, 'rgb(64,64,64)'); core.addColorStop(0.6, 'rgb(29,29,29)'); core.addColorStop(1, 'rgb(17,17,17)');
+    ctx.fillStyle = core; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = 'rgba(143,227,168,.75)'; ctx.beginPath(); ctx.arc(x, y + r * 0.05, r * 0.34, 0, 6.2832); ctx.fill();
+    beads(true);
+    ctx.globalAlpha = 1;
+  }
+
+  /* The name, drawn once per size into its own canvas with its glow, then only scaled. */
+  var title = null, titleW = 0, titleH = 0, titleFor = '';
+  function makeTitle() {
+    titleFor = W + 'x' + H + '@' + DPR;
+    var fs = Math.round(Math.min(W * 0.13, H * 0.2)), pad = Math.round(fs * 0.5);
+    var cv = document.createElement('canvas'), g = cv.getContext('2d');
+    if (!g) { title = null; return; }
+    var font = '800 ' + fs + "px ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif";
+    g.font = font;
+    titleW = Math.ceil(g.measureText('NeuroClaw').width) + pad * 2; titleH = fs + pad * 2;
+    cv.width = Math.round(titleW * DPR); cv.height = Math.round(titleH * DPR);
+    g.scale(DPR, DPR); g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+    var fill = g.createLinearGradient(0, pad, 0, pad + fs);
+    fill.addColorStop(0, '#f4f4f4'); fill.addColorStop(0.5, '#d8d8d8'); fill.addColorStop(1, '#979797');
+    g.shadowColor = 'rgba(185,185,185,.85)'; g.shadowBlur = fs * 0.35;
+    g.fillStyle = fill; g.fillText('NeuroClaw', titleW / 2, titleH / 2);
+    g.shadowBlur = 0; g.fillText('NeuroClaw', titleW / 2, titleH / 2);
+    title = cv;
+  }
+  function drawTitle(cx, cy, scale, alpha) {
+    if (titleFor !== W + 'x' + H + '@' + DPR) makeTitle();
+    if (!title || alpha <= 0.01 || scale <= 0.001) return;
+    var w = titleW * scale, h = titleH * scale;
+    ctx.globalAlpha = clamp01(alpha);
+    ctx.drawImage(title, cx - w / 2, cy - h / 2, w, h);
+    ctx.globalAlpha = 1;
+  }
+
+  /* Everything of the show that sits in front of the sphere and ring. */
+  function drawShowFront(cx, cy, sr, dt, tt) {
+    var ringR = sr * 1.32, ph = show.phase, p = show.p;
+    var firing = ph === 'spin' ? (p > 0.12 ? 2 + 14 * p : 0) : 0;
+    drawShots(cx, cy, ringR, dt, show.spin, firing);
+    if (ph === 'spin' && p > 0.35) {
+      /* The cord is a blur now: a faint spun shell where it sweeps. */
+      var blur = ease(clamp01((p - 0.35) / 0.65)) * 0.35;
+      var shell = ctx.createRadialGradient(cx, cy, ringR * 0.75, cx, cy, ringR * 1.08);
+      shell.addColorStop(0, 'rgba(169,169,169,0)'); shell.addColorStop(0.8, 'rgba(169,169,169,' + blur.toFixed(3) + ')'); shell.addColorStop(1, 'rgba(169,169,169,0)');
+      ctx.fillStyle = shell; ctx.beginPath(); ctx.arc(cx, cy, ringR * 1.08, 0, 6.2832); ctx.fill();
+    }
+    if (ph === 'flat' && p > 0.4) {
+      /* Edge on: one bright line that thins, then a point, then nothing. */
+      var half = ringR * show.line, a = clamp01((p - 0.4) / 0.2);
+      var line = ctx.createLinearGradient(cx - half, cy, cx + half, cy);
+      line.addColorStop(0, 'rgba(233,233,233,0)'); line.addColorStop(0.5, 'rgba(244,244,244,' + a.toFixed(3) + ')'); line.addColorStop(1, 'rgba(233,233,233,0)');
+      ctx.fillStyle = line; ctx.fillRect(cx - half, cy - 1.5, half * 2, 3);
+      if (p > 0.92) showFlash = Math.max(showFlash, 0.5);
+    }
+    if (ph === 'gap') drawMiniOrb(cx, cy, sr * 0.3 * ease(clamp01((p - 0.5) / 0.5)), tt, ease(clamp01((p - 0.5) / 0.5)));
+    else if (ph === 'warp') {
+      var bob = Math.sin(tt * 3.1) * sr * 0.02;
+      drawMiniOrb(cx + Math.sin(tt * 1.7) * sr * 0.04, cy + sr * 0.12 + bob, sr * 0.3, tt, 1);
+      wave = -1;
+    } else if (ph === 'hit') {
+      /* The name rushes at us while the sphere flies on into it. */
+      var fly = ease(p);
+      drawMiniOrb(cx, cy + sr * 0.12 * (1 - fly), sr * 0.3 * (1 - 0.75 * fly), tt, 1 - 0.3 * fly);
+      drawTitle(cx, cy, 0.03 + 1.5 * p * p * p, 0.2 + 0.8 * p);
+    } else if (ph === 'title') {
+      /* Pull back to the name: it settles with a little spring. */
+      if (wave === -1) { wave = 0; showFlash = 1; showShake = 1; }
+      var back = 1 - Math.pow(1 - p, 3), s = 1.53 - 0.53 * back + Math.sin(p * 9) * 0.03 * (1 - p);
+      drawTitle(cx, cy, s, 1);
+    } else if (ph === 'dive') {
+      /* Dive through the name, back in on the AI. */
+      drawTitle(cx, cy, 1 + 9 * Math.pow(p, 2.4), 1 - ease(clamp01(p / 0.55)));
+    }
+    if (wave >= 0) {
+      wave += dt;
+      var wr = wave * Math.max(W, H) * 1.2, wa = clamp01(1 - wave / 0.9);
+      if (wave > 1) wave = -2;
+      if (wa > 0) { ctx.strokeStyle = 'rgba(224,224,224,' + (wa * 0.7).toFixed(3) + ')'; ctx.lineWidth = 3 + 14 * wa; ctx.beginPath(); ctx.arc(cx, cy, wr, 0, 6.2832); ctx.stroke(); }
+    }
+    if (showFlash > 0.01) {
+      ctx.fillStyle = 'rgba(238,238,238,' + (showFlash * 0.55).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      showFlash *= Math.exp(-dt * 4);
+    }
+  }
+
   function draw(now) {
     var raw = now - last;
     var dt = Math.min(0.05, raw / 1000); last = now;
@@ -481,7 +716,8 @@ export const AMBIENT_JS = String.raw`(function () {
     ptr.sx += (ptr.x - ptr.sx) * follow; ptr.sy += (ptr.y - ptr.sy) * follow;
     var tt = now / 1000;
     clock = tt;
-    if (!reduce) { angle += dt * (0.8 + energy * 3.2); sceneT += dt * (1 + energy * 2.5); }
+    showStep(dt);
+    if (!reduce) { angle += dt * (0.8 + energy * 3.2 + show.spin); sceneT += dt * (1 + energy * 2.5); }
     tips.length = 0;
 
     var a = angle, b = reduce ? 0.2 : Math.sin(tt * 0.3) * 0.55 + ptr.sx * 0.35, c = reduce ? 0.1 : Math.sin(tt * 0.21) * 0.4 + ptr.sy * 0.25;
@@ -494,14 +730,32 @@ export const AMBIENT_JS = String.raw`(function () {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     var cx = W / 2, cy = H / 2;
+    if (showShake > 0.01) { ctx.translate((Math.random() - 0.5) * 18 * showShake, (Math.random() - 0.5) * 18 * showShake); showShake *= Math.exp(-dt * 6); }
+    var ph = show.phase;
+    if (show.space > 0) drawSpace(cx, cy, dt, show.space, ph === 'warp' ? 0.15 + 0.85 * ease(show.p) : ph === 'hit' ? 1 : ph === 'title' ? 0.05 : ph === 'dive' ? 0.7 : 0);
+    var homeR = SPHERE * (FOCAL / DIST);
+    if (show.scene) {
+      ctx.save();
+      if (show.zoom !== 1) { ctx.translate(cx, cy); ctx.scale(show.zoom, show.zoom); ctx.translate(-cx, -cy); }
+      home();
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+    if (ph !== 'rest' || showFlash > 0.01) drawShowFront(cx, cy, homeR, dt, tt);
+    else drawShots(cx, cy, homeR * 1.32, dt, 0, 0);
+    if (ph !== 'rest') tips.length = 0;
+    return;
+
+    /* The sphere, the agent, the hive and the ring: everything the page shows when the show is at rest. */
+    function home() {
     var sr = SPHERE * (FOCAL / DIST) * (1 + (reduce ? 0 : Math.sin(tt * 1.4) * 0.018 + energy * 0.05));
     agent.t += dt;
 
     /* No agent: only a hollow sphere is left. */
     if (agent.mode === 'gone') {
-      ctx.fillStyle = 'rgba(26,13,16,.55)';
+      ctx.fillStyle = 'rgba(17,17,17,.55)';
       ctx.beginPath(); ctx.arc(cx, cy, sr, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(227,169,157,.16)'; ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(185,185,185,.16)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(cx, cy, sr, 0, Math.PI * 2); ctx.stroke();
       return;
     }
@@ -515,7 +769,7 @@ export const AMBIENT_JS = String.raw`(function () {
       var x = px[i], y = py[i], z = pz[i];
       var X = m00 * x + m01 * y + m02 * z, Y = m10 * x + m11 * y + m12 * z, Z = m20 * x + m21 * y + m22 * z;
       var d = DIST - Z, k = FOCAL / d;
-      sx[i] = cx + X * k; sy[i] = cy - Y * k; sz[i] = Z; sd[i] = k;
+      sx[i] = cx + X * k * show.sx; sy[i] = cy - Y * k * show.sy; sz[i] = Z; sd[i] = k;
     }
     /* Insertion sort, far to near: the order barely changes between frames, so this is close to linear. */
     for (var u = 1; u < M; u++) {
@@ -546,8 +800,8 @@ export const AMBIENT_JS = String.raw`(function () {
     /* Glow behind the sphere */
     ctx.globalAlpha = ringAlpha * coreAlpha;
     var halo = ctx.createRadialGradient(cx, cy, sr * 0.8, cx, cy, sr * 1.5);
-    halo.addColorStop(0, 'rgba(214,150,138,' + (0.2 + energy * 0.12).toFixed(3) + ')');
-    halo.addColorStop(1, 'rgba(214,150,138,0)');
+    halo.addColorStop(0, 'rgba(168,168,168,' + (0.2 + energy * 0.12).toFixed(3) + ')');
+    halo.addColorStop(1, 'rgba(168,168,168,0)');
     ctx.fillStyle = halo;
     ctx.beginPath(); ctx.arc(cx, cy, sr * 1.5, 0, Math.PI * 2); ctx.fill();
 
@@ -562,9 +816,9 @@ export const AMBIENT_JS = String.raw`(function () {
 
     ctx.globalAlpha = ringAlpha * coreAlpha;
     var core = ctx.createRadialGradient(cx - sr * 0.28, cy - sr * 0.32, sr * 0.1, cx, cy, sr);
-    core.addColorStop(0, 'rgb(96,50,52)');
-    core.addColorStop(0.6, 'rgb(44,22,26)');
-    core.addColorStop(1, 'rgb(26,13,16)');
+    core.addColorStop(0, 'rgb(64,64,64)');
+    core.addColorStop(0.6, 'rgb(29,29,29)');
+    core.addColorStop(1, 'rgb(17,17,17)');
     ctx.fillStyle = core;
     ctx.beginPath(); ctx.arc(cx, cy, sr, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
@@ -584,11 +838,12 @@ export const AMBIENT_JS = String.raw`(function () {
     if (!figureDone) figure();
     if (flash > 0.01) {
       var fl = ctx.createRadialGradient(cx + off, cy, 0, cx + off, cy, sr * 1.3);
-      fl.addColorStop(0, 'rgba(255,226,214,' + (flash * 0.55).toFixed(3) + ')');
-      fl.addColorStop(1, 'rgba(227,169,157,0)');
+      fl.addColorStop(0, 'rgba(233,233,233,' + (flash * 0.55).toFixed(3) + ')');
+      fl.addColorStop(1, 'rgba(185,185,185,0)');
       ctx.fillStyle = fl;
       ctx.beginPath(); ctx.arc(cx + off, cy, sr * 1.3, 0, Math.PI * 2); ctx.fill();
       flash *= Math.exp(-dt * 5);
+    }
     }
   }
 
@@ -669,7 +924,7 @@ export function injectAmbient(html: string): string {
   if (!/<link[^>]+rel=["']manifest["']/i.test(out)) extra.push('<link rel="manifest" href="/manifest.webmanifest">');
   if (!/<meta[^>]+name=["']viewport["']/i.test(out)) extra.push('<meta name="viewport" content="width=device-width, initial-scale=1">');
   if (/<meta[^>]+name=["']theme-color["']/i.test(out)) out = out.replace(/(<meta[^>]+name=["']theme-color["'][^>]*content=["'])#[0-9a-fA-F]{6}(["'])/i, '$1#110c0e$2');
-  else extra.push('<meta name="theme-color" content="#110c0e">');
+  else extra.push('<meta name="theme-color" content="#0e0e0e">');
   const head = link + extra.join('');
   if (/<\/head>/i.test(out)) out = out.replace(/<\/head>/i, `${head}</head>`);
   else if (/<body[\s>]/i.test(out)) out = out.replace(/<body/i, `${head}<body`);

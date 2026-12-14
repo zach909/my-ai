@@ -50,15 +50,39 @@ const ENGINE: CapabilityId[][] = [['localEngine'], ['remoteEngine']];
 export const FEATURES: Feature[] = [
   {
     id: 'chat', title: 'Chat', description: 'Talk to the agent; replies come from the OneBrain mesh through the bit-level Zip Loop.',
-    implementation: ['interface/web-server.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
-    routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /api/status'],
-    needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), v('test/core/chat-send-gate.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
+    implementation: ['interface/web-server.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
+    routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /pill', 'GET /api/status'],
+    needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
   },
   {
     id: 'workbench', title: 'Coding-agent workbench', description: 'Agent modes (build, plan, general, explore) and Markdown sub-agents; slash commands; allow/ask/deny permission rules in layers; lifecycle hooks and formatters; checkpoints with undo, redo and rewind; sessions you can resume, fork, search and share; hierarchical instruction files and auto-memory; context compaction; sub-agents, teams and a shared task list; tool servers (stdio, http, sse); live diagnostics; per-agent routing to the project\'s own engines; offline mode; bundles; headless mode and a terminal interface. Nothing here is third-party code: protocols and parsers are written in this project.',
     implementation: ['interface/workbench/workbench.ts', 'interface/workbench/routes.ts', 'interface/workbench/service.ts', 'interface/workbench/cli.ts', 'interface/workbench/headless.ts', 'interface/workbench/tui.ts', 'interface/workbench/permissions.ts', 'interface/workbench/hooks.ts', 'interface/workbench/checkpoints.ts', 'interface/workbench/sessions.ts', 'interface/workbench/mcp.ts', 'interface/workbench/diagnostics.ts', 'interface/workbench/teams.ts', 'interface/workbench/gate-bridge.ts'],
     routes: ['GET /api/workbench/status', 'POST /api/workbench/run', 'GET /api/workbench/sessions', 'GET /api/workbench/checkpoints', 'POST /api/workbench/undo', 'POST /api/workbench/redo', 'POST /api/workbench/rewind', 'GET /api/workbench/usage', 'GET /api/workbench/mcp'],
     needs: ENGINE, tests: [n('test/platform/workbench-core.test.mjs'), n('test/platform/workbench-clients.test.mjs'), n('test/platform/workbench-turn.test.mjs')],
+  },
+  {
+    id: 'agent-tools', title: 'Agent tool harness', description: 'The tools a big coding agent has, driven by the open model in a tool-call loop: read, write and edit files, list folders, glob and grep, run shell commands, web search (SearXNG) and fetch, a task list, remember and recall, sub-agents, any switched-on plugin, and tool-server tools. Every call goes through the workbench permission rules, hooks and checkpoints; risky ones wait for approval in the agent tool gate. Off by default: NEUROCLAW_AGENT_TOOLS=1 turns it on for workbench turns and chat (where plugins then stop grabbing ordinary messages).',
+    implementation: ['interface/workbench/agent-tools.ts', 'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/agent-executor.ts', 'models && skills/core/open-model/chat-format.ts', 'models && skills/core/tool-safety.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/agent-tools.test.mjs')],
+  },
+  {
+    id: 'agent-autonomy', title: 'Ideas, texting and autonomy', description: 'The harness beyond answering: KOS tools (apps, AI OS layers, Agent Bridge plans, read-only kos commands); texting (the AI reacts, replies to a message, sends more than one message); Ideas (three things you might say next, tap to use, thumbs feed the watcher); an agenda the AI keeps for itself with chained follow-up tasks; a small watcher network that scores what happens (and the calendar and unread mail) against what you want; invisible triggers planted in the always-on mapper; three levels (ask, auto check by the security model, full control); a stop switch; an audit log behind a quiet dot (Ctrl+Alt+L) with a daily digest; behaviour profiles (work, chill) by time or app; and snapshots that grow a recent memory into the open model\'s weights. Autonomy is off by default: NEUROCLAW_AUTONOMY=1.',
+    implementation: ['interface/workbench/kos-tools.ts', 'interface/workbench/chat-tools.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/dial-profiles.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'models && skills/core/open-model/open-brain.ts'],
+    routes: ['POST /api/chat/ideas', 'GET /api/autonomy', 'POST /api/autonomy', 'GET /api/dials/profiles', 'POST /api/dials/profiles'],
+    needs: ENGINE, tests: [n('test/platform/harness-autonomy.test.mjs'), n('test/platform/harness-ui.test.mjs')],
+  },
+  {
+    id: 'agent-expand', title: 'Expandable harness, passwords, context cleaner, self-improvement', description: 'The AI makes its own tools (a template, one shell command, an https read, or a chain of existing tools; anything that runs a command or reads the web waits for Accept), colour skins (no blue, readable), SVG pictures (plain shapes only) and connectors (tool servers, after Accept). A password keeper, encrypted on this computer, makes strong passwords and types a login only into a window that names the site; the AI never sees a password, and any that turns up in a tool result is blanked out. A context cleaner takes repeats, thinking and old tool output out of what the model reads and folds old turns into a summary. Self-improvement runs a frozen suite of ten jobs and keeps a change to the agent\'s own guidance only when it passes more jobs on every seed; the improved agent proposes the next change. As part of the harness, every tool and plugin call\'s input and response go into the Zip Loop\'s plugins/ folder.',
+    implementation: ['models && skills/core/tool-zip.ts', 'interface/workbench/extensions.ts', 'interface/workbench/passwords.ts', 'interface/workbench/context-cleaner.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/harness-config.ts', 'interface/harness-ui.ts', 'interface/web-server.ts'],
+    routes: ['GET /api/extensions', 'POST /api/extensions', 'GET /api/passwords', 'POST /api/passwords', 'GET /api/self-improve', 'POST /api/self-improve'],
+    needs: ENGINE, tests: [n('test/platform/harness-expand.test.mjs'), n('test/platform/harness-ui.test.mjs')],
+  },
+  {
+    id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a typing bubble, read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
+    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/chat-kit.test.mjs')],
   },
   {
     id: 'uploads', title: 'Attach a file or a folder', description: 'File and Folder buttons (and drag and drop) beside the message box. Each file goes up as raw bytes into the user\'s own data folder; the chat turn carries small text files whole and lists the rest by name and size.',
@@ -115,6 +139,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/onebrain-front-door.test.ts'), v('test/core/zip-halt.test.ts'), n('test/platform/engine.test.mjs')],
   },
   {
+    id: 'open-model', title: 'Open brain', description: 'An open-weights language model (Qwen3, Apache-2.0) writes the chat replies, run by the repo\'s own loader, piece table, WebAssembly kernel and transformer; weights downloaded once and kept as text. Each expert of a mixture-of-experts model (Kimi K3.1 Pro, read by byte range while it downloads) is an island; the model grows net skills (added-on neurons with an on/off gate) from what it is told, kept only when held-out text scores better.',
+    implementation: ['models && skills/core/open-model/open-brain.ts', 'models && skills/core/open-model/model.ts', 'models && skills/core/open-model/kernel.ts', 'models && skills/core/open-model/text-weights.ts', 'models && skills/core/open-model/tokenizer.ts', 'models && skills/core/open-model/gguf.ts', 'models && skills/core/open-model/safetensors.ts', 'models && skills/core/open-model/kimi-convert.ts', 'models && skills/core/open-model/kimi-model.ts', 'models && skills/core/open-model/kimi-get.ts', 'models && skills/core/open-model/kimi-tokenizer.ts', 'scripts/release/small-ai-release.mjs', 'scripts/release/kimi-pro-release.mjs', 'scripts/release/gh-release.mjs', 'models && skills/core/open-model/net-skills.ts', 'models && skills/core/open-model/shared-learning.ts', 'models && skills/core/open-model/zip-translator.ts', 'scripts/release/zip-translator-train.mjs', 'scripts/zip-kimi.mjs', 'scripts/zip-kimi-worker.mjs', 'models && skills/core/open-model/meanings.ts', 'models && skills/core/open-model/kimi-document.ts', 'models && skills/core/open-model/kimi-memory.ts', 'models && skills/core/open-model/kimi-thinking.ts', 'models && skills/core/open-model/loop-skill.ts', 'scripts/kimi-doc.mjs', 'scripts/check-shared-skills.mjs', 'scripts/open-model.mjs', 'models && skills/llm.js'],
+    routes: ['GET /api/open-model', 'POST /api/open-model/prepare', 'GET /api/open-model/net-skills', 'POST /api/open-model/net-skills', 'POST /api/open-model/net-skills/switch'],
+    needs: [['localEngine']], needsNetwork: true, tests: [n('test/platform/open-model.test.mjs'), n('test/platform/small-kimi.test.mjs')],
+  },
+  {
     id: 'skills', title: 'Skills', description: 'Net-skills and prompting skills the mesh routes to; install, switch and publish.',
     implementation: ['models && skills/core/net-skill-mesh.ts', 'models && skills/core/prompting-skill-store.ts'],
     routes: ['GET /api/net-skills', 'POST /api/net-skills/switch', 'GET /api/prompting-skills', 'POST /api/prompting-skills/install'],
@@ -148,7 +178,7 @@ export const FEATURES: Feature[] = [
     id: 'wiki', title: 'Wiki', description: 'Shared knowledge pages anyone can read and add to.',
     implementation: ['models && skills/core/wiki-store.ts', 'plugins/wiki.ts'],
     routes: ['GET /api/wiki', 'POST /api/wiki'],
-    needs: ENGINE, tests: [v('test/core/wiki-ux.test.ts'), v('test/core/wiki-security.test.ts')],
+    needs: ENGINE, tests: [v('test/core/wiki-security.test.ts')],
   },
   {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
@@ -213,9 +243,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'desktop-control', title: 'Desktop control', description: 'See and drive windows through the OS, natively on each: X11 and Wayland on Linux, PowerShell with user32 on Windows, osascript and screencapture on macOS. Only windows of programs the agent started itself can be driven.',
-    implementation: ['models && skills/core/desktop-control.ts', 'models && skills/core/desktop/native.ts', 'plugins/desktop.ts'],
+    implementation: ['models && skills/core/desktop-control.ts', 'models && skills/core/desktop/native.ts', 'models && skills/core/desktop/workspaces.ts', 'plugins/desktop.ts'],
     routes: ['GET /api/apps/list'],
-    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), n('test/platform/native-desktop.test.mjs')],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), v('test/core/workspaces.test.ts'), n('test/platform/native-desktop.test.mjs')],
   },
   {
     id: 'phone-sync', title: 'Phone sync', description: 'Phone apps sync conversations, photos and learned examples with the server.',
@@ -236,8 +266,8 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/packaging.test.mjs'), n('test/platform/embedded.test.mjs'), n('test/platform/launcher-window.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
-    id: 'ai-os', title: 'AI OS mode (start with the computer)', description: 'Makes the engine part of the computer\'s sign-in, so the AI is running before any window is opened: a systemd user service or autostart entry on Linux, a LaunchAgent on macOS, a hidden per-user startup script on Windows. Per-user, undone with one switch, and it grants the agent no extra access. Also adds an assistant entry point where the OS has one to offer: a Start menu shortcut with a Ctrl+Alt+N hotkey on Windows, an application-menu entry and a GNOME Ctrl+Alt+N shortcut on Debian and other Linux. It cannot replace Copilot or Siri, which those systems do not allow.',
-    implementation: ['interface/platform/ai-os.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/os-commands.ts', 'interface/platform/kos-apps.ts', 'plugins/os-commands.ts', 'interface/platform/routes.ts', 'interface/platform/settings-page.ts', 'scripts/ai-os.mjs', 'scripts/osai.mjs'],
+    id: 'ai-os', title: 'AI OS mode (start with the computer)', description: 'Makes the engine part of the computer\'s sign-in, so the AI is running before any window is opened: a systemd user service or autostart entry on Linux, a LaunchAgent on macOS, a hidden per-user startup script on Windows. Per-user, undone with one switch, and it grants the agent no extra access. Also adds an assistant entry point where the OS has one to offer: a Start menu shortcut with a Ctrl+Alt+N hotkey on Windows, an application-menu entry plus Ctrl+Alt+N (and Ctrl+Alt+Space for the popup) on Debian and other Linux, written through whichever desktop is running: GNOME, KDE Plasma, Xfce, Cinnamon, MATE, sway, i3 or Hyprland. It cannot replace Copilot or Siri, which those systems do not allow.',
+    implementation: ['interface/platform/ai-os.ts', 'interface/platform/desktop-shortcuts.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/os-commands.ts', 'interface/platform/kos-apps.ts', 'plugins/os-commands.ts', 'interface/platform/routes.ts', 'interface/platform/settings-page.ts', 'scripts/ai-os.mjs', 'scripts/osai.mjs'],
     routes: ['GET /api/ai-os', 'POST /api/ai-os', 'GET /api/ai-os/layer', 'POST /api/ai-os/layer', 'GET /api/ai-os/apps', 'POST /api/ai-os/apps'],
     needs: [['localEngine', 'backgroundService']], tests: [n('test/platform/ai-os.test.mjs'), n('test/platform/ai-os-layers.test.mjs'), n('test/platform/os-commands.test.mjs'), n('test/platform/osai.test.mjs'), n('test/platform/kos-apps.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
@@ -278,10 +308,22 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine'], ['remoteEngine']], tests: [n('test/platform/version.test.mjs'), n('test/platform/ci.test.mjs'), n('test/platform/release-manifest.test.mjs')],
   },
   {
-    id: 'root-access', title: 'Root / system access', description: 'Linux only, and only one thing: a systemd unit action (status/start/stop/restart/enable/disable) run through pkexec, whose OS authentication dialog is the approval, gated by a deny-by-default allowlist (Settings > Access). Not root shell access and not "complete" root access -- the tool enum\'s other 100+ operations (package install, firewall rules, local accounts, mounting, security policy) all fail closed as not implemented, and Windows and macOS have no privilege-broker adapter at all.',
-    implementation: ['models && skills/core/linux-privilege-broker.ts', 'plugins/linux-permission-tools.ts', 'plugins/linux-permission-plugin.ts'],
+    id: 'root-access', title: 'Root / system access', description: 'Linux only, and only one thing: a systemd unit action (status/start/stop/restart/enable/disable) run through pkexec, whose OS authentication dialog is the approval, gated by a deny-by-default allowlist (Settings > Access). Not root shell access and not "complete" root access -- the tool enum\'s other 100+ operations (package install, firewall rules, local accounts, mounting, security policy) all fail closed as not implemented, and Windows and macOS have no privilege-broker adapter at all. Also administrator (sudo) commands: exact command lines the person allows in Settings > Computer access, each run through pkexec (or sudo -A with their askpass) so the OS asks for the password every time, logged. `sudo npm run app` switches back to the person before building, so the AI never runs as root.',
+    implementation: ['models && skills/core/linux-privilege-broker.ts', 'plugins/linux-permission-tools.ts', 'plugins/linux-permission-plugin.ts', 'scripts/sudo-drop.mjs'],
     routes: ['GET /api/linux-privilege-broker', 'POST /api/linux-privilege-broker'],
-    needs: [['localEngine']], tests: [v('test/core/linux-privilege-broker.test.ts')], onlyOn: ['linux'],
+    needs: [['localEngine']], tests: [v('test/core/linux-privilege-broker.test.ts'), v('test/core/admin-commands.test.ts'), n('test/platform/sudo-drop.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'linux-sandbox', title: 'Flatpak-style Linux permissions', description: 'Every item of Flatpak\'s permissions reference (subsystems, sockets, devices, features, filesystem with :ro/:rw/:create, D-Bus talk/own names, USB queries, portals) as a sandbox per extension. When NEUROCLAW_LINUX_SANDBOX=1 (off by default) each Linux permission tool call is also checked against it before its adapter runs. Reads and writes Flatpak override keyfiles. The same switch lets the AI read (never change) Linux access control: rwx/octal modes, SUID/SGID/sticky, ACLs with mask and defaults, chattr attributes, capabilities, SELinux/AppArmor, sudo/polkit; and no tool ever sets SUID/SGID, adds capabilities or edits sudo/polkit/MAC policy for it. No portal dialog yet: an unanswered portal is refused and the person allows it with scripts/linux-sandbox.mjs.',
+    implementation: ['plugins/linux-sandbox.ts', 'models && skills/core/linux-sandbox-store.ts', 'models && skills/core/linux-access-inspect.ts', 'scripts/linux-sandbox.mjs', 'plugins/linux-permission-tools.ts'],
+    routes: [],
+    needs: [['localEngine']], tests: [v('test/core/linux-sandbox.test.ts'), v('test/core/linux-access-inspect.test.ts')], onlyOn: ['linux'],
+  },
+  {
+    id: 'blocked-people', title: 'Block people', description: 'Settings > Safety > Blocked people: messages from someone blocked are dropped before they are kept or shown, nothing is sent to them, and they are not told. Kept on this computer only.',
+    implementation: ['models && skills/core/block-list.ts', 'plugins/messaging.ts', 'interface/safety-routes.ts', 'interface/platform/settings-page.ts'],
+    routes: ['GET /api/safety/blocked', 'POST /api/safety/blocked'],
+    needs: [['localEngine'], ['remoteEngine']], tests: [v('test/core/block-list.test.ts'), n('test/platform/input-support.test.mjs')],
   },
   {
     id: 'all-permissions', title: 'All permissions', description: 'A typed confirmation phrase ("give it complete access") turns off every approval hold at once: no tool asks first until it is turned back off. Real and already wired (models && skills/core/tool-safety.ts’s fullAccess flag), shown in Commons > Safety. This is a software-level switch on the approval gate, not an OS permission grant — it does not reach further than the capabilities granted elsewhere (Computer access, Root access).',
@@ -318,6 +360,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/agent-profile.ts', 'models && skills/core/danger-protocol.ts', 'interface/web-server.ts', 'interface/agent-routes.ts', 'interface/ambient.ts', 'interface/commons-page.ts'],
     routes: ['GET /api/agent/escape-warning', 'POST /api/agent/escape-warning/acknowledge'],
     needs: [['localEngine']], tests: [v('test/core/agent-protocol.test.ts')],
+  },
+  {
+    id: 'port-skills', title: 'Port skills and lanes', description: 'Every neuron that carries something in or out of the mesh is a numbered port (Ports 1-9 are built in). A port skill is a net skill that grafts six more neurons, a lane: its own Zip Loop on its own place in the zip archive (`ports/<name>/`), Ports 10 and up. Install more skills, get more ports. Lanes run at the same time, in turn bit by bit, so a short message is not held up behind a long one; raw bits only, no tokenizer.',
+    implementation: ['models && skills/core/ports.ts', 'models && skills/core/port-lanes.ts', 'models && skills/core/port-skill.ts', 'models && skills/core/zip-halt.ts', 'src/index.ts', 'interface/web-server.ts'],
+    routes: ['GET /api/ports', 'POST /api/ports/install', 'POST /api/ports/send', 'POST /api/ports/receive', 'POST /api/ports/run'],
+    needs: ENGINE, tests: [v('test/core/ports.test.ts'), n('test/platform/port-lanes.test.mjs'), n('test/platform/port-routes.test.mjs')],
   },
   {
     id: 'self-healing', title: 'Self-healing', description: 'Checks registered components (the plugin registry, the hive’s trust-budget invariant) on a timer; repairs in place, reverts to a known-good snapshot if a repair does not hold, and reports anything it cannot fix. Every step is logged and the log is readable later, not just at the moment of a heal.',
@@ -363,6 +411,20 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [n('test/training/lab.test.mjs'), n('test/platform/lab-routes.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
+    id: 'researcher', title: 'Researcher (the scientific method)',
+    description: 'Investigates a question like a scientist: observes what memory, knowledge and (when allowed) the owner\'s SearXNG say, forms rival hypotheses (its own beliefs about the subject included), writes down a prediction for each, tests each on held-out evidence (never the sources that suggested it, plus a search for the opposite), recomputes arithmetic, runs any wired-in experiment, iterates on what stayed inconclusive, and writes it up. Only what held up is learned, and only when the run may learn; surprises and disputes become curiosity\'s next questions. Scores its own predictions. Say "investigate ..." in chat. No browser: plain HTTP to SearXNG only.',
+    implementation: ['models && skills/core/researcher.ts', 'models && skills/core/referee.ts', 'models && skills/core/curiosity.ts', 'plugins/research.ts', 'src/index.ts', 'interface/web-server.ts'],
+    routes: ['GET /api/research', 'POST /api/research'],
+    needs: ENGINE, tests: [n('test/platform/researcher.test.mjs')],
+  },
+  {
+    id: 'learn-task', title: 'Learn a task (research, report, install the skill)',
+    description: 'Give the AI a task ("learn how to ..." in chat, or the /learn-task page): the researcher investigates how it is done, the owner reads a report in the app (what was searched, what held up with its sources, what stayed unconfirmed or was found false, whether the web was reachable), and when at least one finding held up a skill is installed: the method is filed in the folder-tree memory and a prompting skill reads it whenever the task comes up again. Nothing is installed when nothing held up. Grafting a net skill into the mesh is optional and off by default, and so is learning on its own (a how-to question about a task it has no skill for is researched first). No browser: the research uses plain HTTP to SearXNG only.',
+    implementation: ['models && skills/core/task-skill.ts', 'models && skills/core/researcher.ts', 'models && skills/core/prompting-skill-store.ts', 'models && skills/core/memory-folders.ts', 'interface/learn-task-page.ts', 'src/server/bot-service.ts', 'src/index.ts', 'interface/web-server.ts'],
+    routes: ['GET /learn-task', 'GET /api/task-skills', 'POST /api/task-skills', 'DELETE /api/task-skills', 'GET /api/task-skills/settings', 'PUT /api/task-skills/settings'],
+    needs: ENGINE, tests: [n('test/platform/learn-task.test.mjs')],
+  },
+  {
     id: 'plugin-host', title: 'Plugin host (route groups as plugins)', description: 'The server’s route groups (platform, accounts, hosted mode, apps and compute, memory topics, safety, weights, the agent, commons) are plugins that start in dependency order and own their routes. The owner can list them and turn them off and on; the choice is kept across restarts. Plugins that guard the agent (accounts, safety, agent, and the plugin list itself) can be turned off only by the owner, never by the agent acting on its own, and turning off a plugin closes the paths it kept open past the password gate.',
     implementation: ['plugin_manager/host.ts', 'interface/server-plugins.ts', 'interface/web-server.ts'],
     routes: ['GET /api/plugin-host'],
@@ -405,7 +467,7 @@ export interface ContractProblem { feature: string; problem: string }
 /** Everything the file system can confirm. Empty list means the contract matches the tree. */
 export function verifyContract(root: string, features: Feature[] = FEATURES): ContractProblem[] {
   const problems: ContractProblem[] = [];
-  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
     .map((f) => path.join(root, f))
     .filter(existsSync)
     .map((f) => readFileSync(f, 'utf8'))

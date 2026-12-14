@@ -56,6 +56,25 @@ never held in memory.
 | 9 | research | search before answering; quote only what was found; cite only a quote; or say "not in these sources" | |
 | 10 | neurolang | the line forms in `wiki/Syntax.md` (`kind`, `neurons`, `@input`, `@response`, `train`) | |
 
+## The echo loop: the fastest first layer (`loop.mjs`, `neuron-loop.mjs`)
+
+Owner's request (2026-12-03): make the first training layer a loop, `input -> output`, with the output fed back in as the
+next input, on a loop of connected neurons. Do it with context first, then from a snapshot, so it must repeat without any
+context. Everything in the feedback is 0 except the one thing it just said (one-hot), so it knows what it said and says
+it once. Used by the Extension Builder.
+
+- `NeuronLoop` is a small ring of neurons whose feedback is a 256-wide one-hot "said" vector. Plain JS, trained by one
+  delta-rule step per byte, deterministic from a seed.
+- `runEchoLoops(model, ...)` runs, per domain: phase 1 **context** (the loop keeps its state between passes), and only if
+  that is exact, phase 2 **snapshot** (a snapshot is taken once; before every pass the model is restored to it and gets no
+  history). Each pass feeds the model's own output back in and is compared with the original bytes, stopping at the first
+  wrong one. No other task is graded here: this is the fast layer, the full ladder in `echo.mjs` still does the rest.
+- `ExtensionBuilder.trainEchoLayer(projectId)` / `getEchoLayer(projectId)` run it for a project (default domains:
+  neurolang, coding).
+
+Honest limit: this proves the harness and that a tiny loop can repeat short tunes. It does not train the real mesh, and
+nothing blocks the builder's other training until this layer passes.
+
 ## Honest limits
 
 - **Rule sets, not the real thing.** These are small, real rule sets for the *shape* of each domain. Music is the
@@ -80,6 +99,8 @@ never held in memory.
 | `music.mjs` | the theory rules, modes, MIDI mapping and the 8-bit synth |
 | `domains.mjs` | the ten domains |
 | `echo.mjs` | sample building, grading, `examStage`, `runLadder`, `stageStream`, `mixBatch` |
+| `loop.mjs` | the echo loop: context phase, then snapshot phase |
+| `neuron-loop.mjs` | a ring of neurons with one-hot feedback |
 | `run.mjs` | command line: `plan`, `tunes`, `samples` |
 
 Tests: `node --test test/training/echo.test.mjs` (also part of `npm run test:training`).

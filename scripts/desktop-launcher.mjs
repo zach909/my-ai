@@ -28,16 +28,24 @@
  * Flags: --embedded (no window of its own: the parent process is the window and speaks
  *        the line protocol on this process's stdin/stdout, used by the macOS app),
  *        --no-window (start/attach the web server and print "READY <url>"),
- *        --browser, --stop (stop what this launcher started), --port <n>, --help.
+ *        --browser, --stop (stop what this launcher started), --port <n>, --help,
+ *        --terminal (no window at all: the app's chat in this terminal, `main.js chat`; NEUROCLAW_TERMINAL=workbench
+ *        gives the coding workbench, `main.js tui`, instead).
+ * NEUROCLAW_TERMINAL_FALLBACK=1 (what `npm run app` sets): if the window cannot open (no WebKitGTK, no display, no
+ * window program, or Windows, which has none yet), use the terminal interface instead of a browser or an error.
+ *        Window shape (the native window only): --page </path> (open on another of the app's pages, e.g. /pill for
+ *        the Ctrl+Alt+Space popup; it runs as its own instance next to the main window), --size <W>x<H>,
+ *        --keep-above, --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>.
  * Node built-ins only.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TERMINAL_FALLBACK = process.env.NEUROCLAW_TERMINAL_FALLBACK === '1';
 export const DEFAULT_PORT = 7861;
 
 /** Where the per-user app copy lives. */
@@ -107,11 +115,6 @@ async function freePort(start) {
 
 function log(...a) { console.error('[neuroclaw]', ...a); }
 
-function failurePage(reason, logFile) {
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NeuroClaw could not start</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#110c0e;color:#f8ede9;font-family:ui-rounded,system-ui,sans-serif;padding:16px;box-sizing:border-box}main{max-width:34rem;padding:28px;border:1px solid rgba(255,228,218,.2);border-radius:32px;background:rgba(255,240,232,.08)}code{overflow-wrap:anywhere;color:#efd0c8}</style><main><h1 style="font-size:1.3rem">NeuroClaw could not start</h1><p>${esc(reason)}</p><p>The details are in <code>${esc(logFile)}</code>. Close this window and open NeuroClaw again; if it keeps happening, send that file with your report.</p></main>`;
-}
-
 /** Where the native window program lives: next to the bundled Node runtime (and NEUROCLAW_WINDOW_HOST overrides it). */
 export function windowHostPath(platform = process.platform, execPath = process.execPath, env = process.env, exists = existsSync) {
   if (env.NEUROCLAW_WINDOW_HOST) return exists(env.NEUROCLAW_WINDOW_HOST) ? env.NEUROCLAW_WINDOW_HOST : null;
@@ -174,10 +177,25 @@ function attachBackend(port, T) {
   };
 }
 
+/** The flags that shape the native window, passed on to it as they are. Pure, so it can be tested. */
+export function windowShape(args) {
+  const value = (flag) => { const i = args.indexOf(flag); return i >= 0 && i + 1 < args.length ? args[i + 1] : null; };
+  const page = value('--page');
+  const okPage = page && /^\/(?!\/)[\x21-\x7e]*$/.test(page) ? page : '/';
+  const hostArgs = ['--title', value('--title') || 'NeuroClaw'];
+  if (okPage !== '/') hostArgs.push('--page', okPage);
+  const size = value('--size');
+  if (size && /^\d+x\d+$/.test(size)) hostArgs.push('--size', size);
+  for (const f of ['--keep-above', '--fullscreen', '--undecorated']) if (args.includes(f)) hostArgs.push(f);
+  // A window on another page (the popup) is its own instance: it must not count as "NeuroClaw is already open".
+  const instance = okPage === '/' ? 'launcher' : `launcher-${okPage.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page'}`;
+  return { hostArgs, instance };
+}
+
 /** The app window: the engine on a pipe, the window as a native program, this process in between. */
-async function runWindow({ home, dataDir, logFile, port, hostIsParent }) {
+async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = windowShape([]) }) {
   const T = await import(pathToFileURL(path.join(home, 'dist', 'interface', 'platform', 'embedded-transport.js')).href);
-  const pidFile = path.join(dataDir, 'launcher.json');
+  const pidFile = path.join(dataDir, `${shape.instance}.json`);
   try {
     const old = JSON.parse(readFileSync(pidFile, 'utf8'));
     if (old.launcherPid && old.launcherPid !== process.pid) { try { process.kill(old.launcherPid, 0); log('NeuroClaw is already open.'); return; } catch { /* stale */ } }
@@ -190,10 +208,11 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent }) {
     const exe = windowHostPath();
     // Windows has no native window program yet (docs/PLATFORMS.md), so it keeps showing the app in Edge's or Chrome's
     // app window over the loopback server, exactly as before. It says so.
+    if (!exe && TERMINAL_FALLBACK) { log('No window program for this system: using the terminal interface instead (no browser).'); return 'terminal'; }
     if (!exe && process.platform === 'win32') { log('No native window for Windows yet: opening the app in Edge or Chrome\'s app window over the loopback server.'); return 'legacy'; }
     if (!exe) return fatalWindow('This copy of NeuroClaw has no window program for this system, so it cannot open its window.', logFile);
-    host = spawn(exe, ['--title', 'NeuroClaw'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: false });
-    host.on('error', (e) => fatalWindow(`The window could not be started: ${e.message}`, logFile));
+    host = spawn(exe, shape.hostArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: false });
+    host.on('error', (e) => { if (!TERMINAL_FALLBACK) fatalWindow(`The window could not be started: ${e.message}`, logFile); });
     hostIn = host.stdin; hostOut = host.stdout;
     hostIn.on('error', () => { /* the window closed */ });
     host.stderr.on('data', (d) => { try { writeFileSync(logFile, d, { flag: 'a' }); } catch { /* the log is best effort */ } });
@@ -235,8 +254,17 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent }) {
   process.on('exit', () => { rmSync(pidFile, { force: true }); try { engine?.kill(); } catch { /* gone */ } });
 
   // The window closing ends the session.
-  const windowClosed = host ? new Promise((r) => host.on('exit', (code) => r(code))) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
+  const windowClosed = host ? new Promise((r) => { host.on('exit', (code) => r(code)); host.on('error', () => r(-1)); }) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
   const code = await windowClosed;
+  // 3 = no GTK/WebKitGTK, 4 = no display, -1 = the program would not start: the terminal instead, when asked for.
+  if (host && TERMINAL_FALLBACK && (code === 3 || code === 4 || code === -1)) {
+    stopEngine();
+    await new Promise((r) => (engine && engine.exitCode === null ? engine.once('exit', r) : r()));
+    log(code === 3 ? 'No system web view (WebKitGTK) for a window: using the terminal interface instead. For the window, install libwebkit2gtk-4.1-0.'
+      : code === 4 ? 'No display to open a window on: using the terminal interface instead.'
+        : 'The window program would not start: using the terminal interface instead.');
+    return 'terminal';
+  }
   if (code === 3 && host) { stopEngine(); return fatalWindow('NeuroClaw needs the system web view to draw its window, and it was not found. On Linux that is WebKitGTK (package libwebkit2gtk-4.1-0 on Debian and Ubuntu). Install it from your system, then open NeuroClaw again.', logFile); }
   stopEngine();
   await new Promise((r) => (engine && engine.exitCode === null ? engine.once('exit', r) : r()));
@@ -251,7 +279,7 @@ function fatalWindow(reason, logFile) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.includes('--help')) { console.log('neuroclaw [--embedded] [--no-window] [--browser] [--stop] [--port <n>]'); return; }
+  if (args.includes('--help')) { console.log('neuroclaw [--embedded] [--no-window] [--terminal] [--browser] [--stop] [--port <n>] [--page </path>] [--size <W>x<H>] [--keep-above] [--fullscreen] [--undecorated] [--title <t>]'); return; }
   const dataDir = process.env.CORONA_DATA_DIR || path.join(homedir(), '.neuroclaw');
   mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
   const pidFile = path.join(dataDir, 'launcher.json');
@@ -281,10 +309,13 @@ async function main() {
 
   // The macOS app is the window: it speaks the line protocol on this process's stdin and stdout.
   if (args.includes('--embedded')) { await runWindow({ home, dataDir, logFile, port, hostIsParent: true }); return; }
+  if (args.includes('--terminal') || process.env.NEUROCLAW_WINDOW === 'terminal') { await runTerminal(home); return; }
   // The app's own window (the default): the engine on a pipe, no port, no browser.
   const wantsBrowser = args.includes('--browser') || process.env.NEUROCLAW_WINDOW === 'browser';
   if (!noWindow && !wantsBrowser) {
-    if ((await runWindow({ home, dataDir, logFile, port, hostIsParent: false })) !== 'legacy') return;
+    const r = await runWindow({ home, dataDir, logFile, port, hostIsParent: false, shape: windowShape(args) });
+    if (r === 'terminal') { await runTerminal(home); return; }
+    if (r !== 'legacy') return;
   }
 
   // 2. Attach to a running server, or start one.
@@ -337,6 +368,19 @@ async function main() {
   stopServer();
 }
 
+/**
+ * The app in this terminal: no window, no port, no browser. The app's chat (interface/chat-terminal.ts), since the
+ * window it stands in for is a chat; NEUROCLAW_TERMINAL=workbench gives the coding workbench (interface/workbench/tui.ts).
+ */
+async function runTerminal(home) {
+  const which = process.env.NEUROCLAW_TERMINAL === 'workbench' ? 'tui' : 'chat';
+  const tui = spawn(process.execPath, ['dist/interface/main.js', which], { cwd: home, stdio: 'inherit', env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' } });
+  const ignore = () => { /* the terminal interface handles Ctrl+C itself */ };
+  process.on('SIGINT', ignore);
+  process.exitCode = await new Promise((r) => { tui.on('exit', (c) => r(c ?? 0)); tui.on('error', (e) => { log('the terminal interface could not start:', e.message); r(1); }); });
+  process.off('SIGINT', ignore);
+}
+
 function openDefault(url) {
   if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', url], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
   else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).unref();
@@ -345,14 +389,18 @@ function openDefault(url) {
 function fatal(reason, logFile, noWindow) {
   console.error(`[neuroclaw] ${reason}`);
   if (noWindow) { console.log(`FAILED ${reason}`); process.exitCode = 1; return; }
-  try {
-    const page = path.join(path.dirname(logFile), 'start-failed.html');
-    writeFileSync(page, failurePage(reason, logFile));
-    openDefault(pathToFileURL(page).href);
-  } catch { /* the console message above is all there is */ }
+  // A desktop dialog, never a page in the browser: NeuroClaw does not lean on a browser to tell you it failed
+  // (AGENTS.md, "NO BROWSER").
+  tellUser('NeuroClaw could not start', `${reason}\n\nDetails: ${logFile}`);
   process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths: Node gives import.meta.url with symlinks resolved, so started through a symlinked folder
+// (macOS's /var -> /private/var, a linked install) the plain comparison was false and the script silently did nothing.
+const realOrSame = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+if (process.argv[1] && realOrSame(process.argv[1]) === realOrSame(fileURLToPath(import.meta.url))) {
+  // `sudo neuroclaw`: run as the person who typed sudo, never as root (scripts/sudo-drop.mjs).
+  const sudo = await import('./sudo-drop.mjs').catch(() => null);
+  sudo?.dropSudo(fileURLToPath(import.meta.url), process.argv.slice(2), '[neuroclaw]');
   main().catch((e) => { console.error('[neuroclaw] failed:', e); process.exit(1); });
 }

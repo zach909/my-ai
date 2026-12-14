@@ -294,7 +294,8 @@ export class MultiInputPlugin extends BasePlugin {
 
   private _status(): Record<string, unknown> {
     return {
-      gnomeAvailable: this.desktopManager.isGnomeAvailable(),
+      desktop: this.desktopManager.getDesktopKind(),
+      desktopLabel: this.desktopManager.getDesktopLabel(),
       xinputAvailable: this.desktopManager.hasXinput(),
       uinputAvailable: this.desktopManager.hasUinput(),
       aiWorkspace: this.desktopManager.getAiWorkspace(),

@@ -10,7 +10,12 @@
  * vitest.config.ts sets NEUROCLAW_GENERATED_DIR.)
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
+import { setAsk } from '../../models && skills/core/tool-safety.js';
+
+// The makers ask first by default (tool-safety). This file is about routing, not approval, so asking is turned
+// off for the two makers in the run's own safety file (vitest.config.ts sets CORONA_SAFETY_FILE to a temp path).
+beforeAll(() => { for (const id of ['skill-maker', 'plugin-maker']) setAsk(id, false); });
 
 const PROCEDURE = 'first, open the file. then, parse each line. finally, write the results.';
 

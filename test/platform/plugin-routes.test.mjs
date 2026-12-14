@@ -11,7 +11,7 @@ import { api, ensureBuilt, removeDir, startServer, tempDir } from './helpers.mjs
 
 ensureBuilt();
 
-const GROUPS = ['plugin-host-routes', 'platform-routes', 'accounts-routes', 'hosted-routes', 'corona-routes', 'memory-topics-routes', 'prompt-memory-routes', 'safety-routes', 'weights-routes', 'agent-routes', 'commons-routes'];
+const GROUPS = ['plugin-host-routes', 'platform-routes', 'accounts-routes', 'hosted-routes', 'corona-routes', 'memory-topics-routes', 'prompt-memory-routes', 'safety-routes', 'weights-routes', 'agent-routes', 'commons-routes', 'self-debug-routes', 'workbench-routes', 'editor-routes', 'lab-routes'];
 const dataDir = tempDir('nc-plugins-');
 const servers = [];
 after(async () => { for (const s of servers) await s.stop(); removeDir(dataDir); });
@@ -26,7 +26,7 @@ test('every route group is a running plugin, and the safety-facing ones are guar
   const plugins = byId(r.json.plugins);
   assert.deepEqual(Object.keys(plugins).sort(), [...GROUPS].sort());
   for (const id of GROUPS) assert.equal(plugins[id].state, 'running', `${id} should be running`);
-  for (const id of ['accounts-routes', 'safety-routes', 'agent-routes', 'plugin-host-routes']) assert.equal(plugins[id].guarded, true, `${id} should be guarded`);
+  for (const id of ['accounts-routes', 'safety-routes', 'agent-routes', 'plugin-host-routes', 'workbench-routes', 'editor-routes']) assert.equal(plugins[id].guarded, true, `${id} should be guarded`);
   assert.equal(plugins['memory-topics-routes'].guarded, false);
   assert.deepEqual(plugins['hosted-routes'].requires, ['accounts-routes']);
 });

@@ -69,6 +69,12 @@ export interface ExtensionManifest {
   description: string;
   author: string;
   permissions: ExtensionPermission[];
+  /**
+   * Flatpak-style sandbox the extension asks for: --share=network,
+   * --filesystem=xdg-download:ro, --talk-name=org.freedesktop.Notifications ...
+   * (plugins/linux-sandbox.ts). A request, not a grant: the person grants it.
+   */
+  sandbox?: string[];
   dependencies: DependencySpec[];
   /** Only meaningful for kind "plugin": module path the loader instantiates. */
   entrypoint?: string;

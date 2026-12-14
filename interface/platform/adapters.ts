@@ -103,7 +103,7 @@ export const ADAPTERS: Record<PlatformId, PlatformAdapter> = {
     },
   },
   linux: {
-    id: 'linux', label: 'Linux', uiHost: 'Chromium/Chrome app window, else the default browser', engineHost: 'bundled Node runtime on this computer',
+    id: 'linux', label: 'Linux', uiHost: 'NeuroClaw\'s own window (native/host: GTK + the system WebKitGTK), never a browser', engineHost: 'bundled Node runtime on this computer',
     runtime: 'node', updateMechanism: 'manual-download', artifacts: ['linux-deb', 'linux-tarball'],
     capabilities: {
       ...desktopCommon,

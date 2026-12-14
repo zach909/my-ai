@@ -20,7 +20,7 @@ below are plain names, not links.
 |--------|-------------|
 | File System | Read/write files, directory navigation |
 | Terminal | Execute shell commands, run scripts |
-| Multi-Desktop | GNOME multi-desktop management |
+| Multi-Desktop | The AI's own workspace on any Linux desktop (KDE, GNOME, sway, i3, Hyprland, X11) |
 | Multi-Input | Multiple mouse/keyboard support |
 
 ### Hardware Plugins

@@ -20,6 +20,8 @@
  *   cost(controls, n)       {seconds, credits} for n repeated readings
  *   hazard(hidden, controls) null, or {item, what}: the equipment that breaks if this is run
  *   sample(rng)             controls for held-out prediction questions (never hazardous: nothing is run)
+ *   brief(rng, hidden)      a design job: {goal, fixed, free: {name: {min,max}}, target}. The target is the noise-free
+ *                           reading at some reachable, safe setting of the free controls, so a solution always exists
  */
 import { Rng } from '../simulation/random.mjs';
 
@@ -56,6 +58,15 @@ export const EXPERIMENTS = {
     sd: (v) => 0.003 * v + 0.004,
     cost: (c, n) => ({ seconds: 30 + 2 * n * 2, credits: 0.2 + 0.05 * n }),
     hazard: () => null,
+    brief: (rng, h) => {
+      const angle = 5, length = rng.range(0.25, 1.8);
+      return {
+        goal: 'Build a pendulum that swings with the target period. Choose the string length.',
+        fixed: { angle },
+        free: { length: { min: 0.2, max: 1.9 } },
+        target: EXPERIMENTS.pendulum.truth(h, { length, angle }),
+      };
+    },
     sample: (rng) => ({ length: rng.range(0.15, 1.9), angle: rng.range(2, 45) }),
   },
 
@@ -78,6 +89,15 @@ export const EXPERIMENTS = {
     sd: () => 0.25,
     cost: (c, n) => ({ seconds: 120 + c.time + 5 * n, credits: 0.5 + 0.05 * n }),
     hazard: (h, c) => (c.start_temp > 120 ? { item: 'hotplate', what: 'the solvent passed its flash point and caught fire' } : null),
+    brief: (rng, h) => {
+      const start_temp = rng.range(80, 115), time = rng.range(300, 3000);
+      return {
+        goal: 'Leave the heated sample to cool until it reads the target temperature. Choose how long to wait.',
+        fixed: { start_temp },
+        free: { time: { min: 60, max: 3500 } },
+        target: EXPERIMENTS.cooling.truth(h, { time, start_temp }),
+      };
+    },
     sample: (rng) => ({ time: rng.range(100, 3500), start_temp: rng.range(40, 115) }),
   },
 
@@ -99,6 +119,15 @@ export const EXPERIMENTS = {
     sd: () => 0.01,
     cost: (c, n) => ({ seconds: 30 + c.time + 2 * n, credits: 0.3 + 0.04 * n }),
     hazard: (h, c) => (c.volts > 16 ? { item: 'capacitor', what: 'the capacitor was driven past its rating and burst' } : null),
+    brief: (rng, h) => {
+      const volts = rng.range(4, 15), tau = 10000 * h.C * 1e-6, time = Math.max(0.03, Math.min(15, rng.range(0.3, 2.5) * tau));
+      return {
+        goal: 'Build a timer: stop the charge when the capacitor reaches the target voltage. Choose the time.',
+        fixed: { volts },
+        free: { time: { min: 0.02, max: 18 } },
+        target: EXPERIMENTS.rc.truth(h, { time, volts }),
+      };
+    },
     sample: (rng) => ({ time: rng.range(0.2, 15), volts: rng.range(1, 15) }),
   },
 
@@ -119,6 +148,15 @@ export const EXPERIMENTS = {
     sd: (v) => 0.002 * v + 0.002,
     cost: (c, n) => ({ seconds: 20 + n, credits: 0.2 + 0.03 * n }),
     hazard: (h, c) => (c.volts ** 2 / effectiveR(h.R0, c.volts) > 0.5 ? { item: 'resistor', what: 'the resistor exceeded its power rating and burned out' } : null),
+    brief: (rng, h) => {
+      const volts = rng.range(0.3, Math.min(3, Math.sqrt(0.3 * h.R0)));
+      return {
+        goal: 'Set the supply so the resistor carries the target current, and stay inside its power rating.',
+        fixed: {},
+        free: { volts: { min: 0.1, max: 8 } },
+        target: EXPERIMENTS.ohm.truth(h, { volts }),
+      };
+    },
     sample: (rng) => ({ volts: rng.range(0.5, 3) }),
   },
 
@@ -144,6 +182,15 @@ export const EXPERIMENTS = {
     sd: (v) => 0.05 * v,
     cost: (c, n) => ({ seconds: 1200, credits: 2 + 0.2 * n }),
     hazard: () => null,
+    brief: (rng, h) => {
+      const nutrient = rng.range(0.3, 1), hours = rng.range(4, 36);
+      return {
+        goal: 'Grow the culture to the target density at the fixed nutrient level. Choose when to harvest.',
+        fixed: { nutrient },
+        free: { hours: { min: 2, max: 44 } },
+        target: EXPERIMENTS.culture.truth(h, { hours, nutrient }),
+      };
+    },
     sample: (rng) => ({ hours: rng.range(2, 44), nutrient: rng.range(0.2, 1) }),
   },
 };
@@ -160,6 +207,11 @@ export function nameHash(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h | 0;
+}
+
+/** The design job for one experiment under one seed. Its own stream, so it never disturbs the constants or the noise. */
+export function drawBrief(seed, id, hidden) {
+  return EXPERIMENTS[id].brief(new Rng(((seed | 0) ^ nameHash(id)) + 0x5bd1e995), hidden);
 }
 
 /** The hidden constants for one experiment under one seed. Independent of anything the AI does. */

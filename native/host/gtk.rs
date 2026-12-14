@@ -94,12 +94,16 @@ struct Optional {
     set_background_color: Option<unsafe extern "C" fn(P, *const [f64; 4])>,
     set_prgname: Option<unsafe extern "C" fn(*const c_char)>,
     set_icon_name: Option<unsafe extern "C" fn(P, *const c_char)>,
+    keep_above: Option<unsafe extern "C" fn(P, c_int)>,
+    fullscreen: Option<unsafe extern "C" fn(P)>,
+    set_decorated: Option<unsafe extern "C" fn(P, c_int)>,
 }
 
 struct State {
     api: Api,
     opt: Optional,
     view: usize,
+    page: String,
     pending: Mutex<HashMap<u32, usize>>,
     next: AtomicU32,
 }
@@ -213,7 +217,7 @@ unsafe extern "C" fn on_idle(data: P) -> c_int {
     let s = st();
     match *Box::from_raw(data as *mut Msg) {
         Msg::Quit => (s.api.gtk_main_quit)(),
-        Msg::In(Incoming::Ready) => (s.api.webkit_web_view_load_uri)(s.view as P, c(&format!("{ORIGIN}/")).as_ptr()),
+        Msg::In(Incoming::Ready) => (s.api.webkit_web_view_load_uri)(s.view as P, c(&format!("{ORIGIN}{}", s.page)).as_ptr()),
         Msg::In(Incoming::Failed(reason)) => (s.api.webkit_web_view_load_html)(s.view as P, c(&failure_page(&reason)).as_ptr(), std::ptr::null()),
         Msg::In(Incoming::Response { id, status, headers, body }) => {
             if let Some(req) = s.pending.lock().unwrap().remove(&id) {
@@ -235,6 +239,7 @@ unsafe extern "C" fn on_idle(data: P) -> c_int {
 fn open_external(uri: &str) {
     let lower = uri.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") {
+        // browser-ok: a link to a page outside NeuroClaw opens in the browser; that is the link's whole job.
         let _ = std::process::Command::new("xdg-open").arg(uri).spawn();
     }
 }
@@ -330,7 +335,7 @@ fn die(code: i32, message: &str) -> ! {
     std::process::exit(code)
 }
 
-pub fn run(title: &str) {
+pub fn run(options: &WindowOptions) {
     unsafe {
         let open = |name: &str| dlopen(c(name).as_ptr(), RTLD_NOW | RTLD_GLOBAL);
         let gtk_lib = open("libgtk-3.so.0");
@@ -356,6 +361,9 @@ pub fn run(title: &str) {
             set_background_color: sym(&libs, "webkit_web_view_set_background_color"),
             set_prgname: sym(&libs, "g_set_prgname"),
             set_icon_name: sym(&libs, "gtk_window_set_icon_name"),
+            keep_above: sym(&libs, "gtk_window_set_keep_above"),
+            fullscreen: sym(&libs, "gtk_window_fullscreen"),
+            set_decorated: sym(&libs, "gtk_window_set_decorated"),
         };
         // The window's application id and icon are the desktop entry's name (neuroclaw.desktop, Icon=neuroclaw), so the
         // desktop's Settings, dock and task switcher tie this window to the installed app and show its details and icon.
@@ -364,9 +372,12 @@ pub fn run(title: &str) {
             die(4, "there is no display to open a window on");
         }
         let window = (api.gtk_window_new)(0);
-        (api.gtk_window_set_title)(window, c(title).as_ptr());
+        (api.gtk_window_set_title)(window, c(&options.title).as_ptr());
         if let Some(set_icon_name) = opt.set_icon_name { set_icon_name(window, c("neuroclaw").as_ptr()); }
-        (api.gtk_window_set_default_size)(window, 1100, 800);
+        (api.gtk_window_set_default_size)(window, options.width, options.height);
+        if options.keep_above { if let Some(f) = opt.keep_above { f(window, 1); } }
+        if options.undecorated { if let Some(f) = opt.set_decorated { f(window, 0); } }
+        if options.fullscreen { if let Some(f) = opt.fullscreen { f(window); } }
         let view = (api.webkit_web_view_new)();
         if let Some(set_bg) = opt.set_background_color {
             set_bg(view, &[0.067, 0.047, 0.055, 1.0]);
@@ -385,7 +396,7 @@ pub fn run(title: &str) {
         (api.gtk_widget_show_all)(window);
 
         let gtk_main = api.gtk_main;
-        let _ = STATE.set(State { api, opt, view: view as usize, pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
+        let _ = STATE.set(State { api, opt, view: view as usize, page: options.page.clone(), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
         std::thread::spawn(|| {
             read_engine(|m| post(Msg::In(m)));
             post(Msg::Quit); // the launcher closed its end: the app is shutting down

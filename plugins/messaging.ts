@@ -1,5 +1,6 @@
 import type { PluginDefinition } from "../plugin_manager/types.js";
 import { BasePlugin } from "../plugin_manager/sdk.js";
+import { isBlocked } from "../models && skills/core/block-list.js";
 
 export interface Message {
   id: string;
@@ -13,10 +14,30 @@ export interface Message {
 
 export class MessagingPlugin extends BasePlugin {
   private messages: Message[] = [];
+  /** Whether a person is blocked (Settings > Safety > Blocked people). Replaceable for tests. */
+  blocked: (name: string) => boolean = (name) => isBlocked(name);
 
   constructor(definition: PluginDefinition) { super(definition); }
 
+  /**
+   * A message that arrived from someone. One from a blocked person is dropped
+   * before it is kept or shown, and they are not told; returns null for it.
+   */
+  async receive(from: string, to: string, text: string, channel: string = "default"): Promise<Message | null> {
+    if (typeof from === "string" && this.blocked(from)) return null;
+    const msg = await this.store(from, to, text, channel);
+    msg.read = false;
+    return msg;
+  }
+
   async send(from: string, to: string, text: string, channel: string = "default"): Promise<Message> {
+    if (typeof to === "string" && this.blocked(to)) {
+      throw new Error(`You blocked ${to.trim()}. Unblock them in Settings > Safety to send them messages.`);
+    }
+    return this.store(from, to, text, channel);
+  }
+
+  private async store(from: string, to: string, text: string, channel: string): Promise<Message> {
     if (typeof from !== "string" || typeof to !== "string" || typeof text !== "string" || typeof channel !== "string") {
       throw new Error("Security Error: Parameter type mismatch. All inputs must be strings.");
     }
@@ -53,8 +74,11 @@ export class MessagingPlugin extends BasePlugin {
       throw new Error("Security Error: 'limit' must be an integer between 1 and 1000.");
     }
 
+    // A blocked person's conversation stays hidden while they are blocked.
+    if (this.blocked(contact)) return [];
     return this.messages
       .filter(m => m.from === contact || m.to === contact)
+      .filter(m => !this.blocked(m.from))
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, limit);
   }

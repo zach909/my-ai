@@ -83,8 +83,8 @@ test('the pages carry the house look and nothing on them reaches for Node (no Co
     assert.doesNotMatch(html, /\bexports\.[A-Za-z_]/, `${p} contains a CommonJS reference a browser cannot resolve`);
   }
   const css = (await get(phone.url, '/ambient.css')).body.toString();
-  assert.match(css, /#110c0e/);
-  assert.match(css, /#e3a99d/);
+  assert.match(css, /#0e0e0e/);
+  assert.match(css, /#b9b9b9/);
   assert.doesNotMatch(css, /#4a7dff/i);
 });
 

@@ -43,9 +43,10 @@ class BrowserPlugin(Plugin):
     def _launch(self) -> str:
         """Launch Chrome with remote debugging if not already running."""
         import subprocess
-        for exe in ("google-chrome", "chromium", "chromium-browser", "chrome"):
+        for exe in ("google-chrome", "chromium", "chromium-browser", "chrome"):  # browser-ok: see below
             import shutil
             if shutil.which(exe):
+                # browser-ok: this plugin's job is the browser (the AI drives it when asked); NeuroClaw never needs it.
                 subprocess.Popen(
                     [exe, f"--remote-debugging-port={self._port}",
                      "--no-first-run", "--no-default-browser-check"],
@@ -95,6 +96,7 @@ class BrowserPlugin(Plugin):
                 if rel.startswith("..") or os.path.isabs(rel):
                     raise ValueError("Security Error: Path traversal detected in file or local path.")
 
+        # browser-ok: "open this page in the browser" is what this command is for.
         for exe in ("google-chrome", "chromium", "chromium-browser", "xdg-open"):
             if shutil.which(exe):
                 subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

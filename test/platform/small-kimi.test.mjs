@@ -1,0 +1,776 @@
+/**
+ * The small Kimi (Moonlight 16B-A3B, DeepSeek V3 layers): a tiny model of the
+ * same shape, written as Moonshot publishes it (safetensors, bf16), converted
+ * by kimi-convert.ts, run by kimi-model.ts, and checked against a plain float
+ * forward pass written the way Moonshot's modeling_deepseek.py does it
+ * (keys and values made from the latent, rope by de-interleave then
+ * rotate_half). Also: packing into GitHub release parts and getting them back.
+ *
+ * Needs the built dist/ (node scripts/build-backend.mjs).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { dist } from './helpers.mjs';
+
+const { convertKimi, kimiTarget } = await import(dist('models && skills/core/open-model/kimi-convert.js'));
+const { KimiLinearModel } = await import(dist('models && skills/core/open-model/kimi-model.js'));
+const { RankTable, kimiLinearChatIds } = await import(dist('models && skills/core/open-model/kimi-tokenizer.js'));
+const { packWeights, parseManifest, getSmallKimi } = await import(dist('models && skills/core/open-model/kimi-get.js'));
+const { writeQ4Matrix, readMatrixFileInto, matrixFileEncoding } = await import(dist('models && skills/core/open-model/text-weights.js'));
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function bf16Round(f) {
+  const u = new Uint32Array(Float32Array.from(f).buffer);
+  for (let i = 0; i < u.length; i++) u[i] &= 0xffff0000;
+  return new Float32Array(u.buffer);
+}
+function bf16Bytes(f) {
+  const u = new Uint32Array(Float32Array.from(f).buffer), out = new Uint16Array(u.length);
+  for (let i = 0; i < u.length; i++) out[i] = u[i] >>> 16;
+  return new Uint8Array(out.buffer);
+}
+function safetensors(file, tensors) {
+  const header = {};
+  let at = 0;
+  for (const t of tensors) { header[t.name] = { dtype: t.dtype, shape: t.shape, data_offsets: [at, at + t.bytes.length] }; at += t.bytes.length; }
+  const json = Buffer.from(JSON.stringify(header));
+  const len = Buffer.alloc(8); len.writeBigUInt64LE(BigInt(json.length));
+  writeFileSync(file, Buffer.concat([len, json, ...tensors.map((t) => Buffer.from(t.bytes.buffer, t.bytes.byteOffset, t.bytes.byteLength))]));
+}
+
+const C = {
+  architectures: ['DeepseekV3ForCausalLM'], model_type: 'deepseek_v3',
+  hidden_size: 64, num_hidden_layers: 3, vocab_size: 300, rms_norm_eps: 1e-5, intermediate_size: 64,
+  first_k_dense_replace: 1, n_routed_experts: 4, num_experts_per_tok: 2, moe_intermediate_size: 32, n_shared_experts: 1,
+  routed_scaling_factor: 2.446, norm_topk_prob: true, scoring_func: 'sigmoid', topk_method: 'noaux_tc', n_group: 1, topk_group: 1,
+  num_attention_heads: 2, q_lora_rank: null, qk_nope_head_dim: 32, qk_rope_head_dim: 16, v_head_dim: 32, kv_lora_rank: 32,
+  rope_theta: 50000, rope_scaling: null, hidden_act: 'silu', tie_word_embeddings: false, eos_token_id: 290, bos_token_id: 291,
+};
+const MARKERS = { '<|im_end|>': 290, '[BOS]': 291, '<|im_user|>': 292, '<|im_assistant|>': 293, '<|im_system|>': 294, '<|im_middle|>': 295 };
+
+/** Moonshot's tensors for the tiny model, as floats (rounded to bf16 like the files). */
+function buildWeights(seed = 7) {
+  const r = rng(seed), W = {};
+  const m = (name, rows, cols, scale = 0.25) => { W[name] = { shape: [rows, cols], v: bf16Round(Array.from({ length: rows * cols }, () => (r() * 2 - 1) * scale)) }; };
+  const v = (name, n, base = 1, spread = 0.2) => { W[name] = { shape: [n], v: bf16Round(Array.from({ length: n }, () => base + (r() * 2 - 1) * spread)) }; };
+  const d = C.hidden_size, H = C.num_attention_heads, qh = C.qk_nope_head_dim + C.qk_rope_head_dim;
+  m('model.embed_tokens.weight', C.vocab_size, d, 1);
+  for (let l = 0; l < C.num_hidden_layers; l++) {
+    const b = `model.layers.${l}.`;
+    v(`${b}input_layernorm.weight`, d); v(`${b}post_attention_layernorm.weight`, d);
+    m(`${b}self_attn.q_proj.weight`, H * qh, d);
+    m(`${b}self_attn.kv_a_proj_with_mqa.weight`, C.kv_lora_rank + C.qk_rope_head_dim, d);
+    v(`${b}self_attn.kv_a_layernorm.weight`, C.kv_lora_rank);
+    m(`${b}self_attn.kv_b_proj.weight`, H * (C.qk_nope_head_dim + C.v_head_dim), C.kv_lora_rank);
+    m(`${b}self_attn.o_proj.weight`, d, H * C.v_head_dim);
+    if (l < C.first_k_dense_replace) {
+      m(`${b}mlp.gate_proj.weight`, C.intermediate_size, d); m(`${b}mlp.up_proj.weight`, C.intermediate_size, d); m(`${b}mlp.down_proj.weight`, d, C.intermediate_size);
+    } else {
+      m(`${b}mlp.gate.weight`, C.n_routed_experts, d, 0.5);
+      v(`${b}mlp.gate.e_score_correction_bias`, C.n_routed_experts, 0, 0.1);
+      for (let e = 0; e < C.n_routed_experts; e++) {
+        const x = `${b}mlp.experts.${e}.`;
+        m(`${x}gate_proj.weight`, C.moe_intermediate_size, d); m(`${x}up_proj.weight`, C.moe_intermediate_size, d); m(`${x}down_proj.weight`, d, C.moe_intermediate_size);
+      }
+      const s = `${b}mlp.shared_experts.`, sf = C.moe_intermediate_size * C.n_shared_experts;
+      m(`${s}gate_proj.weight`, sf, d); m(`${s}up_proj.weight`, sf, d); m(`${s}down_proj.weight`, d, sf);
+    }
+  }
+  v('model.norm.weight', d);
+  m('lm_head.weight', C.vocab_size, d, 0.5);
+  return W;
+}
+
+/** Write the tiny model the way Moonshot publishes Moonlight: two safetensors files and their index. */
+function publish(dir, W) {
+  mkdirSync(dir, { recursive: true });
+  const names = Object.keys(W);
+  const half = Math.ceil(names.length / 2);
+  const files = { 'model-1-of-2.safetensors': names.slice(0, half), 'model-2-of-2.safetensors': names.slice(half) };
+  const weight_map = {};
+  for (const [file, ns] of Object.entries(files)) {
+    safetensors(path.join(dir, file), ns.map((n) => ({ name: n, dtype: 'BF16', shape: W[n].shape, bytes: bf16Bytes(W[n].v) })));
+    for (const n of ns) weight_map[n] = file;
+  }
+  writeFileSync(path.join(dir, 'model.safetensors.index.json'), JSON.stringify({ weight_map }));
+  writeFileSync(path.join(dir, 'config.json'), JSON.stringify(C));
+  const lines = [];
+  for (let b = 0; b < 256; b++) lines.push(`${Buffer.from([b]).toString('base64')} ${b}`);
+  for (const s of ['th', 'he', 'the', ' t', 'in', 'er', ' the', 'an', 're', 'on']) lines.push(`${Buffer.from(s).toString('base64')} ${lines.length}`);
+  writeFileSync(path.join(dir, 'tiktoken.model'), lines.join('\n') + '\n');
+  const added = {};
+  for (const [t, id] of Object.entries(MARKERS)) added[id] = { content: t, special: true };
+  writeFileSync(path.join(dir, 'tokenizer_config.json'), JSON.stringify({ added_tokens_decoder: added }));
+}
+
+/** Moonshot's forward pass in plain floats, for every position; returns the last position's scores. */
+function reference(W, ids) {
+  const d = C.hidden_size, H = C.num_attention_heads, nope = C.qk_nope_head_dim, rope = C.qk_rope_head_dim, vh = C.v_head_dim, lora = C.kv_lora_rank, qh = nope + rope;
+  const mv = (name, x) => { const { shape: [rows, cols], v } = W[name]; const y = new Float32Array(rows); for (let i = 0; i < rows; i++) { let s = 0; for (let j = 0; j < cols; j++) s += v[i * cols + j] * x[j]; y[i] = s; } return y; };
+  const norm = (x, w) => { let ss = 0; for (const a of x) ss += a * a; const inv = 1 / Math.sqrt(ss / x.length + C.rms_norm_eps); return x.map((a, i) => a * inv * (w ? W[w].v[i] : 1)); };
+  const silu = (a) => a / (1 + Math.exp(-a));
+  const mlp = (p, x) => { const g = mv(`${p}gate_proj.weight`, x), u = mv(`${p}up_proj.weight`, x); return mv(`${p}down_proj.weight`, g.map((a, i) => silu(a) * u[i])); };
+  // rope: de-interleave, then x*cos + rotate_half(x)*sin with emb = cat(freqs, freqs)
+  const inv = Array.from({ length: rope / 2 }, (_, i) => 1 / C.rope_theta ** ((2 * i) / rope));
+  const applyRope = (x, pos) => {
+    const de = new Float32Array(rope);
+    for (let i = 0; i < rope / 2; i++) { de[i] = x[2 * i]; de[rope / 2 + i] = x[2 * i + 1]; }
+    const out = new Float32Array(rope);
+    for (let i = 0; i < rope; i++) {
+      const f = inv[i % (rope / 2)] * pos;
+      const rot = i < rope / 2 ? -de[i + rope / 2] : de[i - rope / 2];
+      out[i] = de[i] * Math.cos(f) + rot * Math.sin(f);
+    }
+    return out;
+  };
+  let xs = ids.map((id) => W['model.embed_tokens.weight'].v.slice(id * d, (id + 1) * d));
+  for (let l = 0; l < C.num_hidden_layers; l++) {
+    const b = `model.layers.${l}.`;
+    const hs = xs.map((x) => norm(x, `${b}input_layernorm.weight`));
+    const Q = [], K = [], V = [];
+    hs.forEach((h, t) => {
+      const q = mv(`${b}self_attn.q_proj.weight`, h), ckv = mv(`${b}self_attn.kv_a_proj_with_mqa.weight`, h);
+      const kpe = applyRope(ckv.slice(lora), t);
+      const kv = mv(`${b}self_attn.kv_b_proj.weight`, norm(ckv.slice(0, lora), `${b}self_attn.kv_a_layernorm.weight`));
+      Q.push([]); K.push([]); V.push([]);
+      for (let h2 = 0; h2 < H; h2++) {
+        Q[t].push([...q.slice(h2 * qh, h2 * qh + nope), ...applyRope(q.slice(h2 * qh + nope, (h2 + 1) * qh), t)]);
+        K[t].push([...kv.slice(h2 * (nope + vh), h2 * (nope + vh) + nope), ...kpe]);
+        V[t].push(kv.slice(h2 * (nope + vh) + nope, (h2 + 1) * (nope + vh)));
+      }
+    });
+    xs = xs.map((x, t) => {
+      const o = new Float32Array(H * vh);
+      for (let h2 = 0; h2 < H; h2++) {
+        const sc = [];
+        for (let s = 0; s <= t; s++) { let a = 0; for (let i = 0; i < qh; i++) a += Q[t][h2][i] * K[s][h2][i]; sc.push(a / Math.sqrt(qh)); }
+        const mx = Math.max(...sc), ex = sc.map((a) => Math.exp(a - mx)), sum = ex.reduce((a, c) => a + c, 0);
+        for (let s = 0; s <= t; s++) for (let i = 0; i < vh; i++) o[h2 * vh + i] += (ex[s] / sum) * V[s][h2][i];
+      }
+      const a = mv(`${b}self_attn.o_proj.weight`, o);
+      return x.map((v, i) => v + a[i]);
+    });
+    xs = xs.map((x) => {
+      const h = norm(x, `${b}post_attention_layernorm.weight`);
+      let f;
+      if (l < C.first_k_dense_replace) f = mlp(`${b}mlp.`, h);
+      else {
+        const score = mv(`${b}mlp.gate.weight`, h).map((a) => 1 / (1 + Math.exp(-a)));
+        const bias = W[`${b}mlp.gate.e_score_correction_bias`].v;
+        const top = [...score.keys()].sort((a2, c) => score[c] + bias[c] - (score[a2] + bias[a2])).slice(0, C.num_experts_per_tok);
+        const den = top.reduce((a2, e) => a2 + score[e], 0) + 1e-20;
+        f = mlp(`${b}mlp.shared_experts.`, h);
+        for (const e of top) { const y = mlp(`${b}mlp.experts.${e}.`, h), w = (score[e] / den) * C.routed_scaling_factor; f = f.map((a2, i) => a2 + w * y[i]); }
+      }
+      return x.map((v, i) => v + f[i]);
+    });
+  }
+  return mv('lm_head.weight', norm(xs[xs.length - 1], 'model.norm.weight'));
+}
+
+function corr(a, b) {
+  const n = a.length, ma = a.reduce((s, x) => s + x, 0) / n, mb = b.reduce((s, x) => s + x, 0) / n;
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < n; i++) { ab += (a[i] - ma) * (b[i] - mb); aa += (a[i] - ma) ** 2; bb += (b[i] - mb) ** 2; }
+  return ab / Math.sqrt(aa * bb);
+}
+const argmax = (a) => a.reduce((best, v, i) => (v > a[best] ? i : best), 0);
+
+const work = mkdtempSync(path.join(tmpdir(), 'small-kimi-test-'));
+const W = buildWeights();
+const src = path.join(work, 'published');
+publish(src, W);
+const ids = [3, 100, 257, 40, 7, 290, 12, 99, 200, 5, 61, 18];
+
+test("Moonlight's tensor names map to islands and weights", () => {
+  assert.deepEqual(kimiTarget('model.layers.4.mlp.experts.17.gate_proj.weight'), { kind: 'expert', layer: 4, expert: 17, part: 'gate', field: 'weight' });
+  assert.deepEqual(kimiTarget('model.layers.4.mlp.experts.17.down_proj.weight'), { kind: 'expert', layer: 4, expert: 17, part: 'down', field: 'weight' });
+  assert.deepEqual(kimiTarget('model.layers.4.mlp.shared_experts.up_proj.weight'), { kind: 'weight', layer: 4, file: 'blk.4.mlp.shared_experts.up_proj.weight' });
+});
+
+test('4-bit islands keep each weight within half a step of the original', () => {
+  const r = rng(3), rows = 8, cols = 64, v = Float32Array.from({ length: rows * cols }, () => r() * 2 - 1);
+  const f = path.join(work, 'q4.txt');
+  writeQ4Matrix(f, 'x', rows, cols, v);
+  const q = new Int8Array(rows * cols), s = new Float32Array(rows * cols / 32);
+  readMatrixFileInto(f, q, s);
+  let worst = 0;
+  for (let i = 0; i < v.length; i++) worst = Math.max(worst, Math.abs(q[i] * s[i >> 5] - v[i]));
+  assert.ok(worst < 2 / 15 / 2 + 2 / 127, `worst error ${worst}`);
+});
+
+test("the small Kimi's runner gives the same scores as Moonshot's float forward pass, in any chunk size", async () => {
+  const dir = path.join(work, 'q8');
+  const r = await convertKimi({ source: src, out: dir, model: 'moonlight-16b', experts: 'q8' });
+  assert.ok(r.done);
+  assert.match(readFileSync(path.join(dir, 'SOURCE.txt'), 'utf8'), /Moonlight 16B-A3B Instruct.*MIT/);
+  assert.equal(readdirSync(path.join(dir, 'islands')).length, 2, 'two MoE layers of islands');
+  const want = reference(W, ids);
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  try {
+    const got1 = model.logitsAfter(ids, 1), got32 = model.logitsAfter(ids, 32), got5 = model.logitsAfter(ids, 5);
+    assert.ok(corr(want, got32) > 0.999, `correlation ${corr(want, got32)}`);
+    assert.equal(argmax(got32), argmax(want));
+    for (let i = 0; i < want.length; i++) {
+      assert.ok(Math.abs(got1[i] - got32[i]) < 1e-3 && Math.abs(got5[i] - got32[i]) < 1e-3, `chunking changes piece ${i}`);
+    }
+    assert.ok(model.islandStats.loads > 0);
+    // generation carries on from the cache exactly like a fresh prefill
+    const g = model.generate(ids, { maxTokens: 4, temperature: 0 });
+    const ids2 = [...ids];
+    for (let i = 0; i < g.newTokens; i++) { const l = model.logitsAfter(ids2); ids2.push(argmax(l)); }
+    assert.equal(g.text, model.pieces.decode(ids2.slice(ids.length).filter((id) => id < 290)).slice(0, g.text.length));
+  } finally { model.close(); }
+});
+
+test('islands kept in ordinary memory give exactly the same numbers as islands read from their files', async () => {
+  const dir = path.join(work, 'q8');
+  const run = (ramMB) => {
+    process.env.NEUROCLAW_KIMI_RAM_MB = String(ramMB);
+    const m = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    try { const a = m.logitsAfter(ids), b = m.logitsAfter(ids); return { a, b, stats: { ...m.islandStats } }; } finally { m.close(); delete process.env.NEUROCLAW_KIMI_RAM_MB; }
+  };
+  const off = run(0), on = run(64);
+  assert.equal(off.stats.fromRam, 0);
+  assert.ok(on.stats.fromRam > 0, JSON.stringify(on.stats));
+  assert.deepEqual(Array.from(on.a), Array.from(off.a));
+  assert.deepEqual(Array.from(on.b), Array.from(off.b));
+});
+
+test("4-bit islands stay close to Moonshot's scores", async () => {
+  const dir = path.join(work, 'q4');
+  await convertKimi({ source: src, out: dir, model: 'moonlight-16b', experts: 'q4' });
+  const model = new KimiLinearModel(dir, { threads: 1 });
+  try { const c = corr(reference(W, ids), model.logitsAfter(ids)); assert.ok(c > 0.99, `correlation ${c}`); } finally { model.close(); }
+});
+
+test("Moonlight's turn format", () => {
+  const t = RankTable.fromFolder(src);
+  assert.equal(t.decode(kimiLinearChatIds(t, [{ role: 'user', content: 'hi there' }])),
+    '<|im_system|>system<|im_middle|>You are a helpful assistant<|im_end|><|im_user|>user<|im_middle|>hi there<|im_end|><|im_assistant|>assistant<|im_middle|>');
+});
+
+test('packed into release parts and got back, the model folder is identical; a damaged part is refused', async () => {
+  const dir = path.join(work, 'q8');
+  const parts = path.join(work, 'parts');
+  const manifest = await packWeights(dir, parts, { limit: 60000, format: 'q8' });
+  assert.ok(parseManifest(manifest).every((p) => p.name.endsWith('.txt.gz') && p.unzipped > p.bytes), 'parts are zipped');
+  const list = parseManifest(manifest);
+  assert.ok(list.length > 2, `${list.length} parts`);
+  for (const p of list) assert.ok(p.unzipped <= 60000 || p.files === 1);
+  const out = path.join(work, 'got');
+  const r = await getSmallKimi({ out, from: parts });
+  assert.equal(r.how, 'release');
+  const files = (d, rel = '') => readdirSync(path.join(d, rel), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? files(d, path.join(rel, e.name)) : [path.join(rel, e.name)]).filter((f) => f !== 'GOT.txt').sort();
+  assert.deepEqual(files(out), files(dir));
+  for (const f of files(dir)) assert.ok(readFileSync(path.join(out, f)).equals(readFileSync(path.join(dir, f))), f);
+  assert.equal((await getSmallKimi({ out, from: parts })).how, 'already');
+  // quantize on download: the same parts, islands shrunk to 4 bits as they land, and the model still runs
+  const small = path.join(work, 'got-q4');
+  assert.deepEqual(await getSmallKimi({ out: small, from: parts, experts: 'q4' }), { how: 'release', format: 'q4' });
+  assert.equal(matrixFileEncoding(path.join(small, 'islands/blk.1/expert.000/gate.txt')), 'q4g32');
+  assert.equal(matrixFileEncoding(path.join(dir, 'islands/blk.1/expert.000/gate.txt')), 'q8g32');
+  assert.match(readFileSync(path.join(small, 'CONVERTED.txt'), 'utf8'), /experts q4/);
+  const m4 = new KimiLinearModel(small, { threads: 1 });
+  try { const c = corr(reference(W, ids), m4.logitsAfter(ids)); assert.ok(c > 0.99, `correlation ${c}`); } finally { m4.close(); }
+  // a damaged part
+  const bad = path.join(work, 'bad');
+  mkdirSync(bad);
+  for (const f of readdirSync(parts)) writeFileSync(path.join(bad, f), readFileSync(path.join(parts, f)));
+  const p1 = path.join(bad, list[0].name), b = readFileSync(p1); b[b.length - 5] ^= 1; writeFileSync(p1, b);
+  const out2 = path.join(work, 'got2');
+  await assert.rejects(() => getSmallKimi({ out: out2, from: bad }), /damaged/);
+});
+
+
+// ---- Kimi Linear (KDA + MLA without position encoding), checked the same way ----
+
+const CL = {
+  architectures: ['KimiLinearForCausalLM'], model_type: 'kimi_linear',
+  hidden_size: 64, num_hidden_layers: 4, vocab_size: 300, rms_norm_eps: 1e-5, intermediate_size: 64,
+  first_k_dense_replace: 1, num_experts: 4, num_experts_per_token: 2, moe_intermediate_size: 32, num_shared_experts: 1,
+  routed_scaling_factor: 2.446, moe_renormalize: true, moe_router_activation_func: 'sigmoid', num_expert_group: 1, topk_group: 1,
+  num_attention_heads: 2, num_key_value_heads: 2, q_lora_rank: null, qk_nope_head_dim: 32, qk_rope_head_dim: 16, v_head_dim: 32, kv_lora_rank: 32,
+  mla_use_nope: true, rope_theta: 10000, rope_scaling: null, hidden_act: 'silu', tie_word_embeddings: false, eos_token_id: 290,
+  linear_attn_config: { kda_layers: [1, 2, 4], full_attn_layers: [3], num_heads: 2, head_dim: 32, short_conv_kernel_size: 4 },
+};
+
+function buildLinear(seed = 11) {
+  const r = rng(seed), W = {};
+  const m = (name, shape, scale = 0.25, base = 0) => { // 0.6: with larger random weights four layers deep, the 8-bit rounding of
+  // activations is amplified like chaos and no runner of 8-bit numbers matches floats.
+  scale *= base ? 1 : 0.6; const n = shape.reduce((a, b) => a * b, 1); W[name] = { shape, v: bf16Round(Array.from({ length: n }, () => base + (r() * 2 - 1) * scale)) }; };
+  const d = CL.hidden_size, H = CL.num_attention_heads, qh = CL.qk_nope_head_dim + CL.qk_rope_head_dim;
+  const KH = CL.linear_attn_config.num_heads, K = CL.linear_attn_config.head_dim, P = KH * K;
+  m('model.embed_tokens.weight', [CL.vocab_size, d], 1);
+  for (let l = 0; l < CL.num_hidden_layers; l++) {
+    const b = `model.layers.${l}.`;
+    m(`${b}input_layernorm.weight`, [d], 0.2, 1); m(`${b}post_attention_layernorm.weight`, [d], 0.2, 1);
+    if (CL.linear_attn_config.kda_layers.includes(l + 1)) {
+      const a = `${b}self_attn.`;
+      m(`${a}q_proj.weight`, [P, d]); m(`${a}k_proj.weight`, [P, d]); m(`${a}v_proj.weight`, [P, d]);
+      m(`${a}q_conv1d.weight`, [P, 1, 4], 0.6); m(`${a}k_conv1d.weight`, [P, 1, 4], 0.6); m(`${a}v_conv1d.weight`, [P, 1, 4], 0.6);
+      m(`${a}A_log`, [1, 1, KH, 1], 0.5, 0.5); m(`${a}dt_bias`, [P], 0.5);
+      m(`${a}f_a_proj.weight`, [K, d]); m(`${a}f_b_proj.weight`, [P, K]);
+      m(`${a}b_proj.weight`, [KH, d]); m(`${a}g_a_proj.weight`, [K, d]); m(`${a}g_b_proj.weight`, [P, K]);
+      m(`${a}o_norm.weight`, [K], 0.2, 1); m(`${a}o_proj.weight`, [d, P]);
+    } else {
+      const a = `${b}self_attn.`;
+      m(`${a}q_proj.weight`, [H * qh, d]); m(`${a}kv_a_proj_with_mqa.weight`, [CL.kv_lora_rank + CL.qk_rope_head_dim, d]);
+      m(`${a}kv_a_layernorm.weight`, [CL.kv_lora_rank], 0.2, 1);
+      m(`${a}kv_b_proj.weight`, [H * (CL.qk_nope_head_dim + CL.v_head_dim), CL.kv_lora_rank]); m(`${a}o_proj.weight`, [d, H * CL.v_head_dim]);
+    }
+    if (l < CL.first_k_dense_replace) {
+      m(`${b}mlp.gate_proj.weight`, [CL.intermediate_size, d]); m(`${b}mlp.up_proj.weight`, [CL.intermediate_size, d]); m(`${b}mlp.down_proj.weight`, [d, CL.intermediate_size]);
+    } else {
+      const x = `${b}block_sparse_moe.`;
+      m(`${x}gate.weight`, [CL.num_experts, d], 0.5); m(`${x}gate.e_score_correction_bias`, [CL.num_experts], 0.1);
+      for (let e = 0; e < CL.num_experts; e++) { m(`${x}experts.${e}.w1.weight`, [32, d]); m(`${x}experts.${e}.w3.weight`, [32, d]); m(`${x}experts.${e}.w2.weight`, [d, 32]); }
+      m(`${x}shared_experts.gate_proj.weight`, [32, d]); m(`${x}shared_experts.up_proj.weight`, [32, d]); m(`${x}shared_experts.down_proj.weight`, [d, 32]);
+    }
+  }
+  m('model.norm.weight', [d], 0.2, 1);
+  m('lm_head.weight', [CL.vocab_size, d], 0.5);
+  return W;
+}
+
+/** Moonshot's Kimi Linear forward pass in plain floats (modeling_kimi.py with fla's naive_recurrent_kda). */
+function referenceLinear(W, ids) {
+  const d = CL.hidden_size, eps = CL.rms_norm_eps;
+  const mv = (name, x) => { const { shape, v } = W[name]; const rows = shape[0], cols = shape[1]; const y = new Float32Array(rows); for (let i = 0; i < rows; i++) { let s = 0; for (let j = 0; j < cols; j++) s += v[i * cols + j] * x[j]; y[i] = s; } return y; };
+  const norm = (x, w) => { let ss = 0; for (const a of x) ss += a * a; const inv = 1 / Math.sqrt(ss / x.length + eps); return Float32Array.from(x, (a, i) => a * inv * (w ? W[w].v[i] : 1)); };
+  const silu = (a) => a / (1 + Math.exp(-a)), sig = (a) => 1 / (1 + Math.exp(-a)), softplus = (a) => Math.log1p(Math.exp(a));
+  const mlp = (p, x, g = 'gate_proj', u = 'up_proj', dn = 'down_proj') => { const gg = mv(`${p}${g}.weight`, x), uu = mv(`${p}${u}.weight`, x); return mv(`${p}${dn}.weight`, gg.map((a, i) => silu(a) * uu[i])); };
+  const KH = CL.linear_attn_config.num_heads, K = CL.linear_attn_config.head_dim, P = KH * K, T = ids.length;
+  let xs = ids.map((id) => W['model.embed_tokens.weight'].v.slice(id * d, (id + 1) * d));
+  for (let l = 0; l < CL.num_hidden_layers; l++) {
+    const b = `model.layers.${l}.`, a = `${b}self_attn.`;
+    const hs = xs.map((x) => norm(x, `${b}input_layernorm.weight`));
+    let outs;
+    if (CL.linear_attn_config.kda_layers.includes(l + 1)) {
+      const conv = (name, seq) => seq.map((_, t) => Float32Array.from({ length: P }, (_, c) => {
+        let s = 0;
+        for (let j = 0; j < 4; j++) { const tt = t - 3 + j; if (tt >= 0) s += W[name].v[c * 4 + j] * seq[tt][c]; }
+        return silu(s);
+      }));
+      const q = conv(`${a}q_conv1d.weight`, hs.map((h) => mv(`${a}q_proj.weight`, h)));
+      const k = conv(`${a}k_conv1d.weight`, hs.map((h) => mv(`${a}k_proj.weight`, h)));
+      const v = conv(`${a}v_conv1d.weight`, hs.map((h) => mv(`${a}v_proj.weight`, h)));
+      const S = Array.from({ length: KH }, () => Array.from({ length: K }, () => new Float64Array(K)));
+      outs = hs.map((h, t) => {
+        const g = mv(`${a}f_b_proj.weight`, mv(`${a}f_a_proj.weight`, h)).map((z, i) => -Math.exp(W[`${a}A_log`].v[Math.floor(i / K)]) * softplus(z + W[`${a}dt_bias`].v[i]));
+        const beta = mv(`${a}b_proj.weight`, h).map(sig);
+        const gate = mv(`${a}g_b_proj.weight`, mv(`${a}g_a_proj.weight`, h));
+        const o = new Float32Array(P);
+        for (let hh = 0; hh < KH; hh++) {
+          const l2 = (x) => { let s = 0; for (const z of x) s += z * z; return x.map((z) => z / Math.sqrt(s + 1e-6)); };
+          const qi = l2(q[t].slice(hh * K, (hh + 1) * K)).map((z) => z / Math.sqrt(K)), ki = l2(k[t].slice(hh * K, (hh + 1) * K)), vi = v[t].slice(hh * K, (hh + 1) * K);
+          const Sh = S[hh];
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) Sh[i][j] *= Math.exp(g[hh * K + i]);
+          const kS = new Float64Array(K);
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) kS[j] += ki[i] * Sh[i][j];
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) Sh[i][j] += beta[hh] * ki[i] * (vi[j] - kS[j]);
+          const oh = new Float32Array(K);
+          for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) oh[j] += qi[i] * Sh[i][j];
+          const n = norm(oh, `${a}o_norm.weight`);
+          for (let j = 0; j < K; j++) o[hh * K + j] = n[j] * sig(gate[hh * K + j]);
+        }
+        return mv(`${a}o_proj.weight`, o);
+      });
+    } else {
+      const H = CL.num_attention_heads, nope = CL.qk_nope_head_dim, rope = CL.qk_rope_head_dim, vh = CL.v_head_dim, lora = CL.kv_lora_rank, qh = nope + rope;
+      const Q = hs.map((h) => mv(`${a}q_proj.weight`, h));
+      const KV = hs.map((h) => { const c = mv(`${a}kv_a_proj_with_mqa.weight`, h); return { kv: mv(`${a}kv_b_proj.weight`, norm(c.slice(0, lora), `${a}kv_a_layernorm.weight`)), rot: c.slice(lora) }; });
+      outs = Q.map((q, t) => {
+        const o = new Float32Array(H * vh);
+        for (let hh = 0; hh < H; hh++) {
+          const sc = [];
+          for (let s = 0; s <= t; s++) {
+            let z = 0;
+            for (let i = 0; i < nope; i++) z += q[hh * qh + i] * KV[s].kv[hh * (nope + vh) + i];
+            for (let i = 0; i < rope; i++) z += q[hh * qh + nope + i] * KV[s].rot[i];
+            sc.push(z / Math.sqrt(qh));
+          }
+          const mx = Math.max(...sc), ex = sc.map((z) => Math.exp(z - mx)), sum = ex.reduce((p, c) => p + c, 0);
+          for (let s = 0; s <= t; s++) for (let i = 0; i < vh; i++) o[hh * vh + i] += (ex[s] / sum) * KV[s].kv[hh * (nope + vh) + nope + i];
+        }
+        return mv(`${a}o_proj.weight`, o);
+      });
+    }
+    xs = xs.map((x, t) => x.map((z, i) => z + outs[t][i]));
+    xs = xs.map((x) => {
+      const h = norm(x, `${b}post_attention_layernorm.weight`);
+      let f;
+      if (l < CL.first_k_dense_replace) f = mlp(`${b}mlp.`, h);
+      else {
+        const x2 = `${b}block_sparse_moe.`;
+        // scores_for_choice += bias happens in place on scores, so the weights carry the bias too
+        const score = mv(`${x2}gate.weight`, h).map((z, e) => sig(z) + W[`${x2}gate.e_score_correction_bias`].v[e]);
+        const top = [...score.keys()].sort((p, c) => score[c] - score[p]).slice(0, CL.num_experts_per_token);
+        const den = top.reduce((p, e) => p + score[e], 0) + 1e-20;
+        f = mlp(`${x2}shared_experts.`, h);
+        for (const e of top) { const y = mlp(`${x2}experts.${e}.`, h, 'w1', 'w3', 'w2'), w = (score[e] / den) * CL.routed_scaling_factor; f = f.map((p, i) => p + w * y[i]); }
+      }
+      return x.map((z, i) => z + f[i]);
+    });
+  }
+  return mv('lm_head.weight', norm(xs[T - 1], 'model.norm.weight'));
+}
+
+test("Kimi Linear's runner (KDA and MLA layers) gives the same scores as Moonshot's float forward pass, in any chunk size", async () => {
+  const WL = buildLinear();
+  const srcL = path.join(work, 'published-linear');
+  const saved = { ...C };
+  Object.keys(C).forEach((k) => delete C[k]); Object.assign(C, CL);
+  try { publish(srcL, WL); } finally { Object.keys(C).forEach((k) => delete C[k]); Object.assign(C, saved); }
+  const dir = path.join(work, 'linear');
+  const r = await convertKimi({ source: srcL, out: dir, model: 'kimi-linear-48b', experts: 'q8' });
+  assert.ok(r.done);
+  const want = referenceLinear(WL, ids);
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  try {
+    const got32 = model.logitsAfter(ids, 32), got1 = model.logitsAfter(ids, 1), got5 = model.logitsAfter(ids, 5);
+    const c = corr(want, got32);
+    assert.ok(c > 0.999, `correlation ${c}`);
+    assert.equal(argmax(got32), argmax(want));
+    for (let i = 0; i < want.length; i++) assert.ok(Math.abs(got1[i] - got32[i]) < 1e-3 && Math.abs(got5[i] - got32[i]) < 1e-3, `chunking changes piece ${i}`);
+  } finally { model.close(); }
+});
+
+test('a shared skill is numbers only, refused when changed or harmful, installed when it passes this computer’s check', async () => {
+  const { packSharedSkill, readSharedSkill, installSharedSkill } = await import(dist('models && skills/core/open-model/shared-learning.js'));
+  const { NetSkill, listNetSkills } = await import(dist('models && skills/core/open-model/net-skills.js'));
+  const dir = path.join(work, 'q8');
+  const model = new KimiLinearModel(dir, { threads: 1 });
+  try {
+    const dim = model.config.dim;
+    const quiet = new NetSkill({ name: 'about you', enabled: true, dim, hidden: 8, baseLoss: 2, skillLoss: 1, rounds: 3, made: 'x', about: 'my dog Rex lives at 12 Elm St' });
+    const { name, text } = packSharedSkill(quiet, 'moonlight-16b');
+    assert.match(name, /^skill-[0-9a-f]{16}\.txt$/);
+    assert.ok(!/Rex|Elm|about you/.test(text), 'no words from the chat travel');
+    assert.equal(readSharedSkill(text, { modelId: 'moonlight-16b', dim }).skill.w1.length, 8 * dim);
+    assert.throws(() => readSharedSkill(text.replace(/^(w1 .)./m, (m, a) => a + (m.endsWith('A') ? 'B' : 'A'))), /hash/);
+    assert.throws(() => readSharedSkill(text + 'note hello\n'), /unexpected/);
+    assert.throws(() => readSharedSkill(text, { modelId: 'kimi-linear-48b' }), /made on/);
+    // a harmful skill: its gate wide open and a huge push on every piece
+    const loud = new NetSkill({ name: 'bad', enabled: true, dim, hidden: 8, baseLoss: 2, skillLoss: 1, rounds: 1, made: 'x', about: '' }, 5);
+    // pushes every piece hard toward one unused piece (299), so plain text scores far worse
+    const row = W['lm_head.weight'].v.slice(299 * dim, 300 * dim), nw = W['model.norm.weight'].v;
+    loud.g[dim] = 20; loud.b1.fill(5);
+    for (let i = 0; i < dim; i++) for (let j = 0; j < 8; j++) loud.w2[i * 8 + j] = 5 * row[i] / nw[i];
+    const bad = installSharedSkill(model, dir, 'moonlight-16b', packSharedSkill(loud, 'moonlight-16b').text);
+    assert.equal(bad.installed, false, bad.why);
+    assert.match(bad.why, /worse/);
+    // a harmless one (W2 = 0, adds nothing) passes and is installed
+    const ok = installSharedSkill(model, dir, 'moonlight-16b', text);
+    assert.equal(ok.installed, true, ok.why);
+    assert.ok(listNetSkills(dir).some((s) => s.info.name.startsWith('shared-')));
+    assert.equal(installSharedSkill(model, dir, 'moonlight-16b', text).why, 'already installed');
+  } finally { model.close(); }
+});
+
+test.after(() => rmSync(work, { recursive: true, force: true }));
+
+test('every kernel gives the same answer for weights past 2 GiB (where the real Moonlight puts its islands)', async () => {
+  const { createKernel } = await import(dist('models && skills/core/open-model/kernel.js'));
+  const rows = 8, cols = 64, ntok = 2, base = 2 ** 31 + 4096;
+  const got = {};
+  for (const mode of ['wasm', 'js']) {
+    const k = createKernel(base + 64 * 1024, { wasm: true, forceJs: mode === 'js' });
+    const F = new Float32Array(k.memory.buffer), I8 = new Int8Array(k.memory.buffer);
+    const w = base, s = w + rows * cols, xq = s + (rows * cols / 32) * 4, xs = xq + ntok * cols, y = xs + (ntok * cols / 32) * 4;
+    for (let i = 0; i < rows * cols; i++) I8[w + i] = ((i * 37) % 255) - 127;
+    for (let i = 0; i < rows * cols / 32; i++) F[s / 4 + i] = 0.01 * (i + 1);
+    for (let i = 0; i < ntok * cols; i++) I8[xq + i] = ((i * 11) % 200) - 100;
+    for (let i = 0; i < ntok * cols / 32; i++) F[xs / 4 + i] = 0.02 * (i + 1);
+    k.matmul(w, s, xq, xs, y, rows, cols, ntok, rows);
+    got[mode] = Array.from(F.subarray(y / 4, y / 4 + rows * ntok));
+  }
+  assert.ok(got.js.some((v) => v !== 0), 'the plain JavaScript kernel wrote nothing past 2 GiB');
+  for (let i = 0; i < got.js.length; i++) assert.ok(Math.abs(got.js[i] - got.wasm[i]) <= 1e-3 * Math.max(1, Math.abs(got.wasm[i])), `value ${i}: ${got.js[i]} vs ${got.wasm[i]}`);
+});
+
+test('the thread pool gives the same answer past 2 GiB with every kernel (it hung there with the Rust one)', async () => {
+  const { createKernel } = await import(dist('models && skills/core/open-model/kernel.js'));
+  const { MatmulPool } = await import(dist('models && skills/core/open-model/pool.js'));
+  const rows = 512, cols = 64, base = 2 ** 31 + 65536;
+  const got = {};
+  for (const mode of ['native', 'wasm']) {
+    const k = createKernel(base + 2 ** 20, { shared: true, wasm: mode === 'wasm' });
+    const pool = new MatmulPool(k.memory, true, 4, k.kind);
+    const F = new Float32Array(k.memory.buffer), I8 = new Int8Array(k.memory.buffer);
+    const w = base, s = w + rows * cols, xq = s + (rows * cols / 32) * 4, xs = xq + cols, y = xs + (cols / 32) * 4;
+    for (let i = 0; i < rows * cols; i++) I8[w + i] = ((i * 37) % 255) - 127;
+    for (let i = 0; i < rows * cols / 32; i++) F[s / 4 + i] = 0.01 * ((i % 7) + 1);
+    for (let i = 0; i < cols; i++) I8[xq + i] = ((i * 11) % 200) - 100;
+    for (let i = 0; i < cols / 32; i++) F[xs / 4 + i] = 0.02 * (i + 1);
+    pool.matmul(w, s, xq, xs, y, rows, cols, 1);
+    got[mode] = Array.from(F.subarray(y / 4, y / 4 + rows));
+    pool.close();
+  }
+  assert.ok(got.wasm.some((v) => v !== 0));
+  assert.deepEqual(got.native, got.wasm);
+});
+
+test('Kimi on the zip loop: bytes in, bytes out, translators learned from the piece table and saved as text', async () => {
+  const zt = await import(dist('models && skills/core/open-model/zip-translator.js'));
+  const dir = path.join(work, 'q8');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const table = RankTable.fromFolder(dir);
+  const teacher = { ids: (t) => table.encode(t), bytesOf: (id) => new Uint8Array(table.decodeBytes([id])) };
+  const texts = ['the cat sat on the mat', 'there is a thing in the hall', 'one, two, three: then the end.', 'reading the rest of the theory', 'an hour later the rain came in'];
+  const t = zt.trainTranslators(model, teacher, { texts, tablePasses: 40, textPasses: 40, statePasses: 20, lr: 3e-3 });
+  const agree = Number(/on ([\d.]+)% of bytes/.exec(t.report.join('\n'))[1]);
+  assert.ok(agree > 90, t.report.join('\n'));
+  const lastTable = t.report.filter((l) => l.startsWith('table pass')).at(-1);
+  assert.ok(Number(/encoder error ([\d.]+)/.exec(lastTable)[1]) < 0.5, lastTable);
+  const cmp = zt.compareWithPieces(model, teacher, t, texts);
+  if (process.env.SHOW_ZIP) console.log(t.report.join('\n'), cmp);
+  assert.ok(Number.isFinite(cmp.pieces) && Number.isFinite(cmp.zip), JSON.stringify(cmp));
+  // saved as text, loaded back: the same numbers
+  zt.saveTranslators(dir, t, 'test\n');
+  assert.ok(zt.hasTranslators(dir));
+  const back = zt.loadTranslators(dir);
+  const a = new zt.ZipKimi(model, t).score(texts[0]), b = new zt.ZipKimi(model, back).score(texts[0]);
+  assert.equal(a.natsPerByte, b.natsPerByte);
+  // bytes in, bytes out: no piece id leaves the translators
+  const streamed = [];
+  const out = new zt.ZipKimi(model, back).reply('the cat', { maxBytes: 12, onBytes: (b) => streamed.push(...b) });
+  assert.ok(out instanceof Uint8Array && out.length > 0 && out.length <= 12 + 32);
+  assert.deepEqual(Uint8Array.from(streamed), out, 'the loop streams exactly the bytes it returns');
+  // the same neurons written as Bun code (flag NEUROCLAW_NEURON_CODE): one line per neuron, every number back exactly
+  const files = zt.writeNeuronCode(dir);
+  const code = readFileSync(files[1], 'utf8');
+  assert.match(code, /^neuron\("enc\.W1", 0, [^,]+, \[/m);
+  assert.match(code, /^code\("enc\.emb", 0, \[/m);
+  const fromCode = zt.loadTranslators(dir); // prefers the .neurons.ts files now
+  for (const part of ['segmenter', 'encoder', 'speller']) {
+    for (let i = 0; i < back[part].params.length; i++) assert.deepEqual(fromCode[part].params[i].v, back[part].params[i].v, `${part} ${back[part].params[i].name}`);
+  }
+  // and the file is a real module: importing it gives the same layers
+  const mod = await import(files[0]);
+  assert.equal(mod.layers['seg.W1'].w.length, back.segmenter.W1.rows);
+  assert.equal(Math.fround(mod.layers['seg.W1'].b[3]), back.segmenter.b1.v[3]);
+  // the flag: saving with it on writes only code, off writes only lines
+  process.env.NEUROCLAW_NEURON_CODE = 'on';
+  try { zt.saveTranslators(dir, fromCode); } finally { delete process.env.NEUROCLAW_NEURON_CODE; }
+  assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => /^(segmenter|encoder|speller)\.txt$/.test(f)));
+  zt.saveTranslators(dir, fromCode);
+  assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => f.endsWith('.neurons.ts')));
+  // the translator is part of Kimi: on unless NEUROCLAW_ZIP_TRANSLATOR=off; the small networks only with their flag
+  assert.equal(zt.translatorOn(dir), true);
+  process.env.NEUROCLAW_ZIP_TRANSLATOR = 'off';
+  try { assert.equal(zt.translatorOn(dir), false); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR; }
+
+  // the translator with a memory: bytes in, bytes out, and exactly what Kimi knows
+  const mem = zt.openZipKimi(model, dir);
+  assert.ok(mem instanceof zt.MemoryZipKimi);
+  const text = texts[1];
+  const ids = table.encode(text);
+  let bytes = 0;
+  for (let i = 1; i < ids.length; i++) bytes += table.decodeBytes([ids[i]]).length;
+  const s = model.score(ids);
+  assert.equal(mem.score(text).natsPerByte, (s.nll * (ids.length - 1)) / bytes, 'the same score as Kimi through its pieces');
+  const chat = zt.chatBytes([{ role: 'user', content: 'the cat' }]);
+  assert.deepEqual(mem.ids(chat), kimiLinearChatIds(table, [{ role: 'user', content: 'the cat' }]), 'the same chat pieces as Kimi');
+  const said = [];
+  const r = mem.reply(chat, { maxBytes: 16, onBytes: (b) => said.push(...b) });
+  assert.deepEqual(Uint8Array.from(said), r, 'it streams exactly the bytes it returns');
+  const g = model.generate(mem.ids(chat), { maxTokens: 8, temperature: 0 });
+  const want = new TextEncoder().encode(g.text);
+  assert.deepEqual(r.subarray(0, Math.min(r.length, want.length)), want.subarray(0, Math.min(r.length, want.length)), 'the same answer as Kimi with its pieces');
+
+  // net skills on the input side run before Kimi's first layer: one with weights and an open gate changes what Kimi reads
+  const ns = await import(dist('models && skills/core/open-model/net-skills.js'));
+  const before = model.logitsAfter(ids);
+  const inSkill = new ns.NetSkill({ name: 'test-in', enabled: true, dim: model.config.dim, hidden: 8, baseLoss: 0, skillLoss: 0, rounds: 0, made: '', about: '', side: 'in' });
+  inSkill.g[model.config.dim] = 8;
+  for (let i = 0; i < inSkill.w2.length; i++) inSkill.w2[i] = ((i % 7) - 3) * 0.05;
+  model.netSkills = [inSkill];
+  model.resetCache();
+  assert.notDeepEqual(Array.from(model.logitsAfter(ids)), Array.from(before), 'in-skill changes');
+  model.netSkills = [];
+  model.resetCache();
+  assert.deepEqual(Array.from(model.logitsAfter(ids)), Array.from(before));
+
+  // each island is a skill: switch one off and the router picks among the rest; on again, exactly as before
+  const usesBefore = new Map(model.islandUses);
+  model.logitsAfter(ids);
+  const used = [...model.islandUses.entries()].map(([k, v]) => [k, v - (usesBefore.get(k) ?? 0)]).sort((x, y) => y[1] - x[1])[0][0].split('.').map(Number);
+  model.setIsland(used[0], used[1], false);
+  assert.deepEqual(model.islandsSwitchedOff, [`${used[0]}.${used[1]}`]);
+  assert.match(readFileSync(path.join(dir, 'islands', 'OFF.txt'), 'utf8'), new RegExp(`^${used[0]}\\.${used[1]}$`, 'm'));
+  const uses0 = model.islandUses.get(`${used[0]}.${used[1]}`);
+  const without = model.logitsAfter(ids);
+  assert.equal(model.islandUses.get(`${used[0]}.${used[1]}`), uses0, 'a switched-off island is never picked');
+  assert.notDeepEqual(Array.from(without), Array.from(before), 'island off changes');
+  const reopened = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  assert.deepEqual(reopened.islandsSwitchedOff, [`${used[0]}.${used[1]}`], 'kept on disk');
+  reopened.close();
+  model.setIsland(used[0], used[1], true);
+  assert.deepEqual(Array.from(model.logitsAfter(ids)), Array.from(before));
+
+  // the meaning space: pieces with the same meaning joined, written as a file anyone can read
+  const mn = await import(dist('models && skills/core/open-model/meanings.js'));
+  assert.equal(mn.meaningOf(' The'), 'the');
+  assert.equal(mn.meaningOf('   '), null);
+  const units = mn.buildMeanings(table, (id) => model.inputRow(id));
+  const f = mn.writeMeanings(dir, table, units);
+  const map = mn.loadMeaningMap(dir);
+  for (const u of units) for (const id of u.members.slice(1)) assert.equal(map.get(id), u.members[0]);
+  assert.match(readFileSync(f, 'utf8'), /^# Kimi's meaning space/);
+  if (units.length) {
+    const u = units[0];
+    process.env.NEUROCLAW_MEANING_SPACE = 'on';
+    let heard;
+    try { const m2 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 }); heard = m2.logitsAfter([u.members[1]]); m2.close(); } finally { delete process.env.NEUROCLAW_MEANING_SPACE; }
+    assert.deepEqual(Array.from(heard), Array.from(model.logitsAfter([u.members[0]])), 'with the flag on, a piece is heard as its meaning');
+  }
+  model.close();
+});
+
+test('Kimi writes a document it can move around in, saved as a plain file', async () => {
+  const { KimiDocument, writeDocument } = await import(dist('models && skills/core/open-model/kimi-document.js'));
+  const file = path.join(work, 'doc', 'plan.md');
+  const d = new KimiDocument(file);
+  let r = d.apply('# Plan\nwater the beans\nwater the beans\n@write pick tomatoes');
+  assert.deepEqual(d.lines, ['# Plan', 'water the beans', 'water the beans', 'pick tomatoes']);
+  r = d.apply('@goto 3\n@delete\n@find Plan\n@replace Plan => Garden plan\n@goto 2\n@write buy seeds\n@goto 99\n@frobnicate');
+  assert.deepEqual(d.lines, ['# Garden plan', 'buy seeds', 'water the beans', 'pick tomatoes']);
+  assert.equal(r.errors.length, 2, r.errors.join('; '));
+  assert.match(d.view(), />> cursor/);
+  d.save();
+  assert.equal(readFileSync(file, 'utf8'), '# Garden plan\nbuy seeds\nwater the beans\npick tomatoes\n');
+  // the loop: a writer that answers with commands; the file is saved after every step
+  const replies = ['# Notes\nfirst line', '@goto 2\n@write a line in between\n@done'];
+  const seen = [];
+  const out = writeDocument({ reply: (sys, user) => { seen.push(user); return replies.shift() ?? '@done'; } }, path.join(work, 'doc', 'notes.md'), 'notes');
+  assert.ok(out.done);
+  assert.equal(out.steps, 2);
+  assert.equal(readFileSync(path.join(work, 'doc', 'notes.md'), 'utf8'), '# Notes\na line in between\nfirst line\n');
+  assert.match(seen[1], /  2 first line/, 'Kimi sees the document with line numbers');
+});
+
+test("Kimi's built-in memory: a snapshot of its own state, not context; exact after a reload", async () => {
+  const km = await import(dist('models && skills/core/open-model/kimi-memory.js'));
+  const dir = path.join(work, 'linear'); // KDA and MLA layers: both kinds of state are kept
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const mem = [5, 40, 77, 12, 9, 130, 61, 3, 88, 21], prompt = [17, 44, 102, 8];
+  const greedy = (m, ids) => m.generate(ids, { maxTokens: 6, temperature: 0, seed: 1 }).text;
+  const scoreBefore = model.score([...prompt, 1, 2]).nll;
+  const withContext = greedy(model, [...mem, ...prompt]);
+  const blank = greedy(model, prompt);
+  assert.notEqual(blank, withContext, 'the memory changes what Kimi says');
+  model.setMemory(mem);
+  assert.deepEqual(model.memoryIds, mem);
+  const r1 = model.generate(prompt, { maxTokens: 6, temperature: 0, seed: 1 });
+  assert.equal(r1.text, withContext, 'remembering = as if the memory had been read first, without it being in the prompt');
+  assert.equal(r1.promptTokens, prompt.length);
+  assert.equal(greedy(model, prompt), withContext, 'every chat starts again from the snapshot');
+  assert.equal(model.score([...prompt, 1, 2]).nll, scoreBefore, 'scoring still starts from blank');
+  assert.equal(greedy(model, prompt), withContext, 'and the snapshot survives a score');
+  // saved as text and loaded into a fresh model: the same numbers exactly
+  const snap = model.memorySnapshotText();
+  assert.match(snap, /^# Kimi memory snapshot/);
+  assert.match(snap, /layer 1 kda state /); assert.match(snap, /layer 2 mla lat /);
+  const m2 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  assert.ok(m2.loadMemorySnapshot(snap));
+  assert.equal(m2.memorySnapshotText(), snap);
+  assert.equal(greedy(m2, prompt), withContext);
+  assert.equal(m2.loadMemorySnapshot(snap.replace(/^model .*$/m, 'model other')), false, 'a snapshot from another model is refused');
+  m2.setMemory([]);
+  assert.deepEqual(m2.memoryIds, []);
+  m2.close();
+  // the flag-gated notes: memory.txt a person can read, snapshot.txt beside it
+  assert.equal(km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!'), null, 'off by default');
+  process.env.NEUROCLAW_KIMI_SNAPSHOT = 'on';
+  process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES = '120';
+  try {
+    km.forgetMemory(model, dir);
+    const a = km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!');
+    assert.ok(a.pieces > 0 && a.pieces <= 120);
+    const txt = readFileSync(path.join(dir, 'memory', 'memory.txt'), 'utf8');
+    assert.match(txt, /They said: my dog is called Rex \| I said: Nice name!/);
+    for (let i = 0; i < 6; i++) km.rememberExchange(model, dir, `note number ${i} about the garden and the beans`, 'ok');
+    const notes = km.readNotes(dir);
+    assert.ok(notes.length < 7 && /note number 5/.test(notes.at(-1)), 'oldest notes drop out to keep it small');
+    assert.ok(model.memoryIds.length <= 120);
+    const m3 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    assert.equal(km.openKimiMemory(m3, dir), model.memoryIds.length);
+    assert.deepEqual(m3.memoryIds, model.memoryIds);
+    assert.equal(greedy(m3, prompt), greedy(model, prompt), 'after a restart Kimi is in the same remembered state');
+    // an island switched off: the snapshot is read again with the islands now on
+    m3.setIsland(1, 0, false);
+    assert.deepEqual(m3.memoryIds, model.memoryIds);
+    m3.setIsland(1, 0, true);
+    m3.close();
+    km.forgetMemory(model, dir);
+    assert.deepEqual(model.memoryIds, []);
+  } finally { delete process.env.NEUROCLAW_KIMI_SNAPSHOT; delete process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES; }
+  model.close();
+});
+
+test('Kimi writes a whole reply in a loop (each word fed back in), and the thinking skill thinks first', async () => {
+  const th = await import(dist('models && skills/core/open-model/kimi-thinking.js'));
+  const zt = await import(dist('models && skills/core/open-model/zip-translator.js'));
+  // the loop: on the real runner, many pieces come out, one after another, each fed back in
+  const model = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
+  const steps = [];
+  const r = model.generate([17, 44, 102, 8], { maxTokens: 10, temperature: 0, onText: (t) => steps.push(t) });
+  assert.ok(r.newTokens > 1 || r.stoppedBy === 'end', `only ${r.newTokens} piece(s), stopped by ${r.stoppedBy}`);
+  model.close();
+  // the thinking skill: a hidden pass, then the answer with the thinking in front of Kimi
+  const seen = [];
+  const replies = ['the person greets me; I should greet back<|im_end|>', 'Hello there!'];
+  const streamed = [];
+  const out = th.thinkThenReply((p) => { seen.push(new TextDecoder().decode(p)); return new TextEncoder().encode(replies.shift()); },
+    zt.chatBytes([{ role: 'user', content: 'hi' }]), { onBytes: (b) => streamed.push(b) });
+  assert.equal(new TextDecoder().decode(out.answer), 'Hello there!');
+  assert.equal(out.thoughts, 'the person greets me; I should greet back');
+  assert.ok(seen[0].endsWith(th.THINK_START), 'the first pass is Kimi thinking');
+  assert.match(seen[1], /my thinking<\|im_middle\|>the person greets me/);
+  assert.ok(seen[1].endsWith('<|im_assistant|>assistant<|im_middle|>'), 'the second pass is the answer');
+  assert.equal(th.thinkingOn(), false, 'off by default');
+});
+
+test('the loop skill: a learned neuron on Kimi’s state decides when the reply is done; saved as text', async () => {
+  const ls = await import(dist('models && skills/core/open-model/loop-skill.js'));
+  const dir = path.join(work, 'linear');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const eos = model.config.eosIds[0];
+  // generate runs the loop and asks the skill after every piece
+  const asked = [];
+  const r = model.generate([17, 44, 102, 8], { maxTokens: 10, temperature: 0, loop: (h, n) => { asked.push(n); return n >= 3 ? 'stop' : 'go'; } });
+  if (r.stoppedBy === 'end' && r.newTokens < 3) assert.ok(true); else { assert.equal(r.newTokens, 3); assert.deepEqual(asked, [1, 2, 3]); assert.equal(r.stoppedBy, 'end'); }
+  // taught on chats that end the same way: it finds the ends and does not stop elsewhere
+  const g = rng(5), pick = () => 5 + Math.floor(g() * 200);
+  const chats = Array.from({ length: 16 }, () => [...Array.from({ length: 6 + Math.floor(g() * 6) }, pick), 251, eos]);
+  // thinking passes end their own way: stop (01), not send (11)
+  const thinks = Array.from({ length: 16 }, () => [...Array.from({ length: 6 + Math.floor(g() * 6) }, pick), 252, eos]);
+  const ex = ls.loopExamplesFromChats(model, chats, true), exT = ls.loopExamplesFromChats(model, thinks, false);
+  assert.deepEqual(ex[0].ends, [chats[0].length - 2]);
+  const t = ls.trainLoopSkill(model, [...ex.slice(0, 12), ...exT.slice(0, 12)], [...ex.slice(12), ...exT.slice(12)], { passes: 40 });
+  assert.ok(t.heldOut.stopsFound >= 6, `ends found ${t.heldOut.stopsFound}/${t.heldOut.stops}`);
+  assert.ok(t.heldOut.falseStops / t.heldOut.goes <= 0.1, `false stops ${t.heldOut.falseStops}/${t.heldOut.goes}`);
+  assert.ok(t.heldOut.codesRight >= t.heldOut.stopsFound - 1, `right codes ${t.heldOut.codesRight}/${t.heldOut.stopsFound}`);
+  const endOf = (ids) => model.hiddenStates(ids)[ids.length - 2];
+  assert.equal(t.skill.code(endOf(chats[14])), '11', 'the end of a reply: send');
+  assert.equal(t.skill.code(endOf(thinks[14])), '01', 'the end of thinking: stop, nothing sent');
+  assert.equal(t.skill.code(model.hiddenStates(chats[14])[2]).at(-1), '0', 'mid-reply: go on');
+  const f = ls.saveLoopSkill(dir, t.skill, 'test');
+  assert.match(readFileSync(f, 'utf8'), /^# The loop skill/);
+  const back = ls.loadLoopSkill(dir);
+  const h = model.hiddenStates(chats[13])[chats[13].length - 2];
+  assert.ok(Math.abs(back.pStop(h) - t.skill.pStop(h)) < 1e-4, 'reloads the same');
+  assert.equal(ls.loopFor(dir), undefined, 'off by default');
+  process.env.NEUROCLAW_LOOP_SKILL = 'on';
+  try { const lf = ls.loopFor(dir); assert.equal(lf(endOf(chats[14])), 'stop'); assert.equal(lf.last, '11'); } finally { delete process.env.NEUROCLAW_LOOP_SKILL; }
+  rmSync(path.dirname(f), { recursive: true, force: true });
+  model.close();
+});

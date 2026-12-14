@@ -40,6 +40,9 @@ export const OSAI_CMD = '@echo off\r\n"%~dp0..\\runtime\\node.exe" "%~dp0..\\app
 
 export const INSTALL_PS1 = `# Per-user installer for ${APP_NAME}. Runs without administrator rights.
 $ErrorActionPreference = 'Stop'
+# Everything this installer does, and why it stopped, goes to %TEMP%\\${APP_NAME}-install.log (the window is hidden).
+Start-Transcript -Path (Join-Path $env:TEMP '${APP_NAME}-install.log') -Force | Out-Null
+trap { Write-Output ('INSTALL FAILED: ' + $_ + ' at ' + $_.InvocationInfo.PositionMessage); try { Stop-Transcript | Out-Null } catch { }; exit 1 }
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\\${APP_NAME}'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ver = (Get-Content (Join-Path $here 'version.txt') -Raw).Trim()
@@ -53,7 +56,10 @@ if (Test-Path $oldNode) {
 }
 if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
 New-Item -ItemType Directory -Path $dest | Out-Null
-Expand-Archive -Path (Join-Path $here 'payload.zip') -DestinationPath $dest -Force
+# Not Expand-Archive: started from PowerShell 7, Windows PowerShell picks up 7's Archive module, which calls a
+# .NET overload .NET Framework lacks ("Cannot find an overload for ExtractToDirectory"). Call .NET directly.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $here 'payload.zip'), $dest)
 
 # The osai command (the AI OS layers) on this user's PATH. Per user, no administrator rights; undone by uninstall.
 $bin = Join-Path $dest 'bin'
@@ -96,6 +102,8 @@ Set-ItemProperty $key UninstallString ('powershell.exe -NoProfile -ExecutionPoli
 Set-ItemProperty $key NoModify 1 -Type DWord
 Set-ItemProperty $key NoRepair 1 -Type DWord
 
+Write-Output ('installed ' + $ver + ' to ' + $dest)
+try { Stop-Transcript | Out-Null } catch { }
 if (-not $silent) { [System.Windows.MessageBox]::Show('${APP_NAME} ' + $ver + ' is installed. Find it in the Start menu.', '${APP_NAME}', 'OK', 'Information') | Out-Null }
 `;
 

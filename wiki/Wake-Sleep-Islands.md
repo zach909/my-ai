@@ -25,6 +25,35 @@ New skills (a grafted extension) and corrections skip the waiting room: delibera
 
 Each unfamiliar experience adds its novelty (1 minus how well the best island recognised it, so anything under 0.42 similarity counts as new) to a pressure counter. At **3.0** it sleeps on its own, which is roughly three fully new messages, and the reply ends with `[slept] ...`. Familiar messages add nothing. You can also say **"sleep"** (or "go to sleep" / "consolidate") in chat, or call `OneBrainEngine.sleepNow()`.
 
+## Dream Guard
+
+Dreaming invents cues from the mesh's own text, so it adds no new information and could slowly bend an island toward its own shuffled echoes. Dream Guard (`IslandMesh.dreamGuard`, on by default) keeps dreamed content from becoming memory:
+
+- **Snapshot and rollback.** Before rehearsal each learned island's neurons are saved. After it, any island whose match to its real source text (`groundedness()`) fell by more than `DRIFT_TOLERANCE` (0.05) is restored.
+- **Recall floor.** If held-out recall would end lower than it started, the whole dream is undone.
+- **Audit.** `groundingReport()` counts learned islands that still recognise their own source text (at least `GROUNDED_MIN`, the "familiar" line). `describeSelf()` says so, and names the weakest island when one has drifted, instead of speaking as if every memory were sound.
+- **Reported.** The sleep summary says how many islands were rolled back; the count is saved with the sleep history.
+
+Source text is the island's saved `content` (what it was taught or lived through), never a dreamed cue. Dream Guard does not change what dreaming measures; it only stops dreaming from leaving things worse. Checks: `dreamGuardKeepsDreamedIslandsGroundedAndNeverLowersRecall` and `dreamGuardFlagsAnIslandThatNoLongerMatchesItsSource` in `IslandMeshChecks.kt`. Not yet compiled or run: no Kotlin compiler was available when this was written.
+
+## Lucid dreaming
+
+Two calls turn the mesh from something that only recognises into something that can also produce, on purpose.
+
+**Context in: `absorb(context)`.** Splits the context at sentence ends and line breaks, wakes on each piece (only what is new is kept), then sleeps, so new material becomes islands. If more than `SHORT_TERM_CAP` pieces arrive it sleeps part-way so none are dropped. `OneBrainEngine.absorbContext()` does the same and saves.
+
+**Context out: `lucidDream(intent?)`.** The neurons cannot be decoded back into text: the island encoder is a lossy hash of 4-byte windows into 64 dimensions. So a dream is made from the recorded source text of the islands it is about:
+
+1. Pick the islands that recognise the intent (the closest one if none clears the routing line), or two the mesh picks itself.
+2. Blend their neuron centroids, and the intent, into one target vector.
+3. Generate candidates with a byte-level order-3 model over those islands' source text (raw UTF-8, no tokenizer), and keep the candidate whose encoding is closest to the target. Recombinations get a bonus over verbatim copies.
+
+"Lucid" here means three things: it is steerable (the intent), it is labelled (`LucidDream` carries its sources, resonance and whether it is a recombination, and the summary starts `[dream, not a memory]`), and it is kept apart from memory. A dream changes no neuron, no vale and nothing waiting for sleep, and is never learned. Dream Guard's rule (only recorded experience persists) holds.
+
+In chat: `dream`, `dream about <topic>`, `lucid dream`. These are commands, not experiences: they are not offered to the islands as something to learn and are not added to episodic memory.
+
+**Limits, plainly.** This is a recombiner, not a language model. A byte-level order-3 model over a small amount of text mostly follows its source and only recombines where two passages share three bytes, so with little context dreams are often near-copies (`novel = false`). It cannot invent a fact that was never taught, which is the point. Not compiled or run: no Kotlin compiler was available. Checks: `absorbTurnsContextIntoIslandsAndSleepsOnIt`, `lucidDreamIsSteeredLabelledDeterministicAndNeverStored`, `lucidDreamWithNothingLearnedIsNull`.
+
 ## The sense of self
 
 Ask "who are you", "what have you learned" or "describe yourself". It answers from its own state: how many neurons and islands, how many are frozen base, the newest and oldest thing it learned and why, what it reaches for most, how it last slept (and its dream recall), what is waiting for sleep, and how up to date its self island is. Example:
@@ -32,6 +61,20 @@ Ask "who are you", "what have you learned" or "describe yourself". It answers fr
 > I have 58 neurons in 14 islands: 32 frozen base neurons that learning never touches, 0 skill island(s), 12 memory island(s) and my self island. Newest: "Avogadro's number counts the particles i" (cycle 13, slept on 1 novel experience(s), novelty 0.76). Oldest: "The Schwarzschild radius of a black hole" (cycle 4). Slept at cycle 13: consolidated 3 experience(s) into 3 new island(s) (+6 neurons). Dreamed 24 rehearsals; held-out recall 100% -> 100%. Mesh is now 58 neurons. 0 new experience(s) are waiting for sleep (pressure 0.0/3.0). Average surprise 0.30; my self-model is 99% up to date with what I contain. This is a readout of my own state, not a claim to be aware.
 
 It is a readout of real state, not awareness, and says so. The history (sleep count and the last sleep) is saved, so it is still the same self after a restart.
+
+## Per-island dials (soft, not on/off)
+
+Each learned island has three dials, set on the **Metrics screen (Telemetry tab, "Island Dials")** and saved with the island. The defaults (x1, +0, x1) change nothing.
+
+| Dial | Range | What it does |
+|---|---|---|
+| **Link x** (`gain`) | 0 to 4 | Multiplies how strongly a message connects to this island. x2 doubles it; 0 mutes it. |
+| **Link +/-** (`bias`) | -1 to +1 | Adds to that link. Negative pushes the island down; positive lets it answer to messages that only loosely match. |
+| **Weights x** (`influence`) | 0 to 4 | Scales how much this island's neuron weights count in the self-model's map of the mesh. |
+
+Link strength is `match x gain + bias`, and an island answers once that clears `ROUTE_MIN` (0.42), so a dial moves an island across the line gradually instead of flipping it. It feeds routing (`route()`) and novelty (`novelty()`), so an island turned up also makes its subject count as familiar sooner and an island turned down makes it novel again. Sleep, clustering and dreaming keep using the raw match, so the dials never skew learning, and a dial never changes a neuron or a vale (a check asserts it; only the self island is refreshed). The frozen core and the self island have no dials.
+
+Honest limit: the Kotlin mesh has no neuron-to-neuron links inside an island, so "Weights x" cannot scale internal wiring. It scales the island's weight in the self-model only. Scaling real internal wiring existed only in the deleted TypeScript compute islands.
 
 ## The vale budget
 
@@ -87,7 +130,7 @@ Run on the final code (no third-party libraries; the checks are plain Kotlin).
 
 ## Checks
 
-- `app/src/test/java/com/example/engine/IslandMeshChecks.kt`: 19 dependency-free checks, with the command to run them in the file header. (No JUnit: the project takes no third-party code.)
+- `app/src/test/java/com/example/engine/IslandMeshChecks.kt`: 25 dependency-free checks, with the command to run them in the file header. (No JUnit: the project takes no third-party code.)
 
 ## See Also
 

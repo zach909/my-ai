@@ -217,6 +217,9 @@ test('terminal interface: modes, sending, shell passthrough, agent cycling, scro
   assert.deepEqual(TUI.reduce(typed(TUI.reduce(s, key('char', { ch: ':' })).state, 'q'), key('enter')).effects, [{ type: 'quit' }]);
   assert.deepEqual(TUI.reduce(s, key('char', { ch: 'u' })).effects, [{ type: 'command', name: 'undo', args: [] }]);
   assert.deepEqual(TUI.reduce(s, key('c', { ctrl: true })).effects, [{ type: 'quit' }]);
+  // Typed in the message box, the usual ways out of a chat program quit instead of going to the AI as a message.
+  for (const word of ['/quit', '/exit', 'quit', 'exit', 'EXIT', '/q', ' /quit ']) assert.deepEqual(TUI.reduce(typed(TUI.initialState(), word), key('enter')).effects, [{ type: 'quit' }], word);
+  for (const text of ['quit smoking tips', 'how do I exit vim', 'q']) assert.equal(TUI.reduce(typed(TUI.initialState(), text), key('enter')).effects[0].type, 'send', text);
 });
 
 test('terminal interface: @ completes files by fuzzy match, a pasted image path attaches, approvals take y or n, busy blocks sending', () => {
@@ -244,8 +247,8 @@ test('terminal interface: drawing fits the screen, highlights code, colours diff
   assert.ok(small.split('\n').length <= 14, 'the drawing never exceeds the screen height');
   const s = TUI.initialState({ width: 50, height: 40, session: 'abc123', lines });
   const out = TUI.render(s), plain = TUI.stripAnsi(out); assert.match(plain, /NeuroClaw/); assert.match(plain, /session abc123/); assert.match(plain, /INSERT/);
-  assert.match(out, /\x1b\[38;2;227;169;157mconst/); assert.match(out, /\x1b\[38;2;143;227;168m"hi"/); assert.match(out, /\x1b\[38;2;255;154;168m-old/); assert.match(out, /\x1b\[38;2;143;227;168m\+new/);
-  assert.ok(!/\x1b\[(?:34|94|44|104|36)m/.test(out), 'no blue or cyan'); assert.ok(!/38;2;(?:\d{1,2}|1[0-3]\d);(?:\d{1,3});(?:2[0-9]{2})m/.test(out.replace(/38;2;(?:227;169;157|239;208;200|201;132;118|143;227;168|255;154;168|248;237;233)/g, '')), 'only palette colours');
+  assert.match(out, /\x1b\[38;2;214;214;214mconst/); assert.match(out, /\x1b\[38;2;143;227;168m"hi"/); assert.match(out, /\x1b\[38;2;255;154;168m-old/); assert.match(out, /\x1b\[38;2;143;227;168m\+new/);
+  assert.ok(!/\x1b\[(?:34|94|44|104|36)m/.test(out), 'no blue or cyan'); assert.ok(!/38;2;(?:\d{1,2}|1[0-3]\d);(?:\d{1,3});(?:2[0-9]{2})m/.test(out.replace(/38;2;(?:214;214;214|236;236;236|160;160;160|143;227;168|255;154;168|240;240;240)/g, '')), 'only palette colours');
   assert.ok(TUI.render(TUI.initialState({ pending: { text: 'bash ls' } })).includes('APPROVE'));
   assert.equal(TUI.highlight('x = 1', 'brainfuck'), 'x = 1');
   assert.match(TUI.highlight('def f(): return None  # c', 'python'), /def/);
@@ -296,6 +299,15 @@ test('the service: a safe workspace is chosen, the engine message is bounded, re
   const call = (name) => ({ system: '', history: [], prompt: 'p', agent: A.BUILTIN_AGENTS.find((a) => a.name === name) });
   await ex(call('plan')); await ex(call('explore')); await ex(call('build')); await ex(call('general'));
   assert.deepEqual(used, ['text', 'text', 'act', 'act']);
+  // The act path gets the turn in parts: plugins and intent read the request alone (AGENTS.md's "web search through ..."
+  // sent every message to the Research plugin), and the model is told it has no tools here, so it cannot claim it made a change.
+  const seen = [];
+  const ex2 = SV.engineExecutor(() => ({ act: async (m, turn) => { seen.push({ m, turn }); return 'a'; }, text: async () => 't' }));
+  await ex2({ system: 'RULES: web search through SearXNG', history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }, { role: 'system', content: 'summary' }], prompt: 'write a poem', agent: A.BUILTIN_AGENTS.find((a) => a.name === 'build') });
+  assert.equal(seen[0].turn.request, 'write a poem');
+  assert.ok(seen[0].m.includes('RULES') && seen[0].m.endsWith('write a poem'), 'the composed message is still there for callers that use it');
+  assert.ok(seen[0].turn.system.startsWith(SV.NO_TOOLS_NOTE) && seen[0].turn.system.includes('RULES'));
+  assert.deepEqual(seen[0].turn.history, [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }]);
   await assert.rejects(SV.engineExecutor(() => null)(call('build')), /not reachable/);
   removeDir(proj);
 });

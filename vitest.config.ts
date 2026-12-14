@@ -31,6 +31,8 @@ export default defineConfig({
       // Net-skill prediction records are per-machine state; a test run must
       // not write them into the working tree.
       NEUROCLAW_CONTEXT_REPLAY_FILE: join(mkdtempSync(join(tmpdir(), 'neuroclaw-vitest-replay-')), 'context-replay.json'),
+      // Tool-safety settings (which risky tools ask first) are the person's; a test run gets its own file.
+      CORONA_SAFETY_FILE: join(mkdtempSync(join(tmpdir(), 'neuroclaw-vitest-safety-')), 'tool-safety.json'),
       NEUROCLAW_SKILL_ACCURACY_FILE: join(mkdtempSync(join(tmpdir(), 'neuroclaw-vitest-skills-')), 'net-skill-accuracy.json'),
     },
   },

@@ -223,25 +223,28 @@ generate_system_profile() {
     echo ""
 }
 
-# Download the model from GitHub and quantize it for THIS machine. The
-# technique (fp16 / classic 8-4-2 bit / binary / LittleBit 0.55-0.3-0.1 bpw) is
-# chosen from the detected RAM / VRAM by `python3 -m quantize`. Best-effort:
-# the exact model is always kept, and a failure here never aborts the install.
+# Get Kimi, the app's AI: the best Kimi this machine holds (Kimi Linear 48B when
+# the disk has room, else Moonlight 16B), from this repo's GitHub releases,
+# shrunk on download to fit (scripts/open-model.mjs get). Resumable: run the
+# installer again, or start the app, and it carries on. Best-effort: a failure
+# never aborts the install; the app gets Kimi on its first start instead.
+# NEUROCLAW_SKIP_KIMI=1 skips it.
 install_model() {
     echo -e "    ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "    ${PURPLE}Model${NC} ${GRAY}Downloading and quantizing for this machine...${NC}"
+    echo -e "    ${PURPLE}Kimi${NC} ${GRAY}Getting the AI (Kimi) for this machine...${NC}"
     echo -e "    ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo ""
-    if [ "${NEUROCLAW_SKIP_QUANTIZE:-0}" = "1" ]; then
-        echo -e "    ${GRAY}→ NEUROCLAW_SKIP_QUANTIZE=1 — skipped${NC}"
+    if [ "${NEUROCLAW_SKIP_KIMI:-0}" = "1" ] || [ "${NEUROCLAW_OPEN_MODEL:-}" = "off" ]; then
+        echo -e "    ${GRAY}→ skipped (NEUROCLAW_SKIP_KIMI=1 or NEUROCLAW_OPEN_MODEL=off)${NC}"
         echo ""
         return 0
     fi
-    local py="python3"
-    if "$py" -m quantize install --tier "${NEUROCLAW_QUANT_TIER:-auto}" --out-dir ".neuroclaw/model"; then
-        echo -e "    ${GREEN}✓ Model installed in .neuroclaw/model${NC}"
+    local runner="node"
+    if command -v bun &> /dev/null; then runner="bun"; fi
+    if "$runner" scripts/open-model.mjs get; then
+        echo -e "    ${GREEN}✓ Kimi is installed and is the AI you talk to${NC}"
     else
-        echo -e "    ${YELLOW}Model download/quantization failed; the app still works with its bundled model.${NC}"
+        echo -e "    ${YELLOW}Kimi could not be got now; the app gets it on its first start.${NC}"
     fi
     echo ""
 }
@@ -669,8 +672,8 @@ main() {
     fetch_source
     install_dependencies
     generate_system_profile
-    install_model
     build_app
+    install_model
     create_start_script
     
     # Create platform-specific shortcuts

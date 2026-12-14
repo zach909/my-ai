@@ -83,3 +83,9 @@ The Python trainable mesh (see [[Neuron-Mesh]]) doesn't wrap this in a separate 
 ---
 
 *Higher-dimensional thinking is what turns "the mesh produced an answer" into "the mesh can tell you which of its own prior states led there."*
+
+## Full connection vectors and pruning (Python, `HDThinkingSystem`)
+
+- `HDThinkingSystem(..., full_connections=True)` gives every neuron a connection to every other neuron. The default stays sparse.
+- `connection_vector(i)` superposes all of neuron `i`'s connections in one vector (`weight * role(i) * role(j)` summed over `j`), so one vector holds a connection to every other neuron. `decode_connections(i, passes)` reads the weights back; extra passes remove the crosstalk between random roles and converge on the exact weights while the neuron count is below the dimension. `connection_error(i)` reports the worst gap.
+- `prune(threshold=None, keep_fraction=None)` cuts weak connections (below `config.prune_threshold`, or keeps only the top share). Every neuron keeps its strongest outgoing and incoming edge. `HDConfig.prune_every=N` prunes automatically every N ticks (0 = never).

@@ -16,6 +16,7 @@
 - [[Extensions|Extensions]]
 - [[RLM|RLM]]
 - [[Empathy Engine|Empathy-Engine]]
+- [[Creativity Checklist|Creativity-Checklist]] - Creativity, communication, coping, compassion, cooperation
 
 ### Foreground (Processing)
 - [[MoE|MoE]]
@@ -23,7 +24,9 @@
 - [[Neuron Mesh|Neuron-Mesh]]
 - [[Hyperdimensional|Hyperdimensional]]
 - [[Zip I/O|Zip-IO]]
+- [[Ports and port skills|Ports]]
 - [[Quantum Net|Quantum-Net]]
+- [[How well will the AI predict?|Self-Forecast]] - The mesh's forecast of its own accuracy
 
 ## Extension System
 - [[Builder|Builder]]

@@ -1,12 +1,12 @@
-# Neuron Mesh (All-to-All Connectivity)
+# Neuron Mesh (Hub System)
 
-The neuron mesh is the substrate that replaces a transformer's fixed layer structure: every neuron connects to every other neuron, and a "reasoning step" is many settle ticks of propagation rather than one attention pass — the design notes' "Fully Connected Neural Communication."
+The neuron mesh is the substrate that replaces a transformer's fixed layer structure: neurons are linked through a hub system, where hubs relay each signal between the neurons around them, and a "reasoning step" is many settle ticks of propagation rather than one attention pass — the design notes' neural communication.
 
 ## Overview
 
-**Purpose**: Autonomous reasoning with effectively unlimited contextual awareness — no neuron is more than one hop from any other.
+**Purpose**: Autonomous reasoning with effectively unlimited contextual awareness — a signal reaches any neuron through at most a few hub hops.
 
-**Key property**: connectivity is genuinely all-to-all, not sparse-with-a-large-fan-out. Each connection is a full D×D weight block (any source dimension can influence any target dimension), settling to convergence rather than running a fixed number of layers.
+**Key property**: connectivity runs through hubs rather than a wire from every neuron to every other. Each connection is a full D×D weight block (any source dimension can influence any target dimension), settling to convergence rather than running a fixed number of layers.
 
 | Layer | File | What it is |
 |---|---|---|

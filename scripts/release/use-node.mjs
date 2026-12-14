@@ -6,17 +6,23 @@
  * may be older than the Node 22 this project's tests and tools use. Nothing is downloaded and no
  * third-party setup action is used: this only picks one of the versions already installed.
  *
- *   node scripts/release/use-node.mjs [minMajor=22]
+ *   node scripts/release/use-node.mjs [minMajor=22] [--official]
+ *
+ * --official: prefer the tool cache's official nodejs.org build even when the Node on PATH is new
+ * enough. Packaging needs it: macOS runners put Homebrew's Node first, a small binary that loads
+ * libnode from Homebrew and so cannot be bundled into the app.
  *
  * Writes the directory to $GITHUB_PATH. Fails, saying so, when no suitable version is installed.
  */
 import { appendFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
-const min = Number(process.argv[2] || 22);
+const args = process.argv.slice(2);
+const official = args.includes('--official');
+const min = Number(args.find((a) => /^\d+$/.test(a)) || 22);
 const cache = process.env.RUNNER_TOOL_CACHE;
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-if (process.versions.node.split('.')[0] >= min) { console.log(`node ${process.version} on PATH is new enough`); process.exit(0); }
+if (!official && process.versions.node.split('.')[0] >= min) { console.log(`node ${process.version} on PATH is new enough`); process.exit(0); }
 if (!cache || !existsSync(path.join(cache, 'node'))) { console.error(`node ${process.version} is older than ${min} and the runner tool cache has no other Node.`); process.exit(1); }
 
 const versions = readdirSync(path.join(cache, 'node'))

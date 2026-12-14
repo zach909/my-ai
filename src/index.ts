@@ -1,4 +1,4 @@
-import { realpathSync, readFileSync } from "node:fs";
+import { realpathSync, readFileSync, mkdirSync } from "node:fs";
 import { writeFile, readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -53,9 +53,17 @@ import { CuriosityDrive, factsAbout } from "../models && skills/core/curiosity.j
 import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
 import { writeJsonAtomic } from "../models && skills/core/atomic-write.js";
 import { dataRoot } from "../interface/platform/app-paths.js";
+import { Researcher, type Investigation, type InvestigateOptions } from "../models && skills/core/researcher.js";
+import { TaskSkills, isLearnTaskRequest, howToTask, learnReply, methodReply, type LearnTaskOptions, type TaskSkillReport } from "../models && skills/core/task-skill.js";
+import { MemoryFolders } from "../models && skills/core/memory-folders.js";
+import { installPromptingSkill, uninstallPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
+import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
+import { writeJsonAtomic, writeFileAtomic } from "../models && skills/core/atomic-write.js";
+import { dataRoot, configFile } from "../interface/platform/app-paths.js";
 import { searxngSearch } from "../plugins/searxng.js";
 import { PredictionEngine } from "../models && skills/core/prediction-engine.js";
 import { DoorwayRegistry } from "../models && skills/core/doorways.js";
+import { PortLanes } from "../models && skills/core/port-lanes.js";
 import { LiveStreams, PreNeedCache } from "../models && skills/core/live-content.js";
 import { ReplayStore, compressContext, primeWithReplay, zipLoopProbe } from "../models && skills/core/context-replay.js";
 import { ThreadContext, activityOf, type FrozenActivity } from "../models && skills/core/thread-context.js";
@@ -72,7 +80,10 @@ import { CallHistoryPlugin } from "../plugins/call-history.js";
 import { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
 import { LinuxPermissionToolsPlugin } from "../plugins/linux-permission-plugin.js";
-import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings } from "../models && skills/core/linux-privilege-broker.js";
+import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings, runAdminCommand } from "../models && skills/core/linux-privilege-broker.js";
+import { flatpakPermissionsAdapter, loadSandboxFile } from "../models && skills/core/linux-sandbox-store.js";
+import { linuxSandboxEnabled, parseSandboxFlags } from "../plugins/linux-sandbox.js";
+import { ACCESS_INSPECTION_PERMISSIONS, accessInspectionAdapters, processCapabilities } from "../models && skills/core/linux-access-inspect.js";
 import type { SkillDefinition } from "../plugin_manager/types.js";
 import { embedText } from "../models && skills/core/neuro-lang.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
@@ -225,6 +236,8 @@ export class NeuroclawSystem {
   promptFeed: PromptMeshFeed;
   /** Doorways into the mesh besides the Zip Loop, declared by extensions (doorways.ts). */
   doorways: DoorwayRegistry;
+  /** Port skills' lanes: more Zip Loops, each on its own place in the zip, all working at once (core/port-lanes.ts). */
+  ports: PortLanes;
   /** Short prompts that give the mesh an old conversation's context through the Zip Loop (context-replay.ts). */
   contextReplay: ReplayStore;
   /**
@@ -318,6 +331,11 @@ export class NeuroclawSystem {
   /** The standing drive to find out what it does not know (curiosity.ts): wonders, explores, checks it learned, wonders more. */
   curiosity: CuriosityDrive;
   private curiosityBusy = false;
+  /** The scientist (researcher.ts): question, observe, hypothesize, predict, test on held-out evidence, conclude, write up. */
+  researcher: Researcher;
+  private researchBusy = false;
+  /** Learning a task (task-skill.ts): research how it is done, report it, install the skill when something held up. */
+  private taskSkillsInstance: TaskSkills | null = null;
   /** Self-improvement framework Phase 1 (Steps 1-7): real component/dependency map, kept in sync with measured performance below. */
   architecture: ArchitectureMapper;
   /** Self-improvement framework Phase 3 (Steps 35-49): real latency/CPU/memory/error measurement per public entry point. */
@@ -414,6 +432,8 @@ export class NeuroclawSystem {
     this.continuousLearner = new ContinuousLearner(this.promptFeed.lock());
     // Every other doorway shares that same lock: they all drive the one engine.
     this.doorways = new DoorwayRegistry(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
+    // Lanes drive the same engine too, so they share the same lock.
+    this.ports = new PortLanes(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
     // The two the avatar uses (interface/avatar.ts). Sound goes in and comes out as the
     // raw bytes it is; pictures the mesh makes come out as raw pixels. Nothing is transcribed.
     this.doorways.declare({ name: "voice", kind: "audio", direction: "both", source: "avatar" });
@@ -548,7 +568,34 @@ export class NeuroclawSystem {
         return verdict.allowed && !verdict.requiresConfirmation;
       },
     });
+    // The researcher: curiosity says what to find out, this finds it out with a method. It reads only (memory, the
+    // knowledge graph, and the owner's SearXNG when a run is allowed the web), learns only what held up on held-out
+    // evidence and only when the run may learn, and passes the same veto as curiosity before it starts.
+    this.researcher = new Researcher({
+      gather: (query, { web }) => this.researchGather(query, web),
+      knowledge: this.knowledge,
+      math: this.math,
+      learn: (statement, reliability) => this.learn(statement, { reliability }),
+      wonder: (topic, source, strength) => this.curiosity.wonder(topic, source, strength),
+      allow: (question) => {
+        const verdict = this.veto.evaluate({
+          id: `research:${Date.now()}`,
+          name: `investigate ${question.slice(0, 80)}`,
+          capabilities: ["network-read"],
+          reversible: true,
+          externalEffect: false,
+        });
+        return verdict.allowed && !verdict.requiresConfirmation;
+      },
+    });
+    if (!process.env.VITEST) this.restoreResearcher();
     if (!process.env.VITEST) {
+      // The referee's shelf is kept on disk, so a claim held for checking survives a restart, and it is judged
+      // again on a timer: what has since been corroborated is learned, what is now refuted is dropped.
+      this.restoreQuarantine();
+      this.quarantine.onChange = () => this.saveQuarantine();
+      const recheckEvery = Number(process.env.NEUROCLAW_REFEREE_RECHECK_MS ?? 60 * 60_000);
+      if (recheckEvery > 0) (setInterval(() => void this.releaseHeldClaims().catch(() => 0), recheckEvery) as { unref?: () => void }).unref?.();
       this.restoreCuriosity();
       if (process.env.NEUROCLAW_CURIOSITY !== "0") {
         const every = Number(process.env.NEUROCLAW_CURIOSITY_INTERVAL_MS) || 5 * 60_000;
@@ -639,6 +686,7 @@ export class NeuroclawSystem {
     register("discovery", "Discovery Engine", "learning", ["knowledge"], ["observation"], ["hypothesis/combination"]);
     register("learner", "Autonomous Learner", "learning", ["knowledge"], ["information"], ["learn decision"]);
     register("curiosity", "Curiosity", "learning", ["knowledge", "learner", "veto"], ["open questions"], ["exploration / what it learned"]);
+    register("researcher", "Researcher", "learning", ["knowledge", "curiosity", "learner", "veto"], ["a question"], ["investigation / write-up / what held up"]);
     register("reasoner", "Reasoning Engine", "reasoning", ["memory", "mistakes", "hive", "knowledge", "selfModel", "discovery", "predictor"], ["problem"], ["reasoning result"]);
     register("critic", "Critic", "safety", ["knowledge", "math", "mistakes"], ["claim/candidate answers"], ["verification report"]);
     // The nine public action-taking entry points (`trackCall()`'s component
@@ -823,24 +871,72 @@ export class NeuroclawSystem {
     // only the systemd-service actions have a real adapter behind them.
     const linuxPermissionTools = this.pluginRegistry.getPluginInstance("linux-permission-tools") as LinuxPermissionToolsPlugin | undefined;
     if (linuxPermissionTools) {
+      // Flatpak-style sandbox (plugins/linux-sandbox.ts), off by default:
+      // NEUROCLAW_LINUX_SANDBOX=1 checks every call against the extension's
+      // sandbox in linux-sandbox.json and lets the AI read (never widen) it
+      // through linux_flatpak_permissions. The person changes it with
+      // `node scripts/linux-sandbox.mjs`.
+      const sandboxOn = linuxSandboxEnabled();
+      const flatpakAdapter = flatpakPermissionsAdapter();
+      const sandboxState = sandboxOn ? loadSandboxFile() : null;
+      for (const problem of sandboxState?.problems ?? []) console.warn(`[linux-sandbox] ${problem}`);
+      // NeuroClaw needs no special rights: say so loudly if it was started as root, SUID, or with capabilities.
+      if (sandboxOn && process.platform === "linux") {
+        try {
+          const own = processCapabilities();
+          if (own.realUid !== own.effectiveUid) console.warn(`[linux-sandbox] Running with another user's rights (real uid ${own.realUid}, effective ${own.effectiveUid}). NeuroClaw must never be SUID.`);
+          if (own.effective.length) console.warn(`[linux-sandbox] Running with ${own.effective.length} capabilities (${own.effective.slice(0, 4).join(", ")}${own.effective.length > 4 ? ", ..." : ""}). Run it as your own user; it needs none.`);
+        } catch { /* no /proc: nothing to say */ }
+      }
       linuxPermissionTools.configure({
         isGranted: (_extensionId, permission) => {
           if (!loadBrokerSettings().enabled) return false;
           if (permission === "linux-root-access-request" || permission === "linux-polkit-elevation" || permission === "linux-sudo-admin" || permission === "linux-privileged-helper-manage") return true;
+          if (permission === "linux-flatpak-permissions") return sandboxOn;
+          // Looking at Linux access control (modes, ACLs, attributes, capabilities, SELinux/AppArmor)
+          // is read-only and comes with the same switch; file paths still need the sandbox's filesystem grant.
+          if (ACCESS_INSPECTION_PERMISSIONS.includes(permission)) return sandboxOn;
           return false;
         },
+        sandbox: sandboxOn ? {
+          // Read fresh on each call so a change made with the script applies without a restart.
+          permissionsFor: (extensionId) => {
+            const flags = loadSandboxFile().extensions[extensionId];
+            return flags ? parseSandboxFlags(flags) : null;
+          },
+          get portals() { return loadSandboxFile().portals; },
+          // No portal dialog exists yet: an unanswered portal is refused for
+          // this call, and the refusal says how to allow it.
+          askPortal: async (appId, portal) => {
+            console.warn(`[linux-sandbox] ${appId} asked for portal:${portal}; allow it with: node scripts/linux-sandbox.mjs allow-portal ${appId} ${portal}`);
+            return "deny-once";
+          },
+        } : undefined,
         // pkexec shows its own authentication dialog for every call these
         // adapters make; that dialog IS the approval. Nothing here collects
         // a password or widens access beyond what the adapter itself does.
         requestApproval: async () => true,
         adapters: {
+          ...(sandboxOn ? accessInspectionAdapters() : {}),
           "linux-root-access-request": async (args) => rootAccessRequest(String(args.operation ?? ""), String(args.target ?? "")),
           "linux-polkit-elevation": async (args) => manageService(String(args.action ?? "status"), String(args.target ?? "")),
-          "linux-sudo-admin": async (args) => manageService(String(args.action ?? "status"), String(args.target ?? "")),
+          // "run": one administrator command the person allowed in Settings > Access, after the OS asks
+          // them for their password (pkexec, or sudo -A with their askpass). Anything else: a systemd unit.
+          "linux-sudo-admin": async (args) => String(args.action ?? "") === "run"
+            ? runAdminCommand(String(args.target ?? ""))
+            : manageService(String(args.action ?? "status"), String(args.target ?? "")),
           "linux-privileged-helper-manage": async (args) => {
             const action = String(args.action ?? "status");
             if (action !== "status") return { ok: false, error: `"${action}" is not implemented. This app does not install, update, or remove a privileged helper automatically -- add the service you need to the allowlist in Settings > Access instead.` };
             return helperStatus();
+          },
+          "linux-flatpak-permissions": async (args) => {
+            // The AI may look, never widen its own sandbox: changes come from the person.
+            const action = String(args.action ?? "reference");
+            if (!["reference", "check", "show", "portals"].includes(action)) {
+              return { ok: false, error: `"${action}" changes permissions, which only the person can do: node scripts/linux-sandbox.mjs ${action} <id> <flags...>` };
+            }
+            return flatpakAdapter(args);
           },
         },
       });
@@ -1359,15 +1455,22 @@ export class NeuroclawSystem {
     details.zipBytes = packZip({ files: { "prompt.txt": input } }).length;
 
     // Continuous learning: compares whatever the mesh predicted the user
-    // would say against what they actually just said, trains on the gap,
-    // then predicts the next one. Same reasoning as promptFeed.feed() just
-    // above -- fire-and-forget, never awaited, for the same measured cost.
-    // Shares promptFeed's own doorway lock (see continuousLearner's
-    // construction above) so the two can never drive the engine's settle()
-    // loop at the same time.
+    // would say against what they actually just said, then predicts the next
+    // one. The comparison does not train the mesh's weights (owner's rule);
+    // a poor guess instead makes curiosity want to learn what was really
+    // said (curiosity.noticeSurprise), the bigger the miss the stronger the
+    // pull. Same reasoning as promptFeed.feed() just above -- fire-and-forget,
+    // never awaited, for the same measured cost. Shares promptFeed's own
+    // doorway lock (see continuousLearner's construction above) so the two
+    // can never drive the engine's settle() loop at the same time.
     const engineForLearning = this.pipeline.getHyperEngine();
     if (engineForLearning) {
-      void this.continuousLearner.onUserMessage(engineForLearning, "", input).catch(() => {});
+      void this.continuousLearner.onUserMessage(engineForLearning, "", input)
+        .then(cmp => {
+          if (!cmp) return;
+          try { this.curiosity.noticeSurprise(input, cmp.surprise); } catch { /* wondering is never allowed to break answering */ }
+        })
+        .catch(() => {});
     }
 
     // Prompting Skills enter here, as information.
@@ -1654,6 +1757,31 @@ export class NeuroclawSystem {
       released++;
     }
     return released;
+    if (this.recheckingShelf) return 0; // the timer and a caller never judge the shelf at the same time
+    this.recheckingShelf = true;
+    try {
+      let released = 0;
+      for (const r of await this.quarantine.recheck(this.referee)) {
+        this.learner.learn(r.held.claim, { reliability: r.ruling.reliability });
+        released++;
+      }
+      return released;
+    } finally {
+      this.recheckingShelf = false;
+    }
+  }
+  private recheckingShelf = false;
+
+  private quarantineFile(): string {
+    return process.env.NEUROCLAW_QUARANTINE_FILE ?? join(dataRoot(), "quarantine.json");
+  }
+
+  private restoreQuarantine(): void {
+    try { this.quarantine.restore(JSON.parse(readFileSync(this.quarantineFile(), "utf8"))); } catch { /* first run, or unreadable: an empty shelf */ }
+  }
+
+  saveQuarantine(): void {
+    try { writeJsonAtomic(this.quarantineFile(), this.quarantine.toJSON()); } catch { /* retried on the next change; must not stop learning */ }
   }
 
   private curiosityFile(): string {
@@ -1681,6 +1809,155 @@ export class NeuroclawSystem {
     } finally {
       this.curiosityBusy = false;
     }
+  }
+
+  /** Where the researcher observes. Its own memory always; the owner's SearXNG only for a run allowed the web. Reads only. */
+  private async researchGather(query: string, web: boolean): Promise<import("../models && skills/core/referee.js").Evidence[]> {
+    const out: import("../models && skills/core/referee.js").Evidence[] = [];
+    for (const hit of this.memory.retrieve(query, { topK: 5, minScore: 0.1 })) out.push({ origin: hit.item.id, text: hit.item.content, kind: "memory" });
+    if (web) {
+      for (const h of await searxngSearch(query, 6)) out.push({ origin: h.url, text: `${h.title}. ${h.snippet}`, kind: "web" });
+    }
+    return out;
+  }
+
+  private researchFile(): string {
+    return process.env.NEUROCLAW_RESEARCH_FILE ?? join(dataRoot(), "research.json");
+  }
+
+  private restoreResearcher(): void {
+    try { this.researcher.restore(JSON.parse(readFileSync(this.researchFile(), "utf8"))); } catch { /* first run: an empty notebook */ }
+  }
+
+  /** Where an investigation's write-up was saved, or null when saving failed (the investigation still stands). */
+  private saveResearch(inv: Investigation): string | null {
+    try { writeJsonAtomic(this.researchFile(), this.researcher.toJSON()); } catch { /* retried with the next investigation */ }
+    if (inv.skipped) return null;
+    try {
+      const dir = join(dataRoot(), "research");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, Researcher.fileName(inv));
+      writeFileAtomic(file, inv.writeUp);
+      return file;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Investigate a question like a scientist (researcher.ts). One at a time. A person's question may search the web
+   * (the owner's SearXNG); nothing is learned unless `learn` is true, because reading something once is not knowing it.
+   */
+  async investigate(question: string, opts: InvestigateOptions = {}): Promise<{ investigation: Investigation; file: string | null } | null> {
+    if (this.researchBusy) return null;
+    this.researchBusy = true;
+    try {
+      const investigation = await this.researcher.investigate(question, { askedBy: "person", web: true, ...opts });
+      return { investigation, file: this.saveResearch(investigation) };
+    } finally {
+      this.researchBusy = false;
+    }
+  }
+
+  /** The task learner, created on first use and restored from its saved reports. */
+  get taskSkills(): TaskSkills {
+    if (!this.taskSkillsInstance) {
+      const notes = new MemoryFolders();
+      this.taskSkillsInstance = new TaskSkills({
+        investigate: async (question, opts) => (await this.investigate(question, opts))?.investigation ?? null,
+        notes: { write: (p, c, s) => notes.write(p, c, s), remove: (p) => notes.remove(p) },
+        installSkill: (raw) => installPromptingSkill(raw),
+        uninstallSkill: (name) => uninstallPromptingSkill(name),
+      });
+      if (!process.env.VITEST) {
+        try { this.taskSkillsInstance.restore(JSON.parse(readFileSync(this.taskSkillsFile(), "utf8"))); } catch { /* first run */ }
+      }
+    }
+    return this.taskSkillsInstance;
+  }
+
+  private taskSkillsFile(): string {
+    return process.env.NEUROCLAW_TASK_SKILLS_FILE ?? join(dataRoot(), "task-skills.json");
+  }
+
+  /** Save the reports, and each report as markdown under task-skills/. Returns the report file, or null when saving failed. */
+  saveTaskSkills(report?: TaskSkillReport): string | null {
+    try { writeJsonAtomic(this.taskSkillsFile(), this.taskSkills.toJSON()); } catch { /* retried next time */ }
+    if (!report) return null;
+    try {
+      const dir = join(dataRoot(), "task-skills");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `${report.id}.md`);
+      writeFileAtomic(file, report.markdown);
+      return file;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Given a task: research how it is done, write a report the owner reads in the app (/learn-task), and install the
+   * skill when something held up (task-skill.ts). Null when another investigation is running.
+   */
+  async learnTask(task: string, opts: LearnTaskOptions = {}): Promise<{ report: TaskSkillReport; file: string | null } | null> {
+    const report = await this.taskSkills.learn(task, opts);
+    if (!report) return null;
+    return { report, file: this.saveTaskSkills(report) };
+  }
+
+  /**
+   * A chat turn about tasks, for every chat path: "learn how to X" researches, reports and installs; a message about
+   * a task with an installed skill is answered with the method that held up. Null for any other message.
+   */
+  async taskTurn(message: string): Promise<{ text: string; usedWeb: boolean } | null> {
+    if (isLearnTaskRequest(message)) {
+      try {
+        const run = await this.learnTask(message);
+        if (!run) return { text: "Already researching something; ask again when it is done.", usedWeb: false };
+        return { text: learnReply(run.report), usedWeb: run.report.web.reached };
+      } catch (err) {
+        if (err instanceof TypeError) return null;
+        throw err;
+      }
+    }
+    const hit = this.taskSkills.match(message);
+    if (hit) return { text: methodReply(hit), usedWeb: hit.web.reached };
+    // Learning on its own (off by default): a how-to question about a task it has no skill for is researched first.
+    // Only a skill that got installed answers; otherwise the ordinary chat answers and the report waits on /learn-task.
+    const task = this.taskAutoLearn() ? howToTask(message) : "";
+    if (!task) return null;
+    const run = await this.learnTask(task);
+    return run && run.report.status === "installed" ? { text: learnReply(run.report), usedWeb: run.report.web.reached } : null;
+  }
+
+  /** Whether a how-to question about a new task is researched on its own. Off unless the owner turned it on. */
+  taskAutoLearn(): boolean {
+    if (process.env.NEUROCLAW_AUTO_LEARN_TASKS === "1") return true;
+    try {
+      return JSON.parse(readFileSync(configFile("task-skills.json").read, "utf8"))?.autoLearn === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Turn learning on its own on or off. Reports a failed save instead of claiming it worked. */
+  setTaskAutoLearn(on: boolean): { ok: boolean; autoLearn: boolean; error?: string } {
+    try {
+      writeJsonAtomic(configFile("task-skills.json").write, { autoLearn: on === true });
+      return { ok: true, autoLearn: this.taskAutoLearn() };
+    } catch (err) {
+      return { ok: false, autoLearn: this.taskAutoLearn(), error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Research the strongest open question curiosity is holding. The web is used only when the owner turned curiosity's
+   * web on (NEUROCLAW_CURIOSITY_WEB=1), and what holds up is learned, like anything curiosity finds out.
+   */
+  async investigateCuriosity(): Promise<{ investigation: Investigation; file: string | null } | null> {
+    const top = this.curiosity.status().wondering[0];
+    if (!top) return null;
+    return this.investigate(top.topic, { askedBy: "curiosity", learn: true, web: process.env.NEUROCLAW_CURIOSITY_WEB === "1" });
   }
 
   async learn(information: string, opts?: import("../models && skills/core/autonomous-learner.js").LearnOptions) {

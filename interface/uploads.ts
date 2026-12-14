@@ -324,14 +324,14 @@ var ncUploads = (function () {
     return { batch: batch, files: done };
   }
   function clear() { items = []; skipped = 0; status.textContent = ''; render(); }
-  return { install: install, send: send, clear: clear, pending: function () { return items.length; } };
+  return { install: install, send: send, clear: clear, addFiles: addList, pending: function () { return items.length; } };
 })();
 `;
 
 export const UPLOAD_CSS = `
   #upload-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
   .upload-btn {
-    background: rgba(255, 238, 230, 0.07);
+    background: rgba(242, 242, 242, 0.07);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -343,7 +343,7 @@ export const UPLOAD_CSS = `
     backdrop-filter: blur(12px);
     transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
-  .upload-btn:hover { background: rgba(227,169,157, 0.28); transform: translateY(-2px) scale(1.03); }
+  .upload-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
   .upload-btn:active { transform: translateY(0) scale(0.95); }
   #upload-tray {
     position: relative; z-index: 1;
@@ -356,17 +356,17 @@ export const UPLOAD_CSS = `
   #upload-tray[hidden] { display: none; }
   .upload-chip {
     display: inline-flex; align-items: center; gap: 8px;
-    background: rgba(227,169,157, 0.12);
-    border: 1px solid rgba(227,169,157, 0.4);
+    background: rgba(185,185,185, 0.12);
+    border: 1px solid rgba(185,185,185, 0.4);
     border-radius: 999px;
     padding: 4px 6px 4px 14px;
     max-width: 100%;
   }
   .upload-chip button {
-    background: rgba(255, 238, 230, 0.07); color: var(--text);
+    background: rgba(242, 242, 242, 0.07); color: var(--text);
     border: 1px solid var(--border); border-radius: 999px;
     width: 22px; height: 22px; line-height: 1; cursor: pointer; font-family: inherit;
   }
-  body.upload-drag #chat-container { outline: 2px dashed rgba(227,169,157, 0.6); outline-offset: -12px; border-radius: 32px; }
+  body.upload-drag #chat-container { outline: 2px dashed rgba(185,185,185, 0.6); outline-offset: -12px; border-radius: 32px; }
   @media (max-width: 600px) { #upload-tray { padding: 8px 16px 0; } }
 `;

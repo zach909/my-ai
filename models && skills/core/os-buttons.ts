@@ -11,7 +11,7 @@
  *      exact path and the exact text of the file are shown, and the write goes ahead only with the single-use,
  *      expiring approval that preview returned. A request that never saw the preview cannot place anything.
  *
- * The file only opens this computer's own NeuroClaw at /ask/<id>. The prompt is not in the file or the link: it
+ * The file only opens this computer's own NeuroClaw at /ask/<id> (on Linux in NeuroClaw's own window, never a browser). The prompt is not in the file or the link: it
  * is looked up here, so the file can be neither edited nor forged into asking something else.
  *
  * Removing deletes only a file this module wrote (it carries a marker), and a file already at the path that this
@@ -25,6 +25,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
+import { appRoot, appWindowCommand, desktopExec } from "./app-window.js";
 
 export class OsButtonError extends Error {}
 
@@ -107,7 +108,8 @@ function fileName(b: Pick<OsButton, "id" | "label">): string {
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export interface SystemInfo { platform: string; home: string; env: NodeJS.ProcessEnv }
+/** `appRoot` and `node` say which NeuroClaw a Linux launcher opens (default: this one, run by this Node). */
+export interface SystemInfo { platform: string; home: string; env: NodeJS.ProcessEnv; appRoot?: string; node?: string }
 
 /** What placing a button would write, without writing it. `baseUrl` is where this NeuroClaw answers. */
 export function planOsButton(
@@ -124,7 +126,7 @@ export function planOsButton(
     return {
       platform: "linux", where, url,
       path: where === "desktop" ? path.join(desktop, `${name}.desktop`) : path.join(data, "applications", `neuroclaw-ask-${button.id}.desktop`),
-      content: ["[Desktop Entry]", "Type=Application", `Name=${button.label}`, "Comment=Sends a prompt to NeuroClaw", `Exec=xdg-open ${url}`, "Terminal=false", "Categories=Utility;", `X-${MARK(button.id)}=1`, ""].join("\n"),
+      content: ["[Desktop Entry]", "Type=Application", `Name=${button.label}`, "Comment=Sends a prompt to NeuroClaw", `Exec=${desktopExec(appWindowCommand(`/ask/${button.id}`, system.appRoot ?? appRoot() ?? "/opt/neuroclaw", system.node ?? process.execPath))}`, "Terminal=false", "Categories=Utility;", `X-${MARK(button.id)}=1`, ""].join("\n"),
     };
   }
   if (system.platform === "darwin") {

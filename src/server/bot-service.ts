@@ -330,6 +330,12 @@ export class ChatBot {
     // the brain has nothing usable to say, not what gets asked first. The
     // brain can also act: a tool neuron it fires, or a tool call the message
     // names outright, comes back as the reply here.
+    // "learn how to X" / "task: X": research how it is done, report, and install the skill (task-skill.ts). A task
+    // that already has a skill is answered with the method it researched. Ahead of the brain, the way a route
+    // lookup is: an explicit request, or a skill the owner chose to keep.
+    const learned = await this.tryLearnTask(userMessage)
+    if (learned) return learned
+
     const front = await this.tryOneBrain(userMessage)
     if (front) return front
 
@@ -399,6 +405,19 @@ export class ChatBot {
           metadata: { domain: result.domain },
         }
       }
+    }
+  }
+
+  /** "learn how to X", or a task with an installed skill (task-skill.ts, via NeuroclawSystem.taskTurn). */
+  private async tryLearnTask(userMessage: string): Promise<BotResponse | null> {
+    if (!this.system || typeof (this.system as { taskTurn?: unknown }).taskTurn !== 'function') return null
+    try {
+      const turn = await this.system.taskTurn(userMessage)
+      if (!turn) return null
+      return { message: turn.text, confidence: 0.9, suggestions: [], metadata: { domain: 'learn-task', usedWeb: turn.usedWeb } }
+    } catch (error) {
+      logError('bot-service.tryLearnTask', error, { userMessage })
+      return null
     }
   }
 

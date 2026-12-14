@@ -907,6 +907,7 @@ export class BackgroundQuantizer {
 // ============================================================================
 
 import type { NeuronState } from '../../interface/types.js';
+import { compileEdgeOp, compileCombine, connectionOpsFlagFromEnv, HISTORY as OP_HISTORY, type EdgeOpSpec, type CompiledEdgeOp, type CompiledCombine } from './connection-ops/edge-ops.js';
 
 export interface ValueRangeConfig {
   enabled: boolean;
@@ -1154,6 +1155,14 @@ export interface MeshConfig {
   /** See NeuronMesh.parallelMinNodes. Only relevant once a
    *  ParallelMeshBackend has been attached via setParallelBackend(). */
   parallelMinNodes?: number;
+  /**
+   * Let connections apply operations other than weight * activation, and
+   * neurons combine inputs other than by summing (connection-ops/). Off by
+   * default (the owner's rule: anything not yet shown to help stays behind a
+   * flag); NEUROCLAW_CONNECTION_OPS=on turns it on for meshes that don't say.
+   * With it off, ops can still be set and saved, but propagate() ignores them.
+   */
+  connectionOps?: boolean;
 }
 
 /** Cap on a node's retained settle trace when recordHistory is on. Bounded so
@@ -1269,6 +1278,25 @@ export class NeuronMesh {
   private denseLayout: boolean = false;
 
   /**
+   * Connection operations (connection-ops/edge-ops.ts). edgeOps[to][from] is
+   * what the connection from `from` into `to` computes instead of
+   * weight * activation; nodeCombine[id] is how `id` combines its inputs
+   * instead of summing. Both are kept whether or not the feature is on;
+   * propagate() only reads the compiled copies when connectionOpsOn is true.
+   */
+  private edgeOps: Map<number, Map<number, EdgeOpSpec>> = new Map();
+  private nodeCombine: Map<number, EdgeOpSpec> = new Map();
+  private connectionOpsOn: boolean = false;
+  private flatOps: (CompiledEdgeOp | null)[] = [];
+  private rowCombine: (CompiledCombine | null)[] = [];
+  private opsPresent: boolean = false;
+  private opsTemporal: boolean = false;
+  /** Ring buffer of each neuron's last OP_HISTORY activations, for temporal ops. */
+  private opHist: Float64Array = new Float64Array(0);
+  private opHistHead: number = 0;
+  private opHistFilled: number = 0;
+
+  /**
    * Source of randomness for biases and weights. `seed` used to be stored in
    * the config and then ignored: every bias and weight came from Math.random(),
    * so two meshes built with the same seed differed. A caller that passes a
@@ -1304,6 +1332,7 @@ export class NeuronMesh {
       parallelMinNodes: config.parallelMinNodes,
     };
     if (config.parallelMinNodes !== undefined) this.parallelMinNodes = config.parallelMinNodes;
+    this.connectionOpsOn = config.connectionOps ?? connectionOpsFlagFromEnv();
     this.nodes = new Map();
     const tempIds: number[] = [];
     for (let i = 0; i < this.config.initialNodeCount; i++) {
@@ -1406,7 +1435,165 @@ export class NeuronMesh {
     } else if (this.denseWeights.length > 0) {
       this.denseWeights = new Float32Array(0);
     }
+    this.rebuildOpsCache();
     this.cacheValid = true;
+  }
+
+  /** Compiles edgeOps / nodeCombine into arrays aligned with the CSR layout. */
+  private rebuildOpsCache(): void {
+    const N = this.cachedNodes.length;
+    this.flatOps = new Array(this.flatWeights.length).fill(null);
+    this.rowCombine = new Array(N).fill(null);
+    let present = false, temporal = false;
+    for (let i = 0; i < N; i++) {
+      const id = this.cachedNodes[i].id;
+      const comb = this.nodeCombine.get(id);
+      if (comb && comb.op !== 'sum') { this.rowCombine[i] = compileCombine(comb); present = true; }
+      const ops = this.edgeOps.get(id);
+      if (!ops || ops.size === 0) continue;
+      for (let k = this.rowStarts[i]; k < this.rowStarts[i + 1]; k++) {
+        const spec = ops.get(this.cachedNodes[this.flatIndices[k]].id);
+        if (spec && spec.op !== 'mul') {
+          const c = compileEdgeOp(spec);
+          this.flatOps[k] = c; present = true; if (c.temporal) temporal = true;
+        }
+      }
+    }
+    this.opsPresent = present;
+    this.opsTemporal = temporal;
+    if (this.opHist.length !== N * OP_HISTORY) { this.opHist = new Float64Array(N * OP_HISTORY); this.opHistHead = 0; this.opHistFilled = 0; }
+  }
+
+  // ---- connection operations: public API -------------------------------------
+
+  /** Whether propagate() applies connection operations. */
+  connectionOpsEnabled(): boolean { return this.connectionOpsOn; }
+  setConnectionOpsEnabled(on: boolean): void { this.connectionOpsOn = !!on; }
+
+  /**
+   * Sets what the connection from `fromId` into `toId` computes (see
+   * connection-ops/edge-ops.ts EDGE_OPS for names). `null` or {op: 'mul'}
+   * restores the classic weight * activation. Throws on an unknown op or a
+   * connection that does not exist. Connections are directional here even
+   * though their weights are shared both ways.
+   */
+  setConnectionOp(toId: number, fromId: number, spec: EdgeOpSpec | null): void {
+    const to = this.nodes.get(toId);
+    if (!to || !to.connections.has(fromId)) throw new RangeError(`no connection ${fromId} -> ${toId}`);
+    if (spec === null || spec.op === 'mul') {
+      this.edgeOps.get(toId)?.delete(fromId);
+    } else {
+      compileEdgeOp(spec); // validate now, not mid-propagate
+      let m = this.edgeOps.get(toId);
+      if (!m) { m = new Map(); this.edgeOps.set(toId, m); }
+      m.set(fromId, { ...spec });
+    }
+    this.cacheValid = false;
+  }
+  getConnectionOp(toId: number, fromId: number): EdgeOpSpec { return this.edgeOps.get(toId)?.get(fromId) ?? { op: 'mul' }; }
+
+  /** Sets how neuron `id` combines its incoming contributions (COMBINE_OPS); null or 'sum' restores summing. */
+  setNodeCombine(id: number, spec: EdgeOpSpec | null): void {
+    if (!this.nodes.has(id)) throw new RangeError(`no neuron ${id}`);
+    if (spec === null || spec.op === 'sum') this.nodeCombine.delete(id);
+    else { compileCombine(spec); this.nodeCombine.set(id, { ...spec }); }
+    this.cacheValid = false;
+  }
+  getNodeCombine(id: number): EdgeOpSpec { return this.nodeCombine.get(id) ?? { op: 'sum' }; }
+
+  /** Every non-default op, for saving. */
+  exportConnectionOps(): { edges: [number, number, EdgeOpSpec][]; combine: [number, EdgeOpSpec][] } {
+    const edges: [number, number, EdgeOpSpec][] = [];
+    for (const [to, m] of this.edgeOps) for (const [from, spec] of m) edges.push([to, from, spec]);
+    return { edges, combine: [...this.nodeCombine] };
+  }
+  /** Restores ops saved by exportConnectionOps (entries whose neurons are gone are skipped). */
+  importConnectionOps(data: { edges?: [number, number, EdgeOpSpec][]; combine?: [number, EdgeOpSpec][] }): void {
+    for (const [to, from, spec] of data.edges ?? []) if (this.nodes.get(to)?.connections.has(from)) this.setConnectionOp(to, from, spec);
+    for (const [id, spec] of data.combine ?? []) if (this.nodes.has(id)) this.setNodeCombine(id, spec);
+  }
+
+  /**
+   * Keep-or-rollback choice of one connection's operation: tries each
+   * candidate, scores it with `loss` (lower is better, typically a held-out
+   * error after propagate()), and keeps the best only if it beats what the
+   * connection had. Returns the kept spec and its loss.
+   */
+  chooseConnectionOp(toId: number, fromId: number, candidates: EdgeOpSpec[], loss: (mesh: NeuronMesh) => number): { spec: EdgeOpSpec; loss: number } {
+    const original = this.getConnectionOp(toId, fromId);
+    let best = original, bestLoss = loss(this);
+    if (!Number.isFinite(bestLoss)) bestLoss = Infinity;
+    for (const c of candidates) {
+      this.setConnectionOp(toId, fromId, c);
+      const l = loss(this);
+      if (Number.isFinite(l) && l < bestLoss) { best = c; bestLoss = l; }
+    }
+    this.setConnectionOp(toId, fromId, best);
+    return { spec: best, loss: bestLoss };
+  }
+
+  /**
+   * The settle loop used when connection ops are on and any are set. Same
+   * shape as the general path below (gates, vale), but each edge goes through
+   * its compiled op and each neuron through its combine rule. Not unrolled or
+   * parallel: it is the slow, flexible path.
+   */
+  private settleWithOps(curr: Float32Array, next: Float32Array, maxIters: number, activate: (x: number) => number,
+    activeGroups: Set<string> | undefined, vale: Map<number, number> | undefined, recordHistory: boolean) {
+    const nodes = this.cachedNodes, N = nodes.length;
+    const { flatWeights, flatIndices, rowStarts, biases, flatOps, rowCombine } = this;
+    const gates = new Uint8Array(N), vs = new Float32Array(N), hasV = new Uint8Array(N);
+    if (activeGroups || vale) for (let i = 0; i < N; i++) {
+      const g = this.nodeGroups.get(nodes[i].id);
+      gates[i] = (activeGroups && g !== undefined && !activeGroups.has(g)) ? 1 : 0;
+      const v = vale?.get(nodes[i].id);
+      if (v !== undefined) { vs[i] = v; hasV[i] = 1; }
+    }
+    const H = OP_HISTORY, hist = this.opHist;
+    let src = 0;
+    const past = (lag: number) => {
+      if (lag < 1 || lag > this.opHistFilled) return 0;
+      const slot = (this.opHistHead - lag + H * 2) % H;
+      return hist[src * H + slot];
+    };
+    const scratch: number[] = [];
+    let iteration = 0, converged = false, residual = 0;
+    const threshold = this.config.convergenceThreshold;
+    for (; iteration < maxIters; iteration++) {
+      residual = 0;
+      for (let i = 0; i < N; i++) {
+        let nextVal: number;
+        if (gates[i]) nextVal = curr[i];
+        else {
+          const comb = rowCombine[i];
+          let sum = 0; scratch.length = 0;
+          for (let k = rowStarts[i], end = rowStarts[i + 1]; k < end; k++) {
+            const j = flatIndices[k], op = flatOps[k];
+            let c: number;
+            if (op) { src = j; c = op.fn(curr[j], flatWeights[k], past); }
+            else c = curr[j] * flatWeights[k];
+            if (comb) scratch.push(c); else sum += c;
+          }
+          let total = biases[i] + (comb ? comb.fn(scratch) : sum);
+          if (total !== total) total = 0;
+          const comp = activate(total);
+          nextVal = hasV[i] ? vs[i] * curr[i] + (1 - vs[i]) * comp : comp;
+          if (!Number.isFinite(nextVal)) nextVal = nextVal !== nextVal ? 0 : nextVal > 0 ? 3.4e38 : -3.4e38;
+        }
+        next[i] = nextVal;
+        if (recordHistory) this.historyScratch[i * maxIters + iteration] = nextVal;
+        const diff = nextVal - curr[i];
+        residual += diff < 0 ? -diff : diff;
+      }
+      if (this.opsTemporal) {
+        for (let i = 0; i < N; i++) hist[i * H + this.opHistHead] = curr[i];
+        this.opHistHead = (this.opHistHead + 1) % H;
+        if (this.opHistFilled < H) this.opHistFilled++;
+      }
+      const tmp = curr; curr = next; next = tmp;
+      if (residual < threshold) { converged = true; break; }
+    }
+    return { curr, next, iteration, converged, residual };
   }
 
   /**
@@ -1571,6 +1758,11 @@ export class NeuronMesh {
         next.buffer as SharedArrayBuffer,
       );
 
+    // Connection operations (off by default): the flexible, slower settle loop.
+    if (this.connectionOpsOn && this.opsPresent) {
+      const r = this.settleWithOps(curr, next, maxIters, activate, activeGroups, vale, recordHistory);
+      curr = r.curr; next = r.next; iteration = r.iteration; converged = r.converged; residual = r.residual;
+    } else
     // Fast-path: When there are no gates and no vale gating (most common case)
     if (!activeGroups && !vale) {
       // Densest-common-case path: no index indirection at all (see denseWeights).
@@ -1914,6 +2106,9 @@ export class NeuronMesh {
     }
     this.nodes.delete(id);
     this.nodeGroups.delete(id);
+    this.edgeOps.delete(id);
+    for (const m of this.edgeOps.values()) m.delete(id);
+    this.nodeCombine.delete(id);
     this.cacheValid = false;
     return true;
   }
@@ -2056,6 +2251,14 @@ export class NeuronMesh {
           }
 
           if (!foundFrom || !foundTo) this.cacheValid = false;
+          // The dense fast path reads denseWeights, not flatWeights. Without
+          // this, a weight change on a fully connected mesh was invisible to
+          // propagate() until something else rebuilt the cache.
+          else if (this.denseLayout) {
+            const N = this.cachedNodes.length;
+            this.denseWeights[fromIdx * N + toIdx] = newWeight;
+            this.denseWeights[toIdx * N + fromIdx] = newWeight;
+          }
         } else {
           this.cacheValid = false;
         }
@@ -3796,6 +3999,10 @@ export class HyperDimensionalEngine {
   /** How hard each neuron was driven this event -- the other half of the elastic core. */
   private forceScratch: Float32Array;
   private deltaSumsScratch: Float32Array;
+  /** Every neuron's own state side by side, [neuron][dim], for the Rust weight update. */
+  private selfStatesScratch: Float32Array = new Float32Array(0);
+  /** Per receiver: running product re, im, sum of log magnitudes, count (Rust wave kernel output). */
+  private waveHeardScratch: Float64Array = new Float64Array(0);
 
   /** Per-neuron wave phase (radians, wraps at 2*PI) -- advances every settle() iteration at that neuron's own waveFreq. */
   private wavePhase: Float32Array;
@@ -6518,6 +6725,16 @@ export class HyperDimensionalEngine {
         let loudest = 0;
         for (let i = 0; i < N; i++) if (waveAmp[i] > loudest) loudest = waveAmp[i];
         const invMaxAmp = loudest > 1e-9 ? 1 / loudest : 1 / Math.sqrt(Math.max(1, D - 1));
+        // What every receiver hears along its connections, the N*N part of
+        // the wave, in Rust when it is loaded (see HyperNativeKernels.waveHear).
+        let waveHeard: Float64Array | null = null;
+        if (hyperNative?.waveHear) {
+          if (this.waveHeardScratch.length !== N * 4) this.waveHeardScratch = new Float64Array(N * 4);
+          waveHeard = this.waveHeardScratch;
+          hyperNative.waveHear(prevWaveRe, prevWaveIm, connWaveGain, connWaveCos, connWaveSin, senderGain,
+            this.netWaveWeightReScratch, this.netWaveWeightImScratch, this.netWaveBiasReScratch, this.netWaveBiasImScratch,
+            connWaveBias, connWaveBiasIm, connWaveShift, waveBin, prevPoolRe, prevPoolIm, waveHeard, N, WAVE_BINS);
+        }
         for (let i = 0; i < N; i++) {
           const amp = waveAmp[i];
           const ownBin = waveBin[i];
@@ -6537,109 +6754,117 @@ export class HyperDimensionalEngine {
           let heardIm = 0;
           let heardLogMag = 0;
           let heardCount = 0;
-          for (let k = 0; k < N; k++) {
-            // Not from itself. A neuron hearing its own wave back through its
-            // own connection is a loop with nothing opposing it; what it does
-            // hear of itself is the pool read below, and that is subtracted
-            // exactly.
-            if (k === i) continue;
+          if (waveHeard) {
+            // Worked out in Rust for every receiver before this loop.
+            heardRe = waveHeard[i * 4];
+            heardIm = waveHeard[i * 4 + 1];
+            heardLogMag = waveHeard[i * 4 + 2];
+            heardCount = waveHeard[i * 4 + 3];
+          } else {
+            for (let k = 0; k < N; k++) {
+              // Not from itself. A neuron hearing its own wave back through its
+              // own connection is a loop with nothing opposing it; what it does
+              // hear of itself is the pool read below, and that is subtracted
+              // exactly.
+              if (k === i) continue;
 
-            const inRe = prevWaveRe[k];
-            const inIm = prevWaveIm[k];
+              const inRe = prevWaveRe[k];
+              const inIm = prevWaveIm[k];
 
-            const gain = connWaveGain[editRow + k];
-            // The connection's own wave weight, as a wave: how much of what
-            // arrives gets through, and how far it is turned. cos and sin of
-            // the turn are kept beside the phase and refreshed when learning
-            // moves it -- see connWaveCos.
-            const ownWeightRe = gain * connWaveCos[editRow + k];
-            const ownWeightIm = gain * connWaveSin[editRow + k];
+              const gain = connWaveGain[editRow + k];
+              // The connection's own wave weight, as a wave: how much of what
+              // arrives gets through, and how far it is turned. cos and sin of
+              // the turn are kept beside the phase and refreshed when learning
+              // moves it -- see connWaveCos.
+              const ownWeightRe = gain * connWaveCos[editRow + k];
+              const ownWeightIm = gain * connWaveSin[editRow + k];
 
-            // The two weights added, and the two biases added. This pair IS
-            // the wave of this connection -- part it, part what the entire
-            // network is doing -- and running it against the wave of the
-            // neuron that is giving one is a complex multiply, which is what
-            // one wave does to another.
-            // The receiver's reading of the pool, scaled by who is sending:
-            // this connection's own share of the network's wave weight.
-            const share = senderGain[k];
-            const weightRe = ownWeightRe + netWaveWeightRe[i] * share;
-            const weightIm = ownWeightIm + netWaveWeightIm[i] * share;
-            const biasRe = connWaveBias[editRow + k] + netWaveBiasRe[i] * share;
-            const biasIm = connWaveBiasIm[editRow + k] + netWaveBiasIm[i] * share;
+              // The two weights added, and the two biases added. This pair IS
+              // the wave of this connection -- part it, part what the entire
+              // network is doing -- and running it against the wave of the
+              // neuron that is giving one is a complex multiply, which is what
+              // one wave does to another.
+              // The receiver's reading of the pool, scaled by who is sending:
+              // this connection's own share of the network's wave weight.
+              const share = senderGain[k];
+              const weightRe = ownWeightRe + netWaveWeightRe[i] * share;
+              const weightIm = ownWeightIm + netWaveWeightIm[i] * share;
+              const biasRe = connWaveBias[editRow + k] + netWaveBiasRe[i] * share;
+              const biasIm = connWaveBiasIm[editRow + k] + netWaveBiasIm[i] * share;
 
-            // The weight and the bias MAKE A WAVE, and that wave multiplies
-            // the sender's.
-            //
-            // This used to be `weight * wave + bias` -- the numeric step's
-            // shape, x*w + b, borrowed for the wave. It is the wrong shape
-            // here. On the numeric side the bias is what a connection
-            // contributes with nothing arriving; on the wave side there is no
-            // such thing, because a wave with nothing arriving is not a small
-            // wave, it is no wave. Adding a bias gave every connection a
-            // standing wave of its own that no sender could cancel, and a
-            // standing wave that cannot be cancelled is exactly what
-            // interference is not.
-            //
-            // So the two combined numbers become one editing wave, added the
-            // same way the weights and biases were each combined, and the
-            // edit is a pure complex multiply: amplitudes multiply, phases
-            // add. A silent sender stays silent through every connection it
-            // has, and two edited copies of opposite waves are still exactly
-            // opposite when they meet in the pool.
-            const editRe = weightRe + biasRe;
-            const editIm = weightIm + biasIm;
-            let editedRe = editRe * inRe - editIm * inIm;
-            let editedIm = editRe * inIm + editIm * inRe;
+              // The weight and the bias MAKE A WAVE, and that wave multiplies
+              // the sender's.
+              //
+              // This used to be `weight * wave + bias` -- the numeric step's
+              // shape, x*w + b, borrowed for the wave. It is the wrong shape
+              // here. On the numeric side the bias is what a connection
+              // contributes with nothing arriving; on the wave side there is no
+              // such thing, because a wave with nothing arriving is not a small
+              // wave, it is no wave. Adding a bias gave every connection a
+              // standing wave of its own that no sender could cancel, and a
+              // standing wave that cannot be cancelled is exactly what
+              // interference is not.
+              //
+              // So the two combined numbers become one editing wave, added the
+              // same way the weights and biases were each combined, and the
+              // edit is a pure complex multiply: amplitudes multiply, phases
+              // add. A silent sender stays silent through every connection it
+              // has, and two edited copies of opposite waves are still exactly
+              // opposite when they meet in the pool.
+              const editRe = weightRe + biasRe;
+              const editIm = weightIm + biasIm;
+              let editedRe = editRe * inRe - editIm * inIm;
+              let editedIm = editRe * inIm + editIm * inRe;
 
-            // ...and its shift weight, reaching across to the neighbouring
-            // frequency in the shared pool the way connShift reaches across to
-            // the neighbouring dimension. Zero on a fresh network, so it
-            // contributes nothing until learning gives it a reason to.
-            const shiftWeight = connWaveShift[editRow + k];
-            if (shiftWeight !== 0) {
-              const sourceBin = waveBin[k];
-              const neighbour = sourceBin === 0 ? WAVE_BINS - 1 : sourceBin - 1;
-              editedRe += shiftWeight * prevPoolRe[neighbour];
-              editedIm += shiftWeight * prevPoolIm[neighbour];
-            }
+              // ...and its shift weight, reaching across to the neighbouring
+              // frequency in the shared pool the way connShift reaches across to
+              // the neighbouring dimension. Zero on a fresh network, so it
+              // contributes nothing until learning gives it a reason to.
+              const shiftWeight = connWaveShift[editRow + k];
+              if (shiftWeight !== 0) {
+                const sourceBin = waveBin[k];
+                const neighbour = sourceBin === 0 ? WAVE_BINS - 1 : sourceBin - 1;
+                editedRe += shiftWeight * prevPoolRe[neighbour];
+                editedIm += shiftWeight * prevPoolIm[neighbour];
+              }
 
-            // The receiving neuron MULTIPLIES the waves coming into it.
-            //
-            // Adding them was the numeric side's habit again. Multiplying is
-            // what one wave does to another: amplitudes multiply and phases
-            // add, so a connection that turns a wave turns everything that
-            // reaches this neuron through it.
-            //
-            // Two things make the literal product unusable in an
-            // all-connected mesh, and both are handled here rather than
-            // pretended away:
-            //
-            //   A silent sender would annihilate everything. Zero times
-            //   anything is zero, and on a fresh network most neurons have no
-            //   wave yet, so one silent connection would leave the whole mesh
-            //   permanently silent. Senders with no wave are skipped -- they
-            //   contribute nothing, which is what having nothing to say
-            //   should mean.
-            //
-            //   The magnitude would vanish or explode with neuron count. Sixty
-            //   connections each around 0.5 multiply to 1e-19. So the
-            //   magnitudes are combined as a GEOMETRIC mean -- the nth root of
-            //   the product -- which is to multiplication exactly what the
-            //   mean is to addition, and is the same rule the rest of this
-            //   file already follows for every network-wide combination.
-            //
-            // The running product is kept at unit magnitude and the size
-            // carried separately in logs, so it cannot underflow on the way.
-            const mag = Math.sqrt(editedRe * editedRe + editedIm * editedIm);
-            if (mag > 0) {
-              heardLogMag += Math.log(mag);
-              const ur = editedRe / mag;
-              const ui = editedIm / mag;
-              const nr = heardRe * ur - heardIm * ui;
-              heardIm = heardRe * ui + heardIm * ur;
-              heardRe = nr;
-              heardCount++;
+              // The receiving neuron MULTIPLIES the waves coming into it.
+              //
+              // Adding them was the numeric side's habit again. Multiplying is
+              // what one wave does to another: amplitudes multiply and phases
+              // add, so a connection that turns a wave turns everything that
+              // reaches this neuron through it.
+              //
+              // Two things make the literal product unusable in an
+              // all-connected mesh, and both are handled here rather than
+              // pretended away:
+              //
+              //   A silent sender would annihilate everything. Zero times
+              //   anything is zero, and on a fresh network most neurons have no
+              //   wave yet, so one silent connection would leave the whole mesh
+              //   permanently silent. Senders with no wave are skipped -- they
+              //   contribute nothing, which is what having nothing to say
+              //   should mean.
+              //
+              //   The magnitude would vanish or explode with neuron count. Sixty
+              //   connections each around 0.5 multiply to 1e-19. So the
+              //   magnitudes are combined as a GEOMETRIC mean -- the nth root of
+              //   the product -- which is to multiplication exactly what the
+              //   mean is to addition, and is the same rule the rest of this
+              //   file already follows for every network-wide combination.
+              //
+              // The running product is kept at unit magnitude and the size
+              // carried separately in logs, so it cannot underflow on the way.
+              const mag = Math.sqrt(editedRe * editedRe + editedIm * editedIm);
+              if (mag > 0) {
+                heardLogMag += Math.log(mag);
+                const ur = editedRe / mag;
+                const ui = editedIm / mag;
+                const nr = heardRe * ur - heardIm * ui;
+                heardIm = heardRe * ui + heardIm * ur;
+                heardRe = nr;
+                heardCount++;
+              }
             }
           }
 
@@ -6800,74 +7025,81 @@ export class HyperDimensionalEngine {
 
         }
 
-        // Four dimensions at a time.
-        //
-        // modWeight and addWeight are indexed [i][k] with no dimension in
-        // them, so a loop with d outermost re-reads both N*N arrays once per
-        // dimension: at 336 neurons and 65 dimensions that is 29 MB of
-        // traffic per iteration for two 450 KB arrays, and the pass spends
-        // its time fetching the same weights again. Taking four dimensions
-        // per pass fetches them a quarter as often while every stream --
-        // the four state rows and the two weight rows -- stays sequential.
-        for (let d0 = 0; d0 < D; d0 += HYPER_DIM_TILE) {
-          const dEnd = d0 + HYPER_DIM_TILE <= D ? d0 + HYPER_DIM_TILE : D;
-          if (dEnd - d0 === HYPER_DIM_TILE) {
-            // The whole tile, with no per-element branch in the inner loop.
-            const r0 = stateViews[d0];
-            const r1 = stateViews[d0 + 1];
-            const r2 = stateViews[d0 + 2];
-            const r3 = stateViews[d0 + 3];
-            for (let h = 0; h < hyperCount; h++) {
-              const i = decided ? loopIndices[h] : h;
-              const varRow = i * N;
-              let m0 = 0, m1 = 0, m2 = 0, m3 = 0;
-              let o0 = 0, o1 = 0, o2 = 0, o3 = 0;
-              for (let k = 0; k < N; k++) {
-                const w = modWeight[varRow + k];
-                const a = addWeight[varRow + k];
-                const s0 = r0[k], s1 = r1[k], s2 = r2[k], s3 = r3[k];
-                m0 += s0 * w; o0 += s0 * a;
-                m1 += s1 * w; o1 += s1 * a;
-                m2 += s2 * w; o2 += s2 * a;
-                m3 += s3 * w; o3 += s3 * a;
+        // The same sums in Rust when the native kernels are loaded (see
+        // setHyperNativeKernels): identical results, several times faster.
+        if (hyperNative) {
+          hyperNative.hyperRows(this.allStates, modWeight, addWeight, gainRow, scaleRow, addRow,
+            decided ? loopIndices : null, hyperCount, N, D, hyperGain, hyperAdd, hyperScale);
+        } else {
+          // Four dimensions at a time.
+          //
+          // modWeight and addWeight are indexed [i][k] with no dimension in
+          // them, so a loop with d outermost re-reads both N*N arrays once per
+          // dimension: at 336 neurons and 65 dimensions that is 29 MB of
+          // traffic per iteration for two 450 KB arrays, and the pass spends
+          // its time fetching the same weights again. Taking four dimensions
+          // per pass fetches them a quarter as often while every stream --
+          // the four state rows and the two weight rows -- stays sequential.
+          for (let d0 = 0; d0 < D; d0 += HYPER_DIM_TILE) {
+            const dEnd = d0 + HYPER_DIM_TILE <= D ? d0 + HYPER_DIM_TILE : D;
+            if (dEnd - d0 === HYPER_DIM_TILE) {
+              // The whole tile, with no per-element branch in the inner loop.
+              const r0 = stateViews[d0];
+              const r1 = stateViews[d0 + 1];
+              const r2 = stateViews[d0 + 2];
+              const r3 = stateViews[d0 + 3];
+              for (let h = 0; h < hyperCount; h++) {
+                const i = decided ? loopIndices[h] : h;
+                const varRow = i * N;
+                let m0 = 0, m1 = 0, m2 = 0, m3 = 0;
+                let o0 = 0, o1 = 0, o2 = 0, o3 = 0;
+                for (let k = 0; k < N; k++) {
+                  const w = modWeight[varRow + k];
+                  const a = addWeight[varRow + k];
+                  const s0 = r0[k], s1 = r1[k], s2 = r2[k], s3 = r3[k];
+                  m0 += s0 * w; o0 += s0 * a;
+                  m1 += s1 * w; o1 += s1 * a;
+                  m2 += s2 * w; o2 += s2 * a;
+                  m3 += s3 * w; o3 += s3 * a;
+                }
+                const base = i * D + d0;
+                const say0 = m0 * invN, say1 = m1 * invN, say2 = m2 * invN, say3 = m3 * invN;
+                gainRow[base] = hyperGain * say0;
+                gainRow[base + 1] = hyperGain * say1;
+                gainRow[base + 2] = hyperGain * say2;
+                gainRow[base + 3] = hyperGain * say3;
+                // 1 when off, so off is untouched rather than scaled by
+                // something near 1.
+                scaleRow[base] = hyperScale === 0 ? 1 : hyperScale * say0;
+                scaleRow[base + 1] = hyperScale === 0 ? 1 : hyperScale * say1;
+                scaleRow[base + 2] = hyperScale === 0 ? 1 : hyperScale * say2;
+                scaleRow[base + 3] = hyperScale === 0 ? 1 : hyperScale * say3;
+                addRow[base] = hyperAdd * o0 * invN;
+                addRow[base + 1] = hyperAdd * o1 * invN;
+                addRow[base + 2] = hyperAdd * o2 * invN;
+                addRow[base + 3] = hyperAdd * o3 * invN;
               }
-              const base = i * D + d0;
-              const say0 = m0 * invN, say1 = m1 * invN, say2 = m2 * invN, say3 = m3 * invN;
-              gainRow[base] = hyperGain * say0;
-              gainRow[base + 1] = hyperGain * say1;
-              gainRow[base + 2] = hyperGain * say2;
-              gainRow[base + 3] = hyperGain * say3;
-              // 1 when off, so off is untouched rather than scaled by
-              // something near 1.
-              scaleRow[base] = hyperScale === 0 ? 1 : hyperScale * say0;
-              scaleRow[base + 1] = hyperScale === 0 ? 1 : hyperScale * say1;
-              scaleRow[base + 2] = hyperScale === 0 ? 1 : hyperScale * say2;
-              scaleRow[base + 3] = hyperScale === 0 ? 1 : hyperScale * say3;
-              addRow[base] = hyperAdd * o0 * invN;
-              addRow[base + 1] = hyperAdd * o1 * invN;
-              addRow[base + 2] = hyperAdd * o2 * invN;
-              addRow[base + 3] = hyperAdd * o3 * invN;
+              continue;
             }
-            continue;
-          }
-          // The leftover dimensions, one at a time.
-          for (let d = d0; d < dEnd; d++) {
-            const row = stateViews[d];
-            for (let h = 0; h < hyperCount; h++) {
-              const i = decided ? loopIndices[h] : h;
-              const varRow = i * N;
-              let modulation = 0;
-              let offset = 0;
-              for (let k = 0; k < N; k++) {
-                const state = row[k];
-                modulation += state * modWeight[varRow + k];
-                offset += state * addWeight[varRow + k];
+            // The leftover dimensions, one at a time.
+            for (let d = d0; d < dEnd; d++) {
+              const row = stateViews[d];
+              for (let h = 0; h < hyperCount; h++) {
+                const i = decided ? loopIndices[h] : h;
+                const varRow = i * N;
+                let modulation = 0;
+                let offset = 0;
+                for (let k = 0; k < N; k++) {
+                  const state = row[k];
+                  modulation += state * modWeight[varRow + k];
+                  offset += state * addWeight[varRow + k];
+                }
+                const say = modulation * invN;
+                const at = i * D + d;
+                gainRow[at] = hyperGain * say;
+                scaleRow[at] = hyperScale === 0 ? 1 : hyperScale * say;
+                addRow[at] = hyperAdd * offset * invN;
               }
-              const say = modulation * invN;
-              const at = i * D + d;
-              gainRow[at] = hyperGain * say;
-              scaleRow[at] = hyperScale === 0 ? 1 : hyperScale * say;
-              addRow[at] = hyperAdd * offset * invN;
             }
           }
         }
@@ -6907,7 +7139,15 @@ export class HyperDimensionalEngine {
 
       // Handle non-driven neurons using loop-swapping to hoist dimension/state/weight views
       // BOLT OPTIMIZATION: Fast branch-free path when vale gating is inactive (the common case).
-      if (!hasVale) {
+      if (!hasVale && hyperNative) {
+        // The loop below, in Rust (native/hyper.rs): the same sums in the same
+        // order, the same stored states. It returns the running energy total
+        // with every new state's content energy added, as the loop does.
+        currentTotalContentEnergy = hyperNative.numericUpdate(this.allStates, connDiag, connShift, bias,
+          usesConnectionBias ? connBiasRowSum : null, scaleRow, gainRow, addRow, meanRow, waveTermRow,
+          nextStates, firingDrive, loopIndices, loopCount, N, D, strength, invConnN, recordDrive ? 1 : 0,
+          currentTotalContentEnergy);
+      } else if (!hasVale) {
         // Neuron outer, dimension inner. connDiag and connShift are laid out
         // [receiver][dimension][sender], so this walks both straight through
         // memory, one receiver's block after another. With dimension outer
@@ -7327,257 +7567,266 @@ export class HyperDimensionalEngine {
     const deltaSums = this.deltaSumsScratch;
     deltaSums.fill(0);
 
-    // Keep i as outer loop and d as middle loop to ensure perfect sequential cache-friendly access to connDiag/connShift
-    for (let i = 0; i < N; i++) {
-      const rate = rates[i];
-      // With thresholds on, a neuron with a zero rate (held, or silent this
-      // tick) has nothing to update: every term below is a multiple of the rate,
-      // so the whole sweep over its N * D connections would add zero. Skipped
-      // only then, so with thresholds off this loop is exactly what it was.
-      if (skipIdle && rate === 0) continue;
-      const si = this.neurons[i].state;
-      let deltaSum = 0;
+    if (hyperNative?.ojaLearn) {
+      // The two loops below in Rust (native/hyper.rs oja_learn): the same
+      // update, the same order, the same stored weights and delta sums.
+      const own = this.selfStatesScratch.length === N * D ? this.selfStatesScratch : (this.selfStatesScratch = new Float32Array(N * D));
+      for (let i = 0; i < N; i++) own.set(this.neurons[i].state.subarray(0, D), i * D);
+      hyperNative.ojaLearn(this.allStates, own, connDiag, connShift, rates, deltaSums, N, D, skipIdle ? 1 : 0);
+    } else {
+      // Keep i as outer loop and d as middle loop to ensure perfect sequential cache-friendly access to connDiag/connShift
+      for (let i = 0; i < N; i++) {
+        const rate = rates[i];
+        // With thresholds on, a neuron with a zero rate (held, or silent this
+        // tick) has nothing to update: every term below is a multiple of the rate,
+        // so the whole sweep over its N * D connections would add zero. Skipped
+        // only then, so with thresholds off this loop is exactly what it was.
+        if (skipIdle && rate === 0) continue;
+        const si = this.neurons[i].state;
+        let deltaSum = 0;
 
-      for (let d = 0; d < D; d++) {
-        const sjRow = stateViews[d];
-        const srcD = (d - 1 + D) % D;
-        const sjShiftRow = stateViews[srcD];
+        for (let d = 0; d < D; d++) {
+          const sjRow = stateViews[d];
+          const srcD = (d - 1 + D) % D;
+          const sjShiftRow = stateViews[srcD];
 
-        const sid = si[d];
-        const rateSid = rate * sid;
-        // Oja's term. Plain Hebb (w += rate*s_i*s_j) only ever GROWS a weight
-        // whose two ends agree, and in an all-connected mesh that is a runaway:
-        // bigger weights -> bigger sums into tanh -> states pinned at +-1 ->
-        // the two ends agree perfectly and forever -> bigger weights. Measured,
-        // 96% of neurons saturated within 10-40 learning ticks at every
-        // learning rate tried (0.005 through 0.08; a lower rate only delayed
-        // it), and a saturated mesh represents nothing -- every region
-        // responded 1.0000 to every input, including inputs it had never seen.
-        //
-        // Subtracting rate*s_i^2*w is the standard local fix: it is still
-        // Hebbian and still only reads the two ends of the connection, but a
-        // weight stops growing once the receiver is loud, so the row settles
-        // at a finite length instead of running to the clamp.
-        const ojaDecay = rate * sid * sid;
-        const rowOffset = (i * D + d) * N;
+          const sid = si[d];
+          const rateSid = rate * sid;
+          // Oja's term. Plain Hebb (w += rate*s_i*s_j) only ever GROWS a weight
+          // whose two ends agree, and in an all-connected mesh that is a runaway:
+          // bigger weights -> bigger sums into tanh -> states pinned at +-1 ->
+          // the two ends agree perfectly and forever -> bigger weights. Measured,
+          // 96% of neurons saturated within 10-40 learning ticks at every
+          // learning rate tried (0.005 through 0.08; a lower rate only delayed
+          // it), and a saturated mesh represents nothing -- every region
+          // responded 1.0000 to every input, including inputs it had never seen.
+          //
+          // Subtracting rate*s_i^2*w is the standard local fix: it is still
+          // Hebbian and still only reads the two ends of the connection, but a
+          // weight stops growing once the receiver is loud, so the row settles
+          // at a finite length instead of running to the clamp.
+          const ojaDecay = rate * sid * sid;
+          const rowOffset = (i * D + d) * N;
 
-        // Unroll j loop from 0 to i by 4x manually with sequential index offsets
-        let j = 0;
-        const limit1 = i - 3;
-        let wdIdx = rowOffset;
-        for (; j < limit1; j += 4) {
-          const oldWd0 = connDiag[wdIdx];
-          const valWd0 = oldWd0 + rateSid * sjRow[j] - ojaDecay * oldWd0;
-          const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
-          connDiag[wdIdx] = newWd0;
-          const diffWd0 = newWd0 - oldWd0;
-          deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
+          // Unroll j loop from 0 to i by 4x manually with sequential index offsets
+          let j = 0;
+          const limit1 = i - 3;
+          let wdIdx = rowOffset;
+          for (; j < limit1; j += 4) {
+            const oldWd0 = connDiag[wdIdx];
+            const valWd0 = oldWd0 + rateSid * sjRow[j] - ojaDecay * oldWd0;
+            const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
+            connDiag[wdIdx] = newWd0;
+            const diffWd0 = newWd0 - oldWd0;
+            deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
 
-          const oldWs0 = connShift[wdIdx];
-          const valWs0 = oldWs0 + rateSid * sjShiftRow[j] - ojaDecay * oldWs0;
-          const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
-          connShift[wdIdx] = newWs0;
-          const diffWs0 = newWs0 - oldWs0;
-          deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
+            const oldWs0 = connShift[wdIdx];
+            const valWs0 = oldWs0 + rateSid * sjShiftRow[j] - ojaDecay * oldWs0;
+            const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
+            connShift[wdIdx] = newWs0;
+            const diffWs0 = newWs0 - oldWs0;
+            deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
 
-          const oldWd1 = connDiag[wdIdx + 1];
-          const valWd1 = oldWd1 + rateSid * sjRow[j + 1] - ojaDecay * oldWd1;
-          const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
-          connDiag[wdIdx + 1] = newWd1;
-          const diffWd1 = newWd1 - oldWd1;
-          deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
+            const oldWd1 = connDiag[wdIdx + 1];
+            const valWd1 = oldWd1 + rateSid * sjRow[j + 1] - ojaDecay * oldWd1;
+            const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
+            connDiag[wdIdx + 1] = newWd1;
+            const diffWd1 = newWd1 - oldWd1;
+            deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
 
-          const oldWs1 = connShift[wdIdx + 1];
-          const valWs1 = oldWs1 + rateSid * sjShiftRow[j + 1] - ojaDecay * oldWs1;
-          const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
-          connShift[wdIdx + 1] = newWs1;
-          const diffWs1 = newWs1 - oldWs1;
-          deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
+            const oldWs1 = connShift[wdIdx + 1];
+            const valWs1 = oldWs1 + rateSid * sjShiftRow[j + 1] - ojaDecay * oldWs1;
+            const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
+            connShift[wdIdx + 1] = newWs1;
+            const diffWs1 = newWs1 - oldWs1;
+            deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
 
-          const oldWd2 = connDiag[wdIdx + 2];
-          const valWd2 = oldWd2 + rateSid * sjRow[j + 2] - ojaDecay * oldWd2;
-          const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
-          connDiag[wdIdx + 2] = newWd2;
-          const diffWd2 = newWd2 - oldWd2;
-          deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
+            const oldWd2 = connDiag[wdIdx + 2];
+            const valWd2 = oldWd2 + rateSid * sjRow[j + 2] - ojaDecay * oldWd2;
+            const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
+            connDiag[wdIdx + 2] = newWd2;
+            const diffWd2 = newWd2 - oldWd2;
+            deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
 
-          const oldWs2 = connShift[wdIdx + 2];
-          const valWs2 = oldWs2 + rateSid * sjShiftRow[j + 2] - ojaDecay * oldWs2;
-          const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
-          connShift[wdIdx + 2] = newWs2;
-          const diffWs2 = newWs2 - oldWs2;
-          deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
+            const oldWs2 = connShift[wdIdx + 2];
+            const valWs2 = oldWs2 + rateSid * sjShiftRow[j + 2] - ojaDecay * oldWs2;
+            const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
+            connShift[wdIdx + 2] = newWs2;
+            const diffWs2 = newWs2 - oldWs2;
+            deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
 
-          const oldWd3 = connDiag[wdIdx + 3];
-          const valWd3 = oldWd3 + rateSid * sjRow[j + 3] - ojaDecay * oldWd3;
-          const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
-          connDiag[wdIdx + 3] = newWd3;
-          const diffWd3 = newWd3 - oldWd3;
-          deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
+            const oldWd3 = connDiag[wdIdx + 3];
+            const valWd3 = oldWd3 + rateSid * sjRow[j + 3] - ojaDecay * oldWd3;
+            const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
+            connDiag[wdIdx + 3] = newWd3;
+            const diffWd3 = newWd3 - oldWd3;
+            deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
 
-          const oldWs3 = connShift[wdIdx + 3];
-          const valWs3 = oldWs3 + rateSid * sjShiftRow[j + 3] - ojaDecay * oldWs3;
-          const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
-          connShift[wdIdx + 3] = newWs3;
-          const diffWs3 = newWs3 - oldWs3;
-          deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
+            const oldWs3 = connShift[wdIdx + 3];
+            const valWs3 = oldWs3 + rateSid * sjShiftRow[j + 3] - ojaDecay * oldWs3;
+            const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
+            connShift[wdIdx + 3] = newWs3;
+            const diffWs3 = newWs3 - oldWs3;
+            deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
 
-          wdIdx += 4;
+            wdIdx += 4;
+          }
+          for (; j < i; j++) {
+            const oldWd = connDiag[wdIdx];
+            const valWd = oldWd + rateSid * sjRow[j] - ojaDecay * oldWd;
+            const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
+            connDiag[wdIdx] = newWd;
+            const diffWd = newWd - oldWd;
+            deltaSum += diffWd < 0 ? -diffWd : diffWd;
+
+            const oldWs = connShift[wdIdx];
+            const valWs = oldWs + rateSid * sjShiftRow[j] - ojaDecay * oldWs;
+            const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
+            connShift[wdIdx] = newWs;
+            const diffWs = newWs - oldWs;
+            deltaSum += diffWs < 0 ? -diffWs : diffWs;
+            wdIdx++;
+          }
+
+          // Unroll j loop from i + 1 to N by 4x manually with sequential index offsets
+          let j2 = i + 1;
+          const limit2 = N - 3;
+          let wdIdx2 = rowOffset + j2;
+          for (; j2 < limit2; j2 += 4) {
+            const oldWd0 = connDiag[wdIdx2];
+            const valWd0 = oldWd0 + rateSid * sjRow[j2] - ojaDecay * oldWd0;
+            const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
+            connDiag[wdIdx2] = newWd0;
+            const diffWd0 = newWd0 - oldWd0;
+            deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
+
+            const oldWs0 = connShift[wdIdx2];
+            const valWs0 = oldWs0 + rateSid * sjShiftRow[j2] - ojaDecay * oldWs0;
+            const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
+            connShift[wdIdx2] = newWs0;
+            const diffWs0 = newWs0 - oldWs0;
+            deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
+
+            const oldWd1 = connDiag[wdIdx2 + 1];
+            const valWd1 = oldWd1 + rateSid * sjRow[j2 + 1] - ojaDecay * oldWd1;
+            const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
+            connDiag[wdIdx2 + 1] = newWd1;
+            const diffWd1 = newWd1 - oldWd1;
+            deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
+
+            const oldWs1 = connShift[wdIdx2 + 1];
+            const valWs1 = oldWs1 + rateSid * sjShiftRow[j2 + 1] - ojaDecay * oldWs1;
+            const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
+            connShift[wdIdx2 + 1] = newWs1;
+            const diffWs1 = newWs1 - oldWs1;
+            deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
+
+            const oldWd2 = connDiag[wdIdx2 + 2];
+            const valWd2 = oldWd2 + rateSid * sjRow[j2 + 2] - ojaDecay * oldWd2;
+            const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
+            connDiag[wdIdx2 + 2] = newWd2;
+            const diffWd2 = newWd2 - oldWd2;
+            deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
+
+            const oldWs2 = connShift[wdIdx2 + 2];
+            const valWs2 = oldWs2 + rateSid * sjShiftRow[j2 + 2] - ojaDecay * oldWs2;
+            const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
+            connShift[wdIdx2 + 2] = newWs2;
+            const diffWs2 = newWs2 - oldWs2;
+            deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
+
+            const oldWd3 = connDiag[wdIdx2 + 3];
+            const valWd3 = oldWd3 + rateSid * sjRow[j2 + 3] - ojaDecay * oldWd3;
+            const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
+            connDiag[wdIdx2 + 3] = newWd3;
+            const diffWd3 = newWd3 - oldWd3;
+            deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
+
+            const oldWs3 = connShift[wdIdx2 + 3];
+            const valWs3 = oldWs3 + rateSid * sjShiftRow[j2 + 3] - ojaDecay * oldWs3;
+            const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
+            connShift[wdIdx2 + 3] = newWs3;
+            const diffWs3 = newWs3 - oldWs3;
+            deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
+
+            wdIdx2 += 4;
+          }
+          for (; j2 < N; j2++) {
+            const oldWd = connDiag[wdIdx2];
+            const valWd = oldWd + rateSid * sjRow[j2] - ojaDecay * oldWd;
+            const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
+            connDiag[wdIdx2] = newWd;
+            const diffWd = newWd - oldWd;
+            deltaSum += diffWd < 0 ? -diffWd : diffWd;
+
+            const oldWs = connShift[wdIdx2];
+            const valWs = oldWs + rateSid * sjShiftRow[j2] - ojaDecay * oldWs;
+            const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
+            connShift[wdIdx2] = newWs;
+            const diffWs = newWs - oldWs;
+            deltaSum += diffWs < 0 ? -diffWs : diffWs;
+            wdIdx2++;
+          }
         }
-        for (; j < i; j++) {
-          const oldWd = connDiag[wdIdx];
-          const valWd = oldWd + rateSid * sjRow[j] - ojaDecay * oldWd;
-          const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
-          connDiag[wdIdx] = newWd;
-          const diffWd = newWd - oldWd;
-          deltaSum += diffWd < 0 ? -diffWd : diffWd;
 
-          const oldWs = connShift[wdIdx];
-          const valWs = oldWs + rateSid * sjShiftRow[j] - ojaDecay * oldWs;
-          const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
-          connShift[wdIdx] = newWs;
-          const diffWs = newWs - oldWs;
-          deltaSum += diffWs < 0 ? -diffWs : diffWs;
-          wdIdx++;
-        }
+        deltaSums[i] = deltaSum;
+      }
 
-        // Unroll j loop from i + 1 to N by 4x manually with sequential index offsets
-        let j2 = i + 1;
-        const limit2 = N - 3;
-        let wdIdx2 = rowOffset + j2;
-        for (; j2 < limit2; j2 += 4) {
-          const oldWd0 = connDiag[wdIdx2];
-          const valWd0 = oldWd0 + rateSid * sjRow[j2] - ojaDecay * oldWd0;
-          const newWd0 = valWd0 < -2 ? -2 : (valWd0 > 2 ? 2 : valWd0);
-          connDiag[wdIdx2] = newWd0;
-          const diffWd0 = newWd0 - oldWd0;
-          deltaSum += diffWd0 < 0 ? -diffWd0 : diffWd0;
-
-          const oldWs0 = connShift[wdIdx2];
-          const valWs0 = oldWs0 + rateSid * sjShiftRow[j2] - ojaDecay * oldWs0;
-          const newWs0 = valWs0 < -2 ? -2 : (valWs0 > 2 ? 2 : valWs0);
-          connShift[wdIdx2] = newWs0;
-          const diffWs0 = newWs0 - oldWs0;
-          deltaSum += diffWs0 < 0 ? -diffWs0 : diffWs0;
-
-          const oldWd1 = connDiag[wdIdx2 + 1];
-          const valWd1 = oldWd1 + rateSid * sjRow[j2 + 1] - ojaDecay * oldWd1;
-          const newWd1 = valWd1 < -2 ? -2 : (valWd1 > 2 ? 2 : valWd1);
-          connDiag[wdIdx2 + 1] = newWd1;
-          const diffWd1 = newWd1 - oldWd1;
-          deltaSum += diffWd1 < 0 ? -diffWd1 : diffWd1;
-
-          const oldWs1 = connShift[wdIdx2 + 1];
-          const valWs1 = oldWs1 + rateSid * sjShiftRow[j2 + 1] - ojaDecay * oldWs1;
-          const newWs1 = valWs1 < -2 ? -2 : (valWs1 > 2 ? 2 : valWs1);
-          connShift[wdIdx2 + 1] = newWs1;
-          const diffWs1 = newWs1 - oldWs1;
-          deltaSum += diffWs1 < 0 ? -diffWs1 : diffWs1;
-
-          const oldWd2 = connDiag[wdIdx2 + 2];
-          const valWd2 = oldWd2 + rateSid * sjRow[j2 + 2] - ojaDecay * oldWd2;
-          const newWd2 = valWd2 < -2 ? -2 : (valWd2 > 2 ? 2 : valWd2);
-          connDiag[wdIdx2 + 2] = newWd2;
-          const diffWd2 = newWd2 - oldWd2;
-          deltaSum += diffWd2 < 0 ? -diffWd2 : diffWd2;
-
-          const oldWs2 = connShift[wdIdx2 + 2];
-          const valWs2 = oldWs2 + rateSid * sjShiftRow[j2 + 2] - ojaDecay * oldWs2;
-          const newWs2 = valWs2 < -2 ? -2 : (valWs2 > 2 ? 2 : valWs2);
-          connShift[wdIdx2 + 2] = newWs2;
-          const diffWs2 = newWs2 - oldWs2;
-          deltaSum += diffWs2 < 0 ? -diffWs2 : diffWs2;
-
-          const oldWd3 = connDiag[wdIdx2 + 3];
-          const valWd3 = oldWd3 + rateSid * sjRow[j2 + 3] - ojaDecay * oldWd3;
-          const newWd3 = valWd3 < -2 ? -2 : (valWd3 > 2 ? 2 : valWd3);
-          connDiag[wdIdx2 + 3] = newWd3;
-          const diffWd3 = newWd3 - oldWd3;
-          deltaSum += diffWd3 < 0 ? -diffWd3 : diffWd3;
-
-          const oldWs3 = connShift[wdIdx2 + 3];
-          const valWs3 = oldWs3 + rateSid * sjShiftRow[j2 + 3] - ojaDecay * oldWs3;
-          const newWs3 = valWs3 < -2 ? -2 : (valWs3 > 2 ? 2 : valWs3);
-          connShift[wdIdx2 + 3] = newWs3;
-          const diffWs3 = newWs3 - oldWs3;
-          deltaSum += diffWs3 < 0 ? -diffWs3 : diffWs3;
-
-          wdIdx2 += 4;
-        }
-        for (; j2 < N; j2++) {
-          const oldWd = connDiag[wdIdx2];
-          const valWd = oldWd + rateSid * sjRow[j2] - ojaDecay * oldWd;
-          const newWd = valWd < -2 ? -2 : (valWd > 2 ? 2 : valWd);
-          connDiag[wdIdx2] = newWd;
-          const diffWd = newWd - oldWd;
-          deltaSum += diffWd < 0 ? -diffWd : diffWd;
-
-          const oldWs = connShift[wdIdx2];
-          const valWs = oldWs + rateSid * sjShiftRow[j2] - ojaDecay * oldWs;
-          const newWs = valWs < -2 ? -2 : (valWs > 2 ? 2 : valWs);
-          connShift[wdIdx2] = newWs;
-          const diffWs = newWs - oldWs;
-          deltaSum += diffWs < 0 ? -diffWs : diffWs;
-          wdIdx2++;
+      // Hold every weight ROW to unit length.
+      //
+      // Oja's per-weight decay is the right shape but it only normalises a row
+      // when the receiver is linear, and these receivers are tanh: s_i is the
+      // squashed output, not the sum that produced it, so the property it
+      // relies on does not hold and the row is free to keep growing in the
+      // direction learning keeps pushing it. That is what still saturated a
+      // long-lived mesh -- an aligned row of N weights each near 1 puts
+      // something of order N into tanh, every neuron pins at +-1, and every
+      // region then answers the same number to every input.
+      //
+      // Measured before this: separation between an input a region was trained
+      // on and one nothing had seen fell from 0.0152 to 0.0071 as the mesh
+      // saturated, while the absolute responses ballooned to 0.79. The
+      // capability-gap signal is exactly that separation, so a long-running
+      // agent quietly lost the ability to notice it was missing something.
+      //
+      // Normalising the row makes |sum| <= ||w||*||s|| = ||s|| by
+      // Cauchy-Schwarz, which with the 1/sqrt(N) already on the sum is O(1) for
+      // any neuron count. Only rows that have OVERGROWN are pulled back, so a
+      // fresh or lightly-trained network is left exactly as it was.
+      for (let i = 0; i < N; i++) {
+        // Only where learning is actually happening. Rescaling the row of a
+        // neuron pinned to a zero learning rate would move weights that are
+        // supposed to be frozen -- normalisation is part of the learning step,
+        // not something done to the network behind it.
+        if (rates[i] === 0) continue;
+        for (let d = 0; d < D; d++) {
+          const rowOffset = (i * D + d) * N;
+          let normDiag = 0;
+          let normShift = 0;
+          for (let j = 0; j < N; j++) {
+            const wd = connDiag[rowOffset + j];
+            const ws = connShift[rowOffset + j];
+            normDiag += wd * wd;
+            normShift += ws * ws;
+          }
+          if (normDiag > 1) {
+            const k = 1 / Math.sqrt(normDiag);
+            for (let j = 0; j < N; j++) connDiag[rowOffset + j] *= k;
+          }
+          if (normShift > 1) {
+            const k = 1 / Math.sqrt(normShift);
+            for (let j = 0; j < N; j++) connShift[rowOffset + j] *= k;
+          }
         }
       }
 
-      deltaSums[i] = deltaSum;
+      // Everything the hyperdimensional term introduced has to learn too. A
+      // per-connection bias that never moves is a constant; a per-neuron
+      // modulation variable that never moves means every neuron says the same
+      // fixed thing about every connection forever, which is a fancy way of
+      // saying nothing.
     }
 
-    // Hold every weight ROW to unit length.
-    //
-    // Oja's per-weight decay is the right shape but it only normalises a row
-    // when the receiver is linear, and these receivers are tanh: s_i is the
-    // squashed output, not the sum that produced it, so the property it
-    // relies on does not hold and the row is free to keep growing in the
-    // direction learning keeps pushing it. That is what still saturated a
-    // long-lived mesh -- an aligned row of N weights each near 1 puts
-    // something of order N into tanh, every neuron pins at +-1, and every
-    // region then answers the same number to every input.
-    //
-    // Measured before this: separation between an input a region was trained
-    // on and one nothing had seen fell from 0.0152 to 0.0071 as the mesh
-    // saturated, while the absolute responses ballooned to 0.79. The
-    // capability-gap signal is exactly that separation, so a long-running
-    // agent quietly lost the ability to notice it was missing something.
-    //
-    // Normalising the row makes |sum| <= ||w||*||s|| = ||s|| by
-    // Cauchy-Schwarz, which with the 1/sqrt(N) already on the sum is O(1) for
-    // any neuron count. Only rows that have OVERGROWN are pulled back, so a
-    // fresh or lightly-trained network is left exactly as it was.
-    for (let i = 0; i < N; i++) {
-      // Only where learning is actually happening. Rescaling the row of a
-      // neuron pinned to a zero learning rate would move weights that are
-      // supposed to be frozen -- normalisation is part of the learning step,
-      // not something done to the network behind it.
-      if (rates[i] === 0) continue;
-      for (let d = 0; d < D; d++) {
-        const rowOffset = (i * D + d) * N;
-        let normDiag = 0;
-        let normShift = 0;
-        for (let j = 0; j < N; j++) {
-          const wd = connDiag[rowOffset + j];
-          const ws = connShift[rowOffset + j];
-          normDiag += wd * wd;
-          normShift += ws * ws;
-        }
-        if (normDiag > 1) {
-          const k = 1 / Math.sqrt(normDiag);
-          for (let j = 0; j < N; j++) connDiag[rowOffset + j] *= k;
-        }
-        if (normShift > 1) {
-          const k = 1 / Math.sqrt(normShift);
-          for (let j = 0; j < N; j++) connShift[rowOffset + j] *= k;
-        }
-      }
-    }
-
-    // Everything the hyperdimensional term introduced has to learn too. A
-    // per-connection bias that never moves is a constant; a per-neuron
-    // modulation variable that never moves means every neuron says the same
-    // fixed thing about every connection forever, which is a fancy way of
-    // saying nothing.
     if (this.config.connectionBias) this.learnConnectionBias(rates);
     if (this.config.hyperGain !== 0 || this.config.hyperAdd !== 0) this.learnNetworkVariables(rates);
     if (this.config.waveGain !== 0) {
@@ -8363,6 +8612,48 @@ const MAX_NEURON_ENERGY = 1;
 const ZIP_SETTLED_ITERATIONS = 2;
 /** Dimensions the hyperdimensional pass handles per sweep of the weights. */
 const HYPER_DIM_TILE = 4;
+
+/**
+ * Rust versions of settle()'s two hot loops (native/hyper.rs, through the
+ * Node-API addon). This file stays free of Node built-ins (see the header), so
+ * it never loads the addon itself: a Node-only caller installs it with
+ * setHyperNativeKernels() (models && skills/core/native-kernels.ts). Until then,
+ * and wherever the addon is missing, the TypeScript loops run.
+ */
+export interface HyperNativeKernels {
+  hyperRows(states: Float32Array, modWeight: Float32Array, addWeight: Float32Array, gain: Float32Array, scale: Float32Array,
+    add: Float32Array, which: Int32Array | null, count: number, n: number, d: number, hyperGain: number, hyperAdd: number, hyperScale: number): void;
+  numericUpdate(states: Float32Array, connDiag: Float32Array, connShift: Float32Array, bias: Float32Array,
+    connBiasRowSum: Float32Array | null, scale: Float32Array, gain: Float32Array, add: Float32Array, mean: Float32Array,
+    waveTerm: Float32Array, next: Float32Array, drive: Float64Array, which: Int32Array, count: number, n: number, d: number,
+    strength: number, invConnN: number, recordDrive: number, energy0: number): number;
+  /** applyWeightLearning's Oja update and row normalisation (absent in addons built before it). */
+  ojaLearn?(states: Float32Array, selfStates: Float32Array, connDiag: Float32Array, connShift: Float32Array,
+    rates: Float32Array, deltaSums: Float32Array, n: number, d: number, skipIdle: number): void;
+  /**
+   * The N*N part of settle()'s wave block: what each receiver hears along its
+   * connections, into out[4i..4i+4] (product re, im, sum of log magnitudes,
+   * count). Its log is the C library's: identical to Bun's Math.log, last-bit
+   * different from Node's for about one value in ten (absent in older addons).
+   */
+  waveHear?(prevWaveRe: Float32Array, prevWaveIm: Float32Array, connWaveGain: Float32Array, connWaveCos: Float32Array,
+    connWaveSin: Float32Array, senderGain: Float32Array, netWaveWeightRe: Float32Array, netWaveWeightIm: Float32Array,
+    netWaveBiasRe: Float32Array, netWaveBiasIm: Float32Array, connWaveBias: Float32Array, connWaveBiasIm: Float32Array,
+    connWaveShift: Float32Array, waveBin: Int32Array, prevPoolRe: Float32Array, prevPoolIm: Float32Array,
+    out: Float64Array, n: number, bins: number): void;
+}
+
+let hyperNative: HyperNativeKernels | null = null;
+
+/** Install (or with null remove) the Rust kernels for every HyperDimensionalEngine. */
+export function setHyperNativeKernels(kernels: HyperNativeKernels | null): void {
+  hyperNative = kernels;
+}
+
+/** Whether settle() is running its hot loops in Rust. */
+export function hyperNativeActive(): boolean {
+  return hyperNative !== null;
+}
 
 /** The wave the Zip Loop's bit neurons share. Its value does not matter; that all four share it does. */
 const ZIP_BIT_FREQUENCY = 0.25;

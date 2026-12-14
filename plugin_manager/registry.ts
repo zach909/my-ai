@@ -317,7 +317,10 @@ export class PluginRegistry {
     const intentToPlugins: Record<string, string[]> = {
       ...{
         command: ['tools', 'self-heal', 'terminal', 'file-system'],
-        creation: ['skill-maker', 'plugin-maker', 'wiki', 'file-system', 'browser'],
+        // Not skill-maker or plugin-maker: both answer ANY text (they always make something), so "write a haiku about
+        // rain" came back as a generated skill file instead of a haiku. dispatch() puts them back when the message
+        // names a skill, plugin or extension; skill-creation / extension-creation reach them directly.
+        creation: ['wiki', 'file-system', 'browser'],
         // skill-maker always succeeds (even on empty input, it returns a
         // usage message rather than null), so the generic "creation" bucket
         // above can never actually reach plugin-maker regardless of caller
@@ -470,7 +473,14 @@ export class PluginRegistry {
     // Scoring let file-system outrank skill-maker for any procedure that mentions a file, and
     // file-system answers with text rather than declining, so teaching the same "open the file,
     // parse each line, write the results" procedure twice produced "[FileSystem] ..." instead of a skill.
-    const ordered = (BINDING_INTENTS.has(intent) ? candidates : ranked.map(r => r.id)).filter(id => this.activePlugins.has(id));
+    // The two makers write files for any input at all, so outside their own intents they are only tried when the
+    // message names what they make. Ranked by words alone, "how do I make pasta?" reached plugin-maker and left a
+    // plugin called how-do-i-make-pasta on disk instead of an answer.
+    const lowerInput = input.toLowerCase();
+    const makerAllowed = (id: string): boolean =>
+      BINDING_INTENTS.has(intent)
+      || (id === 'plugin-maker' ? /\bplugins?\b|\bextensions?\b/.test(lowerInput) : id === 'skill-maker' ? /\bskills?\b/.test(lowerInput) : true);
+    const ordered = (BINDING_INTENTS.has(intent) ? candidates : ranked.map(r => r.id)).filter(id => this.activePlugins.has(id) && makerAllowed(id));
     this.lastRouting = ranked.slice(0, 5);
 
     // Only the best few are actually called. Scoring does not execute plugin
@@ -493,7 +503,10 @@ export class PluginRegistry {
       }
       try {
         const result = await plugin.onMessage?.(input);
-        if (result != null) {
+        // A plugin with no message handler of its own inherits BasePlugin's, which hands the message straight back:
+        // that is not an answer ("what is 12 times 7?" came back from Contacts as "[Plugin] what is 12 times 7?").
+        const echoed = typeof result === "string" && result.trim() === input.trim();
+        if (result != null && !echoed) {
           this.firePluginNeurons(pluginId);
           this.lastHandledBy = pluginId;
           // Learned only on a genuine success. A plugin returning null has

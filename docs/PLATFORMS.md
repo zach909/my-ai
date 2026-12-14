@@ -46,6 +46,10 @@ and the permissions each OS prompts for.
 | --- | --- | --- | --- | --- | --- | --- |
 | Chat | yes | yes | yes | yes | yes | yes |
 | Coding-agent workbench | yes | yes | yes | yes | yes | yes |
+| Agent tool harness | yes | yes | yes | yes | yes | yes |
+| Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
+| Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
+| Text chat basics | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
 | Auto route (effort, where to answer, how much network) | yes | yes | yes | yes | yes | yes |
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
@@ -55,6 +59,7 @@ and the permissions each OS prompts for.
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |
 | Reasoning engine | yes | yes | yes | yes | yes | yes |
+| Open brain | yes | yes | yes | no | partly | partly |
 | Skills | yes | yes | yes | yes | yes | yes |
 | App skills (the auto skill maker reads each app's commands) | yes | yes | yes | yes | yes | yes |
 | Plugins | yes | yes | yes | yes | yes | yes |
@@ -68,6 +73,7 @@ and the permissions each OS prompts for.
 | Remote access password | yes | yes | yes | no | partly | partly |
 | Accounts | yes | yes | yes | no | partly | partly |
 | Commons | yes | yes | yes | no | partly | partly |
+| Editor | yes | yes | yes | no | partly | partly |
 | Net maker, net skill maker and weight editor | yes | yes | yes | no | partly | partly |
 | Self-improvement | partly | partly | partly | no | partly | no |
 | Desktop control | partly | partly | partly | no | partly | no |
@@ -82,12 +88,15 @@ and the permissions each OS prompts for.
 | Chrome extension launcher | no | no | no | yes | no | no |
 | Versioning, release manifest, change-driven builds | yes | yes | yes | yes | yes | yes |
 | Root / system access | no | yes | no | no | no | no |
+| Flatpak-style Linux permissions | no | yes | no | no | no | no |
+| Block people | yes | yes | yes | yes | yes | yes |
 | All permissions | yes | yes | yes | no | partly | partly |
 | System permissions, multi-desktop, multi-mouse and multi-keyboard | no | partly | no | no | partly | no |
 | Terminal | yes | yes | yes | no | partly | partly |
 | Virtual workspaces | yes | yes | yes | yes | yes | yes |
 | Agent sandbox, with a tamper trap | yes | yes | yes | no | partly | partly |
 | Sandbox escape warning | yes | yes | yes | no | partly | partly |
+| Port skills and lanes | yes | yes | yes | yes | yes | yes |
 | Self-healing | yes | yes | yes | no | partly | partly |
 | Hive mind | yes | yes | yes | no | partly | partly |
 | AI monitor (judge agent) | yes | yes | yes | no | partly | partly |
@@ -95,6 +104,8 @@ and the permissions each OS prompts for.
 | Security model (the main model asks before it runs something) | yes | yes | yes | no | partly | partly |
 | Alignment protocol (kill switch) | yes | yes | yes | no | partly | partly |
 | Virtual laboratory | yes | yes | yes | no | no | no |
+| Researcher (the scientific method) | yes | yes | yes | yes | yes | yes |
+| Learn a task (research, report, install the skill) | yes | yes | yes | yes | yes | yes |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->
 

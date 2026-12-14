@@ -1,5 +1,5 @@
 /**
- * Computer access — the plug-in the GNOME and terminal/file layers hang off.
+ * Computer access — the plug-in the desktop (graphical) and terminal/file layers hang off.
  *
  * The two access modules (desktop-control.ts for the graphical half,
  * agent-workspace.ts for terminals and files) were real code with nothing
@@ -45,7 +45,7 @@ export class ComputerAccessPlugin extends BasePlugin {
     return this.workspaceInstance;
   }
 
-  /** The GNOME graphical half. */
+  /** The graphical half, on whatever desktop this is. */
   desktop(): DesktopControl {
     if (!this.desktopInstance) this.desktopInstance = new DesktopControl(sharedAccessManager());
     return this.desktopInstance;
@@ -87,7 +87,7 @@ export class ComputerAccessPlugin extends BasePlugin {
     return {
       commands: ["computer access", "access", "desktop probe", "probe"],
       verbs: ["turn", "disable", "enable", "grant", "revoke", "control", "observe"],
-      nouns: ["access", "permission", "capability", "desktop", "gnome", "window", "screen", "terminal", "switch"],
+      nouns: ["access", "permission", "capability", "desktop", "gnome", "kde", "window", "screen", "terminal", "switch"],
     };
   }
 
@@ -116,11 +116,11 @@ export class ComputerAccessPlugin extends BasePlugin {
     // Turning things off, in the words someone actually reaches for when they
     // want it to stop.
     const off = input.match(
-      /^(?:turn off|disable|stop|kill)\s+(?:the\s+)?(all|everything|computer|full|desktop|gnome|screen|terminal|files?|workspace)\s*(?:access)?$/i,
+      /^(?:turn off|disable|stop|kill)\s+(?:the\s+)?(all|everything|computer|full|desktop|gnome|kde|plasma|screen|terminal|files?|workspace)\s*(?:access)?$/i,
     );
     if (off) {
       const word = off[1].toLowerCase();
-      const name: AccessSwitch = /desktop|gnome|screen/.test(word)
+      const name: AccessSwitch = /desktop|gnome|kde|plasma|screen/.test(word)
         ? "desktop"
         : /terminal|file|workspace/.test(word)
           ? "workspace"

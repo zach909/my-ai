@@ -1,0 +1,612 @@
+/**
+ * The open brain: an open-weights language model that writes NeuroClaw's chat
+ * replies, run entirely by this repository's own code on this computer.
+ *
+ * The owner asked for it on 2026-12-05 ("replace the agent with an open source
+ * model ... use the weights ... in my framework"), after it was clear the
+ * mesh alone will not hold a useful conversation. The mesh, memory, curiosity,
+ * the researcher and everything else keep running around it exactly as
+ * before (llm.js still runs THORNS, the UnifiedBrain forward pass, RLM and
+ * self-extension memory on every message); only the words of the reply come
+ * from here instead of the Zip Loop's output folder.
+ *
+ * What is third-party: the model's WEIGHTS (numbers, Apache-2.0, published by
+ * the Qwen team). What is not: every line that reads, converts and runs them
+ * (gguf.ts, text-weights.ts, tokenizer.ts, kernel.ts, pool.ts, model.ts).
+ * Nothing is installed; no model runner is used.
+ *
+ * Getting the weights: the first time chat needs them (or `bun scripts/open-model.mjs fetch`),
+ * the model file is downloaded from Hugging Face over HTTPS with the runtime's
+ * own fetch(), converted into text files (text-weights.ts) under
+ * ~/.neuroclaw/open-models/<id>/, and the download is deleted. Nothing goes in
+ * git. No browser is opened at any point. Until the weights are ready, chat
+ * answers the way it always did.
+ *
+ * Settings (environment):
+ *   NEUROCLAW_OPEN_MODEL           off | kimi-best (default: the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
+ *   NEUROCLAW_OPEN_MODEL_DOWNLOAD  0 = never download by itself (use the fetch command)
+ *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
+ *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
+ */
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, createWriteStream, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
+import { isModelFolder } from "./text-weights.js";
+import type { ChatTurn } from "./chat-format.js";
+
+export interface CatalogEntry {
+  id: string;
+  title: string;
+  url: string;
+  bytes: number;
+  licence: string;
+  about: string;
+}
+
+/** Models this runner is known to run correctly, smallest first. */
+export const CATALOG: CatalogEntry[] = [
+  {
+    id: "qwen3-0.6b",
+    title: "Qwen3 0.6B",
+    url: "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf",
+    bytes: 639446688,
+    licence: "Apache-2.0",
+    about: "600M weights. About 0.9 GB of text weights, ~0.7 GB of memory. Fast on any recent CPU.",
+  },
+  {
+    id: "qwen3-1.7b",
+    title: "Qwen3 1.7B",
+    url: "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf",
+    bytes: 1834426016,
+    licence: "Apache-2.0",
+    about: "1.7B weights. Noticeably smarter, about 3x slower; ~2 GB of memory.",
+  },
+];
+
+/** Qwen: only when asked for by name (NEUROCLAW_OPEN_MODEL=qwen3-0.6b). Kimi is the AI (Zach, Dec 12). */
+export const DEFAULT_MODEL = "qwen3-0.6b";
+/**
+ * The default with nothing configured and no Kimi got yet: the best Kimi this
+ * computer holds (kimi-get.ts getBestKimi: Kimi Linear when the disk holds it,
+ * else Moonlight), got from this repo's GitHub releases on install or first start.
+ */
+export const KIMI_BEST = "kimi-best";
+
+function dataRoot(): string {
+  return process.env.CORONA_DATA_DIR ? path.resolve(process.env.CORONA_DATA_DIR) : path.join(homedir(), ".neuroclaw");
+}
+
+export function modelsRoot(): string {
+  return path.join(dataRoot(), "open-models");
+}
+
+/** Kimi K3.1 Pro, written by `bun scripts/open-model.mjs kimi` (kimi-convert.ts). */
+export const KIMI_ID = "kimi-k3.1-pro";
+/**
+ * True once model.ts runs Kimi K3.1's own layers (KDA, MLA, latent experts).
+ * Until then a downloaded Kimi is chosen but the small model answers.
+ */
+export const KIMI_RUNS = false;
+
+/**
+ * The small Kimi (Moonlight 16B-A3B, Moonshot AI, MIT): got with
+ * `bun scripts/open-model.mjs get` from this repo's GitHub release
+ * (kimi-get.ts) and run by kimi-model.ts. Once it is here it is the AI.
+ */
+export const SMALL_KIMI = "moonlight-16b";
+
+export function smallKimiDir(): string {
+  return path.join(modelsRoot(), SMALL_KIMI);
+}
+
+export function smallKimiReady(): boolean {
+  return existsSync(path.join(smallKimiDir(), "CONVERTED.txt"));
+}
+
+/** Kimi Linear 48B-A3B (Moonshot AI, MIT), the best Kimi `get` fetches when the disk holds it. */
+export const KIMI_LINEAR = "kimi-linear-48b";
+
+export function kimiLinearDir(): string {
+  return path.join(modelsRoot(), KIMI_LINEAR);
+}
+
+export function kimiLinearReady(): boolean {
+  return existsSync(path.join(kimiLinearDir(), "CONVERTED.txt"));
+}
+
+export function kimiDir(): string {
+  return path.join(modelsRoot(), KIMI_ID);
+}
+
+/** Kimi's weights are all downloaded and written as text. */
+export function kimiDownloaded(): boolean {
+  return existsSync(path.join(kimiDir(), "CONVERTED.txt"));
+}
+
+/**
+ * The configured model: null when turned off. With nothing configured, Kimi
+ * is the AI once its weights are downloaded; before that, the small model.
+ */
+export function chosenModel(): { id: string; dir: string; entry: CatalogEntry | null } | null {
+  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiLinearReady() ? KIMI_LINEAR : smallKimiReady() ? SMALL_KIMI : kimiDownloaded() && KIMI_RUNS ? KIMI_ID : KIMI_BEST)).trim();
+  if (/^(off|0|false|no|none|mesh)$/i.test(raw)) return null;
+  if (/^kimi-?best$/i.test(raw) || raw === "") return bestKimiChoice();
+  if (/^(moonlight|small-?kimi)/i.test(raw)) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
+  if (/^kimi-?linear/i.test(raw)) return { id: KIMI_LINEAR, dir: kimiLinearDir(), entry: null };
+  if (/^kimi/i.test(raw)) return { id: KIMI_ID, dir: kimiDir(), entry: null };
+  const entry = CATALOG.find((e) => e.id === raw.toLowerCase()) ?? null;
+  if (entry) return { id: entry.id, dir: path.join(modelsRoot(), entry.id), entry };
+  if (raw.includes("/") || raw.includes("\\")) return { id: path.basename(raw), dir: path.resolve(raw), entry: null };
+  return bestKimiChoice();
+}
+
+/** The best Kimi already here, else "get the best Kimi" (resolved in prepare). */
+function bestKimiChoice(): { id: string; dir: string; entry: CatalogEntry | null } {
+  if (kimiLinearReady()) return { id: KIMI_LINEAR, dir: kimiLinearDir(), entry: null };
+  if (smallKimiReady()) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
+  return { id: KIMI_BEST, dir: modelsRoot(), entry: null };
+}
+
+export type BrainState = "off" | "missing" | "downloading" | "converting" | "loading" | "ready" | "failed";
+
+export interface BrainStatus {
+  state: BrainState;
+  model: string | null;
+  detail: string;
+  progress?: number;
+  info?: Record<string, unknown>;
+}
+
+function workerFile(name: string): string {
+  for (const ext of [".js", ".ts"]) {
+    const p = fileURLToPath(new URL(`./${name}${ext}`, import.meta.url));
+    if (existsSync(p)) return p;
+  }
+  throw new Error(`${name} is missing`);
+}
+
+/** Download `url` to `dest`, resuming a partial file. Reports progress 0..1. */
+export async function download(url: string, dest: string, expectBytes: number, onProgress: (p: number) => void = () => {}): Promise<void> {
+  mkdirSync(path.dirname(dest), { recursive: true });
+  const part = `${dest}.download`;
+  let have = existsSync(part) ? statSync(part).size : 0;
+  if (have >= expectBytes) have = 0;
+  const res = await fetch(url, { headers: have > 0 ? { Range: `bytes=${have}-` } : {}, redirect: "follow" });
+  if (!res.ok || !res.body) throw new Error(`download failed: HTTP ${res.status}`);
+  if (have > 0 && res.status !== 206) have = 0; // server ignored the range: start over
+  const out = createWriteStream(part, { flags: have > 0 ? "a" : "w" });
+  let got = have;
+  let lastReport = 0;
+  try {
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      if (!out.write(chunk)) await new Promise((r) => out.once("drain", r));
+      got += chunk.length;
+      if (got - lastReport > 8 << 20) { lastReport = got; onProgress(got / expectBytes); }
+    }
+  } finally {
+    await new Promise<void>((r) => out.end(() => r()));
+  }
+  const size = statSync(part).size;
+  if (size !== expectBytes) throw new Error(`download incomplete: ${size} of ${expectBytes} bytes`);
+  renameSync(part, dest);
+  onProgress(1);
+}
+
+/**
+ * One open model, in its own thread. Use `openBrain()` for the shared one.
+ */
+export class OpenBrain {
+  private worker: Worker | null = null;
+  private readonly cancel = new Int32Array(new SharedArrayBuffer(4));
+  private nextId = 1;
+  private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; onText?: (t: string) => void }>();
+  private status: BrainStatus;
+  private preparing: Promise<boolean> | null = null;
+  /** One reply at a time: the model has one cache and one set of threads. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  private choice: ReturnType<typeof chosenModel>;
+  /** Why the model answering is not the one chosen (Kimi chosen, but its layers do not run yet). */
+  private readonly standIn: string | null = null;
+
+  constructor(requested = chosenModel()) {
+    let choice = requested;
+    if (choice?.id === KIMI_ID && !KIMI_RUNS) {
+      this.standIn = isModelFolder(choice.dir) || kimiDownloaded()
+        ? "Kimi K3.1 Pro's weights are here, but its own layers are not written yet, so the best Kimi that runs answers for now"
+        : "Kimi K3.1 Pro is chosen but not downloaded; the best Kimi that runs answers for now";
+      choice = bestKimiChoice();
+    }
+    this.choice = choice;
+    this.status = !choice
+      ? { state: "off", model: null, detail: "turned off (NEUROCLAW_OPEN_MODEL=off)" }
+      : { state: "missing", model: choice.id, detail: isModelFolder(choice.dir) ? "weights on disk, not loaded yet" : "weights not downloaded yet" };
+  }
+
+  getStatus(): BrainStatus & { kimi: { downloaded: boolean; runs: boolean; note: string | null } } {
+    return { ...this.status, kimi: { downloaded: kimiDownloaded(), runs: KIMI_RUNS, note: this.standIn } };
+  }
+
+  get ready(): boolean {
+    return this.status.state === "ready";
+  }
+
+  private startWorker(): Worker {
+    if (this.worker) return this.worker;
+    const w = new Worker(workerFile("brain-worker"), { workerData: { cancel: this.cancel } });
+    w.unref();
+    w.on("message", (msg: { type: string; id?: number; text?: string; result?: unknown; info?: Record<string, unknown>; message?: string }) => {
+      const p = msg.id !== undefined ? this.pending.get(msg.id) : undefined;
+      if (msg.type === "text") p?.onText?.(msg.text!);
+      else if (msg.type === "done") { this.pending.delete(msg.id!); p?.resolve(msg.result); }
+      else if (msg.type === "loaded") { const q = this.pending.get(0); this.pending.delete(0); q?.resolve(msg.info); }
+      else if (msg.type === "error") {
+        const q = p ?? this.pending.get(0);
+        this.pending.delete(msg.id ?? 0);
+        q?.reject(new Error(msg.message));
+      }
+    });
+    w.on("error", (err) => this.failAll(err as Error));
+    w.on("exit", () => { this.worker = null; this.failAll(new Error("open model thread stopped")); });
+    this.worker = w;
+    return w;
+  }
+
+  private failAll(err: Error): void {
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
+  }
+
+  private call<T>(msg: Record<string, unknown>, onText?: (t: string) => void): Promise<T> {
+    const w = this.startWorker();
+    const id = msg.type === "load" ? 0 : this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, onText });
+      w.postMessage({ ...msg, id });
+    });
+  }
+
+  /**
+   * Make the model ready: download and convert it if needed (when allowed),
+   * then load it. Safe to call many times; resolves false if it cannot be
+   * made ready (the reason is in getStatus().detail).
+   */
+  prepare(opts: { allowDownload?: boolean; log?: (s: string) => void } = {}): Promise<boolean> {
+    if (this.status.state === "ready") return Promise.resolve(true);
+    if (this.preparing) return this.preparing;
+    let choice = this.choice;
+    if (!choice) return Promise.resolve(false);
+    const log = opts.log ?? (() => {});
+    this.preparing = (async () => {
+      try {
+        if (choice.id === KIMI_BEST) {
+          const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
+          if (!allow) throw new Error("Kimi is not here yet (run: bun scripts/open-model.mjs get)");
+          this.status = { state: "downloading", model: choice.id, detail: "getting Kimi from GitHub" };
+          const { getBestKimi } = await import("./kimi-get.js");
+          const got = await getBestKimi(modelsRoot(), { log: (s) => { this.status.detail = s; log(s); } });
+          this.choice = choice = { id: got.model, dir: got.dir, entry: null };
+        } else if (choice.id === SMALL_KIMI && !smallKimiReady()) {
+          const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
+          if (!allow) throw new Error("the small Kimi is not here yet (run: bun scripts/open-model.mjs get)");
+          this.status = { state: "downloading", model: choice.id, detail: "getting the small Kimi from GitHub" };
+          const { getSmallKimi } = await import("./kimi-get.js");
+          await getSmallKimi({ out: choice.dir, log: (s) => { this.status.detail = s; log(s); } });
+        } else if (choice.id === KIMI_LINEAR && !kimiLinearReady()) {
+          throw new Error("Kimi Linear is not here yet (run: bun scripts/open-model.mjs get)");
+        } else if (!isModelFolder(choice.dir) && choice.id !== SMALL_KIMI && choice.id !== KIMI_LINEAR) {
+          if (!choice.entry) throw new Error(`${choice.dir} is not a model folder`);
+          const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
+          if (!allow) throw new Error(`weights not downloaded yet (run: bun scripts/open-model.mjs fetch ${choice.id})`);
+          const gguf = path.join(modelsRoot(), `${choice.id}.gguf`);
+          if (!existsSync(gguf)) {
+            this.status = { state: "downloading", model: choice.id, detail: `downloading ${choice.entry.title} (${Math.round(choice.entry.bytes / 1e6)} MB)`, progress: 0 };
+            log(this.status.detail);
+            await download(choice.entry.url, gguf, choice.entry.bytes, (p) => { this.status.progress = p; log(`downloaded ${(p * 100).toFixed(0)}%`); });
+          }
+          this.status = { state: "converting", model: choice.id, detail: "converting the weights to text" };
+          log(this.status.detail);
+          const source = [
+            `model ${choice.entry.title}`,
+            `from ${choice.entry.url}`,
+            `licence ${choice.entry.licence} (weights by the Qwen team; converted to text by NeuroClaw)`,
+            `converted ${new Date().toISOString()}`,
+          ].join("\n");
+          await this.call({ type: "convert", gguf, dir: choice.dir, source }, log);
+          rmSync(gguf, { force: true });
+        }
+        this.status = { state: "loading", model: choice.id, detail: "loading the weights" };
+        log(this.status.detail);
+        const threads = Number(process.env.NEUROCLAW_OPEN_MODEL_THREADS) || undefined;
+        const maxContext = Number(process.env.NEUROCLAW_OPEN_MODEL_CONTEXT) || undefined;
+        const info = await this.call<Record<string, unknown>>({ type: "load", dir: choice.dir, threads, maxContext });
+        this.status = { state: "ready", model: choice.id, detail: "ready", info };
+        log(`ready: ${JSON.stringify(info)}`);
+        // What others taught Kimi on their computers (shared-learning.ts): each skill is checked here before use.
+        if (process.env.NEUROCLAW_SHARED_SKILLS !== "off" && !choice.entry) {
+          this.call<{ installed: number; refused: number }>({ type: "shared-receive", model: choice.id }, log)
+            .then((r) => { if (r.installed) log(`shared skills: ${r.installed} installed, ${r.refused} left out`); })
+            .catch((err) => log(`shared skills not received: ${err instanceof Error ? err.message : String(err)}`));
+        }
+        return true;
+      } catch (err) {
+        this.status = { state: "failed", model: choice.id, detail: err instanceof Error ? err.message : String(err) };
+        log(`failed: ${this.status.detail}`);
+        return false;
+      } finally {
+        this.preparing = null;
+      }
+    })();
+    return this.preparing;
+  }
+
+  /** A reply to the conversation. Throws if the model is not ready. */
+  chat(turns: ChatTurn[], options: { maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; onText?: (t: string) => void } = {}): Promise<ChatResult> {
+    if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
+    const { onText, deadlineMs, ...rest } = options;
+    const run = () => this.call<ChatResult>({
+      type: "chat",
+      turns,
+      options: { ...rest, ...(typeof deadlineMs === "number" ? { deadline: Date.now() + deadlineMs } : {}) },
+    }, onText);
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
+  /**
+   * The model makes a net skill from notes (facts, a learned task's
+   * findings) and installs it only if it answers held-out questions better.
+   * Runs in the model's thread, after any reply in progress.
+   */
+  makeNetSkill(name: string, notes: string[], about = "", onLog?: (t: string) => void): Promise<NetSkillResult> {
+    if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
+    const run = () => this.call<NetSkillResult>({ type: "netskill-make", name, about, notes }, onLog);
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
+  netSkills(): Promise<Array<Record<string, unknown>>> {
+    if (!this.ready) return Promise.resolve([]);
+    return this.call({ type: "netskills" });
+  }
+
+  switchNetSkill(name: string, enabled: boolean): Promise<{ ok: boolean }> {
+    if (!this.ready) return Promise.reject(new Error("open model is not ready"));
+    return this.call({ type: "netskill-switch", name, enabled });
+  }
+
+  private growing = false;
+
+  /**
+   * The model decides on its own to grow a net skill: things the person
+   * tells it about themselves ("my dog is called Pickle", "remember that
+   * ...") are kept in net-skill-notes.txt beside the weights, and once there
+   * are NOTES_PER_SKILL of them it makes a net skill from them in the
+   * background (installed only if it answers held-out questions better).
+   * NEUROCLAW_NET_SKILLS=off turns this off. Returns the note kept, if any.
+   */
+  /**
+   * Share a skill the AI just grew, only when the person turned sharing on
+   * (NEUROCLAW_SHARE_LEARNING=on) and gave a GitHub token of theirs
+   * (NEUROCLAW_GITHUB_TOKEN). Numbers only; see shared-learning.ts.
+   */
+  private async shareIfOn(name: string): Promise<void> {
+    const token = process.env.NEUROCLAW_GITHUB_TOKEN;
+    if (process.env.NEUROCLAW_SHARE_LEARNING !== "on" || !token || !this.choice) return;
+    try {
+      const { listNetSkills } = await import("./net-skills.js");
+      const { shareSkill } = await import("./shared-learning.js");
+      const skill = listNetSkills(this.choice.dir).find((s) => s.info.name === name);
+      if (skill) console.log(`[net skill] shared: ${await shareSkill(skill, this.choice.id, { token })}`);
+    } catch (err) {
+      console.warn(`[net skill] not shared: ${(err as Error).message}`);
+    }
+  }
+
+  noticeMessage(text: string): string | null {
+    if (/^(0|off|false|no)$/i.test(process.env.NEUROCLAW_NET_SKILLS ?? "") || !this.choice) return null;
+    const note = noteFromMessage(text);
+    if (!note) return null;
+    const file = path.join(this.choice.dir, "net-skill-notes.txt");
+    try {
+      mkdirSync(this.choice.dir, { recursive: true });
+      appendFileSync(file, note.replace(/\n/g, " ") + "\n");
+    } catch {
+      return null;
+    }
+    const notes = readFileSync(file, "utf8").split("\n").filter((l) => l.trim());
+    if (notes.length >= NOTES_PER_SKILL && this.ready && !this.growing) {
+      this.growing = true;
+      const name = `told ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
+      void this.makeNetSkill(name, notes, "things the person told me about themselves", (line) => console.log(`[net skill] ${line.trim()}`))
+        .then((r) => {
+          // Notes are used once either way; ones that did not take are kept in a separate file to try again with more.
+          writeFileSync(file, "");
+          if (!r.installed) appendFileSync(path.join(this.choice!.dir, "net-skill-notes-unlearned.txt"), notes.join("\n") + "\n");
+          else void this.shareIfOn(name);
+        })
+        .catch((err) => console.warn(`[net skill] not made: ${(err as Error).message}`))
+        .finally(() => { this.growing = false; });
+    }
+    return note;
+  }
+
+  private snapping = false;
+
+  /**
+   * Memory in the weights, not in the context (owner, 2026-12-12: "remember not from context, but just from how the
+   * model is", "like snapshot"). Every message and its reply are kept in snapshot-turns.txt beside the weights; after
+   * snapshotTurns() of them the model writes down the few things worth keeping from that stretch of conversation and
+   * grows a net skill from them ("snapshot <time>"), installed only if it answers held-out questions about them better
+   * (the repeat loop). The turns are then cleared: what stays is in the added neurons, not in a prompt. Only the
+   * newest SNAPSHOT_KEEP snapshot skills stay switched on, so the model holds a small, recent memory.
+   * NEUROCLAW_SNAPSHOT_TURNS=0 turns it off. Returns true when a snapshot started.
+   */
+  noticeTurn(user: string, reply: string): boolean {
+    const every = snapshotTurns();
+    if (!every || !this.choice || !String(reply ?? "").trim()) return false;
+    const file = path.join(this.choice.dir, "snapshot-turns.txt");
+    try {
+      mkdirSync(this.choice.dir, { recursive: true });
+      appendFileSync(file, JSON.stringify({ u: String(user).slice(0, 600), a: String(reply).slice(0, 600) }) + "\n");
+    } catch {
+      return false;
+    }
+    const turns = readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l) as { u: string; a: string }]; } catch { return []; } });
+    if (turns.length < every || !this.ready || this.snapping || this.growing) return false;
+    this.snapping = true;
+    void this.snapshot(turns)
+      .then((r) => { if (r) console.log(`[snapshot] ${r.installed ? "kept in the weights" : "did not take"} (${r.baseLoss.toFixed(3)} -> ${r.finalLoss.toFixed(3)})`); })
+      .catch((err) => console.warn(`[snapshot] not made: ${(err as Error).message}`))
+      .finally(() => { this.snapping = false; });
+    return true;
+  }
+
+  /** One snapshot: the facts worth keeping from these turns, grown into a net skill. Null when nothing was. */
+  async snapshot(turns: Array<{ u: string; a: string }>): Promise<NetSkillResult | null> {
+    const file = this.choice ? path.join(this.choice.dir, "snapshot-turns.txt") : null;
+    const convo = turns.map((t) => `Person: ${t.u}\nYou: ${t.a}`).join("\n\n").slice(-6000);
+    const r = await this.chat([
+      { role: "system", content: "You keep a small memory of a conversation in your own weights. Write the things worth remembering from it, at most 6, one per line, each a short sentence that faces the person: \"You asked me to ...\", \"We decided ...\", \"Your sister is visiting on Friday\". Only what was really said. Nothing else on the lines. If nothing is worth keeping, write NONE." },
+      { role: "user", content: convo },
+    ], { maxTokens: 300, temperature: 0 });
+    // The turns are used once either way: the snapshot is the memory, not the transcript.
+    if (file) writeFileSync(file, "");
+    const notes = snapshotNotes(r.text);
+    if (notes.length < 2) return null;
+    const name = `snapshot ${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
+    const res = await this.makeNetSkill(name, notes, "what we talked about recently", (line) => console.log(`[snapshot] ${line.trim()}`));
+    if (res.installed) {
+      if (this.choice) appendFileSync(path.join(this.choice.dir, "snapshot-notes.txt"), `# ${name}\n${notes.join("\n")}\n`);
+      await this.keepRecentSnapshots().catch(() => undefined);
+    }
+    return res;
+  }
+
+  /** Switches off all but the newest SNAPSHOT_KEEP snapshot skills (they stay on disk and can be switched back on). */
+  private async keepRecentSnapshots(): Promise<void> {
+    const on = (await this.netSkills()).filter((s) => String(s.name ?? "").startsWith("snapshot ") && s.enabled === true)
+      .sort((a, b) => String(b.made ?? b.name).localeCompare(String(a.made ?? a.name)));
+    for (const s of on.slice(snapshotKeep())) await this.switchNetSkill(String(s.name), false);
+  }
+
+  /** Stop the reply being written now (it returns what it has so far). */
+  stopCurrent(): void {
+    Atomics.store(this.cancel, 0, this.nextId - 1);
+  }
+
+  async close(): Promise<void> {
+    const w = this.worker;
+    this.worker = null;
+    if (w) await w.terminate();
+    if (this.choice) this.status = { state: "missing", model: this.choice.id, detail: "closed" };
+  }
+}
+
+export interface NetSkillResult {
+  installed: boolean;
+  baseLoss: number;
+  finalLoss: number;
+  rounds: Array<{ round: number; loss: number; kept: boolean }>;
+  questions: Array<{ note: string; question: string }>;
+  log: string[];
+}
+
+export interface ChatResult {
+  text: string;
+  promptTokens: number;
+  reusedTokens: number;
+  newTokens: number;
+  prefillMs: number;
+  decodeMs: number;
+  stoppedBy: "end" | "length" | "stopped";
+}
+
+/** How many things the person told it before the model grows a net skill from them. */
+export const NOTES_PER_SKILL = 6;
+
+/** Turns (a message and its reply) per snapshot. NEUROCLAW_SNAPSHOT_TURNS, default 20; 0 or off turns snapshots off. */
+export function snapshotTurns(env: NodeJS.ProcessEnv = process.env): number {
+  const v = (env.NEUROCLAW_SNAPSHOT_TURNS ?? "").trim();
+  if (/^(0|off|false|no)$/i.test(v)) return 0;
+  const n = Number(v);
+  return v && Number.isInteger(n) && n >= 2 ? Math.min(n, 500) : 20;
+}
+/** How many snapshot skills stay switched on. NEUROCLAW_SNAPSHOT_KEEP, default 5. */
+export function snapshotKeep(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NEUROCLAW_SNAPSHOT_KEEP);
+  return Number.isInteger(n) && n >= 1 ? Math.min(n, 50) : 5;
+}
+/** The lines of a snapshot reply that are facts: list marks off, 8-300 characters, at most 6; NONE gives none. */
+export function snapshotNotes(text: string): string[] {
+  if (/^\s*none\b/i.test(text)) return [];
+  return String(text).split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    .filter((l) => l.length >= 8 && l.length <= 300 && !/^none\b/i.test(l)).slice(0, 6);
+}
+
+/**
+ * A fact the person states about themselves, turned to face them ("my dog
+ * is Pickle" -> "Your dog is Pickle"), or null. Questions and requests are
+ * not facts.
+ */
+export function noteFromMessage(text: string): string | null {
+  let t = String(text).trim().replace(/\s+/g, " ");
+  if (t.length < 8 || t.length > 300 || t.includes("?")) return null;
+  const remember = /^(please )?(remember|note|don't forget|keep in mind)( that)?[:,]? /i;
+  if (remember.test(t)) t = t.replace(remember, "");
+  else if (!/\b(my|i am|i'm|i have|i live|i work|i like|i love|i hate)\b/i.test(t) || /^(can|could|would|will|please|write|make|tell|show|give|help|find|open)\b/i.test(t)) return null;
+  const swap: Record<string, string> = { my: "your", mine: "yours", me: "you", i: "you", "i'm": "you're", am: "are", myself: "yourself" };
+  t = t.replace(/\b(my|mine|me|i'm|i|am|myself)\b/gi, (w) => swap[w.toLowerCase()] ?? w);
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!]$/.test(t) ? t : `${t}.`;
+}
+
+let shared: OpenBrain | null = null;
+
+/** The app's one open brain (created on first use). */
+export function openBrain(): OpenBrain {
+  if (!shared) shared = new OpenBrain();
+  return shared;
+}
+
+/** For tests: forget the shared brain. */
+export async function resetOpenBrain(): Promise<void> {
+  const s = shared;
+  shared = null;
+  await s?.close();
+}
+
+/**
+ * Turn the app's chat history strings ("user: ...", "assistant: ...") back
+ * into turns, dropping the lines the app adds under its own replies.
+ */
+export function turnsFromHistory(history: string[] | undefined, limit = 12): ChatTurn[] {
+  const turns: ChatTurn[] = [];
+  for (const h of (history ?? []).slice(-limit)) {
+    const m = /^(user|human|you|assistant|ai|bot|neuroclaw)\s*:\s*([\s\S]*)$/i.exec(String(h));
+    if (!m) continue;
+    const role: ChatTurn["role"] = /^(user|human|you)$/i.test(m[1]) ? "user" : "assistant";
+    const content = cleanAppLines(m[2]);
+    if (content) turns.push({ role, content });
+  }
+  // the model expects turns to alternate; merge neighbours from the same side
+  const merged: ChatTurn[] = [];
+  for (const t of turns) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === t.role) last.content += `\n${t.content}`;
+    else merged.push({ ...t });
+  }
+  return merged;
+}
+
+/** Remove the "Confidence: N%" and "[Grounded in ...]" lines the app appends to replies. */
+export function cleanAppLines(text: string): string {
+  return String(text)
+    .replace(/\n*\[Grounded in \d+ related memor[\s\S]*$/i, "")
+    .replace(/\n*Confidence: \d+%\s*$/i, "")
+    .trim();
+}

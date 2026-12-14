@@ -106,7 +106,7 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
 
 - **Operating Systems**: Mac, Windows, Linux
 - **Privacy**: Private by default, data encrypted end-to-end
-- **System Access**: Terminal, File System, Multi-desktop (GNOME)
+- **System Access**: Terminal, File System, Multi-desktop (any Linux desktop)
 - **Multi-Input**: Multiple mouse/keyboard support (no tug-of-war)
 
 ## Pipeline Flow

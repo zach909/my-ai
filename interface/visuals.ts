@@ -151,12 +151,12 @@ export const VISUAL_STARTERS: Record<string, string> = {
     '</script>',
   ].join('\n'),
   Canvas: [
-    '<canvas id="c" width="320" height="160" style="width:100%;border-radius:24px;background:rgba(255,240,232,.05)"></canvas>',
+    '<canvas id="c" width="320" height="160" style="width:100%;border-radius:24px;background:rgba(244,244,244,.05)"></canvas>',
     '<script>',
     'var c = document.getElementById("c"), g = c.getContext("2d"), t = 0;',
     'function frame() {',
     '  t += 0.03; g.clearRect(0, 0, 320, 160);',
-    '  g.strokeStyle = "#e3a99d"; g.lineWidth = 5; g.lineCap = "round"; g.beginPath();',
+    '  g.strokeStyle = "#b9b9b9"; g.lineWidth = 5; g.lineCap = "round"; g.beginPath();',
     '  for (var x = 0; x <= 320; x += 4) { var y = 80 + Math.sin(x / 28 + t) * 34; if (x) g.lineTo(x, y); else g.moveTo(x, y); }',
     '  g.stroke(); requestAnimationFrame(frame);',
     '}',
@@ -171,17 +171,17 @@ export const VISUAL_STARTERS: Record<string, string> = {
 
 /** Inside every panel, so plain HTML already looks like the rest of the page. Coral on warm dark, round, no blue. */
 const PANEL_CSS = [
-  ":root{color-scheme:dark;--coral:#e3a99d;--soft:#efd0c8;--deep:#c98476;--text:#f8ede9;--dim:rgba(248,237,233,.62);--line:rgba(255,228,218,.2);--glass:rgba(255,240,232,.08)}",
+  ":root{color-scheme:dark;--coral:#b9b9b9;--soft:#d8d8d8;--deep:#979797;--text:#f0f0f0;--dim:rgba(240,240,240,.62);--line:rgba(235,235,235,.2);--glass:rgba(244,244,244,.08)}",
   '*{box-sizing:border-box}',
   "html,body{margin:0;background:transparent;color:var(--text);font:14px/1.5 ui-rounded,'SF Pro Rounded',system-ui,-apple-system,'Segoe UI',sans-serif}",
   'body{padding:14px 16px}',
-  'button{font:inherit;color:var(--text);background:rgba(255,238,230,.07);border:1px solid var(--line);border-radius:999px;padding:8px 16px;cursor:pointer;transition:transform .2s cubic-bezier(.34,1.56,.64,1),background .2s}',
-  'button:hover{background:rgba(227,169,157,.28);transform:translateY(-2px) scale(1.03)}',
+  'button{font:inherit;color:var(--text);background:rgba(242,242,242,.07);border:1px solid var(--line);border-radius:999px;padding:8px 16px;cursor:pointer;transition:transform .2s cubic-bezier(.34,1.56,.64,1),background .2s}',
+  'button:hover{background:rgba(185,185,185,.28);transform:translateY(-2px) scale(1.03)}',
   'button:active{transform:scale(.95)}',
-  'button.primary{background:rgba(227,169,157,.16);border-color:rgba(227,169,157,.5);color:var(--soft)}',
+  'button.primary{background:rgba(185,185,185,.16);border-color:rgba(185,185,185,.5);color:var(--soft)}',
   'input,select,textarea{font:inherit;color:var(--text);background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:8px 14px;outline:none}',
   'textarea{border-radius:18px}',
-  'input:focus,select:focus,textarea:focus{border-color:rgba(227,169,157,.6)}',
+  'input:focus,select:focus,textarea:focus{border-color:rgba(185,185,185,.6)}',
   'a{color:var(--soft)}',
   'canvas,img,svg{max-width:100%}',
   '[data-busy] button{opacity:.55;pointer-events:none}',
@@ -198,53 +198,53 @@ const embed = (value: unknown): string => JSON.stringify(value).replace(/</g, '\
 /** Styles for the panels and the workbench. Same tokens as the rest of the page (see AGENTS.md, VISUAL STYLE). */
 export const VISUAL_CSS = `
   .nc-visual { margin-top: 10px; width: min(560px, 78vw); max-width: 100%; border: 1px solid var(--border); border-radius: 24px;
-    background: rgba(255, 240, 232, 0.07); backdrop-filter: blur(26px) saturate(1.5); overflow: hidden;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 12px 28px rgba(0, 0, 0, 0.28), 0 0 24px rgba(227,169,157, 0.06);
+    background: rgba(244, 244, 244, 0.07); backdrop-filter: blur(26px) saturate(1.5); overflow: hidden;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 12px 28px rgba(0, 0, 0, 0.28), 0 0 24px rgba(185,185,185, 0.06);
     animation: morphicExpand 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); }
   .nc-visual-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 0 16px; font-size: 11px; opacity: 0.62; }
-  .nc-visual-bar button, #nc-bench button, #nc-visual-btn { font: inherit; color: var(--text); background: rgba(255, 238, 230, 0.07);
+  .nc-visual-bar button, #nc-bench button, #nc-visual-btn { font: inherit; color: var(--text); background: rgba(242, 242, 242, 0.07);
     border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; cursor: pointer;
     transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s; }
-  .nc-visual-bar button:hover, #nc-bench button:hover, #nc-visual-btn:hover { background: rgba(227,169,157, 0.28); transform: translateY(-2px) scale(1.03); }
+  .nc-visual-bar button:hover, #nc-bench button:hover, #nc-visual-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
   .nc-visual-bar button:active, #nc-bench button:active, #nc-visual-btn:active { transform: scale(0.95); }
   .nc-visual iframe { display: block; width: 100%; height: 120px; border: 0; background: transparent; transition: height 0.25s ease; }
   .nc-visual pre { margin: 0; padding: 10px 16px; max-height: 260px; overflow: auto; white-space: pre-wrap; border-top: 1px solid var(--border);
     font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .nc-visual-buttons { display: flex; gap: 6px; }
   #nc-app-card { margin: 0 24px 8px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 32px; max-height: 70vh; overflow: auto; position: relative; z-index: 1;
-    background: rgba(255, 240, 232, 0.08); backdrop-filter: blur(26px) saturate(1.5); font-size: 13px;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 16px 36px rgba(0, 0, 0, 0.35), 0 0 28px rgba(227,169,157, 0.08); }
+    background: rgba(244, 244, 244, 0.08); backdrop-filter: blur(26px) saturate(1.5); font-size: 13px;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 16px 36px rgba(0, 0, 0, 0.35), 0 0 28px rgba(185,185,185, 0.08); }
   #nc-app-card p { margin: 6px 0; } #nc-app-card .nc-dim { opacity: 0.62; }
-  #nc-app-card input[type=text] { width: 100%; margin: 8px 0; font: inherit; color: var(--text); background: rgba(255, 240, 232, 0.07);
+  #nc-app-card input[type=text] { width: 100%; margin: 8px 0; font: inherit; color: var(--text); background: rgba(244, 244, 244, 0.07);
     border: 1px solid var(--border); border-radius: 999px; padding: 8px 14px; outline: none; }
-  #nc-app-card input[type=text]:focus { border-color: rgba(227,169,157, 0.6); }
-  #nc-app-card button, #nc-app-card a { font: inherit; color: var(--text); background: rgba(255, 238, 230, 0.07); border: 1px solid var(--border); border-radius: 999px;
+  #nc-app-card input[type=text]:focus { border-color: rgba(185,185,185, 0.6); }
+  #nc-app-card button, #nc-app-card a { font: inherit; color: var(--text); background: rgba(242, 242, 242, 0.07); border: 1px solid var(--border); border-radius: 999px;
     padding: 6px 14px; cursor: pointer; text-decoration: none; transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s; }
-  #nc-app-card button:hover, #nc-app-card a:hover { background: rgba(227,169,157, 0.28); transform: translateY(-2px) scale(1.03); }
+  #nc-app-card button:hover, #nc-app-card a:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
   #nc-app-card button:active { transform: scale(0.95); }
-  #nc-app-card .primary { background: rgba(227,169,157, 0.16); border-color: rgba(227,169,157, 0.5); color: var(--primary-light); }
+  #nc-app-card .primary { background: rgba(185,185,185, 0.16); border-color: rgba(185,185,185, 0.5); color: var(--primary-light); }
   #nc-app-card .nc-bench-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-top: 10px; }
-  #nc-app-card .nc-card-path, #nc-app-card .nc-card-pre { display: block; padding: 8px 14px; border-radius: 18px; background: rgba(14, 10, 12, 0.55); border: 1px solid var(--border);
+  #nc-app-card .nc-card-path, #nc-app-card .nc-card-pre { display: block; padding: 8px 14px; border-radius: 18px; background: rgba(11, 11, 11, 0.55); border: 1px solid var(--border);
     font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; margin: 6px 0; }
   #nc-app-card .nc-card-msg { color: #ff9aa8; min-height: 1.2em; }
   @media (max-width: 520px) { #nc-app-card { margin: 0 16px 8px; } }
   #nc-visual-btn { padding: 12px 20px; min-height: 44px; }
   #nc-bench { margin: 0 24px 8px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 32px; max-height: 70vh; overflow: auto;
-    background: rgba(255, 240, 232, 0.08); backdrop-filter: blur(26px) saturate(1.5);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 16px 36px rgba(0, 0, 0, 0.35), 0 0 28px rgba(227,169,157, 0.08); }
+    background: rgba(244, 244, 244, 0.08); backdrop-filter: blur(26px) saturate(1.5);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 16px 36px rgba(0, 0, 0, 0.35), 0 0 28px rgba(185,185,185, 0.08); }
   #nc-bench[hidden] { display: none; }
   #nc-bench { position: relative; z-index: 1; }
   #nc-bench .nc-bench-head, #nc-bench .nc-bench-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   #nc-bench .nc-bench-head { justify-content: space-between; margin-bottom: 10px; }
-  #nc-bench select { font: inherit; color: var(--text); background: rgba(255, 240, 232, 0.07); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+  #nc-bench select { font: inherit; color: var(--text); background: rgba(244, 244, 244, 0.07); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
   #nc-bench label { font-size: 12px; opacity: 0.8; display: flex; gap: 6px; align-items: center; }
-  #nc-bench textarea { width: 100%; min-height: 8em; resize: vertical; color: var(--text); background: rgba(14, 10, 12, 0.55); border: 1px solid var(--border);
+  #nc-bench textarea { width: 100%; min-height: 8em; resize: vertical; color: var(--text); background: rgba(11, 11, 11, 0.55); border: 1px solid var(--border);
     border-radius: 18px; padding: 10px 14px; outline: none; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  #nc-bench textarea:focus { border-color: rgba(227,169,157, 0.6); }
+  #nc-bench textarea:focus { border-color: rgba(185,185,185, 0.6); }
   #nc-bench .nc-visual { margin: 10px 0; width: 100%; }
   #nc-bench .nc-bench-actions { justify-content: space-between; }
   #nc-bench-log { font-size: 12px; opacity: 0.7; min-height: 1.4em; overflow-wrap: anywhere; }
-  #nc-bench .primary { background: rgba(227,169,157, 0.16); border-color: rgba(227,169,157, 0.5); color: var(--primary-light); }
+  #nc-bench .primary { background: rgba(185,185,185, 0.16); border-color: rgba(185,185,185, 0.5); color: var(--primary-light); }
   @media (max-width: 520px) { #nc-bench { margin: 0 16px 8px; } #nc-visual-btn { padding: 12px 14px; } }
   @media (prefers-reduced-motion: reduce) { .nc-visual, .nc-visual iframe, .nc-visual-bar button, #nc-bench button { animation: none; transition: none; } }
 `;
@@ -638,7 +638,7 @@ export function visualAppPage(app: { id: string; name: string; code: string }): 
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(app.name)}</title>
 <style>
-  :root { --primary: #e3a99d; --primary-light: #efd0c8; --bg-dark: #110c0e; --border: rgba(255, 228, 218, 0.2); --text: #f8ede9; }
+  :root { --primary: #b9b9b9; --primary-light: #d8d8d8; --bg-dark: #0e0e0e; --border: rgba(235, 235, 235, 0.2); --text: #f0f0f0; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; background: var(--bg-dark); color: var(--text);
     font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; }
@@ -647,7 +647,7 @@ export function visualAppPage(app: { id: string; name: string; code: string }): 
   #app .nc-visual { width: 100%; margin-top: 0; }
   #say { margin-top: 14px; min-height: 1.4em; opacity: 0.85; overflow-wrap: anywhere; white-space: pre-wrap; }
   #say.bad { color: #ff9aa8; }
-  #oslog { margin: 14px 0 0; padding: 12px 18px; list-style: none; border: 1px solid var(--border); border-radius: 24px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(255, 240, 232, 0.05); }
+  #oslog { margin: 14px 0 0; padding: 12px 18px; list-style: none; border: 1px solid var(--border); border-radius: 24px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(244, 244, 244, 0.05); }
   #oslog .nc-dim { opacity: 0.62; }
 ${VISUAL_CSS}
 </style></head><body>

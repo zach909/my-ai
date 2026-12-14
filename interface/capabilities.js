@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import os from 'node:os';
+import { guessWorkspaces } from '../models && skills/core/desktop/workspaces.js';
 
 // Resolved against the working directory (the app is always launched from
 // the project root — see interface/web-server.ts's extension dir handling)
@@ -32,23 +33,23 @@ export class CapabilitiesRegistry {
         this.register({
             id: 'multi-desktop',
             name: 'Multi-Desktop Workspaces',
-            description: 'AI has its own GNOME workspace. Commands and apps launch on AI workspace, not the user\'s.',
-            available: this.checkGnome(),
-            details: { method: this.checkGnome() ? 'GNOME Shell' : 'simulated', isolation: 'workspace-level' },
+            description: 'AI has its own workspace on whatever desktop this is (KDE, GNOME, sway, i3, Hyprland, any X11 window manager). Commands and apps launch on AI workspace, not the user\'s.',
+            available: this.checkWorkspaces().kind !== 'none',
+            details: { method: this.checkWorkspaces().label, isolation: 'workspace-level' },
         });
         this.register({
             id: 'multi-mouse',
             name: 'Virtual Mouse (Multi-Input)',
             description: 'AI has its own virtual mouse pointer. Never steals user\'s cursor. Clicks only on AI workspace.',
-            available: this.checkXinput() || this.checkGnome(),
-            details: { method: this.checkXinput() ? 'xinput' : this.checkGnome() ? 'gnome-extension' : 'none' },
+            available: this.checkXinput(),
+            details: { method: this.checkXinput() ? 'xinput' : 'none' },
         });
         this.register({
             id: 'multi-keyboard',
             name: 'Virtual Keyboard (Multi-Input)',
             description: 'AI has its own virtual keyboard. Never types in user\'s windows. Keys only sent to AI workspace.',
-            available: this.checkXinput() || this.checkGnome(),
-            details: { method: this.checkXinput() ? 'xinput' : this.checkGnome() ? 'gnome-extension' : 'none' },
+            available: this.checkXinput(),
+            details: { method: this.checkXinput() ? 'xinput' : 'none' },
         });
         this.register({
             id: 'input-isolation',
@@ -242,14 +243,9 @@ export class CapabilitiesRegistry {
             `  Total: ${available.length} capabilities available`,
         ].join('\n');
     }
-    checkGnome() {
-        try {
-            const r = execSync('gsettings --version 2>/dev/null || echo NOT_FOUND', { encoding: 'utf8', timeout: 2000 });
-            return r.trim() !== 'NOT_FOUND';
-        }
-        catch {
-            return false;
-        }
+    /** Which desktop's workspaces can be driven here, guessed from the session (see workspaces.ts). */
+    checkWorkspaces() {
+        return guessWorkspaces();
     }
     checkXinput() {
         try {

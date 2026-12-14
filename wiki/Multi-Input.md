@@ -39,7 +39,7 @@ A binding is what actually prevents interference: a device bound `'exclusive'` t
 
 ## Why exclusivity matters here specifically
 
-Creating a second virtual mouse and keyboard solves half the problem; without desktop-level exclusivity, both real and virtual devices would still generate events into the same GNOME session, and a fast AI-driven sequence of clicks/keystrokes could easily interleave with whatever the user is doing at that exact moment. Binding the AI's devices to their own workspace (`focusAiDesktop()`) closes that race entirely — the two input streams are physically separated at the desktop level, not just logically distinguished by device id.
+Creating a second virtual mouse and keyboard solves half the problem; without desktop-level exclusivity, both real and virtual devices would still generate events into the same desktop session, and a fast AI-driven sequence of clicks/keystrokes could easily interleave with whatever the user is doing at that exact moment. Binding the AI's devices to their own workspace (`focusAiDesktop()`) closes that race entirely — the two input streams are physically separated at the desktop level, not just logically distinguished by device id.
 
 ## Verifying it
 

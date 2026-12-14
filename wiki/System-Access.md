@@ -13,7 +13,7 @@ const access = new SystemAccess({ multiDesktop: true, multiMouse: true, multiKey
 access.executeCommand('ls -la', { timeout: 5000, cwd: '/some/path' });
 access.hasMultiDesktopSupport();   // is a second workspace actually available on this host?
 access.hasVirtualInputSupport();   // can it create its own pointer/keyboard?
-access.isLinuxGNOME();             // multi-desktop is GNOME-specific today
+access.isLinuxDesktop();           // any desktop with workspaces: KDE, GNOME, sway, i3, Hyprland, X11
 access.getMultiDesktop();          // -> MultiDesktopManager, see below
 ```
 

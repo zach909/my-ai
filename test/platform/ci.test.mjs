@@ -47,6 +47,9 @@ test('the planner CLI: --all, --files, and a new branch (all-zero base) all beha
     const run = (...a) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/release/changed-targets.mjs'), ...a], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: out } });
     assert.deepEqual(on(JSON.parse(run('--all').stdout)), ['android', 'extension', 'ios', 'linux', 'macos', 'windows']);
     assert.deepEqual(on(JSON.parse(run('--base', '0'.repeat(40), '--head', 'HEAD').stdout)), ['android', 'extension', 'ios', 'linux', 'macos', 'windows'], 'first push of a branch has nothing to diff against');
+    const gone = run('--base', 'deadbeef'.repeat(5), '--head', 'HEAD');
+    assert.equal(gone.status, 0, gone.stderr);
+    assert.deepEqual(on(JSON.parse(gone.stdout)), ['android', 'extension', 'ios', 'linux', 'macos', 'windows'], 'after a force push the old head is gone: build everything');
     writeFileSync(out, '');
     assert.deepEqual(on(JSON.parse(run('--files', 'browser-extension/popup.js').stdout)), ['extension']);
     const lines = readFileSync(out, 'utf8').trim().split('\n');
@@ -96,7 +99,24 @@ test('use-node picks a suitable Node from the runner tool cache and writes it to
     assert.equal(readFileSync(ghPath, 'utf8').trim(), path.join(dir, 'node', '99.1.0', arch, 'bin'));
     const none = spawnSync(process.execPath, [path.join(ROOT, 'scripts/release/use-node.mjs'), '120'], { encoding: 'utf8', env: { ...process.env, RUNNER_TOOL_CACHE: dir, GITHUB_PATH: ghPath } });
     assert.notEqual(none.status, 0, 'fails loudly when no suitable Node is installed');
+    // --official takes the tool cache's build even when the Node on PATH is new enough (macOS: Homebrew's Node can't be bundled).
+    writeFileSync(ghPath, '');
+    const official = spawnSync(process.execPath, [path.join(ROOT, 'scripts/release/use-node.mjs'), '18', '--official'], { encoding: 'utf8', env: { ...process.env, RUNNER_TOOL_CACHE: dir, GITHUB_PATH: ghPath } });
+    assert.equal(official.status, 0, official.stderr);
+    assert.equal(readFileSync(ghPath, 'utf8').trim(), path.join(dir, 'node', '18.0.0', arch, 'bin'));
   } finally { removeDir(dir); }
+});
+
+test('the macOS package job bundles the official Node, not Homebrew\'s', () => {
+  const wf = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const macos = wf.slice(wf.indexOf('\n  macos:\n'), wf.indexOf('\n  macos:\n') + 1500);
+  assert.match(macos, /use-node\.mjs 22 --official/);
+});
+
+test('smoke-package resolves relative paths before starting the app from /', () => {
+  const src = readFileSync(path.join(ROOT, 'scripts/release/smoke-package.mjs'), 'utf8');
+  assert.match(src, /const nodeBin = path\.resolve\(/);
+  assert.match(src, /const appDir = path\.resolve\(/);
 });
 
 // ---- the workflow itself ----
@@ -131,6 +151,9 @@ test('runners fit the platform: Windows packages on Windows, macOS and iOS on ma
 test('every build job is gated on the plan, and none runs after verify failed', () => {
   for (const j of ['extension', 'linux', 'windows', 'macos', 'android', 'ios']) {
     assert.match(jobs[j], new RegExp(`needs\\.plan\\.outputs\\.${j} == 'true'`), `${j} is gated on the plan`);
+    // Android is Gradle only (no browser, no engine run), so the browser-driven checks in verify do not gate it;
+    // it still runs the version check itself.
+    if (j === 'android') { assert.match(jobs[j], /version\.mjs check/, 'android checks the version itself'); continue; }
     assert.match(jobs[j], /needs\.verify\.result != 'failure'/, `${j} does not run after a failed verify`);
   }
 });

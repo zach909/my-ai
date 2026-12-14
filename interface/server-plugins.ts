@@ -14,6 +14,7 @@
  * agent (the controls for what the agent may do, its sandbox, danger level and alignment protocol), and the
  * plugin list itself.
  */
+import type { EngineTurn } from './runner.js';
 import type * as http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { PluginHost, type KernelPlugin, type PluginEnabledStore, type PluginActor } from '../plugin_manager/host.js';
@@ -30,7 +31,7 @@ import { handleSelfDebugRoutes, isSelfDebugRoute, selfDebugService } from './sel
 import { handleAgentRoutes, isAgentRoute } from './agent-routes.js';
 import { handleCommonsRoutes, type CommonsContext } from './commons-routes.js';
 import { handleWorkbenchRoutes, isSharePath, isWorkbenchRoute } from './workbench/routes.js';
-import { WorkbenchService } from './workbench/service.js';
+import { sharedWorkbenchService } from './workbench/service.js';
 import { handleEditorRoutes, isEditorRoute } from './editor-routes.js';
 import { handleLabRoutes, isLabRoute } from './lab-routes.js';
 import { getAccounts, USER_COOKIE } from '../models && skills/core/accounts.js';
@@ -59,8 +60,8 @@ export interface ServerRouteContext {
   chat(message: string): Promise<string>;
   /** Text only, never a tool; held while the agent is alive. */
   text(message: string): Promise<string>;
-  /** The normal path with its tools, held while the agent is alive. */
-  act(message: string): Promise<string>;
+  /** The normal path with its tools, held while the agent is alive. `turn` = `message` in parts (runner.ts EngineTurn). */
+  act(message: string, turn?: EngineTurn): Promise<string>;
   running(): boolean;
   uptime(): number;
   chatHistory: CommonsContext['chats'];
@@ -286,7 +287,7 @@ const commons: Plugin = {
 };
 
 /** The workbench: coding-agent features (modes, hooks, checkpoints, sessions, tool servers) over HTTP. One instance, made on first use. */
-const workbenchService = new WorkbenchService();
+const workbenchService = sharedWorkbenchService();
 
 const workbench: Plugin = {
   id: 'workbench-routes',
@@ -302,7 +303,7 @@ const workbench: Plugin = {
       url: c.url,
       isAdmin: () => isOwnerOrAdmin(),
       workbench: () => workbenchService.get(),
-      within: (fn) => workbenchService.within({ act: (m) => c.act(m), text: (m) => c.text(m) }, fn),
+      within: (fn) => workbenchService.within({ act: (m, turn) => c.act(m, turn), text: (m) => c.text(m) }, fn),
     }),
   }],
   // The agent's own tools pass the workbench's rules and PreToolUse hooks as well, on top of the gate that was there.

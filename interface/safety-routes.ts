@@ -11,6 +11,8 @@
  *   POST /api/safety/complete-access      {on, phrase?}        everything on, no questions; or back to defaults
  *   POST /api/safety/auto-continue        {enabled?, maxSteps?}
  *   POST /api/safety/approvals/:id/(approve|deny)
+ *   GET  /api/safety/blocked              the people this person blocked
+ *   POST /api/safety/blocked              {name, blocked, reason?}  block or unblock someone
  */
 
 import type http from "node:http";
@@ -28,6 +30,7 @@ import {
   type ToolGate,
 } from "../models && skills/core/tool-safety.js";
 import type { AccessManager } from "../models && skills/core/access-manager.js";
+import { BlockError, blockPerson, loadBlocked, unblockPerson } from "../models && skills/core/block-list.js";
 
 export interface SafetyContext {
   req: http.IncomingMessage;
@@ -112,6 +115,18 @@ async function route(ctx: SafetyContext): Promise<boolean> {
     else if (b.on === false) disableCompleteAccess(manager);
     else throw new SafetyError('Expected {"on": true|false}.');
     return send(snapshot(ctx));
+  }
+
+  if (pathname === "/api/safety/blocked" && method === "GET") return send({ blocked: loadBlocked() });
+  if (pathname === "/api/safety/blocked" && method === "POST") {
+    const b = await body();
+    if (typeof b.blocked !== "boolean") throw new SafetyError('Expected {"name": "...", "blocked": true|false}.');
+    try {
+      return send({ blocked: b.blocked ? blockPerson(b.name, b.reason) : unblockPerson(b.name) });
+    } catch (e) {
+      if (e instanceof BlockError) throw new SafetyError(e.message);
+      throw e;
+    }
   }
 
   const decision = /^\/api\/safety\/approvals\/([a-f0-9]{10})\/(approve|deny)$/.exec(pathname);

@@ -1,5 +1,5 @@
 /**
- * Desktop plugin -- the GNOME graphical layer, as a set of tools.
+ * Desktop plugin -- the graphical layer (any desktop: X11, Wayland via the portal), as a set of tools.
  *
  * The terminal plugin is the non-graphical half of the computer; this is the
  * other half: windows, the screen, launching applications, typing and

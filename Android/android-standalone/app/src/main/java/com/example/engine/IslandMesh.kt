@@ -71,12 +71,29 @@ class Island(
     /** Share of this island's synthetic dream cues that routed back to it at the last sleep (-1 = never dreamed). */
     var dreamRecall = -1f
 
+    /**
+     * Soft dials, set per island by the user. The defaults (x1, +0, x1) change nothing.
+     * - [gain] and [bias] shape the link between a message and this island: strength = score * gain + bias.
+     *   Gain 0 mutes the island, gain 2 doubles how strongly it answers, a negative bias pushes it down,
+     *   a positive bias lets it answer even to messages that only loosely match.
+     * - [influence] scales how much this island's neuron weights count in the self-model's map of the mesh.
+     * They only change routing and the self-map; no neuron or vale is ever touched by them.
+     */
+    var gain = 1f
+    var bias = 0f
+    var influence = 1f
+
+    val isTuned: Boolean get() = gain != 1f || bias != 0f || influence != 1f
+
     /** How well the island recognises [v]: its best neuron, so each neuron can specialise on one part of the subject. */
     fun score(v: HDVector): Float {
         var best = -1f
         for (n in neurons) best = max(best, HDVector.cosineSimilarity(v, n.state))
         return best
     }
+
+    /** The link from [v] to this island after the user's dials. Equals [score] at the defaults. */
+    fun linkStrength(v: HDVector): Float = score(v) * gain + bias
 
     fun centroid(dimensions: Int): HDVector = IslandMesh.centroidOf(neurons.map { it.state }, dimensions)
 
@@ -92,8 +109,30 @@ data class DreamReport(
     val recallBefore: Float,
     /** The same cues after rehearsal. Rehearsal used a different set of cues, so this is not memorisation. */
     val recallAfter: Float,
-    val rehearsed: Int
+    val rehearsed: Int,
+    /** Islands Dream Guard rolled back because rehearsal pulled them away from their recorded source text. */
+    val reverted: Int = 0
 )
+
+/** Dream Guard audit: how many learned islands still match the real text they were taught from. */
+data class GroundingReport(val total: Int, val grounded: Int, val weakest: String?)
+
+/** A dream the mesh made on purpose. Synthetic by construction: it is returned to the caller, never stored or learned. */
+data class LucidDream(
+    val text: String,
+    /** What the dream was steered toward, or null when the mesh chose for itself. */
+    val intent: String?,
+    /** Labels of the islands whose source text it was made from. */
+    val sources: List<String>,
+    /** Cosine between the dream and the blend of its sources (and intent), 0 to 1. */
+    val resonance: Float,
+    /** False when the dream is a verbatim copy of recorded text rather than a recombination of it. */
+    val novel: Boolean
+) {
+    fun summary(): String =
+        "[dream, not a memory] $text\n(made from: ${sources.joinToString(", ")}; resonance ${"%.2f".format(resonance)}; " +
+            (if (novel) "recombined" else "verbatim from source") + ")"
+}
 
 data class SleepReport(
     val cycle: Int,
@@ -116,6 +155,7 @@ data class SleepReport(
         if (dream != null) {
             append(" Dreamed ${dream.rehearsed} rehearsals; held-out recall ")
             append("${(dream.recallBefore * 100).toInt()}% -> ${(dream.recallAfter * 100).toInt()}%.")
+            if (dream.reverted > 0) append(" Dream Guard rolled back ${dream.reverted} island(s) that drifted from their source.")
         }
         append(" Mesh is now $neuronCount neurons.")
     }
@@ -151,6 +191,14 @@ class IslandMesh(
         const val MIN_ISLAND_NEURONS = 2
         const val MAX_ISLAND_NEURONS = 6
 
+        /** Limits of the per-island dials. */
+        const val GAIN_MIN = 0f
+        const val GAIN_MAX = 4f
+        const val BIAS_MIN = -1f
+        const val BIAS_MAX = 1f
+        const val INFLUENCE_MIN = 0f
+        const val INFLUENCE_MAX = 4f
+
         /** A newborn neuron holds this much of its one vale point (low = plastic); the rest hardens older neurons. */
         const val NEWBORN_VALE = 0.5f
         const val LEARNING_RATE = 0.05f
@@ -180,6 +228,18 @@ class IslandMesh(
         const val FORGET_AFTER_CYCLES = 20
         const val DREAM_CUES_PER_ISLAND = 3
         const val DREAM_ROUNDS_MAX = 24
+
+        /** Dream Guard: an island whose match to its own source text falls by more than this during dreaming is rolled back. */
+        const val DRIFT_TOLERANCE = 0.05f
+
+        /** An island is grounded when it still recognises its own source text at the same line as "familiar". */
+        const val GROUNDED_MIN = FAMILIAR_SIM
+
+        /** Lucid dreaming: candidates tried per dream, length limits, and the preference for recombined over copied text. */
+        const val LUCID_CANDIDATES = 12
+        const val LUCID_MAX_BYTES = 160
+        const val LUCID_MIN_CHARS = 16
+        const val LUCID_NOVEL_BONUS = 0.15f
         private const val CONTENT_CAP = 2000
 
         fun centroidOf(states: List<HDVector>, dimensions: Int): HDVector {
@@ -195,6 +255,14 @@ class IslandMesh(
     val lifeLog = ArrayList<SleepReport>()
     var sleeps = 0
         private set
+
+    /**
+     * Dream Guard. Dreaming invents cues from the mesh's own text, so it carries no new information and could
+     * slowly bend an island toward its own shuffled echoes. With the guard on, any island whose match to its real
+     * source text drops during dreaming is restored, and if overall held-out recall would fall, the whole dream is
+     * undone. Only recorded experience, skills and corrections ever persist. Off only for A/B measurement.
+     */
+    var dreamGuard = true
 
     private var clock = 0
     private val forgottenSinceSleep = ArrayList<String>()
@@ -245,16 +313,33 @@ class IslandMesh(
     val pressure: Float get() = shortTerm.fold(0f) { a, e -> a + e.novelty }
     fun shouldSleep(): Boolean = pressure >= SLEEP_PRESSURE
 
-    /** How unfamiliar [v] is to everything learned so far (1 = nothing learned resembles it). */
+    /**
+     * How unfamiliar [v] is to everything learned so far (1 = nothing learned resembles it). Uses the island links
+     * after the user's dials, so an island turned up makes its subject count as familiar sooner.
+     */
     fun novelty(v: HDVector): Float {
         var best = 0f
-        for (i in learned()) best = max(best, i.score(v))
-        return 1f - best
+        for (i in learned()) best = max(best, i.linkStrength(v))
+        return (1f - best).coerceIn(0f, 1f)
     }
 
-    /** The learned islands that recognise [v], best first. Read-only. */
+    /**
+     * Sets one learned island's dials; null leaves a dial as it is. Values are clamped to the limits above and a
+     * non-finite value is ignored. Returns false for an unknown id, or for the frozen core and the self island,
+     * which have no dials. Training, sleep and dreaming keep using the raw score, so the dials never skew learning.
+     */
+    fun setTuning(id: String, gain: Float? = null, bias: Float? = null, influence: Float? = null): Boolean {
+        val island = islands[id]?.takeIf { it.kind == IslandKind.SKILL || it.kind == IslandKind.MEMORY } ?: return false
+        gain?.takeIf { it.isFinite() }?.let { island.gain = it.coerceIn(GAIN_MIN, GAIN_MAX) }
+        bias?.takeIf { it.isFinite() }?.let { island.bias = it.coerceIn(BIAS_MIN, BIAS_MAX) }
+        influence?.takeIf { it.isFinite() }?.let { island.influence = it.coerceIn(INFLUENCE_MIN, INFLUENCE_MAX) }
+        refreshSelf()
+        return true
+    }
+
+    /** The learned islands whose link to [v], after the dials, clears [ROUTE_MIN], strongest first. Read-only. */
     fun route(v: HDVector, k: Int = 2): List<Pair<Island, Float>> =
-        learned().map { it to it.score(v) }
+        learned().map { it to it.linkStrength(v) }
             .filter { it.second >= ROUTE_MIN }
             .sortedByDescending { it.second }
             .take(k)
@@ -578,6 +663,15 @@ class IslandMesh(
         val trainSeed = probeSeed + 17L
         val (before, _) = probe(probeSeed)
         val islandsL = learned()
+        // Dream Guard snapshot: neuron states are immutable vectors, so keeping the references is a full backup.
+        val snapshot: Map<Island, List<HDVector>> =
+            if (dreamGuard) islandsL.associateWith { i -> i.neurons.map { it.state } } else emptyMap()
+        val groundBefore: Map<Island, Float> =
+            if (dreamGuard) islandsL.associateWith { groundedness(it) } else emptyMap()
+        fun restore(i: Island) {
+            val saved = snapshot[i] ?: return
+            for ((k, n) in i.neurons.withIndex()) if (k < saved.size) n.state = saved[k]
+        }
         val rng = Random(trainSeed)
         val rounds = min(DREAM_ROUNDS_MAX, DREAM_CUES_PER_ISLAND * islandsL.size)
         repeat(rounds) {
@@ -587,14 +681,141 @@ class IslandMesh(
             val neuron = target.neurons.maxByOrNull { HDVector.cosineSimilarity(v, it.state) } ?: return@repeat
             pull(neuron, v, gain)
         }
-        val (after, per) = probe(probeSeed)
+        var reverted = 0
+        if (dreamGuard) {
+            for (i in islandsL) {
+                if (groundedness(i) < (groundBefore[i] ?: 0f) - DRIFT_TOLERANCE) { restore(i); reverted++ }
+            }
+        }
+        var (after, per) = probe(probeSeed)
+        if (dreamGuard && after < before) {
+            // Dreaming made recall worse overall: undo all of it. The probe is deterministic, so this equals "before".
+            islandsL.forEach(::restore)
+            reverted = islandsL.size
+            val again = probe(probeSeed)
+            after = again.first
+            per = again.second
+        }
         for ((island, r) in per) island.dreamRecall = r
         return DreamReport(
             cues = islandsL.size * DREAM_CUES_PER_ISLAND,
             recallBefore = before,
             recallAfter = after,
-            rehearsed = rounds
+            rehearsed = rounds,
+            reverted = reverted
         )
+    }
+
+    /**
+     * How well [island] still recognises the real text it was taught from (mean best-neuron match over its source
+     * lines, 0 to 1). Source text is the island's own saved content, never a dreamed cue.
+     */
+    fun groundedness(island: Island): Float {
+        val lines = island.content.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return 0f
+        return lines.fold(0f) { a, line -> a + island.score(encode(line)) } / lines.size
+    }
+
+    /** Dream Guard audit over every learned island. Read-only. */
+    fun groundingReport(): GroundingReport {
+        val l = learned()
+        val scored = l.map { it to groundedness(it) }
+        val weak = scored.filter { it.second < GROUNDED_MIN }
+        return GroundingReport(l.size, l.size - weak.size, weak.minByOrNull { it.second }?.first?.label)
+    }
+
+    // ---------------------------------------------------------------- LUCID DREAMING
+
+    /**
+     * Context in, neurons out. Splits [context] at sentence ends and line breaks, lets the mesh read each piece
+     * awake (only what is new to it is kept), then sleeps so the new material becomes islands. If more than
+     * [SHORT_TERM_CAP] pieces arrive, it sleeps part-way (without dreaming) so none are dropped.
+     */
+    fun absorb(context: String, cycle: Int, nowMs: Long, dream: Boolean = true): SleepReport {
+        val pieces = context.split(Regex("(?<=[.!?])\\s+|\\n+")).map { it.trim() }.filter { it.length >= MIN_EXPERIENCE_CHARS }
+        for (piece in pieces) {
+            wake(piece, cycle, nowMs)
+            if (shortTerm.size >= SHORT_TERM_CAP) sleep(cycle, nowMs, dream = false)
+        }
+        return sleep(cycle, nowMs, dream)
+    }
+
+    /**
+     * Context out of neurons, on purpose. The neurons themselves cannot be turned back into text (the island encoder
+     * is a lossy hash), so a dream is generated from the recorded source text of the islands it is about:
+     *
+     * 1. Choose what to dream about: the islands that recognise [intent], or two the mesh picks itself.
+     * 2. Blend those islands' neuron centroids (and the intent) into one target vector.
+     * 3. Generate candidates with a byte-level order-3 model over those islands' source text (raw UTF-8 bytes, no
+     *    tokenizer), and keep the one whose own encoding is closest to the target. Recombinations score above
+     *    verbatim copies, so a dream is not simply a replay.
+     *
+     * Lucid means it is steerable, labelled synthetic, and kept apart from memory: this changes no neuron, no vale and
+     * nothing waiting for sleep, and the dream is never learned. Deterministic for a given [seed]. Returns null when
+     * nothing has been learned yet.
+     */
+    fun lucidDream(intent: String? = null, maxBytes: Int = LUCID_MAX_BYTES, seed: Long = dreamSeed * 31L + sleeps): LucidDream? {
+        val l = learned().filter { it.content.isNotBlank() }
+        if (l.isEmpty()) return null
+        val rng = Random(seed)
+        val about = intent?.trim()?.takeIf { it.isNotEmpty() }
+        val picked: List<Island> = if (about != null) {
+            val v = encode(about)
+            // Islands that recognise the intent; if none clears the routing line, the closest one still steers it.
+            route(v, 2).map { it.first }.filter { it.content.isNotBlank() }
+                .ifEmpty { listOf(l.maxByOrNull { it.score(v) }!!) }
+        } else {
+            val a = l[rng.nextInt(l.size)]
+            val rest = l.filter { it !== a }
+            if (rest.isEmpty()) listOf(a) else listOf(a, rest[rng.nextInt(rest.size)])
+        }
+        val parts = picked.map { it.centroid(dimensions) } + listOfNotNull(about?.let { encode(it) })
+        val target = centroidOf(parts, dimensions)
+
+        val source = picked.joinToString("\n") { it.content }
+        val bytes = source.toByteArray(Charsets.UTF_8)
+        // Order-3 byte model: the last three bytes (packed into an Int) -> the bytes that followed them in the source.
+        val next = LinkedHashMap<Int, MutableList<Byte>>()
+        for (i in 0 until bytes.size - 3) {
+            val key = ((bytes[i].toInt() and 0xFF) shl 16) or ((bytes[i + 1].toInt() and 0xFF) shl 8) or (bytes[i + 2].toInt() and 0xFF)
+            next.getOrPut(key) { ArrayList() }.add(bytes[i + 3])
+        }
+        if (next.isEmpty()) return null
+        // Start where a sentence starts (an upper-case ASCII letter) when the source has one.
+        val starts = next.keys.filter { (it shr 16) in 65..90 }.ifEmpty { next.keys.toList() }
+
+        var best: LucidDream? = null
+        var bestScore = -2f
+        repeat(LUCID_CANDIDATES) {
+            var k = starts[rng.nextInt(starts.size)]
+            val out = java.io.ByteArrayOutputStream()
+            out.write(k shr 16); out.write((k shr 8) and 0xFF); out.write(k and 0xFF)
+            while (out.size() < maxBytes) {
+                val options = next[k] ?: break
+                val b = options[rng.nextInt(options.size)].toInt() and 0xFF
+                out.write(b)
+                k = ((k shl 8) or b) and 0xFFFFFF
+            }
+            var text = String(out.toByteArray(), Charsets.UTF_8).replace("�", "").trim()
+            if (text.length > 20) {
+                val end = max(text.lastIndexOf('.'), max(text.lastIndexOf('!'), text.lastIndexOf('?')))
+                val space = text.lastIndexOf(' ')
+                text = when {
+                    end >= text.length / 2 -> text.substring(0, end + 1)
+                    space > text.length / 2 -> text.substring(0, space)
+                    else -> text
+                }
+            }
+            if (text.length < LUCID_MIN_CHARS) return@repeat
+            val novel = !source.contains(text)
+            val resonance = HDVector.cosineSimilarity(encode(text), target)
+            val score = resonance + if (novel) LUCID_NOVEL_BONUS else 0f
+            if (score > bestScore) {
+                bestScore = score
+                best = LucidDream(text, about, picked.map { it.label }, resonance.coerceIn(0f, 1f), novel)
+            }
+        }
+        return best
     }
 
     // ---------------------------------------------------------------- SELF
@@ -607,7 +828,7 @@ class IslandMesh(
         val bounds = HDVector.computeBounds(dimensions)
         val acc = FloatArray(bounds[4])
         for (island in l) {
-            val w = 1f + ln(1f + island.reinforcements + island.uses)
+            val w = (1f + ln(1f + island.reinforcements + island.uses)) * island.influence
             val c = island.centroid(dimensions)
             for (i in acc.indices) acc[i] += w * c.data[i]
         }
@@ -628,7 +849,7 @@ class IslandMesh(
         val bounds = HDVector.computeBounds(dimensions)
         val acc = FloatArray(bounds[4])
         for (island in l) {
-            val w = 1f + ln(1f + island.reinforcements + island.uses)
+            val w = (1f + ln(1f + island.reinforcements + island.uses)) * island.influence
             val c = island.centroid(dimensions)
             for (i in acc.indices) acc[i] += w * c.data[i]
         }
@@ -657,6 +878,11 @@ class IslandMesh(
             }
             val last = lifeLog.lastOrNull()
             if (last != null) append(last.summary() + " ") else append("I have not slept yet. ")
+            val g = groundingReport()
+            if (g.total > 0) {
+                if (g.grounded == g.total) append("Every learned island still matches the text it was taught from. ")
+                else append("${g.total - g.grounded} of ${g.total} learned island(s) no longer match their source text (weakest: \"${g.weakest}\"). ")
+            }
             append("${shortTerm.size} new experience(s) are waiting for sleep (pressure ${"%.1f".format(pressure)}/$SLEEP_PRESSURE). ")
             append("Average surprise ${"%.2f".format(avgSurprise)}; my self-model is ${(selfAccuracy() * 100).toInt()}% up to date with what I contain. ")
             append("This is a readout of my own state, not a claim to be aware.")

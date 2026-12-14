@@ -4,6 +4,7 @@ Everything that is only for training lives here, apart from the product code.
 
 | Folder | What it is |
 |---|---|
+| [`trainer/`](trainer/README.md) | **The trainer**: trains the mesh by itself on its weakest skill (echo curriculum, arithmetic, docs, encyclopedia, books, inbox topics), keeps a change only when held-out scores go up, rolls the rest back, and uses every CPU core. `npm run train:auto`. |
 | [`knowledge/`](knowledge/README.md) | The knowledge and training pipeline for the 41 catalogued data sources: licence-gated collection, cleaning, good/bad-knowledge rules, a compact reasoning language, BM25 retrieval and claim checking, audio recognition, versioned checkpoints with a promotion gate. |
 | [`echo/`](echo/README.md) | The echo step: before each stage's real work (music, art, animals, speech, text, chips, code, simulation, research, NeuroLang) the model must repeat what it is shown, exactly; then it learns each stage's rules by predicting what comes next, with a randomizer that can visit every rule-legal tune once. |
 | [`repair/`](repair/README.md) | A repair agent that tries a fix, runs it against the checks and keeps only what passes; leaves working code alone. It generalises by search and verification, not by remembering (the character-level trainer only memorised: 0 of 50 on unseen families). Sealed fresh-family tests report the honest number. |

@@ -29,6 +29,8 @@ export interface GenerateOptions {
     temperature: number;
     /** Relevant prior conversation turns to ground the response in (Section 7). */
     memoryContext: string[];
+    /** Extra rules for the open model's system prompt (a workbench turn's agent rules and project instructions). */
+    system: string;
     /**
      * Prompting skills that apply to this prompt. Each is streamed through the
      * Zip Loop with the prompt, as prompting-skills/<name>/SKILL.txt.
@@ -50,10 +52,22 @@ export interface GenerateOptions {
      */
     questions: number;
     /**
+     * false: never let the open model (core/open-model/open-brain.ts) write
+     * this reply; the Zip Loop answers. Default: the open model answers when
+     * it is loaded.
+     */
+    useOpenModel: boolean;
+    /**
      * Give up on OneBrain's answer after this many milliseconds. A run cut off
      * reads as silent (ONE_BRAIN_SILENT_REPLY) rather than hanging the caller.
      */
     deadlineMs: number;
+    /**
+     * Called with each piece of the open model's reply as it is written (the
+     * terminal chat shows it live). Not called when the Zip Loop or a plugin
+     * answers. The returned string is the reply; the pieces are only a preview.
+     */
+    onText: (text: string) => void;
 }
 /** What generate() says when OneBrain wrote nothing. */
 export declare const ONE_BRAIN_SILENT_REPLY = "one brain has nothing trained to say here yet.";
@@ -110,6 +124,8 @@ export declare class NeuroclawLLM {
     requestAutonomousStop(): void;
     saveAndStop(): Promise<BrainSnapshot>;
     private createSelfExtension;
+    /** The open model's reply, or null when it is not ready or fails. */
+    openModelReply(prompt: string, options?: Partial<GenerateOptions>): Promise<string | null>;
     thinkAbout(prompt: string): Promise<import("./core/thorns.js").ThornsOutput>;
     loadModel(model: {
         id?: string;
@@ -137,6 +153,12 @@ export declare class NeuroclawLLM {
     lastZipLoopFiles: string[];
     /** The Zip Loop's output archive from the last generate(), or null. */
     lastZipLoopOutput: import("./core/zip-halt.js").ZipTree | null;
+    /** The last chat reply's agent tool run, or null when the tool harness did not answer. */
+    lastToolRun: import("../interface/workbench/tool-loop.js").LoopResult | null;
+    toolLoop: ((req: { system: string; history: import("./core/open-model/chat-format.js").ChatTurn[]; prompt: string; maxTokens: number; effort?: number | null; questions?: number | null }) => Promise<{ text: string; result: import("../interface/workbench/tool-loop.js").LoopResult } | null>) | null;
+    setToolLoop(fn: NeuroclawLLM["toolLoop"]): void;
+    /** What the open model did for the last generate(), or null when the Zip Loop answered. */
+    lastOpenModelRun: (import("./core/open-model/open-brain.js").ChatResult & { model: string | null }) | null;
     recallFromSelfExtensions(prompt: string, topK?: number): {
         outputs: { token: number; char: string; score: number }[];
         extensions: { id: string; activation: number }[];

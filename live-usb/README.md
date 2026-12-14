@@ -17,8 +17,8 @@ to boot on. Everything below is written to be run by you.
 ## What you get
 
 - **Boot it, and it just runs.** The live session auto-logs in, starts an
-  X session running nothing but a single fullscreen Chromium window
-  (`--kiosk`), pointed at the real NeuroClaw app. No desktop, no taskbar,
+  X session running nothing but NeuroClaw's own window, full screen
+  (`scripts/desktop-launcher.mjs --fullscreen`; no browser). No desktop, no taskbar,
   no login prompt to get past.
 - **"Install NeuroClaw" from inside the app.** A button appears in the
   sidebar (bottom, only when running from this live image) that launches
@@ -108,7 +108,8 @@ Settings at `/settings`, and the API under `/api` -- using Node built-ins
 only. There is no separate frontend server (the React/Vite dashboard that used
 to be served on :3000 was removed from the project). `npm run dev` (which
 `neuroclaw-dev.service` runs) rebuilds the backend and starts it on :7861 in
-the foreground, and the kiosk browser opens `http://127.0.0.1:7861/`.
+the foreground, and NeuroClaw's own window (built once in the chroot hook by
+`scripts/build-window-host.mjs`) attaches to it full screen.
 
 That rebuild happens on every boot, and it needs the TypeScript compiler, so
 the image keeps the build tools named in `package.json` (`typescript`,
@@ -135,7 +136,7 @@ runs) and not `npm ci`, which refuses to run without a lockfile.
   on every boot (nothing under
   `/opt/neuroclaw` persists between boots on a plain live session) --
   the openbox autostart script waits for `:7861` to actually answer
-  before opening chromium, but a very slow machine could still mean a
+  before opening the window, but a very slow machine could still mean a
   longer-than-expected wait before anything appears.
 - **Persistence.** This is a plain (non-persistent) live image: chats,
   settings, and anything else written during a session are gone on

@@ -99,5 +99,5 @@ test('every installer puts osai on the system natively', async () => {
   const mac = readFileSync(path.join(root, 'scripts', 'release', 'package-macos.mjs'), 'utf8');
   assert.match(mac, /'bin', 'osai'/); assert.match(mac, /app\/scripts\/osai\.mjs/);
   const sh = readFileSync(path.join(root, 'scripts', 'install.sh'), 'utf8');
-  assert.match(sh, /install_osai\n\s+install_kos/);
+  assert.match(sh, /\n\s+install_osai\n/); assert.match(sh, /\n\s+install_kos\n/);
 });

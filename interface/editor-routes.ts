@@ -17,7 +17,7 @@
  * never listed for writing. Paths are resolved inside the project root only.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { codeRoot } from './platform/app-paths.js';
 import { writeFileAtomic } from '../models && skills/core/atomic-write.js';
@@ -113,6 +113,21 @@ export function diffLines(before: string, after: string): DiffResult {
   return { lines: out, added, removed, same: added === 0 && removed === 0 };
 }
 
+/** A file whose first 4 KB hold a NUL byte is binary whatever its name: the editor would refuse to open it, so the list leaves it out. */
+function looksBinary(abs: string): boolean {
+  let fd = -1;
+  try {
+    fd = openSync(abs, 'r');
+    const buf = Buffer.alloc(4096);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).includes(0);
+  } catch {
+    return true;
+  } finally {
+    if (fd >= 0) closeSync(fd);
+  }
+}
+
 function listFiles(root: string): { path: string; size: number; kind: EditorKind; readOnly: boolean }[] {
   const found: { path: string; size: number; kind: EditorKind; readOnly: boolean }[] = [];
   const walk = (dir: string, rel: string): void => {
@@ -128,7 +143,7 @@ function listFiles(root: string): { path: string; size: number; kind: EditorKind
       if (!e.isFile() || isSecret(r) || BINARY_EXT.has(path.extname(r).toLowerCase())) continue;
       let size = 0;
       try { size = statSync(path.join(dir, e.name)).size; } catch { continue; }
-      if (size > MAX_EDIT_BYTES) continue;
+      if (size > MAX_EDIT_BYTES || looksBinary(path.join(dir, e.name))) continue;
       found.push({ path: r, size, kind: kindOf(r), readOnly: isReadOnly(r) });
     }
   };

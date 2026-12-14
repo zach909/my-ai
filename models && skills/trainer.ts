@@ -1,4 +1,5 @@
 import { ElasticCoreBlock } from './core/elastic-core.js';
+import { ElasticSeqGrad, AdamDirection } from './core/elastic-grad.js';
 
 export interface TrainingConfig {
   contextWindow: number;
@@ -9,6 +10,21 @@ export interface TrainingConfig {
   useElasticCore: boolean;
   elasticNeurons: number;
   elasticStateDim: number;
+  /**
+   * Opt-in (default false): train the elastic path with exact gradients (back-propagation through the settle ticks, the
+   * carried state and the embeddings) instead of the hand-set update. Off = the shipped behaviour, unchanged.
+   */
+  exactGradients: boolean;
+  /** Adam step size for exactGradients. */
+  exactLearningRate: number;
+  /** Characters per back-propagation window for exactGradients (the mesh state starts at zero at each window). */
+  elasticWindow: number;
+  /**
+   * What predict() uses. 'ngram' (default, the shipped behaviour): the n-gram tables only. 'elastic': the trained
+   * elastic head only. 'blend': (1 - elasticBlend) * n-gram + elasticBlend * elastic head.
+   */
+  predictMode: 'ngram' | 'elastic' | 'blend';
+  elasticBlend: number;
 }
 
 export interface NGramTable {
@@ -37,6 +53,11 @@ const DEFAULT_TRAINING_CONFIG: TrainingConfig = {
   useElasticCore: false,
   elasticNeurons: 16,
   elasticStateDim: 16,
+  exactGradients: false,
+  exactLearningRate: 0.01,
+  elasticWindow: 16,
+  predictMode: 'ngram',
+  elasticBlend: 0.5,
 };
 
 /**
@@ -108,6 +129,7 @@ export class NeuroclawTrainer {
   private charToId: Map<string, number>;
   private idToChar: Map<number, string>;
   private elasticCore: ElasticCoreBlock | null = null;
+  private elasticGrad: ElasticSeqGrad | null = null;
   /**
    * Everything this trainer has ever been taught, concatenated.
    *
@@ -199,7 +221,7 @@ export class NeuroclawTrainer {
       const corpus = text ?? TRAINING_CORPUS;
       await this.buildNGramTables(corpus);
       await this.trainEmbeddings(corpus);
-      if (this.config.useElasticCore) await this.trainElasticCoreLayer(corpus);
+      if (this.config.useElasticCore) await (this.config.exactGradients ? this.trainElasticCoreExact(corpus) : this.trainElasticCoreLayer(corpus));
       else await this.trainHiddenLayer(corpus);
       this.weights.trained = true;
     };
@@ -486,7 +508,149 @@ export class NeuroclawTrainer {
     this.weights.trainingLoss = count > 0 ? totalLoss / count : 0;
   }
 
+  /** Mean of the embeddings of the `ctx` characters before position i (the same input the shipped path feeds the core). */
+  private bagInput(text: string, i: number, out: Float64Array, off: number): void {
+    const dim = this.config.hiddenDim, ctx = this.config.contextWindow;
+    for (let d = 0; d < dim; d++) out[off + d] = 0;
+    for (let c = 0; c < ctx; c++) {
+      const emb = this.weights.embeddings.get(this.charToId.get(text[i - ctx + c] ?? '') ?? 3);
+      if (emb) for (let d = 0; d < dim; d++) out[off + d] += emb[d]! / ctx;
+    }
+  }
+
+  /**
+   * Elastic path with exact gradients: the loss gradient is back-propagated through the output layer, the mesh (every
+   * settle tick and the state carried across the window) and the bag of context embeddings, and every one of them is
+   * updated (Adam). Mesh updates go through ElasticCoreBlock.applyGradients, so the vale scaling stays in the path.
+   */
+  private async trainElasticCoreExact(text: string): Promise<void> {
+    const dim = this.config.hiddenDim, ctx = this.config.contextWindow, V = this.vocabSize;
+    const Wn = Math.max(2, this.config.elasticWindow);
+    this.elasticCore = new ElasticCoreBlock({
+      neuronCount: this.config.elasticNeurons, stateDim: this.config.elasticStateDim,
+      inputDim: dim, outputDim: dim, maxTicks: 2, convergenceThreshold: 0, seed: 1337,
+    });
+    const core = this.elasticCore;
+    this.elasticGrad = new ElasticSeqGrad(core, { ticks: 2 });
+    const eg = this.elasticGrad;
+    this.weights.outputWeights = [];
+    for (let i = 0; i < V; i++) {
+      const w = new Float32Array(dim);
+      for (let j = 0; j < dim; j++) w[j] = (Math.random() - 0.5) * Math.sqrt(2.0 / dim);
+      this.weights.outputWeights.push(w);
+    }
+    this.weights.hiddenWeights = [];
+    this.weights.biases = new Float32Array(V);
+    const vale = new Map<number, number>();
+    for (let n = 0; n < this.config.elasticNeurons; n++) vale.set(n, n === 1 ? 0.9 : 0.1);
+    const P = core.getParameters();
+    const adam = {
+      weights: new AdamDirection(P.weights.length), biases: new AdamDirection(P.biases.length),
+      inputProjection: new AdamDirection(P.inputProjection.length), outputProjection: new AdamDirection(P.outputProjection.length),
+      head: new AdamDirection(V * dim), headBias: new AdamDirection(V),
+    };
+    const embAdam = new Map<number, AdamDirection>();
+    const windows = Math.max(1, Math.ceil((text.length - 1 - ctx) / Wn));
+    const totalSteps = windows * this.config.epochs;
+    let step = 0, totalLoss = 0, count = 0;
+    const hin = new Float64Array(Wn * dim), logits = new Float32Array(V);
+    for (let epoch = 0; epoch < this.config.epochs; epoch++) {
+      for (let start = ctx; start < text.length - 1; start += Wn) {
+        if (step % 50 === 49) await yieldToEventLoop();
+        const T = Math.min(Wn, text.length - 1 - start);
+        if (T < 1) break;
+        for (let t = 0; t < T; t++) this.bagInput(text, start + t, hin, t * dim);
+        const hid = eg.forward(hin, T);
+        const gHead = new Float64Array(V * dim), gBias = new Float64Array(V), dHid = new Float64Array(T * dim);
+        for (let t = 0; t < T; t++) {
+          const target = this.charToId.get(text[start + t] ?? '') ?? 3;
+          for (let v = 0; v < V; v++) {
+            let dot = this.weights.biases[v]!; const ow = this.weights.outputWeights[v]!;
+            for (let d = 0; d < dim; d++) dot += hid[t * dim + d]! * ow[d]!;
+            logits[v] = dot;
+          }
+          const probs = stableSoftmax(logits);
+          totalLoss += crossEntropyLoss(probs, target); count++;
+          for (let v = 0; v < V; v++) {
+            const g = (probs[v]! - (v === target ? 1 : 0)) / T;
+            gBias[v] += g;
+            const ow = this.weights.outputWeights[v]!;
+            for (let d = 0; d < dim; d++) { gHead[v * dim + d] += g * hid[t * dim + d]!; dHid[t * dim + d] += g * ow[d]!; }
+          }
+        }
+        const { grads, dHin } = eg.backward(dHid, T);
+        // embedding gradients: each context character gets 1/ctx of the input gradient of every position it feeds
+        const gEmb = new Map<number, Float64Array>();
+        for (let t = 0; t < T; t++) for (let c = 0; c < ctx; c++) {
+          const id = this.charToId.get(text[start + t - ctx + c] ?? '') ?? 3;
+          if (!this.weights.embeddings.get(id)) continue;
+          let ge = gEmb.get(id); if (!ge) { ge = new Float64Array(dim); gEmb.set(id, ge); }
+          for (let d = 0; d < dim; d++) ge[d] += dHin[t * dim + d]! / ctx;
+        }
+        // global gradient clip (norm 1.0)
+        let sq = 0;
+        for (const a of [grads.weights, grads.biases, grads.inputProjection, grads.outputProjection, gHead, gBias]) for (let i = 0; i < a.length; i++) sq += a[i]! * a[i]!;
+        for (const a of gEmb.values()) for (let i = 0; i < a.length; i++) sq += a[i]! * a[i]!;
+        const clip = Math.sqrt(sq) > 1 ? 1 / Math.sqrt(sq) : 1;
+        const lr = this.config.exactLearningRate * (1 - 0.9 * Math.min(1, step / totalSteps));
+        core.applyGradients({
+          weights: adam.weights.next(grads.weights, clip), biases: adam.biases.next(grads.biases, clip),
+          inputProjection: adam.inputProjection.next(grads.inputProjection, clip), outputProjection: adam.outputProjection.next(grads.outputProjection, clip),
+        }, { learningRate: lr, vale });
+        const dh = adam.head.next(gHead, clip), db = adam.headBias.next(gBias, clip);
+        for (let v = 0; v < V; v++) {
+          const ow = this.weights.outputWeights[v]!;
+          for (let d = 0; d < dim; d++) ow[d] -= lr * dh[v * dim + d]!;
+          this.weights.biases[v] -= lr * db[v]!;
+        }
+        for (const [id, ge] of gEmb) {
+          let ad = embAdam.get(id); if (!ad) { ad = new AdamDirection(dim); embAdam.set(id, ad); }
+          const de = ad.next(ge, clip), emb = this.weights.embeddings.get(id)!;
+          for (let d = 0; d < dim; d++) emb[d] -= lr * de[d]!;
+        }
+        this.weights.samplesProcessed += T; step++;
+      }
+    }
+    this.weights.trainingLoss = count > 0 ? totalLoss / count : 0;
+  }
+
+  /**
+   * Next-character distribution from the trained elastic head: the mesh is run over the last `elasticWindow` positions
+   * of the context (from a zero state, as in exact training) and the last hidden vector goes through the output layer.
+   * Returns null when there is no trained head or too little context.
+   */
+  predictElastic(contextChars: string): Float32Array | null {
+    const core = this.elasticCore, ctx = this.config.contextWindow, dim = this.config.hiddenDim;
+    if (!core || this.weights.outputWeights.length !== this.vocabSize || contextChars.length < ctx) return null;
+    const eg = this.elasticGrad ?? (this.elasticGrad = new ElasticSeqGrad(core, { ticks: 2 }));
+    const L = contextChars.length, T = Math.min(Math.max(2, this.config.elasticWindow), L - ctx + 1);
+    const hin = new Float64Array(T * dim);
+    for (let t = 0; t < T; t++) this.bagInput(contextChars, L - T + 1 + t, hin, t * dim);
+    const hid = eg.forward(hin, T);
+    const logits = new Float32Array(this.vocabSize);
+    for (let v = 0; v < this.vocabSize; v++) {
+      let dot = this.weights.biases[v]!; const ow = this.weights.outputWeights[v]!;
+      for (let d = 0; d < dim; d++) dot += hid[(T - 1) * dim + d]! * ow[d]!;
+      logits[v] = dot;
+    }
+    return stableSoftmax(logits);
+  }
+
   predict(contextChars: string): Float32Array {
+    const mode = this.config.predictMode;
+    if (mode === 'elastic' || mode === 'blend') {
+      const e = this.predictElastic(contextChars);
+      if (e) {
+        if (mode === 'elastic') return e;
+        const n = this.predictNgram(contextChars), lam = Math.min(1, Math.max(0, this.config.elasticBlend));
+        for (let v = 0; v < e.length; v++) n[v] = (1 - lam) * n[v]! + lam * e[v]!;
+        return n;
+      }
+    }
+    return this.predictNgram(contextChars);
+  }
+
+  private predictNgram(contextChars: string): Float32Array {
     const probs = new Float32Array(this.vocabSize);
     const unigram = this.weights.unigramFrequencies;
 

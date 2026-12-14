@@ -2,6 +2,9 @@
 .tanstack/start/build/
 .nitro/
 node_modules/
+# Left by `bun install`; this repo keeps no lockfile and the third-party check rejects it.
+bun.lock
+bun.lockb
 # Compiled backend output (node scripts/build-backend.mjs); regenerated, not source.
 dist/
 release-artifacts/

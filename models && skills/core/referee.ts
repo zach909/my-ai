@@ -448,21 +448,46 @@ export interface HeldClaim { id: number; claim: string; verdict: Verdict; since:
 export class Quarantine {
   private held: HeldClaim[] = [];
   private nextId = 1;
+  /** Called after every change to the shelf, so the owner of the shelf can save it (NeuroclawSystem writes it to disk). */
+  onChange?: () => void;
   constructor(private readonly cap = 200, private readonly maxAgeMs = 14 * 24 * 3600_000, private readonly maxChecks = 6) {}
+
+  private changed(): void { try { this.onChange?.(); } catch { /* a failed save must not stop learning */ } }
+
+  /** The shelf as plain data, for saving between runs. */
+  toJSON(): { version: 1; nextId: number; held: HeldClaim[] } {
+    return { version: 1, nextId: this.nextId, held: this.held.map(h => ({ ...h })) };
+  }
+
+  /** Puts back a shelf saved by toJSON(). Anything malformed is skipped, never trusted. Does not call onChange. */
+  restore(data: unknown): void {
+    const d = data as { version?: unknown; nextId?: unknown; held?: unknown } | null;
+    if (!d || d.version !== 1 || !Array.isArray(d.held)) return;
+    const ok = (h: any): h is HeldClaim => h && typeof h.id === "number" && typeof h.claim === "string" && typeof h.verdict === "string"
+      && typeof h.since === "number" && typeof h.checks === "number" && (h.source === undefined || typeof h.source === "string");
+    this.held = (d.held as unknown[]).filter(ok).slice(-this.cap).map(h => ({ ...h }));
+    const top = this.held.reduce((m, h) => Math.max(m, h.id), 0);
+    this.nextId = Math.max(top + 1, typeof d.nextId === "number" && Number.isFinite(d.nextId) ? d.nextId : 1);
+  }
 
   add(ruling: Ruling, source?: string): HeldClaim | null {
     if (ruling.action !== "hold") return null;
     const known = this.held.find(h => norm(h.claim) === norm(ruling.claim));
-    if (known) { known.verdict = ruling.verdict; return known; }
+    if (known) { known.verdict = ruling.verdict; this.changed(); return known; }
     const h: HeldClaim = { id: this.nextId++, claim: ruling.claim, verdict: ruling.verdict, since: Date.now(), checks: 0, source };
     this.held.push(h);
     if (this.held.length > this.cap) this.held.shift();
+    this.changed();
     return h;
   }
 
   list(): HeldClaim[] { return [...this.held]; }
   size(): number { return this.held.length; }
-  drop(id: number): void { this.held = this.held.filter(h => h.id !== id); }
+  drop(id: number): void {
+    const before = this.held.length;
+    this.held = this.held.filter(h => h.id !== id);
+    if (this.held.length !== before) this.changed();
+  }
 
   /**
    * Judge every held claim again, now that more may be known. Supported ones are released (returned, and
@@ -479,6 +504,7 @@ export class Quarantine {
       else if (ruling.action === "reject" || ruling.action === "ignore") this.drop(h.id);
       else if (h.checks >= this.maxChecks && ruling.verdict !== "disputed") this.drop(h.id);
     }
+    this.changed(); // the check counts moved even when nothing left the shelf
     return released;
   }
 }

@@ -1002,15 +1002,20 @@ private final class HomeKitTools: NSObject, HMHomeManagerDelegate {
         waiters.forEach { $0.resume() }
     }
 
+    /// HMHomeManager has no availability call; a restricted authorization (parental controls, MDM) is "unavailable".
+    static func homeKitAvailable() -> Bool {
+        !shared.manager.authorizationStatus.contains(.restricted)
+    }
+
     static func status() -> (Int, [String: Any]) {
-        guard HMHomeManager.isHomeKitAvailable() else {
+        guard homeKitAvailable() else {
             return (501, ["available": false, "error": "homekit_unavailable_on_device"])
         }
         return (200, ["available": true, "home_count": shared.manager.homes.count, "note": "HomeKit access still requires the signed app entitlement and user authorization."])
     }
 
     static func listHomes() async -> (Int, [String: Any]) {
-        guard HMHomeManager.isHomeKitAvailable() else { return (501, ["error": "homekit_unavailable_on_device"]) }
+        guard homeKitAvailable() else { return (501, ["error": "homekit_unavailable_on_device"]) }
         await shared.waitUntilReady()
         return (200, ["homes": shared.manager.homes.map { ["id": $0.uniqueIdentifier.uuidString, "name": $0.name] }, "count": shared.manager.homes.count])
     }

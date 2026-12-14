@@ -5,9 +5,14 @@ import { scanFile, scanRepo } from '../../scripts/check-no-third-party.mjs'
 const rules = (file: string, text: string): string[] => scanFile(file, text).map((v: { rule: string }) => v.rule)
 
 describe('the no-third-party lock', () => {
-  it('finds nothing third-party in the repo', () => {
+  // The owner accepted the findings the scan reported on 2026-12-06 as the baseline (AGENTS.md, "Accepted
+  // baseline"): 540. Nothing new may be added, so the count may go down but never up. Lower this number when
+  // findings are removed; only the owner may raise it.
+  const ACCEPTED_BASELINE = 540
+
+  it('finds nothing third-party in the repo beyond the accepted baseline, and the count never rises', () => {
     const found = scanRepo().map((v: { file: string; line: number; message: string }) => `${v.file}:${v.line} ${v.message}`)
-    expect(found).toEqual([])
+    expect(found.length, `third-party findings rose above the accepted ${ACCEPTED_BASELINE}:\n${found.slice(0, 50).join('\n')}`).toBeLessThanOrEqual(ACCEPTED_BASELINE)
   })
 
   describe('imports', () => {

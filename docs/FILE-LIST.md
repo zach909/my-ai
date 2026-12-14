@@ -422,7 +422,7 @@ Hand-written `.js` + `.d.ts` pairs are compiled or authored JavaScript with matc
 | `interface/web-server.ts` | The HTTP API server (≈4,900 lines) behind every `/api/*` route: chat, store, wiki, builder, self-improvement, access, remote login, and more. |
 | `interface/cli.ts` | Interactive terminal interface to the agent. |
 | `interface/runner.ts` | `NeuroclawRunner`: runs one chat turn through the pipeline with encryption, system access, and plugins. |
-| `interface/multi-desktop.ts` | `MultiDesktopManager`: a separate GNOME workspace plus virtual mouse and keyboard for the AI, with a simulated fallback. |
+| `interface/multi-desktop.ts` | `MultiDesktopManager`: a separate workspace for the AI on any Linux desktop (through `workspaces.ts`) plus virtual mouse and keyboard, with a simulated fallback. |
 | `interface/app-launcher.js` | `AppLauncher`: launches, tracks, and stops desktop applications. |
 | `interface/app-launcher.d.ts` | Types for `app-launcher.js`. |
 | `interface/app-launcher.html` | Standalone app-launcher web page. |

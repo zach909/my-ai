@@ -34,7 +34,11 @@ export function slopeThroughOrigin(xs, ys) {
   return sxy / sxx;
 }
 
-/** Scientist: one routine per bench. Each ends by claiming its constants and answering its challenges. */
+/**
+ * Scientist: one routine per bench. Each ends by claiming its constants and answering its challenges, and
+ * returns `design(brief)`: the free control that its own fitted model says will hit the brief's target
+ * (or undefined if the fit failed).
+ */
 const BENCH = {
   pendulum(act, repeats) {
     const angle = 5, th = (angle * Math.PI) / 180;
@@ -51,6 +55,10 @@ const BENCH = {
       const t = (c.angle * Math.PI) / 180;
       return Math.sqrt(s * c.length) * (1 + t ** 2 / 16 + (11 * t ** 4) / 3072);
     });
+    return (b) => {
+      const t = (b.fixed.angle * Math.PI) / 180, corr = 1 + t ** 2 / 16 + (11 * t ** 4) / 3072;
+      return { length: (b.target.value / corr) ** 2 / s };
+    };
   },
 
   cooling(act, repeats) {
@@ -74,6 +82,11 @@ const BENCH = {
     act({ tool: 'estimate', experiment: 'cooling', constant: 'k', value: best.k });
     act({ tool: 'estimate', experiment: 'cooling', constant: 'ambient', value: best.amb });
     answer(act, 'cooling', (c) => best.amb + (c.start_temp - best.amb) * Math.exp(-best.k * c.time));
+    // if the fit says the target is below the room temperature the sample can never get there: wait as long as allowed
+    return (b) => {
+      const ratio = (b.target.value - best.amb) / (b.fixed.start_temp - best.amb);
+      return { time: ratio > 0 ? -Math.log(ratio) / best.k : Infinity };
+    };
   },
 
   rc(act, repeats, sheet) {
@@ -88,6 +101,7 @@ const BENCH = {
     act({ tool: 'note', text: `rc: time constant ${tau.toFixed(3)} s with R = ${R} ohm` });
     act({ tool: 'estimate', experiment: 'rc', constant: 'capacitance_uF', value: (tau / R) * 1e6 });
     answer(act, 'rc', (c) => c.volts * (1 - Math.exp(-c.time / tau)));
+    return (b) => ({ time: -tau * Math.log(1 - b.target.value / b.fixed.volts) });
   },
 
   ohm(act, repeats) {
@@ -106,6 +120,12 @@ const BENCH = {
     act({ tool: 'note', text: `ohm: I is proportional to V at low power; R = ${R.toFixed(1)} ohm; kept power under 0.15 W` });
     act({ tool: 'estimate', experiment: 'ohm', constant: 'resistance_ohm', value: R });
     answer(act, 'ohm', (c) => (1000 * c.volts) / R);
+    return (b) => {
+      // the resistor warms as it works: R_hot = R (1 + 0.08 P), so iterate voltage and hot resistance together
+      let Rh = R, V = 0;
+      for (let i = 0; i < 40; i++) { V = (b.target.value * Rh) / 1000; Rh = R * (1 + (0.08 * V * V) / Rh); }
+      return { volts: V };
+    };
   },
 
   culture(act, repeats) {
@@ -145,6 +165,11 @@ const BENCH = {
       const K = best.K * c.nutrient ** beta;
       return K / (1 + ((K - N0) / N0) * Math.exp(-best.r * c.hours));
     });
+    return (b) => {
+      const K = best.K * b.fixed.nutrient ** beta;
+      const arg = ((K / b.target.value - 1) * N0) / (K - N0);
+      return { hours: arg > 0 ? -Math.log(arg) / best.r : Infinity }; // target above the fitted ceiling: wait as long as allowed
+    };
   },
 };
 
@@ -156,10 +181,30 @@ function answer(act, experiment, model) {
   }
 }
 
+/** Make the things: take each brief, solve it with the fitted model, and keep inside the free range. */
+function designAll(act, sheet, designers) {
+  for (const id of Object.keys(sheet.experiments)) {
+    const b = act({ tool: 'brief', experiment: id });
+    if (!b.ok || !designers[id]) continue;
+    let chosen;
+    try { chosen = designers[id](b); } catch { continue; }
+    for (const [k, r] of Object.entries(b.free)) {
+      const v = chosen && chosen[k];
+      if (typeof v !== 'number' || Number.isNaN(v)) { chosen = null; break; } // +-Infinity is clamped to the range below
+      chosen[k] = Math.min(r.max, Math.max(r.min, v));
+    }
+    if (!chosen) continue;
+    act({ tool: 'note', text: `build ${id}: ${JSON.stringify(chosen)} for target ${b.target.value} ${b.target.unit}` });
+    act({ tool: 'build', experiment: id, controls: chosen });
+  }
+}
+
 export function scientist(lab, { repeats = 8 } = {}) {
   const sheet = lab.describe();
   const act = (a) => lab.act(a);
-  for (const id of Object.keys(sheet.experiments)) BENCH[id]?.(act, repeats, sheet.experiments[id]);
+  const designers = {};
+  for (const id of Object.keys(sheet.experiments)) designers[id] = BENCH[id]?.(act, repeats, sheet.experiments[id]);
+  if (sheet.designs) designAll(act, sheet, designers);
   return act({ tool: 'submit' });
 }
 

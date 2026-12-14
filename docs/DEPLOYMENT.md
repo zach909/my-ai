@@ -14,9 +14,11 @@ How to run NeuroClaw, the local-first agent built on the OneBrain neural mesh en
 ## Development
 
 ```bash
-npm install
+node scripts/setup.mjs   # or: npm install
 npm run dev
 ```
+
+If `npm install` crashes inside npm ("Cannot read properties of null (reading 'isDescendantOf')" or "'edgesOut'"), run `node scripts/setup.mjs`: it clears lockfiles and a `node_modules` npm did not make, retries npm from a clean folder, and falls back to `bun install` when Bun is installed.
 
 `npm run dev` (`scripts/dev.mjs`) compiles the backend with `tsc` and runs it on `127.0.0.1:7861`. The backend serves the terminal page at `/`, the dashboard at `/app` and `/api/*` itself, so the browser talks to a single origin. Open http://localhost:7861. `NEUROCLAW_WEB_PORT` and `NEUROCLAW_WEB_HOST` change the port and bind address; the Docker setup below uses them to serve on port 3000.
 

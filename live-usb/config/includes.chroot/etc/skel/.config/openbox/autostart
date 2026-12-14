@@ -1,14 +1,12 @@
 #!/bin/sh
 # The entire graphical "desktop" this live session ever shows: no panel, no
-# taskbar, no icons -- one fullscreen browser window pointed at the NeuroClaw
-# app on :7861, which the backend serves itself (the home chat at /, Settings
-# at /settings). There is no separate frontend server any more. systemd starts
-# that service independently of this login session (in parallel, not before
-# it), and unlike scripts/launcher.mjs's own self-reloading "Starting..." page,
-# a plain connection-refused error page in chromium does NOT retry itself -- so
-# this waits for the engine to actually answer before launching chromium the
-# first time, instead of leaving a dead error page up that nothing here would
-# notice or recover from.
+# taskbar, no icons -- NeuroClaw's own window, full screen, attached to the
+# engine on :7861 (the home chat at /, Settings at /settings). It is the app's
+# native window (scripts/desktop-launcher.mjs + native/host), never a browser
+# (AGENTS.md, "NO BROWSER"). systemd starts the engine independently of this
+# login session (in parallel, not before it), so this waits for the engine to
+# actually answer before opening the window the first time: the launcher
+# attaches to an engine that is already up instead of starting a second one.
 
 # No screensaver/blanking -- an unattended kiosk going dark mid-demo reads
 # as "it crashed", not "it's idle".
@@ -26,22 +24,13 @@ until curl -sf -o /dev/null "http://127.0.0.1:7861/api/status"; do
   sleep 1
 done
 
-# Loop, not a single launch: if chromium itself ever exits (a crash, an
-# accidental Alt+F4 nobody meant to reach), the kiosk comes back instead of
+# Loop, not a single launch: if the window ever closes (a crash, an
+# accidental Alt+F4 nobody meant to reach), it comes back instead of
 # leaving a bare X background with nothing on it and no way back in short
 # of a reboot.
 while true; do
-  chromium \
-    --kiosk \
-    --incognito \
-    --no-first-run \
-    --disable-infobars \
-    --noerrdialogs \
-    --disable-session-crashed-bubble \
-    --disable-translate \
-    --check-for-update-interval=31536000 \
-    --user-data-dir=/tmp/neuroclaw-kiosk-profile \
-    'http://127.0.0.1:7861/' \
-    >/tmp/neuroclaw-kiosk.log 2>&1
+  NEUROCLAW_APP_HOME=/opt/neuroclaw NEUROCLAW_AUTO_UPDATE=0 \
+    node /opt/neuroclaw/scripts/desktop-launcher.mjs --port 7861 --fullscreen --undecorated \
+    >/tmp/neuroclaw-window.log 2>&1
   sleep 1
 done &

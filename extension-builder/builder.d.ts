@@ -148,6 +148,11 @@ export declare class ExtensionBuilder {
     moveNeuron(projectId: string, neuronId: string, x: number, y: number): boolean;
     searchNeurons(projectId: string, query: string): NeuronData[];
     typeModelOutput(projectId: string, neuronId: string, inputValue: number): string;
+    /** First training layer: a loop of neurons learns to repeat, tested with context, then from a snapshot (no context). */
+    trainEchoLayer(projectId: string, options?: {
+        domains?: string[]; level?: number; seed?: number; size?: number; epochs?: number; perDomain?: number; n?: number; passes?: number;
+    }): Promise<{ blockedAt: string | null; passed: boolean; domains: string[]; level: number; report: unknown[] } | null>;
+    getEchoLayer(projectId: string): { blockedAt: string | null; passed: boolean; report: unknown[] } | null;
     trainNetSearch(projectId: string, epochs: number): boolean;
     netSearch(projectId: string, query: string): {
         results: string[];

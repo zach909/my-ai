@@ -19,8 +19,11 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const [appDir, nodeBin = process.execPath] = process.argv.slice(2);
-if (!appDir) { console.error('usage: smoke-package.mjs <appDir> [nodeBinary]'); process.exit(2); }
+const [appArg, nodeArg = process.execPath] = process.argv.slice(2);
+if (!appArg) { console.error('usage: smoke-package.mjs <appDir> [nodeBinary]'); process.exit(2); }
+// The app is started from the filesystem root (below), so relative paths from CI must be made absolute first.
+const appDir = path.resolve(appArg);
+const nodeBin = path.resolve(nodeArg);
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
@@ -37,8 +40,9 @@ function launch() {
   child.stderr.on('data', (d) => { out += d; });
   const ready = new Promise((resolve) => {
     const t = setInterval(() => { if (/READY |FAILED /.test(out)) { clearInterval(t); resolve(out); } }, 200);
-    child.on('exit', () => { clearInterval(t); resolve(out); });
-    setTimeout(() => { clearInterval(t); resolve(out); }, 100_000);
+    child.on('exit', (code, signal) => { clearInterval(t); out += `\n[launcher exited: code ${code}, signal ${signal}]`; resolve(out); });
+    child.on('error', (err) => { clearInterval(t); out += `\n[launcher did not start: ${err.message}]`; resolve(out); });
+    setTimeout(() => { clearInterval(t); out += '\n[no READY after 100 s; the launcher is still running]'; resolve(out); }, 100_000);
   });
   return { child, ready };
 }
@@ -50,6 +54,7 @@ try {
   let a = launch();
   const first = await a.ready;
   check('engine starts and reports READY', /READY /.test(first), /FAILED.*/.exec(first)?.[0] ?? '');
+  if (!/READY /.test(first)) console.log(`--- launcher output (last 3000 chars) ---\n${first.slice(-3000) || '(nothing: it printed no output before it exited or the 100 s wait ran out)'}\n---`);
   if (/READY /.test(first)) {
     const status = await get('/api/status');
     check('/api/status answers as NeuroClaw', status.r.ok && JSON.parse(status.text).running === true);

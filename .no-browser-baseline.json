@@ -1,0 +1,9 @@
+{
+  "about": "Known browser use that the NO BROWSER rule (AGENTS.md) has not removed yet, per file. Counts may go down, never up; a file not listed may have none. Every entry is Windows or macOS only, which the owner has set aside (TARGET PLATFORM in AGENTS.md); on Linux none of these run. scripts/desktop-launcher.mjs also holds the explicit --browser mode, which is the allowed exception.",
+  "files": {
+    "interface/platform/ai-os.ts": 1,
+    "models && skills/core/os-buttons.ts": 2,
+    "models && skills/core/visual-apps.ts": 2,
+    "scripts/desktop-launcher.mjs": 8
+  }
+}

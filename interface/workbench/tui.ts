@@ -1,10 +1,11 @@
 /**
- * The terminal interface: keyboard-driven, modal, in the project's own colours (soft coral on dark, green and pink for
+ * The terminal interface: keyboard-driven, modal, in the project's own colours (neutral silver on dark, green and pink for
  * added and removed, no blue). The state change and the drawing are pure functions (`reduce`, `render`), so everything
  * except the thin loop at the bottom can be tested with no terminal.
  *
  *   insert mode   type; Enter sends; `!cmd` runs a shell command (through the permission rules); `@` completes a file name
- *                 by fuzzy match; Tab completes or cycles the agent mode; pasting an image path attaches the image; Esc leaves
+ *                 by fuzzy match; Tab completes or cycles the agent mode; pasting an image path attaches the image; Esc leaves;
+ *                 /quit, /exit, quit or exit on its own quits
  *   normal mode   j/k or arrows scroll, g/G top/bottom, Ctrl-D/U half page, i/a insert, `:` command, `/` search, u undo, Ctrl-R redo, q quit
  *   command mode  :agent NAME  :undo  :redo  :rewind ID [code|conversation|both]  :fork  :sessions  :share  :diff ID  :quit
  *
@@ -20,7 +21,7 @@ import type { Workbench } from './workbench.js';
 // ── Colours (24-bit; the project's palette) ──
 const RESET = '\x1b[0m', DIM = '\x1b[2m', BOLD = '\x1b[1m';
 const fg = (r: number, g: number, b: number) => `\x1b[38;2;${r};${g};${b}m`;
-export const COLOR = { coral: fg(227, 169, 157), soft: fg(239, 208, 200), deep: fg(201, 132, 118), green: fg(143, 227, 168), pink: fg(255, 154, 168), text: fg(248, 237, 233), dim: `${fg(248, 237, 233)}${DIM}` };
+export const COLOR = { coral: fg(214, 214, 214), soft: fg(236, 236, 236), deep: fg(160, 160, 160), green: fg(143, 227, 168), pink: fg(255, 154, 168), text: fg(240, 240, 240), dim: `${fg(240, 240, 240)}${DIM}` };
 export const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 
 // ── Highlighting ──
@@ -168,6 +169,8 @@ export function reduce(s: TuiState, k: Key): { state: TuiState; effects: Effect[
   if (s.mode === 'insert') {
     if (k.name === 'escape') { n.mode = 'normal'; n.suggestions = []; }
     else if (k.name === 'enter') {
+      // `/quit`, `/exit`, `quit` or `exit` on its own leaves, as in any chat program: it was sent to the agent as a message.
+      if (/^(?:\/?(?:quit|exit)|\/q)$/i.test(n.input.trim())) { effects.push({ type: 'quit' }); return { state: n, effects }; }
       if (n.suggestions.length) { n = complete(n); }
       else if (n.input.trim() && !s.busy) {
         const text = n.input.trim();

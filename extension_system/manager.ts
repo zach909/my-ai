@@ -20,6 +20,7 @@ import type {
 import { ExtensionStore, type WriteOptions } from "./store.js";
 import { PermissionGuard, PermissionDeniedError } from "./security.js";
 import { compareVersions, gt, isValidVersion, resolveBest } from "./semver.js";
+import { parseSandboxFlags, toSandboxFlags } from "../plugins/linux-sandbox.js";
 
 export class DependencyError extends Error {
   constructor(message: string) {
@@ -36,6 +37,8 @@ export interface InstallInput {
   description: string;
   author?: string;
   permissions?: ExtensionPermission[];
+  /** Flatpak-style sandbox flags the extension asks for (plugins/linux-sandbox.ts); checked here, granted by the person. */
+  sandbox?: string[];
   dependencies?: DependencySpec[];
   entrypoint?: string;
   capabilities?: string[];
@@ -112,6 +115,7 @@ export class ExtensionManager {
       description: input.description,
       author: input.author ?? "system",
       permissions: input.permissions ?? [],
+      ...(input.sandbox ? { sandbox: toSandboxFlags(parseSandboxFlags(input.sandbox)) } : {}),
       dependencies: input.dependencies ?? [],
       entrypoint: input.entrypoint,
       capabilities: input.capabilities ?? [],

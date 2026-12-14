@@ -14,6 +14,35 @@
  */
 
 import type { ExtensionPermission } from "../plugin_manager/types.js";
+import { privilegeRaise } from "../models && skills/core/linux-access-inspect.js";
+import {
+  checkSandbox,
+  detectSandboxEnvironment,
+  requestPortal,
+  sandboxRequestsFor,
+  type PortalAnswer,
+  type Portal,
+  type PortalPermissionStore,
+  type SandboxDecision,
+  type SandboxEnvironment,
+  type SandboxPermissions,
+} from "./linux-sandbox.js";
+
+/**
+ * Flatpak-style limits on WHERE a granted tool may reach (linux-sandbox.ts).
+ * Optional: with no sandbox the tools behave as before. The host passes one
+ * only when NEUROCLAW_LINUX_SANDBOX is on.
+ */
+export interface LinuxSandboxHost {
+  /** The extension's sandbox; null means it declared none, which reaches nothing a sandbox governs. */
+  permissionsFor: (extensionId: string) => SandboxPermissions | null;
+  /** Remembered portal answers (camera, screencast, ...). */
+  portals: PortalPermissionStore;
+  /** Ask the person for a portal now; a plain boolean counts as a one-time answer. */
+  askPortal: (appId: string, portal: Portal) => Promise<PortalAnswer | boolean>;
+  /** Injectable for tests; defaults to the real HOME, XDG folders and Wayland display. */
+  environment?: SandboxEnvironment;
+}
 
 export interface LinuxToolCallContext {
   /** Must verify a grant for this exact capability and requesting extension. */
@@ -24,6 +53,30 @@ export interface LinuxToolCallContext {
   adapters: Partial<Record<ExtensionPermission, (args: Record<string, unknown>) => Promise<unknown>>>;
   /** Defaults to process.platform; injectable for tests. */
   platform?: NodeJS.Platform;
+  /** Flatpak-style sandbox; when present every call is also checked against it. */
+  sandbox?: LinuxSandboxHost;
+}
+
+/** Check one call against the extension's sandbox. Returns the first refusal, or null when everything is allowed. */
+export async function checkCallSandbox(
+  sandbox: LinuxSandboxHost,
+  extensionId: string,
+  permission: ExtensionPermission,
+  args: Record<string, unknown>,
+): Promise<SandboxDecision | null> {
+  const requests = sandboxRequestsFor(permission, args);
+  if (requests.length === 0) return null;
+  const perms = sandbox.permissionsFor(extensionId);
+  const env = sandbox.environment ?? detectSandboxEnvironment();
+  for (const request of requests) {
+    const decision = request.kind === "portal"
+      ? await requestPortal(sandbox.portals, extensionId, request.name, sandbox.askPortal)
+      : perms
+        ? checkSandbox(perms, request, env)
+        : { allowed: false, reason: `${extensionId} declares no sandbox permissions.`, needs: undefined };
+    if (!decision.allowed) return decision;
+  }
+  return null;
 }
 
 export interface LinuxPermissionTool {
@@ -73,7 +126,7 @@ const specs: ToolSpec[] = [
   { permission: "linux-root-access-request", category: "Privilege broker", description: "Request one narrowly scoped administrator operation through the desktop polkit agent or a preinstalled host-approved privileged helper. The operating system must display its own authentication prompt; this tool cannot silently become root or collect passwords.", properties: { operation: { type: "string", description: "Allowlisted operation requested from the host helper.", enum: ["inspect-protected-system-state", "manage-approved-service", "install-approved-package", "configure-approved-firewall-rule", "manage-approved-local-account", "mount-approved-filesystem", "apply-approved-security-policy"] }, target: { type: "string", description: "Specific service, package, firewall rule ID, account, mount, or policy identifier; validated by the native helper." }, reason: { type: "string", description: "Human-readable reason shown in the elevation confirmation." } }, required: ["operation", "reason"], risk: "critical" },
   { permission: "linux-polkit-elevation", category: "Privilege broker", description: "Request interactive polkit authorization for a single supported action. Requires a desktop authentication agent or an administrator-installed polkit policy; no password capture, persistent root shell, or arbitrary command execution.", properties: { action: { type: "string", description: "Allowlisted polkit action identifier configured by the host administrator." }, target: { type: "string", description: "Specific validated target for the requested action." }, reason: { type: "string", description: "Explanation shown to the user before authorization." } }, required: ["action", "reason"], risk: "critical" },
   { permission: "linux-privileged-helper-manage", category: "Privilege broker", description: "Inspect or request administrator-approved installation, update, or removal of the dedicated least-privilege helper. Installation must require an OS-native admin prompt and verified signed/package source; never write a setuid-root binary directly from app-controlled content.", properties: { action: { type: "string", description: "Requested helper lifecycle action.", enum: ["status", "install-approved-package", "update-approved-package", "remove"] }, package: { type: "string", description: "Exact trusted package identifier configured by the host administrator." } }, required: ["action"], risk: "critical" },
-  { permission: "linux-sudo-admin", category: "Administration", description: "Request a narrowly scoped privileged action through polkit or a host-approved helper; never collect a sudo password.", properties: { ...action, ...target }, required: ["action"] , risk:"critical" },
+  { permission: "linux-sudo-admin", category: "Administration", description: "Run one administrator (sudo) command as root: action \"run\" with target the exact command line, absolute path first (\"/usr/bin/apt-get update\"). Only commands the person allowed in Settings > Access run, each after the OS's own password dialog (pkexec, or sudo -A); every request is logged. Other actions manage an allowed systemd unit. Never collects a password.", properties: { ...action, ...target }, required: ["action"] , risk:"critical" },
   { permission: "linux-process-inspect", category: "Processes", description: "List processes and inspect selected process metadata.", properties: { ...target, pid: { type: "number", description: "Process ID.", minimum: 1 } }, required: [] },
   { permission: "linux-process-control", category: "Processes", description: "Send a named signal to a process after validating PID ownership and approval.", properties: { pid: { type: "number", description: "Process ID.", minimum: 1 }, signal: { type: "string", description: "Signal name.", enum: ["SIGTERM", "SIGINT", "SIGHUP", "SIGKILL"] } }, required: ["pid", "signal"], risk:"critical" },
   { permission: "linux-service-control", category: "Services", description: "Inspect/start/stop/restart an allowlisted system service.", properties: { ...target, action: { type: "string", description: "status, start, stop, restart, enable, disable.", enum: ["status", "start", "stop", "restart", "enable", "disable"] } }, required: ["target", "action"], risk:"critical" },
@@ -96,7 +149,7 @@ const specs: ToolSpec[] = [
   { permission: "linux-security-policy-admin", category: "Security", description: "Inspect or change host security policy through an allowlisted policy adapter.", properties: { ...action, ...target }, required: ["action"], risk:"critical" },
   { permission: "linux-firewall-admin", category: "Networking", description: "Inspect or manage firewall rules through nftables/firewalld/ufw adapters.", properties: { ...action, ...target, protocol: { type: "string", description: "tcp or udp.", enum: ["tcp", "udp"] }, port: { type: "number", description: "Port number.", minimum: 1, maximum: 65535 } }, required: ["action"], risk:"critical" },
   { permission: "linux-network-config", category: "Networking", description: "Inspect interfaces/routes or request network configuration changes.", properties: { ...action, ...target, address: { type: "string", description: "IP address or CIDR." } }, required: ["action"], risk:"critical" },
-  { permission: "linux-dbus-control", category: "Desktop/system bus", description: "Call an explicitly allowlisted D-Bus service/method.", properties: { service: { type: "string", description: "D-Bus service name." }, path: { type: "string", description: "Object path." }, interface: { type: "string", description: "Interface name." }, method: { type: "string", description: "Allowlisted method name." }, args: { type: "array", description: "Typed D-Bus arguments." } }, required: ["service", "path", "interface", "method"] },
+  { permission: "linux-dbus-control", category: "Desktop/system bus", description: "Call an explicitly allowlisted D-Bus service/method.", properties: { bus: { type: "string", description: "session (default) or system.", enum: ["session", "system"] }, service: { type: "string", description: "D-Bus service name." }, path: { type: "string", description: "Object path." }, interface: { type: "string", description: "Interface name." }, method: { type: "string", description: "Allowlisted method name." }, args: { type: "array", description: "Typed D-Bus arguments." } }, required: ["service", "path", "interface", "method"] },
   { permission: "linux-device-access", category: "Devices", description: "Enumerate and inspect authorized hardware devices.", properties: { ...target, action: { type: "string", description: "list or inspect.", enum: ["list", "inspect"] } }, required: ["action"] },
   { permission: "linux-container-control", category: "Containers", description: "Inspect/manage allowlisted containers and images.", properties: { ...target, action: { type: "string", description: "list, inspect, start, stop, restart, logs.", enum: ["list", "inspect", "start", "stop", "restart", "logs"] } }, required: ["action"], risk:"critical" },
   { permission: "linux-namespace-control", category: "Isolation", description: "Inspect or create a constrained namespace/sandbox through a host adapter.", properties: { ...action, ...target }, required: ["action"], risk:"critical" },
@@ -189,7 +242,7 @@ const extendedLinuxSpecs: ToolSpec[] = [
   { permission: "linux-camera-device", category: "Desktop", description: "Access an authorized camera via system APIs and visible consent.", properties: { action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
   { permission: "linux-scanner-access", category: "Peripherals", description: "Enumerate scanners and submit an approved scan job.", properties: { action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
   { permission: "linux-print-queue-admin", category: "Peripherals", description: "Inspect, pause, resume, or cancel print queues and jobs.", risk: "critical", properties: { action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
-  { permission: "linux-flatpak-permissions", category: "Application sandboxing", description: "Inspect or change Flatpak app permissions/overrides.", risk: "critical", properties: { action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
+  { permission: "linux-flatpak-permissions", category: "Application sandboxing", description: "Inspect or change Flatpak-style sandbox permissions (subsystems, sockets, devices, features, filesystem :ro/:rw/:create, D-Bus talk/own names, USB queries, portals) for a NeuroClaw extension or a Flatpak app's override.", risk: "critical", properties: { flags: { type: "array", description: "Flatpak permission flags, e.g. --share=network, --filesystem=xdg-download:ro, --talk-name=org.freedesktop.Notifications, --usb=vnd:0fd9." }, action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
   { permission: "linux-snap-permissions", category: "Application sandboxing", description: "Inspect snap interfaces/connections and request supported changes.", risk: "critical", properties: { action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
   { permission: "linux-app-permission-inventory", category: "Application sandboxing", description: "Inventory desktop application sandbox permissions and grants.", properties: { action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
   { permission: "linux-package-repository-admin", category: "Packages", description: "Inspect or manage signed package repositories and trust configuration.", risk: "critical", properties: { action: { type: "string", description: "Explicit supported operation." }, target: { type: "string", description: "Named resource or identifier." }, path: { type: "string", description: "Resource path where applicable." }, value: { type: "string", description: "Requested value where applicable." }, enabled: { type: "boolean", description: "Requested enabled state where applicable." }, content: { type: "string", description: "Proposed configuration where applicable." } }, required: [] },
@@ -279,9 +332,22 @@ export const LINUX_PERMISSION_TOOLS: LinuxPermissionTool[] = allSpecs.map((spec)
       }
       const problem = validateToolArgs(spec.properties ?? {}, spec.required ?? [], args);
       if (problem) throw new Error(`Invalid arguments for ${name}: ${problem}. No operation was performed.`);
+      // Never on the AI's behalf, whatever is granted: SUID/SGID, added capabilities,
+      // sudo/polkit/PAM/MAC policy edits (linux-access-inspect.ts).
+      const raise = privilegeRaise(spec.permission, args);
+      if (raise) throw new Error(`Refused ${name}: ${raise}. No operation was performed.`);
       if (risk === "high" || risk === "critical" || highRisk.has(spec.permission)) {
         const approved = await context.requestApproval({ tool: name, permission: spec.permission, args, risk });
         if (!approved) throw new Error(`Human approval denied for ${name}; no operation was performed.`);
+      }
+      // The sandbox comes after the human's approval of the operation and
+      // before the adapter: a portal is its own question to the person, and
+      // the adapter never runs on a path or service outside the sandbox.
+      if (context.sandbox) {
+        const refused = await checkCallSandbox(context.sandbox, extensionId, spec.permission, args);
+        if (refused) {
+          throw new Error(`Sandbox denied ${name}: ${refused.reason}${refused.needs ? ` (needs ${refused.needs})` : ""} No operation was performed.`);
+        }
       }
       const adapter = context.adapters[spec.permission];
       if (!adapter) {

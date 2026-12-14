@@ -219,6 +219,27 @@ describe('the gate in front of what the AI learns', () => {
     for (let i = 0; i < 8; i++) q.add(await ref.judge({ claim: `Zorblax number ${i} frobnicates the quux module` }))
     expect(q.size()).toBe(3)
   })
+  it('the shelf survives a save and restore, and every change is reported for saving', async () => {
+    const q = new Quarantine(); let changes = 0; q.onChange = () => { changes++ }
+    const learner = new AutonomousLearner(new KnowledgeGraph())
+    const disputed = referee(web(['https://a-one.com/1', 'Coffee does not increase alertness in most adults.']))
+    await refereedLearn(disputed, learner, q, 'Coffee does increase alertness in most adults', { source: 'https://me.example/1' })
+    expect(q.size()).toBe(1)
+    expect(changes).toBeGreaterThan(0)
+    const saved = JSON.parse(JSON.stringify(q.toJSON()))
+    const back = new Quarantine(); back.restore(saved)
+    expect(back.list()).toEqual(q.list())
+    expect(back.toJSON().nextId).toBe(q.toJSON().nextId)
+  })
+  it('a malformed saved shelf is ignored, not trusted', () => {
+    const q = new Quarantine()
+    q.restore({ version: 1, nextId: 5, held: [{ id: 1, claim: 42 }, null, { id: 2, claim: 'ok', verdict: 'unconfirmed', since: 1, checks: 0 }] })
+    expect(q.list().map(h => h.claim)).toEqual(['ok'])
+    q.restore({ version: 2, held: [] })
+    expect(q.size()).toBe(1)
+    q.restore('garbage')
+    expect(q.size()).toBe(1)
+  })
 })
 
 describe('auditing the referee itself', () => {

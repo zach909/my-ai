@@ -111,7 +111,16 @@ describe('pure helpers', () => {
 describe('without a display', () => {
   it('says so, as its own kind of error', async () => {
     await expect(X11.connect(':98')).rejects.toBeInstanceOf(X11Unreachable)
-    await expect(X11.connect(undefined as unknown as string)).rejects.toBeInstanceOf(X11Unreachable)
+    // connect(undefined) falls back to $DISPLAY. Another file (desktop-control.test.ts) points $DISPLAY at its
+    // live Xvfb, and when that leaks into this worker the call really connects; clear it for this check.
+    const saved = process.env.DISPLAY
+    delete process.env.DISPLAY
+    try {
+      await expect(X11.connect(undefined as unknown as string)).rejects.toBeInstanceOf(X11Unreachable)
+    } finally {
+      if (saved === undefined) delete process.env.DISPLAY
+      else process.env.DISPLAY = saved
+    }
   })
 })
 

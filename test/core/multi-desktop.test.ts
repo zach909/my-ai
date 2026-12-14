@@ -2,9 +2,9 @@
  * Regression test for MultiDesktopManager.launchOnDesktop() (interface/multi-desktop.ts):
  * it runs `command` through a real shell (spawn(..., { shell: true })), needed to
  * support pipes/redirects in an arbitrary command line -- the same reason
- * plugin_gnome.py's _launch_on_desktop keeps shell=True. Its Python twin
+ * plugin_desktop.py's _launch_on_desktop keeps shell=True. Its Python twin
  * (same method name, same purpose) was already guarded against destructive
- * commands (plugin_gnome.py's _is_blocked check); this TypeScript version
+ * commands (plugin_desktop.py's _is_blocked check); this TypeScript version
  * had no such guard until now.
  */
 

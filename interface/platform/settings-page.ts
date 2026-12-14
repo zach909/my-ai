@@ -23,51 +23,51 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
   :root { color-scheme: dark; --ok:#8fe3a8; --err:#ff9aa8; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
-  body { min-height: 100vh; background: #110c0e; color: #f8ede9; overflow-x: hidden; }
+  body { min-height: 100vh; background: #0e0e0e; color: #f0f0f0; overflow-x: hidden; }
   main { position: relative; z-index: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 20px 16px 96px; display: grid; gap: 16px; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   h1 { font-size: 24px; margin: 0; }
   h2 { font-size: 18px; margin: 0 0 4px; }
   h3 { font-size: 15px; margin: 18px 0 6px; }
   p { margin: 6px 0 12px; font-size: 14px; line-height: 1.5; }
-  a { color: #efd0c8; }
+  a { color: #d8d8d8; }
   .back { text-decoration: none; display: inline-flex; align-items: center; }
   nav[role=tablist] { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   nav[role=tablist]::-webkit-scrollbar { display: none; }
   nav[role=tablist] .nc-btn { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
-  nav[role=tablist] .nc-btn[aria-selected=true] { color: #efd0c8; background: rgba(227,169,157,.16); border-color: rgba(227,169,157,.5); }
+  nav[role=tablist] .nc-btn[aria-selected=true] { color: #d8d8d8; background: rgba(185,185,185,.16); border-color: rgba(185,185,185,.5); }
   section.nc-glass { padding: 22px; min-width: 0; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(255,228,218,.12); flex-wrap: wrap; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(235,235,235,.12); flex-wrap: wrap; }
   .row:first-of-type { border-top: 0; }
   .row > .txt { flex: 1 1 220px; min-width: 0; }
   .row .label { font-weight: 700; font-size: 15px; }
-  .row .help { font-size: 13px; margin: 2px 0 0; color: rgba(248,237,233,.62); overflow-wrap: anywhere; }
+  .row .help { font-size: 13px; margin: 2px 0 0; color: rgba(240,240,240,.62); overflow-wrap: anywhere; }
   .stack { display: grid; gap: 10px; max-width: 420px; }
-  .stack label { font-size: 13px; color: rgba(248,237,233,.62); display: grid; gap: 6px; }
+  .stack label { font-size: 13px; color: rgba(240,240,240,.62); display: grid; gap: 6px; }
   .nc-input { width: 100%; min-width: 0; }
-  select.nc-input { appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, #efd0c8 50%), linear-gradient(135deg, #efd0c8 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; background-color: rgba(20,12,14,.4); }
-  select.nc-input option { background: #1b1216; color: #f8ede9; }
-  input[type=checkbox][role=switch] { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 52px; height: 32px; border-radius: 999px; background: rgba(255,238,230,.1); border: 1px solid rgba(255,228,218,.28); position: relative; cursor: pointer; transition: background .25s, border-color .25s; margin: 0; }
-  input[type=checkbox][role=switch]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #f8ede9; transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
-  input[type=checkbox][role=switch]:checked { background: rgba(227,169,157,.3); border-color: rgba(227,169,157,.7); }
-  input[type=checkbox][role=switch]:checked::after { transform: translateX(20px); background: #efd0c8; }
+  select.nc-input { appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, #d8d8d8 50%), linear-gradient(135deg, #d8d8d8 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; background-color: rgba(15,15,15,.4); }
+  select.nc-input option { background: #151515; color: #f0f0f0; }
+  input[type=checkbox][role=switch] { appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 52px; height: 32px; border-radius: 999px; background: rgba(242,242,242,.1); border: 1px solid rgba(235,235,235,.28); position: relative; cursor: pointer; transition: background .25s, border-color .25s; margin: 0; }
+  input[type=checkbox][role=switch]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #f0f0f0; transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+  input[type=checkbox][role=switch]:checked { background: rgba(185,185,185,.3); border-color: rgba(185,185,185,.7); }
+  input[type=checkbox][role=switch]:checked::after { transform: translateX(20px); background: #d8d8d8; }
   input[type=checkbox][role=switch]:disabled { opacity: .5; cursor: default; }
-  :focus-visible { outline: 2px solid #e3a99d; outline-offset: 2px; }
-  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; border: 1px solid rgba(255,228,218,.2); background: rgba(255,238,230,.07); color: rgba(248,237,233,.62); }
+  :focus-visible { outline: 2px solid #b9b9b9; outline-offset: 2px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; border: 1px solid rgba(235,235,235,.2); background: rgba(242,242,242,.07); color: rgba(240,240,240,.62); }
   .badge.ok { color: var(--ok); border-color: rgba(143,227,168,.45); }
-  .badge.warn { color: #efd0c8; border-color: rgba(227,169,157,.5); }
+  .badge.warn { color: #d8d8d8; border-color: rgba(185,185,185,.5); }
   .badge.bad { color: var(--err); border-color: rgba(255,154,168,.5); }
   .banner { padding: 12px 16px; border-radius: 24px; font-size: 14px; border: 1px solid rgba(255,154,168,.5); background: rgba(255,154,168,.1); color: var(--err); overflow-wrap: anywhere; }
   .banner.ok { border-color: rgba(143,227,168,.45); background: rgba(143,227,168,.08); color: var(--ok); }
   #status { min-height: 22px; font-size: 14px; padding: 0 8px; }
   #status.err { color: var(--err); } #status.ok { color: var(--ok); }
   .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-  .grid a { display: block; padding: 14px 18px; border-radius: 24px; background: rgba(255,240,232,.06); border: 1px solid rgba(255,228,218,.14); text-decoration: none; color: inherit; min-height: 44px; }
-  .grid a b { display: block; color: #efd0c8; }
-  .grid a span { font-size: 13px; color: rgba(248,237,233,.62); }
+  .grid a { display: block; padding: 14px 18px; border-radius: 24px; background: rgba(244,244,244,.06); border: 1px solid rgba(235,235,235,.14); text-decoration: none; color: inherit; min-height: 44px; }
+  .grid a b { display: block; color: #d8d8d8; }
+  .grid a span { font-size: 13px; color: rgba(240,240,240,.62); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
-  .cap { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid rgba(255,228,218,.12); align-items: center; }
+  .cap { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid rgba(235,235,235,.12); align-items: center; }
   .cap .help { grid-column: 1 / -1; }
   @media (max-width: 480px) { section.nc-glass { padding: 18px 16px; border-radius: 28px; } .cap { grid-template-columns: 1fr; } .cap select { width: 100%; } h1 { font-size: 22px; } }
   [hidden] { display: none !important; }
@@ -315,7 +315,41 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       });
       kids.push(h('div', { class: 'cap' }, h('div', null, h('span', { class: 'label', text: c.capability }), ' ', h('span', { class: 'badge ' + (c.effective ? 'ok' : ''), text: c.effective ? 'allowed' : c.blockedBySwitch ? 'blocked by ' + c.blockedBySwitch + ' switch' : 'off' })), sel, h('p', { class: 'help', text: 'Lowest level you can grant: ' + c.minimum + '.' })));
     });
+    var broker = null;
+    try { broker = await api('/api/linux-privilege-broker'); } catch (e) { /* not Linux, or not reachable: no section */ }
+    if (broker && Array.isArray(broker.allowedCommands)) kids.push(adminCommands(broker));
     panel.replaceChildren.apply(panel, kids);
+  }
+
+  /* Administrator (sudo) commands: the exact command lines the AI may ask to run as root. */
+  function adminCommands(b) {
+    var box = h('div', { id: 'admin-commands' });
+    function draw(b) {
+      var line = h('input', { class: 'nc-input', id: 'admin-command', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '/usr/bin/apt-get update', 'aria-label': 'Administrator command to allow' });
+      var add = h('button', { class: 'nc-btn primary', type: 'button', id: 'admin-add', text: 'Allow' });
+      async function save(list, note) {
+        try { var r = await api('/api/linux-privilege-broker', { method: 'POST', body: { allowedCommands: list } }); r.audit = b.audit; draw(r); say(note, 'ok'); }
+        catch (e) { say(e.message, 'err'); }
+      }
+      function allow() { var v = line.value.trim(); if (v) save(b.allowedCommands.concat([v]), 'Allowed: ' + v); }
+      add.addEventListener('click', allow);
+      line.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); allow(); } });
+      var how = b.pkexecAvailable ? 'Each run shows the system password dialog (pkexec).' : b.sudoAskpassAvailable ? 'Each run asks for your password through sudo and your askpass program.' : 'Neither pkexec nor sudo with an askpass program is available, so nothing can run as root yet. Install polkit.';
+      box.replaceChildren(
+        h('h3', { text: 'Administrator (sudo) commands' }),
+        h('p', { class: 'nc-dim', text: 'Exact commands the AI may ask to run as root. ' + how + ' NeuroClaw never sees your password, and every request is logged. End a line with " *" to allow any arguments after it.' }),
+        h('div', { class: 'row' }, h('div', { class: 'txt' }, line), add),
+        b.allowedCommands.length ? h('div', { id: 'admin-list' }, b.allowedCommands.map(function (c) {
+          return h('div', { class: 'row' }, h('div', { class: 'txt' }, h('code', { class: 'label', text: c })),
+            h('button', { class: 'nc-btn', type: 'button', 'aria-label': 'Remove ' + c, text: 'Remove', onclick: function () { save(b.allowedCommands.filter(function (x) { return x !== c; }), 'Removed: ' + c); } }));
+        })) : h('p', { class: 'help', id: 'admin-empty', text: 'No administrator commands are allowed.' }),
+        (b.audit && b.audit.length) ? h('details', null, h('summary', { text: 'Recent requests' }), b.audit.map(function (a) {
+          return h('p', { class: 'help', text: new Date(a.at).toLocaleString() + ' · ' + a.command + ' · ' + (a.ok ? 'ran' : (a.error || 'failed')) });
+        })) : null
+      );
+    }
+    draw(b);
+    return box;
   }
 
   /* ---------- Safety ---------- */
@@ -340,7 +374,35 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     kids.push(h('h3', { text: 'Complete access' }));
     kids.push(h('div', { class: 'banner' + (s.fullAccess ? '' : ' ok'), text: s.fullAccess ? 'Complete access is ON: every capability is granted and nothing asks first.' : 'Complete access is off.' }));
     kids.push(h('div', { class: 'stack', style: 'margin-top:12px' }, s.fullAccess ? null : h('label', null, 'To turn it on, type: ' + s.completeAccessPhrase, phrase), h('div', { class: 'actions' }, ca)));
+    kids.push(blockedSection((await api('/api/safety/blocked')).blocked));
     panel.replaceChildren.apply(panel, kids);
+  }
+
+  /* Blocked people: their messages are dropped and nothing is sent to them. */
+  function blockedSection(list) {
+    var box = h('div', { id: 'blocked' });
+    function draw(people) {
+      var name = h('input', { class: 'nc-input', id: 'block-name', type: 'text', autocomplete: 'off', maxlength: '100', placeholder: 'Name or address', 'aria-label': 'Who to block' });
+      var add = h('button', { class: 'nc-btn primary', type: 'button', id: 'block-add', text: 'Block' });
+      async function change(who, on) {
+        try { draw((await api('/api/safety/blocked', { method: 'POST', body: { name: who, blocked: on } })).blocked); say(on ? 'Blocked ' + who + '.' : 'Unblocked ' + who + '.', 'ok'); }
+        catch (e) { say(e.message, 'err'); }
+      }
+      add.addEventListener('click', function () { if (name.value.trim()) change(name.value.trim(), true); });
+      name.addEventListener('keydown', function (e) { if (e.key === 'Enter' && name.value.trim()) { e.preventDefault(); change(name.value.trim(), true); } });
+      box.replaceChildren(
+        h('h3', { text: 'Blocked people' }),
+        h('p', { class: 'nc-dim', text: 'Messages from someone you block are dropped before they reach you, and nothing is sent to them. They are not told. Unblock them here at any time.' }),
+        h('div', { class: 'row' }, h('div', { class: 'txt' }, name), add),
+        people.length ? h('div', { id: 'blocked-list' }, people.map(function (p) {
+          return h('div', { class: 'row' },
+            h('div', { class: 'txt' }, h('div', { class: 'label', text: p.name }), h('p', { class: 'help', text: 'Blocked ' + new Date(p.at).toLocaleDateString() + (p.reason ? ' · ' + p.reason : '') })),
+            h('button', { class: 'nc-btn', type: 'button', 'aria-label': 'Unblock ' + p.name, text: 'Unblock', onclick: function () { change(p.name, false); } }));
+        })) : h('p', { class: 'help', id: 'blocked-empty', text: 'Nobody is blocked.' })
+      );
+    }
+    draw(list);
+    return box;
   }
 
   /* ---------- Data ---------- */
@@ -384,10 +446,9 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/accounts', 'Accounts', 'Admin and user accounts; each person keeps their own data.'],
       ['/commons', 'Commons', 'Points, leaderboard, projects and the hive.'],
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
-      ['/app/store', 'Store', 'Browse and publish skills, plugins and files.'],
+      ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
-      ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.'],
-      ['/app', 'Full dashboard', 'The older dashboard. Needs a device with WebGL for its animation.']
+      ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
     ];
     panel.replaceChildren(h('h2', { text: 'More' }), h('p', { class: 'nc-dim', text: 'Other pages of the app.' }),
       h('div', { class: 'grid' }, links.map(function (l) { return h('a', { href: l[0] }, h('b', { text: l[1] }), h('span', { text: l[2] })); })));
