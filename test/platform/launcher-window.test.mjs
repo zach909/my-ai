@@ -131,7 +131,7 @@ test('launcher (npm run app): with no web view it falls back to the terminal int
     const w = fakeWindow(dir, { asks: [], exitCode: 3 });
     const l = runLauncher(out, dir, { NEUROCLAW_WINDOW_HOST: w.exe, NEUROCLAW_TERMINAL_FALLBACK: '1', NEUROCLAW_BROWSER: '/nonexistent-browser' });
     await l.exited;
-    // Not a TTY here, so the terminal interface says it needs one: that line proves it was the one started.
+    // Not a TTY here, so the terminal chat (main.js chat) says it needs one: that line proves it was the one started.
     assert.match(l.log(), /using the terminal interface instead/i, l.log());
     assert.match(l.log(), /terminal interface needs a terminal/i, l.log());
     assert.ok(!/xdg-open|app window|default browser/i.test(l.log()), 'no browser involved: ' + l.log());
