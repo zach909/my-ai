@@ -227,6 +227,33 @@ export class NeuroclawRunner extends EventEmitter {
     return response;
   }
 
+  /**
+   * An incognito turn: the reply and nothing else. The open model answers from the message and the chat so far,
+   * which live only in this request. Nothing reaches the mesh (no Zip Loop run, no learning, no injectInput), no
+   * memory, no tool, no plugin and no log, so nothing about the turn is ever written to disk. The mesh is not used
+   * as a fallback because every mesh turn changes and later saves its state; without the open model this throws.
+   */
+  async generateIncognito(message: string, history: Array<{ role: string; content: string }>, opts: { onText?: (t: string) => void } = {}): Promise<string> {
+    const brain = openBrain();
+    if (!brain.ready) {
+      const st = brain.getStatus();
+      throw Object.assign(new Error(`Incognito chats are answered by the open model only, so nothing is learned or saved, and it is not ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 120)}` : ''}). Nothing was saved.`), { status: 503 });
+    }
+    const turns = history
+      .filter(h => (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim())
+      .slice(-40)
+      .map(h => ({ role: h.role as 'user' | 'assistant', content: h.content.slice(0, 8000) }));
+    if (turns.length && turns[turns.length - 1].role === 'user' && turns[turns.length - 1].content.trim() === message.trim()) turns.pop();
+    while (turns.length && turns[0].role === 'assistant') turns.shift();
+    const system = 'You are NeuroClaw, a personal AI that runs locally on its owner\'s own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing. Answer in plain text unless the person asks for code or a format. This chat is incognito: it is kept only in memory and forgotten when it is closed.';
+    const run = await brain.chat([{ role: 'system', content: system }, ...turns, { role: 'user', content: message }], {
+      maxTokens: 768,
+      incognito: true,
+      ...(opts.onText ? { onText: opts.onText } : {}),
+    });
+    return run.text.trim() || '(no reply)';
+  }
+
   /** What the agent tool harness did for the last generate() (its tool steps and texting actions), or null. */
   lastToolRun(): NeuroclawLLM['lastToolRun'] { return this.llm.lastToolRun; }
 

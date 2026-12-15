@@ -9,7 +9,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { NeuroclawRunner } from './runner.js';
 import { AppLauncher } from './app-launcher.js';
 import { EncryptionManager } from './encryption.js';
-import { ChatHistoryStore, type ChatSource } from '../models && skills/core/chat-history-store.js';
+import { ChatHistoryStore, ChatLockError, type ChatSource } from '../models && skills/core/chat-history-store.js';
 import { exportChats, importChats } from '../models && skills/core/chat-archive.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from './response-bundle.js';
 import { ORB_CLIENT_JS, ORB_CSS, orbMedia } from './voice-orb.js';
@@ -46,6 +46,7 @@ import { IMAGE_SOURCE_CSP, SOURCE_CLIENT_JS, SOURCE_CSS, extractPageText, looksL
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonError, OsButtonStore, isUnavailable as osButtonUnavailable } from '../models && skills/core/os-buttons.js';
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
+import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS, parseVisualEvent, plainText, visualAppPage, visualEventMessage, visualSkillsFor } from './visuals.js';
@@ -810,13 +811,16 @@ ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
 ${CHAT_KIT_CSS}
+${CHAT_LIST_CSS}
 ${HARNESS_CSS}
 </style>
 </head>
 <body>
+${CHAT_LIST_HTML}
 <div id="header">
   <h1><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
+    ${CHAT_LIST_HEADER_HTML}
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
     <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
     <button id="clear-btn" aria-label="Clear chat history">Clear</button>
@@ -830,6 +834,7 @@ ${HARNESS_CSS}
   <output id="nc-search-count" for="nc-search-input"></output>
   <button type="button" id="nc-search-close" aria-label="Close search">Close</button>
 </div>
+${CHAT_LIST_BANNER_HTML}
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
 ${HARNESS_BAR_HTML}
 <div id="nc-replying" hidden></div>
@@ -861,6 +866,7 @@ ${HARNESS_BAR_HTML}
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
+<script>${CHAT_LIST_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
   const input = document.getElementById('input');
@@ -920,17 +926,18 @@ ${HARNESS_BAR_HTML}
   const clearBtn = document.getElementById('clear-btn');
   const statusDot = document.getElementById('status-dot');
   const statusText = document.getElementById('status-text');
-  // Settings > Chat > "Remember the chat on this device". The choice is kept on the server (shared by every
-  // device) and mirrored here so the first paint after a reload already knows it.
+  // Settings > Chat > "Remember chats". Off, every new chat starts incognito. The choice is kept on the server
+  // (shared by every device) and mirrored here so the first paint after a reload already knows it.
   let keepHistory = true;
   try { keepHistory = localStorage.getItem('nc_keep_hist') !== '0'; } catch (e) { /* storage blocked */ }
-  const readHistory = () => { try { return keepHistory ? JSON.parse(localStorage.getItem('nc_hist') || '[]') : []; } catch (e) { return []; } };
   // Settings > Sources: 'focus' opens a source at its passage, 'link' opens the bare page, 'off' asks for none and shows
   // the titles as plain words. Mirrored in localStorage so the first paint after a reload already knows it.
   let sourceMode = 'focus';
   try { sourceMode = localStorage.getItem('nc_sources') || 'focus'; } catch (e) { /* storage blocked */ }
-  let chatHistory = readHistory();
-  const save = () => { if (!keepHistory) return; try { localStorage.setItem('nc_hist', JSON.stringify(chatHistory)); } catch (e) { /* storage full or blocked: the chat still works */ } };
+  // Every chat is the one kind of chat, kept by the chat list (interface/chat-list.ts): on the server, or only in
+  // this page's memory when it is incognito. The list installs itself further down and loads the chat to show.
+  let chatHistory = [];
+  const save = () => { if (window.ncChats) ncChats.save(); };
   fetch('/api/app-settings').then(r => r.ok ? r.json() : null).then(j => {
     if (!j || !j.settings) return;
     keepHistory = j.settings.chat.keepLocalHistory !== false;
@@ -938,7 +945,7 @@ ${HARNESS_BAR_HTML}
       sourceMode = j.settings.sources.show === false ? 'off' : (j.settings.sources.focus === false ? 'link' : 'focus');
       try { localStorage.setItem('nc_sources', sourceMode); } catch (e) { /* storage blocked */ }
     }
-    try { localStorage.setItem('nc_keep_hist', keepHistory ? '1' : '0'); if (!keepHistory) localStorage.removeItem('nc_hist'); } catch (e) { /* storage blocked */ }
+    try { localStorage.setItem('nc_keep_hist', keepHistory ? '1' : '0'); } catch (e) { /* storage blocked */ }
   }).catch(() => { /* offline or signed out: keep the local choice */ });
   /** One "label: value" row, skipped entirely when there is no value. */
   function row(dl, label, value) {
@@ -1632,7 +1639,8 @@ ${HARNESS_BAR_HTML}
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           visualEvent,
           attachments,
-          history: chatHistory.map((e) => ({role: e.role, content: wireText(e)}))
+          history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})),
+          incognito: window.ncChats ? ncChats.incognito() : false
         })
       });
       const data = await res.json();
@@ -1696,11 +1704,11 @@ ${HARNESS_BAR_HTML}
     });
   })();
   const clearChat = () => {
-    if (confirm('Clear chat history?')) {
+    if (confirm('Clear the messages in this chat?')) {
       chat.innerHTML = '';
       lastDayKey = null;
       chatHistory = [];
-      localStorage.removeItem('nc_hist');
+      save();
       addMessage('system', 'Chat cleared.');
     }
   };
@@ -1727,7 +1735,8 @@ ${HARNESS_BAR_HTML}
     input.style.height = h + 'px';
     input.classList.toggle('multi', h > 48);
   }
-  function saveDraft() { try { if (input.value) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
+  // An incognito chat's draft is not kept either: nothing typed there touches storage.
+  function saveDraft() { try { if (input.value && !(window.ncChats && ncChats.incognito())) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
   try { const d = localStorage.getItem('nc_draft'); if (d) input.value = d; } catch (e) { /* storage blocked */ }
   input.addEventListener('input', () => { fitInput(); saveDraft(); });
   fitInput();
@@ -1794,6 +1803,13 @@ ${HARNESS_BAR_HTML}
     }
   })();
   renderAll();
+  // The one chat list: which chat is on screen, its groups, pins, locks, hidden chats and incognito.
+  ncChats.install({
+    get: () => chatHistory,
+    set: (entries) => { chatHistory = entries; replyTo = null; showReplying(); renderAll(); input.focus(); },
+    keepHistory: () => keepHistory,
+    busy: () => inFlight,
+  });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>
 </body>
@@ -5490,6 +5506,26 @@ export class WebServer {
           this.sendJson(res, { error: 'Missing message field' }, 400);
           return;
         }
+        // Incognito (the chat list's "Incognito" switch): the chat lives in the page's memory only. The reply comes
+        // from the open model alone (runner.generateIncognito): no mesh, no learning, no memory, no tools, no
+        // activity log, no next-message guess, nothing written. Attachments are refused because uploading writes them.
+        if ((body as { incognito?: unknown } | null)?.incognito === true) {
+          if (body?.attachments || visualEvent) {
+            this.sendJson(res, { error: 'Incognito chats take plain messages only: attaching a file or a panel event would write it to disk.' }, 400);
+            return;
+          }
+          try {
+            const turns = Array.isArray(body?.history)
+              ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
+              : [];
+            const response = await this.runner.generateIncognito(message, turns);
+            this.sendJson(res, { response, incognito: true, timestamp: Date.now() });
+          } catch (err) {
+            const status = (err as { status?: number }).status === 503 ? 503 : 500;
+            this.sendJson(res, { error: err instanceof Error ? err.message : String(err), incognito: true }, status);
+          }
+          return;
+        }
         // The client (HTML_TEMPLATE's chat UI, above) already assembles and
         // sends the full conversation history with every request, but this
         // handler only ever read `message` -- runner.generate()'s second
@@ -6028,6 +6064,82 @@ export class WebServer {
         });
       } catch (err) {
         this.sendError(res, err);
+      }
+      return;
+    }
+
+    // ── One chat (interface/chat-list.ts) ──────────────────────────────────
+    // Every conversation is the same kind of chat. Pinned, hidden and locked are things a chat is; the groups are
+    // made by the AI (chat-organizer.ts files, agent-organizer.ts names); incognito chats never come here at all.
+    // The chat lock code rides in the X-Chat-Code header, per request, and is never kept by the server.
+    //   GET  /api/chats[?hidden=1]                 { lockCodeSet, chats: ChatSummary[] }  (hidden=1 needs the code once one is set)
+    //   GET  /api/chats/:id                        { chat }   (a locked one needs the code)
+    //   PUT  /api/chats/:id   { messages }         { chat summary }  (makes the chat if new; re-seals a locked one)
+    //   POST /api/chats/:id   { action: pin|unpin|hide|unhide|lock|unlock|delete }
+    //   POST /api/chats-lock  { action: "set"|"check" }   choose the code once, or check it
+    if (pathname === '/api/chats' || pathname.startsWith('/api/chats/') || pathname === '/api/chats-lock') {
+      const code = (() => { const h = req.headers['x-chat-code']; return typeof h === 'string' ? h : null; })();
+      const lockFail = (err: unknown): boolean => {
+        if (err instanceof ChatLockError) { this.sendJson(res, { error: err.message, lock: true }, err.status); return true; }
+        return false;
+      };
+      const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean }) =>
+        ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true });
+      try {
+        const store = this.chatHistory;
+        if (pathname === '/api/chats-lock' && method === 'POST') {
+          const body = (await this.parseBody(req, 4096) ?? {}) as { action?: unknown };
+          if (body.action === 'set') { store.setLockCode(code ?? ''); this.sendJson(res, { lockCodeSet: true }); return; }
+          if (body.action === 'check') { store.checkLockCode(code); this.sendJson(res, { ok: true }); return; }
+          this.sendJson(res, { error: 'action must be set or check.' }, 400);
+          return;
+        }
+        if (pathname === '/api/chats' && method === 'GET') {
+          const wantHidden = parsedUrl.searchParams.get('hidden') === '1';
+          if (wantHidden && store.hasLockCode()) store.checkLockCode(code);
+          this.sendJson(res, { lockCodeSet: store.hasLockCode(), chats: store.listChats({ includeHidden: wantHidden }) });
+          // The AI names any group that has no topic name yet, after the answer has gone out.
+          this.nameChatGroupsInBackground();
+          return;
+        }
+        const m = /^\/api\/chats\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/.exec(pathname);
+        if (!m) { this.sendJson(res, { error: 'No such chat route.' }, 404); return; }
+        const id = m[1];
+        if (method === 'GET') {
+          const chat = store.openChat(id, code);
+          if (!chat) { this.sendJson(res, { error: 'No such chat.' }, 404); return; }
+          this.sendJson(res, { chat: { ...summary(chat), messages: chat.messages } });
+          return;
+        }
+        if (method === 'PUT') {
+          const body = (await this.parseBody(req, 20 * 1024 * 1024) ?? {}) as { messages?: unknown };
+          const saved = store.saveChat(id, body.messages, code);
+          this.sendJson(res, { chat: summary(saved) });
+          return;
+        }
+        if (method === 'POST') {
+          const body = (await this.parseBody(req, 4096) ?? {}) as { action?: unknown };
+          let t: ReturnType<ChatHistoryStore['loadThread']> = null;
+          switch (body.action) {
+            case 'pin': case 'unpin': t = store.setPinned(id, body.action === 'pin'); break;
+            case 'hide': case 'unhide': t = store.setHidden(id, body.action === 'hide', code); break;
+            case 'lock': t = store.lockChat(id, code ?? ''); break;
+            case 'unlock': t = store.unlockChat(id, code ?? ''); break;
+            case 'delete': {
+              const existing = store.loadThread(id);
+              if (existing?.locked) store.checkLockCode(code);
+              this.sendJson(res, { deleted: store.deleteThread(id) });
+              return;
+            }
+            default: this.sendJson(res, { error: 'action must be pin, unpin, hide, unhide, lock, unlock or delete.' }, 400); return;
+          }
+          if (!t) { this.sendJson(res, { error: 'No such chat.' }, 404); return; }
+          this.sendJson(res, { chat: summary(t) });
+          return;
+        }
+        this.sendJson(res, { error: 'Method not allowed.' }, 405);
+      } catch (err) {
+        if (!lockFail(err)) this.sendError(res, err);
       }
       return;
     }

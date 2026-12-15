@@ -343,7 +343,7 @@ export class OpenBrain {
   }
 
   /** A reply to the conversation. Throws if the model is not ready. */
-  chat(turns: ChatTurn[], options: { maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; onText?: (t: string) => void } = {}): Promise<ChatResult> {
+  chat(turns: ChatTurn[], options: { maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void } = {}): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const { onText, deadlineMs, ...rest } = options;
     const run = () => this.call<ChatResult>({

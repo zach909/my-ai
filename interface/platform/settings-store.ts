@@ -59,7 +59,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export const SETTINGS_FIELDS = [
   { path: 'appearance.ambient', type: 'boolean', label: 'Ring and glow background', help: 'Turn off for a plain dark background (saves battery on phones).', effect: 'interface/ambient.ts: hides #nc-ambient' },
   { path: 'appearance.reduceMotion', type: 'enum', values: ['system', 'on', 'off'], label: 'Reduce motion', help: 'System follows your device. On keeps the ring nearly still. Off keeps full motion.', effect: 'interface/ambient.ts: ring speed' },
-  { path: 'chat.keepLocalHistory', type: 'boolean', label: 'Remember the chat on this device', help: 'Keeps the conversation on the home page in this browser. Turn off and it is cleared on reload.', effect: 'interface/web-server.ts HTML_TEMPLATE: localStorage nc_hist' },
+  { path: 'chat.keepLocalHistory', type: 'boolean', label: 'Remember chats', help: 'Keeps your chats in the chat list. Turn off and every new chat starts incognito (memory only).', effect: 'interface/chat-list.ts: new chats start incognito' },
   { path: 'sources.show', type: 'boolean', label: 'Show sources', help: 'The AI backs what it says with links to the pages, files or pictures it used.', effect: 'interface/web-server.ts HTML_TEMPLATE: asks for and draws [[source: ...]] chips' },
   { path: 'sources.focus', type: 'boolean', label: 'Open sources at the passage', help: 'A source link opens on the sentence that proves the point, highlighted, or crops a picture to the part that matters.', effect: 'interface/sources.ts: chip address (/source viewer)' },
   { path: 'updates.channel', type: 'enum', values: ['stable', 'beta'], label: 'Update channel', help: 'Stable only offers finished releases.', effect: 'interface/platform/update.ts' },

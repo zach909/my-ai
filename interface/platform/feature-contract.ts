@@ -115,6 +115,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/chat-history-pin.test.ts'), v('test/core/chat-archive.test.ts')],
   },
   {
+    id: 'one-chat', title: 'One chat (groups, pinned, hidden, locked, incognito)', description: 'Every conversation is the same kind of chat. The AI files chats into groups and names them; a chat can be pinned, hidden (out of the list, search and everything the AI reads), locked (encrypted on disk with the chat lock code) or incognito (kept only in the page\'s memory, answered by the open model with nothing learned or saved).',
+    implementation: ['interface/chat-list.ts', 'models && skills/core/chat-history-store.ts', 'models && skills/core/chat-organizer.ts', 'interface/runner.ts'],
+    routes: ['GET /api/chats', 'PUT /api/chats/:id', 'POST /api/chats/:id', 'POST /api/chats-lock'],
+    needs: ENGINE, tests: [v('test/core/one-chat.test.ts'), n('test/platform/chat-list.test.mjs')],
+  },
+  {
     id: 'memory', title: 'Memory', description: 'What the agent remembers, listed, forgotten one item or all at once.',
     implementation: ['models && skills/onebrain-memory.js', 'models && skills/core/long-term-memory.ts'],
     routes: ['GET /api/memory', 'DELETE /api/memory/all'],
