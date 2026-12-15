@@ -68,6 +68,18 @@ export const HARNESS_CSS = `
   #dial-profile { font: inherit; font-size: 12px; color: #f8ede9; background: rgba(255,238,230,.07); border: 1px solid rgba(255,228,218,.2); border-radius: 999px; padding: 5px 10px; }
   #dial-profile option { background: #1b1216; }
   @media (prefers-reduced-motion: reduce) { .nc-pill, #nc-dot { transition: none; } }
+  /* Phones: every control is at least 44px tall so it can be tapped (test/platform/mobile-ui.test.mjs).
+     The dot keeps its 12px look; only the area you can tap around it grows. */
+  @media (max-width: 520px) {
+    .nc-pill, .nc-field, #dial-profile { min-height: 44px; }
+    #nc-dot, #nc-dot.lit, #nc-dot.killed { position: relative; width: 44px; height: 44px; background: transparent; border-color: transparent; box-shadow: none; }
+    #nc-dot::before {
+      content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box;
+      border-radius: 999px; background: rgba(227,169,157,.25); border: 1px solid rgba(227,169,157,.5);
+    }
+    #nc-dot.lit::before { background: #e3a99d; box-shadow: 0 0 10px rgba(227,169,157,.8); }
+    #nc-dot.killed::before { background: #ff9aa8; box-shadow: 0 0 10px rgba(255,154,168,.7); }
+  }
 `;
 
 /** Goes in the header, before the status text. */
