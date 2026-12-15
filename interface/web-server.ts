@@ -708,7 +708,7 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     transform: translateY(-1px);
   }
 
-  #send-btn, #clear-btn, #search-btn, #settings-link { min-height: 44px; }
+  #send-btn, #clear-btn, #search-btn, #settings-link, #ncc-toggle { min-height: 44px; }
 
   .message { overflow-wrap: anywhere; }
 
@@ -1704,7 +1704,7 @@ ${HARNESS_BAR_HTML}
     });
   })();
   const clearChat = () => {
-    if (confirm('Clear the messages in this chat?')) {
+    if (confirm('Clear chat history?')) {
       chat.innerHTML = '';
       lastDayKey = null;
       chatHistory = [];
