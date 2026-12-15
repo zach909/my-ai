@@ -20,6 +20,7 @@ import { join, extname, basename } from 'node:path';
 import { DOMAINS, byId } from '../echo/domains.mjs';
 import { makeSample, grade, tasksFor } from '../echo/echo.mjs';
 import { makeExample as musicExample, rng as musicRng, LEVELS as MUSIC_LEVELS } from '../music/generate.mjs';
+import { makeExample as sensesExample, rng as sensesRng, LEVELS as SENSES_LEVELS, LEVEL_NAMES as SENSES_NAMES, stagesMastered } from '../senses/curriculum.mjs';
 
 const enc = (s) => new Uint8Array(Buffer.from(String(s), 'utf8'));
 
@@ -96,7 +97,28 @@ const music = {
   },
 };
 
+/** The senses curriculum (training/senses, owner's "EEG plan" 2026-12-15): colors, shades, tastes, the loop over all
+ *  three, sound, speech sounds, singing. A level is mastered only when EVERY stage in it is at the mastery mark on its
+ *  own (`mastered`), not just the average. More held-out questions per split, so each stage's share is big enough to
+ *  measure. Off by default: offered only when NEUROCLAW_SENSES=on (run.mjs --senses sets it). */
+export const senses = {
+  id: 'senses:curriculum', kind: 'task', source: 'training/senses', levels: SENSES_LEVELS, valN: 144, testN: 288,
+  describe: `staged senses: ${SENSES_NAMES.join(' -> ')} (every stage must be mastered before the next level)`,
+  mastered: (result, level, at) => stagesMastered(result.counts ?? {}, level, at),
+  gen(level, seed) {
+    return (i) => {
+      const ex = sensesExample(level, sensesRng(seed * 1_000_003 + i), i);
+      const judge = ex.judge;
+      return { input: enc(ex.q), target: enc(ex.a), key: `senses|${ex.q}`, task: ex.task,
+        judge: judge ? (ans) => judge(Buffer.from(ans ?? []).toString('utf8')) : null, maxLen: ex.a.length + 8 };
+    };
+  },
+};
+export const sensesOn = () => /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_SENSES ?? '');
+
 export const BUILTIN_TASK_TRACKS = [...DOMAINS.map(echoTrack), arithmetic, music];
+/** The built-in task tracks, plus the ones behind a flag that is on right now (read at call time, not import time). */
+export const builtinTaskTracks = () => [...BUILTIN_TASK_TRACKS, ...(sensesOn() ? [senses] : [])];
 
 /** A question/answer track from the inbox: { q, a } pairs, scored exact. */
 function qaTrack(id, pairs, source) {

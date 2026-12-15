@@ -8,8 +8,11 @@
 //
 // Options: --dir DIR (default .neuroclaw/trainer)  --size tiny|small|large  --rounds N  --minutes M  --steps N  --batch N
 //          --lr X  --tracks id,id,prefix*  --no-stop (keep going past a plateau)  --json
+//          --senses (offer the senses curriculum, training/senses; same as NEUROCLAW_SENSES=on)
 // Heavy runs: use --size large on a machine that can stay on for hours; the state on disk resumes where it stopped.
 import { resolve, dirname, join, basename } from 'node:path';
+// --senses offers the senses curriculum (off by default). Set before the trainer and its workers load their tracks.
+if (process.argv.includes('--senses')) process.env.NEUROCLAW_SENSES = 'on';
 import { fileURLToPath } from 'node:url';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { Trainer } from './trainer.mjs';

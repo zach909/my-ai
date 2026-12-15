@@ -49,5 +49,5 @@ export function combine(track, results) {
   }
   let ok = 0, n = 0; const bt = {};
   for (const r of results) { ok += r.ok; n += r.n; for (const [k, [a, b]] of Object.entries(r.byTask)) { const x = (bt[k] ??= [0, 0]); x[0] += a; x[1] += b; } }
-  return { metric: 'accuracy', score: n ? ok / n : NaN, n, byTask: Object.fromEntries(Object.entries(bt).map(([k, [a, b]]) => [k, +(a / b).toFixed(3)])) };
+  return { metric: 'accuracy', score: n ? ok / n : NaN, n, byTask: Object.fromEntries(Object.entries(bt).map(([k, [a, b]]) => [k, +(a / b).toFixed(3)])), counts: bt };
 }

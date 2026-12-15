@@ -59,6 +59,7 @@ Every skill splits its examples three ways by a hash of their content, so the sa
 | `echo:<domain>` ×10 | the echo curriculum (`training/echo`): repeat exactly, next symbol, legal set, finish, label. It climbs the levels | exact answer, or the domain's own rule judge for `next` and `finish` |
 | `arithmetic` | `37+45=` → `82`, from 1 digit up to 4 digits | exact answer |
 | `music:theory` | the music randomizer (`training/music`): key signatures, circle of fifths, relative minors, notes in a key, scales, chords, progressions. 4 levels | exact answer, or the rules themselves for open questions (what key, what chord may come next, write a progression) |
+| `senses:curriculum` | off unless `--senses` (or `NEUROCLAW_SENSES=on`): the EEG plan (`training/senses`): colors, shades, tastes, the loop, sound, speech sounds, singing. 7 levels; a level is mastered only when every stage in it is | exact answer, or the speech sound rules for the next sound |
 | `text:repo-docs` | the project's own `docs/` and `wiki/` | nats per byte |
 | `text:encyclopedia` | `training_data/open_corpus/wikipedia_full` | nats per byte |
 | `text:books` | a slice of each book in `training_data/open_corpus/gutenberg` | nats per byte |
