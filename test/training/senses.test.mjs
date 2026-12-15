@@ -89,3 +89,20 @@ test('the EEG interpreter and the sleep-cue experiment run on a tiny mesh', asyn
   const s = await experiment({ util, size: 'tiny', seeds: 1, pairs: 4, learn: 4, night: 4, batch: 4 });
   assert.ok(Number.isFinite(s.effect) && Number.isFinite(s.eeg.chance));
 });
+
+test('the music skill: the rules check the mesh, and a wrong answer comes back with the rule answer', async () => {
+  const { ruleFor, MusicSkill, exam, FORMS } = await import('../../training/music/skill.mjs');
+  assert.equal(ruleFor('rel minor of A=').a, 'F#m');
+  assert.equal(ruleFor('sing ba-lo-mi up from 3 grow').a, 'ba32 lo44 mi56');
+  assert.equal(ruleFor('hear ' + wave(2, 3, 5).join('')).a, 'pitch 2 loud 3');
+  assert.equal(ruleFor('what is love'), null);
+  for (const [, q, a] of FORMS) { const r = ruleFor(q); if (r) assert.ok(r.judge(a), `${q} -> ${a}`); }
+  const { loadUtil } = await import('../../benchmarks/mesh_vs_attention.mjs');
+  const { MeshModel, makeConfig } = await import('../../training/trainer/model.mjs');
+  const skill = new MusicSkill(new MeshModel(makeConfig('tiny'), 1, await loadUtil()));
+  const r = skill.ask('rel minor of A=');
+  assert.ok(r.status === 'checked' || (r.status === 'wrong' && r.rule === 'F#m'));
+  assert.equal(skill.ask('what is love').status, 'unchecked');
+  const rows = exam(skill, { per: 2 });
+  assert.ok(Object.keys(rows).length > 5);
+});

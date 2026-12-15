@@ -25,3 +25,20 @@ node training/music/generate.mjs --n 2000 --level 0-3 --seed 7 --out music.jsonl
 
 Melody rules (steps, leaps, cadences) are the echo curriculum's music domain (`training/echo/music.mjs`); this folder
 does the keys, chords and progressions that one leaves out.
+
+## The music skill (`skill.mjs`, 2026-12-15)
+
+The trained mesh answering music questions, so the music training is used and not only measured. The owner asked for
+it as the step before a talking skill. The mesh writes every answer, and the rules check it. Each reply is one of three:
+`checked` (the rules agree), `wrong` (the rule answer comes back next to the mesh's answer), or `unchecked` (a guess
+the rules cannot check).
+
+```bash
+npm run train:auto -- --senses --tracks 'senses*,music:theory' --size large --steps 600 --no-stop --dir ~/.neuroclaw/music-skill
+node training/music/skill.mjs --dir ~/.neuroclaw/music-skill "rel minor of A="    # {"answer":"F#m","status":"checked"}
+node training/music/skill.mjs --dir ~/.neuroclaw/music-skill --exam               # held-out (sealed test) questions, per form
+```
+
+In the app it is the agent tool `music` (`interface/workbench/music-tool.ts`). The open model can call it while it
+answers. It is off by default: set `NEUROCLAW_MUSIC_SKILL=on`, and the tool appears only when a trained mesh exists in
+`NEUROCLAW_MUSIC_SKILL_DIR` (default `~/.neuroclaw/music-skill`).
