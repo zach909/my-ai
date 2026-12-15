@@ -1,4 +1,5 @@
 import { BackgroundQuantizer } from '../models && skills/core/quantizer.js';
+import { connectivityRoundingFromEnv, roundEdgesByConnectivity } from '../models && skills/core/connectivity-rounding.js';
 import { NeuroLangInterpreter, NeuroLangRuntime, embedText } from '../models && skills/core/neuro-lang.js';
 import { CodeToNet } from '../models && skills/core/thorns.js';
 import { NetSearchEngine } from '../models && skills/core/net-search.js';
@@ -951,6 +952,15 @@ export class ExtensionBuilder {
         }
         // Quantize
         const quantizedWeights = this.quantizer.quantizeModel(weights);
+        // Connectivity-aware rounding (owner, 2026-12-14): neurons with few connections round their weights up, hubs
+        // round down. Off by default (NEUROCLAW_CONNECTIVITY_ROUNDING=on|graded, or options.rounding): it did not beat
+        // plain rounding in benchmarks/connectivity_rounding_benchmark.mjs.
+        const rounding = options.rounding ?? connectivityRoundingFromEnv();
+        if (rounding && rounding !== 'nearest' && project.connections.size) {
+            const edges = Array.from(project.connections.entries()).map(([connId, c]) => ({ connId, fromId: c.fromId, toId: c.toId, weight: c.weight }));
+            const rounded = roundEdgesByConnectivity(edges, options.bits ?? 8, { mode: rounding, amount: options.roundingAmount });
+            edges.forEach((e, k) => { if (quantizedWeights[e.connId]) quantizedWeights[e.connId][0] = rounded[k]; else quantizedWeights[e.connId] = new Float32Array([rounded[k], project.connections.get(e.connId).bias]); });
+        }
         // Build quantized data
         const data = {
             project: {
