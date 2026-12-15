@@ -1748,6 +1748,12 @@ export class NeuroclawSystem {
 
   /** Judge every held claim again (now that more may be known) and learn the ones that are now supported. */
   async releaseHeldClaims(): Promise<number> {
+    let released = 0;
+    for (const r of await this.quarantine.recheck(this.referee)) {
+      this.learner.learn(r.held.claim, { reliability: r.ruling.reliability });
+      released++;
+    }
+    return released;
     if (this.recheckingShelf) return 0; // the timer and a caller never judge the shelf at the same time
     this.recheckingShelf = true;
     try {

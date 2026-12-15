@@ -30,6 +30,8 @@ export interface EngineTurn {
   request?: string;
   system?: string;
   history?: Array<{ role: string; content: string }>;
+  /** Each piece of the open model's reply as it is written (the terminal chat shows it live). */
+  onText?: (text: string) => void;
 }
 
 export class NeuroclawRunner extends EventEmitter {
@@ -211,6 +213,7 @@ export class NeuroclawRunner extends EventEmitter {
         ...(typeof sendEffort === 'number' ? { effort: sendEffort } : {}),
         // Questions (how often to ask when unsure) is the third, on Port 9.
         ...(typeof sendQuestions === 'number' ? { questions: sendQuestions } : {}),
+        ...(opts?.onText ? { onText: opts.onText } : {}),
       });
     } catch (err) {
       (auto ?? this.lastRoute)?.finish(false, Date.now() - localStart);

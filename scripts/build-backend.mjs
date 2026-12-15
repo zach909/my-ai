@@ -8,7 +8,7 @@
 // the smoke suite (test/smoke.mjs) loads via file URLs.
 
 import { execFileSync } from 'node:child_process';
-import { readdirSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
+import { readdirSync, mkdirSync, copyFileSync, existsSync, lstatSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 
 const ROOT = process.cwd();
@@ -65,6 +65,26 @@ const DIRS = [
   'plugin_manager',
   'extension-builder',
 ];
+
+// 0. Files in dist/ this user cannot write (left by an earlier `sudo` build) make tsc fail with EACCES on each one.
+//    Say what to do in one line instead of a wall of errors.
+if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0 && existsSync(join(ROOT, 'dist'))) {
+  const uid = process.getuid();
+  const foreign = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (foreign.length >= 3) return;
+      const p = join(dir, e.name);
+      try { if (lstatSync(p).uid !== uid) foreign.push(p); } catch { /* gone */ }
+      if (e.isDirectory()) walk(p);
+    }
+  };
+  walk(join(ROOT, 'dist'));
+  if (foreign.length) {
+    console.error(`dist/ has files another user owns (an earlier build ran with sudo), e.g. ${foreign[0]}.\nFix it once with:  sudo chown -R "$USER" "${join(ROOT, 'dist')}"`);
+    process.exit(1);
+  }
+}
 
 // 1. Type-check + emit the TypeScript half.
 console.log('› tsc -p tsconfig.backend.json');

@@ -13,7 +13,8 @@
  *      interface in this terminal instead.
  *
  * Closing the window stops the engine. Pass `--rebuild` to force the window program to be rebuilt, and `--terminal`
- * (or `npm run app:terminal`) to skip the window and use the terminal interface. Other flags go to the launcher.
+ * (or `npm run app:terminal`) to skip the window and use the app's chat in the terminal (interface/chat-terminal.ts).
+ * Other flags go to the launcher.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';

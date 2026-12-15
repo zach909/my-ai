@@ -29,7 +29,8 @@
  *        the line protocol on this process's stdin/stdout, used by the macOS app),
  *        --no-window (start/attach the web server and print "READY <url>"),
  *        --browser, --stop (stop what this launcher started), --port <n>, --help,
- *        --terminal (no window at all: the terminal interface, `main.js tui`, in this terminal).
+ *        --terminal (no window at all: the app's chat in this terminal, `main.js chat`; NEUROCLAW_TERMINAL=workbench
+ *        gives the coding workbench, `main.js tui`, instead).
  * NEUROCLAW_TERMINAL_FALLBACK=1 (what `npm run app` sets): if the window cannot open (no WebKitGTK, no display, no
  * window program, or Windows, which has none yet), use the terminal interface instead of a browser or an error.
  *        Window shape (the native window only): --page </path> (open on another of the app's pages, e.g. /pill for
@@ -367,9 +368,13 @@ async function main() {
   stopServer();
 }
 
-/** The terminal interface (interface/workbench/tui.ts) in this terminal: no window, no port, no browser. */
+/**
+ * The app in this terminal: no window, no port, no browser. The app's chat (interface/chat-terminal.ts), since the
+ * window it stands in for is a chat; NEUROCLAW_TERMINAL=workbench gives the coding workbench (interface/workbench/tui.ts).
+ */
 async function runTerminal(home) {
-  const tui = spawn(process.execPath, ['dist/interface/main.js', 'tui'], { cwd: home, stdio: 'inherit', env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' } });
+  const which = process.env.NEUROCLAW_TERMINAL === 'workbench' ? 'tui' : 'chat';
+  const tui = spawn(process.execPath, ['dist/interface/main.js', which], { cwd: home, stdio: 'inherit', env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' } });
   const ignore = () => { /* the terminal interface handles Ctrl+C itself */ };
   process.on('SIGINT', ignore);
   process.exitCode = await new Promise((r) => { tui.on('exit', (c) => r(c ?? 0)); tui.on('error', (e) => { log('the terminal interface could not start:', e.message); r(1); }); });

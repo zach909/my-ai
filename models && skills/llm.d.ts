@@ -62,6 +62,12 @@ export interface GenerateOptions {
      * reads as silent (ONE_BRAIN_SILENT_REPLY) rather than hanging the caller.
      */
     deadlineMs: number;
+    /**
+     * Called with each piece of the open model's reply as it is written (the
+     * terminal chat shows it live). Not called when the Zip Loop or a plugin
+     * answers. The returned string is the reply; the pieces are only a preview.
+     */
+    onText: (text: string) => void;
 }
 /** What generate() says when OneBrain wrote nothing. */
 export declare const ONE_BRAIN_SILENT_REPLY = "one brain has nothing trained to say here yet.";
