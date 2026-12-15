@@ -51,3 +51,34 @@ test('the mind-chat stream takes plain text lines, in a named channel order', as
   assert.deepEqual([...c3], [22, 23, 24]); assert.deepEqual([...c4], [-22, -23, -24]);
   await st.until(25);
 });
+
+test('csp.mjs: Jacobi eigen-decomposition and inverse square root', async () => {
+  const { eigh, powm } = await import('../../training/brain/csp.mjs');
+  const A = Float64Array.from([4, 1, 0, 1, 3, 1, 0, 1, 2]), { values, vectors } = eigh(A, 3);
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 3; i++) { let s = 0; for (let j = 0; j < 3; j++) s += A[i * 3 + j] * vectors[k][j]; assert.ok(Math.abs(s - values[k] * vectors[k][i]) < 1e-9); }
+  const R = powm(A, 3, -0.5); // R A R = I
+  const RA = [0, 1, 2].map((i) => [0, 1, 2].map((j) => [0, 1, 2].reduce((s, k) => s + R[i * 3 + k] * A[k * 3 + j], 0)));
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const v = [0, 1, 2].reduce((s, k) => s + RA[i][k] * R[k * 3 + j], 0); assert.ok(Math.abs(v - (i === j ? 1 : 0)) < 1e-8); }
+});
+
+test('the FBCSP decoder learns left vs right from synthetic EEG, aligned to a new head', async () => {
+  const { covariances, fitCSP, cspFeatures, fitLDA, FILTER_BANK, alignment, applyAlignment } = await import('../../training/brain/csp.mjs');
+  const rate = 160, len = 320; let s = 7; const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  const g = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+  // three channels: C3, C4 and a mixture; imagining a hand lowers 10 Hz over the opposite side; `gain` is the head
+  const trial = (y, gain) => { const ph = rnd() * 6; const mu = (a) => Float32Array.from({ length: len }, (_, i) => a * Math.sin(2 * Math.PI * 10 * i / rate + ph) + 3 * g());
+    const c3 = mu(y === 1 ? 4 : 16), c4 = mu(y === 0 ? 4 : 16); return [c3.map((v) => v * gain), c4, c3.map((v, i) => 0.5 * (v + c4[i]))]; };
+  const make = (k, gain) => Array.from({ length: k }, (_, i) => { const y = i % 2; return { y, covs: covariances(trial(y, gain), rate, FILTER_BANK.slice(1, 3)) }; });
+  const train = make(60, 1);
+  const F = fitCSP(train, 2, 3, { pairs: 1 }), lda = fitLDA(train.map((t) => cspFeatures(t.covs, F, 3)), train.map((t) => t.y), 2);
+  const dec = { method: 'fbcsp', classes: ['left', 'right'], channels: ['C3', 'C4', 'Cz'], rate, bands: FILTER_BANK.slice(1, 3), filters: F, lda };
+  const { decode, warmup } = await import('../../training/brain/decoder.mjs');
+  const R = alignment(train, 3), trainAligned = applyAlignment(train, R, 3);
+  const F2 = fitCSP(trainAligned, 2, 3, { pairs: 1 }), dec2 = { ...dec, filters: F2, lda: fitLDA(trainAligned.map((t) => cspFeatures(t.covs, F2, 3)), train.map((t) => t.y), 2) };
+  const wins = Array.from({ length: 40 }, (_, i) => ({ y: i % 2, w: trial(i % 2, 3) }));
+  const align = warmup(dec2, wins.map((x) => x.w));
+  const right = wins.filter((x) => decode(dec2, x.w, rate, align).label === dec.classes[x.y]).length;
+  assert.ok(right >= 36, `aligned new head: ${right}/40`);
+  const same = Array.from({ length: 20 }, (_, i) => i % 2).filter((y) => decode(dec, trial(y, 1), rate).label === dec.classes[y]).length;
+  assert.ok(same >= 18, `same head, no alignment: ${same}/20`);
+});

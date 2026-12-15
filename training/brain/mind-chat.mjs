@@ -5,8 +5,11 @@
  * How a turn goes (honest about what EEG can carry: a choice, not a sentence):
  *   1. The AI speaks its reply, then offers two things you might say next ("Ideas", from /api/chat/ideas, or yes / no).
  *   2. It says: "imagine squeezing your LEFT hand for the first, RIGHT hand for the second". A tone marks the start.
- *   3. It reads `--seconds` of your EEG after the cue (default 2 s, from 0.5 s), and the decoder (decoder.mjs) picks left
- *      or right. Below `--sure` (default 0.6) it asks again instead of guessing; three unsure tries in a row stop.
+ *   0. (FBCSP decoder) A one-minute warm-up first: it asks you to imagine left, then right, twelve times, and uses those
+ *      minutes only to line your head up with the 109 people it learned from (no labels are used). --warmup SECONDS.
+ *   3. It reads the decoder's window of EEG after the cue (3.5 s from 0.5 s for FBCSP), and the decoder (decoder.mjs)
+ *      picks left or right. Below `--sure` (default 0.7 for FBCSP: about 3 in 4 right on the 109 people, against 2 in
+ *      3 when it always answers) it asks again instead of guessing; `--tries` (default 5) unsure tries in a row stop.
  *   4. The chosen line is sent to the AI as your message (POST /api/chat), and the loop starts again.
  *
  * Where the EEG comes from (no third-party code; any of these):
@@ -26,7 +29,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import dgram from 'node:dgram';
 import { readEDF } from './edf.mjs';
-import { decode } from './decoder.mjs';
+import { decode, warmup } from './decoder.mjs';
 
 /** A rolling buffer of the decoder's channels, filled from any source. */
 export class Stream {
@@ -34,7 +37,7 @@ export class Stream {
   /** One text line: "channels: a,b,c" or a sample. */
   line(text) {
     const t = text.trim(); if (!t) return;
-    if (/^channels\s*:/i.test(t)) { const names = t.split(':')[1].split(/[,\s]+/).filter(Boolean).map((s) => s.replace(/\./g, '')); this.order = this.channels.map((c) => names.indexOf(c)); return; }
+    if (/^channels\s*:/i.test(t)) { const names = t.split(':')[1].split(/[,\s]+/).filter(Boolean).map((s) => s.replace(/\./g, '')); this.order = this.channels.map((c) => names.findIndex((x) => x.toLowerCase() === c.toLowerCase())); return; }
     const v = t.split(/[,\s]+/).map(Number); if (v.some((x) => !Number.isFinite(x))) return;
     this.push(this.channels.map((_, i) => v[this.order ? this.order[i] : i] ?? 0));
   }
@@ -56,13 +59,13 @@ async function post(server, path, body) {
 }
 
 /** One choice: cue, read the window, decode. Returns { choice: 0|1|null, result }. */
-export async function choose(stream, dec, { say, start = dec.window.start, seconds = dec.window.seconds, sure = 0.6, cueAt } = {}) {
+export async function choose(stream, dec, { say, start = dec.window.start, seconds = dec.window.seconds, sure = 0.6, cueAt, align = null } = {}) {
   const rate = stream.rate, len = Math.round(seconds * rate);
   const at = cueAt ?? stream.n;
   await stream.until(at + Math.round(start * rate) + len);
   const end = at + Math.round(start * rate) + len, back = stream.n - end;
   const win = stream.last(len + back).map((x) => x.subarray(0, len));
-  const r = decode(dec, win, rate);
+  const r = decode(dec, win, rate, align);
   const k = dec.classes.indexOf('left') >= 0 ? (r.label === 'left' ? 0 : r.label === 'right' ? 1 : null) : dec.classes.indexOf(r.label);
   if (r.sure < sure) { say?.('I could not tell. Try once more.'); return { choice: null, result: r }; }
   return { choice: k, result: r };
@@ -83,7 +86,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (opt('replay')) {
     // Replay a recording at real speed (or --fast). Its own cues stand in for "imagine now": the honest test.
     const edf = readEDF(readFileSync(opt('replay')));
-    const sig = dec.channels.map((c) => edf.signals.find((s) => s.label.replace(/\./g, '').trim() === c));
+    const sig = dec.channels.map((c) => edf.signals.find((s) => s.label.replace(/\./g, '').trim().toLowerCase() === c.toLowerCase()));
     if (sig.some((s) => !s)) { console.error('the recording lacks some of the decoder\'s channels'); process.exit(2); }
     replayCues = edf.annotations.filter((a) => ['T1', 'T2'].includes(a.text.trim())).map((a) => ({ at: Math.round(a.onset * dec.rate), truth: a.text.trim() === 'T1' ? 0 : 1 }));
     const total = sig[0].data.length, step = Math.round(dec.rate / 10);
@@ -99,20 +102,42 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.stdin.on('data', (d) => { const parts = (rest + d.toString('utf8')).split('\n'); rest = parts.pop(); for (const l of parts) stream.line(l); });
   } else { console.error('give an EEG source: --udp PORT, --stdin or --replay FILE.edf'); process.exit(2); }
 
+  // Line this head up with the people the decoder learned from (FBCSP): windows of EEG, labels not used.
+  let align = null;
+  if (dec.method === 'fbcsp') {
+    const len = Math.round((dec.window.start + dec.window.seconds) * dec.rate), skip = Math.round(dec.window.start * dec.rate), wins = [];
+    if (replayCues) {
+      // Replay: the recording's own cue windows, as the 109-person scores did (their labels are not looked at).
+      const edf = readEDF(readFileSync(opt('replay'))), sig = dec.channels.map((c) => edf.signals.find((x) => x.label.replace(/\./g, '').trim().toLowerCase() === c.toLowerCase()));
+      for (const c of replayCues) if (c.at + len <= sig[0].data.length) wins.push(sig.map((x) => x.data.subarray(c.at + skip, c.at + len)));
+    } else {
+      const total = Number(opt('warmup', 60)), rounds = Math.max(4, Math.round(total / 5));
+      say(`First a one minute warm up so I can learn your head. Imagine squeezing the hand I name, until I name the next.`);
+      for (let i = 0; i < rounds; i++) {
+        say(i % 2 ? 'Right.' : 'Left.');
+        const at = stream.n; await stream.until(at + len);
+        wins.push(stream.last(len).map((x) => x.subarray(skip)));
+        await stream.until(at + Math.round(5 * dec.rate));
+      }
+    }
+    if (wins.length >= 4) { align = warmup(dec, wins); console.log(`warm-up: lined up on ${wins.length} windows`); }
+    else console.log('warm-up: too little EEG; reading the raw head (expect close to chance)');
+  }
   const history = [];
   let reply = 'Hello. I can hear you through your headset. Imagine squeezing your left hand for the first answer, your right hand for the second.';
-  let right = 0, asked = 0, unsure = 0;
+  let right = 0, asked = 0, unsure = 0, cueIndex = 0;
+  const sureAt = Number(opt('sure', dec.method === 'fbcsp' ? 0.7 : 0.6)), tries = Number(opt('tries', 5));
   for (let turn = 0; turn < Number(opt('turns', 6)); turn++) {
     say(reply);
     let options = ['yes', 'no'];
     if (!offline) { try { const r = await post(server, '/api/chat/ideas', { history }); if (Array.isArray(r.ideas) && r.ideas.length >= 2) options = r.ideas.slice(0, 2); } catch { /* yes / no */ } }
     say(`Left hand: ${options[0]}. Right hand: ${options[1]}.`);
-    const cue = replayCues ? replayCues[turn] : null;
+    const cue = replayCues ? replayCues[cueIndex++] : null;
     if (replayCues && !cue) break;
     if (!replayCues) console.log('(beep) imagine now');
-    const { choice, result } = await choose(stream, dec, { say, sure: Number(opt('sure', 0.6)), cueAt: cue?.at });
-    if (cue) { asked++; if (choice === cue.truth) right++; console.log(`  decoder: ${result.label} (sure ${result.sure}); the recording's cue was ${cue.truth === 0 ? 'left' : 'right'}`); }
-    if (choice === null) { if (++unsure >= 3) { say('I cannot read you clearly right now. Let us stop here.'); break; } turn--; continue; }
+    const { choice, result } = await choose(stream, dec, { say, sure: sureAt, cueAt: cue?.at, align });
+    if (cue) { console.log(`  decoder: ${result.label} (sure ${result.sure}); the recording's cue was ${cue.truth === 0 ? 'left' : 'right'}${choice === null ? ' (not sure enough: asks again)' : ''}`); if (choice !== null) { asked++; if (choice === cue.truth) right++; } }
+    if (choice === null) { if (++unsure >= tries) { say('I cannot read you clearly right now. Let us stop here.'); break; } turn--; continue; }
     unsure = 0;
     const msg = options[choice];
     console.log(`you (by thought): ${msg}`);
@@ -121,6 +146,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     else { try { reply = (await post(server, '/api/chat', { message: msg, history })).response ?? '(no reply)'; } catch (e) { reply = `I could not reach the chat: ${e.message}`; } }
     history.push({ role: 'assistant', content: reply });
   }
-  if (asked) console.log(`\nreplay check: the decoder matched the recording's cue on ${right} of ${asked} turns`);
+  if (asked) console.log(`\nreplay check: of the ${asked} turns it answered, the decoder matched the recording's cue on ${right}`);
   process.exit(0);
 }
