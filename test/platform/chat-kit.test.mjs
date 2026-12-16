@@ -55,7 +55,8 @@ const DESKTOP = { width: 1280, height: 800, mobile: false, scale: 1 };
 before(async () => {
   if (skip) return;
   dataDir = tempDir('nc-chatkit-');
-  srv = await startServer({ dataDir });
+  // HOME too: the owner's chats live under ~/.neuroclaw, and a test must never write into the real one.
+  srv = await startServer({ dataDir, env: { HOME: dataDir } });
   browser = await Browser.launch();
 });
 after(async () => { await browser?.close(); await srv?.stop(); if (dataDir) removeDir(dataDir); });
@@ -64,10 +65,25 @@ async function openChat(history) {
   const pg = await browser.newPage();
   await pg.emulate(DESKTOP);
   await pg.goto(srv.url + '/');
+  await pg.waitFor('window.ncChats && ncChats.current()');
+  await new Promise((r) => setTimeout(r, 300));
   await pg.eval(`localStorage.clear(); localStorage.setItem('nc_hist', ${JSON.stringify(JSON.stringify(history))}); true`);
   await pg.goto(srv.url + '/');
   await pg.waitFor('document.querySelector(".nc-emoji-btn")');
+  // The chat list takes the old saved chat into the server once and opens it.
+  await pg.waitFor('window.ncChats && ncChats.current()');
+  if (history.length) await pg.waitFor(`document.querySelector('.message[data-id="${history[0].id}"]')`);
   return pg;
+}
+
+/** What the server keeps for the chat on screen (after the list's short save delay), as the page's own entries. */
+function stored(pg, pick) {
+  return pg.eval(`(async () => {
+    await new Promise((r) => setTimeout(r, 700));
+    const j = await (await fetch('/api/chats/' + encodeURIComponent(ncChats.current().id))).json();
+    const list = j.chat.messages.map((m) => Object.assign({}, m.meta, { role: m.role, content: m.content }));
+    return ${pick};
+  })()`);
 }
 
 const DAY = 24 * 3600 * 1000;
@@ -108,7 +124,7 @@ test('messages: dates between days, links, react, reply with a quote, edit your 
     // React, then take it back.
     await pg.eval(`document.querySelector('.message[data-id="m4"] .nc-tools .nc-quick').click(); true`);
     assert.equal(await pg.eval(`document.querySelector('.message[data-id="m4"] .nc-reaction').textContent`), '👍');
-    assert.deepEqual(await pg.eval(`JSON.parse(localStorage.getItem('nc_hist'))[3].reactions`), ['👍'], 'kept with the chat');
+    assert.deepEqual(await stored(pg, 'list[3].reactions'), ['👍'], 'kept with the chat');
     await pg.eval(`document.querySelector('.message[data-id="m4"] .nc-reaction').click(); true`);
     assert.equal(await pg.eval(`document.querySelectorAll('.message[data-id="m4"] .nc-reaction').length`), 0);
 
@@ -121,7 +137,7 @@ test('messages: dates between days, links, react, reply with a quote, edit your 
     await pg.eval(`[...document.querySelectorAll('.message[data-id="m3"] .nc-tools button')].find((b) => b.textContent === 'Edit').click(); true`);
     await pg.eval(`(() => { const a = document.querySelector('.message[data-id="m3"] .edit-area'); a.value = 'tell me about dolphins'; [...document.querySelectorAll('.message[data-id="m3"] .edit-actions button')][0].click(); true; })()`);
     assert.equal(await pg.eval(`document.querySelector('.message[data-id="m3"] .nc-body').textContent`), 'tell me about dolphins');
-    assert.equal(await pg.eval(`JSON.parse(localStorage.getItem('nc_hist'))[2].content`), 'tell me about dolphins');
+    assert.equal(await stored(pg, 'list[2].content'), 'tell me about dolphins');
     assert.ok(await pg.eval(`!!document.querySelector('.message[data-id="m3"] .edited-tag')`));
 
     // Search hides what does not match and marks what does.
@@ -135,10 +151,10 @@ test('messages: dates between days, links, react, reply with a quote, edit your 
     // Delete, then undo.
     await pg.eval(`[...document.querySelectorAll('.message[data-id="m2"] .nc-tools button')].find((b) => b.textContent === 'Delete').click(); true`);
     assert.equal(await pg.eval(`document.querySelectorAll('.message[data-id="m2"]').length`), 0);
-    assert.equal(await pg.eval(`JSON.parse(localStorage.getItem('nc_hist')).length`), 3);
+    assert.equal(await stored(pg, 'list.length'), 3);
     await pg.eval(`document.querySelector('#nc-toast button').click(); true`);
     assert.equal(await pg.eval(`document.querySelectorAll('.message[data-id="m2"]').length`), 1);
-    assert.equal(await pg.eval(`JSON.parse(localStorage.getItem('nc_hist'))[1].id`), 'm2', 'back in its place');
+    assert.equal(await stored(pg, 'list[1].id'), 'm2', 'back in its place');
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });

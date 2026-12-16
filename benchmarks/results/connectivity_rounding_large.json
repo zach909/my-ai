@@ -1,0 +1,509 @@
+{
+  "model": "/mnt/project-files/trainer/cloud-large/model.json",
+  "step": 18560,
+  "windows": 60,
+  "base": {
+    "text:repo-docs": 2.103693740269114,
+    "text:encyclopedia": 1.94742748795166,
+    "text:books": 2.127394869133122,
+    "text": 2.059505365784632,
+    "arithmetic": 0.2647058823529412
+  },
+  "rows": [
+    {
+      "bits": 6,
+      "mode": "nearest",
+      "amount": 0,
+      "text": 2.1323190802235974,
+      "textSd": 0,
+      "textMin": 2.1323190802235974,
+      "arithmetic": 0.20588235294117646,
+      "byTrack": {
+        "text:repo-docs": 2.187259505270257,
+        "text:encyclopedia": 2.0300087630206076,
+        "text:books": 2.179688972379928
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 6,
+      "mode": "connectivity",
+      "amount": 0.25,
+      "text": 2.1808113161251588,
+      "textSd": 0,
+      "textMin": 2.1808113161251588,
+      "arithmetic": 0.14705882352941177,
+      "byTrack": {
+        "text:repo-docs": 2.215503968478752,
+        "text:encyclopedia": 2.0616860716347736,
+        "text:books": 2.2652439082619504
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 6,
+      "mode": "connectivity",
+      "amount": 0.1,
+      "text": 2.1211703859268667,
+      "textSd": 0,
+      "textMin": 2.1211703859268667,
+      "arithmetic": 0.11764705882352941,
+      "byTrack": {
+        "text:repo-docs": 2.1604624755476936,
+        "text:encyclopedia": 2.0144977597245743,
+        "text:books": 2.188550922508333
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 6,
+      "mode": "connectivity-graded",
+      "amount": 0.25,
+      "text": 2.122962866142909,
+      "textSd": 0,
+      "textMin": 2.122962866142909,
+      "arithmetic": 0.17647058823529413,
+      "byTrack": {
+        "text:repo-docs": 2.170415075096724,
+        "text:encyclopedia": 2.024868170131476,
+        "text:books": 2.173605353200528
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 6,
+      "mode": "connectivity-graded",
+      "amount": 0.1,
+      "text": 2.1264819995596556,
+      "textSd": 0,
+      "textMin": 2.1264819995596556,
+      "arithmetic": 0.14705882352941177,
+      "byTrack": {
+        "text:repo-docs": 2.1778577495066886,
+        "text:encyclopedia": 2.0232531957489326,
+        "text:books": 2.178335053423345
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 6,
+      "mode": "reverse",
+      "amount": 0.25,
+      "text": 2.1621993094675727,
+      "textSd": 0,
+      "textMin": 2.1621993094675727,
+      "arithmetic": 0.08823529411764706,
+      "byTrack": {
+        "text:repo-docs": 2.2111004513410872,
+        "text:encyclopedia": 2.047885489879723,
+        "text:books": 2.227611987181908
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 6,
+      "mode": "reverse",
+      "amount": 0.1,
+      "text": 2.120786241959926,
+      "textSd": 0,
+      "textMin": 2.120786241959926,
+      "arithmetic": 0.11764705882352941,
+      "byTrack": {
+        "text:repo-docs": 2.1760054860235227,
+        "text:encyclopedia": 2.01931217342658,
+        "text:books": 2.167041066429675
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 6,
+      "mode": "random",
+      "amount": 0.25,
+      "text": 2.2146728164990828,
+      "textSd": 0.01767244541340104,
+      "textMin": 2.187676571112946,
+      "arithmetic": 0.11764705882352942,
+      "byTrack": {
+        "text:repo-docs": 2.246997023547318,
+        "text:encyclopedia": 2.0894997499533456,
+        "text:books": 2.3075216759965853
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 6,
+      "mode": "random",
+      "amount": 0.1,
+      "text": 2.128540665058712,
+      "textSd": 0.0069105143354985885,
+      "textMin": 2.116494635245108,
+      "arithmetic": 0.1764705882352941,
+      "byTrack": {
+        "text:repo-docs": 2.174516245415447,
+        "text:encyclopedia": 2.0244498335453613,
+        "text:books": 2.1866559162153285
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 6,
+      "mode": "shuffled",
+      "amount": 0.25,
+      "text": 2.124714884305763,
+      "textSd": 0.004417346452813977,
+      "textMin": 2.1184005503503274,
+      "arithmetic": 0.14705882352941174,
+      "byTrack": {
+        "text:repo-docs": 2.178289721762109,
+        "text:encyclopedia": 2.020820152404411,
+        "text:books": 2.175034778750768
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 6,
+      "mode": "shuffled",
+      "amount": 0.1,
+      "text": 2.128288784215601,
+      "textSd": 0.0029312392021778005,
+      "textMin": 2.122867440040087,
+      "arithmetic": 0.18382352941176472,
+      "byTrack": {
+        "text:repo-docs": 2.1819893499033096,
+        "text:encyclopedia": 2.024767482952159,
+        "text:books": 2.178109519791334
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 5,
+      "mode": "nearest",
+      "amount": 0,
+      "text": 2.2988505271774473,
+      "textSd": 0,
+      "textMin": 2.2988505271774473,
+      "arithmetic": 0.058823529411764705,
+      "byTrack": {
+        "text:repo-docs": 2.3893188559539738,
+        "text:encyclopedia": 2.166628006118049,
+        "text:books": 2.34060471946032
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 5,
+      "mode": "connectivity",
+      "amount": 0.25,
+      "text": 2.4867212760034003,
+      "textSd": 0,
+      "textMin": 2.4867212760034003,
+      "arithmetic": 0.029411764705882353,
+      "byTrack": {
+        "text:repo-docs": 2.5898859147848925,
+        "text:encyclopedia": 2.329790006200023,
+        "text:books": 2.5404879070252857
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 5,
+      "mode": "connectivity",
+      "amount": 0.1,
+      "text": 2.3899426501602377,
+      "textSd": 0,
+      "textMin": 2.3899426501602377,
+      "arithmetic": 0.029411764705882353,
+      "byTrack": {
+        "text:repo-docs": 2.415166746786767,
+        "text:encyclopedia": 2.239446884158648,
+        "text:books": 2.5152143195352976
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 5,
+      "mode": "connectivity-graded",
+      "amount": 0.25,
+      "text": 2.3272507839612673,
+      "textSd": 0,
+      "textMin": 2.3272507839612673,
+      "arithmetic": 0.029411764705882353,
+      "byTrack": {
+        "text:repo-docs": 2.3928956792466107,
+        "text:encyclopedia": 2.206600317666208,
+        "text:books": 2.382256354970983
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 5,
+      "mode": "connectivity-graded",
+      "amount": 0.1,
+      "text": 2.2829827287145923,
+      "textSd": 0,
+      "textMin": 2.2829827287145923,
+      "arithmetic": 0.08823529411764706,
+      "byTrack": {
+        "text:repo-docs": 2.369760389606169,
+        "text:encyclopedia": 2.156396915800623,
+        "text:books": 2.3227908807369846
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 5,
+      "mode": "reverse",
+      "amount": 0.25,
+      "text": 2.614355867980017,
+      "textSd": 0,
+      "textMin": 2.614355867980017,
+      "arithmetic": 0.058823529411764705,
+      "byTrack": {
+        "text:repo-docs": 2.632799724527113,
+        "text:encyclopedia": 2.527078151051911,
+        "text:books": 2.683189728361027
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 5,
+      "mode": "reverse",
+      "amount": 0.1,
+      "text": 2.409045200759552,
+      "textSd": 0,
+      "textMin": 2.409045200759552,
+      "arithmetic": 0.029411764705882353,
+      "byTrack": {
+        "text:repo-docs": 2.4713805278355094,
+        "text:encyclopedia": 2.283419726184997,
+        "text:books": 2.4723353482581496
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 5,
+      "mode": "random",
+      "amount": 0.25,
+      "text": 2.7633340477618353,
+      "textSd": 0.11111922342608513,
+      "textMin": 2.6489418528083877,
+      "arithmetic": 0.04411764705882353,
+      "byTrack": {
+        "text:repo-docs": 2.790863577633567,
+        "text:encyclopedia": 2.6541151771821303,
+        "text:books": 2.8450233884698077
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 5,
+      "mode": "random",
+      "amount": 0.1,
+      "text": 2.4353839427066717,
+      "textSd": 0.025992167517823104,
+      "textMin": 2.403707903135295,
+      "arithmetic": 0.07352941176470588,
+      "byTrack": {
+        "text:repo-docs": 2.4761835682203865,
+        "text:encyclopedia": 2.3162841451303193,
+        "text:books": 2.513684114769309
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 5,
+      "mode": "shuffled",
+      "amount": 0.25,
+      "text": 2.3585338364230726,
+      "textSd": 0.038346502804128706,
+      "textMin": 2.3185136052746693,
+      "arithmetic": 0.03676470588235294,
+      "byTrack": {
+        "text:repo-docs": 2.4191214604949716,
+        "text:encyclopedia": 2.2287052052082967,
+        "text:books": 2.4277748435659503
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 5,
+      "mode": "shuffled",
+      "amount": 0.1,
+      "text": 2.3015069448499634,
+      "textSd": 0.007893341680799748,
+      "textMin": 2.28655686512594,
+      "arithmetic": 0.10294117647058824,
+      "byTrack": {
+        "text:repo-docs": 2.394040747409564,
+        "text:encyclopedia": 2.1718158029932737,
+        "text:books": 2.3386642841470513
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 4,
+      "mode": "nearest",
+      "amount": 0,
+      "text": 3.780287119134613,
+      "textSd": 0,
+      "textMin": 3.780287119134613,
+      "arithmetic": 0.029411764705882353,
+      "byTrack": {
+        "text:repo-docs": 3.8810847762784757,
+        "text:encyclopedia": 3.560606333855186,
+        "text:books": 3.899170247270177
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 4,
+      "mode": "connectivity",
+      "amount": 0.25,
+      "text": 4.109521344661906,
+      "textSd": 0,
+      "textMin": 4.109521344661906,
+      "arithmetic": 0,
+      "byTrack": {
+        "text:repo-docs": 4.243396960586112,
+        "text:encyclopedia": 3.9363265099062428,
+        "text:books": 4.148840563493365
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 4,
+      "mode": "connectivity",
+      "amount": 0.1,
+      "text": 3.5953709151894895,
+      "textSd": 0,
+      "textMin": 3.5953709151894895,
+      "arithmetic": 0,
+      "byTrack": {
+        "text:repo-docs": 3.665125368076661,
+        "text:encyclopedia": 3.478452925820679,
+        "text:books": 3.642534451671129
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 4,
+      "mode": "connectivity-graded",
+      "amount": 0.25,
+      "text": 3.506185964033447,
+      "textSd": 0,
+      "textMin": 3.506185964033447,
+      "arithmetic": 0.029411764705882353,
+      "byTrack": {
+        "text:repo-docs": 3.580536763661304,
+        "text:encyclopedia": 3.4188027078871093,
+        "text:books": 3.519218420551929
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 4,
+      "mode": "connectivity-graded",
+      "amount": 0.1,
+      "text": 3.642128110293063,
+      "textSd": 0,
+      "textMin": 3.642128110293063,
+      "arithmetic": 0.029411764705882353,
+      "byTrack": {
+        "text:repo-docs": 3.7513168352710644,
+        "text:encyclopedia": 3.4595676481006468,
+        "text:books": 3.7154998475074787
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 4,
+      "mode": "reverse",
+      "amount": 0.25,
+      "text": 6.508243887263245,
+      "textSd": 0,
+      "textMin": 6.508243887263245,
+      "arithmetic": 0,
+      "byTrack": {
+        "text:repo-docs": 6.382986075366592,
+        "text:encyclopedia": 6.197763913872198,
+        "text:books": 6.943981672550945
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 4,
+      "mode": "reverse",
+      "amount": 0.1,
+      "text": 6.003420618915073,
+      "textSd": 0,
+      "textMin": 6.003420618915073,
+      "arithmetic": 0.058823529411764705,
+      "byTrack": {
+        "text:repo-docs": 6.120917284552076,
+        "text:encyclopedia": 5.830910961162882,
+        "text:books": 6.058433611030265
+      },
+      "seeds": 1
+    },
+    {
+      "bits": 4,
+      "mode": "random",
+      "amount": 0.25,
+      "text": 5.536151919701625,
+      "textSd": 1.2535821658874164,
+      "textMin": 4.530297294457509,
+      "arithmetic": 0,
+      "byTrack": {
+        "text:repo-docs": 5.588887185613592,
+        "text:encyclopedia": 5.395765924587537,
+        "text:books": 5.62380264890375
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 4,
+      "mode": "random",
+      "amount": 0.1,
+      "text": 4.099909057219699,
+      "textSd": 0.4824731704719464,
+      "textMin": 3.616622817235757,
+      "arithmetic": 0.01838235294117647,
+      "byTrack": {
+        "text:repo-docs": 4.1385367664079675,
+        "text:encyclopedia": 4.012001947394438,
+        "text:books": 4.149188457856691
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 4,
+      "mode": "shuffled",
+      "amount": 0.25,
+      "text": 3.852964161267038,
+      "textSd": 0.1511020304338749,
+      "textMin": 3.6882419176377947,
+      "arithmetic": 0.04411764705882353,
+      "byTrack": {
+        "text:repo-docs": 3.9133964383663127,
+        "text:encyclopedia": 3.714404982224511,
+        "text:books": 3.9310910632102907
+      },
+      "seeds": 8
+    },
+    {
+      "bits": 4,
+      "mode": "shuffled",
+      "amount": 0.1,
+      "text": 3.785196455925364,
+      "textSd": 0.194011255694685,
+      "textMin": 3.484092533482222,
+      "arithmetic": 0.05514705882352942,
+      "byTrack": {
+        "text:repo-docs": 3.8992811839112944,
+        "text:encyclopedia": 3.589570399231574,
+        "text:books": 3.866737784633222
+      },
+      "seeds": 8
+    }
+  ]
+}

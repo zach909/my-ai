@@ -187,7 +187,7 @@ export class KimiLinearModel {
    * (outside the 4 GiB WebAssembly memory), so a slot miss is a copy, not a
    * file read and parse. Same numbers either way; only speed and memory use
    * change. Size: NEUROCLAW_KIMI_RAM_MB, or what the machine has free at
-   * start less 3 GB, at most 12 GB. 0 turns it off.
+   * start less this model's own memory and 3 GB, at most 12 GB. 0 turns it off.
    */
   private readonly ram = new Map<string, Uint8Array>();
   private ramLeft = 0;
@@ -235,14 +235,17 @@ export class KimiLinearModel {
     // One WebAssembly memory holds at most 4 GiB: the slots get what the rest leaves.
     const room = Math.floor((4 * 2 ** 30 - 64 * 2 ** 20 - top - 2 * PREFILL_CHUNK * 4 * 16384 * 4) / slotBytes);
     const nslots = Math.max(c.expertsUsed + 1, Math.min(want, room));
-    const ramMB = process.env.NEUROCLAW_KIMI_RAM_MB !== undefined && process.env.NEUROCLAW_KIMI_RAM_MB !== "" ? Number(process.env.NEUROCLAW_KIMI_RAM_MB) : Math.min(12288, Math.max(0, (freemem() - 3e9) / 2 ** 20));
-    this.ramLeft = Number.isFinite(ramMB) ? Math.max(0, ramMB) * 2 ** 20 : 0;
     for (let i = 0; i < nslots; i++) this.slots.push({ gateUp: mat(2 * c.expertFfn, c.dim), down: mat(c.dim, c.expertFfn), key: "", used: 0 });
     const maxCols = Math.max(c.dim, P, c.heads * c.vHead, c.ffnDim, c.expertFfn * Math.max(1, c.sharedExperts), hk);
     const maxRows = Math.max(3 * P + 2 * hk + c.kdaHeads, c.heads * qHead + c.kvLora + c.qkRope, 2 * c.ffnDim, 2 * c.expertFfn * Math.max(1, c.sharedExperts), c.dim, P);
     this.xq = take(PREFILL_CHUNK * maxCols);
     this.xs = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
     this.y = take(Math.max(PREFILL_CHUNK * maxRows, this.output.rows) * 4);
+    // The RAM tier gets what is free once this model's own memory (top: weights, slots and buffers, allocated just
+    // below) is taken, less 3 GB for everything else. Counting free memory before that allocation gave the tier the
+    // model's own 3-4 GB twice, and a 16 GB machine ran out of memory part way through the first replies.
+    const ramMB = process.env.NEUROCLAW_KIMI_RAM_MB !== undefined && process.env.NEUROCLAW_KIMI_RAM_MB !== "" ? Number(process.env.NEUROCLAW_KIMI_RAM_MB) : Math.min(12288, Math.max(0, (freemem() - top - 3e9) / 2 ** 20));
+    this.ramLeft = Number.isFinite(ramMB) ? Math.max(0, ramMB) * 2 ** 20 : 0;
 
     const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
     const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";

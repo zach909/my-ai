@@ -62,7 +62,10 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (!model) throw new Error("open model is not loaded");
     if (msg.type === "chat") {
       const id = msg.id!;
-      const o = (msg.options ?? {}) as SampleOptions & { deadline?: number; think?: boolean };
+      const o = (msg.options ?? {}) as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
+      // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
+      const remember = o.incognito !== true;
+      delete o.incognito;
       // Kimi hears bytes and answers in bytes through its translator (zip-translator.ts), part of Kimi.
       if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
         const t0 = Date.now(), dec = new TextDecoder();
@@ -86,7 +89,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         else out = zk.reply(prompt, ro);
         const text = new TextDecoder().decode(out);
         parentPort!.postMessage({ type: "done", id, result: { text: cleanReply(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
-        rememberAfterChat(msg.turns as ChatTurn[], cleanReply(text));
+        if (remember) rememberAfterChat(msg.turns as ChatTurn[], cleanReply(text));
         return;
       }
       const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
@@ -98,7 +101,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
       });
       parentPort!.postMessage({ type: "done", id, result: { ...result, text: cleanReply(result.text) } });
-      rememberAfterChat(msg.turns as ChatTurn[], cleanReply(result.text));
+      if (remember) rememberAfterChat(msg.turns as ChatTurn[], cleanReply(result.text));
       return;
     }
     if (msg.type === "score") {

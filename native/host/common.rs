@@ -101,12 +101,25 @@ pub enum Incoming {
     Failed(String),
     Response { id: u32, status: u16, headers: Vec<(String, String)>, body: Vec<u8> },
     Error { id: u32, message: String },
+    /// From the launcher, not the engine (the menu bar icon, scripts/tray/): bring the window up, even if hidden.
+    Show,
+    /// From the launcher: open another of the app's pages in this window (a path, like `--page`).
+    Go(String),
+    /// From the launcher: closing the window hides it (NeuroClaw keeps running in the top bar) or really closes it.
+    CloseToTray(bool),
 }
 
 pub fn parse_incoming(line: &str) -> Option<Incoming> {
     let t: Vec<&str> = line.trim().split(' ').collect();
     match t.first().copied()? {
         "READY" => Some(Incoming::Ready),
+        "SHOW" => Some(Incoming::Show),
+        "GO" => {
+            let p = String::from_utf8_lossy(&b64_decode(t.get(1).copied().unwrap_or("-"))).into_owned();
+            // Only a path of this app, never another address.
+            (p.starts_with('/') && !p.starts_with("//") && p.chars().all(|c| c.is_ascii_graphic())).then_some(Incoming::Go(p))
+        }
+        "CLOSE_TO_TRAY" => Some(Incoming::CloseToTray(t.get(1).copied() == Some("1"))),
         "FAILED" => Some(Incoming::Failed(String::from_utf8_lossy(&b64_decode(t.get(1).copied().unwrap_or("-"))).into_owned())),
         "E" if t.len() >= 2 => Some(Incoming::Error {
             id: t[1].parse().ok()?,
@@ -133,6 +146,14 @@ pub fn send_request(id: u32, method: &str, target: &str, headers: &[(String, Str
     let _guard = OUT.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(line.as_bytes());
+    let _ = out.flush();
+}
+
+/// Tell the launcher something that is not a request (`HIDDEN`: the window was closed into the top bar).
+pub fn send_note(word: &str) {
+    let _guard = OUT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(format!("{word}\n").as_bytes());
     let _ = out.flush();
 }
 
@@ -250,6 +271,12 @@ mod tests {
         }
         assert_eq!(parse_incoming("R 1 200 - -"), Some(Incoming::Response { id: 1, status: 200, headers: vec![], body: vec![] }));
         assert_eq!(parse_incoming(&format!("E 3 {}", b64_encode(b"bad"))), Some(Incoming::Error { id: 3, message: "bad".into() }));
+        assert_eq!(parse_incoming("SHOW"), Some(Incoming::Show));
+        assert_eq!(parse_incoming("CLOSE_TO_TRAY 1"), Some(Incoming::CloseToTray(true)));
+        assert_eq!(parse_incoming("CLOSE_TO_TRAY 0"), Some(Incoming::CloseToTray(false)));
+        assert_eq!(parse_incoming(&format!("GO {}", b64_encode(b"/pill"))), Some(Incoming::Go("/pill".into())));
+        assert_eq!(parse_incoming(&format!("GO {}", b64_encode(b"//evil.example"))), None);
+        assert_eq!(parse_incoming(&format!("GO {}", b64_encode(b"https://evil.example"))), None);
         assert_eq!(parse_incoming("garbage"), None);
     }
 

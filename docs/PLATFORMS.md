@@ -55,6 +55,7 @@ and the permissions each OS prompts for.
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
 | Tool scripts (a script that runs features and tools) | yes | yes | yes | no | partly | partly |
 | Chat history | yes | yes | yes | yes | yes | yes |
+| One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
 | Memory | yes | yes | yes | yes | yes | yes |
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |
@@ -80,6 +81,7 @@ and the permissions each OS prompts for.
 | Phone sync | no | no | no | no | yes | yes |
 | Phone apps | no | no | no | no | yes | yes |
 | Desktop app (launcher and installers) | yes | yes | yes | no | no | no |
+| Menu bar icon | no | partly | no | no | no | no |
 | AI OS mode (start with the computer) | partly | partly | partly | no | no | no |
 | Default digital assistant (Android) | no | no | no | no | partly | no |
 | Source updates | yes | yes | yes | no | partly | partly |
@@ -118,7 +120,7 @@ and the permissions each OS prompts for.
 | backgroundService | partly | partly | partly | no | partly | no |
 | fileAccess | yes | yes | yes | no | partly | partly |
 | desktopControl | partly | partly | partly | no | partly | no |
-| systemTray | no | no | no | no | partly | no |
+| systemTray | no | partly | no | no | partly | no |
 | notifications | yes | yes | yes | partly | yes | yes |
 | voiceInput | partly | partly | partly | partly | yes | yes |
 | cameraCapture | partly | partly | partly | partly | yes | yes |
