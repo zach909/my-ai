@@ -109,8 +109,10 @@ export function stageApp({ out, channel = 'dev', commit = null, runtime = true, 
   for (const f of readdirSync(path.join(ROOT, 'scripts'))) {
     const src = path.join(ROOT, 'scripts', f);
     if (statSync(src).isFile() && /\.mjs$/.test(f) && !/^(check-no-third-party|install-hooks|stage-desktop-dist|sync-ambient|build-backend|dev|finalize-static-build|find-unreachable|launcher)\.mjs$/.test(f)) copyFileSync(src, path.join(app, 'scripts', f));
-    else if (statSync(src).isDirectory() && ['drill-generators', 'exam-generators'].includes(f)) copyDir(src, path.join(app, 'scripts', f));
+    else if (statSync(src).isDirectory() && ['drill-generators', 'exam-generators', 'tray'].includes(f)) copyDir(src, path.join(app, 'scripts', f));
   }
+  // The menu bar icon draws the app's ring from the logo (scripts/tray/icon.mjs); public/ is not in the payload.
+  copyFileSync(path.join(ROOT, 'public', 'icon.svg'), path.join(app, 'scripts', 'tray', 'ring.svg'));
   copyFileSync(path.join(ROOT, 'scripts', 'release', 'app-home.mjs'), path.join(app, 'scripts', 'release', 'app-home.mjs'));
   // The package's own installer (the .deb's postinst runs it; the tarball offers --user). Not the developer setup at scripts/install.sh.
   copyFileSync(path.join(ROOT, 'scripts', 'release', 'payload-install.sh'), path.join(app, 'scripts', 'install.sh'));
