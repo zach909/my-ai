@@ -38,6 +38,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { netSkillsDir } from "./net-skills.js";
 import type { ChatTurn } from "./chat-format.js";
 import { keyTerms } from "../researcher.js";
@@ -102,10 +103,25 @@ export function saveResearchSkill(modelDir: string, skill: ResearchSkill, about 
   return f;
 }
 
+/**
+ * The skill as taught in this repo on the real Moonlight 16B (kimi-research-skill.yml, Dec 16): used for that model
+ * until one is taught on the computer itself. A Kimi of another size has none until it is taught.
+ */
+export function taughtResearchFile(modelDir: string): string | null {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const id = path.basename(modelDir);
+  for (const dir of [path.join(here, "taught"), path.join(here, "..", "..", "..", "..", "models && skills", "core", "open-model", "taught")]) {
+    const f = path.join(dir, `research-${id}.txt`);
+    if (existsSync(f)) return f;
+  }
+  return null;
+}
+
 let cached: { file: string; mtime: number; skill: ResearchSkill } | null = null;
 export function loadResearchSkill(modelDir: string): ResearchSkill | null {
-  const f = researchSkillFile(modelDir);
-  if (!existsSync(f)) return null;
+  let f = researchSkillFile(modelDir);
+  if (!existsSync(f)) f = taughtResearchFile(modelDir) ?? "";
+  if (!f) return null;
   const mtime = statSync(f).mtimeMs;
   if (cached && cached.file === f && cached.mtime === mtime) return cached.skill;
   const skill = ResearchSkill.fromText(readFileSync(f, "utf8"));
@@ -251,7 +267,11 @@ export function trainResearchSkillOn(train: ReadQuestion[], heldOut: ReadQuestio
   const withWords = (xs: ReadQuestion[]) => xs.map((x) => ({ ...x, words: wordFeatures(x.q) }));
   const tr = withWords(train), ho = withWords(heldOut);
   if (!tr.some((x) => x.look) || !tr.some((x) => !x.look)) throw new Error("the research skill needs questions both that need looking up and that do not");
-  const fit = tr.filter((_, i) => i % 4 !== 3), val = tr.filter((_, i) => i % 4 === 3);
+  // One in four of each kind is the validation split (the set alternates kinds, so a plain every-fourth would hold one kind only).
+  const rank = new Map<object, number>();
+  for (const kind of [true, false]) tr.filter((x) => x.look === kind).forEach((x, i) => rank.set(x, i));
+  const isVal = (x: object) => (rank.get(x) ?? 0) % 4 === 3;
+  const fit = tr.filter((x) => !isVal(x)), val = tr.filter((x) => isVal(x));
   const pick = (k: "last" | "mean" | "words") => fitNeuron(fit.map((x) => ({ f: x[k], look: x.look })), val.map((x) => ({ f: x[k], look: x.look })), { passes: o.passes });
   const last = pick("last"), mean = pick("mean"), words = pick("words");
   log(`validation (balanced): Kimi's last state ${last.val.toFixed(3)}, Kimi's mean state ${mean.val.toFixed(3)}, words only ${words.val.toFixed(3)}`);

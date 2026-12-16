@@ -69,3 +69,12 @@ test('the Store and wiki are read first; the internet only when they do not cove
   assert.equal(rc.localIsEnough('what is the price of gold today', ev), false);
   assert.deepEqual(rc.localEvidence('what is the price of gold today', docs), []);
 });
+
+test('the research skill taught on the real Moonlight ships with the app and loads for that model only', async () => {
+  const rs = await import(dist('models && skills/core/open-model/research-skill.js'));
+  const skill = rs.loadResearchSkill('/nowhere/open-models/moonlight-16b');
+  assert.ok(skill, 'found the taught file');
+  assert.equal(skill.w.length, 2048, "Moonlight's width");
+  assert.equal(skill.at, 'last');
+  assert.equal(rs.loadResearchSkill('/nowhere/open-models/some-other-model'), null);
+});
