@@ -610,10 +610,18 @@ export class NeuroclawLLM {
                 if (check) {
                     this.lastResearch = { p: check.p, opened: check.fire, investigation: null };
                     if (check.fire) {
-                        const found = await this.researchHook(String(prompt));
+                        const chain = await this.researchHook(String(prompt));
+                        const found = chain?.findings ?? null;
+                        if (chain) {
+                            this.lastResearch.did = chain.did;
+                            if (chain.report)
+                                this.lastResearch.report = { id: chain.report.id, status: chain.report.status, skill: chain.report.skill?.name ?? null, published: chain.published };
+                        }
                         if (found) {
                             this.lastResearch.investigation = { id: found.id, question: found.question, conclusion: found.conclusion, sources: found.sources };
                             system.push(findingsNote(found));
+                            if (chain.report?.status === "installed")
+                                system.push(`I made a skill from this research: "${chain.report.skill?.name}" (report at /learn-task?id=${chain.report.id})${chain.published ? ", shared in the Store" : ""}. Tell the person in one line.`);
                             // NEUROCLAW_RESEARCH_GROW=on: what held up grows a net skill of its own (kept only if it helps).
                             const notes = growNotes(found);
                             if (researchGrowOn() && notes.length >= 2)

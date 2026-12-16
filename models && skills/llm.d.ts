@@ -157,8 +157,8 @@ export declare class NeuroclawLLM {
     lastToolRun: import("../interface/workbench/tool-loop.js").LoopResult | null;
     toolLoop: ((req: { system: string; history: import("./core/open-model/chat-format.js").ChatTurn[]; prompt: string; maxTokens: number; effort?: number | null; questions?: number | null }) => Promise<{ text: string; result: import("../interface/workbench/tool-loop.js").LoopResult } | null>) | null;
     setToolLoop(fn: NeuroclawLLM["toolLoop"]): void;
-    researchHook: ((question: string) => Promise<import("./core/researcher.js").Investigation | null>) | null;
-    lastResearch: { p: number; opened: boolean; investigation: { id: string; question: string; conclusion: string; sources: string[] } | null } | null;
+    researchHook: ((question: string) => Promise<import("./core/research-chain.js").ChainResult | null>) | null;
+    lastResearch: { p: number; opened: boolean; did?: import("./core/research-chain.js").ChainResult["did"]; report?: { id: string; status: string; skill: string | null; published: boolean }; investigation: { id: string; question: string; conclusion: string; sources: string[] } | null } | null;
     setResearchHook(fn: NeuroclawLLM["researchHook"]): void;
     /** What the open model did for the last generate(), or null when the Zip Loop answered. */
     lastOpenModelRun: (import("./core/open-model/open-brain.js").ChatResult & { model: string | null }) | null;

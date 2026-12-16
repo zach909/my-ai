@@ -53,7 +53,10 @@ import { CuriosityDrive, factsAbout } from "../models && skills/core/curiosity.j
 import { Researcher, type Investigation, type InvestigateOptions } from "../models && skills/core/researcher.js";
 import { TaskSkills, isLearnTaskRequest, howToTask, learnReply, methodReply, type LearnTaskOptions, type TaskSkillReport } from "../models && skills/core/task-skill.js";
 import { MemoryFolders } from "../models && skills/core/memory-folders.js";
-import { installPromptingSkill, uninstallPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
+import { installPromptingSkill, uninstallPromptingSkill, publishPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
+import { localEvidence, localIsEnough, researchChain } from "../models && skills/core/research-chain.js";
+import { listCatalog, STORE_KINDS } from "../models && skills/core/store.js";
+import { listWikiPages, readWikiPage } from "../models && skills/core/wiki-store.js";
 import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
 import { writeJsonAtomic, writeFileAtomic } from "../models && skills/core/atomic-write.js";
 import { dataRoot, configFile } from "../interface/platform/app-paths.js";
@@ -588,7 +591,19 @@ export class NeuroclawSystem {
     if (!process.env.VITEST) this.restoreResearcher();
     // The research skill (open-model/research-skill.ts, NEUROCLAW_RESEARCH_SKILL=on): when Kimi's research neuron opens
     // on a question, this researcher looks it up (memory, and the owner's SearXNG) before Kimi answers. Nothing learned.
-    this.llm.setResearchHook?.(async (question) => (await this.investigate(question, { web: true, learn: false, askedBy: "person" }))?.investigation ?? null);
+    // It chains the AI's own tools (research-chain.ts): a skill it already has, else learn the task (report + skill),
+    // else investigate; the Store and wiki are read before the internet.
+    this.llm.setResearchHook?.((question) => researchChain(question, {
+      skillFor: (m) => this.taskSkills.match(m),
+      learnTask: (task) => this.taskSkills.learn(task, { web: true }),
+      investigate: async (q) => (await this.investigate(q, { web: true, learn: false, askedBy: "person" }))?.investigation ?? null,
+      getInvestigation: (id) => this.researcher.get(id) ?? null,
+      publish: (r) => publishPromptingSkill({
+        name: r.skill!.name, category: "perception", title: `How to ${r.task}`.slice(0, 200),
+        description: `Learned by researching "${r.task}". ${r.steps.map((st, i) => `${i + 1}) ${st.text}`).join(" ")}`.slice(0, 2000),
+        author: "neuroclaw (task research)", when: r.skill!.when, priority: 5, source: "topics", query: "{goal}",
+      }),
+    }));
     if (!process.env.VITEST) {
       // The referee's shelf is kept on disk, so a claim held for checking survives a restart, and it is judged
       // again on a timer: what has since been corroborated is learned, what is now refuted is dropped.
@@ -1814,8 +1829,21 @@ export class NeuroclawSystem {
   /** Where the researcher observes. Its own memory always; the owner's SearXNG only for a run allowed the web. Reads only. */
   private async researchGather(query: string, web: boolean): Promise<import("../models && skills/core/referee.js").Evidence[]> {
     const out: import("../models && skills/core/referee.js").Evidence[] = [];
+    // Where to look, in order (Zach, Dec 16): the Store, then the wiki, then memory; the internet only when those did
+    // not cover the question.
+    try {
+      const catalog = listCatalog();
+      out.push(...localEvidence(query, STORE_KINDS.flatMap((k) => (catalog[k] ?? []).map((it) => ({ origin: `store:${k}/${it.name}`, text: `${it.title}. ${it.description}` }))), 3));
+    } catch { /* no Store on this computer */ }
+    try {
+      const pages = listWikiPages().map((p) => ({ origin: `wiki:${p.name}`, text: `${p.title}. ${p.description}`, name: p.name }));
+      for (const e of localEvidence(query, pages, 3)) {
+        const page = (() => { try { return readWikiPage(e.origin.slice(5)); } catch { return null; } })();
+        out.push(page ? { ...e, text: page.content.replace(/\s+/g, " ").slice(0, 1200) } : e);
+      }
+    } catch { /* no wiki on this computer */ }
     for (const hit of this.memory.retrieve(query, { topK: 5, minScore: 0.1 })) out.push({ origin: hit.item.id, text: hit.item.content, kind: "memory" });
-    if (web) {
+    if (web && !localIsEnough(query, out)) {
       for (const h of await searxngSearch(query, 6)) out.push({ origin: h.url, text: `${h.title}. ${h.snippet}`, kind: "web" });
     }
     return out;
