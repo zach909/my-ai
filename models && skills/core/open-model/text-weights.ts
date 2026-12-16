@@ -406,27 +406,51 @@ export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Ar
       }
     }
   } else {
+    // Each group of 32 holds at most 16 (4-bit) or 4 (2-bit) different codes, so each code's 8-bit value is worked
+    // out once a group from a small table, not once a weight. Same numbers as before: a value is min + step * code
+    // rounded to 32 bits, which only rises (or only falls) with the code, so the largest size in the group is at its
+    // smallest or largest code. Islands are read like this every time one comes into memory, so it sets Kimi's speed.
     const dv = new DataView(sb.buffer, sb.byteOffset, sb.length);
-    const vals = new Float32Array(32);
     const four = enc === "q4g32";
+    const half = halfTable();
+    const codes = new Uint8Array(32);
+    const table = new Int8Array(16);
     for (let g = 0; g < (rows * cols) / 32; g++) {
       const big = four ? g : g >> 1;
-      const step = halfToFloat(dv.getUint16(big * 4, true)), min = halfToFloat(dv.getUint16(big * 4 + 2, true));
-      let max = 0;
-      for (let k = 0; k < 32; k++) {
-        const i = g * 32 + k;
-        const code = four ? (raw[i >> 1] >> ((i & 1) * 4)) & 15 : (raw[i >> 2] >> ((i & 3) * 2)) & 3;
-        const v = min + step * code;
-        vals[k] = v;
-        if (Math.abs(v) > max) max = Math.abs(v);
+      const step = half[dv.getUint16(big * 4, true)], min = half[dv.getUint16(big * 4 + 2, true)];
+      let lo = 15, hi = 0;
+      if (four) {
+        const at = g * 16;
+        for (let k = 0; k < 16; k++) {
+          const b = raw[at + k], c0 = b & 15, c1 = b >> 4;
+          codes[2 * k] = c0; codes[2 * k + 1] = c1;
+          if (c0 < lo) lo = c0; if (c0 > hi) hi = c0;
+          if (c1 < lo) lo = c1; if (c1 > hi) hi = c1;
+        }
+      } else {
+        for (let k = 0; k < 32; k++) {
+          const i = g * 32 + k, c = (raw[i >> 2] >> ((i & 3) * 2)) & 3;
+          codes[k] = c;
+          if (c < lo) lo = c; if (c > hi) hi = c;
+        }
       }
+      const max = Math.max(Math.abs(Math.fround(min + step * lo)), Math.abs(Math.fround(min + step * hi)));
       const s = max / 127;
       scales[g] = s;
       const inv = s > 0 ? 1 / s : 0;
-      for (let k = 0; k < 32; k++) q[g * 32 + k] = Math.round(vals[k] * inv);
+      for (let c = lo; c <= hi; c++) table[c] = Math.round(Math.fround(min + step * c) * inv);
+      const at = g * 32;
+      for (let k = 0; k < 32; k++) q[at + k] = table[codes[k]];
     }
   }
   return [rows, cols];
+}
+
+let halves: Float64Array | null = null;
+/** Every 16-bit float, worked out once (halfToFloat for each of the 65536 bit patterns). */
+function halfTable(): Float64Array {
+  if (!halves) { halves = new Float64Array(65536); for (let h = 0; h < 65536; h++) halves[h] = halfToFloat(h); }
+  return halves;
 }
 
 /** Write a matrix file whose rows are already encoded: `rowsRaw` holds rows*rowBytes bytes. */
