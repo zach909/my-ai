@@ -84,3 +84,34 @@ export const CLEAN_CONTEXT: AgentTool = {
   parameters: { type: 'object', properties: {} },
   async run(_a, ctx) { return ctx.cleanContext ? ctx.cleanContext() : '[not done] There is nothing to clean here.'; },
 };
+
+const ctxTool = (name: string, description: string, properties: Record<string, { type: string; description?: string }>, required: string[], run: (a: Record<string, unknown>, c: NonNullable<import('./agent-tools.js').ToolContext['context']>) => string): AgentTool => ({
+  name, permission: 'context', description,
+  parameters: { type: 'object', properties, ...(required.length ? { required } : {}) },
+  async run(a, ctx) { return ctx.context ? run(a, ctx.context) : '[not done] There is no working context here.'; },
+});
+
+/**
+ * The context tools (Zach, Dec 16: "make context tools", "make live unzip"): the agent looks after its own working
+ * memory while it works. Each works on the tool loop's own conversation; nothing leaves the job except what
+ * save_context puts in long-term memory. What is cut or folded is kept zipped and can be unzipped live.
+ */
+export const CONTEXT_TOOLS: AgentTool[] = [
+  ctxTool('context_status', 'How full your working context is: its size against the budget, the turns, the tool results, pinned notes and zipped pieces.', {}, [], (_a, c) => c.status()),
+  ctxTool('compact_context', 'Fold the older part of this conversation into a short summary, keeping the newest turns whole (keep_recent, default 6). The full text is zipped, not lost.', { keep_recent: { type: 'integer' } }, [], (a, c) => c.compact(Number(a.keep_recent) || 6)),
+  ctxTool('drop_tool_results', 'Cut old tool results down to one line each, keeping the newest few whole (keep, default 2). The full results are zipped, not lost.', { keep: { type: 'integer' } }, [], (a, c) => c.dropResults(Number.isFinite(Number(a.keep)) ? Number(a.keep) : 2)),
+  ctxTool('pin_context', 'Pin a short note (a goal, a fact, a decision) so it stays at the top of your context whatever is cleaned. At most 8.', { note: { type: 'string' } }, ['note'], (a, c) => c.pin(String(a.note ?? ''))),
+  ctxTool('unpin_context', 'Take away pinned note number n.', { n: { type: 'integer' } }, ['n'], (a, c) => c.unpin(Number(a.n))),
+  ctxTool('zipped_context', 'List the pieces of this job that were cut or folded away and are kept zipped.', {}, [], (_a, c) => c.zipped()),
+  ctxTool('unzip_context', 'Bring back, in full, a piece that was cut or folded away: give its number from zipped_context, or words it contains.', { which: { type: 'string' } }, ['which'], (a, c) => c.unzip(String(a.which ?? ''))),
+  {
+    name: 'save_context', permission: 'memory',
+    description: 'Save what matters from this conversation into your long-term memory before it is cleaned away: give the note to keep. It is there in later conversations too (recall finds it).',
+    parameters: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
+    async run(a, ctx) {
+      if (!ctx.memory) return '[not done] Long-term memory is not reachable here.';
+      const r = ctx.memory.remember('note', String(a.note ?? '').slice(0, 2000));
+      return r.ok ? 'Saved to long-term memory.' : `[not done] ${r.reason ?? 'It could not be saved.'}`;
+    },
+  },
+];

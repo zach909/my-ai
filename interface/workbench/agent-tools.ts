@@ -47,6 +47,8 @@ export interface ToolContext {
   chat?: import('./chat-tools.js').ChatActions;
   /** Set by the tool loop: cleans the loop's own context now and says what it took out (context-cleaner.ts). */
   cleanContext?: () => string;
+  /** Set by the tool loop: the context tools' view of the loop's own conversation (context-cleaner.ts CONTEXT_TOOLS). */
+  context?: { status(): string; compact(keepRecent: number): string; dropResults(keep: number): string; pin(note: string): string; unpin(n: number): string; oldest(n: number): string; zipped(): string; unzip(which: string): string };
   agent?: string;
 }
 

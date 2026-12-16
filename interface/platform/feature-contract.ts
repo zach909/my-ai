@@ -272,8 +272,8 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/packaging.test.mjs'), n('test/platform/embedded.test.mjs'), n('test/platform/launcher-window.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
-    id: 'menu-bar-icon', title: 'Menu bar icon', description: 'NeuroClaw\'s ring in the desktop\'s top bar while the app runs: click to open (or bring back) its own window, never a browser; the menu shows whether it is running, which model writes replies, autonomy and how many things it did by itself (a white dot on the icon), and has Quick ask (the popup, on the same engine), "Keep running here when the window closes" and Quit. A StatusNotifierItem with a dbusmenu menu, spoken over D-Bus by its own small client (no libraries); plain GNOME, which has no tray, needs its AppIndicator extension turned on. NEUROCLAW_TRAY=0 turns it off.',
-    implementation: ['scripts/tray/tray.mjs', 'scripts/tray/dbus.mjs', 'scripts/tray/icon.mjs', 'scripts/desktop-launcher.mjs', 'native/host/gtk.rs'],
+    id: 'menu-bar-icon', title: 'Menu bar icon', description: 'NeuroClaw\'s ring in the desktop\'s top bar while the app runs: click to open (or bring back) its own window, never a browser; the menu shows whether it is running, which model writes replies, autonomy and how many things it did by itself (a white dot on the icon), and has Quick ask (the popup, on the same engine), "Keep running here when the window closes" and Quit. A StatusNotifierItem with a dbusmenu menu, spoken over D-Bus by its own small client (no libraries); plain GNOME, which has no tray, gets NeuroClaw\'s own small top bar extension. NEUROCLAW_TRAY=0 turns it off.',
+    implementation: ['scripts/tray/tray.mjs', 'scripts/tray/dbus.mjs', 'scripts/tray/icon.mjs', 'scripts/tray/gnome-extension.mjs', 'scripts/desktop-launcher.mjs', 'native/host/gtk.rs'],
     routes: [],
     needs: [['systemTray']], tests: [n('test/platform/tray.test.mjs')], onlyOn: ['linux'],
   },

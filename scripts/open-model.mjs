@@ -36,11 +36,16 @@
  *        on Kimi's own states; each line "look<TAB>question" or "answer<TAB>question". Writes
  *        net-skills/research/research.txt with the held-out score and the words-only baseline.
  *        NEUROCLAW_RESEARCH_SKILL=on lets it run in the chat (off by default).
+ *   bun scripts/open-model.mjs feature-skills [--cache file.json]
+ *        Teach NeuroClaw's features (extension builder, passwords, context
+ *        cleaner, KOS, files, web ...) as net skills on the model's own state,
+ *        plus every tool the AI made, and score them on held-out requests
+ *        against a plain byte-pattern baseline. NEUROCLAW_FEATURE_SKILLS=on uses them.
  *
  * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
  * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -271,6 +276,53 @@ if (cmd === 'status') {
   const about = `taught ${new Date().toISOString()} on ${train.length} questions (Kimi's ${r.skill.at} state); held out ${r.heldOut.right}/${r.heldOut.n} right (${pct(rs.accuracy(r.heldOut))}), look-ups found ${r.heldOut.looksFound}/${r.heldOut.looks}, needless look-ups ${r.heldOut.falseLooks}/${r.heldOut.answers}; words-only baseline ${r.wordsHeldOut.right}/${r.wordsHeldOut.n}`;
   console.log(`wrote ${rs.saveResearchSkill(choice.dir, r.skill, about)}`);
   console.log('NEUROCLAW_RESEARCH_SKILL=on lets it look things up in the chat (off by default)');
+} else if (cmd === 'feature-skills') {
+  // NeuroClaw's own features as net skills (feature-skills.ts), taught on the model's state for each request.
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const F = await load('feature-skills');
+  const ns = await load('net-skills');
+  const { isModelFolder } = await load('text-weights');
+  const model = isModelFolder(choice.dir) ? new (await load('model')).OpenModel(choice.dir, {}) : new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  ns.attachNetSkills(model, choice.dir);
+  const at = args.indexOf('--cache'), cacheFile = at >= 0 ? args[at + 1] : null;
+  // Tools the AI made (self-extend.ts writes them here when they grow a skill) become skills too.
+  const madeFile = path.join(path.dirname(F.featureSkillsFile(choice.dir)), 'made-tools.jsonl');
+  const made = existsSync(madeFile) ? readFileSync(madeFile, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : [];
+  const defs = F.defsWithMadeTools(made);
+  const { train, heldOut } = F.splitExamples([...F.FEATURE_EXAMPLES, ...F.madeToolExamples(made)]);
+  const cache = cacheFile && existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
+  const layer = F.featureLayer(model);
+  if (cache.__layer !== undefined && cache.__layer !== layer) { log(`the cache was read at layer ${cache.__layer}; starting again`); for (const k of Object.keys(cache)) delete cache[k]; }
+  cache.__layer = layer;
+  log(`reading each request at layer ${layer || 'final'}${model.layerCount ? ` of ${model.layerCount}` : ''}`);
+  const t0 = Date.now();
+  let done = 0;
+  const kimiFeatures = (e) => {
+    if (!cache[e.text]) {
+      cache[e.text] = Array.from(F.requestFeatures(model, e.text, layer));
+      done++;
+      if (done % 20 === 0) { log(`read ${done} requests (${((Date.now() - t0) / 1000 / done).toFixed(1)} s each)`); if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache)); }
+    }
+    return { f: Float32Array.from(cache[e.text]), skills: e.skills, text: e.text };
+  };
+  const kTrain = train.map(kimiFeatures), kHeld = heldOut.map(kimiFeatures);
+  if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache));
+  log(`read ${train.length + heldOut.length} requests in ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+  const k = F.teachFeatureSkills(defs, kTrain, { log });
+  k.skills.layer = layer;
+  const byte = (e) => ({ f: F.byteFeatures(e.text), skills: e.skills, text: e.text });
+  const b = F.teachFeatureSkills(defs, train.map(byte), {});
+  const kr = F.scoreFeatureSkills(k.skills, kHeld), br = F.scoreFeatureSkills(b.skills, heldOut.map(byte));
+  console.log(`held out, ${heldOut.length} requests the skills never trained on:`);
+  console.log(`  on ${choice.id}'s state: ${F.reportLine(kr)}`);
+  console.log(`  byte patterns (no model): ${F.reportLine(br)}`);
+  for (const [name, r] of Object.entries(kr.perSkill)) console.log(`    ${name.padEnd(16)} found ${r.found}/${r.needed}, extra ${r.extra}`);
+  for (const m of kr.misses) console.log(`    missed: ${JSON.stringify(m.text)} needed ${m.needed.join('+')} woke ${m.woke.join('+') || 'nothing'}`);
+  const about = `taught ${new Date().toISOString()} on ${choice.id}, ${train.length} requests; held out ${heldOut.length}: ${F.reportLine(kr)}; byte baseline ${F.reportLine(br)}`;
+  console.log(`wrote ${F.saveFeatureSkills(choice.dir, k.skills, about)}`);
+  console.log('NEUROCLAW_FEATURE_SKILLS=on lets them pick the tools (off by default)');
+  model.close();
   process.exit(0);
 } else if (cmd === 'island-switch') {
   // Each island (expert) of Kimi is a skill: switch one off and the router picks among the rest.
