@@ -181,9 +181,9 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       setting('Ring and glow background', 'Turn off for a plain dark background. Saves battery on phones.', toggle('ambient', st.appearance.ambient, function (v) { return save({ appearance: { ambient: v } }); }, 'Ring and glow background'), 'ambient'),
       setting('Reduce motion', 'Follow my device uses your system setting. Reduce motion keeps the ring nearly still.', rm, 'reduceMotion'),
       h('h3', { text: 'Chat' }),
-      setting('Remember the chat on this device', 'Keeps the conversation on the home page in this browser. Off clears it when the page reloads.', toggle('keepLocalHistory', st.chat.keepLocalHistory, function (v) {
+      setting('Remember chats', 'Keeps your chats in the chat list. Off: every new chat starts incognito, kept only in memory and gone when the page closes.', toggle('keepLocalHistory', st.chat.keepLocalHistory, function (v) {
         return save({ chat: { keepLocalHistory: v } }).then(function () { try { localStorage.setItem('nc_keep_hist', v ? '1' : '0'); if (!v) localStorage.removeItem('nc_hist'); } catch (e) { /* storage blocked */ } });
-      }, 'Remember the chat on this device'), 'keepLocalHistory')
+      }, 'Remember chats'), 'keepLocalHistory')
     );
   }
 

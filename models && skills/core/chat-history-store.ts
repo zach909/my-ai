@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { ChatOrganizer, type ChatGroupRecord } from "./chat-organizer.js";
 
 export type ChatSource = "chat" | "chat-group";
@@ -27,6 +27,37 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   timestamp: number;
+  /**
+   * What the chat window keeps beside the words (reactions, a quoted reply, read receipts, the answer's details).
+   * Opaque here: stored and handed back, never read. Absent on everything the terminal writes.
+   */
+  meta?: Record<string, unknown>;
+}
+
+/** A locked chat's title and messages, sealed with AES-256-GCM under a key made from the chat lock code. */
+export interface SealedBox {
+  salt: string;
+  iv: string;
+  tag: string;
+  data: string;
+}
+
+/** Why a locked or hidden chat was refused: no code set yet, a wrong code, or too many wrong codes in a row. */
+export class ChatLockError extends Error {
+  constructor(message: string, readonly status: 401 | 403 | 409 | 423 = 403) { super(message); }
+}
+
+/** The one generic chat: everything a chat can be is a property of it, never a different kind of chat. */
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updatedAt: number;
+  createdAt: number;
+  pinned: boolean;
+  hidden: boolean;
+  locked: boolean;
+  /** The group the AI filed it into (keyword filing, named by the agent), or null. Hidden and locked chats have none. */
+  group: { id: string; name: string } | null;
 }
 
 export interface ChatThread {
@@ -39,6 +70,17 @@ export interface ChatThread {
   updatedAt: number;
   /** Kept out of Chat History's normal recency sort/eviction and surfaced on its own "Pinned Chats" nav entry. Absent (not `false`) on every thread written before pinning existed -- callers treat that the same as `false`. */
   pinned?: boolean;
+  /**
+   * Left out of the chat list, of search, of the AI's groups and of everything the agent reads (listThreads()).
+   * Shown again with "Show hidden chats", which asks for the chat lock code once one is set.
+   */
+  hidden?: boolean;
+  /**
+   * The title and messages are encrypted on disk (`sealed`); the file itself holds `messages: []` and the title
+   * "Locked chat". Opening it needs the chat lock code. Nothing about it reaches the AI's groups or memory.
+   */
+  locked?: boolean;
+  sealed?: SealedBox;
 }
 
 export interface ChatMatch {
@@ -49,6 +91,57 @@ export interface ChatMatch {
 }
 
 const TITLE_MAX = 80;
+const LOCKED_TITLE = "Locked chat";
+/** The chat lock code's check value. Not ".json": listThreads() reads every *.json here as a chat. */
+const LOCK_FILE = ".chat-lock";
+const CODE_MIN = 4;
+/** scrypt cost: about 16 MB and a few tens of milliseconds a try, so guessing a short code is slow. */
+const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+/** After this many wrong codes in a row, every try waits LOCKOUT_MS. */
+const WRONG_LIMIT = 5;
+const LOCKOUT_MS = 30_000;
+
+function deriveKey(code: string, salt: Buffer): Buffer {
+  return scryptSync(code.normalize("NFKC"), salt, 32, SCRYPT);
+}
+
+function seal(code: string, plain: unknown): SealedBox {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", deriveKey(code, salt), iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(plain), "utf8"), cipher.final()]);
+  return { salt: salt.toString("base64"), iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64") };
+}
+
+function unseal<T>(code: string, box: SealedBox): T {
+  const decipher = createDecipheriv("aes-256-gcm", deriveKey(code, Buffer.from(box.salt, "base64")), Buffer.from(box.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(box.tag, "base64"));
+  const plain = Buffer.concat([decipher.update(Buffer.from(box.data, "base64")), decipher.final()]);
+  return JSON.parse(plain.toString("utf8")) as T;
+}
+
+/** Only role/content/timestamp/meta survive, so a page can never write anything else into a chat file. */
+function cleanMessages(list: unknown): ChatMessage[] {
+  if (!Array.isArray(list)) return [];
+  const out: ChatMessage[] = [];
+  for (const m of list.slice(0, 5000)) {
+    if (!m || typeof m !== "object") continue;
+    const r = m as Record<string, unknown>;
+    if ((r.role !== "user" && r.role !== "assistant") || typeof r.content !== "string") continue;
+    const msg: ChatMessage = { role: r.role, content: r.content.slice(0, 200_000), timestamp: typeof r.timestamp === "number" ? r.timestamp : Date.now() };
+    if (r.meta && typeof r.meta === "object" && !Array.isArray(r.meta)) {
+      const json = JSON.stringify(r.meta);
+      if (json.length <= 64_000) msg.meta = JSON.parse(json) as Record<string, unknown>;
+    }
+    out.push(msg);
+  }
+  return out;
+}
+
+function titleFrom(messages: ChatMessage[]): string {
+  const first = messages.find(m => m.role === "user");
+  return first ? first.content.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) || "(untitled)" : "(untitled)";
+}
 
 function tokenize(text: string): string[] {
   return (text || "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 1);
@@ -102,7 +195,16 @@ export class ChatHistoryStore {
     }
   }
 
+  /**
+   * Every chat the AI may read: hidden and locked chats are left out. Search, the groups, the folder sweep, the
+   * Zip Loop's memory/ and the terminal chat all read this, so a hidden or locked chat never reaches any of them.
+   */
   listThreads(): ChatThread[] {
+    return this.listAllThreads().filter(t => t.hidden !== true && t.locked !== true);
+  }
+
+  /** Every chat on disk, hidden and locked ones included (locked ones still sealed). For the chat list and delete-all. */
+  listAllThreads(): ChatThread[] {
     if (!existsSync(this.rootDir)) return [];
     const threads: ChatThread[] = [];
     for (const entry of readdirSync(this.rootDir)) {
@@ -127,7 +229,7 @@ export class ChatHistoryStore {
    */
   deleteAllThreads(): number {
     let deleted = 0;
-    for (const thread of this.listThreads()) {
+    for (const thread of this.listAllThreads()) {
       if (this.deleteThread(thread.id)) deleted++;
     }
     return deleted;
@@ -164,6 +266,7 @@ export class ChatHistoryStore {
   appendMessage(message: ChatMessage, source: ChatSource, threadId?: string): ChatThread {
     this.ensureDir();
     const existing = threadId ? this.loadThread(threadId) : null;
+    if (existing?.locked) throw new ChatLockError("That chat is locked: open it with the chat lock code.", 423);
     const now = Date.now();
     const thread: ChatThread = existing ?? {
       id: threadId ?? randomUUID(),
@@ -176,7 +279,7 @@ export class ChatHistoryStore {
     thread.messages.push(message);
     thread.updatedAt = now;
     writeFileSync(this.path(thread.id), JSON.stringify(thread), "utf8");
-    this.organizer.assign(thread);
+    if (thread.hidden !== true) this.organizer.assign(thread);
     return thread;
   }
 
@@ -192,6 +295,136 @@ export class ChatHistoryStore {
     writeFileSync(p, JSON.stringify(thread), "utf8");
     this.organizer.assign(thread);
     return true;
+  }
+
+
+  // ── One generic chat: pinned, hidden and locked are things a chat IS, not kinds of chat ──────────────────
+
+  private wrong = 0;
+  private lockedOutUntil = 0;
+
+  private lockFile(): string { return join(this.rootDir, LOCK_FILE); }
+
+  /** Whether a chat lock code has been chosen yet. */
+  hasLockCode(): boolean { return existsSync(this.lockFile()); }
+
+  /** Choose the chat lock code. Only once: with a code already set, this refuses rather than replacing it. */
+  setLockCode(code: string): void {
+    if (typeof code !== "string" || code.length < CODE_MIN) throw new ChatLockError(`The chat lock code needs at least ${CODE_MIN} characters.`, 409);
+    if (this.hasLockCode()) throw new ChatLockError("A chat lock code is already set.", 409);
+    this.ensureDir();
+    const salt = randomBytes(16);
+    writeFileSync(this.lockFile(), JSON.stringify({ salt: salt.toString("base64"), check: deriveKey(code, salt).toString("base64") }), { encoding: "utf8", mode: 0o600 });
+  }
+
+  /** Throws unless `code` is the chat lock code. Wrong codes in a row slow every later try down. */
+  checkLockCode(code: string | null | undefined): void {
+    if (!this.hasLockCode()) throw new ChatLockError("No chat lock code is set yet.", 409);
+    const now = Date.now();
+    if (now < this.lockedOutUntil) throw new ChatLockError(`Too many wrong codes. Try again in ${Math.ceil((this.lockedOutUntil - now) / 1000)} s.`, 423);
+    if (typeof code !== "string" || !code) throw new ChatLockError("That needs the chat lock code.", 401);
+    const saved = JSON.parse(readFileSync(this.lockFile(), "utf8")) as { salt: string; check: string };
+    const got = deriveKey(code, Buffer.from(saved.salt, "base64"));
+    const want = Buffer.from(saved.check, "base64");
+    if (got.length !== want.length || !timingSafeEqual(got, want)) {
+      this.wrong++;
+      if (this.wrong >= WRONG_LIMIT) this.lockedOutUntil = now + LOCKOUT_MS;
+      throw new ChatLockError("Wrong chat lock code.", 403);
+    }
+    this.wrong = 0;
+    this.lockedOutUntil = 0;
+  }
+
+  private write(thread: ChatThread): void {
+    this.ensureDir();
+    writeFileSync(this.path(thread.id), JSON.stringify(thread), "utf8");
+  }
+
+  /** The chat list: every chat as a summary, newest first. Hidden chats only with `includeHidden`. */
+  listChats(opts: { includeHidden?: boolean } = {}): ChatSummary[] {
+    return this.listAllThreads()
+      .filter(t => opts.includeHidden || t.hidden !== true)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map(t => {
+        const g = t.hidden || t.locked ? undefined : this.organizer.getGroupForThread(t.id);
+        return {
+          id: t.id, title: t.locked ? LOCKED_TITLE : t.title, updatedAt: t.updatedAt, createdAt: t.createdAt,
+          pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true,
+          group: g ? { id: g.id, name: g.title ?? g.name } : null,
+        };
+      });
+  }
+
+  /** One chat with its messages. A locked chat needs the code and comes back opened (nothing is written). */
+  openChat(id: string, code?: string | null): ChatThread | null {
+    const thread = this.loadThread(id);
+    if (!thread) return null;
+    if (!thread.locked) return thread;
+    this.checkLockCode(code);
+    const inside = unseal<{ title: string; messages: ChatMessage[] }>(code as string, thread.sealed as SealedBox);
+    const { sealed: _sealed, ...rest } = thread;
+    return { ...rest, title: inside.title, messages: inside.messages };
+  }
+
+  /**
+   * Write a chat's whole transcript as the window has it now (it edits, deletes and reacts in place, so it sends
+   * the lot). Makes the chat when the id is new. A locked chat is sealed again with the code; any other chat is
+   * filed into a group by the organizer, as every save always has been.
+   */
+  saveChat(id: string, messagesIn: unknown, code?: string | null): ChatThread {
+    const messages = cleanMessages(messagesIn);
+    const now = Date.now();
+    const existing = this.loadThread(id);
+    if (existing?.locked) {
+      this.checkLockCode(code);
+      const title = titleFrom(messages);
+      const thread: ChatThread = { ...existing, title: LOCKED_TITLE, messages: [], updatedAt: now, sealed: seal(code as string, { title, messages }) };
+      this.write(thread);
+      return { ...thread, title, messages };
+    }
+    const thread: ChatThread = existing
+      ? { ...existing, messages, title: existing.title && existing.title !== "(untitled)" ? existing.title : titleFrom(messages), updatedAt: now }
+      : { id, source: "chat", title: titleFrom(messages), messages, createdAt: now, updatedAt: now };
+    this.write(thread);
+    if (messages.length && thread.hidden !== true) this.organizer.assign(thread);
+    return thread;
+  }
+
+  /** Lock a chat: its title and messages are encrypted on disk and it leaves every group. Sets the code if none is. */
+  lockChat(id: string, code: string): ChatThread | null {
+    const thread = this.loadThread(id);
+    if (!thread) return null;
+    if (!this.hasLockCode()) this.setLockCode(code);
+    this.checkLockCode(code);
+    if (thread.locked) return thread;
+    const locked: ChatThread = { ...thread, title: LOCKED_TITLE, messages: [], locked: true, sealed: seal(code, { title: thread.title, messages: thread.messages }) };
+    this.write(locked);
+    this.organizer.removeThread(id);
+    return locked;
+  }
+
+  /** Unlock a chat for good: it is written in plain JSON again and the AI files it into a group again. */
+  unlockChat(id: string, code: string): ChatThread | null {
+    const opened = this.openChat(id, code);
+    if (!opened) return null;
+    const plain: ChatThread = { ...opened };
+    delete plain.locked;
+    delete plain.sealed;
+    this.write(plain);
+    if (plain.hidden !== true && plain.messages.length) this.organizer.assign(plain);
+    return plain;
+  }
+
+  /** Hide or show a chat. Hiding takes it out of its group too; showing it again needs the code once one is set. */
+  setHidden(id: string, hidden: boolean, code?: string | null): ChatThread | null {
+    const thread = this.loadThread(id);
+    if (!thread) return null;
+    if (!hidden && thread.hidden && this.hasLockCode()) this.checkLockCode(code);
+    if (hidden) thread.hidden = true; else delete thread.hidden;
+    this.write(thread);
+    if (hidden || thread.locked) this.organizer.removeThread(id);
+    else if (thread.messages.length) this.organizer.assign(thread);
+    return thread;
   }
 
   /** Every persisted group, most recently active first. */
