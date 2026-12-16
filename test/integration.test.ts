@@ -240,8 +240,13 @@ describe('Neuroclaw Integration Tests', () => {
     });
 
     it('dispatching to a plugin that actually answers genuinely propagates the shared mesh with that plugin\'s own neurons driven', async () => {
+      // The registry no longer counts BasePlugin's default echo as an answer (a plugin that hands the message
+      // straight back has not answered it), so the plugin here gives a real reply of its own.
+      class AnsweringNotifications extends NotificationsPlugin {
+        override async onMessage(): Promise<unknown> { return 'You have no notifications.'; }
+      }
       const def = { id: 'notify-fire', name: 'Notify', type: 'api-connection' as const, capabilities: ['notifications'] };
-      plugins.register(def, new NotificationsPlugin(def));
+      plugins.register(def, new AnsweringNotifications(def));
       await plugins.activate('notify-fire');
       plugins.setIntentMap({ 'test-intent': ['notify-fire'] });
 
@@ -251,10 +256,9 @@ describe('Neuroclaw Integration Tests', () => {
 
       const result = await plugins.dispatch('list my notifications', 'test-intent');
 
-      // The default BasePlugin.onMessage() echoes the input back (never
-      // null), so this real dispatch should have reached firePluginNeurons()
-      // -- confirmed by inspecting the actual call it made to the real
-      // mesh, not a mock standing in for it.
+      // The plugin answered, so this real dispatch should have reached
+      // firePluginNeurons() -- confirmed by inspecting the actual call it
+      // made to the real mesh, not a mock standing in for it.
       expect(result).not.toBeNull();
       expect(propagateSpy).toHaveBeenCalledTimes(1);
       const drivenArg = propagateSpy.mock.calls[0][0] as Map<number, number>;
