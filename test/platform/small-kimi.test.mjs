@@ -799,6 +799,12 @@ test('the research skill: a neuron on Kimi’s state says when to look a questio
   assert.equal(from, 1, 'the question starts after the user marker');
   assert.ok(Math.abs(back.p(states, from) - r.skill.p(states, from)) < 1e-4, 'reloads the same');
   assert.equal(rs.researchSkillOn(), false, 'off by default');
+  // read on many computers, taught on one: a read question survives a line of text exactly
+  const sets = { train: [{ q: 'abc today xyz', look: true }], held: [] };
+  const line = rs.readQuestionLine('train', 0, rs.readQuestion(kimi, sets.train[0]));
+  const parsed = rs.parseReadQuestionLines(`log noise ${line} more`, sets);
+  assert.deepEqual(Array.from(parsed.train[0].last), Array.from(rs.readQuestion(kimi, sets.train[0]).last));
+  assert.throws(() => rs.parseReadQuestionLines(line, { train: [{ q: 'x', look: false }], held: [] }), /does not match/);
   // what the researcher found, as Kimi's note: held-up statements with numbered sources
   const note = rs.findingsNote({
     question: 'q', answer: 'Ice floats because it is less dense than water.', conclusion: 'supported',

@@ -214,11 +214,42 @@ export interface ResearchTraining {
 export function trainResearchSkill(kimi: ResearchKimi, train: Labeled[], heldOut: Labeled[], o: { passes?: number; log?: (s: string) => void } = {}): ResearchTraining {
   const log = o.log ?? (() => {});
   const read = (xs: Labeled[]) => xs.map((x, i) => {
-    const { states, from } = questionStates(kimi, x.q);
+    const f = readQuestion(kimi, x);
     if ((i + 1) % 20 === 0) log(`read ${i + 1}/${xs.length} questions`);
-    return { ...x, last: researchFeatures(states, "last"), mean: researchFeatures(states, "mean", from), words: wordFeatures(x.q) };
+    return f;
   });
-  const tr = read(train), ho = read(heldOut);
+  return trainResearchSkillOn(read(train), read(heldOut), o);
+}
+
+/** A question with what Kimi made of it: its last state and its mean state, each scaled to unit size. */
+export interface ReadQuestion extends Labeled { last: Float32Array; mean: Float32Array }
+
+export function readQuestion(kimi: ResearchKimi, x: Labeled): ReadQuestion {
+  const { states, from } = questionStates(kimi, x.q);
+  return { ...x, last: researchFeatures(states, "last"), mean: researchFeatures(states, "mean", from) };
+}
+
+/** One read question as a line of text (so the reading can run on many computers and the teaching on one). */
+export function readQuestionLine(set: "train" | "held", index: number, r: ReadQuestion): string {
+  const b64 = (v: Float32Array) => Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString("base64");
+  return `RQ ${set} ${index} ${r.look ? 1 : 0} ${b64(r.last)} ${b64(r.mean)}`;
+}
+export function parseReadQuestionLines(text: string, sets: { train: Labeled[]; held: Labeled[] }): { train: ReadQuestion[]; held: ReadQuestion[] } {
+  const out = { train: [] as Array<ReadQuestion | undefined>, held: [] as Array<ReadQuestion | undefined> };
+  const vec = (b: string) => { const buf = Buffer.from(b, "base64"); return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)); };
+  for (const m of text.matchAll(/RQ (train|held) (\d+) ([01]) ([A-Za-z0-9+/=]+) ([A-Za-z0-9+/=]+)/g)) {
+    const set = m[1] as "train" | "held", i = Number(m[2]), q = sets[set][i];
+    if (!q || q.look !== (m[3] === "1")) throw new Error(`line ${set} ${i} does not match the teaching set`);
+    out[set][i] = { ...q, last: vec(m[4]), mean: vec(m[5]) };
+  }
+  return { train: out.train.filter((x): x is ReadQuestion => !!x), held: out.held.filter((x): x is ReadQuestion => !!x) };
+}
+
+/** Teach on questions Kimi has already read. */
+export function trainResearchSkillOn(train: ReadQuestion[], heldOut: ReadQuestion[], o: { passes?: number; log?: (s: string) => void } = {}): ResearchTraining {
+  const log = o.log ?? (() => {});
+  const withWords = (xs: ReadQuestion[]) => xs.map((x) => ({ ...x, words: wordFeatures(x.q) }));
+  const tr = withWords(train), ho = withWords(heldOut);
   if (!tr.some((x) => x.look) || !tr.some((x) => !x.look)) throw new Error("the research skill needs questions both that need looking up and that do not");
   const fit = tr.filter((_, i) => i % 4 !== 3), val = tr.filter((_, i) => i % 4 === 3);
   const pick = (k: "last" | "mean" | "words") => fitNeuron(fit.map((x) => ({ f: x[k], look: x.look })), val.map((x) => ({ f: x[k], look: x.look })), { passes: o.passes });

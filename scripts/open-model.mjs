@@ -236,11 +236,32 @@ if (cmd === 'status') {
   if (!choice) { console.error('the open model is off'); process.exit(1); }
   const rs = await load('research-skill');
   const readTsv = (f) => readFileSync(f, 'utf8').split('\n').map((l) => l.split('\t')).filter((p) => p.length >= 2 && /^(look|answer)$/.test(p[0].trim())).map((p) => ({ look: p[0].trim() === 'look', q: p.slice(1).join(' ').trim() }));
-  const train = args[0] ? readTsv(args[0]) : rs.RESEARCH_TRAIN;
-  const held = args[1] ? readTsv(args[1]) : rs.RESEARCH_HELD;
-  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
+  const files = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
+  const train = files[0] ? readTsv(files[0]) : rs.RESEARCH_TRAIN;
+  const held = files[1] ? readTsv(files[1]) : rs.RESEARCH_HELD;
   const t0 = Date.now();
-  const r = rs.trainResearchSkill(model, train, held, { log: (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`) });
+  const tlog = (s) => log(`${s} (${((Date.now() - t0) / 60000).toFixed(1)} min)`);
+  // --shard i/n: only read questions (Kimi's states, one RQ line each) for this share of the set, for teaching elsewhere.
+  // --read <file>: teach from RQ lines read before (any text holding them, e.g. the logs of the shards).
+  if (opt('shard')) {
+    const [i, n] = opt('shard').split('/').map(Number);
+    const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+    const all = [...train.map((x, k) => ['train', k, x]), ...held.map((x, k) => ['held', k, x])].filter((_, k) => k % n === i);
+    for (const [set, k, x] of all) { console.log(rs.readQuestionLine(set, k, rs.readQuestion(model, x))); tlog(`read ${set} ${k}`); }
+    model.close();
+    process.exit(0);
+  }
+  let r;
+  if (opt('read')) {
+    const got = rs.parseReadQuestionLines(readFileSync(opt('read'), 'utf8'), { train, held });
+    console.log(`read before: ${got.train.length}/${train.length} training and ${got.held.length}/${held.length} held-out questions`);
+    r = rs.trainResearchSkillOn(got.train, got.held, { log: tlog });
+  } else {
+    const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+    r = rs.trainResearchSkill(model, train, held, { log: tlog });
+    model.close();
+  }
   const pct = (x) => `${(100 * x).toFixed(1)}%`;
   const line = (name, h) => `${name}: ${h.right}/${h.n} right (${pct(rs.accuracy(h))}, balanced ${pct(rs.balanced(h))}); look-ups found ${h.looksFound}/${h.looks}, looked up when not needed ${h.falseLooks}/${h.answers}`;
   console.log(`held out, research skill (Kimi's ${r.skill.at} state): ${line('', r.heldOut).slice(2)}`);
@@ -250,7 +271,6 @@ if (cmd === 'status') {
   const about = `taught ${new Date().toISOString()} on ${train.length} questions (Kimi's ${r.skill.at} state); held out ${r.heldOut.right}/${r.heldOut.n} right (${pct(rs.accuracy(r.heldOut))}), look-ups found ${r.heldOut.looksFound}/${r.heldOut.looks}, needless look-ups ${r.heldOut.falseLooks}/${r.heldOut.answers}; words-only baseline ${r.wordsHeldOut.right}/${r.wordsHeldOut.n}`;
   console.log(`wrote ${rs.saveResearchSkill(choice.dir, r.skill, about)}`);
   console.log('NEUROCLAW_RESEARCH_SKILL=on lets it look things up in the chat (off by default)');
-  model.close();
   process.exit(0);
 } else if (cmd === 'island-switch') {
   // Each island (expert) of Kimi is a skill: switch one off and the router picks among the rest.
