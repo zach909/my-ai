@@ -266,6 +266,12 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/packaging.test.mjs'), n('test/platform/embedded.test.mjs'), n('test/platform/launcher-window.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
+    id: 'menu-bar-icon', title: 'Menu bar icon', description: 'NeuroClaw\'s ring in the desktop\'s top bar while the app runs: click to open (or bring back) its own window, never a browser; the menu shows whether it is running, which model writes replies, autonomy and how many things it did by itself (a white dot on the icon), and has Quick ask (the popup, on the same engine), "Keep running here when the window closes" and Quit. A StatusNotifierItem with a dbusmenu menu, spoken over D-Bus by its own small client (no libraries); plain GNOME, which has no tray, needs its AppIndicator extension turned on. NEUROCLAW_TRAY=0 turns it off.',
+    implementation: ['scripts/tray/tray.mjs', 'scripts/tray/dbus.mjs', 'scripts/tray/icon.mjs', 'scripts/desktop-launcher.mjs', 'native/host/gtk.rs'],
+    routes: [],
+    needs: [['systemTray']], tests: [n('test/platform/tray.test.mjs')], onlyOn: ['linux'],
+  },
+  {
     id: 'ai-os', title: 'AI OS mode (start with the computer)', description: 'Makes the engine part of the computer\'s sign-in, so the AI is running before any window is opened: a systemd user service or autostart entry on Linux, a LaunchAgent on macOS, a hidden per-user startup script on Windows. Per-user, undone with one switch, and it grants the agent no extra access. Also adds an assistant entry point where the OS has one to offer: a Start menu shortcut with a Ctrl+Alt+N hotkey on Windows, an application-menu entry plus Ctrl+Alt+N (and Ctrl+Alt+Space for the popup) on Debian and other Linux, written through whichever desktop is running: GNOME, KDE Plasma, Xfce, Cinnamon, MATE, sway, i3 or Hyprland. It cannot replace Copilot or Siri, which those systems do not allow.',
     implementation: ['interface/platform/ai-os.ts', 'interface/platform/desktop-shortcuts.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/os-commands.ts', 'interface/platform/kos-apps.ts', 'plugins/os-commands.ts', 'interface/platform/routes.ts', 'interface/platform/settings-page.ts', 'scripts/ai-os.mjs', 'scripts/osai.mjs'],
     routes: ['GET /api/ai-os', 'POST /api/ai-os', 'GET /api/ai-os/layer', 'POST /api/ai-os/layer', 'GET /api/ai-os/apps', 'POST /api/ai-os/apps'],
