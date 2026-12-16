@@ -54,7 +54,7 @@ import { Researcher, type Investigation, type InvestigateOptions } from "../mode
 import { TaskSkills, isLearnTaskRequest, howToTask, learnReply, methodReply, type LearnTaskOptions, type TaskSkillReport } from "../models && skills/core/task-skill.js";
 import { MemoryFolders } from "../models && skills/core/memory-folders.js";
 import { installPromptingSkill, uninstallPromptingSkill, publishPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
-import { localEvidence, localIsEnough, researchChain } from "../models && skills/core/research-chain.js";
+import { localEvidence, localIsEnough, researchChain, setResearchRunner, type ChainDeps } from "../models && skills/core/research-chain.js";
 import { listCatalog, STORE_KINDS } from "../models && skills/core/store.js";
 import { listWikiPages, readWikiPage } from "../models && skills/core/wiki-store.js";
 import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
@@ -593,7 +593,7 @@ export class NeuroclawSystem {
     // on a question, this researcher looks it up (memory, and the owner's SearXNG) before Kimi answers. Nothing learned.
     // It chains the AI's own tools (research-chain.ts): a skill it already has, else learn the task (report + skill),
     // else investigate; the Store and wiki are read before the internet.
-    this.llm.setResearchHook?.((question) => researchChain(question, {
+    const chainDeps: ChainDeps = {
       skillFor: (m) => this.taskSkills.match(m),
       learnTask: (task) => this.taskSkills.learn(task, { web: true }),
       investigate: async (q) => (await this.investigate(q, { web: true, learn: false, askedBy: "person" }))?.investigation ?? null,
@@ -603,7 +603,10 @@ export class NeuroclawSystem {
         description: `Learned by researching "${r.task}". ${r.steps.map((st, i) => `${i + 1}) ${st.text}`).join(" ")}`.slice(0, 2000),
         author: "neuroclaw (task research)", when: r.skill!.when, priority: 5, source: "topics", query: "{goal}",
       }),
-    }));
+    };
+    this.llm.setResearchHook?.((question) => researchChain(question, chainDeps));
+    // The same chain as the agent harness's "research" tool, for Kimi to call mid-task.
+    setResearchRunner((question) => researchChain(question, chainDeps));
     if (!process.env.VITEST) {
       // The referee's shelf is kept on disk, so a claim held for checking survives a restart, and it is judged
       // again on a timer: what has since been corroborated is learned, what is now refuted is dropped.

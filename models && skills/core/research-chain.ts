@@ -95,3 +95,11 @@ export async function researchChain(question: string, deps: ChainDeps): Promise<
   }
   return { did: "researched", findings: await deps.investigate(question), report: null, published: false };
 }
+
+/**
+ * The chain as a tool Kimi can call itself, mid-task (the agent tool harness: interface/workbench/agent-executor.ts
+ * offers a "research" tool when the system has set a runner). The system sets it next to the research skill's hook.
+ */
+let runner: ((question: string) => Promise<ChainResult | null>) | null = null;
+export function setResearchRunner(fn: typeof runner): void { runner = fn; }
+export function researchRunner(): typeof runner { return runner; }
