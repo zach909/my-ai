@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { isModelFolder } from "./text-weights.js";
 import type { ChatTurn } from "./chat-format.js";
+import { researchSkillOn } from "./research-skill.js";
 
 export interface CatalogEntry {
   id: string;
@@ -370,6 +371,13 @@ export class OpenBrain {
   }
 
   /**
+   * The research skill (research-skill.ts): Kimi reads the question and one
+   * neuron on its state says whether to look it up. Null when the skill is
+   * off, not taught yet, or the model is not ready.
+   */
+  researchCheck(question: string): Promise<{ p: number; fire: boolean } | null> {
+    if (!this.ready || !researchSkillOn()) return Promise.resolve(null);
+    const run = () => this.call<{ p: number; fire: boolean } | null>({ type: "research-check", question });
    * The feature net skills (feature-skills.ts): which of these tools to offer for a request. null when they are off
    * or not taught on this model (every tool is offered then).
    */

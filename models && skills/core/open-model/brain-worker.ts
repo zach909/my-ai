@@ -10,6 +10,7 @@
  *               { type: "netskills", id }                          list them
  *               { type: "netskill-switch", id, name, enabled }
  *               { type: "shared-receive", id, model }                skills others shared on GitHub, checked here first
+ *               { type: "research-check", id, question }             the research skill: does this need looking up?
  *               { type: "feature-tools", id, text, names }         the feature net skills pick the tools to offer (feature-skills.ts)
  *               { type: "feature-grow", id, name, tools, about, examples }   a made tool grows a feature skill
  * Messages out: { type: "loaded", info } | { type: "text", id, text }
@@ -27,6 +28,7 @@ import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator
 import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
 import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
 import { loopFor } from "./loop-skill.js";
+import { loadResearchSkill, questionStates } from "./research-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
 import { applyReplyEdits, liveEditOn, EDIT_RULES } from "../live-unzip.js";
 
@@ -130,6 +132,14 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         .catch((err) => parentPort!.postMessage({ type: "error", id, message: err instanceof Error ? err.message : String(err) }));
       return;
     }
+    if (msg.type === "research-check") {
+      // The research skill (research-skill.ts): one neuron on Kimi's state after reading the question.
+      const skill = loadResearchSkill(modelDir);
+      const own = model as unknown as { chatIds?: (t: ChatTurn[]) => number[] };
+      if (!skill || !own.chatIds || skill.w.length !== model.config.dim) { parentPort!.postMessage({ type: "done", id: msg.id, result: null }); return; }
+      const { states, from } = questionStates(model as unknown as Parameters<typeof questionStates>[0], String(msg.question ?? "").slice(0, 2000));
+      const p = skill.p(states, from);
+      parentPort!.postMessage({ type: "done", id: msg.id, result: { p, fire: p >= skill.threshold } });
     if (msg.type === "feature-tools") {
       // Only with NEUROCLAW_FEATURE_SKILLS=on and skills taught on this model; otherwise every tool is offered (null).
       const fs = featureSkillsOn() ? loadFeatureSkills(modelDir) : null;
