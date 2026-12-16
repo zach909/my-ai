@@ -79,10 +79,10 @@ test('Android claims match the app: voice, overlay, accessibility bridge, camera
 
 test('desktop platforms: only Linux claims a tray, and only as limited; Windows and macOS desktop control is limited (never run on real hardware here), and the macOS entitlements did not grow', () => {
   for (const id of ['windows', 'macos']) assert.equal(A.adapterFor(id).capabilities.systemTray.status, 'unavailable', id);
-  // The Linux menu bar icon (scripts/tray/) is real but has only been run on an Xfce panel, and plain GNOME has no tray.
+  // The Linux menu bar icon (scripts/tray/) is real but has only been run on Xfce and GNOME panels, not KDE.
   const tray = A.adapterFor('linux').capabilities.systemTray;
   assert.equal(tray.status, 'limited');
-  assert.match(tray.note, /not yet on a live KDE or GNOME/);
+  assert.match(tray.note, /not yet on a live KDE/);
   for (const id of ['windows', 'macos']) {
     const c = A.adapterFor(id).capabilities.desktopControl;
     assert.equal(c.status, 'limited', id);
