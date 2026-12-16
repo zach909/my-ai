@@ -268,6 +268,7 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
   };
   const tray = await mod.startTray({
     log,
+    dataDir,
     onAction: (action) => {
       if (action === 'open') { hidden = false; toWindow('SHOW'); refresh(); }
       else if (action === 'activity') { hidden = false; toWindow(`GO ${b64('/#autonomy')}`); refresh(); }

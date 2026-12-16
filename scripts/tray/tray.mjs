@@ -7,9 +7,10 @@
  *     GNOME with the AppIndicator extension, sway/Hyprland with waybar, and others): the icon is a
  *     StatusNotifierItem (org.kde.StatusNotifierItem) with a com.canonical.dbusmenu menu, registered with
  *     org.kde.StatusNotifierWatcher. If the host starts later (a panel restart), the icon registers again.
- *   - Plain GNOME has no tray at all: the icon shows once the "AppIndicator and KStatusNotifierItem Support" GNOME
- *     extension is on (Debian and Ubuntu package it as gnome-shell-extension-appindicator; Ubuntu has it on already).
- *     Until then the launcher logs that, and the icon appears by itself the moment a tray starts.
+ *   - Plain GNOME has no tray at all. There NeuroClaw writes its own small GNOME Shell extension
+ *     (scripts/tray/gnome-extension.mjs, into ~/.local/share/gnome-shell/extensions/neuroclaw-tray@neuroclaw.local)
+ *     and turns it on; it reads the same menu through io.neuroclaw.Tray on this connection. GNOME loads a newly
+ *     installed extension at the next sign-in. NEUROCLAW_TRAY_GNOME=0 skips it.
  *   - Anything else (a bare X11 window manager with only an old XEmbed tray): no icon, and the reason is logged.
  *
  * The icon: the app's ring in soft silver (scripts/tray/icon.mjs), dimmed while the engine starts, pink if it stopped,
@@ -18,16 +19,22 @@
  *
  * NEUROCLAW_TRAY=0 turns the icon off.
  */
-import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Bus, variant } from './dbus.mjs';
-import { drawIcon, ringOutline, toArgb } from './icon.mjs';
+import { drawIcon, encodePng, ringOutline, toArgb } from './icon.mjs';
+import { GNOME_UUID, gnomeExtensionFiles } from './gnome-extension.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SNI_PATH = '/StatusNotifierItem';
 const MENU_PATH = '/MenuBar';
 const SIZES = [16, 22, 24, 32, 48];
+const OWN_PATH = '/io/neuroclaw/Tray';
+const OWN_NAME = 'io.neuroclaw.Tray';
+const userDataDir = () => process.env.CORONA_DATA_DIR || path.join(homedir(), '.neuroclaw');
 
 /** The menu for a status. Pure, so it can be tested. Ids are stable: the dbusmenu host keys on them. */
 export function menuItems(s) {
@@ -75,7 +82,7 @@ export function desktopName(env = process.env) {
  * Start the icon. `onAction(action)` is called with 'open', 'popup', 'activity', 'keep' or 'quit'.
  * Resolves to a handle { backend, reason, update(status), close() }, or null when there is no session bus.
  */
-export async function startTray({ onAction, log = () => {}, env = process.env, iconSvg = [path.join(HERE, '..', '..', 'public', 'icon.svg'), path.join(HERE, 'ring.svg')].find((p) => existsSync(p)) } = {}) {
+export async function startTray({ onAction, log = () => {}, env = process.env, dataDir = userDataDir(), run = spawnSync, iconSvg = [path.join(HERE, '..', '..', 'public', 'icon.svg'), path.join(HERE, 'ring.svg')].find((p) => existsSync(p)) } = {}) {
   if (env.NEUROCLAW_TRAY === '0') { log('menu bar icon: off (NEUROCLAW_TRAY=0)'); return null; }
   let bus;
   try { bus = await Bus.connect(); } catch (e) { log(`menu bar icon: no session bus (${e.message})`); return null; }
@@ -84,7 +91,12 @@ export async function startTray({ onAction, log = () => {}, env = process.env, i
   const cache = new Map();
   const iconFor = (state, badge) => {
     const key = `${state}-${badge ?? 'none'}`;
-    if (!cache.has(key)) cache.set(key, { key, pix: SIZES.map((n) => [n, n, toArgb(drawIcon(n, outline, { state, badge }))]) });
+    if (!cache.has(key)) {
+      // The PNG is only for the GNOME extension (it shows an icon from a file); the tray gets the pixels.
+      const png = path.join(dataDir, 'tray', `icon-${key}.png`);
+      try { mkdirSync(path.dirname(png), { recursive: true }); writeFileSync(png, encodePng(48, drawIcon(48, outline, { state, badge }))); } catch { /* GNOME shows no icon then */ }
+      cache.set(key, { key, png, pix: SIZES.map((n) => [n, n, toArgb(drawIcon(n, outline, { state, badge }))]) });
+    }
     return cache.get(key);
   };
 
@@ -170,6 +182,16 @@ export async function startTray({ onAction, log = () => {}, env = process.env, i
     },
   });
 
+  // ── the same menu for NeuroClaw's own GNOME Shell extension (plain GNOME has no tray) ──
+  bus.export(OWN_PATH, {
+    __xml: propsXml(OWN_NAME, '<method name="GetState"><arg type="s" direction="out"/></method><method name="Click"><arg type="i" direction="in"/></method><method name="Activate"/><signal name="Changed"/>'),
+    [OWN_NAME]: {
+      GetState() { return ['s', [JSON.stringify({ icon: iconFor(status.state, badgeOf(status)).png, tooltip: tooltip(), items: items() })]]; },
+      Click([id]) { clickId(id); return ['', []]; },
+      Activate() { fire('open'); return ['', []]; },
+    },
+  });
+
   const serviceName = `org.kde.StatusNotifierItem-${process.pid}-1`;
   await bus.dbus('RequestName', 'su', [serviceName, 4]).catch(() => {});
 
@@ -181,7 +203,10 @@ export async function startTray({ onAction, log = () => {}, env = process.env, i
   await bus.dbus('AddMatch', 's', ["type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'"]).catch(() => {});
   bus.on('signal', (m) => {
     if (m.member === 'NameOwnerChanged' && m.body[0] === 'org.kde.StatusNotifierWatcher' && m.body[2]) {
-      register().then(() => { handle.backend = 'sni'; handle.reason = ''; log('menu bar icon: a tray appeared, icon added'); }, () => {});
+      register().then(() => {
+        if (handle.backend === 'gnome-extension') bus.dbus('ReleaseName', 's', [OWN_NAME]).catch(() => {}); // a real tray now: no second icon
+        handle.backend = 'sni'; handle.reason = ''; log('menu bar icon: a tray appeared, icon added');
+      }, () => {});
     }
   });
 
@@ -189,7 +214,16 @@ export async function startTray({ onAction, log = () => {}, env = process.env, i
     try { await register(); handle.backend = 'sni'; } catch (e) { handle.reason = `the tray refused the icon (${e.message})`; }
   }
   if (handle.backend === 'none' && desktopName(env).includes('gnome')) {
-    handle.reason = 'plain GNOME has no tray: turn on the "AppIndicator and KStatusNotifierItem Support" extension (package gnome-shell-extension-appindicator) and the icon appears';
+    const r = installGnomeExtension({ log, env, run });
+    handle.backend = r.ok ? 'gnome-extension' : 'none';
+    handle.reason = r.note;
+    // The extension shows its button only while this name is held, so the icon is never there twice.
+    if (r.ok) {
+      await bus.dbus('RequestName', 'su', [OWN_NAME, 4]).catch(() => {});
+      // Ask the running Shell to load it now. It can when it has already seen the folder (a later start of NeuroClaw);
+      // a brand-new folder needs the next sign-in. Adding it to enabled-extensions alone did not load it on GNOME 46.
+      await bus.call({ destination: 'org.gnome.Shell', path: '/org/gnome/Shell', interface: 'org.gnome.Shell.Extensions', member: 'EnableExtension', signature: 's', body: [GNOME_UUID], timeoutMs: 3000 }).catch(() => {});
+    }
   } else if (handle.backend === 'none' && !handle.reason) {
     handle.reason = 'this desktop has no tray that takes StatusNotifierItem icons (nothing owns org.kde.StatusNotifierWatcher); the icon appears if one starts';
   }
@@ -205,7 +239,52 @@ export async function startTray({ onAction, log = () => {}, env = process.env, i
     bus.signal(SNI_PATH, 'org.kde.StatusNotifierItem', 'NewToolTip');
     bus.signal(SNI_PATH, 'org.kde.StatusNotifierItem', 'NewStatus', 's', [props().Status.value]);
     bus.signal(MENU_PATH, 'com.canonical.dbusmenu', 'LayoutUpdated', 'ui', [revision, 0]);
+    bus.signal(OWN_PATH, OWN_NAME, 'Changed');
   };
   handle.close = () => { try { bus.close(); } catch { /* gone */ } };
   return handle;
+}
+
+/** The GNOME Shell major version, from `gnome-shell --version` ("GNOME Shell 47.2"), or 0. */
+function gnomeShellVersion() {
+  try {
+    const r = spawnSync('gnome-shell', ['--version'], { encoding: 'utf8', timeout: 5000 });
+    return Number(/(\d+)\./.exec(r.stdout || '')?.[1]) || 0;
+  } catch { return 0; }
+}
+
+/**
+ * Write NeuroClaw's own GNOME Shell extension (only on GNOME without a tray) and turn it on. Touches only
+ * ~/.local/share/gnome-shell/extensions/<uuid> and adds the uuid to org.gnome.shell enabled-extensions.
+ */
+export function installGnomeExtension({ log = () => {}, env = process.env, version = gnomeShellVersion(), home = homedir(), run = spawnSync } = {}) {
+  if (env.NEUROCLAW_TRAY_GNOME === '0') return { ok: false, note: 'GNOME has no tray, and the GNOME extension is off (NEUROCLAW_TRAY_GNOME=0)' };
+  const dir = path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'gnome-shell', 'extensions', GNOME_UUID);
+  const files = gnomeExtensionFiles(version || 45);
+  let changed = false;
+  try {
+    mkdirSync(dir, { recursive: true });
+    for (const [name, text] of Object.entries(files)) {
+      const p = path.join(dir, name);
+      if (!existsSync(p) || readFileSync(p, 'utf8') !== text) { writeFileSync(p, text); changed = true; }
+    }
+  } catch (e) { return { ok: false, note: `could not write the GNOME extension (${e.message})` }; }
+  // On: add it to the enabled list (what `gnome-extensions enable` does) without touching the others.
+  try {
+    const cur = run('gsettings', ['get', 'org.gnome.shell', 'enabled-extensions'], { encoding: 'utf8', timeout: 5000 });
+    if (cur.status === 0) {
+      const list = [...String(cur.stdout).matchAll(/'([^']+)'/g)].map((m) => m[1]);
+      if (!list.includes(GNOME_UUID)) {
+        list.push(GNOME_UUID);
+        run('gsettings', ['set', 'org.gnome.shell', 'enabled-extensions', `[${list.map((u) => `'${u}'`).join(', ')}]`], { timeout: 5000 });
+        changed = true;
+      }
+    }
+    run('gnome-extensions', ['enable', GNOME_UUID], { stdio: 'ignore', timeout: 5000 });
+  } catch { /* no gsettings: the files are there for next time */ }
+  const note = changed
+    ? 'plain GNOME has no tray: NeuroClaw added its own small top bar extension; GNOME shows it after you sign out and back in'
+    : 'GNOME top bar extension';
+  if (changed) log(`menu bar icon: ${note}`);
+  return { ok: true, note, dir };
 }
