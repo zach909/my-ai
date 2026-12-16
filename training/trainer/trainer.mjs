@@ -19,7 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, ren
 import { join } from 'node:path';
 import { MeshModel, makeConfig } from './model.mjs';
 import { availableParallelism } from 'node:os';
-import { BUILTIN_TASK_TRACKS, builtinTextTracks, inboxTracks, trainStream } from './tracks.mjs';
+import { builtinTaskTracks, builtinTextTracks, inboxTracks, trainStream } from './tracks.mjs';
 import { jobsFor, runJob, combine } from './evaluate.mjs';
 import { Pool } from './pool.mjs';
 
@@ -52,7 +52,7 @@ export class Trainer {
   }
 
   loadTracks() {
-    const all = [...BUILTIN_TASK_TRACKS, ...builtinTextTracks(this.root, this.o), ...inboxTracks(this.files.inbox)];
+    const all = [...builtinTaskTracks(), ...builtinTextTracks(this.root, this.o), ...inboxTracks(this.files.inbox)];
     const only = this.o.tracks ? new Set(this.o.tracks) : null;
     this.tracks = all.filter((t) => t.kind !== 'broken' && (!only || only.has(t.id) || [...only].some((p) => p.endsWith('*') && t.id.startsWith(p.slice(0, -1)))));
     this.broken = all.filter((t) => t.kind === 'broken');
@@ -76,7 +76,7 @@ export class Trainer {
   async evaluateMany(tracks, split = 'val') {
     const jobs = [], owner = [];
     for (const t of tracks) {
-      const n = split === 'test' ? this.o.testN : this.o.valN, windows = split === 'test' ? this.o.textWindows * 2 : this.o.textWindows;
+      const n = split === 'test' ? (t.testN ?? this.o.testN) : (t.valN ?? this.o.valN), windows = split === 'test' ? this.o.textWindows * 2 : this.o.textWindows;
       for (const j of jobsFor(t, this.state.tracks[t.id].level, split, n, windows, this.model.T)) { jobs.push(j); owner.push(t); }
     }
     const results = this.pool ? await this.pool.evaluate(jobs) : jobs.map((j, i) => runJob(this.model, owner[i], j, this.evalCache));
@@ -203,7 +203,8 @@ export class Trainer {
     }
     for (const t of this.tracks) { const s = this.state.tracks[t.id]; if (t !== track) s.boredom = Math.min(1, s.boredom * 1.15); }
     let unlocked = null;
-    if (keep && track.kind === 'task' && after[track.id].score >= this.o.masteredAt && st.level + 1 < track.levels) {
+    const mastered = track.mastered ? track.mastered(after[track.id], st.level, this.o.masteredAt) : after[track.id].score >= this.o.masteredAt;
+    if (keep && track.kind === 'task' && mastered && st.level + 1 < track.levels) {
       st.level++; unlocked = st.level; st.val = null; st.progress = 0;   // next level, measured fresh
     }
     this.state.round++;

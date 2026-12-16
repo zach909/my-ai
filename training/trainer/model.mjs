@@ -20,6 +20,7 @@ export const PRESETS = {
   tiny: { d: 16, T: 64, hidden: 32, heads: 4, mesh: { N: 4, SD: 4, K: 2 } },           // tests only
   small: { d: 32, T: 96, hidden: 128, heads: 4, mesh: { N: 8, SD: 8, K: 2 } },
   large: { d: 64, T: 128, hidden: 256, heads: 4, mesh: { N: 12, SD: 12, K: 2 } },
+  xl: { d: 96, T: 96, hidden: 384, heads: 4, mesh: { N: 16, SD: 16, K: 2 } },           // a bigger mesh for short-answer skills (music)
 };
 
 /** The mesh as the app's trainer runs it (static vale, input flag, neuron 0 driven) with the routing and QIL proxies on.

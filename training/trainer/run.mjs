@@ -7,9 +7,12 @@
 //   add <file>      copy a topic file into the inbox (.txt/.md prose, .jsonl {q,a} lines, .json {topic, text, qa})
 //
 // Options: --dir DIR (default .neuroclaw/trainer)  --size tiny|small|large  --rounds N  --minutes M  --steps N  --batch N
-//          --lr X  --tracks id,id,prefix*  --no-stop (keep going past a plateau)  --json
+//          --lr X  --replayShare X (share of each batch spent on the other tracks)  --tracks id,id,prefix*  --no-stop (keep going past a plateau)  --json
+//          --senses (offer the senses curriculum, training/senses; same as NEUROCLAW_SENSES=on)
 // Heavy runs: use --size large on a machine that can stay on for hours; the state on disk resumes where it stopped.
 import { resolve, dirname, join, basename } from 'node:path';
+// --senses offers the senses curriculum (off by default). Set before the trainer and its workers load their tracks.
+if (process.argv.includes('--senses')) process.env.NEUROCLAW_SENSES = 'on';
 import { fileURLToPath } from 'node:url';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { Trainer } from './trainer.mjs';
@@ -23,7 +26,7 @@ const cmd = args[0] && !args[0].startsWith('--') ? args[0] : 'run';
 const dir = resolve(ROOT, opt('dir', '.neuroclaw/trainer'));
 
 const options = {};
-for (const k of ['steps', 'batch', 'lr', 'seed', 'valN', 'testN', 'plateauAfter', 'workers']) if (opt(k) !== undefined) options[k] = Number(opt(k));
+for (const k of ['steps', 'batch', 'lr', 'seed', 'valN', 'testN', 'plateauAfter', 'workers', 'replayShare']) if (opt(k) !== undefined) options[k] = Number(opt(k));
 if (opt('size')) options.size = opt('size');
 if (opt('tracks')) options.tracks = opt('tracks').split(',');
 

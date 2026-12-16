@@ -29,6 +29,7 @@ import { AutonomyLoop, autonomyOn, autonomyTools, isKilled, recentWants, sharedA
 import { activeProfile, dialsFor, loadProfiles } from './dial-profiles.js';
 import { CLEAN_CONTEXT } from './context-cleaner.js';
 import { passwordTools } from './passwords.js';
+import { musicTools } from './music-tool.js';
 import { extensionTools, sharedExtensions } from './extensions.js';
 import { runAutonomously } from '../../models && skills/core/user-context.js';
 import { runToolLoop, toolsUsedLine, type LoopModel, type LoopResult } from './tool-loop.js';
@@ -88,7 +89,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...passwordTools()];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...passwordTools(), ...musicTools()];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }

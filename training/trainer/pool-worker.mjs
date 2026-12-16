@@ -1,7 +1,7 @@
 // One worker thread of the trainer's pool (pool.mjs): same model, weights read from shared memory.
 import { parentPort, workerData } from 'node:worker_threads';
 import { MeshModel } from './model.mjs';
-import { BUILTIN_TASK_TRACKS, builtinTextTracks, inboxTracks } from './tracks.mjs';
+import { builtinTaskTracks, builtinTextTracks, inboxTracks } from './tracks.mjs';
 import { runJob } from './evaluate.mjs';
 import { loadUtil } from '../../benchmarks/mesh_vs_attention.mjs';
 
@@ -12,7 +12,7 @@ model.useSharedWeights(buffers);
 const slab = new Float64Array(slabBuf);
 let byId, cache;
 const load = () => {
-  byId = new Map([...BUILTIN_TASK_TRACKS, ...builtinTextTracks(root), ...inboxTracks(inbox)].map((t) => [t.id, t]));
+  byId = new Map([...builtinTaskTracks(), ...builtinTextTracks(root), ...inboxTracks(inbox)].map((t) => [t.id, t]));
   cache = new Map();
 };
 load();
