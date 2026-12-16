@@ -97,13 +97,17 @@ struct Optional {
     keep_above: Option<unsafe extern "C" fn(P, c_int)>,
     fullscreen: Option<unsafe extern "C" fn(P)>,
     set_decorated: Option<unsafe extern "C" fn(P, c_int)>,
+    present: Option<unsafe extern "C" fn(P)>,
+    hide: Option<unsafe extern "C" fn(P)>,
 }
 
 struct State {
     api: Api,
     opt: Optional,
     view: usize,
+    window: usize,
     page: String,
+    close_to_tray: std::sync::atomic::AtomicBool,
     pending: Mutex<HashMap<u32, usize>>,
     next: AtomicU32,
 }
@@ -217,6 +221,14 @@ unsafe extern "C" fn on_idle(data: P) -> c_int {
     let s = st();
     match *Box::from_raw(data as *mut Msg) {
         Msg::Quit => (s.api.gtk_main_quit)(),
+        Msg::In(Incoming::Show) => {
+            if let Some(present) = s.opt.present { present(s.window as P); }
+        }
+        Msg::In(Incoming::Go(path)) => {
+            (s.api.webkit_web_view_load_uri)(s.view as P, c(&format!("{ORIGIN}{path}")).as_ptr());
+            if let Some(present) = s.opt.present { present(s.window as P); }
+        }
+        Msg::In(Incoming::CloseToTray(on)) => s.close_to_tray.store(on, Ordering::Relaxed),
         Msg::In(Incoming::Ready) => (s.api.webkit_web_view_load_uri)(s.view as P, c(&format!("{ORIGIN}{}", s.page)).as_ptr()),
         Msg::In(Incoming::Failed(reason)) => (s.api.webkit_web_view_load_html)(s.view as P, c(&failure_page(&reason)).as_ptr(), std::ptr::null()),
         Msg::In(Incoming::Response { id, status, headers, body }) => {
@@ -326,6 +338,20 @@ unsafe extern "C" fn on_download_started(_context: P, download: P, _data: P) {
     (s.api.g_signal_connect_data)(download, c("decide-destination").as_ptr(), on_destination as P, null_mut(), null_mut(), 0);
 }
 
+/// Closing the window: with "keep running in the top bar" on (the launcher sends CLOSE_TO_TRAY 1) it only hides,
+/// and the launcher hears HIDDEN; otherwise it closes as always.
+unsafe extern "C" fn on_delete(window: P, _event: P, _data: P) -> c_int {
+    let s = st();
+    if s.close_to_tray.load(Ordering::Relaxed) {
+        if let Some(hide) = s.opt.hide {
+            hide(window);
+            send_note("HIDDEN");
+            return 1;
+        }
+    }
+    0
+}
+
 unsafe extern "C" fn on_destroy(_widget: P, _data: P) {
     (st().api.gtk_main_quit)();
 }
@@ -364,6 +390,8 @@ pub fn run(options: &WindowOptions) {
             keep_above: sym(&libs, "gtk_window_set_keep_above"),
             fullscreen: sym(&libs, "gtk_window_fullscreen"),
             set_decorated: sym(&libs, "gtk_window_set_decorated"),
+            present: sym(&libs, "gtk_window_present"),
+            hide: sym(&libs, "gtk_widget_hide"),
         };
         // The window's application id and icon are the desktop entry's name (neuroclaw.desktop, Icon=neuroclaw), so the
         // desktop's Settings, dock and task switcher tie this window to the installed app and show its details and icon.
@@ -391,12 +419,13 @@ pub fn run(options: &WindowOptions) {
         (api.g_signal_connect_data)(view, c("decide-policy").as_ptr(), on_policy as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(context, c("download-started").as_ptr(), on_download_started as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(window, c("destroy").as_ptr(), on_destroy as P, null_mut(), null_mut(), 0);
+        (api.g_signal_connect_data)(window, c("delete-event").as_ptr(), on_delete as P, null_mut(), null_mut(), 0);
         (api.gtk_container_add)(window, view);
         (api.webkit_web_view_load_html)(view, c(&starting_page()).as_ptr(), std::ptr::null());
         (api.gtk_widget_show_all)(window);
 
         let gtk_main = api.gtk_main;
-        let _ = STATE.set(State { api, opt, view: view as usize, page: options.page.clone(), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
+        let _ = STATE.set(State { api, opt, view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
         std::thread::spawn(|| {
             read_engine(|m| post(Msg::In(m)));
             post(Msg::Quit); // the launcher closed its end: the app is shutting down

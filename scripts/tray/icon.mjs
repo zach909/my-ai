@@ -1,0 +1,113 @@
+/**
+ * icon.mjs -- the menu bar icon, drawn here: the app's ring (the same wavy band as public/icon.svg, read from that
+ * file) in soft silver, with a small dot when something needs a look. Pixels only, no image library: the D-Bus tray
+ * wants ARGB32 pixmaps.
+ *
+ * Palette (AGENTS.md, VISUAL STYLE): ring #d8d8d8, dimmed while the engine starts, error pink #ff9aa8 when it
+ * stopped, text white #f0f0f0 for the "new" dot. No orange, no blue.
+ */
+import { readFileSync } from 'node:fs';
+
+const RING = [0xd8, 0xd8, 0xd8];
+const EDGE = [0x12, 0x12, 0x12];
+const DOT = { unseen: [0xf0, 0xf0, 0xf0], error: [0xff, 0x9a, 0xa8], waiting: [0xd8, 0xd8, 0xd8] };
+
+/** The ring's outline as points in a 0..1 box, from the logo's own path; a circle if the logo cannot be read. */
+export function ringOutline(svgPath) {
+  let pts = [];
+  try {
+    const svg = readFileSync(svgPath, 'utf8');
+    const d = /<path d="(M[^"]+)"/.exec(svg)?.[1];
+    if (d) pts = bezierPoints(d);
+  } catch { /* fall back to a circle */ }
+  if (pts.length < 8) {
+    for (let k = 0; k < 96; k++) { const a = (k / 96) * Math.PI * 2; pts.push([0.5 + 0.33 * Math.cos(a), 0.5 + 0.33 * Math.sin(a)]); }
+    return pts;
+  }
+  // The logo's ring sits inside a 512 box with margin; fit it to the icon with a little room for the stroke.
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const span = Math.max(x1 - x0, y1 - y0);
+  const cx = (x0 + x1) / 2; const cy = (y0 + y1) / 2;
+  return pts.map(([x, y]) => [0.5 + ((x - cx) / span) * 0.76, 0.5 + ((y - cy) / span) * 0.76]);
+}
+
+/** Sample an SVG path made of M and C commands into points. */
+function bezierPoints(d) {
+  const nums = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+  if (nums.length < 8) return [];
+  const out = [];
+  let [px, py] = [nums[0], nums[1]];
+  for (let i = 2; i + 5 < nums.length; i += 6) {
+    const [c1x, c1y, c2x, c2y, x, y] = nums.slice(i, i + 6);
+    for (let s = 0; s < 6; s++) {
+      const t = s / 6; const u = 1 - t;
+      out.push([u * u * u * px + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x, u * u * u * py + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y]);
+    }
+    px = x; py = y;
+  }
+  return out;
+}
+
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax; const dy = by - ay;
+  const l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
+  const x = ax + t * dx - px; const y = ay + t * dy - py;
+  return Math.sqrt(x * x + y * y);
+}
+
+/**
+ * One square icon of `size` pixels as RGBA bytes (row by row, top first).
+ * state: 'ready' | 'starting' | 'error'; badge: null | 'unseen' | 'error' | 'waiting'.
+ */
+export function drawIcon(size, outline, { state = 'ready', badge = null } = {}) {
+  const px = new Uint8Array(size * size * 4);
+  const width = Math.max(1.6, size * 0.1); // stroke width in pixels
+  const edgeW = Math.max(0.8, size * 0.04); // the dark edge round the band and the dot
+  const ringAlpha = state === 'starting' ? 0.55 : 1;
+  const ringColour = state === 'error' ? DOT.error : RING;
+  const pts = outline.map(([x, y]) => [x * size, y * size]);
+  const dot = badge ? { r: size * 0.2, cx: size * 0.79, cy: size * 0.21, c: DOT[badge] ?? DOT.unseen } : null;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const cx = x + 0.5; const cy = y + 0.5;
+      let d = Infinity;
+      for (let k = 0; k < pts.length; k++) {
+        const a = pts[k]; const b = pts[(k + 1) % pts.length];
+        const s = segDist(cx, cy, a[0], a[1], b[0], b[1]);
+        if (s < d) d = s;
+      }
+      // A thin dark edge under the silver band, so the icon reads on light panels as well as dark ones.
+      const edge = Math.max(0, Math.min(1, width / 2 + edgeW + 0.5 - d)) * 0.72 * ringAlpha;
+      const band = Math.max(0, Math.min(1, width / 2 + 0.5 - d)) * ringAlpha;
+      let layers = [[EDGE, edge], [ringColour, band]];
+      if (dot) {
+        const dd = Math.hypot(cx - dot.cx, cy - dot.cy);
+        // Clear the band under the dot (with a gap), then the dot with its own dark edge.
+        const gap = Math.max(0, Math.min(1, dot.r + edgeW + 1 + 0.5 - dd));
+        layers = layers.map(([c, al]) => [c, al * (1 - gap)]);
+        layers.push([EDGE, Math.max(0, Math.min(1, dot.r + edgeW + 0.5 - dd)) * 0.72]);
+        layers.push([dot.c, Math.max(0, Math.min(1, dot.r + 0.5 - dd))]);
+      }
+      // "over" compositing of the layers, bottom first
+      let a = 0; let r = 0; let g = 0; let bl = 0;
+      for (const [c, al] of layers) {
+        if (al <= 0) continue;
+        const na = al + a * (1 - al);
+        r = (c[0] * al + r * a * (1 - al)) / na; g = (c[1] * al + g * a * (1 - al)) / na; bl = (c[2] * al + bl * a * (1 - al)) / na;
+        a = na;
+      }
+      const i = (y * size + x) * 4;
+      px[i] = Math.round(r); px[i + 1] = Math.round(g); px[i + 2] = Math.round(bl); px[i + 3] = Math.round(a * 255);
+    }
+  }
+  return px;
+}
+
+/** RGBA -> the ARGB32 big-endian bytes the StatusNotifierItem spec asks for. */
+export function toArgb(rgba) {
+  const out = Buffer.alloc(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) { out[i] = rgba[i + 3]; out[i + 1] = rgba[i]; out[i + 2] = rgba[i + 1]; out[i + 3] = rgba[i + 2]; }
+  return out;
+}
