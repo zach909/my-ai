@@ -28,7 +28,7 @@
  *   4 sound   hear a wave's pitch and loudness, continue a wave, predict the next note of a tune (low-high, loud-soft)
  *   5 speech  hear sounds from their frames, say sounds as frames, predict a legal next sound of what someone is saying
  *   6 sing    sing words on a tune: each syllable gets a pitch and a loudness (up/down, loud/soft/growing/fading)
- * From level 3 on, every earlier stage stays in the mix in equal shares, so nothing learned earlier is quietly forgotten.
+ * From level 1 on, every earlier stage stays in the mix in equal shares, so nothing learned earlier is quietly forgotten.
  *
  * Each example is { stage, task, q, a, judge? }. `judge` only where several answers are right (next speech sound).
  *
@@ -40,8 +40,10 @@ import { rng } from '../music/generate.mjs';
 export { rng };
 export const STAGES = ['color', 'shade', 'taste', 'sound', 'speech', 'sing'];
 /** Which stages each level draws from. */
+// Each level keeps the earlier stages in the mix. A first run with color alone, then shade alone, mastered colors (97%
+// held out) and then forgot them while learning shades (3%), so no level drops what came before.
 export const LEVEL_STAGES = [
-  ['color'], ['shade'], ['taste'],
+  ['color'], ['color', 'shade'], ['color', 'shade', 'taste'],
   ['color', 'shade', 'taste'],
   ['color', 'shade', 'taste', 'sound'],
   ['color', 'shade', 'taste', 'sound', 'speech'],

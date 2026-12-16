@@ -31,7 +31,7 @@ The mesh reads raw bytes and has no camera, tongue or microphone, so every sense
 | 5 | speech | 27 speech sounds, each with a 3-digit frame of how the mouth makes it: hear (frames to sounds), say (sounds to frames), and predict the next sound of someone talking (judged by the sound rules, since more than one is right) | `say kam` → `016 062 121` |
 | 6 | sing | sing syllables on a tune: each gets a pitch and a loudness (up, down or flat; loud, soft, growing or fading) | `sing ba-lo up from 3 grow` → `ba32 lo44` |
 
-From level 3 on every earlier stage stays in the mix in equal shares, and a level only counts as mastered when every
+From level 1 on every earlier stage stays in the mix in equal shares (a first run that taught shades alone forgot its colors: 97% down to 3%), and a level only counts as mastered when every
 stage in it is at 95% on held-out examples (not the average). The owner listed "smells" with the tastes; the five he
 named are tastes, so that stage is called taste. His follow-up gave the order as colors, shades, sound, speech; the
 tastes stage from the first message is kept between shades and sound.
