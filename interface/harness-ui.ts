@@ -380,6 +380,10 @@ export const HARNESS_CLIENT_JS = `
     else if (e.key === 'Escape' && !panel.hidden) closePanel();
   });
   refreshAutonomy();
+  // The menu bar icon's "What it did by itself" opens this page at #autonomy: show the log straight away.
+  const fromHash = () => { if (location.hash === '#autonomy') { openPanel(); history.replaceState(null, '', location.pathname + location.search); } };
+  fromHash();
+  window.addEventListener('hashchange', fromHash);
   setInterval(() => { if (!document.hidden) refreshAutonomy(); }, 30000);
 
   // ── behaviour profiles ──

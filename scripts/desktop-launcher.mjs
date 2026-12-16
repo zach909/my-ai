@@ -192,6 +192,115 @@ export function windowShape(args) {
   return { hostArgs, instance };
 }
 
+/**
+ * Requests the launcher itself sends to the engine (ids from 2^32 up) and the tray popup's requests (its own ids
+ * shifted up by 2^33), on the same pipe as the main window's. `take(line)` returns true for an answer that is not
+ * the main window's and hands it on.
+ */
+function ownRequests(T, send) {
+  const SELF = 2 ** 32; const POPUP = 2 ** 33;
+  let next = SELF; const waiting = new Map(); let popupOut = null;
+  return {
+    ask(target) {
+      const id = next++;
+      if (next >= POPUP) next = SELF;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => { waiting.delete(id); resolve(null); }, 8000);
+        waiting.set(id, (body) => { clearTimeout(timer); resolve(body); });
+        send(T.encodeRequestLine(id, { method: 'GET', target, headers: { Accept: 'application/json' }, body: Buffer.alloc(0) }));
+      });
+    },
+    /** A popup window's request line: shift its id and pass it on. */
+    fromPopup(line, out) {
+      popupOut = out;
+      const m = /^Q (\d+) /.exec(line);
+      if (m) send(`Q ${Number(m[1]) + POPUP} ${line.slice(m[0].length)}`);
+    },
+    take(line) {
+      const m = /^([RE]) (\d+) /.exec(line);
+      if (!m) return false;
+      const id = Number(m[2]);
+      if (id >= POPUP) { if (popupOut) popupOut(`${m[1]} ${id - POPUP} ${line.slice(m[0].length)}`); return true; }
+      if (id < SELF) return false;
+      const done = waiting.get(id);
+      waiting.delete(id);
+      if (done) {
+        const r = T.decodeResponseLine(line);
+        let json = null;
+        try { if (r?.kind === 'R' && r.response.status < 400) json = JSON.parse(r.response.body.toString('utf8')); } catch { /* not JSON */ }
+        done(json);
+      }
+      return true;
+    },
+  };
+}
+
+/** Where the menu bar icon keeps its one setting ("keep running here when the window closes"). */
+function traySettings(dataDir) {
+  const file = path.join(dataDir, 'tray.json');
+  return {
+    read() { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; } },
+    write(v) { try { writeFileSync(file, `${JSON.stringify(v, null, 2)}\n`); } catch { /* best effort */ } },
+  };
+}
+
+/**
+ * NeuroClaw's icon in the desktop's top bar while the window is open (scripts/tray/tray.mjs): click to open the
+ * window, a menu with the status, the popup, "keep running here when the window closes" and Quit.
+ */
+async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
+  const none = { failed() {}, hidden() {}, close() {} };
+  let mod;
+  try { mod = await import(pathToFileURL(path.join(HERE, 'tray', 'tray.mjs')).href); } catch (e) { log(`menu bar icon: not available (${e.message})`); return none; }
+  const settings = traySettings(dataDir);
+  let keepRunning = settings.read().keepRunning === true;
+  let popup = null; let failed = null; let hidden = false;
+  const openPopup = () => {
+    if (popup && popup.exitCode === null) { try { popup.kill(); } catch { /* gone */ } popup = null; return; }
+    const exe = windowHostPath();
+    if (!exe) return;
+    popup = spawn(exe, windowShape(['--page', '/pill', '--title', 'NeuroClaw Popup', '--size', '340x210', '--keep-above']).hostArgs, { stdio: ['pipe', 'pipe', 'ignore'] });
+    popup.on('error', () => { popup = null; });
+    popup.stdin.on('error', () => { /* closed */ });
+    const out = (line) => { if (popup && !popup.stdin.destroyed) popup.stdin.write(`${line}\n`); };
+    eachLine(popup.stdout, (line) => { if (TO_ENGINE.test(line)) own.fromPopup(line, out); });
+    if (isReady()) out('READY');
+  };
+  const tray = await mod.startTray({
+    log,
+    onAction: (action) => {
+      if (action === 'open') { hidden = false; toWindow('SHOW'); refresh(); }
+      else if (action === 'activity') { hidden = false; toWindow(`GO ${b64('/#autonomy')}`); refresh(); }
+      else if (action === 'popup') openPopup();
+      else if (action === 'keep') { keepRunning = !keepRunning; settings.write({ ...settings.read(), keepRunning }); toWindow(`CLOSE_TO_TRAY ${keepRunning ? 1 : 0}`); refresh(); }
+      else if (action === 'quit') { try { popup?.kill(); } catch { /* gone */ } stopAll(); }
+    },
+  }).catch((e) => { log(`menu bar icon: could not start (${e.message})`); return null; });
+  if (!tray) return none;
+  if (keepRunning) toWindow(`CLOSE_TO_TRAY 1`);
+  let busy = false;
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    try {
+      const ready = isReady();
+      const [status, autonomy] = ready && !failed ? await Promise.all([own.ask('/api/status'), own.ask('/api/autonomy')]) : [null, null];
+      tray.update({ ...mod.describeStatus({ status, autonomy, starting: !ready, failed }), keepRunning, hidden });
+    } finally { busy = false; }
+  }
+  refresh();
+  const timer = setInterval(refresh, 15_000);
+  timer.unref();
+  // Quick first answers while the engine starts, then every 15 s.
+  const early = setInterval(() => { if (isReady()) { clearInterval(early); refresh(); } }, 1000);
+  early.unref();
+  return {
+    failed(reason) { failed = reason || 'The engine stopped.'; refresh(); },
+    hidden(v) { hidden = v; refresh(); },
+    close() { clearInterval(timer); clearInterval(early); try { popup?.kill(); } catch { /* gone */ } tray.close(); },
+  };
+}
+
 /** The app window: the engine on a pipe, the window as a native program, this process in between. */
 async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = windowShape([]) }) {
   const T = await import(pathToFileURL(path.join(home, 'dist', 'interface', 'platform', 'embedded-transport.js')).href);
@@ -220,8 +329,17 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   const toWindow = (line) => { if (!hostIn.destroyed) hostIn.write(`${line}\n`); };
 
   // An engine of our own, or the web server AI OS mode already keeps.
-  let engine = null; let serveAttached = null; let stopping = false;
-  if ((await probe(port)) === 'neuroclaw') { log(`using the NeuroClaw already running on port ${port}`); serveAttached = attachBackend(port, T); toWindow('READY'); }
+  let engine = null; let serveAttached = null; let stopping = false; let engineReady = false;
+  // The launcher's own requests to the engine (the menu bar icon's status) and the tray's popup window share the
+  // engine with the main window; their ids sit far above the window's (which count up from 1) and are mapped back.
+  const own = ownRequests(T, (line) => {
+    if (serveAttached) serveAttached(line).then((answer) => own.take(answer));
+    else if (engine && !engine.stdin.destroyed) engine.stdin.write(`${line}\n`);
+  });
+  const tray = (process.platform === 'linux' && !hostIsParent && host && shape.instance === 'launcher')
+    ? await menuBarIcon({ dataDir, own, toWindow, stopAll: () => { try { hostIn.end(); } catch { /* gone */ } }, isReady: () => engineReady || !!serveAttached })
+    : { failed() {}, hidden() {}, close() {} };
+  if ((await probe(port)) === 'neuroclaw') { log(`using the NeuroClaw already running on port ${port}`); serveAttached = attachBackend(port, T); engineReady = true; toWindow('READY'); }
   else {
     try { if (existsSync(logFile) && statSync(logFile).size > 5 * 1024 * 1024) rmSync(logFile); } catch { /* keep appending */ }
     const out = openSync(logFile, 'a');
@@ -230,13 +348,19 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     });
     closeSync(out);
     engine.stdin.on('error', () => { /* the engine ended */ });
-    eachLine(engine.stdout, (line) => { if (TO_WINDOW.test(line)) toWindow(line); });
-    engine.on('exit', (code) => { if (!stopping) { toWindow(`FAILED ${b64(`The engine stopped (exit code ${code}). Details are in ${logFile}`)}`); } });
+    eachLine(engine.stdout, (line) => {
+      if (line === 'READY') engineReady = true;
+      if (/^FAILED /.test(line)) tray.failed(Buffer.from(line.slice(7), 'base64').toString('utf8'));
+      if (own.take(line)) return; // an answer to the launcher's own status question, or one for the popup
+      if (TO_WINDOW.test(line)) toWindow(line);
+    });
+    engine.on('exit', (code) => { if (!stopping) { tray.failed(`The engine stopped (exit code ${code}).`); toWindow(`FAILED ${b64(`The engine stopped (exit code ${code}). Details are in ${logFile}`)}`); } });
     log(`engine started (pid ${engine.pid}), no network port`);
   }
   writeFileSync(pidFile, JSON.stringify({ launcherPid: process.pid, enginePid: engine?.pid ?? null, at: new Date().toISOString() }));
 
   eachLine(hostOut, (line) => {
+    if (line === 'HIDDEN') { tray.hidden(true); return; }
     if (!TO_ENGINE.test(line)) return;
     if (serveAttached) serveAttached(line).then(toWindow);
     else if (engine && !engine.stdin.destroyed) engine.stdin.write(`${line}\n`);
@@ -256,6 +380,7 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   // The window closing ends the session.
   const windowClosed = host ? new Promise((r) => { host.on('exit', (code) => r(code)); host.on('error', () => r(-1)); }) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
   const code = await windowClosed;
+  tray.close();
   // 3 = no GTK/WebKitGTK, 4 = no display, -1 = the program would not start: the terminal instead, when asked for.
   if (host && TERMINAL_FALLBACK && (code === 3 || code === 4 || code === -1)) {
     stopEngine();
