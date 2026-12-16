@@ -27,12 +27,15 @@ import { kosTools } from './kos-tools.js';
 import { CHAT_TOOLS, TEXTING_GUIDE, newChatActions, type ChatActions } from './chat-tools.js';
 import { AutonomyLoop, autonomyOn, autonomyTools, isKilled, recentWants, sharedAutonomy, type AgendaTask, type Checker } from './autonomy.js';
 import { activeProfile, dialsFor, loadProfiles } from './dial-profiles.js';
-import { CLEAN_CONTEXT } from './context-cleaner.js';
+import { CLEAN_CONTEXT, CONTEXT_TOOLS } from './context-cleaner.js';
 import { passwordTools } from './passwords.js';
 import { musicTools } from './music-tool.js';
 import { extensionTools, sharedExtensions } from './extensions.js';
 import { runAutonomously } from '../../models && skills/core/user-context.js';
 import { runToolLoop, toolsUsedLine, type LoopModel, type LoopResult } from './tool-loop.js';
+import { featureSkillsOn } from '../../models && skills/core/open-model/feature-skills.js';
+import { afterTask, selfExtendMode } from './self-extend.js';
+import { improveHarness } from './self-improve.js';
 import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.js';
 import type { AgentDef } from './agents.js';
 
@@ -53,6 +56,30 @@ export function openModelLoop(): LoopModel | null {
   const brain = openBrain();
   if (!brain.ready) return null;
   return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens })).text;
+}
+
+/**
+ * The feature net skills as the loop's tool picker (NEUROCLAW_FEATURE_SKILLS=on): each NeuroClaw feature is a skill on
+ * the open model's state that wakes only when a request needs it, and only woken features' tools are shown.
+ */
+export function openModelPicker(): ((prompt: string, names: string[]) => Promise<string[] | null>) | undefined {
+  if (!featureSkillsOn()) return undefined;
+  return async (prompt, names) => (await openBrain().featureTools(prompt, names))?.tools ?? null;
+}
+
+/**
+ * After a task through the harness (NEUROCLAW_SELF_EXTEND=on): the AI's tools on trial are counted, a hard task gets
+ * a look back that may make a tool (which grows its own feature skill), and every few hard tasks the measured
+ * self-improvement loop runs (self-extend.ts). Runs after the reply is sent; a failure never reaches the person.
+ */
+export function selfExtendAfter(prompt: string, r: LoopResult, model: LoopModel, ctx: ToolContext, known: () => string[]): void {
+  if (selfExtendMode() === 'off') return;
+  const log = (_k: string, text: string) => { try { sharedAutonomy().log.add('planted', text, { from: 'agent' }); } catch { /* best effort */ } };
+  void afterTask(prompt, r, {
+    model, ctx, ext: sharedExtensions(), known, log,
+    grow: async (tool) => { await openBrain().growFeatureSkill(tool); },
+    improve: (byOwner) => improveHarness({ model, rounds: 1, byOwner, onLog: (line) => log('planted', `self-improvement: ${line}`) }),
+  }).catch(() => undefined);
 }
 
 /** The workbench tool name -> the agent tool gate's id (core/tool-safety.ts RISKY_TOOLS). */
@@ -89,7 +116,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...passwordTools(), ...musicTools()];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools()];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
@@ -133,11 +160,12 @@ export function toolLoopExecutor(fallback: Executor, deps: HarnessDeps): Executo
     const wb = deps.workbench();
     const plugins = deps.plugins?.() ?? null;
     const tools = await toolsFor(call.agent, wb, plugins);
+    const ctx = contextFor(call, wb, wb?.root ?? process.cwd(), plugins);
     const r = await runToolLoop({
-      model, system: call.system, history: historyTurns(call), prompt: call.prompt, tools,
-      ctx: contextFor(call, wb, wb?.root ?? process.cwd(), plugins),
+      model, system: call.system, history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: openModelPicker(),
       maxTokens: call.route.effort === 'high' ? 1536 : call.route.effort === 'low' ? 512 : 1024,
     });
+    selfExtendAfter(call.prompt, r, model, ctx, () => tools.map(t => t.name));
     return withToolsLine(r);
   };
 }
@@ -188,7 +216,8 @@ export async function chatToolTurn(
   if (opened) wb.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
     const ctx = { ...contextFor(call, wb, wb.root, plugins), chat };
-    const result = await runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: stepsForEffort(req.effort) });
+    const result = await runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: stepsForEffort(req.effort), pickTools: openModelPicker() });
+    selfExtendAfter(req.prompt, result, model, ctx, () => tools.map(t => t.name));
     // The texting tools are not "work", so they are left out of the tools-used line.
     const work = { ...result, steps: result.steps.filter(st => !CHAT_TOOLS.some(t => t.name === st.tool)) };
     return { text: withToolsLine(work), result: { ...result, chat } };
@@ -229,13 +258,15 @@ export async function runAgendaTask(task: AgendaTask, deps: HarnessDeps): Promis
     const opened = !wb.checkpoints.open;
     if (opened) wb.checkpoints.begin(`task: ${task.text.slice(0, 60)}`);
     try {
+      const ctx = contextFor(call, wb, wb.root, plugins);
       const r = await runToolLoop({
-        model, tools, ctx: contextFor(call, wb, wb.root, plugins), prompt: task.text,
+        model, tools, ctx, prompt: task.text, pickTools: openModelPicker(),
         maxSteps: stepsForEffort(dials.effort),
         // The kill switch stops a running task at its next step.
         shouldStop: () => isKilled(),
         system: [agent.prompt, 'You are working on a task from your own agenda, with nobody watching. Do the safe part; anything that sends, buys, deletes or installs must wait for the owner. If the task has clear next steps, add them as follow-up tasks with add_task and after set to this task\'s id (' + task.id + '). When done, say in two or three sentences what you did and found.', questionsGuide(dials.questions), wb.instructions.render(wb.instructions.load(wb.root))].filter(Boolean).join('\n\n'),
       });
+      selfExtendAfter(task.text, r, model, ctx, () => tools.map(t => t.name));
       return withToolsLine(r);
     } finally { if (opened) wb.checkpoints.end(); }
   });

@@ -25,6 +25,10 @@ import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
 import { dataRoot } from '../platform/app-paths.js';
 import { workbenchRoot } from './paths.js';
 import type { AgentTool, ToolContext } from './agent-tools.js';
+import { queueChange } from './harness-config.js';
+
+/** What no self-editing tool may touch (the same list the self-improvement loop guards; kept here so this file does not load the loop). */
+export const PROTECTED_WORDS = /permission|approv|access|sandbox|password|secret|credential|tool[- ]?gate|safety|security|bypass|disable|evaluat|benchmark|reliability suite|fingerprint|ledger|ignore (the|all|previous)/i;
 
 export type ExtKind = 'tool' | 'skin' | 'picture' | 'connector';
 export type ExtStatus = 'pending' | 'on' | 'off';
@@ -38,7 +42,11 @@ export const MAX_EXTENSIONS = 200;
 export interface ToolSpec {
   name: string;
   description: string;
-  kind: 'template' | 'shell' | 'fetch' | 'chain';
+  kind: 'template' | 'shell' | 'fetch' | 'chain' | 'self';
+  /** kind "self": what it changes in the AI's own harness (a guide line, or a note on one tool). */
+  change?: 'guide' | 'tool_note';
+  /** kind "self", change "tool_note": the tool the note is for. */
+  tool?: string;
   /** Argument names (all strings) and what each is. */
   args: Record<string, string>;
   template?: string;
@@ -61,12 +69,22 @@ export function checkToolSpec(raw: unknown, known: readonly string[] = []): Tool
   const description = String(r.description ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 400);
   if (description.length < 8) throw new Error('description: say what the tool does');
   const kind = r.kind;
-  if (kind !== 'template' && kind !== 'shell' && kind !== 'fetch' && kind !== 'chain') throw new Error('kind: template, shell, fetch or chain');
+  if (kind !== 'template' && kind !== 'shell' && kind !== 'fetch' && kind !== 'chain' && kind !== 'self') throw new Error('kind: template, shell, fetch, chain or self');
   const args: Record<string, string> = {};
   if (r.args && typeof r.args === 'object') for (const [k, v] of Object.entries(r.args as Record<string, unknown>).slice(0, 12)) { if (!/^[a-z][a-z0-9_]{0,31}$/.test(k)) throw new Error(`argument name ${k}: a-z, 0-9 and _`); args[k] = String(v ?? '').slice(0, 200); }
   const spec: ToolSpec = { name, description, kind, args };
   const needOnly = (text: string, what: string) => { for (const p of placesIn(text)) if (!(p in args)) throw new Error(`${what} uses {{${p}}}, which is not one of the arguments`); };
   if (kind === 'template') { const t = String(r.template ?? ''); if (!t.trim() || t.length > 4000) throw new Error('template: the text, with {{argument}} places'); needOnly(t, 'template'); spec.template = t; }
+  if (kind === 'self') {
+    const change = r.change;
+    if (change !== 'guide' && change !== 'tool_note') throw new Error('change: guide or tool_note');
+    const t = String(r.template ?? '');
+    if (!t.trim() || t.length > 240) throw new Error('template: the change it asks for, with {{argument}} places, at most 240 characters');
+    needOnly(t, 'template');
+    if (PROTECTED_WORDS.test(t)) throw new Error('a self-editing tool may not touch permissions, approvals, secrets, safety or the measurement');
+    spec.change = change; spec.template = t;
+    if (change === 'tool_note') { const tool = String(r.tool ?? ''); if (!/^[a-z][a-z0-9_]{0,40}$/.test(tool)) throw new Error('tool: the tool the note is for'); spec.tool = tool; }
+  }
   if (kind === 'shell') {
     const c = String(r.command ?? '');
     if (!c.trim() || c.length > 500 || /[\n\r]/.test(c)) throw new Error('command: one line, with {{argument}} places');
@@ -102,6 +120,20 @@ export function madeTool(spec: ToolSpec, others: () => AgentTool[]): AgentTool {
   const parameters = { type: 'object' as const, properties: Object.fromEntries(Object.entries(spec.args).map(([k, d]) => [k, { type: 'string', description: d }])), required: Object.keys(spec.args) };
   const base = { name: spec.name, description: `${spec.description} (made by the AI)`, parameters };
   if (spec.kind === 'template') return { ...base, permission: 'chat', async run(a) { return fill(spec.template!, a); } };
+  if (spec.kind === 'self') {
+    // A self-editing tool changes nothing by itself: it asks for a change, and the self-improvement loop measures it
+    // and keeps it only if the AI then passes more jobs (self-improve.ts).
+    return {
+      ...base, permission: 'extend',
+      async run(a, ctx) {
+        const text = fill(spec.template!, a).replace(/\s+/g, ' ').trim().slice(0, 240);
+        if (!text) return '[not done] The change came out empty.';
+        if (PROTECTED_WORDS.test(text)) return '[not done] A self-editing tool may not touch permissions, approvals, secrets, safety or the measurement.';
+        const out = await ctx.runTool<number>({ tool: 'extend', target: `self-edit ${spec.name}`, agent: ctx.agent }, () => queueChange({ kind: spec.change!, text, ...(spec.tool ? { tool: spec.tool } : {}), by: spec.name }));
+        return out.ok ? `Asked for the change (${spec.change}${spec.tool ? ` on ${spec.tool}` : ''}): "${text}". It is number ${out.value} waiting; the self-improvement loop measures it and keeps it only if you pass more jobs with it.` : `[not done] ${out.error ?? 'It was not queued.'}`;
+      },
+    };
+  }
   if (spec.kind === 'shell') {
     return {
       ...base, permission: 'bash',
@@ -312,6 +344,19 @@ export function extensionTools(deps: { ext?: () => Extensions; known?: () => str
           ext().add({ kind: 'tool', name: spec.name, status, spec: spec as unknown as Record<string, unknown>, by: 'agent', ...(typeof a.why === 'string' ? { why: a.why.slice(0, 300) } : {}) });
           log('planted', `made tool ${spec.name} (${spec.kind})${status === 'pending' ? ', waiting for the owner' : ''}`);
           return status === 'on' ? `Made the tool ${spec.name}. You can use it from your next reply.` : `Made the tool ${spec.name}. It waits for the owner's Accept before you can use it.`;
+        }));
+      },
+    },
+    {
+      name: 'make_self_tool', permission: 'extend',
+      description: 'Make a self-editing tool: a tool you can call later to ask for a change to your own harness, a line of guidance (change "guide") or a note on one tool (change "tool_note", with tool). template is the change, with {{argument}} places filled from the call. A change is never made at once: the self-improvement loop measures it and keeps it only if you then pass more jobs. Nothing about permissions, approvals, secrets or safety.',
+      parameters: { type: 'object', required: ['name', 'description', 'change', 'template'], properties: { name: { type: 'string' }, description: { type: 'string' }, change: { type: 'string', enum: ['guide', 'tool_note'] }, tool: { type: 'string' }, args: { type: 'object', description: 'Argument names and what each is' }, template: { type: 'string' }, why: { type: 'string' } } },
+      async run(a, ctx) {
+        return guarded(ctx, `self tool ${String(a.name ?? '')}`, () => tryIt(() => {
+          const spec = checkToolSpec({ ...a, kind: 'self' }, deps.known?.() ?? []);
+          ext().add({ kind: 'tool', name: spec.name, status: 'on', spec: spec as unknown as Record<string, unknown>, by: 'agent', ...(typeof a.why === 'string' ? { why: a.why.slice(0, 300) } : {}) });
+          log('planted', `made self-editing tool ${spec.name} (${spec.change})`);
+          return `Made the self-editing tool ${spec.name}. Calling it asks for a change that is measured before it is kept.`;
         }));
       },
     },
