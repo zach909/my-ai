@@ -28,6 +28,15 @@ import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
 import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
 import { loopFor } from "./loop-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
+import { applyReplyEdits, liveEditOn, EDIT_RULES } from "../live-unzip.js";
+
+/** With NEUROCLAW_LIVE_EDIT=on the AI may change what it already wrote (live-unzip.ts LiveReply); the reply sent has its edits made. */
+const finish = (text: string): string => (liveEditOn() ? applyReplyEdits(cleanReply(text)) : cleanReply(text));
+const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
+  if (!liveEditOn()) return turns;
+  const i = turns.findIndex((t) => t.role === "system");
+  return i >= 0 ? turns.map((t, k) => (k === i ? { ...t, content: `${t.content}\n\n${EDIT_RULES}` } : t)) : [{ role: "system", content: EDIT_RULES }, ...turns];
+};
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -76,7 +85,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         const t0 = Date.now(), dec = new TextDecoder();
         let chunks = 0;
         const zk = openZipKimi(model, modelDir);
-        const prompt = chatBytes(flattenToolTurns(msg.turns as ChatTurn[]));
+        const prompt = chatBytes(flattenToolTurns(withEditRules(msg.turns as ChatTurn[])));
         const ro = {
           maxBytes: (o.maxTokens ?? 300) * 4,
           temperature: o.temperature,
@@ -93,20 +102,21 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         if (thinkingOn()) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
         else out = zk.reply(prompt, ro);
         const text = new TextDecoder().decode(out);
-        parentPort!.postMessage({ type: "done", id, result: { text: cleanReply(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
-        if (remember) rememberAfterChat(msg.turns as ChatTurn[], cleanReply(text));
+        parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
+        if (remember) rememberAfterChat(msg.turns as ChatTurn[], finish(text));
         return;
       }
       const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
-      const ids = own ? own.call(model, flattenToolTurns(msg.turns as ChatTurn[])) : chatIds(model.pieces, msg.turns as ChatTurn[], { think: o.think });
+      const turns = withEditRules(msg.turns as ChatTurn[]);
+      const ids = own ? own.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think });
       const result = model.generate(ids, {
         ...o,
         loop: loopFor(modelDir),
         onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
         shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
       });
-      parentPort!.postMessage({ type: "done", id, result: { ...result, text: cleanReply(result.text) } });
-      if (remember) rememberAfterChat(msg.turns as ChatTurn[], cleanReply(result.text));
+      parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
+      if (remember) rememberAfterChat(msg.turns as ChatTurn[], finish(result.text));
       return;
     }
     if (msg.type === "score") {
