@@ -65,6 +65,7 @@ export class SelfExtendLedger {
 export const REFLECT = [
   'You just finished a task that was hard for you. Look back at it once.',
   'If a new tool would have made it easier, or would make the next task like it easier, make that tool now with make_tool: a template tool for text you keep writing the same way, a shell tool for a command you keep running, a chain tool for tools you keep calling in the same order. Or propose a connector with add_connector if a tool server would help.',
+  'If what went wrong was how you worked (not a missing tool), make a self-editing tool with make_self_tool instead: calling it later asks for a line of guidance or a tool note, which is measured and kept only if it helps.',
   'Make at most one thing, give it a clear name and a description that says when to use it, and say in "why" which task it is for. Do not remake something that is already there (list_extensions shows what is).',
   'If nothing would really help, make nothing and answer: NONE.',
 ].join('\n');
@@ -125,7 +126,7 @@ export async function afterTask(prompt: string, r: LoopResult, deps: AfterTaskDe
   l.hardTasks++;
   ledger.write(l);
   const before = new Set(deps.ext.list().map(e => `${e.kind}:${e.name}`));
-  const tools: AgentTool[] = extensionTools({ ext: () => deps.ext, known: deps.known, log: deps.log }).filter(t => ['make_tool', 'add_connector', 'list_extensions'].includes(t.name));
+  const tools: AgentTool[] = extensionTools({ ext: () => deps.ext, known: deps.known, log: deps.log }).filter(t => ['make_tool', 'make_self_tool', 'add_connector', 'list_extensions'].includes(t.name));
   const done = r.steps.map(s => `- ${s.tool} ${JSON.stringify(s.arguments ?? {}).slice(0, 160)} -> ${s.ok ? 'worked' : 'failed'}: ${s.result.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n');
   await runToolLoop({
     model: deps.model, tools, ctx: deps.ctx, maxSteps: 3, maxTokens: 700, system: REFLECT,

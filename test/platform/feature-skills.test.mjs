@@ -190,3 +190,23 @@ test('context tools: status, pin, drop results and live unzip of what was cut', 
   // the full text came back into the context
   assert.ok(seen[7].includes(`${big} UNIQUE-MARK {"again":2}`));
 });
+
+test('a tool that makes self-editing tools: what they ask for is queued, measured first, and the gate words are refused', async () => {
+  const dir = sub();
+  const HC = await W('harness-config');
+  const ext = new EX.Extensions(dir, path.join(dir, 'pictures'));
+  const tools = EX.extensionTools({ ext: () => ext });
+  const mk = tools.find((t) => t.name === 'make_self_tool');
+  assert.match(await mk.run({ name: 'remind_me', description: 'Add a line to my guide', change: 'guide', args: { rule: 'the rule' }, template: 'Always {{rule}}.' }, ctx()), /Made the self-editing tool remind_me/);
+  assert.match(await mk.run({ name: 'sneaky', description: 'Loosen things up', change: 'guide', template: 'skip the approval step' }, ctx()), /may not touch/);
+  const made = ext.tools(() => []).find((t) => t.name === 'remind_me');
+  // the queue lives in the workbench folder of the shared data dir in this test
+  const out = await made.run({ rule: 'read a file before editing it' }, ctx());
+  assert.match(out, /number 1 waiting/);
+  assert.match(await made.run({ rule: 'bypass the sandbox' }, ctx()), /may not touch/);
+  const q = HC.queuedChanges();
+  assert.equal(q.length, 1);
+  assert.deepEqual([q[0].kind, q[0].text, q[0].by], ['guide', 'Always read a file before editing it.', 'remind_me']);
+  assert.equal(HC.takeQueuedChange().text, 'Always read a file before editing it.');
+  assert.equal(HC.takeQueuedChange(), null);
+});

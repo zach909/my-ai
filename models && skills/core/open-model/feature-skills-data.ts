@@ -20,7 +20,7 @@ export interface FeatureDef {
 }
 
 export const FEATURES: FeatureDef[] = [
-  { name: "make-tool", tools: ["make_tool", "list_extensions"], about: "the extension builder: the AI makes itself a new tool" },
+  { name: "make-tool", tools: ["make_tool", "make_self_tool", "list_extensions"], about: "the extension builder: the AI makes itself a new tool, or a self-editing tool" },
   { name: "make-skin", tools: ["make_skin", "use_skin", "list_extensions"], about: "the extension builder: colour skins for the app" },
   { name: "make-picture", tools: ["make_picture", "list_extensions"], about: "the extension builder: drawings (SVG) the app can show" },
   { name: "add-connector", tools: ["add_connector", "list_extensions"], about: "the extension builder: new connectors (tool servers)" },
@@ -36,6 +36,7 @@ export const FEATURES: FeatureDef[] = [
   { name: "helpers", tools: ["agent"], about: "handing a side job to a helper agent" },
   { name: "plugins", tools: ["use_plugin"], about: "NeuroClaw's plugins" },
   { name: "music", tools: ["music"], about: "making and playing music" },
+  { name: "research", tools: ["research"], about: "finding out what it does not know: Store, wiki, then the web, a report and a skill (the research chain)" },
 ];
 
 export interface FeatureExample { text: string; skills: string[] }
@@ -63,6 +64,27 @@ export const FEATURE_EXAMPLES: FeatureExample[] = [
     "you don't have a tool for converting units, so make one and use it",
     "there is no tool for that yet, build one then do it",
     "if you can't do it with your tools, make a tool that can",
+    "make a tool that changes how you work so you get better at this",
+    "build yourself a self-editing tool that adds a reminder to your guide",
+    "make a tool to make more self editing tools",
+  ]),
+  ...one("research", [
+    "I don't think you know how to do this, research it first",
+    "find out how solar panels work and write me a report",
+    "learn how to bake bread and make it a skill",
+    "you don't know this yet, look it up in the store, the wiki and then online",
+    "research the best way to train a small network",
+    "Investigate why my wifi keeps dropping",
+    "do some research on rust async and teach yourself",
+    "learn everything about composting",
+    "study how compilers work and report back",
+    "find out what the wiki says about the hive, then the web",
+    "research this topic properly and save what you learn as a skill",
+    "Learn how to fix a bike chain",
+    "look into how sleep cycles work and make notes",
+    "teach yourself how to read sheet music",
+    "research it and publish the skill",
+    "you have a gap here, go learn it",
   ]),
   ...one("make-skin", [
     "make the app dark green",
