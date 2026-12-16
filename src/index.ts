@@ -586,6 +586,9 @@ export class NeuroclawSystem {
       },
     });
     if (!process.env.VITEST) this.restoreResearcher();
+    // The research skill (open-model/research-skill.ts, NEUROCLAW_RESEARCH_SKILL=on): when Kimi's research neuron opens
+    // on a question, this researcher looks it up (memory, and the owner's SearXNG) before Kimi answers. Nothing learned.
+    this.llm.setResearchHook?.(async (question) => (await this.investigate(question, { web: true, learn: false, askedBy: "person" }))?.investigation ?? null);
     if (!process.env.VITEST) {
       // The referee's shelf is kept on disk, so a claim held for checking survives a restart, and it is judged
       // again on a timer: what has since been corroborated is learned, what is now refuted is dropped.

@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { isModelFolder } from "./text-weights.js";
 import type { ChatTurn } from "./chat-format.js";
+import { researchSkillOn } from "./research-skill.js";
 
 export interface CatalogEntry {
   id: string;
@@ -364,6 +365,19 @@ export class OpenBrain {
   makeNetSkill(name: string, notes: string[], about = "", onLog?: (t: string) => void): Promise<NetSkillResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const run = () => this.call<NetSkillResult>({ type: "netskill-make", name, about, notes }, onLog);
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
+  /**
+   * The research skill (research-skill.ts): Kimi reads the question and one
+   * neuron on its state says whether to look it up. Null when the skill is
+   * off, not taught yet, or the model is not ready.
+   */
+  researchCheck(question: string): Promise<{ p: number; fire: boolean } | null> {
+    if (!this.ready || !researchSkillOn()) return Promise.resolve(null);
+    const run = () => this.call<{ p: number; fire: boolean } | null>({ type: "research-check", question });
     const p = this.queue.then(run, run);
     this.queue = p.catch(() => undefined);
     return p;

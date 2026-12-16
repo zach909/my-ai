@@ -21,6 +21,7 @@ import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
 // No tokenizer: text is its UTF-8 bytes, the same thing the Zip Loop
 // streams. The trainer (character-level n-gram/embedding tables) keeps ids
@@ -114,6 +115,13 @@ export class NeuroclawLLM {
     toolLoop = null;
     setToolLoop(fn) {
         this.toolLoop = typeof fn === "function" ? fn : null;
+    }
+    /** The researcher for the research skill (set by the system: NeuroclawSystem.investigate), or null. */
+    researchHook = null;
+    /** What the research skill did for the last reply: its p, and the investigation when it opened. */
+    lastResearch = null;
+    setResearchHook(fn) {
+        this.researchHook = typeof fn === "function" ? fn : null;
     }
     selfExtensionsDir;
     bundledExtensionsDir;
@@ -592,6 +600,30 @@ export class NeuroclawLLM {
         if (notes.length)
             system.push(`Things you remember that may help:\n${notes.map((n) => `- ${n.slice(0, 300)}`).join("\n")}`);
         const effort = typeof options.effort === "number" ? options.effort : 50;
+        // The research skill (core/open-model/research-skill.ts, NEUROCLAW_RESEARCH_SKILL=on): Kimi reads the question,
+        // one neuron on its state says whether to look it up; if so the researcher runs and its findings, with
+        // numbered sources, go to Kimi as a note before it answers. Anything wrong: Kimi answers on its own.
+        this.lastResearch = null;
+        if (researchSkillOn() && this.researchHook) {
+            try {
+                const check = await brain.researchCheck(String(prompt));
+                if (check) {
+                    this.lastResearch = { p: check.p, opened: check.fire, investigation: null };
+                    if (check.fire) {
+                        const found = await this.researchHook(String(prompt));
+                        if (found) {
+                            this.lastResearch.investigation = { id: found.id, question: found.question, conclusion: found.conclusion, sources: found.sources };
+                            system.push(findingsNote(found));
+                            // NEUROCLAW_RESEARCH_GROW=on: what held up grows a net skill of its own (kept only if it helps).
+                            const notes = growNotes(found);
+                            if (researchGrowOn() && notes.length >= 2)
+                                void brain.makeNetSkill(`research ${String(found.topic || found.question).slice(0, 40)}`, notes, `found by research: ${String(found.question).slice(0, 120)}`).catch(() => null);
+                        }
+                    }
+                }
+            }
+            catch { /* Kimi answers without research */ }
+        }
         // Things the person says about themselves are kept; enough of them and the model grows a net skill from them.
         brain.noticeMessage(String(prompt));
         this.lastToolRun = null;
