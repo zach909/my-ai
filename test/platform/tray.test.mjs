@@ -8,8 +8,11 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { Bus, decodeMessage, encodeMessage, messageLength, splitSignature, variant, TYPE } from '../../scripts/tray/dbus.mjs';
-import { drawIcon, ringOutline, toArgb } from '../../scripts/tray/icon.mjs';
-import { describeStatus, menuItems, startTray } from '../../scripts/tray/tray.mjs';
+import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { drawIcon, encodePng, ringOutline, toArgb } from '../../scripts/tray/icon.mjs';
+import { describeStatus, menuItems, startTray, installGnomeExtension } from '../../scripts/tray/tray.mjs';
+import { GNOME_UUID, gnomeExtensionFiles } from '../../scripts/tray/gnome-extension.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 
@@ -48,6 +51,7 @@ test('the icon is the ring, readable on light and dark panels, with a dot only w
   assert.ok(at(dotted, 17, 4)[3] > 200 && at(dotted, 17, 4)[0] > 230, 'the dot is drawn top right, white');
   assert.notDeepEqual(at(plain, 17, 4), at(dotted, 17, 4));
   for (let i = 0; i < plain.length; i += 4) if (plain[i + 3] > 128) assert.ok(Math.abs(plain[i] - plain[i + 2]) < 4, 'grey only: no orange, no blue');
+  assert.deepEqual([...encodePng(22, plain).subarray(1, 4)], [0x50, 0x4e, 0x47]);
   const argb = toArgb(plain);
   assert.equal(argb[1], plain[0]); assert.equal(argb[0], plain[3]);
   assert.ok(ringOutline('/no/such/file.svg').length > 50, 'a circle when the logo is missing');
@@ -66,6 +70,31 @@ test('the menu says what is going on and offers the actions', () => {
   assert.equal(menuItems(describeStatus({ starting: true })).find((i) => i.action === 'popup').enabled, false, 'no popup before the engine is up');
   assert.equal(describeStatus({ failed: 'exit 1' }).state, 'error');
   assert.equal(menuItems({ hidden: true }).find((i) => i.action === 'open').label, 'Show NeuroClaw');
+});
+
+test('the GNOME extension comes in the form each GNOME loads and is only written where asked', () => {
+  const modern = gnomeExtensionFiles(47);
+  assert.match(modern['extension.js'], /export default class/);
+  assert.ok(JSON.parse(modern['metadata.json'])['shell-version'].includes('47'));
+  const old = gnomeExtensionFiles(43);
+  assert.match(old['extension.js'], /imports\.gi/);
+  assert.doesNotMatch(old['extension.js'], /^import /m);
+  assert.ok(JSON.parse(old['metadata.json'])['shell-version'].includes('43'));
+  for (const f of [modern, old]) assert.doesNotMatch(f['extension.js'], /xdg-open|firefox|chrom/i, 'it opens no browser');
+
+  const home = mkdtempSync(path.join(tmpdir(), 'nc-gnome-'));
+  try {
+    const calls = [];
+    const run = (cmd, args) => { calls.push([cmd, ...args]); return cmd === 'gsettings' && args[0] === 'get' ? { status: 0, stdout: "['other@x.org']\n" } : { status: 0, stdout: '' }; };
+    const r = installGnomeExtension({ env: {}, version: 46, home, run });
+    assert.equal(r.ok, true);
+    assert.ok(existsSync(path.join(r.dir, 'extension.js')));
+    assert.equal(JSON.parse(readFileSync(path.join(r.dir, 'metadata.json'), 'utf8')).uuid, GNOME_UUID);
+    const set = calls.find((c) => c[0] === 'gsettings' && c[1] === 'set');
+    assert.equal(set[4], `['other@x.org', '${GNOME_UUID}']`, 'the other extensions stay on');
+    assert.match(r.note, /sign out/);
+    assert.equal(installGnomeExtension({ env: { NEUROCLAW_TRAY_GNOME: '0' }, home, run }).ok, false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 const hasDaemon = spawnSync('dbus-daemon', ['--version'], { stdio: 'ignore' }).status === 0;
@@ -118,19 +147,29 @@ test('on a real session bus: registers with the tray, serves its menu, and click
   }
 });
 
-test('plain GNOME (no tray) says how to get one', { skip: !hasDaemon && 'no dbus-daemon here' }, async () => {
+test('plain GNOME (no tray): the extension is written and reads the menu over io.neuroclaw.Tray', { skip: !hasDaemon && 'no dbus-daemon here' }, async () => {
   const daemon = spawn('dbus-daemon', ['--session', '--nofork', '--print-address'], { stdio: ['ignore', 'pipe', 'ignore'] });
   const address = await new Promise((resolve) => daemon.stdout.once('data', (d) => resolve(String(d).trim())));
   const saved = process.env.DBUS_SESSION_BUS_ADDRESS;
   process.env.DBUS_SESSION_BUS_ADDRESS = address;
-  let tray;
+  const home = mkdtempSync(path.join(tmpdir(), 'nc-gnome-bus-'));
+  let tray; let reader;
   try {
-    tray = await startTray({ env: { XDG_CURRENT_DESKTOP: 'GNOME' } });
-    assert.equal(tray.backend, 'none');
-    assert.match(tray.reason, /AppIndicator/);
+    const actions = [];
+    tray = await startTray({ env: { XDG_CURRENT_DESKTOP: 'GNOME', XDG_DATA_HOME: path.join(home, 'share') }, dataDir: path.join(home, 'data'), run: () => ({ status: 1, stdout: '' }), onAction: (a) => actions.push(a) });
+    assert.equal(tray.backend, 'gnome-extension');
+    assert.ok(existsSync(path.join(home, 'share', 'gnome-shell', 'extensions', GNOME_UUID, 'extension.js')));
+    reader = await Bus.connect();
+    const [json] = await reader.call({ destination: 'io.neuroclaw.Tray', path: '/io/neuroclaw/Tray', interface: 'io.neuroclaw.Tray', member: 'GetState' });
+    const state = JSON.parse(json);
+    assert.ok(existsSync(state.icon), 'the PNG for GNOME is written');
+    assert.ok(state.items.some((i) => i.label === 'Quit NeuroClaw'));
+    await reader.call({ destination: 'io.neuroclaw.Tray', path: '/io/neuroclaw/Tray', interface: 'io.neuroclaw.Tray', member: 'Click', signature: 'i', body: [10] });
+    assert.deepEqual(actions, ['open']);
   } finally {
-    tray?.close(); daemon.kill();
+    tray?.close(); reader?.close(); daemon.kill();
     if (saved === undefined) delete process.env.DBUS_SESSION_BUS_ADDRESS; else process.env.DBUS_SESSION_BUS_ADDRESS = saved;
+    rmSync(home, { recursive: true, force: true });
   }
 });
 
