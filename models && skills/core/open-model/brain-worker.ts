@@ -10,6 +10,8 @@
  *               { type: "netskills", id }                          list them
  *               { type: "netskill-switch", id, name, enabled }
  *               { type: "shared-receive", id, model }                skills others shared on GitHub, checked here first
+ *               { type: "feature-tools", id, text, names }         the feature net skills pick the tools to offer (feature-skills.ts)
+ *               { type: "feature-grow", id, name, tools, about, examples }   a made tool grows a feature skill
  * Messages out: { type: "loaded", info } | { type: "text", id, text }
  *               { type: "done", id, result } | { type: "error", id?, message }
  *
@@ -27,6 +29,9 @@ import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
 import { loopFor } from "./loop-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
+import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
 let model: OpenModel | null = null;
@@ -113,6 +118,27 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       receiveSharedSkills(model, modelDir, msg.model as string, { log: (line) => parentPort!.postMessage({ type: "text", id, text: line + "\n" }) })
         .then((result) => parentPort!.postMessage({ type: "done", id, result }))
         .catch((err) => parentPort!.postMessage({ type: "error", id, message: err instanceof Error ? err.message : String(err) }));
+      return;
+    }
+    if (msg.type === "feature-tools") {
+      // Only with NEUROCLAW_FEATURE_SKILLS=on and skills taught on this model; otherwise every tool is offered (null).
+      const fs = featureSkillsOn() ? loadFeatureSkills(modelDir) : null;
+      const names = msg.names as string[];
+      if (!fs || fs.source !== "kimi") { parentPort!.postMessage({ type: "done", id: msg.id, result: null }); return; }
+      const woke = fs.wake(requestFeatures(model as unknown as StateModel, String(msg.text ?? "").slice(0, 2000)));
+      parentPort!.postMessage({ type: "done", id: msg.id, result: { woke, tools: fs.toolsFor(woke, names) } });
+      return;
+    }
+    if (msg.type === "feature-grow") {
+      // A tool the AI made grows a skill: untaught (always awake) until the next teaching run; its examples are kept for that run.
+      const file = featureSkillsFile(modelDir);
+      const name = `made-${String(msg.name).replace(/_/g, "-")}`;
+      const fs = loadFeatureSkills(modelDir);
+      let grew = false;
+      if (fs) { grew = fs.grow({ name, tools: [String(msg.name)], about: String(msg.about ?? "") }); if (grew) saveFeatureSkills(modelDir, fs); }
+      mkdirSync(path.dirname(file), { recursive: true });
+      appendFileSync(path.join(path.dirname(file), "made-tools.jsonl"), JSON.stringify({ name: msg.name, description: msg.about, examples: msg.examples }) + "\n");
+      parentPort!.postMessage({ type: "done", id: msg.id, result: { grew, skill: name } });
       return;
     }
     if (msg.type === "netskills") {

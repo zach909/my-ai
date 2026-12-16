@@ -369,6 +369,24 @@ export class OpenBrain {
     return p;
   }
 
+  /**
+   * The feature net skills (feature-skills.ts): which of these tools to offer for a request. null when they are off
+   * or not taught on this model (every tool is offered then).
+   */
+  featureTools(text: string, names: string[]): Promise<{ woke: string[]; tools: string[] } | null> {
+    if (!this.ready) return Promise.resolve(null);
+    const run = () => this.call<{ woke: string[]; tools: string[] } | null>({ type: "feature-tools", text, names });
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
+  /** A tool the AI made grows a feature skill of its own. */
+  growFeatureSkill(tool: { name: string; description: string; examples: string[] }): Promise<{ grew: boolean; skill: string }> {
+    if (!this.ready) return Promise.reject(new Error("open model is not ready"));
+    return this.call({ type: "feature-grow", name: tool.name, about: tool.description, examples: tool.examples });
+  }
+
   netSkills(): Promise<Array<Record<string, unknown>>> {
     if (!this.ready) return Promise.resolve([]);
     return this.call({ type: "netskills" });

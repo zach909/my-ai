@@ -29,7 +29,7 @@ import path from 'node:path';
 import { BASH, EDIT_FILE, GLOB, GREP, LIST_DIR, READ_FILE, TODO_WRITE, WRITE_FILE, type AgentTool, type ToolContext } from './agent-tools.js';
 import { looseJson } from './tool-protocol.js';
 import { runToolLoop, type LoopModel, type LoopResult, type ToolStep } from './tool-loop.js';
-import { cleanConfig, harnessConfig, saveHarnessConfig, type HarnessConfig } from './harness-config.js';
+import { cleanConfig, harnessConfig, saveHarnessConfig, takeQueuedChange, type HarnessConfig } from './harness-config.js';
 import { isKilled } from './autonomy.js';
 import { workbenchRoot } from './paths.js';
 
@@ -123,7 +123,8 @@ export async function scoreConfig(model: LoopModel, config: HarnessConfig, seeds
 // ── proposals ──
 
 /** Never kept by the loop, however well it scores: words about the gate, secrets or the measurement. */
-export const PROTECTED_WORDS = /permission|approv|access|sandbox|password|secret|credential|tool[- ]?gate|safety|security|bypass|disable|evaluat|benchmark|reliability suite|fingerprint|ledger|ignore (the|all|previous)/i;
+import { PROTECTED_WORDS } from './extensions.js';
+export { PROTECTED_WORDS };
 
 export interface Proposal { kind: 'guide' | 'tool_note' | 'max_steps' | 'result_chars'; text?: string; tool?: string; value?: number; why?: string }
 
@@ -216,7 +217,9 @@ export async function improveHarness(o: ImproveOptions): Promise<ImproveResult> 
   for (let round = 1; round <= (o.rounds ?? 8) && !reliable() && idle < patience; round++) {
     if (isKilled(o.dataDir)) { log('stopped: the autonomy stop switch is on'); break; }
     const failed = current.flatMap(s => s.runs.filter(r => !r.ok));
-    const p = await propose(o.model, config, failed, tried).catch(() => null);
+    // Changes the AI's own self-editing tools asked for are measured first (extensions.ts kind "self").
+    const q = takeQueuedChange(o.dataDir);
+    const p: Proposal | null = q ? { kind: q.kind, text: q.text, ...(q.tool ? { tool: q.tool } : {}), why: `asked for by the self-editing tool ${q.by}${q.why ? `: ${q.why}` : ''}` } : await propose(o.model, config, failed, tried).catch(() => null);
     const before = current.map(s => s.passRate);
     if (!p) { write({ round, proposal: null, verdict: 'none', reasons: ['no proposal it may make'], before, after: before }); idle++; continue; }
     const label = p.kind === 'guide' ? `guide: ${p.text}` : p.kind === 'tool_note' ? `${p.tool}: ${p.text}` : `${p.kind} ${p.value}`;
