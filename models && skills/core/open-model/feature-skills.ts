@@ -69,12 +69,51 @@ export function stateFeatures(states: Float32Array[]): Float32Array {
 }
 
 /** What a model needs to give the skills: its state for each piece of a request, in its own chat format. */
-export interface StateModel { hiddenStates(ids: number[]): Float32Array[]; chatIds?(turns: Array<{ role: string; content: string }>): number[] }
+export interface StateModel {
+  hiddenStates(ids: number[]): Float32Array[];
+  chatIds?(turns: Array<{ role: string; content: string }>): number[];
+  /** Kimi: the states of `rest` after `opening`, reading the opening only once for many requests, through `upTo` layers. */
+  hiddenStatesAfter?(opening: number[], rest: number[], upTo?: number): Float32Array[];
+  readonly layerCount?: number;
+}
 
-/** The skills' input for one request: the user's message in the model's own chat format, read by the model. */
-export function requestFeatures(model: StateModel, text: string): Float32Array {
+/**
+ * The layer the skills read Kimi's state at: a third of the way up by default (NEUROCLAW_FEATURE_LAYER sets it; 0 =
+ * the final state). Deciding which feature a request needs does not take the whole model, and the islands of the
+ * first third fit in memory, so a read costs a fraction of a full one.
+ */
+export function featureLayer(model: StateModel, env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NEUROCLAW_FEATURE_LAYER);
+  if (env.NEUROCLAW_FEATURE_LAYER !== undefined && env.NEUROCLAW_FEATURE_LAYER !== "" && Number.isInteger(n) && n >= 0) return n;
+  return model.layerCount && model.hiddenStatesAfter ? Math.ceil(model.layerCount / 3) : 0;
+}
+
+const openings = new WeakMap<object, number[]>();
+/** The pieces every request starts with in this model's chat format (the same for every message). */
+function chatOpening(model: StateModel): number[] {
+  let o = openings.get(model);
+  if (!o) {
+    const a = model.chatIds!([{ role: "user", content: "a" }]), b = model.chatIds!([{ role: "user", content: "b" }]);
+    let n = 0;
+    while (n < a.length && n < b.length && a[n] === b[n]) n++;
+    o = a.slice(0, n);
+    openings.set(model, o);
+  }
+  return o;
+}
+
+/**
+ * The skills' input for one request: the user's message in the model's own chat format, read by the model. Only the
+ * request's own pieces (and the end of its turn) count: the chat opening is the same for every message.
+ */
+export function requestFeatures(model: StateModel, text: string, layer = 0): Float32Array {
   if (!model.chatIds) throw new Error("this model has no chat format");
-  return stateFeatures(model.hiddenStates(model.chatIds([{ role: "user", content: text }])));
+  const ids = model.chatIds([{ role: "user", content: text }]);
+  const opening = chatOpening(model);
+  const same = opening.length < ids.length && opening.every((v, i) => ids[i] === v);
+  if (same && model.hiddenStatesAfter) return stateFeatures(model.hiddenStatesAfter(opening, ids.slice(opening.length), layer > 0 ? layer : Infinity));
+  const states = model.hiddenStates(ids);
+  return stateFeatures(same ? states.slice(opening.length) : states);
 }
 
 /**
@@ -100,6 +139,8 @@ export interface SkillRow extends FeatureDef { threshold: number; taught: boolea
 
 export class FeatureSkills {
   /** w: one row of input weights per skill; c: skill-to-skill connections (row = listener). */
+  /** The layer of the model the skills read (0 = its final state). */
+  layer = 0;
   constructor(public skills: SkillRow[], public inputs: number, public w: Float32Array[], public b: Float32Array, public c: Float32Array[], public source = "kimi") {}
 
   static blank(defs: FeatureDef[], inputs: number, source = "kimi"): FeatureSkills {
@@ -160,7 +201,7 @@ export class FeatureSkills {
       "# NeuroClaw's features as net skills (feature-skills.ts). Each skill: wake = sigmoid(bias + weights . f + sum_j connect_j * own_j) >= threshold,",
       "# where f = Kimi's rms-scaled state after the request then its mean state, and own_j = sigmoid(bias_j + weights_j . f) of skill j.",
       about ? `# ${about}` : "",
-      `inputs ${this.inputs}`, `source ${this.source}`, `skills ${this.skills.length}`,
+      `inputs ${this.inputs}`, `source ${this.source}`, `layer ${this.layer}`, `skills ${this.skills.length}`,
     ];
     this.skills.forEach((s, i) => {
       lines.push(`skill ${s.name}`, `about ${s.about}`, `tools ${s.tools.join(" ")}`, `taught ${s.taught}`, `threshold ${+s.threshold.toFixed(4)}`, `bias ${+this.b[i].toPrecision(6)}`,
@@ -192,7 +233,9 @@ export class FeatureSkills {
     flush();
     if (!inputs || skills.length !== n) throw new Error("the feature skills file is damaged");
     const fixed = c.map((r) => { const o = new Float32Array(n); o.set(r.subarray(0, n)); return o; });
-    return new FeatureSkills(skills, inputs, w, Float32Array.from(b), fixed, head("source") || "kimi");
+    const fs = new FeatureSkills(skills, inputs, w, Float32Array.from(b), fixed, head("source") || "kimi");
+    fs.layer = Number(head("layer")) || 0;
+    return fs;
   }
 }
 
@@ -360,7 +403,7 @@ export function featurePickerFor(modelDir: string): ((model: StateModel, text: s
   if (!featureSkillsOn()) return null;
   const fs = loadFeatureSkills(modelDir);
   if (!fs || fs.source !== "kimi") return null;
-  return (model, text) => fs.wake(requestFeatures(model, text));
+  return (model, text) => fs.wake(requestFeatures(model, text, fs.layer));
 }
 
 /** Default definitions plus any made tools, as skills. */

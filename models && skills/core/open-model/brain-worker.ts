@@ -125,7 +125,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       const fs = featureSkillsOn() ? loadFeatureSkills(modelDir) : null;
       const names = msg.names as string[];
       if (!fs || fs.source !== "kimi") { parentPort!.postMessage({ type: "done", id: msg.id, result: null }); return; }
-      const woke = fs.wake(requestFeatures(model as unknown as StateModel, String(msg.text ?? "").slice(0, 2000)));
+      const woke = fs.wake(requestFeatures(model as unknown as StateModel, String(msg.text ?? "").slice(0, 2000), fs.layer));
       parentPort!.postMessage({ type: "done", id: msg.id, result: { woke, tools: fs.toolsFor(woke, names) } });
       return;
     }

@@ -247,11 +247,15 @@ if (cmd === 'status') {
   const defs = F.defsWithMadeTools(made);
   const { train, heldOut } = F.splitExamples([...F.FEATURE_EXAMPLES, ...F.madeToolExamples(made)]);
   const cache = cacheFile && existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
+  const layer = F.featureLayer(model);
+  if (cache.__layer !== undefined && cache.__layer !== layer) { log(`the cache was read at layer ${cache.__layer}; starting again`); for (const k of Object.keys(cache)) delete cache[k]; }
+  cache.__layer = layer;
+  log(`reading each request at layer ${layer || 'final'}${model.layerCount ? ` of ${model.layerCount}` : ''}`);
   const t0 = Date.now();
   let done = 0;
   const kimiFeatures = (e) => {
     if (!cache[e.text]) {
-      cache[e.text] = Array.from(F.requestFeatures(model, e.text));
+      cache[e.text] = Array.from(F.requestFeatures(model, e.text, layer));
       done++;
       if (done % 20 === 0) { log(`read ${done} requests (${((Date.now() - t0) / 1000 / done).toFixed(1)} s each)`); if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache)); }
     }
@@ -261,6 +265,7 @@ if (cmd === 'status') {
   if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache));
   log(`read ${train.length + heldOut.length} requests in ${((Date.now() - t0) / 60000).toFixed(1)} min`);
   const k = F.teachFeatureSkills(defs, kTrain, { log });
+  k.skills.layer = layer;
   const byte = (e) => ({ f: F.byteFeatures(e.text), skills: e.skills, text: e.text });
   const b = F.teachFeatureSkills(defs, train.map(byte), {});
   const kr = F.scoreFeatureSkills(k.skills, kHeld), br = F.scoreFeatureSkills(b.skills, heldOut.map(byte));
