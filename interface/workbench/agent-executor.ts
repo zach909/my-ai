@@ -113,7 +113,6 @@ export function gateApprover(gate: () => Pick<ToolGate, 'checkAsync' | 'get' | '
   };
 }
 
-/** Every tool for one job: the built-in ones, use_plugin when plugins are reachable, and the tool servers' tools. */
 /**
  * Look something up the way the research skill does (research-chain.ts): a skill it already has, else learn the task
  * (report + skill), else investigate; the Store and wiki before the internet. Offered only when the system set it up.
@@ -134,12 +133,12 @@ export const RESEARCH_TOOL: AgentTool = {
   },
 };
 
+/** Every tool for one job: the built-in ones, use_plugin when plugins are reachable, and the tool servers' tools. */
 export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: PluginAccess | null): Promise<AgentTool[]> {
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : [])];
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools()];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : [])];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }

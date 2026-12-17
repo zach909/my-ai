@@ -140,6 +140,8 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       const { states, from } = questionStates(model as unknown as Parameters<typeof questionStates>[0], String(msg.question ?? "").slice(0, 2000));
       const p = skill.p(states, from);
       parentPort!.postMessage({ type: "done", id: msg.id, result: { p, fire: p >= skill.threshold } });
+      return;
+    }
     if (msg.type === "feature-tools") {
       // Only with NEUROCLAW_FEATURE_SKILLS=on and skills taught on this model; otherwise every tool is offered (null).
       const fs = featureSkillsOn() ? loadFeatureSkills(modelDir) : null;

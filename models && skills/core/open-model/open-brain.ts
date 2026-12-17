@@ -378,6 +378,12 @@ export class OpenBrain {
   researchCheck(question: string): Promise<{ p: number; fire: boolean } | null> {
     if (!this.ready || !researchSkillOn()) return Promise.resolve(null);
     const run = () => this.call<{ p: number; fire: boolean } | null>({ type: "research-check", question });
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
+  /**
    * The feature net skills (feature-skills.ts): which of these tools to offer for a request. null when they are off
    * or not taught on this model (every tool is offered then).
    */
