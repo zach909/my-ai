@@ -43,7 +43,9 @@ test('skills taught on a model\'s state wake for what they were taught, stay shu
   const r = F.scoreFeatureSkills(skills, lab(heldOut));
   assert.ok(r.found / r.needed > 0.4, F.reportLine(r));
   assert.ok(r.extra / r.chances < 0.15, F.reportLine(r));
+  skills.layer = 9;
   const back = F.FeatureSkills.fromText(skills.toText('test'));
+  assert.equal(back.layer, 9);
   assert.deepEqual(F.scoreFeatureSkills(back, lab(heldOut)).found, r.found);
   // connections are learned between skills that come together
   const i = back.names.indexOf('make-skin'), j = back.names.indexOf('make-picture');

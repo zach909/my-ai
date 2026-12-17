@@ -629,6 +629,10 @@ export class KimiLinearModel {
   }
 
   private capture: Float32Array[] | null = null;
+  /** How many layers Kimi has. */
+  get layerCount(): number { return this.layers.length; }
+  /** Layers a captured read goes through (hiddenStatesAfter's upTo); every layer otherwise. */
+  private layerLimit = Infinity;
 
   /** Run pieces `ids` at positions start.. and return the scores for the next piece (or null). */
   private forward(ids: Array<number | Float32Array>, start: number, wantLogits: boolean): Float32Array | null {
@@ -638,7 +642,8 @@ export class KimiLinearModel {
     const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(mm?.get(id) ?? id, x); return x; });
     // net skills on the input side (the zip translator's "in" half): added to the rows before the first layer
     for (const skill of this.netSkills) if (skill.enabled && skill.side === "in") for (const x of xs) skill.apply(x);
-    for (let l = 0; l < this.layers.length; l++) {
+    const upTo = Math.min(this.layers.length, this.layerLimit);
+    for (let l = 0; l < upTo; l++) {
       const L = this.layers[l];
       const normed = xs.map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, L.inNorm); return v; });
       const a = L.attn.kind === "kda" ? this.kda(L.attn, normed) : this.mla(L.attn, normed, start);
@@ -647,6 +652,7 @@ export class KimiLinearModel {
       const f = L.dense ? this.swiglu(L.dense.gateUp, L.dense.down, normed2) : this.islands(l, L, normed2);
       xs.forEach((x, t) => { const r = f[t]; for (let i = 0; i < c.dim; i++) x[i] += r[i]; });
     }
+    if (upTo < this.layers.length) { if (this.capture) for (const x of xs) this.capture.push(x.slice()); return null; }
     for (const skill of this.netSkills) if (skill.enabled && skill.side !== "in") for (const x of xs) skill.apply(x);
     if (this.capture) for (const x of xs) this.capture.push(x.slice());
     if (!wantLogits) return null;
@@ -802,6 +808,47 @@ export class KimiLinearModel {
       return this.capture;
     } finally {
       this.capture = before;
+    }
+  }
+
+  /** Kimi's state after a fixed opening (the chat format's start), kept so the next text with the same opening reads only its own pieces. */
+  private opening: { ids: number[]; upTo: number; kda: Array<{ state: Float32Array; convHist: Float32Array } | null>; mla: Array<{ lat: Float32Array; rot: Float32Array } | null> } | null = null;
+
+  /**
+   * The final states of `rest`, read after `opening`, without reading the opening again when it is the same as last
+   * time (feature-skills.ts reads every request after the same chat opening). Nearly the same numbers as hiddenStates
+   * on the whole text (measured on Moonlight: 3% relative difference, cosine 0.9999, from reading in other chunks).
+   * upTo: stop after that many layers and give the state there (the islands of the later layers are not read).
+   */
+  hiddenStatesAfter(opening: number[], rest: number[], upTo = Infinity): Float32Array[] {
+    const c = this.config;
+    const same = this.opening && this.opening.upTo === upTo && this.opening.ids.length === opening.length && this.opening.ids.every((v, i) => v === opening[i]);
+    this.resetCache();
+    this.layerLimit = upTo;
+    try {
+      if (!same) {
+        for (let i = 0; i < opening.length; i += PREFILL_CHUNK) this.forward(opening.slice(i, i + PREFILL_CHUNK), i, false);
+        const n = opening.length;
+        this.opening = {
+          ids: opening.slice(), upTo,
+          kda: this.layers.map((L) => (L.attn.kind === "kda" ? { state: L.attn.state.slice(), convHist: L.attn.convHist.slice() } : null)),
+          mla: this.layers.map((L) => (L.attn.kind === "mla" ? { lat: L.attn.lat.slice(0, n * c.kvLora), rot: L.attn.rot.slice(0, n * c.qkRope) } : null)),
+        };
+      } else {
+        const o = this.opening!;
+        this.layers.forEach((L, i) => {
+          const a = L.attn;
+          if (a.kind === "kda") { a.state.set(o.kda[i]!.state); a.convHist.set(o.kda[i]!.convHist); }
+          else { this.ensureMla(a, o.ids.length + rest.length); a.lat.set(o.mla[i]!.lat); a.rot.set(o.mla[i]!.rot); }
+        });
+      }
+      this.capture = [];
+      for (let i = 0; i < rest.length; i += PREFILL_CHUNK) this.forward(rest.slice(i, i + PREFILL_CHUNK), opening.length + i, false);
+      return this.capture;
+    } finally {
+      this.capture = null;
+      this.layerLimit = Infinity;
+      this.resetCache();
     }
   }
 

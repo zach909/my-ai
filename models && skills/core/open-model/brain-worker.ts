@@ -10,6 +10,7 @@
  *               { type: "netskills", id }                          list them
  *               { type: "netskill-switch", id, name, enabled }
  *               { type: "shared-receive", id, model }                skills others shared on GitHub, checked here first
+ *               { type: "research-check", id, question }             the research skill: does this need looking up?
  *               { type: "feature-tools", id, text, names }         the feature net skills pick the tools to offer (feature-skills.ts)
  *               { type: "feature-grow", id, name, tools, about, examples }   a made tool grows a feature skill
  * Messages out: { type: "loaded", info } | { type: "text", id, text }
@@ -27,7 +28,17 @@ import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator
 import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
 import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
 import { loopFor } from "./loop-skill.js";
+import { loadResearchSkill, questionStates } from "./research-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
+import { applyReplyEdits, liveEditOn, EDIT_RULES } from "../live-unzip.js";
+
+/** With NEUROCLAW_LIVE_EDIT=on the AI may change what it already wrote (live-unzip.ts LiveReply); the reply sent has its edits made. */
+const finish = (text: string): string => (liveEditOn() ? applyReplyEdits(cleanReply(text)) : cleanReply(text));
+const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
+  if (!liveEditOn()) return turns;
+  const i = turns.findIndex((t) => t.role === "system");
+  return i >= 0 ? turns.map((t, k) => (k === i ? { ...t, content: `${t.content}\n\n${EDIT_RULES}` } : t)) : [{ role: "system", content: EDIT_RULES }, ...turns];
+};
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -76,7 +87,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         const t0 = Date.now(), dec = new TextDecoder();
         let chunks = 0;
         const zk = openZipKimi(model, modelDir);
-        const prompt = chatBytes(flattenToolTurns(msg.turns as ChatTurn[]));
+        const prompt = chatBytes(flattenToolTurns(withEditRules(msg.turns as ChatTurn[])));
         const ro = {
           maxBytes: (o.maxTokens ?? 300) * 4,
           temperature: o.temperature,
@@ -93,20 +104,21 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         if (thinkingOn()) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
         else out = zk.reply(prompt, ro);
         const text = new TextDecoder().decode(out);
-        parentPort!.postMessage({ type: "done", id, result: { text: cleanReply(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
-        if (remember) rememberAfterChat(msg.turns as ChatTurn[], cleanReply(text));
+        parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
+        if (remember) rememberAfterChat(msg.turns as ChatTurn[], finish(text));
         return;
       }
       const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
-      const ids = own ? own.call(model, flattenToolTurns(msg.turns as ChatTurn[])) : chatIds(model.pieces, msg.turns as ChatTurn[], { think: o.think });
+      const turns = withEditRules(msg.turns as ChatTurn[]);
+      const ids = own ? own.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think });
       const result = model.generate(ids, {
         ...o,
         loop: loopFor(modelDir),
         onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
         shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
       });
-      parentPort!.postMessage({ type: "done", id, result: { ...result, text: cleanReply(result.text) } });
-      if (remember) rememberAfterChat(msg.turns as ChatTurn[], cleanReply(result.text));
+      parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
+      if (remember) rememberAfterChat(msg.turns as ChatTurn[], finish(result.text));
       return;
     }
     if (msg.type === "score") {
@@ -120,12 +132,20 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         .catch((err) => parentPort!.postMessage({ type: "error", id, message: err instanceof Error ? err.message : String(err) }));
       return;
     }
+    if (msg.type === "research-check") {
+      // The research skill (research-skill.ts): one neuron on Kimi's state after reading the question.
+      const skill = loadResearchSkill(modelDir);
+      const own = model as unknown as { chatIds?: (t: ChatTurn[]) => number[] };
+      if (!skill || !own.chatIds || skill.w.length !== model.config.dim) { parentPort!.postMessage({ type: "done", id: msg.id, result: null }); return; }
+      const { states, from } = questionStates(model as unknown as Parameters<typeof questionStates>[0], String(msg.question ?? "").slice(0, 2000));
+      const p = skill.p(states, from);
+      parentPort!.postMessage({ type: "done", id: msg.id, result: { p, fire: p >= skill.threshold } });
     if (msg.type === "feature-tools") {
       // Only with NEUROCLAW_FEATURE_SKILLS=on and skills taught on this model; otherwise every tool is offered (null).
       const fs = featureSkillsOn() ? loadFeatureSkills(modelDir) : null;
       const names = msg.names as string[];
       if (!fs || fs.source !== "kimi") { parentPort!.postMessage({ type: "done", id: msg.id, result: null }); return; }
-      const woke = fs.wake(requestFeatures(model as unknown as StateModel, String(msg.text ?? "").slice(0, 2000)));
+      const woke = fs.wake(requestFeatures(model as unknown as StateModel, String(msg.text ?? "").slice(0, 2000), fs.layer));
       parentPort!.postMessage({ type: "done", id: msg.id, result: { woke, tools: fs.toolsFor(woke, names) } });
       return;
     }

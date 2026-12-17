@@ -32,6 +32,8 @@ import { passwordTools } from './passwords.js';
 import { musicTools } from './music-tool.js';
 import { extensionTools, sharedExtensions } from './extensions.js';
 import { runAutonomously } from '../../models && skills/core/user-context.js';
+import { researchRunner } from '../../models && skills/core/research-chain.js';
+import { findingsNote } from '../../models && skills/core/open-model/research-skill.js';
 import { runToolLoop, toolsUsedLine, type LoopModel, type LoopResult } from './tool-loop.js';
 import { featureSkillsOn } from '../../models && skills/core/open-model/feature-skills.js';
 import { afterTask, selfExtendMode } from './self-extend.js';
@@ -112,10 +114,31 @@ export function gateApprover(gate: () => Pick<ToolGate, 'checkAsync' | 'get' | '
 }
 
 /** Every tool for one job: the built-in ones, use_plugin when plugins are reachable, and the tool servers' tools. */
+/**
+ * Look something up the way the research skill does (research-chain.ts): a skill it already has, else learn the task
+ * (report + skill), else investigate; the Store and wiki before the internet. Offered only when the system set it up.
+ */
+export const RESEARCH_TOOL: AgentTool = {
+  name: 'research', permission: 'research',
+  description: 'Look something up you do not know: uses a skill you already have for it, else researches it (the Store, then the wiki, then memory, then the internet) and, for a how-to, writes a report and makes a skill. Returns what held up, with numbered sources.',
+  parameters: { type: 'object', properties: { question: { type: 'string', description: 'The question, in full.' } }, required: ['question'] },
+  async run(args) {
+    const run = researchRunner();
+    const q = typeof args.question === 'string' ? args.question.trim() : '';
+    if (!run) return '[not done] Research is not available here.';
+    if (!q) return '[not done] Give the question to look up.';
+    const r = await run(q.slice(0, 500));
+    if (!r || !r.findings) return 'Nothing was found (the researcher may be busy with another question).';
+    const made = r.report?.status === 'installed' ? `\nMade the skill "${r.report.skill?.name}" (report /learn-task?id=${r.report.id})${r.published ? ', shared in the Store' : ''}.` : '';
+    return `${r.did === 'used-skill' ? 'Used a skill I already had.\n' : ''}${findingsNote(r.findings)}${made}`;
+  },
+};
+
 export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: PluginAccess | null): Promise<AgentTool[]> {
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : [])];
   let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools()];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }

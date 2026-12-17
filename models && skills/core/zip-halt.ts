@@ -37,6 +37,7 @@
  */
 
 import { gzipSync, gunzipSync } from "node:zlib";
+import { LiveUnzip, liveUnzipOn, type LiveEvent } from "./live-unzip.js";
 
 /**
  * The folders the network sees, on the way in and on the way out.
@@ -260,6 +261,11 @@ export interface HaltConfig {
    * Ignored by the synchronous run, which cannot yield to be interrupted.
    */
   deadline?: number;
+  /**
+   * Live unzip (live-unzip.ts, NEUROCLAW_LIVE_UNZIP=on): called with each file of the reply the moment its last byte
+   * has arrived, and with each edit (a path written again), while the network is still writing the rest.
+   */
+  onLive?: (e: LiveEvent) => void;
 }
 
 export const DEFAULT_HALT: HaltConfig = { quietTicks: 32, maxTicks: 100_000 };
@@ -315,12 +321,16 @@ class HaltWatcher {
   /** Consecutive bytes whose settle cost has stopped falling. */
   private settledRun = 0;
   private lastSettleCost = -1;
+  /** Live unzip: the reply read as it is written, so the stop call (and every file) is seen as soon as it arrives. */
+  private readonly live: LiveUnzip | null;
 
   constructor(
     private readonly config: HaltConfig = DEFAULT_HALT,
     /** The doorway frames every bit with a send neuron, so silence is a decision, not a pause. */
     private readonly sendClocked = false,
-  ) {}
+  ) {
+    this.live = liveUnzipOn() || config.onLive ? new LiveUnzip() : null;
+  }
 
   /**
    * One tick of output. `byte` is null when the network emitted nothing this
@@ -358,7 +368,10 @@ class HaltWatcher {
       this.bytes.push(byte);
       // Re-read the stream as it grows. Once a stop call has been seen it
       // stays seen: a later chunk cannot un-ask.
-      if (!this.sawStop && asksToStop(unpackZip(new Uint8Array(this.bytes)))) this.sawStop = true;
+      if (this.live) {
+        for (const e of this.live.push(Uint8Array.of(byte))) this.config.onLive?.(e);
+        if (!this.sawStop && (this.live.stopAsked || (this.live.broken && asksToStop(unpackZip(new Uint8Array(this.bytes)))))) this.sawStop = true;
+      } else if (!this.sawStop && asksToStop(unpackZip(new Uint8Array(this.bytes)))) this.sawStop = true;
     }
 
     // Both conditions, and in this order: asked to stop, and then actually
@@ -421,7 +434,9 @@ class HaltWatcher {
 
   /** The tree, if enough has come back to read one. */
   tree(): ZipTree | null {
-    return unpackZip(this.collected());
+    const whole = unpackZip(this.collected());
+    // A reply cut off mid-stream still has the files that had fully arrived, when it was read live.
+    return whole ?? (this.live && this.live.files.size + this.live.binary.size > 0 ? this.live.tree() : null);
   }
 }
 

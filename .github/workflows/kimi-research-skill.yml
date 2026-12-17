@@ -1,0 +1,79 @@
+name: Teach Kimi's research skill
+
+# Gets the real Moonlight 16B (the small Kimi) from this repo's release the way
+# the app does, and has it read the research skill's teaching questions
+# (research-skill.ts RESEARCH_TRAIN and RESEARCH_HELD), split over several
+# runners because each question takes Kimi over a minute on four cores. Each
+# runner prints one "RQ" line per question (Kimi's states as numbers); the
+# skill is then taught from those lines with
+# `open-model.mjs research-skill --read <lines>`, here in the last job and
+# anywhere else from the logs.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-rllgok]
+    paths: [.github/workflows/kimi-research-skill.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      CORONA_DATA_DIR: /mnt/nc-data
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p /mnt/nc-data /mnt/out && sudo chown "$USER" /mnt/nc-data /mnt/out
+          df -h . /mnt; free -m; nproc
+      - name: Build tools
+        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/build-backend.mjs
+      - name: Get Kimi the way the app does
+        run: node scripts/open-model.mjs get --model moonlight-16b --experts q4
+      - name: Kimi reads its share of the questions
+        run: node --max-old-space-size=8192 scripts/open-model.mjs research-skill --shard ${{ matrix.shard }}/10 | tee /mnt/out/rq-${{ matrix.shard }}.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-rq-${{ matrix.shard }}
+          path: /mnt/out
+          if-no-files-found: warn
+
+  teach:
+    needs: read
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/build-backend.mjs
+      - name: Collect the shards' lines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p rq && gh run download ${{ github.run_id }} --repo ${{ github.repository }} --dir rq --pattern 'research-rq-*' || true
+          cat rq/*/rq-*.txt > all-rq.txt || true
+          grep -c '^RQ ' all-rq.txt || true
+      - name: Teach the skill and score it on the held-out questions
+        run: |
+          mkdir -p /tmp/nc/moonlight-16b
+          NEUROCLAW_OPEN_MODEL=/tmp/nc/moonlight-16b node scripts/open-model.mjs research-skill --read all-rq.txt | tee REPORT.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kimi-research-skill
+          path: |
+            REPORT.txt
+            /tmp/nc/moonlight-16b/net-skills/research
+          if-no-files-found: warn

@@ -774,3 +774,55 @@ test('the loop skill: a learned neuron on Kimi’s state decides when the reply 
   rmSync(path.dirname(f), { recursive: true, force: true });
   model.close();
 });
+
+test('the research skill: a neuron on Kimi’s state says when to look a question up; findings go to Kimi with sources', async () => {
+  const rs = await import(dist('models && skills/core/open-model/research-skill.js'));
+  const dir = path.join(work, 'linear');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  // Kimi reads the question as a user turn; the tiny model hears each letter as a piece.
+  const kimi = {
+    config: model.config,
+    hiddenStates: (ids) => model.hiddenStates(ids),
+    chatIds: (turns) => [292, ...Array.from(turns[0].content, (c) => 5 + (c.charCodeAt(0) % 200)), 290, 293, 295],
+  };
+  const g = rng(9), word = () => Array.from({ length: 3 + Math.floor(g() * 4) }, () => String.fromCharCode(97 + Math.floor(g() * 26))).join('');
+  // questions that need looking up say "today" somewhere; the rest do not
+  const make = (n) => Array.from({ length: n }, (_, i) => { const look = i % 2 === 0; const ws = [word(), word(), word()]; if (look) ws.splice(Math.floor(g() * 3), 0, 'today'); return { q: ws.join(' '), look }; });
+  const r = rs.trainResearchSkill(kimi, make(48), make(24), { passes: 60 });
+  assert.ok(rs.balanced(r.heldOut) >= 0.75, `held out balanced ${rs.balanced(r.heldOut)}`);
+  assert.ok(['last', 'mean'].includes(r.skill.at));
+  assert.equal(r.heldOut.n, 24);
+  const f = rs.saveResearchSkill(dir, r.skill, 'test');
+  assert.match(readFileSync(f, 'utf8'), /^# The research skill/);
+  const back = rs.loadResearchSkill(dir);
+  const { states, from } = rs.questionStates(kimi, 'abc today xyz');
+  assert.equal(from, 1, 'the question starts after the user marker');
+  assert.ok(Math.abs(back.p(states, from) - r.skill.p(states, from)) < 1e-4, 'reloads the same');
+  assert.equal(rs.researchSkillOn(), false, 'off by default');
+  // read on many computers, taught on one: a read question survives a line of text exactly
+  const sets = { train: [{ q: 'abc today xyz', look: true }], held: [] };
+  const line = rs.readQuestionLine('train', 0, rs.readQuestion(kimi, sets.train[0]));
+  const parsed = rs.parseReadQuestionLines(`log noise ${line} more`, sets);
+  assert.deepEqual(Array.from(parsed.train[0].last), Array.from(rs.readQuestion(kimi, sets.train[0]).last));
+  assert.throws(() => rs.parseReadQuestionLines(line, { train: [{ q: 'x', look: false }], held: [] }), /does not match/);
+  // what the researcher found, as Kimi's note: held-up statements with numbered sources
+  const note = rs.findingsNote({
+    question: 'q', answer: 'Ice floats because it is less dense than water.', conclusion: 'supported',
+    sources: ['https://a.example', 'mem:1'],
+    hypotheses: [
+      { statement: 'Ice is less dense than water.', outcome: 'supported', suggestedBy: ['https://a.example'], decisive: [{ origin: 'mem:1', sentence: 's' }] },
+      { statement: 'Ice is denser than water.', outcome: 'refuted', suggestedBy: [], decisive: [{ origin: 'mem:1', sentence: 's' }] },
+    ],
+  });
+  assert.match(note, /held up: Ice is less dense than water\. \[1\]\[2\]/);
+  assert.match(note, /refuted: Ice is denser than water\. \[2\]/);
+  assert.match(note, /\[1\] https:\/\/a\.example\n\[2\] mem:1/);
+  assert.match(rs.findingsNote({ question: 'q', answer: null, conclusion: 'inconclusive', sources: [], hypotheses: [] }), /could not find it rather than guessing/);
+  assert.deepEqual(rs.growNotes({ hypotheses: [{ statement: 'Ice is less dense than water.', outcome: 'supported' }, { statement: 'x', outcome: 'refuted' }] }), ['Ice is less dense than water.']);
+  // the built-in teaching set: both kinds, held-out questions not in training
+  assert.ok(rs.RESEARCH_TRAIN.filter((x) => x.look).length >= 50 && rs.RESEARCH_TRAIN.filter((x) => !x.look).length >= 50);
+  const seen = new Set(rs.RESEARCH_TRAIN.map((x) => x.q));
+  assert.ok(rs.RESEARCH_HELD.every((x) => !seen.has(x.q)));
+  rmSync(path.dirname(f), { recursive: true, force: true });
+  model.close();
+});

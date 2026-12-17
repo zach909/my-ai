@@ -424,10 +424,10 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'researcher', title: 'Researcher (the scientific method)',
-    description: 'Investigates a question like a scientist: observes what memory, knowledge and (when allowed) the owner\'s SearXNG say, forms rival hypotheses (its own beliefs about the subject included), writes down a prediction for each, tests each on held-out evidence (never the sources that suggested it, plus a search for the opposite), recomputes arithmetic, runs any wired-in experiment, iterates on what stayed inconclusive, and writes it up. Only what held up is learned, and only when the run may learn; surprises and disputes become curiosity\'s next questions. Scores its own predictions. Say "investigate ..." in chat. No browser: plain HTTP to SearXNG only.',
-    implementation: ['models && skills/core/researcher.ts', 'models && skills/core/referee.ts', 'models && skills/core/curiosity.ts', 'plugins/research.ts', 'src/index.ts', 'interface/web-server.ts'],
+    description: 'Investigates a question like a scientist: observes what memory, knowledge and (when allowed) the owner\'s SearXNG say, forms rival hypotheses (its own beliefs about the subject included), writes down a prediction for each, tests each on held-out evidence (never the sources that suggested it, plus a search for the opposite), recomputes arithmetic, runs any wired-in experiment, iterates on what stayed inconclusive, and writes it up. Only what held up is learned, and only when the run may learn; surprises and disputes become curiosity\'s next questions. Scores its own predictions. Say "investigate ..." in chat. The research net skill (NEUROCLAW_RESEARCH_SKILL=on, off by default) is a neuron on Kimi\'s state that decides on its own when a question needs looking up, then hands the findings, with numbered sources, to Kimi before it answers. No browser: plain HTTP to SearXNG only.',
+    implementation: ['models && skills/core/researcher.ts', 'models && skills/core/open-model/research-skill.ts', 'models && skills/core/research-chain.ts', 'models && skills/core/referee.ts', 'models && skills/core/curiosity.ts', 'plugins/research.ts', 'src/index.ts', 'interface/web-server.ts'],
     routes: ['GET /api/research', 'POST /api/research'],
-    needs: ENGINE, tests: [n('test/platform/researcher.test.mjs')],
+    needs: ENGINE, tests: [n('test/platform/researcher.test.mjs'), n('test/platform/small-kimi.test.mjs'), n('test/platform/research-chain.test.mjs')],
   },
   {
     id: 'learn-task', title: 'Learn a task (research, report, install the skill)',
