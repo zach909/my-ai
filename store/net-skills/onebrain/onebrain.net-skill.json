@@ -1,6 +1,6 @@
 {
   "skill": "OneBrain",
-  "neuronCount": 55,
+  "neuronCount": 57,
   "neurons": [
     {
       "name": "OneBrain in b116",
@@ -219,9 +219,17 @@
       "id": 143
     },
     {
-      "name": "OneBrain in b119",
+      "name": "OneBrain in b89",
       "id": 144
+    },
+    {
+      "name": "OneBrain in b117",
+      "id": 145
+    },
+    {
+      "name": "OneBrain in b119",
+      "id": 146
     }
   ],
-  "publishedAt": "2026-12-13T15:26:50.258Z"
+  "publishedAt": "2026-12-17T01:23:11.907Z"
 }
