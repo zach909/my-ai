@@ -13,9 +13,12 @@
 // WebServer.start()). docker-compose.dev.yml sets the host to 0.0.0.0 and publishes the port as
 // both :7861 and :3000.
 
+import { runQuietlyIfAsked } from './quiet.mjs';
 import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { spawnAwait } from './spawn-utils.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'dev', self: import.meta.url });
 
 const ROOT = process.cwd();
 const BACKEND_PORT = Number(process.env.NEUROCLAW_WEB_PORT) || 7861;

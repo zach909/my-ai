@@ -9,12 +9,15 @@
  *
  * Options: --policy FILE (default training/physics/out/walker.json)  --seed N  --seconds N  --gait (footfall lines)
  */
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WalkEnv, rollout, OBS_SIZE, ACT_SIZE } from './env.mjs';
 import { MLP, DEFAULT_SIZES } from './policy.mjs';
 import { FEET } from './body.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'play:walk', self: import.meta.url });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
