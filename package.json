@@ -13,6 +13,8 @@
     "server": "node scripts/server.mjs",
     "launch": "node scripts/launcher.mjs",
     "popup": "node scripts/popup.mjs",
+    "background": "node scripts/quiet.mjs",
+    "stop": "node scripts/quiet.mjs --stop-all",
     "check:third-party": "node scripts/check-no-third-party.mjs",
     "check:no-browser": "node scripts/check-no-browser.mjs",
     "build:native": "node scripts/build-native.mjs",

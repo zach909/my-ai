@@ -8,8 +8,11 @@
  *   node training/echo/run.mjs samples --domain music --level 1 --task next [--count 5] [--seed 1]
  *                                                                    print training samples as JSON lines (bytes in hex)
  */
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import { DOMAINS, byId } from './domains.mjs';
 import { makeSample, tasksFor, TASKS } from './echo.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'train:echo', self: import.meta.url });
 
 const args = process.argv.slice(2);
 const cmd = args[0];

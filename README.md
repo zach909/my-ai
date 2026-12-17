@@ -137,10 +137,13 @@ Every page in the [wiki](wiki/Home.md) has its own animation. Click one to open 
 ```bash
 npm run app          # build and open it in its own window (no browser; falls back to the terminal if no window can open)
 npm run app:terminal # build and use it right in the terminal: no window, no browser
+npm run app --quiet  # the same in the background: nothing in the terminal, close it; Quit from the top bar icon
 npm run chat         # the chat in this terminal (works over SSH); /help inside lists the commands
 npm run workbench    # the coding workbench in the terminal (agents, shell, undo)
 npm run package    # build the installer for your system into release-artifacts/
 ```
+
+`--quiet` works on every run command (`app`, `server`, `dev`, `launch`, the `train:*` runs, `bench:math`, `rate`, `watch:model`): it starts in the background, prints one line and frees the terminal, which you can then close. Output goes to `~/.neuroclaw/logs/<command>.log`. `npm run background` lists what is running that way, `npm run <command> --stop` stops one (with everything it started), and `npm run stop` stops them all. The app can also be quit from its top bar icon.
 
 The terminal chat talks to the same AI as the window and saves into the same Chat History. Replies show as they are written; `/chats`, `/open N`, `/search`, `/retry`, `/fix`, `/ideas` and `/save` do what they say. `echo "hi" | npm run chat --silent` answers once, in plain text.
 

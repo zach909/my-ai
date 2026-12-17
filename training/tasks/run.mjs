@@ -3,8 +3,11 @@
  * Train the audio and video task models and report exact-match scores on held-out combinations.
  *   node training/tasks/run.mjs            (about a minute; everything is generated, nothing is downloaded)
  */
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import { runAudio } from './audio.mjs'
 import { trainVideo, examVideo } from './video.mjs'
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'train:tasks', self: import.meta.url });
 
 const t0 = Date.now()
 const audio = runAudio()

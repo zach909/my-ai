@@ -18,11 +18,14 @@
 //
 // --seed N replays a seed against the saved levels; --recipe replays a whole earlier exam (seed + levels + weights) and
 // changes nothing. --no-state (or a reference / memorise solver) reads and writes no state.
+import { runQuietlyIfAsked } from '../scripts/quiet.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MutatingRun } from './lib/mutating-tests.mjs';
 import { buildExam, FAMILY } from './lib/math-problems.mjs';
 import { loadSolver, reference, memoriser } from './lib/math-solvers.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'bench:math', self: import.meta.url });
 
 const args = process.argv.slice(2);
 const opt = (n, f) => { const i = args.indexOf('--' + n); return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : f; };

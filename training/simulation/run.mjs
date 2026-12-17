@@ -10,9 +10,12 @@
  *          --law reported|automatic|none  --report N (print every N ticks)
  *          --size N (metres, square)  --decide N (ticks between decisions)  --map
  */
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import { Simulation } from './sim.mjs';
 import { ROLES } from './policies.mjs';
 import { renderTop } from './render.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'train:sim', self: import.meta.url });
 
 function args() {
   const o = { seed: 1, res: 1, agents: 8, ticks: 3000, law: 'reported', report: 500, size: 64, decide: 1, map: false };

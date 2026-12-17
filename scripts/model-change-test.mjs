@@ -17,11 +17,14 @@
 //
 // State lives in .neuroclaw/mutating-tests/ (git-ignored): last-tested.json and history.jsonl (last 200 runs).
 // Node built-ins and git only.
+import { runQuietlyIfAsked } from './quiet.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'model-change', self: import.meta.url });
 
 const ROOT = process.cwd();
 export const MODEL_DIRS = ['asi_core', 'models && skills', 'model && skills manager', 'training'];

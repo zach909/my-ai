@@ -10,7 +10,10 @@
 //          --lr X  --replayShare X (share of each batch spent on the other tracks)  --tracks id,id,prefix*  --no-stop (keep going past a plateau)  --json
 //          --senses (offer the senses curriculum, training/senses; same as NEUROCLAW_SENSES=on)
 // Heavy runs: use --size large on a machine that can stay on for hours; the state on disk resumes where it stopped.
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import { resolve, dirname, join, basename } from 'node:path';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'train:auto', self: import.meta.url });
 // --senses offers the senses curriculum (off by default). Set before the trainer and its workers load their tracks.
 if (process.argv.includes('--senses')) process.env.NEUROCLAW_SENSES = 'on';
 import { fileURLToPath } from 'node:url';

@@ -15,10 +15,13 @@
  * The session ends at {"tool":"submit"} or end of input. This is how a model that is not in this process
  * works in the lab; the lab itself still touches nothing outside its own memory.
  */
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import { createInterface } from 'node:readline';
 import { Lab } from './lab.mjs';
 import { EXPERIMENTS } from './physics.mjs';
 import { POLICIES } from './scientists.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'train:lab', self: import.meta.url });
 
 function args() {
   const o = { seed: 1, agent: 'all', credits: 100, hours: 16, experiments: Object.keys(EXPERIMENTS).join(','), notebook: false, detail: false, stdio: false, designs: false };
