@@ -15,6 +15,7 @@
  * run, so the creature learns to walk before it learns to turn. The saved checkpoint is the network that
  * did best on held-out episodes with goals in every direction, not the last one.
  */
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +24,8 @@ import { train, makeLocalEvaluator } from './es.mjs';
 import { makePoolEvaluator } from './eval-pool.mjs';
 import { MLP, DEFAULT_SIZES } from './policy.mjs';
 import { WalkEnv, rollout, OBS_SIZE, ACT_SIZE } from './env.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'train:walk', self: import.meta.url });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

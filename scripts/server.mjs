@@ -26,11 +26,14 @@
  * Vite dev server, plus the autonomous pieces dev.mjs doesn't need.
  */
 
+import { runQuietlyIfAsked } from './quiet.mjs';
 import { spawn } from 'node:child_process'
 import { printDiagnostics } from './system-diagnostics.mjs'
 import { tunedEnv } from './process-tuning.mjs'
 import { DEFAULT_PEER_PORT } from './peer-sync.mjs'
 import { spawnAwait } from './spawn-utils.mjs'
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'server', self: import.meta.url });
 
 const ROOT = process.cwd()
 const PORT = Number(process.env.PORT) || 7861

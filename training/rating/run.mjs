@@ -16,6 +16,7 @@
  * A dimension with no evidence is reported as ungraded. It is never filled in with a guess.
  */
 
+import { runQuietlyIfAsked } from '../../scripts/quiet.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DIMENSIONS } from './dimensions.mjs';
@@ -23,6 +24,8 @@ import { scoreReport } from './score.mjs';
 import { endurance } from './endurance.mjs';
 import { measureTree } from './measure-repo.mjs';
 import { openLedger, exportTraining, learnability } from './ledger.mjs';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'rate', self: import.meta.url });
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');

@@ -12,6 +12,9 @@
  *      WebKitGTK, no display, no rustc to build the window, or Windows, which has no window yet) it runs the terminal
  *      interface in this terminal instead.
  *
+ * `--quiet` (`npm run app --quiet`) runs all of this in the background with no output here, so the terminal can be
+ * closed (scripts/quiet.mjs; log in ~/.neuroclaw/logs/app.log). `--stop` stops it, as does Quit in the top bar icon.
+ *
  * Closing the window stops the engine. Pass `--rebuild` to force the window program to be rebuilt, and `--terminal`
  * (or `npm run app:terminal`) to skip the window and use the app's chat in the terminal (interface/chat-terminal.ts).
  * Other flags go to the launcher.
@@ -22,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnAwait } from './spawn-utils.mjs';
 import { buildWindowHost, hostFileName } from './build-window-host.mjs';
 import { dropSudo } from './sudo-drop.mjs';
+import { runQuietlyIfAsked } from './quiet.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // `sudo npm run app`: start again as the person who typed sudo, before anything is built or written (no root-owned files).
@@ -29,6 +33,17 @@ dropSudo(fileURLToPath(import.meta.url));
 const rebuild = process.argv.includes('--rebuild');
 const terminal = process.argv.includes('--terminal');
 const passThrough = process.argv.slice(2).filter((a) => a !== '--rebuild');
+
+// `--quiet` (npm run app --quiet): the app in the background, nothing in this terminal, and the terminal can be
+// closed; the window and the top bar icon are how you reach it. `--stop` stops it (so does Quit in the icon's menu).
+const quiet = await runQuietlyIfAsked({
+  name: 'app', self: import.meta.url, passStop: true,
+  refuse: terminal ? 'the terminal chat needs this terminal. Leave out --terminal to run the window in the background.' : null,
+  extraHint: ', or Quit in NeuroClaw\'s top bar icon',
+});
+if (quiet.stop) process.exit(await spawnAwait(process.execPath, ['scripts/desktop-launcher.mjs', '--stop'], { cwd: ROOT }));
+// In the background there is no terminal to fall back to: if the window cannot open, say so in a desktop dialog.
+const inBackground = quiet.background === true;
 
 function newestMtime(dir) {
   let t = 0;
@@ -56,6 +71,6 @@ if (process.platform === 'linux' && !terminal) {
 const code = await spawnAwait(process.execPath, ['scripts/desktop-launcher.mjs', ...passThrough], {
   cwd: ROOT,
   // Run from the source tree, and fall back to the terminal (never a browser) when the window cannot open.
-  env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0', NEUROCLAW_TERMINAL_FALLBACK: '1' },
+  env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0', NEUROCLAW_TERMINAL_FALLBACK: inBackground ? '0' : '1' },
 });
 process.exit(code);

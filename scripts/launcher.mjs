@@ -39,12 +39,15 @@
  * process in front of the backend) if that's ever wanted instead.
  */
 
+import { runQuietlyIfAsked } from './quiet.mjs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+// --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+await runQuietlyIfAsked({ name: 'launch', self: import.meta.url });
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 7861;
