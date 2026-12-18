@@ -25,7 +25,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Bus, variant } from './dbus.mjs';
-import { THINK_FRAMES, drawIcon, encodePng, ringOutline, toArgb } from './icon.mjs';
+import { SOLIDS, THINK_FRAMES, drawIcon, encodePng, ringOutline, toArgb } from './icon.mjs';
 import { GNOME_UUID, gnomeExtensionFiles } from './gnome-extension.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -89,13 +89,13 @@ export async function startTray({ onAction, log = () => {}, env = process.env, d
 
   const outline = ringOutline(iconSvg);
   const cache = new Map();
-  const iconFor = (state, badge, frame = 0) => {
-    const key = `${state}-${badge ?? 'none'}${state === 'thinking' ? `-${frame}` : ''}`;
+  const iconFor = (state, badge, frame = 0, solid = 8) => {
+    const key = `${state}-${badge ?? 'none'}${state === 'thinking' ? `-${solid}-${frame}` : ''}`;
     if (!cache.has(key)) {
       // The PNG is only for the GNOME extension (it shows an icon from a file); the tray gets the pixels.
       const png = path.join(dataDir, 'tray', `icon-${key}.png`);
-      try { mkdirSync(path.dirname(png), { recursive: true }); writeFileSync(png, encodePng(48, drawIcon(48, outline, { state, badge, frame }))); } catch { /* GNOME shows no icon then */ }
-      cache.set(key, { key, png, pix: SIZES.map((n) => [n, n, toArgb(drawIcon(n, outline, { state, badge, frame }))]) });
+      try { mkdirSync(path.dirname(png), { recursive: true }); writeFileSync(png, encodePng(48, drawIcon(48, outline, { state, badge, frame, solid }))); } catch { /* GNOME shows no icon then */ }
+      cache.set(key, { key, png, pix: SIZES.map((n) => [n, n, toArgb(drawIcon(n, outline, { state, badge, frame, solid }))]) });
     }
     return cache.get(key);
   };
@@ -104,11 +104,12 @@ export async function startTray({ onAction, log = () => {}, env = process.env, d
   let revision = 1;
   const badgeOf = (s) => (s.state === 'error' ? null : s.unseen > 0 ? 'unseen' : null);
   // While the AI makes a reply the icon plays its thinking frames (icon.mjs) and the tooltip says so.
-  let thinking = false; let frame = 0; let spin = null;
+  let thinking = false; let frame = 0; let spin = null; let power = 8; // power: which solid, 0..17 (icon.mjs SOLIDS; 8 is the icosahedron, the default dial)
   const shownState = () => (thinking && status.state === 'ready' ? 'thinking' : status.state);
-  const cur = () => iconFor(shownState(), badgeOf(status), frame);
-  const items = () => menuItems(thinking && status.state === 'ready' ? { ...status, headline: 'NeuroClaw is thinking…' } : status);
-  const tooltip = () => [thinking && status.state === 'ready' ? 'NeuroClaw is thinking…' : status.headline, ...status.lines].join('\n');
+  const cur = () => iconFor(shownState(), badgeOf(status), frame, power);
+  const thinkingLine = () => (SOLIDS[power] ? `NeuroClaw is thinking… (${SOLIDS[power].name}, ${SOLIDS[power].faces} faces)` : 'NeuroClaw is thinking…');
+  const items = () => menuItems(thinking && status.state === 'ready' ? { ...status, headline: thinkingLine() } : status);
+  const tooltip = () => [thinking && status.state === 'ready' ? thinkingLine() : status.headline, ...status.lines].join('\n');
 
   const props = () => {
     const ic = cur();
@@ -245,16 +246,18 @@ export async function startTray({ onAction, log = () => {}, env = process.env, d
     bus.signal(MENU_PATH, 'com.canonical.dbusmenu', 'LayoutUpdated', 'ui', [revision, 0]);
     bus.signal(OWN_PATH, OWN_NAME, 'Changed');
   };
-  // thinking(true) starts the frames (a new picture every 125 ms), thinking(false) puts the still icon back.
-  handle.thinking = (on) => {
+  // thinking(true, solid) starts the frames of that solid (a new picture every 125 ms), thinking(false) puts the still icon back.
+  handle.thinking = (on, solid = 8) => {
     on = !!on;
-    if (on === thinking) return;
-    thinking = on;
+    const level = Math.max(0, Math.min(Math.max(0, SOLIDS.length - 1), Number(solid) | 0));
+    if (on === thinking && (!on || level === power)) return;
+    const was = thinking;
+    thinking = on; power = level;
     const changed = () => {
       bus.signal(SNI_PATH, 'org.kde.StatusNotifierItem', 'NewIcon');
       bus.signal(OWN_PATH, OWN_NAME, 'Changed');
     };
-    if (on) {
+    if (on && was) { /* the same frames, another solid */ } else if (on) {
       spin = setInterval(() => { frame = (frame + 1) % THINK_FRAMES; changed(); }, 125);
       spin.unref?.();
     } else { clearInterval(spin); spin = null; frame = 0; }

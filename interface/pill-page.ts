@@ -70,8 +70,8 @@ ${CHAT_KIT_CSS}
     if (!q) return;
     busy = true; ask.disabled = true; pill.busy(true);
     // The thinking icon (interface/thinking-icon.ts) beside the word while the reply is made.
-    hint.textContent = ''; hint.appendChild(ncThinkIcon(18)); var w = document.createElement('span'); w.className = 'nc-think-word'; w.textContent = 'Thinking...'; hint.appendChild(w);
-    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q }) })
+    hint.textContent = ''; var nv = null; try { nv = localStorage.getItem('nc-neurons'); } catch (e) { /* blocked */ } hint.appendChild(ncThinkSolid(ncThinkLevel(nv === null || nv === '' ? 50 : Number(nv)), 20)); var w = document.createElement('span'); w.className = 'nc-think-word'; w.textContent = 'Thinking...'; hint.appendChild(w);
+    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q } : { message: q, neurons: Number(nv) }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         pill.busy(false);

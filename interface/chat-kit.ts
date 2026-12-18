@@ -11,7 +11,7 @@
  * string, so it holds no backtick, and every backslash in it is doubled.
  */
 
-import { THINKING_ICON_CSS, thinkingIconSvg } from './thinking-icon.js';
+import { THINKING_ICON_CSS, THINKING_SOLID_JS, thinkingIconSvg } from './thinking-icon.js';
 
 /** One emoji and the words that find it in the search box. */
 export type EmojiEntry = [emoji: string, words: string];
@@ -406,6 +406,7 @@ function ncThinkIcon(size) {
   if (size) { svg.setAttribute('width', String(size)); svg.setAttribute('height', String(size)); }
   return svg;
 }
+${THINKING_SOLID_JS}
 var ncChat = (function () {
   var CATS = ${JSON.stringify(EMOJI_CATEGORIES)};
   var QUICK = ${JSON.stringify(QUICK_REACTIONS)};

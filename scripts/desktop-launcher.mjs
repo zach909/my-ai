@@ -300,7 +300,7 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
   const watch = setInterval(async () => {
     if (asking || failed || !isReady()) return;
     asking = true;
-    try { const r = await own.ask('/api/thinking'); tray.thinking?.(!!(r && Number(r.thinking) > 0)); } finally { asking = false; }
+    try { const r = await own.ask('/api/thinking'); tray.thinking?.(!!(r && Number(r.thinking) > 0), r?.solid); } finally { asking = false; }
   }, 1000);
   watch.unref();
   return {
