@@ -7860,6 +7860,17 @@ export class WebServer {
       return;
     }
 
+    // GET /api/bun-commands — which runtime carries the AI's work (Bun commands by default, the Zip Loop with
+    // NEUROCLAW_ZIP_LOOP=on; core/runtime.ts) and the last commands it ran, as text (core/bun-commands.ts).
+    if (pathname === '/api/bun-commands' && method === 'GET') {
+      const { runtime } = await import('../models && skills/core/runtime.js');
+      const { sharedBunCommands, commandLine } = await import('../models && skills/core/bun-commands.js');
+      const n = Math.max(1, Math.min(64, Number(parsedUrl.searchParams.get('n')) || 20));
+      const commands = sharedBunCommands().recent(n);
+      this.sendJson(res, { runtime: runtime(), commands, lines: commands.map(commandLine) });
+      return;
+    }
+
     if (pathname === '/api/zip-loop/file' && method === 'POST') {
       // "zip loop no file size limit" -- no ceiling here either. Used to
       // match the transcription route's 25MB cap; removed so a large

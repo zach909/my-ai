@@ -1,0 +1,78 @@
+/**
+ * The Bun command log: every command the AI ran, written down as text (runtime.ts, the default runtime).
+ *
+ * With the Zip Loop on, a tool call's input and response went into the zip archive's plugins/ folder
+ * (tool-zip.ts) to be fed to the mesh bit by bit. With Bun commands (the default) they are plain text records
+ * here instead: which command, with what input, what came back, whether it worked and how long it took. The
+ * last MAX_COMMANDS stay in memory for status displays (thinking icons, turn details, GET /api/bun-commands).
+ *
+ * Secret-looking argument values are dropped and the text passes through the same redactor as tool-zip.ts
+ * (the password keeper's), so a saved password never lands here either.
+ *
+ * Node built-ins and this repository's own modules only.
+ */
+
+export interface BunCommand {
+  /** Where the command belongs: "agent" for the harness's own tools, a plugin, or mcp-<server>. */
+  plugin: string;
+  /** The command's name (a harness tool, a plugin's tool, a document command). */
+  command: string;
+  /** Its input, as text. */
+  input: string;
+  /** What came back, as text. */
+  output: string;
+  ok: boolean;
+  /** Milliseconds it took, when known. */
+  ms: number | null;
+  at: number;
+}
+
+export const MAX_COMMANDS = 64;
+export const COMMAND_CHARS = 2000;
+
+const SECRET_KEY = /pass(word|phrase)?|token|secret|api[-_]?key|credential|auth/i;
+let redactor: (text: string) => string = (t) => t;
+/** The server sets this to the password keeper's redactSecrets (with tool-zip.ts's). */
+export function setBunCommandRedactor(fn: (text: string) => string): void { redactor = fn; }
+
+function asText(v: unknown): string {
+  const strip = (x: unknown, depth: number): unknown => {
+    if (depth > 4 || x === null || typeof x !== "object") return x;
+    if (Array.isArray(x)) return x.slice(0, 50).map((y) => strip(y, depth + 1));
+    return Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, y]) => [k, SECRET_KEY.test(k) ? "[left out]" : strip(y, depth + 1)]));
+  };
+  let s: string;
+  try { s = typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(strip(v, 0)); } catch { s = String(v); }
+  return redactor(s ?? "").slice(0, COMMAND_CHARS);
+}
+
+export class BunCommandLog {
+  private items: BunCommand[] = [];
+  record(c: { plugin?: string; command: string; input?: unknown; output?: unknown; ok?: boolean; ms?: number | null; at?: number }): BunCommand {
+    const entry: BunCommand = {
+      plugin: String(c.plugin ?? "agent").slice(0, 60),
+      command: String(c.command ?? "").slice(0, 80) || "command",
+      input: asText(c.input),
+      output: asText(c.output),
+      ok: c.ok !== false,
+      ms: typeof c.ms === "number" && Number.isFinite(c.ms) ? Math.max(0, Math.round(c.ms)) : null,
+      at: c.at ?? Date.now(),
+    };
+    this.items.push(entry);
+    if (this.items.length > MAX_COMMANDS) this.items = this.items.slice(-MAX_COMMANDS);
+    return entry;
+  }
+  /** The newest `n` commands, oldest first. */
+  recent(n = MAX_COMMANDS): BunCommand[] { return this.items.slice(-Math.max(0, n)); }
+  get size(): number { return this.items.length; }
+  clear(): void { this.items = []; }
+}
+
+let shared: BunCommandLog | null = null;
+export const sharedBunCommands = (): BunCommandLog => (shared ??= new BunCommandLog());
+
+/** One readable line per command, e.g. `agent/read_file {"path":"a.txt"} -> ok (12 ms)`. */
+export function commandLine(c: BunCommand): string {
+  const input = c.input.length > 120 ? `${c.input.slice(0, 117)}...` : c.input;
+  return `${c.plugin}/${c.command}${input ? ` ${input}` : ""} -> ${c.ok ? "ok" : "failed"}${c.ms !== null ? ` (${c.ms} ms)` : ""}`;
+}

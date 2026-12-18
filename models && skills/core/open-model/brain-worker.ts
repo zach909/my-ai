@@ -82,8 +82,10 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
       const remember = o.incognito !== true;
       delete o.incognito;
-      // Kimi hears bytes and answers in bytes through its translator (zip-translator.ts), part of Kimi.
-      if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
+      // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
+      // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
+      // below (the same answers); the thinking skill still takes this path, where its two passes are written.
+      if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn())) {
         const t0 = Date.now(), dec = new TextDecoder();
         let chunks = 0;
         const zk = openZipKimi(model, modelDir);

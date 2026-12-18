@@ -256,6 +256,7 @@ async function startChat(): Promise<number> {
     process.stdout.write = quiet; process.stderr.write = quiet;
   }
   const { openBrain } = await import('../models && skills/core/open-model/open-brain.js');
+  const { zipLoopOn } = await import('../models && skills/core/runtime.js');
   const { ideasFor } = await import('./workbench/chat-tools.js');
   const { openModelLoop } = await import('./workbench/agent-executor.js');
   const { ChatHistoryStore } = await import('../models && skills/core/chat-history-store.js');
@@ -280,9 +281,12 @@ async function startChat(): Promise<number> {
   try { store = new ChatHistoryStore(); } catch { store = null; }
   const status = (): string => {
     const st = openBrain().getStatus();
-    if (openBrain().ready) return `Replies come from the open model (${st.model}); the mesh runs on every message too.`;
-    if (st.state === 'off') return 'Replies come from the mesh (Zip Loop): the open model is turned off (NEUROCLAW_OPEN_MODEL=off).';
-    return `Replies come from the mesh (Zip Loop) until the open model is ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 80)}` : ''}).`;
+    // Bun commands are the default runtime; the Zip Loop only with NEUROCLAW_ZIP_LOOP=on (core/runtime.ts). Either way
+    // the mesh writes the reply through its doorway while the open model is not ready.
+    const via = zipLoopOn() ? 'the Zip Loop' : 'Bun commands';
+    if (openBrain().ready) return `Replies come from the open model (${st.model}) on ${via}; the mesh runs on every message too.`;
+    if (st.state === 'off') return 'Replies come from the mesh: the open model is turned off (NEUROCLAW_OPEN_MODEL=off).';
+    return `Replies come from the mesh until the open model is ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 80)}` : ''}); then on ${via}.`;
   };
   const code = await runChatTerminal({
     status,

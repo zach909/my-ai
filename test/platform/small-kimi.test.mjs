@@ -563,10 +563,23 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => /^(segmenter|encoder|speller)\.txt$/.test(f)));
   zt.saveTranslators(dir, fromCode);
   assert.ok(!readdirSync(zt.translatorDir(dir)).some((f) => f.endsWith('.neurons.ts')));
-  // the translator is part of Kimi: on unless NEUROCLAW_ZIP_TRANSLATOR=off; the small networks only with their flag
-  assert.equal(zt.translatorOn(dir), true);
-  process.env.NEUROCLAW_ZIP_TRANSLATOR = 'off';
-  try { assert.equal(zt.translatorOn(dir), false); } finally { delete process.env.NEUROCLAW_ZIP_TRANSLATOR; }
+  // the translator is part of Kimi on the Zip Loop: off on the default runtime (Bun commands), on with
+  // NEUROCLAW_ZIP_LOOP=on unless NEUROCLAW_ZIP_TRANSLATOR=off; the small networks only with their flag
+  const oldZipLoop = process.env.NEUROCLAW_ZIP_LOOP;
+  delete process.env.NEUROCLAW_ZIP_LOOP;
+  try {
+    assert.equal(zt.translatorOn(dir), false, 'Bun commands: Kimi gets its pieces directly');
+    process.env.NEUROCLAW_ZIP_TRANSLATOR = 'on';
+    assert.equal(zt.translatorOn(dir), true, 'its own switch still turns it on');
+    delete process.env.NEUROCLAW_ZIP_TRANSLATOR;
+    process.env.NEUROCLAW_ZIP_LOOP = 'on';
+    assert.equal(zt.translatorOn(dir), true);
+    process.env.NEUROCLAW_ZIP_TRANSLATOR = 'off';
+    assert.equal(zt.translatorOn(dir), false);
+  } finally {
+    delete process.env.NEUROCLAW_ZIP_TRANSLATOR;
+    if (oldZipLoop === undefined) delete process.env.NEUROCLAW_ZIP_LOOP; else process.env.NEUROCLAW_ZIP_LOOP = oldZipLoop;
+  }
 
   // the translator with a memory: bytes in, bytes out, and exactly what Kimi knows
   const mem = zt.openZipKimi(model, dir);
