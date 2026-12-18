@@ -80,8 +80,10 @@ export function generateMany<S>(
     it.logits = r.logits;
     it.reused = r.reused;
     it.prefillMs = Date.now() - t0;
-    it.decodeStart = Date.now();
   }
+  // writing starts for every AI together, once every prompt is read
+  const writeStart = Date.now();
+  for (const it of items) it.decodeStart = writeStart;
   const finish = (it: (typeof items)[number], why: GenerateResult["stoppedBy"]) => {
     it.done = true;
     it.stoppedBy = why;
