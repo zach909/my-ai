@@ -11,6 +11,9 @@ import { deflateSync } from 'node:zlib';
 
 const RING = [0xd8, 0xd8, 0xd8];
 const EDGE = [0x12, 0x12, 0x12];
+const SPARK = [0xff, 0xff, 0xff];
+/** How many pictures the thinking icon cycles through (the tray shows a new one about every 125 ms). */
+export const THINK_FRAMES = 8;
 const DOT = { unseen: [0xf0, 0xf0, 0xf0], error: [0xff, 0x9a, 0xa8], waiting: [0xd8, 0xd8, 0xd8] };
 
 /** The ring's outline as points in a 0..1 box, from the logo's own path; a circle if the logo cannot be read. */
@@ -60,29 +63,43 @@ function segDist(px, py, ax, ay, bx, by) {
 
 /**
  * One square icon of `size` pixels as RGBA bytes (row by row, top first).
- * state: 'ready' | 'starting' | 'error'; badge: null | 'unseen' | 'error' | 'waiting'.
+ * state: 'ready' | 'starting' | 'error' | 'thinking'; badge: null | 'unseen' | 'error' | 'waiting'.
+ * 'thinking' is one of THINK_FRAMES frames (`frame`): a white spark runs round the ring and a small sphere in the
+ * middle breathes, the same idea as the chat's thinking icon (interface/thinking-icon.ts).
  */
-export function drawIcon(size, outline, { state = 'ready', badge = null } = {}) {
+export function drawIcon(size, outline, { state = 'ready', badge = null, frame = 0 } = {}) {
   const px = new Uint8Array(size * size * 4);
   const width = Math.max(1.6, size * 0.1); // stroke width in pixels
   const edgeW = Math.max(0.8, size * 0.04); // the dark edge round the band and the dot
-  const ringAlpha = state === 'starting' ? 0.55 : 1;
+  const ringAlpha = state === 'starting' ? 0.55 : state === 'thinking' ? 0.5 : 1; // thinking: dimmer, so the spark shows
   const ringColour = state === 'error' ? DOT.error : RING;
   const pts = outline.map(([x, y]) => [x * size, y * size]);
+  const thinking = state === 'thinking';
+  const sparkAt = ((frame % THINK_FRAMES) / THINK_FRAMES) * pts.length; // where the spark's head is on the ring
+  const sparkLen = pts.length * 0.22;
+  const core = thinking ? { r: size * (0.1 + 0.035 * Math.sin((frame / THINK_FRAMES) * Math.PI * 2)), c: 0.5 * size } : null;
   const dot = badge ? { r: size * 0.2, cx: size * 0.79, cy: size * 0.21, c: DOT[badge] ?? DOT.unseen } : null;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const cx = x + 0.5; const cy = y + 0.5;
-      let d = Infinity;
+      let d = Infinity; let near = 0;
       for (let k = 0; k < pts.length; k++) {
         const a = pts[k]; const b = pts[(k + 1) % pts.length];
         const s = segDist(cx, cy, a[0], a[1], b[0], b[1]);
-        if (s < d) d = s;
+        if (s < d) { d = s; near = k; }
       }
       // A thin dark edge under the silver band, so the icon reads on light panels as well as dark ones.
       const edge = Math.max(0, Math.min(1, width / 2 + edgeW + 0.5 - d)) * 0.72 * ringAlpha;
       const band = Math.max(0, Math.min(1, width / 2 + 0.5 - d)) * ringAlpha;
       let layers = [[EDGE, edge], [ringColour, band]];
+      if (thinking) {
+        // The spark: brightest at its head, fading along the tail behind it.
+        const behind = (sparkAt - near + pts.length) % pts.length;
+        if (behind < sparkLen) layers.push([SPARK, (band / ringAlpha) * (1 - behind / sparkLen)]);
+        const dc = Math.hypot(cx - core.c, cy - core.c);
+        layers.push([EDGE, Math.max(0, Math.min(1, core.r + edgeW + 0.5 - dc)) * 0.72]);
+        layers.push([SPARK, Math.max(0, Math.min(1, core.r + 0.5 - dc))]);
+      }
       if (dot) {
         const dd = Math.hypot(cx - dot.cx, cy - dot.cy);
         // Clear the band under the dot (with a gap), then the dot with its own dark edge.

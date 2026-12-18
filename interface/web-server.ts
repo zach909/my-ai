@@ -1546,6 +1546,7 @@ ${HARNESS_BAR_HTML}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
+  let thinkTimer = 0;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1553,11 +1554,26 @@ ${HARNESS_BAR_HTML}
     const div = document.createElement('div');
     div.className = 'thinking nc-typing';
     div.id = 'thinking-indicator';
-    div.title = 'Neuroclaw is typing';
-    for (let i = 0; i < 3; i++) div.appendChild(document.createElement('i'));
+    div.title = 'Neuroclaw is thinking';
+    // The thinking icon (interface/thinking-icon.ts), the word, and the seconds so far once it takes a while.
+    div.appendChild(ncThinkIcon(26));
+    const word = document.createElement('span');
+    word.className = 'nc-think-word';
+    word.textContent = 'Thinking';
+    word.setAttribute('aria-hidden', 'true');
+    div.appendChild(word);
+    const secs = document.createElement('span');
+    secs.className = 'nc-think-time';
+    secs.setAttribute('aria-hidden', 'true');
+    div.appendChild(secs);
+    const started = Date.now();
+    thinkTimer = setInterval(() => {
+      const s = Math.floor((Date.now() - started) / 1000);
+      secs.textContent = s >= 3 ? s + 's' : '';
+    }, 500);
     const said = document.createElement('span');
     said.className = 'sr-only';
-    said.textContent = 'Neuroclaw is typing';
+    said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
@@ -1566,6 +1582,7 @@ ${HARNESS_BAR_HTML}
     input.disabled = false;
     sendBtn.disabled = false;
     chat.removeAttribute('aria-busy');
+    clearInterval(thinkTimer);
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
@@ -2248,6 +2265,8 @@ export class WebServer {
   // Set once by loadSavedExtensions() during start() -- surfaced via
   // GET /api/status so "did the runner actually pick up my trained
   // network on this boot" is observable, not just assumed.
+  /** Chat turns being worked on right now: /api/thinking, for the top bar icon's thinking frames. */
+  private thinkingTurns = 0;
   private loadedExtensions: { files: number; remembered: number; graftedNeurons: number } = { files: 0, remembered: 0, graftedNeurons: 0 };
 
   constructor(runner: NeuroclawRunner, launcher?: AppLauncher) {
@@ -5140,6 +5159,11 @@ export class WebServer {
       return;
     }
 
+    // GET /api/thinking: is the AI making a reply right now? Cheap, so the top bar icon can ask often.
+    if (pathname === '/api/thinking' && method === 'GET') {
+      this.sendJson(res, { thinking: this.thinkingTurns });
+      return;
+    }
     if (pathname === '/api/status' && method === 'GET') {
       const status = this.runner.getStatus();
       this.sendJson(res, {
@@ -5483,6 +5507,7 @@ export class WebServer {
       return;
     }
     if (pathname === '/api/chat' && method === 'POST') {
+      this.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
       try {
         const body = await this.parseBody(req) as
           { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
@@ -5589,6 +5614,8 @@ export class WebServer {
         this.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
       } catch (err) {
         this.sendError(res, err);
+      } finally {
+        this.thinkingTurns = Math.max(0, this.thinkingTurns - 1);
       }
       return;
     }
@@ -5948,6 +5975,7 @@ export class WebServer {
     // through ChatBot.processMessage(), which also returns agent-suggested
     // follow-up prompts alongside the reply.
     if (pathname === '/api/chat/messages' && method === 'POST') {
+      this.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
       try {
         const body = await this.parseBody(req) as { message?: string } | null;
         const message = body?.message;
@@ -5983,6 +6011,8 @@ export class WebServer {
         });
       } catch (err) {
         this.sendError(res, err);
+      } finally {
+        this.thinkingTurns = Math.max(0, this.thinkingTurns - 1);
       }
       return;
     }

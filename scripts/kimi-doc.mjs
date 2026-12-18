@@ -13,6 +13,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startThinking } from './think-icon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isBun = typeof globalThis.Bun !== 'undefined';
@@ -23,6 +24,7 @@ const task = taskWords.join(' ').trim();
 if (!file || !task) { console.error('usage: bun scripts/kimi-doc.mjs <file> "what to write"'); process.exit(2); }
 
 const say = (s) => console.log(`  ${s}`);
+await startThinking('kimi-doc');
 const { modelsRoot } = await load('open-brain');
 const { getSmallKimi } = await load('kimi-get');
 const { KimiLinearModel } = await load('kimi-model');

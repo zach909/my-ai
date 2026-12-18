@@ -13,6 +13,7 @@
 import { existsSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startThinking } from './think-icon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isBun = typeof globalThis.Bun !== 'undefined';
@@ -27,6 +28,7 @@ const quietMs = qi >= 0 ? Number(args[qi + 1]) || 2000 : 2000;
 const target = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--quiet')[0];
 if (!target) { console.error('usage: zip-live.mjs [--reply] <file | ->'); process.exit(2); }
 
+await startThinking('zip-live');
 const short = (s) => (s.length > 300 ? `${s.slice(0, 300)}... (${s.length} characters)` : s);
 const unzip = new LiveUnzip(), text = new LiveReply();
 let shown = '';

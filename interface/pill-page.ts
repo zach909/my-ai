@@ -36,7 +36,8 @@ body { display: grid; place-content: center; gap: 16px; padding: 18px; color: va
 #ask { width: 240px; font: inherit; color: var(--ink); background: rgba(244, 244, 244, 0.07); border: 1px solid var(--line); border-radius: 999px; padding: 10px 18px; outline: none; backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset; transition: border-color 0.2s, background 0.2s; }
 #ask::placeholder { color: rgba(240, 240, 240, 0.62); }
 #ask:focus { border-color: rgba(185, 185, 185, 0.6); background: rgba(185, 185, 185, 0.1); }
-#hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; }
+#hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; display: flex; align-items: center; gap: 6px; }
+#hint .nc-think-word { font-size: 12px; }
 ${LED_PILL_CSS}
 ${CHAT_KIT_CSS}
 @media (prefers-reduced-motion: reduce) { #stage, #stage.bye { animation: none; } }
@@ -67,7 +68,9 @@ ${CHAT_KIT_CSS}
     if (e.key !== 'Enter' || busy) return;
     var q = ask.value.trim();
     if (!q) return;
-    busy = true; ask.disabled = true; hint.textContent = 'Thinking...'; pill.busy(true);
+    busy = true; ask.disabled = true; pill.busy(true);
+    // The thinking icon (interface/thinking-icon.ts) beside the word while the reply is made.
+    hint.textContent = ''; hint.appendChild(ncThinkIcon(18)); var w = document.createElement('span'); w.className = 'nc-think-word'; w.textContent = 'Thinking...'; hint.appendChild(w);
     fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {

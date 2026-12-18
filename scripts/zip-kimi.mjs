@@ -23,6 +23,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { startThinking } from './think-icon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isBun = typeof globalThis.Bun !== 'undefined';
@@ -50,8 +51,11 @@ const { freemem, cpus } = await import('node:os');
 const ID = 'moonlight-16b';
 const dir = path.join(modelsRoot(), ID);
 if (!existsSync(path.join(dir, 'CONVERTED.txt'))) {
+  // the icon only while it downloads: the loop itself has a prompt and streams Kimi's bytes
+  const think = await startThinking('zip-kimi');
   say('getting Moonlight 16B (Moonshot AI, MIT) the first time; this takes a while');
   await getSmallKimi({ model: ID, out: dir, log: say });
+  think.stop();
 }
 if (zt.translatorNetworksOn() && !(await zt.getTranslators(dir, ID, weightsRepo(), say))) {
   say('the small translator networks are not on GitHub yet. Try again later, or leave NEUROCLAW_ZIP_TRANSLATOR_NET off.');

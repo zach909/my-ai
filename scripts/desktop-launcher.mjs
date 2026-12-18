@@ -295,10 +295,18 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
   // Quick first answers while the engine starts, then every 15 s.
   const early = setInterval(() => { if (isReady()) { clearInterval(early); refresh(); } }, 1000);
   early.unref();
+  // Is the AI making a reply? Asked every second (a tiny answer on the pipe); the icon plays its thinking frames then.
+  let asking = false;
+  const watch = setInterval(async () => {
+    if (asking || failed || !isReady()) return;
+    asking = true;
+    try { const r = await own.ask('/api/thinking'); tray.thinking?.(!!(r && Number(r.thinking) > 0)); } finally { asking = false; }
+  }, 1000);
+  watch.unref();
   return {
     failed(reason) { failed = reason || 'The engine stopped.'; refresh(); },
     hidden(v) { hidden = v; refresh(); },
-    close() { clearInterval(timer); clearInterval(early); try { popup?.kill(); } catch { /* gone */ } tray.close(); },
+    close() { clearInterval(timer); clearInterval(early); clearInterval(watch); try { popup?.kill(); } catch { /* gone */ } tray.close(); },
   };
 }
 
