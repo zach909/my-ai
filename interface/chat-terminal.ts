@@ -511,13 +511,16 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
     let streamed = '';
     let dots = 0;
     const label = nameLine('assistant', started, p);
-    out(`${label}  ${paint(p, DIM, 'thinking')}`);
+    // The thinking icon: a dot walking inside a speech bubble (the same picture as `bun scripts/open-model.mjs chat`,
+    // scripts/think-icon.mjs), then the seconds so far.
+    const THINK = ['(·  )', '( · )', '(  ·)', '( · )'];
+    out(`${label}  ${paint(p, DIM, `${THINK[0]} thinking`)}`);
     const spin = setInterval(() => {
       if (streamed) return;
-      dots = (dots + 1) % 4;
+      dots = (dots + 1) % THINK.length;
       const s = Math.round((Date.now() - started) / 1000);
-      out(`\r\x1b[2K${label}  ${paint(p, DIM, `thinking${'.'.repeat(dots)}${s >= 3 ? ` ${s}s` : ''}`)}`);
-    }, 400);
+      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${s >= 3 ? ` ${s}s` : ''}`)}`);
+    }, 180);
     let cancelled = false;
     const gotText = (t: string) => {
       if (cancelled || !t) return;

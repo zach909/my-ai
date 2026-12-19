@@ -46,6 +46,7 @@ import { IMAGE_SOURCE_CSP, SOURCE_CLIENT_JS, SOURCE_CSS, extractPageText, looksL
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonError, OsButtonStore, isUnavailable as osButtonUnavailable } from '../models && skills/core/os-buttons.js';
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
+import { solidLevel } from './thinking-icon.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
@@ -1546,6 +1547,7 @@ ${HARNESS_BAR_HTML}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
+  let thinkTimer = 0, hiveTimer = 0;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1553,11 +1555,40 @@ ${HARNESS_BAR_HTML}
     const div = document.createElement('div');
     div.className = 'thinking nc-typing';
     div.id = 'thinking-indicator';
-    div.title = 'Neuroclaw is typing';
-    for (let i = 0; i < 3; i++) div.appendChild(document.createElement('i'));
+    // The thinking icon (interface/thinking-icon.ts): a turning Platonic solid, more faces for more thinking power
+    // (the Neurons dial; Instant is the tetrahedron). Then the word, and the seconds so far once it takes a while.
+    const level = ncThinkLevel(Number(neuronsEl.value), routeInstantEl.checked);
+    const baseTitle = 'Neuroclaw is thinking with ' + neuronsEl.value + ' neurons: ' + NC_SOLIDS[level].name + ' (' + NC_SOLIDS[level].faces + ' faces)';
+    div.title = baseTitle;
+    const icon = ncThinkSolid(level, 30);
+    div.appendChild(icon);
+    // The hive at work: one small solid circling the big one for each hive agent (a thinking agent at this turn's
+    // power, one only working a few steps lower). Asked every 2 s while the bubble is up.
+    const hiveLook = () => fetch('/api/hive-agents').then((r) => r.ok ? r.json() : null).then((d) => {
+      if (!icon.isConnected || !d || !Array.isArray(d.agents)) return;
+      const busy = d.agents.filter((a) => a.thinking || a.working);
+      icon.ncHive(busy.map((a) => a.thinking ? level : Math.max(0, level - 4)));
+      div.title = baseTitle + (busy.length ? ' · hive: ' + busy.length + ' at work' : '');
+    }).catch(() => {});
+    hiveLook();
+    hiveTimer = setInterval(hiveLook, 2000);
+    const word = document.createElement('span');
+    word.className = 'nc-think-word';
+    word.textContent = 'Thinking';
+    word.setAttribute('aria-hidden', 'true');
+    div.appendChild(word);
+    const secs = document.createElement('span');
+    secs.className = 'nc-think-time';
+    secs.setAttribute('aria-hidden', 'true');
+    div.appendChild(secs);
+    const started = Date.now();
+    thinkTimer = setInterval(() => {
+      const s = Math.floor((Date.now() - started) / 1000);
+      secs.textContent = s >= 3 ? s + 's' : '';
+    }, 500);
     const said = document.createElement('span');
     said.className = 'sr-only';
-    said.textContent = 'Neuroclaw is typing';
+    said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
@@ -1566,6 +1597,8 @@ ${HARNESS_BAR_HTML}
     input.disabled = false;
     sendBtn.disabled = false;
     chat.removeAttribute('aria-busy');
+    clearInterval(thinkTimer);
+    clearInterval(hiveTimer);
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
@@ -2248,6 +2281,10 @@ export class WebServer {
   // Set once by loadSavedExtensions() during start() -- surfaced via
   // GET /api/status so "did the runner actually pick up my trained
   // network on this boot" is observable, not just assumed.
+  /** Chat turns being worked on right now: /api/thinking, for the top bar icon's thinking frames. */
+  private thinkingTurns = 0;
+  /** The Neurons dial of the latest chat turn (0 for Instant): which Platonic solid the top bar icon turns. */
+  private thinkingNeurons = 50;
   private loadedExtensions: { files: number; remembered: number; graftedNeurons: number } = { files: 0, remembered: 0, graftedNeurons: 0 };
 
   constructor(runner: NeuroclawRunner, launcher?: AppLauncher) {
@@ -5140,6 +5177,11 @@ export class WebServer {
       return;
     }
 
+    // GET /api/thinking: is the AI making a reply right now? Cheap, so the top bar icon can ask often.
+    if (pathname === '/api/thinking' && method === 'GET') {
+      this.sendJson(res, { thinking: this.thinkingTurns, neurons: this.thinkingNeurons, solid: solidLevel(this.thinkingNeurons) });
+      return;
+    }
     if (pathname === '/api/status' && method === 'GET') {
       const status = this.runner.getStatus();
       this.sendJson(res, {
@@ -5491,6 +5533,7 @@ export class WebServer {
       return;
     }
     if (pathname === '/api/chat' && method === 'POST') {
+      this.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
       try {
         const body = await this.parseBody(req) as
           { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
@@ -5502,6 +5545,8 @@ export class WebServer {
           this.sendJson(res, { error: 'Bad visual event' }, 400);
           return;
         }
+        // How hard this turn thinks, for the top bar icon's solid (/api/thinking): the Neurons dial, Instant lowest.
+        this.thinkingNeurons = body?.instant === true ? 0 : (parseNeurons(body?.neurons) ?? 50);
         let message = visualEvent
           ? visualEventMessage(visualEvent)
           : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
@@ -5597,6 +5642,8 @@ export class WebServer {
         this.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
       } catch (err) {
         this.sendError(res, err);
+      } finally {
+        this.thinkingTurns = Math.max(0, this.thinkingTurns - 1);
       }
       return;
     }
@@ -5956,6 +6003,7 @@ export class WebServer {
     // through ChatBot.processMessage(), which also returns agent-suggested
     // follow-up prompts alongside the reply.
     if (pathname === '/api/chat/messages' && method === 'POST') {
+      this.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
       try {
         const body = await this.parseBody(req) as { message?: string } | null;
         const message = body?.message;
@@ -5991,6 +6039,8 @@ export class WebServer {
         });
       } catch (err) {
         this.sendError(res, err);
+      } finally {
+        this.thinkingTurns = Math.max(0, this.thinkingTurns - 1);
       }
       return;
     }

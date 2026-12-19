@@ -11,7 +11,33 @@ import { deflateSync } from 'node:zlib';
 
 const RING = [0xd8, 0xd8, 0xd8];
 const EDGE = [0x12, 0x12, 0x12];
+const SPARK = [0xff, 0xff, 0xff];
+/** How many pictures the thinking icon cycles through (the tray shows a new one about every 125 ms). */
+export const THINK_FRAMES = 16;
 const DOT = { unseen: [0xf0, 0xf0, 0xf0], error: [0xff, 0x9a, 0xa8], waiting: [0xd8, 0xd8, 0xd8] };
+
+/* The thinking-power solids (interface/solids.ts, read from the built dist/ copy: the 5 Platonic and 13 Archimedean
+ * solids, fewest faces first; owner, 2026-12-18: "more sides more power"). While the AI thinks, the icon turns the
+ * solid for the turn's Neurons dial. Without a build there are none, and thinking shows the ring with a breathing
+ * centre instead. */
+export let SOLIDS = [];
+try { ({ SOLIDS } = await import(new URL('../../dist/interface/solids.js', import.meta.url).href)); } catch { /* not built */ }
+
+/** The solid's edges for one frame, turned and flattened into the icon's 0..1 box: [x1, y1, x2, y2, depth]. */
+export function solidEdges(level, frame) {
+  const s = SOLIDS[Math.max(0, Math.min(SOLIDS.length - 1, level | 0))];
+  if (!s) return null;
+  // One loop of frames is one whole turn about the upright axis, so it never jumps.
+  const ay = (frame / THINK_FRAMES) * Math.PI * 2;
+  const ax = 0.55;
+  const cy = Math.cos(ay); const sy = Math.sin(ay); const cx = Math.cos(ax); const sx = Math.sin(ax);
+  const p = s.vertices.map(([x0, y0, z0]) => {
+    const x = x0 * cy + z0 * sy; let z = -x0 * sy + z0 * cy;
+    const y = y0 * cx - z * sx; z = y0 * sx + z * cx;
+    return [0.5 + x * 0.4, 0.5 + y * 0.4, z];
+  });
+  return s.edges.map(([i, j]) => [p[i][0], p[i][1], p[j][0], p[j][1], (p[i][2] + p[j][2]) / 2]);
+}
 
 /** The ring's outline as points in a 0..1 box, from the logo's own path; a circle if the logo cannot be read. */
 export function ringOutline(svgPath) {
@@ -60,15 +86,21 @@ function segDist(px, py, ax, ay, bx, by) {
 
 /**
  * One square icon of `size` pixels as RGBA bytes (row by row, top first).
- * state: 'ready' | 'starting' | 'error'; badge: null | 'unseen' | 'error' | 'waiting'.
+ * state: 'ready' | 'starting' | 'error' | 'thinking'; badge: null | 'unseen' | 'error' | 'waiting'.
+ * 'thinking' is one of THINK_FRAMES frames (`frame`) of a turning Platonic solid (`solid`: 0 tetrahedron .. 17 snub
+ * dodecahedron, more faces for more thinking power) round a breathing sphere, as in the chat (interface/thinking-icon.ts).
  */
-export function drawIcon(size, outline, { state = 'ready', badge = null } = {}) {
+export function drawIcon(size, outline, { state = 'ready', badge = null, frame = 0, solid: level = 8 } = {}) {
   const px = new Uint8Array(size * size * 4);
   const width = Math.max(1.6, size * 0.1); // stroke width in pixels
   const edgeW = Math.max(0.8, size * 0.04); // the dark edge round the band and the dot
   const ringAlpha = state === 'starting' ? 0.55 : 1;
   const ringColour = state === 'error' ? DOT.error : RING;
   const pts = outline.map(([x, y]) => [x * size, y * size]);
+  // Thinking: the turning solid's edges in place of the ring (nearer edges brighter).
+  const edges = state === 'thinking' && SOLIDS.length ? solidEdges(level, frame).map(([a, b, c, d, z]) => [a * size, b * size, c * size, d * size, z]) : null;
+  const thinking = state === 'thinking';
+  const core = thinking ? { r: size * (0.1 + 0.035 * Math.sin((frame / THINK_FRAMES) * Math.PI * 2)), c: 0.5 * size } : null;
   const dot = badge ? { r: size * 0.2, cx: size * 0.79, cy: size * 0.21, c: DOT[badge] ?? DOT.unseen } : null;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -83,6 +115,23 @@ export function drawIcon(size, outline, { state = 'ready', badge = null } = {}) 
       const edge = Math.max(0, Math.min(1, width / 2 + edgeW + 0.5 - d)) * 0.72 * ringAlpha;
       const band = Math.max(0, Math.min(1, width / 2 + 0.5 - d)) * ringAlpha;
       let layers = [[EDGE, edge], [ringColour, band]];
+      if (edges) {
+        // The solid, drawn instead of the ring: each edge thinner and dimmer the further back it is.
+        layers = [];
+        let de = Infinity; let ze = 0;
+        for (const [ax, ay, bx, by, z] of edges) {
+          const w = (z > 0 ? 1 : 0.7) * Math.max(1, size * (edges.length > 60 ? 0.045 : 0.07)) / 2;
+          const dd = segDist(cx, cy, ax, ay, bx, by) - w;
+          if (dd < de) { de = dd; ze = z; }
+        }
+        layers.push([EDGE, Math.max(0, Math.min(1, edgeW + 0.5 - de)) * 0.72]);
+        layers.push([ze > 0 ? SPARK : RING, Math.max(0, Math.min(1, 0.5 - de)) * (ze > 0 ? 1 : 0.75)]);
+      }
+      if (thinking) {
+        const dc = Math.hypot(cx - core.c, cy - core.c);
+        layers.push([EDGE, Math.max(0, Math.min(1, core.r + edgeW + 0.5 - dc)) * 0.72]);
+        layers.push([SPARK, Math.max(0, Math.min(1, core.r + 0.5 - dc))]);
+      }
       if (dot) {
         const dd = Math.hypot(cx - dot.cx, cy - dot.cy);
         // Clear the band under the dot (with a gap), then the dot with its own dark edge.

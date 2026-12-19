@@ -11,6 +11,8 @@
  * string, so it holds no backtick, and every backslash in it is doubled.
  */
 
+import { THINKING_ICON_CSS, THINKING_SOLID_JS, thinkingIconSvg } from './thinking-icon.js';
+
 /** One emoji and the words that find it in the search box. */
 export type EmojiEntry = [emoji: string, words: string];
 
@@ -313,6 +315,7 @@ export const CHAT_KIT_CSS = `
     background: rgba(232, 234, 237, 0.05);
     border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 24px;
   }
+  .thinking.nc-typing { gap: 9px; padding: 9px 16px 9px 10px; }
   .nc-typing i { width: 7px; height: 7px; border-radius: 50%; background: #b9b9b9; display: block; animation: ncDot 1.2s ease-in-out infinite; }
   .nc-typing i:nth-child(2) { animation-delay: 0.15s; }
   .nc-typing i:nth-child(3) { animation-delay: 0.3s; }
@@ -375,6 +378,8 @@ export const CHAT_KIT_CSS = `
     min-height: 44px; padding: 0 16px; font: inherit; cursor: pointer;
   }
 
+${THINKING_ICON_CSS}
+
   @media (prefers-reduced-motion: reduce) {
     .nc-emoji-panel, .nc-reaction, #nc-jump, #nc-toast, .message.nc-flash, .nc-typing i { animation: none; }
     .nc-tools, .nc-emoji-cells button, .nc-reaction, .nc-emoji-btn { transition: none; }
@@ -392,6 +397,16 @@ export const CHAT_KIT_CSS = `
  *   ncChat.toast(text, actionLabel, onAction)
  */
 export const CHAT_KIT_CLIENT_JS = `
+// The thinking icon (interface/thinking-icon.ts): ncThinkIcon(size) -> a fresh element.
+var NC_THINK_SVG = ${JSON.stringify(thinkingIconSvg(26))};
+function ncThinkIcon(size) {
+  var box = document.createElement('span');
+  box.innerHTML = NC_THINK_SVG;
+  var svg = box.firstChild;
+  if (size) { svg.setAttribute('width', String(size)); svg.setAttribute('height', String(size)); }
+  return svg;
+}
+${THINKING_SOLID_JS}
 var ncChat = (function () {
   var CATS = ${JSON.stringify(EMOJI_CATEGORIES)};
   var QUICK = ${JSON.stringify(QUICK_REACTIONS)};

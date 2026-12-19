@@ -48,8 +48,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startThinking } from './think-icon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// The thinking icon for this command, on the terminal's last line while it works (think-icon.mjs).
+await startThinking(process.argv[2] || 'status');
 const isBun = typeof globalThis.Bun !== 'undefined';
 const src = path.join(ROOT, 'models && skills', 'core', 'open-model');
 const dist = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
