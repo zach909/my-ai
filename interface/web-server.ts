@@ -87,6 +87,7 @@ import { agentAlive } from '../models && skills/core/agent-profile.js';
 import { sharedMindReader, tapOfEngine } from '../models && skills/core/mind-reader.js';
 import { sharedSecurityModel } from '../models && skills/core/security-model.js';
 import { armDecoy, armHoneypot, recordEvent, setEscapeHook, setFireHook, standing, watchDecoy, watchHoneypot } from '../models && skills/core/danger-protocol.js';
+import { saveLoopOff } from './runner-plugins.js';
 import { ANONYMOUS, OWNER, dataDir, isOwnerOrAdmin, runAs, runAutonomously, setLearnPolicy, who } from '../models && skills/core/user-context.js';
 import { sharedToolGate } from '../models && skills/core/tool-safety.js';
 import { startExperts } from '../models && skills/core/experts.js';
@@ -6586,6 +6587,41 @@ export class WebServer {
         });
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+      return;
+    }
+
+    // /api/loop-plugins — the AI runner as a series of plugins (plugin_manager/loop.ts, interface/runner-plugins.ts).
+    //   GET                       { runner: [...], brain: [...], lastTrace, lastBrainTrace }: every step, in order, on or off
+    //   POST { id, on }           switch one step on or off (owner or admin); saved to config/loop-plugins.json
+    if (pathname === '/api/loop-plugins') {
+      const runnerChain = this.runner.plugins;
+      const brainChain = this.runner.getLLM().brainPlugins;
+      const view = () => ({
+        runner: runnerChain.describe(),
+        brain: brainChain.describe(),
+        lastTrace: this.runner.lastTrace,
+        lastBrainTrace: this.runner.getLLM().lastBrainTrace ?? [],
+      });
+      try {
+        if (method === 'GET') { this.sendJson(res, view()); return; }
+        if (method === 'POST') {
+          if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can switch the runner\'s plugins.' }, 403); return; }
+          const body = await this.parseBody(req, 16 * 1024) as { id?: unknown; on?: unknown } | null;
+          const id = typeof body?.id === 'string' ? body.id : '';
+          if (typeof body?.on !== 'boolean') { this.sendJson(res, { error: 'Send { id, on: true|false }.' }, 400); return; }
+          const chain = id.startsWith('brain.') ? brainChain : runnerChain;
+          if (!chain.setEnabled(id, body.on)) {
+            this.sendJson(res, { error: chain.describe().some(p => p.id === id) ? `"${id}" writes the reply and cannot be turned off.` : `No runner plugin called "${id}".` }, 400);
+            return;
+          }
+          const saveError = saveLoopOff([...runnerChain.offIds(), ...brainChain.offIds()]);
+          this.sendJson(res, { ...view(), saved: saveError === null, ...(saveError ? { saveError } : {}) });
+          return;
+        }
+        this.sendJson(res, { error: 'GET or POST' }, 405);
+      } catch (err) {
+        this.sendError(res, err);
       }
       return;
     }

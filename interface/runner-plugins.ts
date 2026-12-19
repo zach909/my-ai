@@ -1,0 +1,223 @@
+/**
+ * The runner's own steps as loop plugins (plugin_manager/loop.ts).
+ *
+ * `NeuroclawRunner.generate()` is now only "make the turn, run the chain". The
+ * steps below are what it used to do inline, in the same order and with the
+ * same effects, so with every plugin on a reply is exactly what it was:
+ *
+ *   runner.listen          10  the message goes into the continuous loop's queue
+ *   runner.thorns          20  THORNS reads the intent
+ *   runner.tool-plugins    30  an active tool plugin may take the message (answers "[Plugin] ...")
+ *   runner.auto-route      40  auto routing: effort, where to answer, how much network (may answer)
+ *   runner.chooser         50  NEUROCLAW_CHOOSER: hand a big job to a bigger computer (may answer)
+ *   runner.brain           60  the brain writes the reply (models && skills/llm.js, itself a chain) [required]
+ *   runner.remember   after 100 the reply goes into the continuous loop's queue
+ *
+ * The runner's boot step (the AI's own desktop and virtual mouse/keyboard) is
+ * the plugin `runner.multi-desktop`, which does its work when activated.
+ *
+ * Switches a person sets on /api/loop-plugins are saved in the config folder
+ * (loop-plugins.json) and read by every new runner.
+ */
+
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import type { NeuroclawLLM } from "../models && skills/llm.js";
+import type { PluginRegistry } from "../plugin_manager/registry.js";
+import type { LoopChain, LoopPlugin } from "../plugin_manager/loop.js";
+import type { MultiDesktopManager } from "./multi-desktop.js";
+import type { Speaker } from "../models && skills/core/neuro-lang.js";
+import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
+import { agentToolsOn } from "./workbench/agent-executor.js";
+import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { sharedToolZip } from "../models && skills/core/tool-zip.js";
+import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
+import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
+import { configFile } from "./platform/app-paths.js";
+
+/** What one runner turn carries between its plugins. */
+export interface RunnerTurnState {
+  /** The message as sent (a workbench turn: rules, turns and request in one). */
+  prompt: string;
+  /** What the person actually asked. Intent and tool plugins read only this. */
+  request: string;
+  /** True when the turn came in parts (request, system, history). */
+  parts: boolean;
+  memoryContext?: string[];
+  promptingSkills?: Array<{ name: string; title?: string; description?: string }>;
+  neurons?: number | null;
+  effort?: number | null;
+  questions?: number | null;
+  autoCall?: { request: AutoRouteRequest; onPlan?: (s: RouteSummary) => void; context?: AutoRouteContext } | null;
+  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void };
+  /** What goes to the brain; auto routing may rewrite it. */
+  sendPrompt: string;
+  sendEffort?: number | null;
+  sendQuestions?: number | null;
+  /** What THORNS read (runner.thorns). */
+  thorns?: Awaited<ReturnType<NeuroclawLLM["thinkAbout"]>>;
+  /** The auto route's plan when it ran (runner.auto-route). */
+  auto?: AutoRoute | null;
+  /** False when the answer must not go into the continuous loop (a tool plugin's answer never did). */
+  remember: boolean;
+}
+
+/** The parts of the runner its plugins use. */
+export interface RunnerHost {
+  llm: NeuroclawLLM;
+  pluginRegistry: PluginRegistry;
+  multiDesktop: () => MultiDesktopManager;
+  injectInput(text: string, speaker: Speaker): void;
+  emit(event: string, payload: unknown): void;
+  setLastRoute(route: Route | null): void;
+  lastRoute(): Route | null;
+}
+
+/** Adds the runner's built-in steps to its chain. */
+export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: RunnerHost): void {
+  const plugins: Array<Omit<LoopPlugin<RunnerTurnState>, "kind" | "chain">> = [
+    {
+      id: "runner.multi-desktop", name: "AI desktop", order: 0,
+      description: "At start: the AI's own workspace and its virtual mouse and keyboard.",
+      async activate() {
+        const md = host.multiDesktop();
+        try {
+          const ws = await md.initAiWorkspace();
+          md.createAiVirtualPointer();
+          md.createAiVirtualKeyboard();
+          host.emit("boot", { phase: "multi-desktop", message: `AI workspace ${ws}, virtual input devices ready` });
+        } catch (e) {
+          host.emit("boot", { phase: "multi-desktop", message: `Multi-desktop: ${e}` });
+        }
+      },
+    },
+    {
+      id: "runner.listen", name: "Listen", order: 10,
+      description: "Puts the message into the never-stopping loop's queue, marked as said by the person.",
+      run(turn) { host.injectInput(turn.state.request, "user"); },
+    },
+    {
+      id: "runner.thorns", name: "Intent (THORNS)", order: 20,
+      description: "Reads what the message wants (intent, cross-check, plan) from the request alone.",
+      async run(turn) {
+        turn.state.thorns = await host.llm.thinkAbout(turn.state.request);
+        host.emit("thought", turn.state.thorns);
+      },
+    },
+    {
+      id: "runner.tool-plugins", name: "Tool plugins", order: 30,
+      description: "An active tool plugin may answer the message itself. Skipped when the agent tool harness and the open model are on: then the model picks tools.",
+      async run(turn) {
+        const s = turn.state;
+        if (agentToolsOn() && openBrain().ready) return;
+        const intent = s.thorns?.intent.intent ?? "";
+        const result = await host.pluginRegistry.dispatch(s.request, intent);
+        if (result == null) return;
+        // The plugin's input (the message) and its answer are a Bun command (core/bun-commands.ts); with the Zip Loop on
+        // (NEUROCLAW_ZIP_LOOP=on) they also go into its plugins/ folder (core/tool-zip.ts).
+        sharedBunCommands().record({ plugin: "dispatch", command: intent || "message", input: s.prompt, output: String(result), ok: true });
+        sharedToolZip().record({ plugin: "dispatch", tool: intent || "message", input: s.prompt, response: String(result), ok: true });
+        host.emit("plugin-response", { intent, result });
+        s.remember = false;
+        turn.answer = `[Plugin] ${result}`;
+      },
+    },
+    {
+      id: "runner.auto-route", name: "Auto route", order: 40,
+      description: "When auto is on: picks effort, where to answer and how much of the network to run; may answer at once.",
+      async run(turn) {
+        const s = turn.state;
+        const call = s.autoCall;
+        if (!call || !(call.request.auto || autoRouteForced())) return;
+        const auto = await runAutoRoute(s.sendPrompt, s.memoryContext ?? [], { ...call.request, auto: true }, call.context).catch(() => null);
+        if (!auto) return;
+        s.auto = auto;
+        call.onPlan?.(routeSummary(auto.plan, auto.prompt));
+        host.emit("auto-route", auto.plan);
+        if (auto.answer !== null) { turn.answer = auto.answer; return; }
+        s.sendPrompt = auto.prompt;
+        // A dial set by hand (or by the active behaviour profile) wins over the plan's pick.
+        s.sendEffort = typeof s.effort === "number" ? s.effort : auto.plan.effort.level;
+        s.sendQuestions = typeof s.questions === "number" ? s.questions : auto.plan.questions.level;
+      },
+    },
+    {
+      id: "runner.chooser", name: "Chooser", order: 50,
+      description: "NEUROCLAW_CHOOSER=1 and no auto route: may hand a big job to a bigger computer this device may borrow.",
+      async run(turn) {
+        const s = turn.state;
+        if (s.auto || !chooserEnabled()) return;
+        const route = await routeMessage(s.sendPrompt, s.memoryContext).catch(() => null);
+        host.setLastRoute(route);
+        if (route && route.answer !== null) {
+          host.emit("route", route);
+          turn.answer = route.answer;
+        }
+      },
+    },
+    {
+      id: "runner.brain", name: "Brain", order: 60, required: true,
+      description: "The brain writes the reply: the open model when it is loaded, else the Zip Loop (itself a chain of brain.* plugins).",
+      async run(turn) {
+        const s = turn.state;
+        const localStart = Date.now();
+        const finish = (ok: boolean) => (s.auto ?? host.lastRoute())?.finish(ok, Date.now() - localStart);
+        try {
+          const turns = s.parts ? (s.opts?.history ?? []).map(m => `${m.role === "assistant" ? "assistant" : "user"}: ${m.content}`) : [];
+          const context = [...(s.memoryContext ?? []), ...turns];
+          turn.answer = await host.llm.generate(s.sendPrompt, {
+            ...(context.length ? { memoryContext: context } : {}),
+            ...(s.parts && s.opts?.system?.trim() ? { system: s.opts.system } : {}),
+            // Prompting skills go into the Zip Loop with the prompt (llm.generate).
+            ...(s.promptingSkills && s.promptingSkills.length ? { promptingSkills: s.promptingSkills } : {}),
+            // Neurons (how confident to act) is its own Zip Loop input beside the prompt.
+            ...(typeof s.neurons === "number" ? { neurons: s.neurons } : {}),
+            // Effort (how hard to try) is the next input beside it, on its own port.
+            ...(typeof s.sendEffort === "number" ? { effort: s.sendEffort } : {}),
+            // Questions (how often to ask when unsure) is the third, on Port 9.
+            ...(typeof s.sendQuestions === "number" ? { questions: s.sendQuestions } : {}),
+            ...(s.opts?.onText ? { onText: s.opts.onText } : {}),
+          } as Parameters<NeuroclawLLM["generate"]>[1]);
+        } catch (err) {
+          finish(false);
+          throw err;
+        }
+        finish(true);
+      },
+    },
+    {
+      id: "runner.remember", name: "Remember", order: 100, phase: "after",
+      description: "Puts the reply into the never-stopping loop's queue, marked as said by the AI, so it learns an answer follows a question.",
+      run(turn) {
+        if (turn.answer !== null && turn.state.remember) host.injectInput(turn.answer, "ai");
+      },
+    },
+  ];
+  for (const p of plugins) chain.add(p);
+}
+
+// ── Saved switches ───────────────────────────────────────────────────────────
+
+export const LOOP_PLUGINS_CONFIG = "loop-plugins.json";
+
+/** Plugin ids a person turned off, from the config folder. Missing or unreadable file: none. */
+export function readSavedLoopOff(): string[] {
+  try {
+    const raw = JSON.parse(readFileSync(configFile(LOOP_PLUGINS_CONFIG).read, "utf-8")) as { off?: unknown };
+    return Array.isArray(raw.off) ? raw.off.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Saves the off list. Returns an error message instead of throwing. */
+export function saveLoopOff(off: string[]): string | null {
+  try {
+    const file = configFile(LOOP_PLUGINS_CONFIG).write;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ off: [...new Set(off)].sort() }, null, 2) + "\n");
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}

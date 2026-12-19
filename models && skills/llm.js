@@ -24,6 +24,8 @@ import { sharedBunCommands } from "./core/bun-commands.js";
 import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
+import { PluginHub } from "../plugin_manager/kinds.js";
+import { LoopChain } from "../plugin_manager/loop.js";
 // No tokenizer: text is its UTF-8 bytes, the same thing the Zip Loop
 // streams. The trainer (character-level n-gram/embedding tables) keeps ids
 // 0-3 for pad/bos/eos/unk, so byte b is id b + BYTE_ID_OFFSET, and its text
@@ -296,84 +298,65 @@ export class NeuroclawLLM {
     }
     /** Characters of accumulated teaching material behind the prose predictor. */
     getLearnedCorpusSize() { return this.trainer.getCorpusSize(); }
+    /**
+     * One reply. The brain is a series of loop plugins (plugin_manager/loop.ts), chain "brain", run in this order:
+     *
+     *   brain.thorns          10  THORNS: intent, cross-check, simulation, plan
+     *   brain.embed           20  the prompt's last byte as the mesh's input vector
+     *   brain.think           30  one forward pass through UnifiedBrain (net skills, mesh, hyperdimensional, quantum)
+     *   brain.rlm-pick        40  RLM picks an action from the brain's state
+     *   brain.open-model      50  the open model writes the reply when it is loaded (may answer)
+     *   brain.zip-loop        60  else OneBrain's Zip Loop writes it [required]
+     *   brain.zip-watch  after 100 the open model answered: the Zip Loop still sees the prompt and the tool calls
+     *   brain.value      after 110 zero-sum value feedback to the experts
+     *   brain.rlm-train  after 120 RLM experience replay
+     *   brain.review     after 130 THORNS second read when unsure (feedback for learning, not more text)
+     *   brain.confidence after 140 "Confidence: N%" under the reply
+     *   brain.memory     after 150 every 5th reply becomes a memory extension folded into OneBrain
+     *   brain.grounding  after 160 the related memory the reply was grounded in, under it
+     *
+     * With every plugin on, a reply is exactly what this function wrote before it was split up.
+     * `this.brainPlugins` lists them, switches them (NEUROCLAW_LOOP_OFF=brain.review,...) and takes new ones.
+     */
     async generate(prompt, options = {}) {
         if (!this.built)
             await this.build();
         this.context = (this.context + ' ' + prompt).slice(-this.config.contextLength);
-        // Step 1: THORNS — intent detection, cross-check, simulation, plan.
-        // These signals now feed expert routing/RLM reward only -- they no
-        // longer get spliced into the visible response text (see below).
-        const thornsOutput = await this.thornsEngine.think(prompt);
-        if (thornsOutput.intent.confidence > 0.3) {
-            // One region per intent, not one per generation: re-registering the
-            // same intent redescribes it instead of growing the router forever.
-            this.skillRouter.register({
-                id: `thorns_${thornsOutput.intent.intent}`,
-                name: `Thorns:${thornsOutput.intent.intent}`,
-                meaning: `thorns intent ${thornsOutput.intent.intent}`,
-            });
+        const turn = await this.brainPlugins.run({ prompt, options });
+        this.lastBrainTrace = turn.trace;
+        if (turn.answer === null)
+            throw new Error("No brain plugin answered (brain.zip-loop always does; was it replaced by one that does not?).");
+        return turn.answer;
+    }
+    /** The brain's chain: its plugins and their switches. Created on first use, in this instance's own hub. */
+    get brainPlugins() {
+        if (!this._brainPlugins) {
+            this._brainPlugins = new LoopChain(new PluginHub(), "brain");
+            addBrainPlugins(this._brainPlugins, this);
         }
-        // Step 2: Embedding — resized to embeddingDim
-        const promptBytes = bytesOf(prompt);
-        const lastByteId = (promptBytes[promptBytes.length - 1] ?? 32) + BYTE_ID_OFFSET;
-        const rawEmb = this.trainer.getEmbedding(lastByteId) ??
-            byteEmbedding(lastByteId, this.config.hiddenDim);
-        const embedding = new Float32Array(this.config.embeddingDim);
-        for (let i = 0; i < this.config.embeddingDim; i++)
-            embedding[i] = rawEmb[i] ?? 0;
-        // Steps 3-5: one real forward pass through UnifiedBrain -- net-skill routing,
-        // the nonlinear all-connected mesh, hyperdimensional processing, and
-        // (if enabled) quantum interference -- replacing three separately
-        // constructed, disconnected copies of the same subsystems.
-        const thinkResult = await this.brain.think(Buffer.from(prompt, 'utf-8'), embedding);
-        // Step 6: RLM — think through possibilities, avoid repeated actions
-        const stateVec = new Float32Array(this.config.hiddenDim);
-        for (let i = 0; i < Math.min(thinkResult.hiddenState.length, this.config.hiddenDim); i++) {
-            stateVec[i] = thinkResult.hiddenState[i] ?? 0;
+        return this._brainPlugins;
+    }
+    /**
+     * Moves the brain's chain into another hub (the runner's), so one hub holds the whole AI. Plugins already added or
+     * replaced here come along; `off` switches plugins off by id (the runner's saved and NEUROCLAW_LOOP_OFF list).
+     */
+    useLoopHub(hub, off = []) {
+        const old = this.brainPlugins;
+        if (old.hub === hub)
+            return;
+        const next = new LoopChain(hub, "brain", [...old.offIds(), ...off]);
+        for (const p of old.plugins()) {
+            const { kind, chain, ...rest } = p;
+            if (!hub.get("loop", p.id))
+                next.add(rest);
         }
-        const rlmDecision = this.rlmTrainer.selectAction(stateVec);
-        // Step 7: real generation -- fed through OneBrain's own zip-loop
-        // doorway (the same two-input/two-output-neuron path
-        // /api/zip-loop/run drives), not a separately-trained char sampler
-        // wrapped around the mesh's thinking. "You have two AIs... I do
-        // not want the LLM. I want one brain." What comes back is
-        // whatever the SAME mesh Step 3-5 just thought with actually wrote
-        // to output/ -- real neuron output, chosen over sampling from
-        // this.trainer's own separate distribution.
-        //
-        // Expensive on purpose: every output byte read is a full settle()
-        // of the mesh (see zip-halt.ts/onebrain.ts's own comments on why
-        // that costs real time), so a one-brain reply can take noticeably
-        // longer than the old char sampler did -- GENERATE_MAX_TICKS
-        // bounds that rather than eliminating it.
-        //
-        // The INPUT side is not bounded by maxTicks at all -- runLoop()
-        // feeds the whole packed archive in before the ceiling ever
-        // applies to anything (see zip-halt.ts's own comment on exactly
-        // this). Fine for a manual /api/zip-loop/run file upload; fatal
-        // here, where `prompt` is whatever any caller of generate() hands
-        // in -- a full document, a long history-grounded turn, code being
-        // trained on. A large prompt fed in whole made this hang the
-        // smoke suite for minutes with zero test progress. What the mesh
-        // uses to THINK (Step 3-5 above, thornsEngine, the embedding) is
-        // still the untruncated prompt; only the copy sent through this
-        // doorway is capped, since the doorway's cost is per BIT of
-        // archive, not per character of meaning.
-        // The open brain (core/open-model/open-brain.ts, owner's decision
-        // 2026-12-05): when the open-weights model is downloaded and loaded,
-        // it writes the words of the reply. Everything above (THORNS, the
-        // UnifiedBrain pass) and below (value feedback, RLM, memory
-        // extensions, grounding) still runs on every message, so the mesh
-        // keeps learning from the conversation exactly as before. When it is
-        // not ready, or fails, the Zip Loop answers as it always did.
-        this.lastOpenModelRun = null;
-        const openReply = options.useOpenModel === false ? null : await this.openModelReply(prompt, options);
+        this._brainPlugins = next;
+    }
+    /** Which brain plugins ran for the last generate(), how long each took, and which one answered. */
+    lastBrainTrace = [];
+    /** The Zip Loop input archive for this prompt: prompt, prompting skills, dials, and tool calls since the last run. */
+    zipFilesFor(prompt, options = {}) {
         const oneBrainPrompt = prompt.length > ONE_BRAIN_PROMPT_CHAR_CAP ? prompt.slice(0, ONE_BRAIN_PROMPT_CHAR_CAP) : prompt;
-        // Bun commands are the default runtime (core/runtime.ts, owner 2026-12-18): with the open model answering,
-        // nothing goes through the doorway unless NEUROCLAW_ZIP_LOOP=on. Only while the open model is not ready
-        // (or is turned off) does the mesh write the reply through it, on either runtime: it is the mesh's only way
-        // to say anything, and the skills grafted into it at boot answer that way.
-        const zip = openReply !== null ? null : new ZipLoopInterface(this.brain.getHyper(), zipLoopIdsFor(this.brain.getHyper()));
         // The applicable prompting skills go in WITH the prompt, each in its
         // own prompting-skills/<name>/ folder -- the same shape
         // /api/zip-loop/run uses -- so the network receives the instruction
@@ -410,94 +393,7 @@ export class NeuroclawLLM {
         if (toolFiles)
             Object.assign(zipFiles, toolFiles);
         this.lastZipLoopFiles = Object.keys(zipFiles);
-        // With the open model answering, the Zip Loop does not write the reply; it still gets a short run with the
-        // prompt and the tool calls, so the network sees its tool use come in through its own doorway.
-        if (toolFiles && openReply !== null) {
-            const watch = new ZipLoopInterface(this.brain.getHyper(), zipLoopIdsFor(this.brain.getHyper()));
-            await runUntilStoppedAsync(watch, { files: zipFiles }, { quietTicks: 8, maxTicks: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
-        }
-        const oneBrainRun = zip === null ? { tree: null } : await runUntilStoppedAsync(zip, { files: zipFiles }, {
-            quietTicks: 32,
-            maxTicks: GENERATE_MAX_TICKS,
-            // An absolute wall-clock cutoff, for callers that must answer in
-            // time (chat). A run cut off here reads as silent, not as a hang.
-            ...(typeof options.deadlineMs === 'number' ? { deadline: Date.now() + options.deadlineMs } : {}),
-        });
-        // Kept so the tool-neuron layer can read a fired tool's arguments
-        // (plugins/<plugin>/<tool>.json) from what the network actually wrote.
-        this.lastZipLoopOutput = oneBrainRun.tree ?? null;
-        const oneBrainOutput = Object.entries(oneBrainRun.tree?.files ?? {})
-            .filter(([path]) => path.startsWith(ZIP_FOLDERS.output))
-            .map(([, content]) => content)
-            .join('\n')
-            .trim();
-        // "Remember to delete every AI that is not the OneBrain." The old
-        // fallback here, when one brain had nothing yet, was a SECOND,
-        // separately-trained char sampler (this.trainer/this.codeTrainer)
-        // answering in its place -- exactly the other AI this generate()
-        // exists to not be. Removed rather than gated: what stands in when
-        // one brain is silent is now a single fixed sentence, not
-        // generated by anything. It is not smarter, it is not an answer,
-        // and it does not pretend to be either -- it is what "the network
-        // has not been taught to say anything here yet" actually looks
-        // like, until real training (conversation-learning-agent.mjs,
-        // grafted back into this same mesh on every boot -- see
-        // web-server.ts's loadSavedExtensions()) gives it something to
-        // write to output/.
-        const generated = openReply !== null
-            ? openReply
-            : oneBrainOutput.length > 0
-                ? oneBrainOutput
-                : ONE_BRAIN_SILENT_REPLY;
-        const output = generated.trim();
-        // Zero-sum value update: higher-performing experts gain value points
-        const perf = thornsOutput.crossCheck.overallConfidence;
-        this.brain.applyValueFeedback(perf, thinkResult.expertContributions);
-        // RLM experience replay
-        this.rlmTrainer.addExperience({
-            state: stateVec, action: rlmDecision.action,
-            reward: perf, nextState: embedding,
-            done: false, thinkingSteps: rlmDecision.thinkingSteps,
-            priority: perf, timestamp: Date.now(),
-        });
-        this.rlmTrainer.train();
-        // THORNS iterative review: if confidence is low, take a second read
-        // on the prompt and let it inform the *next* RLM training signal --
-        // it's feedback for learning, not more text stapled onto the answer.
-        const reviewThreshold = 0.5;
-        if (thornsOutput.crossCheck.overallConfidence < reviewThreshold || thornsOutput.intent.intent === 'query') {
-            const reviewOutput = await this.thornsEngine.think(`review: ${prompt}`);
-            if (reviewOutput.crossCheck.overallConfidence > thornsOutput.crossCheck.overallConfidence) {
-                this.rlmTrainer.addExperience({
-                    state: stateVec, action: rlmDecision.action,
-                    reward: reviewOutput.crossCheck.overallConfidence,
-                    nextState: embedding, done: false,
-                    thinkingSteps: rlmDecision.thinkingSteps,
-                    priority: reviewOutput.crossCheck.overallConfidence,
-                    timestamp: Date.now(),
-                });
-            }
-        }
-        // Confidence lives underneath the response, on its own line -- never
-        // interleaved into the generated text itself.
-        const confidencePct = (perf * 100).toFixed(0);
-        let finalOutput = `${output}\n\nConfidence: ${confidencePct}%`;
-        // Every 5 generations create a memory extension (saved without → installed with quantization)
-        this.generationCount++;
-        if (this.generationCount % 5 === 0)
-            await this.createSelfExtension(prompt, finalOutput);
-        // Continuous context (Section 7): if relevant prior conversation turns
-        // were supplied, ground the response in them so the answer is not
-        // computed as an isolated event. Done after createSelfExtension so the
-        // stored extension keeps the clean, memory-free output.
-        // When the open model wrote the reply, the memory was already in front
-        // of it as the conversation (openModelReply), so it is not pasted
-        // under the answer as well.
-        if (openReply === null && Array.isArray(options.memoryContext) && options.memoryContext.length > 0) {
-            const grounding = options.memoryContext.map((m) => `  • ${String(m).slice(0, 120)}`).join('\n');
-            finalOutput = `${finalOutput}\n\n[Grounded in ${options.memoryContext.length} related memory]\n${grounding}`;
-        }
-        return finalOutput;
+        return { zipFiles, toolFiles };
     }
     /**
      * Keeps running -- pulls the next prompt, generates, hands the result to
@@ -1020,4 +916,205 @@ export class NeuroclawLLM {
     getTrainer() { return this.trainer; }
     getSkillRouter() { return this.skillRouter; }
     isBuilt() { return this.built; }
+}
+/**
+ * The brain's steps as loop plugins, in the order generate() used to run them inline. Each reads and writes the
+ * turn's state ({ prompt, options, thorns, embedding, thinkResult, stateVec, rlmDecision, perf, openReply }).
+ */
+function addBrainPlugins(chain, llm) {
+    const plugins = [
+        {
+            id: "brain.thorns", name: "THORNS", order: 10,
+            description: "Intent detection, cross-check, simulation and plan. Feeds expert routing and the RLM reward, never the reply text.",
+            async run(turn) {
+                const s = turn.state;
+                s.thorns = await llm.thornsEngine.think(s.prompt);
+                if (s.thorns.intent.confidence > 0.3) {
+                    // One region per intent, not one per generation: re-registering the
+                    // same intent redescribes it instead of growing the router forever.
+                    llm.skillRouter.register({
+                        id: `thorns_${s.thorns.intent.intent}`,
+                        name: `Thorns:${s.thorns.intent.intent}`,
+                        meaning: `thorns intent ${s.thorns.intent.intent}`,
+                    });
+                }
+            },
+        },
+        {
+            id: "brain.embed", name: "Embedding", order: 20,
+            description: "The prompt's last byte as the mesh's input vector (the trainer's learned embedding, or a fixed one).",
+            run(turn) {
+                const s = turn.state;
+                const promptBytes = bytesOf(s.prompt);
+                const lastByteId = (promptBytes[promptBytes.length - 1] ?? 32) + BYTE_ID_OFFSET;
+                const rawEmb = llm.trainer.getEmbedding(lastByteId) ??
+                    byteEmbedding(lastByteId, llm.config.hiddenDim);
+                s.embedding = new Float32Array(llm.config.embeddingDim);
+                for (let i = 0; i < llm.config.embeddingDim; i++)
+                    s.embedding[i] = rawEmb[i] ?? 0;
+            },
+        },
+        {
+            id: "brain.think", name: "Mesh pass", order: 30,
+            description: "One real forward pass through UnifiedBrain: net-skill routing, the all-connected mesh, hyperdimensional processing, quantum interference.",
+            async run(turn) {
+                const s = turn.state;
+                s.embedding = s.embedding ?? new Float32Array(llm.config.embeddingDim);
+                s.thinkResult = await llm.brain.think(Buffer.from(s.prompt, 'utf-8'), s.embedding);
+                s.stateVec = new Float32Array(llm.config.hiddenDim);
+                for (let i = 0; i < Math.min(s.thinkResult.hiddenState.length, llm.config.hiddenDim); i++)
+                    s.stateVec[i] = s.thinkResult.hiddenState[i] ?? 0;
+            },
+        },
+        {
+            id: "brain.rlm-pick", name: "RLM pick", order: 40,
+            description: "RLM thinks through possible actions from the brain's state and avoids repeating itself.",
+            run(turn) {
+                if (turn.state.stateVec)
+                    turn.state.rlmDecision = llm.rlmTrainer.selectAction(turn.state.stateVec);
+            },
+        },
+        {
+            id: "brain.open-model", name: "Open model", order: 50,
+            description: "When the open-weights model is downloaded and loaded it writes the reply's words (with research and the agent tool harness when those are on). Not ready or failed: the Zip Loop answers.",
+            async run(turn) {
+                const s = turn.state;
+                llm.lastOpenModelRun = null;
+                s.openReply = s.options.useOpenModel === false ? null : await llm.openModelReply(s.prompt, s.options);
+                if (s.openReply !== null)
+                    turn.answer = s.openReply.trim();
+            },
+        },
+        {
+            id: "brain.zip-loop", name: "Zip Loop", order: 60, required: true,
+            description: "OneBrain writes the reply through its own Zip Loop doorway (prompt, prompting skills and dials in; output/ read back). Silent: a fixed sentence says so.",
+            async run(turn) {
+                // Bun commands are the default runtime (core/runtime.ts, owner 2026-12-18): with the open model answering,
+                // nothing goes through the doorway unless NEUROCLAW_ZIP_LOOP=on. Only while the open model is not ready
+                // (or is turned off) does the mesh write the reply through it, on either runtime: it is the mesh's only
+                // way to say anything, and the skills grafted into it at boot answer that way.
+                // "You have two AIs... I do not want the LLM. I want one brain." What comes back is whatever the SAME
+                // mesh brain.think just thought with actually wrote to output/. Every output byte read is a full
+                // settle() of the mesh, so GENERATE_MAX_TICKS bounds the reply; the input copy is capped at
+                // ONE_BRAIN_PROMPT_CHAR_CAP characters because the doorway's cost is per bit of archive.
+                const s = turn.state;
+                const { zipFiles } = llm.zipFilesFor(s.prompt, s.options);
+                const zip = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
+                const oneBrainRun = await runUntilStoppedAsync(zip, { files: zipFiles }, {
+                    quietTicks: 32,
+                    maxTicks: GENERATE_MAX_TICKS,
+                    // An absolute wall-clock cutoff, for callers that must answer in
+                    // time (chat). A run cut off here reads as silent, not as a hang.
+                    ...(typeof s.options.deadlineMs === 'number' ? { deadline: Date.now() + s.options.deadlineMs } : {}),
+                });
+                // Kept so the tool-neuron layer can read a fired tool's arguments
+                // (plugins/<plugin>/<tool>.json) from what the network actually wrote.
+                llm.lastZipLoopOutput = oneBrainRun.tree ?? null;
+                const oneBrainOutput = Object.entries(oneBrainRun.tree?.files ?? {})
+                    .filter(([path]) => path.startsWith(ZIP_FOLDERS.output))
+                    .map(([, content]) => content)
+                    .join('\n')
+                    .trim();
+                // When one brain is silent, a single fixed sentence stands in: not generated by anything, and not
+                // pretending to be an answer ("Remember to delete every AI that is not the OneBrain").
+                turn.answer = (oneBrainOutput.length > 0 ? oneBrainOutput : ONE_BRAIN_SILENT_REPLY).trim();
+            },
+        },
+        {
+            id: "brain.zip-watch", name: "Zip Loop watch", order: 100, phase: "after",
+            description: "When the open model wrote the reply, the Zip Loop still gets a short run with the prompt and the tool calls, so the network sees its tool use come in through its own doorway.",
+            async run(turn) {
+                const s = turn.state;
+                if (turn.answeredBy !== "brain.open-model")
+                    return;
+                llm.lastZipLoopOutput = null;
+                const { zipFiles, toolFiles } = llm.zipFilesFor(s.prompt, s.options);
+                if (!toolFiles)
+                    return;
+                const watch = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
+                await runUntilStoppedAsync(watch, { files: zipFiles }, { quietTicks: 8, maxTicks: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
+            },
+        },
+        {
+            id: "brain.value", name: "Value feedback", order: 110, phase: "after",
+            description: "Zero-sum value update: experts that did better gain value points.",
+            run(turn) {
+                const s = turn.state;
+                s.perf = s.thorns?.crossCheck.overallConfidence ?? 0.5;
+                if (s.thinkResult)
+                    llm.brain.applyValueFeedback(s.perf, s.thinkResult.expertContributions);
+            },
+        },
+        {
+            id: "brain.rlm-train", name: "RLM train", order: 120, phase: "after",
+            description: "RLM experience replay on this turn.",
+            run(turn) {
+                const s = turn.state;
+                if (!s.rlmDecision || !s.stateVec)
+                    return;
+                const perf = s.perf ?? s.thorns?.crossCheck.overallConfidence ?? 0.5;
+                llm.rlmTrainer.addExperience({
+                    state: s.stateVec, action: s.rlmDecision.action,
+                    reward: perf, nextState: s.embedding,
+                    done: false, thinkingSteps: s.rlmDecision.thinkingSteps,
+                    priority: perf, timestamp: Date.now(),
+                });
+                llm.rlmTrainer.train();
+            },
+        },
+        {
+            id: "brain.review", name: "THORNS review", order: 130, phase: "after",
+            description: "Low confidence or a query: a second THORNS read informs the next RLM training signal. Feedback for learning, not more text.",
+            async run(turn) {
+                const s = turn.state;
+                if (!s.thorns || !s.rlmDecision || !s.stateVec)
+                    return;
+                const reviewThreshold = 0.5;
+                if (s.thorns.crossCheck.overallConfidence < reviewThreshold || s.thorns.intent.intent === 'query') {
+                    const reviewOutput = await llm.thornsEngine.think(`review: ${s.prompt}`);
+                    if (reviewOutput.crossCheck.overallConfidence > s.thorns.crossCheck.overallConfidence) {
+                        llm.rlmTrainer.addExperience({
+                            state: s.stateVec, action: s.rlmDecision.action,
+                            reward: reviewOutput.crossCheck.overallConfidence,
+                            nextState: s.embedding, done: false,
+                            thinkingSteps: s.rlmDecision.thinkingSteps,
+                            priority: reviewOutput.crossCheck.overallConfidence,
+                            timestamp: Date.now(),
+                        });
+                    }
+                }
+            },
+        },
+        {
+            id: "brain.confidence", name: "Confidence line", order: 140, phase: "after",
+            description: "Writes \"Confidence: N%\" on its own line under the reply, never inside it.",
+            run(turn) {
+                const s = turn.state;
+                const perf = s.perf ?? s.thorns?.crossCheck.overallConfidence ?? 0.5;
+                turn.answer = `${turn.answer}\n\nConfidence: ${(perf * 100).toFixed(0)}%`;
+            },
+        },
+        {
+            id: "brain.memory", name: "Memory extension", order: 150, phase: "after",
+            description: "Every 5th reply becomes a memory extension (input bytes to output bytes) folded into OneBrain.",
+            async run(turn) {
+                llm.generationCount++;
+                if (llm.generationCount % 5 === 0)
+                    await llm.createSelfExtension(turn.state.prompt, turn.answer);
+            },
+        },
+        {
+            id: "brain.grounding", name: "Grounding", order: 160, phase: "after",
+            description: "When the Zip Loop answered and related memory was given, lists it under the reply (the open model already had it as the conversation).",
+            run(turn) {
+                const mem = turn.state.options.memoryContext;
+                if (turn.answeredBy === "brain.open-model" || !Array.isArray(mem) || mem.length === 0)
+                    return;
+                const grounding = mem.map((m) => `  • ${String(m).slice(0, 120)}`).join('\n');
+                turn.answer = `${turn.answer}\n\n[Grounded in ${mem.length} related memory]\n${grounding}`;
+            },
+        },
+    ];
+    for (const p of plugins)
+        chain.add(p);
 }

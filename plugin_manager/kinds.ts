@@ -11,9 +11,11 @@
  * owns neuron wiring and routing for tool plugins); `adoptRegistryTools()`
  * mirrors those plugins into the hub as kind "tool" without changing them.
  *
- * Only `model` and `storage` have interfaces so far. `loop`, `ui` and `sandbox`
- * are reserved kinds: they can be registered, but their contracts are not
- * defined until a second implementation needs one.
+ * `model`, `storage` and `loop` have interfaces. `loop` is the AI runner
+ * itself: every step of answering a message is a loop plugin, run in order by a
+ * `LoopChain` (see loop.ts). `ui` and `sandbox` are reserved kinds: they can be
+ * registered, but their contracts are not defined until a second
+ * implementation needs one.
  */
 
 import type { BasePlugin } from "./sdk.js";

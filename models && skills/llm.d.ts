@@ -71,6 +71,19 @@ export interface GenerateOptions {
 }
 /** What generate() says when OneBrain wrote nothing. */
 export declare const ONE_BRAIN_SILENT_REPLY = "one brain has nothing trained to say here yet.";
+/** What one brain turn carries between its loop plugins. Later steps fill in what earlier ones found. */
+export interface BrainTurnState {
+    prompt: string;
+    options: Partial<GenerateOptions>;
+    thorns?: import("./core/thorns.js").ThornsOutput;
+    embedding?: Float32Array;
+    thinkResult?: { hiddenState: ArrayLike<number>; expertContributions: unknown };
+    stateVec?: Float32Array;
+    rlmDecision?: { action: number; thinkingSteps: unknown };
+    perf?: number;
+    openReply?: string | null;
+    [key: string]: unknown;
+}
 export declare class NeuroclawLLM {
     private config;
     private builder;
@@ -115,6 +128,14 @@ export declare class NeuroclawLLM {
     /** Characters of accumulated teaching material behind the prose predictor. */
     getLearnedCorpusSize(): number;
     generate(prompt: string, options?: Partial<GenerateOptions>): Promise<string>;
+    /** The brain as a series of loop plugins (chain "brain"): list, switch, add or replace its steps. */
+    readonly brainPlugins: import("../plugin_manager/loop.js").LoopChain<BrainTurnState>;
+    /** Moves the brain's chain into another hub (the runner's), keeping added plugins; `off` switches plugins off by id. */
+    useLoopHub(hub: import("../plugin_manager/kinds.js").PluginHub, off?: string[]): void;
+    /** Which brain plugins ran for the last generate(), how long each took, and which one answered. */
+    lastBrainTrace: import("../plugin_manager/loop.js").LoopTraceEntry[];
+    /** The Zip Loop input archive for a prompt (prompt, prompting skills, dials, tool calls since the last run). Drains the tool-call queue. */
+    zipFilesFor(prompt: string, options?: Partial<GenerateOptions>): { zipFiles: Record<string, string>; toolFiles: Record<string, string> | null };
     runAutonomous(
         nextPrompt: () => Promise<string | null | undefined>,
         onOutput: (output: string) => void | Promise<void>,
