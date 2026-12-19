@@ -442,6 +442,12 @@ export const FEATURES: Feature[] = [
     routes: ['GET /api/plugin-host'],
     needs: ENGINE, tests: [n('test/platform/plugin-host.test.mjs'), n('test/platform/plugin-routes.test.mjs')],
   },
+  {
+    id: 'loop-plugins', title: 'The AI runner as plugins', description: 'Every step of answering a message is a loop plugin: the runner\u2019s steps (listen, intent, tool plugins, auto route, chooser, brain, remember, and the AI desktop at start) and the brain\u2019s steps inside it (THORNS, embedding, mesh pass, RLM, open model, Zip Loop, value feedback, review, confidence line, memory, grounding). The owner can list them, turn steps off (kept across restarts, or NEUROCLAW_LOOP_OFF), and code can add or replace a step at any position. The step that writes the reply cannot be turned off. With every step on, replies are the same as before the split.',
+    implementation: ['plugin_manager/loop.ts', 'interface/runner-plugins.ts', 'interface/runner.ts', 'models && skills/llm.js'],
+    routes: ['GET /api/loop-plugins', 'POST /api/loop-plugins'],
+    needs: ENGINE, tests: [n('test/platform/loop-plugins.test.mjs')],
+  },
 ];
 
 export type SupportVia = { status: Support; via: CapabilityId[] | null; reason: string };

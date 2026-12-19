@@ -6,8 +6,11 @@ import type { NeuroclawLLM } from "../models && skills/llm.js";
 import type { NeuroPipeline, PipelineResult } from "../models && skills/core/pipeline.js";
 import type { PluginRegistry } from "../plugin_manager/registry.js";
 import { embedTranscript, formatTurn, type Speaker } from "../models && skills/core/neuro-lang.js";
-import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
-import { agentToolsOn, chatToolTurn, pluginAccessFrom } from "./workbench/agent-executor.js";
+import type { Route } from "../models && skills/core/engine-router.js";
+import { chatToolTurn, pluginAccessFrom } from "./workbench/agent-executor.js";
+import { PluginHub } from "../plugin_manager/kinds.js";
+import { LoopChain, loopOffFromEnv, type LoopTraceEntry } from "../plugin_manager/loop.js";
+import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { setToolZipRedactor, sharedToolZip } from "../models && skills/core/tool-zip.js";
@@ -45,6 +48,16 @@ export class NeuroclawRunner extends EventEmitter {
   private startTime: number | null = null;
   /** Which engine the chooser picked for the last reply and why (null when the chooser is off or a plugin answered). */
   lastRoute: Route | null = null;
+  /**
+   * The runner as a series of plugins (plugin_manager/loop.ts): every step of answering a message is a loop plugin
+   * in this chain. List with `plugins.describe()`, switch with `plugins.setEnabled(id, on)`, add or replace with
+   * `plugins.use(plugin)`. The brain's own steps are the chain `getLLM().brainPlugins`, in the same hub.
+   */
+  readonly plugins: LoopChain<RunnerTurnState>;
+  /** The hub both chains live in (kind "loop"). */
+  readonly hub: PluginHub;
+  /** Which plugins ran for the last generate(), how long each took, and which one answered. */
+  lastTrace: LoopTraceEntry[] = [];
 
   // ── Section 4.1: continuous parallel output ─────────────────────────────
   // Two independent loops communicating only through shared pipeline state
@@ -82,6 +95,20 @@ export class NeuroclawRunner extends EventEmitter {
     this.encryptionManager = new EncryptionManager();
     this.systemAccess = systemAccess ?? new SystemAccess({ multiDesktop: true, multiMouse: true, multiKeyboard: true });
     this.multiDesktopManager = multiDesktopManager ?? this.systemAccess.getMultiDesktop();
+    // One hub for the whole runner. Switched-off plugins: NEUROCLAW_LOOP_OFF, then what a person saved.
+    const off = [...loopOffFromEnv(), ...readSavedLoopOff()];
+    this.hub = new PluginHub();
+    this.plugins = new LoopChain<RunnerTurnState>(this.hub, 'runner', off);
+    addRunnerPlugins(this.plugins, {
+      llm,
+      pluginRegistry,
+      multiDesktop: () => this.multiDesktopManager,
+      injectInput: (text, speaker) => this.injectInput(text, speaker),
+      emit: (event, payload) => { this.emit(event, payload); },
+      setLastRoute: (route) => { this.lastRoute = route; },
+      lastRoute: () => this.lastRoute,
+    });
+    llm.useLoopHub?.(this.hub, off);
     // The agent tool harness for chat replies (NEUROCLAW_AGENT_TOOLS=1; interface/workbench/agent-executor.ts). Off, it answers null and nothing changes.
     // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts).
     setToolZipRedactor((t) => redactSecrets(t));
@@ -124,107 +151,23 @@ export class NeuroclawRunner extends EventEmitter {
     // word in AGENTS.md ("web search through ...") sent EVERY turn to the Research plugin, so "hello" got a search
     // of the rules back. With `opts.request` the model answers the request too, given the rules and turns as such.
     const request = opts?.request?.trim() ? opts.request : prompt;
-    // What the tool harness did is per turn: a turn the harness does not answer must not show the last one's.
-    this.llm.lastToolRun = null;
-
-    // Section 4.1/7: every real prompt also feeds the continuous output
-    // loop's own queue -- "the model never stopped and was autonomous and
-    // never forgot the context as new prompts were added" is what
-    // injectInput() is *for*; before this it was only ever a public method
-    // nothing actually called, so the loop (once started) just ticked on
-    // the mesh's own recurrent dynamics with no real user input reaching
-    // it at all.
-    this.injectInput(request, 'user');
-
-    // Run THORNS analysis first to determine intent. Intent detection and
-    // plugin routing always use the raw prompt, so recalled memory never
-    // distorts which capability handles the request.
-    const thornsOut = await this.llm.thinkAbout(request);
-    this.emit('thought', thornsOut);
-
-    // Try plugin dispatch: active plugins get first chance at the intent. Not with the agent tool harness on and the
-    // model ready: then the model reads every message first and uses a plugin only when it chooses to (use_plugin),
-    // so a plugin that matched a word no longer takes an ordinary message ("write a poem") away from it.
-    const harness = agentToolsOn() && openBrain().ready;
-    const pluginResult = harness ? null : await this.pluginRegistry.dispatch(request, thornsOut.intent.intent);
-    if (pluginResult != null) {
-      // The plugin's input (the message) and its answer go into the Zip Loop's plugins/ folder (core/tool-zip.ts).
-      sharedToolZip().record({ plugin: 'dispatch', tool: thornsOut.intent.intent || 'message', input: prompt, response: String(pluginResult), ok: true });
-      this.emit('plugin-response', { intent: thornsOut.intent.intent, result: pluginResult });
-      return `[Plugin] ${pluginResult}`;
-    }
-
-    // Optional chooser (NEUROCLAW_CHOOSER=1, see models && skills/core/engine-router.ts):
-    // reads this device (memory, load, speed, battery) and the size of the job,
-    // and may hand a big one to a bigger computer this device may borrow. If it
-    // does not, or that computer fails, this device answers below exactly as
-    // before, so turning it on can only add an answerer, never remove one.
-    this.lastRoute = null;
-
-    // Auto route (models && skills/core/auto-route.ts): picks effort, where to answer and how much of the network
-    // to run for this one message, and applies the two switches (instant, optimize prompt). It replaces the
-    // chooser below for this message rather than running beside it. A dial set by hand still wins.
-    // With the turn in parts, the request is what is answered; the composed message is only the fallback.
     const parts = !!opts?.request?.trim();
-    let sendPrompt = parts ? request : prompt;
-    let sendEffort = effort;
-    let sendQuestions = questions;
-    let auto: AutoRoute | null = null;
-    if (autoCall && (autoCall.request.auto || autoRouteForced())) {
-      auto = await runAutoRoute(sendPrompt, memoryContext ?? [], { ...autoCall.request, auto: true }, autoCall.context).catch(() => null);
-      if (auto) {
-        autoCall.onPlan?.(routeSummary(auto.plan, auto.prompt));
-        this.emit('auto-route', auto.plan);
-        if (auto.answer !== null) {
-          this.injectInput(auto.answer, 'ai');
-          return auto.answer;
-        }
-        sendPrompt = auto.prompt;
-        // A dial set by hand (or by the active behaviour profile) wins over the plan's pick.
-        sendEffort = typeof effort === 'number' ? effort : auto.plan.effort.level;
-        sendQuestions = typeof questions === 'number' ? questions : auto.plan.questions.level;
-      }
-    }
-    if (!auto && chooserEnabled()) {
-      const route = await routeMessage(sendPrompt, memoryContext).catch(() => null);
-      this.lastRoute = route;
-      if (route && route.answer !== null) {
-        this.emit('route', route);
-        this.injectInput(route.answer, 'ai');
-        return route.answer;
-      }
-    }
-
-    // Fall through to LLM generation (all 6 neural subsystems), grounded in any
-    // relevant recalled conversation turns (continuous context, Section 7).
-    const localStart = Date.now();
-    let response: string;
-    try {
-      const turns = parts ? (opts?.history ?? []).map(m => `${m.role === 'assistant' ? 'assistant' : 'user'}: ${m.content}`) : [];
-      const context = [...(memoryContext ?? []), ...turns];
-      response = await this.llm.generate(sendPrompt, {
-        ...(context.length ? { memoryContext: context } : {}),
-        ...(parts && opts?.system?.trim() ? { system: opts.system } : {}),
-        // Prompting skills go into the Zip Loop with the prompt (llm.generate).
-        ...(promptingSkills && promptingSkills.length ? { promptingSkills } : {}),
-        // Neurons (how confident to act) is its own Zip Loop input beside the prompt.
-        ...(typeof neurons === 'number' ? { neurons } : {}),
-        // Effort (how hard to try) is the next input beside it, on its own port.
-        ...(typeof sendEffort === 'number' ? { effort: sendEffort } : {}),
-        // Questions (how often to ask when unsure) is the third, on Port 9.
-        ...(typeof sendQuestions === 'number' ? { questions: sendQuestions } : {}),
-        ...(opts?.onText ? { onText: opts.onText } : {}),
-      });
-    } catch (err) {
-      (auto ?? this.lastRoute)?.finish(false, Date.now() - localStart);
-      throw err;
-    }
-    (auto ?? this.lastRoute)?.finish(true, Date.now() - localStart);
-    // The loop only ever saw one side of the conversation: prompts went in and
-    // the agent's own answers did not, so it could never learn that an answer
-    // follows a question -- there were no answers in it.
-    this.injectInput(response, 'ai');
-    return response;
+    // What the tool harness did and where the chooser sent it are per turn: a turn must not show the last one's.
+    this.llm.lastToolRun = null;
+    this.lastRoute = null;
+    // Every step from here on is a loop plugin (interface/runner-plugins.ts): listen, THORNS, tool plugins, auto
+    // route, chooser, brain, remember. `this.plugins` lists them, turns them on and off, and takes new ones.
+    const turn = await this.plugins.run({
+      prompt, request, parts,
+      memoryContext, promptingSkills, neurons, effort, questions, autoCall, opts,
+      sendPrompt: parts ? request : prompt,
+      sendEffort: effort,
+      sendQuestions: questions,
+      remember: true,
+    });
+    this.lastTrace = turn.trace;
+    if (turn.answer === null) throw new Error('No runner plugin answered (runner.brain always does; was it replaced by one that does not?).');
+    return turn.answer;
   }
 
   /**
@@ -266,17 +209,11 @@ export class NeuroclawRunner extends EventEmitter {
     this.emit('boot', { phase: 'encryption', message: 'Encryption ready' });
     this.emit('boot', { phase: 'system-access', message: 'System access ready' });
 
-    // Initialize multi-desktop and virtual input devices
-    try {
-      const ws = await this.multiDesktopManager.initAiWorkspace();
-      this.multiDesktopManager.createAiVirtualPointer();
-      this.multiDesktopManager.createAiVirtualKeyboard();
-      this.emit('boot', { phase: 'multi-desktop', message: `AI workspace ${ws}, virtual input devices ready` });
-    } catch (e) {
-      this.emit('boot', { phase: 'multi-desktop', message: `Multi-desktop: ${e}` });
-    }
+    // Boot steps are loop plugins too (runner.multi-desktop: the AI's own desktop and virtual input devices).
+    for (const f of await this.plugins.activate()) this.emit('boot', { phase: f.id, message: `${f.id}: ${f.error}` });
 
     this.emit('boot', { phase: 'plugins', message: `${this.pluginRegistry.getPluginCount()} plugins registered` });
+    this.emit('boot', { phase: 'loop-plugins', message: `Runner: ${this.plugins.plugins().length} loop plugins (${this.plugins.offIds().length} off)` });
     this.emit('ready', { message: 'Neuroclaw operational' });
 
     // Section 4.1: the continuous output loop existed (startContinuous(),
@@ -299,6 +236,8 @@ export class NeuroclawRunner extends EventEmitter {
 
   async stop(): Promise<void> {
     this.stopContinuous();
+    // Boot plugins run again on the next start().
+    await this.hub.deactivateAll();
     this.running = false;
     this.startTime = null;
     this.emit('shutdown', { phase: 'complete', message: 'Stopped' });

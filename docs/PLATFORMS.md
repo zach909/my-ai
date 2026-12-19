@@ -109,6 +109,7 @@ and the permissions each OS prompts for.
 | Researcher (the scientific method) | yes | yes | yes | yes | yes | yes |
 | Learn a task (research, report, install the skill) | yes | yes | yes | yes | yes | yes |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
+| The AI runner as plugins | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->
 
 <!-- capability-matrix:begin -->
