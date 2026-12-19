@@ -19,6 +19,7 @@
 import type * as http from 'node:http';
 import { injectAmbient } from '../ambient.js';
 import type { Workbench } from './workbench.js';
+import { harnessSwitches, MAX_TOOLS } from './harness-max.js';
 
 export interface WorkbenchRouteContext {
   req: http.IncomingMessage;
@@ -57,6 +58,7 @@ export async function handleWorkbenchRoutes(c: WorkbenchRouteContext): Promise<b
 
   if (method === 'GET') {
     if (p === '/api/workbench/status') return send(wb.status());
+    if (p === '/api/workbench/harness') return send({ switches: harnessSwitches(), tools: MAX_TOOLS.map(t => ({ name: t.name, permission: t.permission, description: t.description })) });
     if (p === '/api/workbench/sessions') return send({ sessions: wb.sessions.list().slice(0, 200) });
     if (p === '/api/workbench/sessions/search') return send({ results: wb.sessions.search(c.url.searchParams.get('q') ?? '') });
     const sm = /^\/api\/workbench\/sessions\/([a-f0-9]{12})$/.exec(p);

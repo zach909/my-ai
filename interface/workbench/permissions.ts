@@ -218,8 +218,10 @@ export const BUILTIN_RULES: PermissionConfig = {
   // extend is the AI making things (extensions.ts): a skin, a picture, or a tool or connector that waits for the owner's
   // Accept before it can be used (a made tool then runs as bash, fetch or the tools it chains, judged as those).
   // passwords lists sites and makes new passwords (passwords.ts; no tool returns a password); fill types a login
-  // into another program, so it asks. context is clean_context (context-cleaner.ts).
-  allow: ['read(**)', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox'],
+  // into another program, so it asks. context is clean_context (context-cleaner.ts). think, calc, time and git are the
+  // overkill harness's own (harness-max.ts): a scratchpad / wait / ask_user / tool_search, arithmetic, the clock, and
+  // read-only git run without a shell (anything that writes is refused before it runs).
+  allow: ['read(**)', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git'],
   ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*'],
   // A secrets file is never read or written without a person saying so.
   deny: [],
