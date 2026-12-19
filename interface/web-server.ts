@@ -1581,7 +1581,7 @@ ${HARNESS_BAR_HTML}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0;
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1624,6 +1624,10 @@ ${HARNESS_BAR_HTML}
     said.className = 'sr-only';
     said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
+    // The commands it runs while it thinks (agent tools, plugins), played in under the word as they happen.
+    const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
+    div.appendChild(cmds);
+    thinkCmds = cmds;
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
@@ -1633,6 +1637,7 @@ ${HARNESS_BAR_HTML}
     chat.removeAttribute('aria-busy');
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
+    if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
@@ -8020,10 +8025,16 @@ export class WebServer {
     // NEUROCLAW_ZIP_LOOP=on; core/runtime.ts) and the last commands it ran, as text (core/bun-commands.ts).
     if (pathname === '/api/bun-commands' && method === 'GET') {
       const { runtime } = await import('../models && skills/core/runtime.js');
-      const { sharedBunCommands, commandLine } = await import('../models && skills/core/bun-commands.js');
+      const { sharedBunCommands, commandLine, commandIcon, commandGlyph } = await import('../models && skills/core/bun-commands.js');
       const n = Math.max(1, Math.min(64, Number(parsedUrl.searchParams.get('n')) || 20));
-      const commands = sharedBunCommands().recent(n);
-      this.sendJson(res, { runtime: runtime(), commands, lines: commands.map(commandLine) });
+      // ?since=<ms>: only commands started at or after then (the thinking pop-ups ask for the ones of this turn).
+      const since = Number(parsedUrl.searchParams.get('since')) || 0;
+      const log = sharedBunCommands();
+      const commands = log.recent(n).filter((c) => !since || c.at - (c.ms ?? 0) >= since - 1000);
+      // running: the commands going on right now (agent tools, plugins). Each command has its emoji (icon) and its
+      // drawn icon (glyph, interface/command-icons.ts) for the pop-ups.
+      const running = log.running().filter((c) => !since || c.at >= since - 1000).map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) }));
+      this.sendJson(res, { runtime: runtime(), commands: commands.map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) })), running, lines: commands.map(commandLine) });
       return;
     }
 
