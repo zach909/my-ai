@@ -52,6 +52,12 @@ export interface ToolContext {
   /** Set by the tool loop: the context tools' view of the loop's own conversation (context-cleaner.ts CONTEXT_TOOLS). */
   context?: { status(): string; compact(keepRecent: number): string; dropResults(keep: number): string; pin(note: string): string; unpin(n: number): string; oldest(n: number): string; zipped(): string; unzip(which: string): string };
   agent?: string;
+  /** Set by ask_user (harness-max.ts): the question the job ends with. */
+  asked?: { question: string; options: string[] };
+  /** Where a person can answer at once (the terminal): ask_user waits for it. Null = nobody there; the job then ends with the question. */
+  askUser?(question: string, options: string[]): Promise<string | null>;
+  /** Set by the tool loop when tool search is on: load the full description of tools only listed by name. */
+  loadTools?(query: string): string;
 }
 
 export interface Todo { content: string; status: 'pending' | 'in_progress' | 'completed' }
@@ -91,10 +97,10 @@ export function resolvePath(root: string, p: unknown): string {
 }
 
 /** The target a rule sees: relative inside the workspace (so `edit(src/**)` matches), absolute outside it. */
-const targetOf = (root: string, abs: string): string => (isInside(root, abs) ? relPosix(root, abs) || '.' : abs);
+export const targetOf = (root: string, abs: string): string => (isInside(root, abs) ? relPosix(root, abs) || '.' : abs);
 
 /** Run one tool body through the workbench door and turn a refusal into the tool's answer. */
-async function guarded(ctx: ToolContext, req: ToolRequest, fn: () => Promise<string> | string): Promise<string> {
+export async function guarded(ctx: ToolContext, req: ToolRequest, fn: () => Promise<string> | string): Promise<string> {
   const out = await ctx.runTool<string>({ ...req, agent: req.agent ?? ctx.agent }, fn);
   const notes = out.notes.length ? `\n\n${out.notes.join('\n')}` : '';
   if (!out.ok) return `[not done] ${out.error ?? 'The tool did not run.'}${notes}`;
@@ -139,7 +145,7 @@ export function isPrivateAddress(ip: string): boolean {
   return true;
 }
 
-async function checkPublicUrl(raw: string): Promise<URL> {
+export async function checkPublicUrl(raw: string): Promise<URL> {
   let u: URL;
   try { u = new URL(raw); } catch { throw new ToolError('That is not a full web address (it needs http:// or https://).'); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new ToolError('Only http and https addresses can be fetched.');

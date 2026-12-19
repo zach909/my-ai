@@ -44,7 +44,7 @@ export function selfExtendMode(env: NodeJS.ProcessEnv = process.env): 'off' | 'o
 
 /** A hard task: one that took many steps, had steps fail, or did not end in a plain answer. */
 export function isHardTask(r: Pick<LoopResult, 'steps' | 'stoppedBy'>): boolean {
-  if (r.stoppedBy === 'max-steps' || r.stoppedBy === 'repeat') return true;
+  if (r.stoppedBy === 'max-steps' || r.stoppedBy === 'repeat' || r.stoppedBy === 'time-limit') return true;
   const failed = r.steps.filter(s => !s.ok).length;
   return r.steps.length >= 6 || failed >= 2;
 }
