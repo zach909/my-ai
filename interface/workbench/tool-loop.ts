@@ -37,6 +37,8 @@ export interface ToolStep {
 export interface LoopEvent { type: 'model' | 'tool' | 'answer'; step: number; tool?: string; text?: string }
 
 export interface LoopOptions {
+  /** Source label recorded with every tool call in the Bun command log. */
+  plugin?: string;
   model: LoopModel;
   /** The agent's rules: who it is, the project's instructions, memory. The tool list is added after it. */
   system: string;
