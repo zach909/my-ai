@@ -42,6 +42,7 @@ import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
 import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { kimiNetOn, loadKimiNet, type KimiNet } from "./kimi-net.js";
 
 /** A layer's running state for one sequence: KDA's state and short history, or MLA's latent and rope caches. */
 interface KdaState { state: Float32Array; convHist: Float32Array }
@@ -148,6 +149,9 @@ interface Layer {
 
 const PREFILL_CHUNK = 32;
 
+/** A router's answer for some rows: gate neurons (one per island), and for each row the open islands in pick order with their weights. */
+interface Routed { gates: Float32Array[]; order: number[][]; weights: number[][] }
+
 export class KimiLinearModel implements BatchModel<KimiSequence> {
   readonly config: KimiLinearConfig;
   readonly pieces: RankTable;
@@ -199,6 +203,13 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   private readonly ram = new Map<string, Uint8Array>();
   private ramLeft = 0;
   netSkills: Array<{ enabled: boolean; side?: "in" | "out"; apply(x: Float32Array): void }> = [];
+  /**
+   * The network the reply runs through (kimi-net.ts, <model>/net/net.txt): every piece walks its
+   * connections in order. null with NEUROCLAW_KIMI_NET=off, and then the fixed program below runs.
+   */
+  net: KimiNet | null = null;
+  /** Where the network came from ("built", "from net.txt", or why net.txt was not used). */
+  netNote = "off";
 
   constructor(dir: string, opts: { threads?: number; maxContext?: number; forceJs?: boolean; cacheMB?: number } = {}) {
     this.dir = dir;
@@ -326,6 +337,11 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     into(this.embed, "embed_tokens.weight");
     into(this.output, "lm_head.weight");
     this.outNorm = vec("norm.weight");
+    if (kimiNetOn()) {
+      const r = loadKimiNet(dir, { dim: c.dim, layers: c.layers, vocab: this.output.rows, experts: c.experts, expertsUsed: c.expertsUsed, firstDense: c.firstDense, kdaLayers: c.kdaLayers, sharedExperts: c.sharedExperts });
+      this.net = r.net;
+      this.netNote = r.note;
+    }
   }
 
   close(): void { this.pool.close(); }
@@ -594,9 +610,13 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   // ---- feed-forward --------------------------------------------------------
 
   private islands(l: number, L: Layer, normed: Float32Array[]): Float32Array[] {
+    return this.runIslands(l, L, normed, this.route(l, L, normed));
+  }
+
+  /** The router: for each row, the open islands in the order they were picked and their gate weights (one per island). */
+  private route(l: number, L: Layer, normed: Float32Array[]): Routed {
     const c = this.config, n = normed.length, E = c.experts;
-    const out = normed.map(() => new Float32Array(c.dim));
-    const picks = new Map<number, Array<[number, number]>>(); // island -> [piece, weight]
+    const gates: Float32Array[] = [], orders: number[][] = [], weights: number[][] = [];
     for (let t = 0; t < n; t++) {
       const x = normed[t];
       const score = new Float32Array(E);
@@ -610,14 +630,32 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       const weight = (e: number) => (c.biasInWeight ? score[e] + L.routerBias![e] : score[e]);
       let sum = 0;
       for (const e of order) sum += weight(e);
+      const gate = new Float32Array(E);
+      const w64: number[] = [];
       for (const e of order) {
         const k = `${l}.${e}`;
         this.islandUses.set(k, (this.islandUses.get(k) ?? 0) + 1);
         const w = (c.renormalize && c.expertsUsed > 1 ? weight(e) / (sum + 1e-20) : weight(e)) * c.routedScale;
-        if (!picks.has(e)) picks.set(e, []);
-        picks.get(e)!.push([t, w]);
+        gate[e] = w;
+        w64.push(w);
       }
+      gates.push(gate);
+      orders.push(order);
+      weights.push(w64);
     }
+    return { gates, order: orders, weights };
+  }
+
+  /** The open islands of layer l answer, each weighted by its gate; then the shared island. */
+  private runIslands(l: number, L: Layer, normed: Float32Array[], routed: Routed): Float32Array[] {
+    const c = this.config;
+    const out = normed.map(() => new Float32Array(c.dim));
+    const picks = new Map<number, Array<[number, number]>>(); // island -> [piece, weight]
+    // the router's own (double) weights, so the sums match the fixed program bit for bit
+    routed.order.forEach((order, t) => order.forEach((e, i) => {
+      if (!picks.has(e)) picks.set(e, []);
+      picks.get(e)!.push([t, routed.weights[t][i]]);
+    }));
     for (const [e, who] of picks) {
       const isl = this.island(l, e);
       const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
@@ -657,6 +695,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    * final state for each row in `logitRows`.
    */
   private forwardRows(ids: Array<number | Float32Array>, start: number, logitRows: number[], batch: KimiSequence[] | null): Array<{ logits: Float32Array; hidden: Float32Array }> {
+    if (this.net) return this.forwardNet(this.net, ids, start, logitRows, batch);
     const c = this.config;
     const rowPos = batch ? batch.map((s) => s.cached.length) : undefined;
     // A piece id is looked up in the word table; a vector (from the zip-loop translator) goes in as it is.
@@ -686,6 +725,109 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     this.mm(this.output, logitRows.length);
     const y0 = this.y / 4, V = this.output.rows;
     return logitRows.map((t, k) => ({ logits: this.F.slice(y0 + k * V, y0 + (k + 1) * V), hidden: xs[t] }));
+  }
+
+  /**
+   * The same as the fixed program above, but run as a network (kimi-net.ts): each line of the network is one
+   * connection between groups of neurons, done in order. Its rows are the pieces being read (or, with `batch`,
+   * one piece from each of several AIs).
+   */
+  private forwardNet(net: KimiNet, ids: Array<number | Float32Array>, start: number, logitRows: number[], batch: KimiSequence[] | null): Array<{ logits: Float32Array; hidden: Float32Array }> {
+    const c = this.config;
+    const rowPos = batch ? batch.map((s) => s.cached.length) : undefined;
+    const upTo = Math.min(this.layers.length, this.layerLimit);
+    const stopAt = upTo < this.layers.length ? `stream.${upTo}` : null;
+    const groups = new Map<string, Float32Array[]>();
+    const routed = new Map<string, Routed>();
+    const need = (name: string): Float32Array[] => { const v = groups.get(name); if (!v) throw new Error(`network: ${name} has not been made yet`); return v; };
+    let hiddenGroup: string | null = null;
+    let logits: Float32Array[] | null = null;
+    for (const line of net.lines) {
+      const a = line.args, l = a.layer !== undefined ? Number(a.layer) : -1;
+      const L = l >= 0 ? this.layers[l] : null;
+      let rows: Float32Array[] | null = null;
+      switch (line.op) {
+        case "embed": {
+          // A piece id is looked up in the word table; a vector (from the zip-loop translator) goes in as it is.
+          const mm = this.meaningMap;
+          rows = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(mm?.get(id) ?? id, x); return x; });
+          break;
+        }
+        case "skills": {
+          rows = need(line.from[0]).map((x) => x.slice());
+          const side = a.side === "in" ? "in" : "out";
+          for (const skill of this.netSkills) if (skill.enabled && (side === "in" ? skill.side === "in" : skill.side !== "in")) for (const x of rows) skill.apply(x);
+          break;
+        }
+        case "norm": {
+          const w = a.which === "in" ? L!.inNorm : a.which === "post" ? L!.postNorm : this.outNorm;
+          if (a.which === "out") hiddenGroup = line.from[0];
+          rows = need(line.from[0]).map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, w); return v; });
+          break;
+        }
+        case "attention": {
+          const x = need(line.from[0]);
+          rows = L!.attn.kind === "kda"
+            ? this.kda(L!.attn, x, batch ? batch.map((s) => s.kda[l]!) : undefined)
+            : this.mla(L!.attn, x, start, rowPos, batch ? batch.map((s) => s.mla[l]!) : undefined);
+          break;
+        }
+        case "add": {
+          const first = need(line.from[0]);
+          rows = first.map((x) => x.slice());
+          for (const f of line.from.slice(1)) need(f).forEach((r, t) => { const x = rows![t]; for (let i = 0; i < c.dim; i++) x[i] += r[i]; });
+          break;
+        }
+        case "dense": {
+          if (!L!.dense) throw new Error(`network: layer ${l} has no dense block`);
+          rows = this.swiglu(L!.dense.gateUp, L!.dense.down, need(line.from[0]));
+          break;
+        }
+        case "route": {
+          if (!L!.router) throw new Error(`network: layer ${l} has no islands`);
+          const r = this.route(l, L!, need(line.from[0]));
+          routed.set(line.to, r);
+          rows = r.gates;
+          break;
+        }
+        case "islands": {
+          const r = routed.get(line.from[1]);
+          if (!r) throw new Error(`network: ${line.from[1]} is not a router's gate`);
+          rows = this.runIslands(l, L!, need(line.from[0]), r);
+          break;
+        }
+        case "read": {
+          if (logitRows.length === 0) break;
+          const fin = need(line.from[0]);
+          logitRows.forEach((t, k) => this.quantizeRow(fin[t], k, c.dim));
+          this.mm(this.output, logitRows.length);
+          const y0 = this.y / 4, V = this.output.rows;
+          logits = logitRows.map((_, k) => this.F.slice(y0 + k * V, y0 + (k + 1) * V));
+          break;
+        }
+        case "choose": break; // done by generate(), from the scores (chooseNext)
+      }
+      if (rows) groups.set(line.to, rows);
+      if (stopAt && line.to === stopAt) { if (this.capture) for (const x of rows!) this.capture.push(x.slice()); return []; }
+    }
+    if (stopAt) { if (this.capture) for (const x of need(hiddenGroup ?? stopAt)) this.capture.push(x.slice()); return []; }
+    const hidden = need(hiddenGroup ?? `stream.${this.layers.length}`);
+    if (this.capture) for (const x of hidden) this.capture.push(x.slice());
+    if (logitRows.length === 0) return [];
+    if (!logits) throw new Error("network: no read line ran, so there are no word scores");
+    if (logitRows.length === 1) this.lastHidden = hidden[logitRows[0]];
+    const got = logits as Float32Array[];
+    return logitRows.map((t, k) => ({ logits: got[k], hidden: hidden[t] }));
+  }
+
+  /** The network's choose connection: the next word from the scores (its temperature=/top_p=/top_k= win over the chat's). */
+  private chooseNext(logits: Float32Array, out: number[], rng: () => number, o: SampleOptions): number {
+    const line = this.net?.lines.find((x) => x.op === "choose");
+    if (!line) return sample(logits, out, rng, o);
+    const num = (k: string) => (line.args[k] !== undefined && Number.isFinite(Number(line.args[k])) ? Number(line.args[k]) : undefined);
+    const over: Record<string, number> = {};
+    for (const [k, key] of [["temperature", "temperature"], ["top_p", "topP"], ["top_k", "topK"]] as const) { const v = num(k); if (v !== undefined) over[key] = v; }
+    return sample(logits, out, rng, Object.keys(over).length ? { ...o, ...over } : o);
   }
 
   private prefill(prompt: number[]): { logits: Float32Array; reused: number } {
@@ -1004,7 +1146,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
 
   /** Several replies at once on the one loaded Kimi (batch-decode.ts); the same pieces as generate() on each alone. */
   generateMany(prompts: number[][], options: SampleOptions[] = []): GenerateResult[] {
-    return generateMany(this, prompts, options, sample);
+    return generateMany(this, prompts, options, (l, r, g, o) => this.chooseNext(l, r, g, o));
   }
 
   generate(prompt: number[], o: SampleOptions = {}): GenerateResult {
@@ -1023,7 +1165,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const eos = new Set(this.config.eosIds);
     for (let step = 0; step < maxTokens; step++) {
       if (o.shouldStop?.()) { stoppedBy = "stopped"; break; }
-      const next = sample(logits, out, rng, o);
+      const next = this.chooseNext(logits, out, rng, o);
       if (eos.has(next)) { stoppedBy = "end"; break; }
       out.push(next);
       if (o.onText) {
