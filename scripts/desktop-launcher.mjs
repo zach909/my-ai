@@ -35,7 +35,9 @@
  * window program, or Windows, which has none yet), use the terminal interface instead of a browser or an error.
  *        Window shape (the native window only): --page </path> (open on another of the app's pages, e.g. /pill for
  *        the Ctrl+Alt+Space popup; it runs as its own instance next to the main window), --size <W>x<H>,
- *        --keep-above, --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>.
+ *        --keep-above, --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>,
+ *        --hidden (Linux: start with the window hidden and only the top bar icon showing; what the "Start at login"
+ *        sign-in entry runs, scripts/tray/autostart.mjs. Opening NeuroClaw again shows the hidden window.)
  * Node built-ins only.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -186,10 +188,10 @@ export function windowShape(args) {
   if (okPage !== '/') hostArgs.push('--page', okPage);
   const size = value('--size');
   if (size && /^\d+x\d+$/.test(size)) hostArgs.push('--size', size);
-  for (const f of ['--keep-above', '--fullscreen', '--undecorated']) if (args.includes(f)) hostArgs.push(f);
+  for (const f of ['--keep-above', '--fullscreen', '--undecorated', '--hidden']) if (args.includes(f)) hostArgs.push(f);
   // A window on another page (the popup) is its own instance: it must not count as "NeuroClaw is already open".
   const instance = okPage === '/' ? 'launcher' : `launcher-${okPage.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page'}`;
-  return { hostArgs, instance };
+  return { hostArgs, instance, hidden: args.includes('--hidden') };
 }
 
 /**
@@ -235,7 +237,7 @@ function ownRequests(T, send) {
   };
 }
 
-/** Where the menu bar icon keeps its one setting ("keep running here when the window closes"). */
+/** Where the menu bar icon keeps its settings ("keep running here when the window closes", "start at login"). */
 function traySettings(dataDir) {
   const file = path.join(dataDir, 'tray.json');
   return {
@@ -248,13 +250,19 @@ function traySettings(dataDir) {
  * NeuroClaw's icon in the desktop's top bar while the window is open (scripts/tray/tray.mjs): click to open the
  * window, a menu with the status, the popup, "keep running here when the window closes" and Quit.
  */
-async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
-  const none = { failed() {}, hidden() {}, close() {} };
+async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHidden = false }) {
+  const none = { failed() {}, hidden() {}, close() {}, ok: false };
   let mod;
   try { mod = await import(pathToFileURL(path.join(HERE, 'tray', 'tray.mjs')).href); } catch (e) { log(`menu bar icon: not available (${e.message})`); return none; }
   const settings = traySettings(dataDir);
-  let keepRunning = settings.read().keepRunning === true;
-  let popup = null; let failed = null; let hidden = false;
+  // Started at sign-in (--hidden): closing the window hides it into the icon for this session, whatever the saved setting.
+  let keepRunning = startedHidden || settings.read().keepRunning === true;
+  let popup = null; let failed = null; let hidden = startedHidden;
+  // Start at login (scripts/tray/autostart.mjs): on unless turned off in the icon's menu. The sign-in entry runs this
+  // launcher, with this Node, again with --hidden; it is rewritten if this copy of the app has moved.
+  const autostart = await import(pathToFileURL(path.join(HERE, 'tray', 'autostart.mjs')).href).catch(() => null);
+  const appHome = process.env.NEUROCLAW_APP_HOME ? path.resolve(process.env.NEUROCLAW_APP_HOME) : null;
+  const syncLogin = (on) => autostart?.syncAutostart({ on, node: process.execPath, launcher: fileURLToPath(import.meta.url), appHome, workDir: appHome, log })?.on ?? false;
   const openPopup = () => {
     if (popup && popup.exitCode === null) { try { popup.kill(); } catch { /* gone */ } popup = null; return; }
     const exe = windowHostPath();
@@ -274,10 +282,12 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
       else if (action === 'activity') { hidden = false; toWindow(`GO ${b64('/#autonomy')}`); refresh(); }
       else if (action === 'popup') openPopup();
       else if (action === 'keep') { keepRunning = !keepRunning; settings.write({ ...settings.read(), keepRunning }); toWindow(`CLOSE_TO_TRAY ${keepRunning ? 1 : 0}`); refresh(); }
+      else if (action === 'login') { const want = !startAtLogin; settings.write({ ...settings.read(), startAtLogin: want }); startAtLogin = syncLogin(want); refresh(); }
       else if (action === 'quit') { try { popup?.kill(); } catch { /* gone */ } stopAll(); }
     },
   }).catch((e) => { log(`menu bar icon: could not start (${e.message})`); return null; });
   if (!tray) return none;
+  let startAtLogin = syncLogin(settings.read().startAtLogin !== false);
   if (keepRunning) toWindow(`CLOSE_TO_TRAY 1`);
   let busy = false;
   async function refresh() {
@@ -286,7 +296,7 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
     try {
       const ready = isReady();
       const [status, autonomy] = ready && !failed ? await Promise.all([own.ask('/api/status'), own.ask('/api/autonomy')]) : [null, null];
-      tray.update({ ...mod.describeStatus({ status, autonomy, starting: !ready, failed }), keepRunning, hidden });
+      tray.update({ ...mod.describeStatus({ status, autonomy, starting: !ready, failed }), keepRunning, startAtLogin, hidden });
     } finally { busy = false; }
   }
   refresh();
@@ -306,6 +316,8 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady }) {
   return {
     failed(reason) { failed = reason || 'The engine stopped.'; refresh(); },
     hidden(v) { hidden = v; refresh(); },
+    show() { hidden = false; toWindow('SHOW'); refresh(); },
+    ok: true,
     close() { clearInterval(timer); clearInterval(early); clearInterval(watch); try { popup?.kill(); } catch { /* gone */ } tray.close(); },
   };
 }
@@ -316,7 +328,16 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   const pidFile = path.join(dataDir, `${shape.instance}.json`);
   try {
     const old = JSON.parse(readFileSync(pidFile, 'utf8'));
-    if (old.launcherPid && old.launcherPid !== process.pid) { try { process.kill(old.launcherPid, 0); log('NeuroClaw is already open.'); return; } catch { /* stale */ } }
+    if (old.launcherPid && old.launcherPid !== process.pid) {
+      try {
+        process.kill(old.launcherPid, 0);
+        // The open one may be hidden in the top bar (started at sign-in, or closed into the icon): bring its window up.
+        // Only a launcher that says it listens for this gets the signal (with no listener SIGUSR2 would end it).
+        if (old.show === 'SIGUSR2' && !shape.hidden) { try { process.kill(old.launcherPid, 'SIGUSR2'); } catch { /* gone */ } }
+        log('NeuroClaw is already open.');
+        return;
+      } catch { /* stale */ }
+    }
   } catch { /* none */ }
 
   let host = null;
@@ -346,8 +367,15 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     else if (engine && !engine.stdin.destroyed) engine.stdin.write(`${line}\n`);
   });
   const tray = (process.platform === 'linux' && !hostIsParent && host && shape.instance === 'launcher')
-    ? await menuBarIcon({ dataDir, own, toWindow, stopAll: () => { try { hostIn.end(); } catch { /* gone */ } }, isReady: () => engineReady || !!serveAttached })
-    : { failed() {}, hidden() {}, close() {} };
+    ? await menuBarIcon({ dataDir, own, toWindow, stopAll: () => { try { hostIn.end(); } catch { /* gone */ } }, isReady: () => engineReady || !!serveAttached, startedHidden: shape.hidden })
+    : { failed() {}, hidden() {}, close() {}, ok: false };
+  // Started hidden (at sign-in) with no icon to reach it by: nothing would ever show, so do not run unseen.
+  if (shape.hidden && !tray.ok) {
+    log('started hidden, but there is no top bar icon here to open it from: not starting.');
+    try { hostIn.end(); } catch { /* gone */ }
+    try { host?.kill(); } catch { /* gone */ }
+    return;
+  }
   if ((await probe(port)) === 'neuroclaw') { log(`using the NeuroClaw already running on port ${port}`); serveAttached = attachBackend(port, T); engineReady = true; toWindow('READY'); }
   else {
     try { if (existsSync(logFile) && statSync(logFile).size > 5 * 1024 * 1024) rmSync(logFile); } catch { /* keep appending */ }
@@ -366,7 +394,9 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     engine.on('exit', (code) => { if (!stopping) { tray.failed(`The engine stopped (exit code ${code}).`); toWindow(`FAILED ${b64(`The engine stopped (exit code ${code}). Details are in ${logFile}`)}`); } });
     log(`engine started (pid ${engine.pid}), no network port`);
   }
-  writeFileSync(pidFile, JSON.stringify({ launcherPid: process.pid, enginePid: engine?.pid ?? null, at: new Date().toISOString() }));
+  writeFileSync(pidFile, JSON.stringify({ launcherPid: process.pid, enginePid: engine?.pid ?? null, at: new Date().toISOString(), ...(tray.show ? { show: 'SIGUSR2' } : {}) }));
+  // Opening NeuroClaw again (the app menu, Ctrl+Alt+N) while this one is hidden in the top bar shows this window.
+  if (tray.show) process.on('SIGUSR2', () => tray.show());
 
   eachLine(hostOut, (line) => {
     if (line === 'HIDDEN') { tray.hidden(true); return; }
@@ -413,7 +443,7 @@ function fatalWindow(reason, logFile) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.includes('--help')) { console.log('neuroclaw [--embedded] [--no-window] [--terminal] [--browser] [--stop] [--port <n>] [--page </path>] [--size <W>x<H>] [--keep-above] [--fullscreen] [--undecorated] [--title <t>]'); return; }
+  if (args.includes('--help')) { console.log('neuroclaw [--embedded] [--no-window] [--terminal] [--browser] [--stop] [--port <n>] [--page </path>] [--size <W>x<H>] [--keep-above] [--fullscreen] [--undecorated] [--title <t>] [--hidden]'); return; }
   const dataDir = process.env.CORONA_DATA_DIR || path.join(homedir(), '.neuroclaw');
   mkdirSync(path.join(dataDir, 'logs'), { recursive: true });
   const pidFile = path.join(dataDir, 'launcher.json');
