@@ -1594,7 +1594,7 @@ ${PACE_CLIENT_JS}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null;
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkClock = null;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1624,15 +1624,14 @@ ${PACE_CLIENT_JS}
     word.textContent = 'Thinking';
     word.setAttribute('aria-hidden', 'true');
     div.appendChild(word);
-    const secs = document.createElement('span');
-    secs.className = 'nc-think-time';
-    secs.setAttribute('aria-hidden', 'true');
-    div.appendChild(secs);
     const started = Date.now();
-    thinkTimer = setInterval(() => {
-      const s = Math.floor((Date.now() - started) / 1000);
-      secs.textContent = s >= 3 ? s + 's' : '';
-    }, 500);
+    // The run clock (ncRunTimer, chat-kit.ts): the time so far, rolling up from seconds to minutes, hours, days, weeks
+    // and months, and a guess of how much longer this turn will take (GET /api/run-clock).
+    const secs = ncRunTimer(started, { kind: 'chat' });
+    secs.classList.add('nc-think-time');
+    div.appendChild(secs);
+    thinkTimer = 0;
+    thinkClock = secs;
     const said = document.createElement('span');
     said.className = 'sr-only';
     said.textContent = 'Neuroclaw is thinking';
@@ -1651,6 +1650,7 @@ ${PACE_CLIENT_JS}
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
     if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
+    if (thinkClock) { thinkClock.stop(); thinkClock = null; }
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
@@ -5600,6 +5600,8 @@ export class WebServer {
     }
     if (pathname === '/api/chat' && method === 'POST') {
       this.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
+      // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
+      let clockRun: number | undefined; let clockOk = false;
       try {
         const body = await this.parseBody(req) as
           { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
@@ -5625,6 +5627,10 @@ export class WebServer {
           this.sendJson(res, { error: 'Missing message field' }, 400);
           return;
         }
+        try {
+          const { sharedRunClock } = await import('../models && skills/core/run-clock.js');
+          clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null });
+        } catch { /* the clock never fails a turn */ }
         // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
         if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
         // Incognito (the chat list's "Incognito" switch): the chat lives in the page's memory only. The reply comes
@@ -5713,11 +5719,13 @@ export class WebServer {
         const texting = toolRun?.chat && hasChatActions(toolRun.chat) ? toolRun.chat : undefined;
         // The owner's own words teach the autonomy watcher what "wanted" looks like (autonomy.ts; only with autonomy on).
         if (autonomyOn() && isOwnerOrAdmin() && !visualEvent && typeof message === 'string') { try { teachWatcher(message, true); } catch { /* learning never fails a reply */ } }
+        clockOk = true;
         this.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
       } catch (err) {
         this.sendError(res, err);
       } finally {
         this.thinkingTurns = Math.max(0, this.thinkingTurns - 1);
+        if (clockRun !== undefined) { try { (await import('../models && skills/core/run-clock.js')).sharedRunClock().end(clockRun, clockOk); } catch { /* best effort */ } }
       }
       return;
     }
@@ -8118,6 +8126,40 @@ export class WebServer {
         });
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+      return;
+    }
+
+    // GET /api/run-clock — the long jobs going on now (chat turns, autonomy tasks), each with how long it has run and a
+    // guess of how much longer (core/run-clock.ts). ?since=<ms> keeps runs started at or after then; ?kind= one kind.
+    if (pathname === '/api/run-clock' && method === 'GET') {
+      const { sharedRunClock, formatSpan } = await import('../models && skills/core/run-clock.js');
+      const since = Number(parsedUrl.searchParams.get('since')) || 0;
+      const kind = parsedUrl.searchParams.get('kind');
+      const now = Date.now();
+      const runs = sharedRunClock().running(now)
+        .filter((r) => (!since || r.startedAt >= since - 2000) && (!kind || r.kind === kind))
+        .map((r) => ({ ...r, elapsed: formatSpan(r.elapsedMs), left: formatSpan(r.guess.remainingMs, { round: 'minutes' }) }));
+      this.sendJson(res, { now, runs, past: sharedRunClock().past().length });
+      return;
+    }
+
+    // POST /api/open-app — show the main NeuroClaw window (the popup's pill asks for this). It runs the desktop
+    // launcher: a window that is already open, or hidden in the top bar, is brought up; otherwise a new one opens. It
+    // never opens a browser (AGENTS.md, NO BROWSER), and never loads the full app inside the little popup window.
+    if (pathname === '/api/open-app' && method === 'POST') {
+      try {
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { ok: false, error: 'Only the owner or an admin can open the app window.' }, 403); return; }
+        const { spawn } = await import('node:child_process');
+        const launcher = path.join(process.env.NEUROCLAW_APP_HOME || process.cwd(), 'scripts', 'desktop-launcher.mjs');
+        if (!existsSync(launcher)) { this.sendJson(res, { ok: false, error: 'The desktop launcher is not in this copy of NeuroClaw.' }, 404); return; }
+        const port = String(this.port || Number(process.env.NEUROCLAW_WEB_PORT) || 7861);
+        const child = spawn(process.execPath, [launcher, '--port', port], { detached: true, stdio: 'ignore', env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' } });
+        child.on('error', () => { /* reported to nobody: the popup has already closed */ });
+        child.unref();
+        this.sendJson(res, { ok: true });
+      } catch (err) {
+        this.sendJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
       }
       return;
     }

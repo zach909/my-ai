@@ -34,6 +34,7 @@ import path from 'node:path';
 import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
 import { optimizePrompt } from '../../models && skills/core/prompt-optimizer.js';
 import { atlasHome } from '../../models && skills/core/map-prompts.js';
+import { sharedRunClock } from '../../models && skills/core/run-clock.js';
 import { isAutonomous } from '../../models && skills/core/user-context.js';
 import { workbenchRoot } from './paths.js';
 import type { AgentTool, ToolContext } from './agent-tools.js';
@@ -748,8 +749,12 @@ export class AutonomyLoop {
       log.add('task-started', task.text.slice(0, 200), { id: task.id, from: task.from });
       if (!opts.taskId) this.ran++;
       this.emit('TaskStart', task);
+      // The run clock (core/run-clock.ts): the task's timer and time-left guess in the chat page's autonomy panel.
+      let clock: number | undefined; let clockOk = false;
+      try { clock = sharedRunClock().begin({ kind: 'task', label: task.text, chars: task.text.length }); } catch { /* never fails a task */ }
       try {
         const text = await this.d.run(task);
+        clockOk = true;
         // The kill switch may have stopped it while it ran: then it stays failed.
         const stopped = isKilled(deps.dataDir);
         const t = agenda.update(task.id, stopped ? { status: 'failed', result: `Stopped by the kill switch. ${text}` } : { status: 'done', result: text }) ?? task;
@@ -761,6 +766,8 @@ export class AutonomyLoop {
         log.add('task-failed', (e as Error).message, { id: task.id, from: task.from });
         this.emit('TaskFailed', t, (e as Error).message);
         return { did: 'ran', task: t, text: (e as Error).message };
+      } finally {
+        try { sharedRunClock().end(clock, clockOk); } catch { /* best effort */ }
       }
     } finally {
       this.busy = false;
