@@ -94,7 +94,18 @@ describe('when the frozen state is gone', () => {
     // The long-term half: a replay already worked out for this exact history.
     sys.contextReplay.set('old', LONG, { bytes: new Uint8Array([0x6c]), similarity: 0.95, originalBytes: LONG.length, method: 'tail', trials: 1 })
 
-    const result = await sys.continueThread('old', history(LONG))
+    // Bun commands (the default runtime) carry a conversation over by its frozen neurons only: no replay.
+    const old = process.env.NEUROCLAW_ZIP_LOOP
+    delete process.env.NEUROCLAW_ZIP_LOOP
+    const onBun = await sys.continueThread('old', history(LONG))
+    expect(onBun.via).toBe('none')
+    expect(onBun.primed).toBe(false)
+
+    // The replay runs through the Zip Loop's doorway, so it is there with NEUROCLAW_ZIP_LOOP=on.
+    process.env.NEUROCLAW_ZIP_LOOP = 'on'
+    let result
+    try { result = await sys.continueThread('old', history(LONG)) }
+    finally { if (old === undefined) delete process.env.NEUROCLAW_ZIP_LOOP; else process.env.NEUROCLAW_ZIP_LOOP = old }
     expect(result.via).toBe('replay')
     expect(result.primed).toBe(true)
     expect(result.replayBytes).toBe(1)

@@ -19,17 +19,22 @@ import { PieceTable } from "./tokenizer.js";
 import { existsSync, readdirSync } from "node:fs";
 import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, quantizeRows, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
+import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+
 interface Mat { w: number; s: number; rows: number; cols: number }
+/** Where one sequence keeps a layer's keys and values (a Layer is one: the model's own sequence). */
+interface KvHolder { kCache: Float32Array; vCache: Float32Array }
+/** One AI's own sequence for batched writing (batch-decode.ts): its cache per layer and its pieces. */
+export interface OpenSequence { layers: KvHolder[]; cached: number[] }
 /** One island (one of the model's experts): its gate+up and down matrices and its folder. */
 interface Island { dir: string; info: IslandInfo; gateUp: Mat; down: Mat; uses: number }
-interface Layer {
+interface Layer extends KvHolder {
   attnNorm: Float32Array; ffnNorm: Float32Array; qNorm: Float32Array | null; kNorm: Float32Array | null;
   qkv: Mat; o: Mat;
   /** Dense models: one feed-forward block. */
   gateUp: Mat | null; down: Mat | null;
   /** Mixture-of-experts models: the router (one row per island) and the islands, one per expert. */
   router: Mat | null; islands: Island[];
-  kCache: Float32Array; vCache: Float32Array;
 }
 
 /** Architectures model.ts runs. */
@@ -63,7 +68,7 @@ export interface GenerateResult {
 
 const PREFILL_CHUNK = 32;
 
-export class OpenModel {
+export class OpenModel implements BatchModel<OpenSequence> {
   readonly config: ModelConfig;
   readonly pieces: PieceTable;
   readonly kernelKind: string;
@@ -125,7 +130,8 @@ export class OpenModel {
     const maxRows = Math.max(qDim + 2 * kvDim, 2 * c.ffnDim, 2 * effn, c.dim, c.experts);
     this.xq = take(PREFILL_CHUNK * maxCols);
     this.xs = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
-    this.y = take(Math.max(PREFILL_CHUNK * maxRows, output.rows) * 4);
+    // room for MAX_BATCH rows of scores, so several AIs writing at once (batch-decode.ts) share the output matrix too
+    this.y = take(Math.max(PREFILL_CHUNK * maxRows, MAX_BATCH * output.rows) * 4);
 
     const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
     const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";
@@ -255,14 +261,16 @@ export class OpenModel {
   }
 
   private ensureCache(upTo: number): void {
+    for (const L of this.layers) this.ensureHolder(L, upTo);
+  }
+
+  private ensureHolder(L: KvHolder, upTo: number): void {
     const kvDim = this.config.kvHeads * this.config.headDim;
     const need = upTo * kvDim;
-    for (const L of this.layers) {
-      if (L.kCache.length >= need) continue;
-      const size = Math.min(this.maxContext * kvDim, Math.max(need, L.kCache.length * 2, 256 * kvDim));
-      const k = new Float32Array(size); k.set(L.kCache); L.kCache = k;
-      const v = new Float32Array(size); v.set(L.vCache); L.vCache = v;
-    }
+    if (L.kCache.length >= need) return;
+    const size = Math.min(this.maxContext * kvDim, Math.max(need, L.kCache.length * 2, 256 * kvDim));
+    const k = new Float32Array(size); k.set(L.kCache); L.kCache = k;
+    const v = new Float32Array(size); v.set(L.vCache); L.vCache = v;
   }
 
   private rope(v: Float32Array, off: number, pos: number): void {
@@ -291,13 +299,24 @@ export class OpenModel {
    * Returns the scores for the piece after the last one when `wantLogits`.
    */
   private forward(ids: number[], start: number, wantLogits: boolean): Float32Array | null {
+    this.ensureCache(start + ids.length);
+    const rows = this.forwardRows(ids, ids.map((_, t) => start + t), (l) => this.layers[l], wantLogits ? [ids.length - 1] : []);
+    return wantLogits ? rows[0].logits : null;
+  }
+
+  /**
+   * The layers for `ids`, piece t at position pos[t] with its keys and values
+   * in kv(layer, t): one sequence (prefill) or one piece from each of several
+   * (batched writing). Each matrix is read once for all the rows. Returns the
+   * scores and final state for each row listed in `logitRows`.
+   */
+  private forwardRows(ids: number[], pos: number[], kv: (layer: number, t: number) => KvHolder, logitRows: number[]): Array<{ logits: Float32Array; hidden: Float32Array }> {
     const c = this.config;
     const n = ids.length;
     const dim = c.dim, hd = c.headDim, qDim = c.heads * hd, kvDim = c.kvHeads * hd, ffn = c.ffnDim;
     const group = c.heads / c.kvHeads;
     const scale = c.attnScale > 0 ? c.attnScale : 1 / Math.sqrt(hd);
     const rs = c.residualScale;
-    this.ensureCache(start + n);
     const xs: Float32Array[] = ids.map((id) => {
       const x = new Float32Array(dim);
       this.embedRow(id, x);
@@ -307,49 +326,51 @@ export class OpenModel {
     for (const skill of this.netSkills) if (skill.enabled && skill.side === "in") for (const x of xs) skill.apply(x);
     const tmp = new Float32Array(Math.max(dim, qDim, ffn));
     const att = new Float32Array(qDim);
-    const scores = new Float32Array(start + n);
+    const scores = new Float32Array(Math.max(...pos) + 1);
     const qkvRow = new Float32Array(qDim + 2 * kvDim);
     const F = this.F;
     const y0 = this.y >> 2;
 
-    for (const L of this.layers) {
+    for (let li = 0; li < this.layers.length; li++) {
+      const L = this.layers[li];
       for (let t = 0; t < n; t++) { this.rmsnorm(tmp, xs[t], L.attnNorm); this.quantizeRow(tmp, t, dim); }
       this.mm(L.qkv, n);
       for (let t = 0; t < n; t++) {
-        const pos = start + t;
+        const p = pos[t];
+        const { kCache, vCache } = kv(li, t);
         const rowAt = y0 + t * L.qkv.rows;
         for (let i = 0; i < qkvRow.length; i++) qkvRow[i] = F[rowAt + i];
         for (let h = 0; h < c.heads; h++) {
           if (L.qNorm) this.rmsnorm(qkvRow, qkvRow, L.qNorm, h * hd, h * hd, hd);
-          this.rope(qkvRow, h * hd, pos);
+          this.rope(qkvRow, h * hd, p);
         }
         for (let h = 0; h < c.kvHeads; h++) {
           if (L.kNorm) this.rmsnorm(qkvRow, qkvRow, L.kNorm, qDim + h * hd, qDim + h * hd, hd);
-          this.rope(qkvRow, qDim + h * hd, pos);
+          this.rope(qkvRow, qDim + h * hd, p);
         }
-        L.kCache.set(qkvRow.subarray(qDim, qDim + kvDim), pos * kvDim);
-        L.vCache.set(qkvRow.subarray(qDim + kvDim, qDim + 2 * kvDim), pos * kvDim);
+        kCache.set(qkvRow.subarray(qDim, qDim + kvDim), p * kvDim);
+        vCache.set(qkvRow.subarray(qDim + kvDim, qDim + 2 * kvDim), p * kvDim);
         // attention over positions 0..pos
         att.fill(0);
         for (let h = 0; h < c.heads; h++) {
           const kvo = ((h / group) | 0) * hd;
           const qo = h * hd;
           let max = -Infinity;
-          for (let j = 0; j <= pos; j++) {
+          for (let j = 0; j <= p; j++) {
             const ko = j * kvDim + kvo;
             let d = 0;
-            for (let i = 0; i < hd; i++) d += qkvRow[qo + i] * L.kCache[ko + i];
+            for (let i = 0; i < hd; i++) d += qkvRow[qo + i] * kCache[ko + i];
             d *= scale;
             scores[j] = d;
             if (d > max) max = d;
           }
           let sum = 0;
-          for (let j = 0; j <= pos; j++) { const e = Math.exp(scores[j] - max); scores[j] = e; sum += e; }
+          for (let j = 0; j <= p; j++) { const e = Math.exp(scores[j] - max); scores[j] = e; sum += e; }
           const inv = 1 / sum;
-          for (let j = 0; j <= pos; j++) {
-            const p = scores[j] * inv;
+          for (let j = 0; j <= p; j++) {
+            const w = scores[j] * inv;
             const vo = j * kvDim + kvo;
-            for (let i = 0; i < hd; i++) att[qo + i] += p * L.vCache[vo + i];
+            for (let i = 0; i < hd; i++) att[qo + i] += w * vCache[vo + i];
           }
         }
         this.quantizeRow(att, t, qDim);
@@ -370,22 +391,27 @@ export class OpenModel {
         this.mm(L.down, n);
         for (let t = 0; t < n; t++) { const x = xs[t]; const r = y0 + t * dim; for (let i = 0; i < dim; i++) x[i] += rs * F[r + i]; }
       } else {
-        this.islandsForward(L, xs, rs, start, L === this.layers[this.layers.length - 1]);
+        this.islandsForward(L, xs, rs, pos, li === this.layers.length - 1);
       }
     }
     // Net skills: added-on networks after the last layer. Each reads what the
     // islands and the skills before it wrote, and adds its own answer.
     for (const skill of this.netSkills) if (skill.enabled && skill.side !== "in") for (const x of xs) skill.apply(x);
     if (this.capture) for (const x of xs) this.capture.push(x.slice());
-    this.lastHidden = xs[n - 1];
-    if (!wantLogits) return null;
-    this.rmsnorm(tmp, xs[n - 1], this.outNorm);
-    this.lastNormed = tmp.slice(0, dim);
-    this.quantizeRow(tmp, 0, dim);
-    this.mm(this.output, 1);
-    const logits = F.slice(y0, y0 + this.output.rows);
-    if (c.logitScale !== 1) for (let i = 0; i < logits.length; i++) logits[i] /= c.logitScale;
-    return logits;
+    if (logitRows.length <= 1) this.lastHidden = xs[n - 1];
+    if (logitRows.length === 0) return [];
+    logitRows.forEach((t, k) => {
+      this.rmsnorm(tmp, xs[t], this.outNorm);
+      if (logitRows.length === 1) this.lastNormed = tmp.slice(0, dim);
+      this.quantizeRow(tmp, k, dim);
+    });
+    this.mm(this.output, logitRows.length);
+    const V = this.output.rows;
+    return logitRows.map((t, k) => {
+      const logits = F.slice(y0 + k * V, y0 + (k + 1) * V);
+      if (c.logitScale !== 1) for (let i = 0; i < logits.length; i++) logits[i] /= c.logitScale;
+      return { logits, hidden: xs[t] };
+    });
   }
 
   /** Added-on networks that run after the last layer (net-skills.ts). Off ones are skipped. */
@@ -506,7 +532,7 @@ export class OpenModel {
    * its best `expertsUsed` experts answer, and their answers are added into
    * the same output, weighted by the router's softmax over the chosen ones.
    */
-  private islandsForward(L: Layer, xs: Float32Array[], rs: number, start = 0, last = false): void {
+  private islandsForward(L: Layer, xs: Float32Array[], rs: number, pos: number[], last = false): void {
     const c = this.config;
     const n = xs.length, dim = c.dim, effn = c.expertFfnDim, k = c.expertsUsed;
     const F = this.F, y0 = this.y >> 2;
@@ -541,7 +567,7 @@ export class OpenModel {
         acts.push(act.slice());
       }
       if (last && this.islandCapture && this.islandCapture.index === isl.info.index) {
-        for (let row = 0; row < who.length; row++) this.islandCapture.rows.push({ pos: start + who[row][0], weight: who[row][1] * rs, act: acts[row] });
+        for (let row = 0; row < who.length; row++) this.islandCapture.rows.push({ pos: pos[who[row][0]], weight: who[row][1] * rs, act: acts[row] });
       }
       acts.forEach((a, row) => this.quantizeRow(a, row, effn));
       this.mm(isl.down, who.length);
@@ -589,6 +615,50 @@ export class OpenModel {
     }
     this.cached = [];
     return { pieces: ids.length, nll: total / Math.max(1, ids.length - 1) };
+  }
+
+  // ---- several AIs at once (batch-decode.ts) ---------------------------------
+
+  readonly startPieces = 0;
+
+  newSequence(): OpenSequence {
+    return { layers: this.layers.map(() => ({ kCache: new Float32Array(0), vCache: new Float32Array(0) })), cached: [] };
+  }
+
+  /** Swap `seq` in as the model's own sequence (by reference, nothing copied), run `fn`, swap back. */
+  private withSequence<T>(seq: OpenSequence, fn: () => T): T {
+    const swap = () => {
+      this.layers.forEach((L, i) => {
+        const h = seq.layers[i];
+        [L.kCache, h.kCache] = [h.kCache, L.kCache];
+        [L.vCache, h.vCache] = [h.vCache, L.vCache];
+      });
+      [this.cached, seq.cached] = [seq.cached, this.cached];
+    };
+    swap();
+    try { return fn(); } finally { swap(); }
+  }
+
+  prefillSequence(seq: OpenSequence, prompt: number[]): { logits: Float32Array; reused: number } {
+    return this.withSequence(seq, () => this.prefill(prompt));
+  }
+
+  stepSequences(seqs: OpenSequence[], ids: number[]): Array<{ logits: Float32Array; hidden: Float32Array }> {
+    if (seqs.length > MAX_BATCH) throw new Error(`at most ${MAX_BATCH} sequences a step`);
+    const pos = seqs.map((s) => s.cached.length);
+    seqs.forEach((s, t) => { for (const h of s.layers) this.ensureHolder(h, pos[t] + 1); });
+    const rows = this.forwardRows(ids, pos, (l, t) => seqs[t].layers[l], ids.map((_, t) => t));
+    seqs.forEach((s, t) => s.cached.push(ids[t]));
+    return rows;
+  }
+
+  /**
+   * Several replies at once on the one loaded model: each prompt gets its own
+   * cache, and every step all of them go through the weights together. Same
+   * pieces as generate() on each prompt alone (with the same seeds).
+   */
+  generateMany(prompts: number[][], options: SampleOptions[] = []): GenerateResult[] {
+    return generateMany(this, prompts, options, sample);
   }
 
   /** Continue from the piece ids `prompt` until an end marker, the length limit or shouldStop(). */

@@ -30,6 +30,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { zipLoopOn } from "../runtime.js";
 
 /** Longest chunk the encoder reads and the speller writes, in bytes. */
 export const MAX_CHUNK = 32;
@@ -423,13 +424,19 @@ export function saveTranslators(modelDir: string, t: Translators, note = ""): st
 /**
  * The translator is part of Kimi, not a skill (Zach, Dec 12: "each MoE is a
  * skill, not the translator ... just like one AI model"). With its memory it
- * keeps all of Kimi, so it is always how the app and the zip loop talk to
- * Kimi. NEUROCLAW_ZIP_TRANSLATOR=off turns it off (the app then hands Kimi
- * its pieces directly, which gives the same answers); with
+ * keeps all of Kimi, so it is how the zip loop talks to Kimi.
+ *
+ * Bun commands are the default runtime (core/runtime.ts, Zach Dec 18: "Bun
+ * commands replace zip loop, zip go to flag"): the app hands Kimi its pieces
+ * directly (the same answers, measured 0.7979 nats/byte both ways), and the
+ * translator is on only with NEUROCLAW_ZIP_LOOP=on or NEUROCLAW_ZIP_TRANSLATOR=on.
+ * NEUROCLAW_ZIP_TRANSLATOR=off turns it off on the Zip Loop too; with
  * NEUROCLAW_ZIP_TRANSLATOR_NET=on it uses the small networks, if they are there.
  */
 export function translatorOn(modelDir: string): boolean {
-  if (/^(0|off|false|no)$/i.test((process.env.NEUROCLAW_ZIP_TRANSLATOR ?? "").trim())) return false;
+  const own = (process.env.NEUROCLAW_ZIP_TRANSLATOR ?? "").trim();
+  if (/^(0|off|false|no)$/i.test(own)) return false;
+  if (!/^(1|on|true|yes)$/i.test(own) && !zipLoopOn()) return false;
   return translatorNetworksOn() ? hasTranslators(modelDir) : true;
 }
 

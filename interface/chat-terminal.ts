@@ -3,8 +3,9 @@
  * `npm run app` opens when no window can (no display, no WebKitGTK, over SSH). No browser, no port, no window.
  *
  * It talks to the same AI as the window's chat, the same way (interface/main.ts `startChat` builds the same core and
- * calls the same runner as POST /api/chat): the open model writes the reply when it is loaded, the Zip Loop when it is
- * not, and every message still goes through the mesh. Chats are saved in the same Chat History as the window, so a
+ * calls the same runner as POST /api/chat): the open model writes the reply when it is loaded, on Bun commands (the
+ * default runtime; the Zip Loop with NEUROCLAW_ZIP_LOOP=on, core/runtime.ts), the mesh when it is not, and every
+ * message still goes through the mesh. Chats are saved in the same Chat History as the window, so a
  * chat started here shows up there and the other way round (/chats, /open).
  *
  * It writes to the terminal's normal scrollback, not a full-screen view: scrolling, selecting and copying are the

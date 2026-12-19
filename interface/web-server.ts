@@ -103,7 +103,7 @@ import { improveHarness, type ImproveResult } from './workbench/self-improve.js'
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
 import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { sharedWorkbenchService } from './workbench/service.js';
-import { openBrain, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
+import { openBrain, parallelAiOn, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
   STORE_KIND_LABELS,
@@ -5300,6 +5300,14 @@ export class WebServer {
       return;
     }
 
+    // GET /api/ai-activity — every AI the open model is writing for right now (a hive agent's name, or "chat"),
+    // how far along it is, and how many write together in one batch (NEUROCLAW_PARALLEL_AI=on). One thinking shape each.
+    if (pathname === '/api/ai-activity' && method === 'GET') {
+      const brain = openBrain();
+      this.sendJson(res, { parallel: parallelAiOn(), ais: brain.activity() });
+      return;
+    }
+
     // GET /api/net-skills — which net skills are actually IN the network, and
     // where each one's neurons live.
     //
@@ -7907,6 +7915,17 @@ export class WebServer {
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 500);
       }
+      return;
+    }
+
+    // GET /api/bun-commands — which runtime carries the AI's work (Bun commands by default, the Zip Loop with
+    // NEUROCLAW_ZIP_LOOP=on; core/runtime.ts) and the last commands it ran, as text (core/bun-commands.ts).
+    if (pathname === '/api/bun-commands' && method === 'GET') {
+      const { runtime } = await import('../models && skills/core/runtime.js');
+      const { sharedBunCommands, commandLine } = await import('../models && skills/core/bun-commands.js');
+      const n = Math.max(1, Math.min(64, Number(parsedUrl.searchParams.get('n')) || 20));
+      const commands = sharedBunCommands().recent(n);
+      this.sendJson(res, { runtime: runtime(), commands, lines: commands.map(commandLine) });
       return;
     }
 

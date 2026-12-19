@@ -5,6 +5,8 @@
  * Messages in:  { type: "convert", id, gguf, dir, source }
  *               { type: "load", dir, threads, maxContext }
  *               { type: "chat", id, turns, options }
+ *               { type: "chat-many", id, items: [{ id, turns, options }] }   several AIs' replies written together (batch-decode.ts);
+ *                                                                    "text"/"done" come per item id, then "done" for id
  *               { type: "score", id, text }
  *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
  *               { type: "netskills", id }                          list them
@@ -76,14 +78,20 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       return;
     }
     if (!model) throw new Error("open model is not loaded");
+    if (msg.type === "chat-many") {
+      chatMany(msg.id!, msg.items as Array<{ id: number; turns: ChatTurn[]; options?: Record<string, unknown> }>);
+      return;
+    }
     if (msg.type === "chat") {
       const id = msg.id!;
       const o = (msg.options ?? {}) as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
       // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
       const remember = o.incognito !== true;
       delete o.incognito;
-      // Kimi hears bytes and answers in bytes through its translator (zip-translator.ts), part of Kimi.
-      if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
+      // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
+      // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
+      // below (the same answers); the thinking skill still takes this path, where its two passes are written.
+      if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn())) {
         const t0 = Date.now(), dec = new TextDecoder();
         let chunks = 0;
         const zk = openZipKimi(model, modelDir);
@@ -119,6 +127,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       });
       parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
       if (remember) rememberAfterChat(msg.turns as ChatTurn[], finish(result.text));
+      chatOne(msg.id!, msg.turns as ChatTurn[], (msg.options ?? {}) as Record<string, unknown>);
       return;
     }
     if (msg.type === "score") {
@@ -186,6 +195,98 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     parentPort!.postMessage({ type: "error", id: msg.id, message: err instanceof Error ? err.message : String(err) });
   }
 });
+
+/** One reply (the "chat" message). */
+function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknown>): void {
+  if (!model) throw new Error("open model is not loaded");
+  const o = options as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
+  // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
+  const remember = o.incognito !== true;
+  delete o.incognito;
+  // Kimi hears bytes and answers in bytes through its translator (zip-translator.ts), part of Kimi.
+  if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
+    const t0 = Date.now(), dec = new TextDecoder();
+    let chunks = 0;
+    const zk = openZipKimi(model, modelDir);
+    const prompt = chatBytes(flattenToolTurns(withEditRules(turnsIn)));
+    const ro = {
+      maxBytes: (o.maxTokens ?? 300) * 4,
+      temperature: o.temperature,
+      stop: [CHAT_END],
+      onBytes: (b: Uint8Array) => { chunks++; parentPort!.postMessage({ type: "text", id, text: dec.decode(b, { stream: true }) }); },
+      shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+      // The loop skill (loop-skill.ts, NEUROCLAW_LOOP_SKILL=on): a learned neuron on Kimi's state says when the reply is done.
+      loop: loopFor(modelDir),
+    };
+    // The thinking skill (kimi-thinking.ts, NEUROCLAW_KIMI_THINK=on): a hidden thinking pass, then the answer.
+    let thoughts: string | undefined;
+    const loop = ro.loop;
+    let out: Uint8Array;
+    if (thinkingOn()) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
+    else out = zk.reply(prompt, ro);
+    const text = new TextDecoder().decode(out);
+    parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
+    if (remember) rememberAfterChat(turnsIn, finish(text));
+    return;
+  }
+  const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
+  const turns = withEditRules(turnsIn);
+  const ids = own ? own.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think });
+  const result = model.generate(ids, {
+    ...o,
+    loop: loopFor(modelDir),
+    onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
+    shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+  });
+  parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
+  if (remember) rememberAfterChat(turnsIn, finish(result.text));
+}
+
+/**
+ * Several AIs' replies at once (open-brain.ts parallelAiOn): written together on
+ * the one model, each pass over the weights shared (batch-decode.ts). Kimi on
+ * its zip-loop translator writes bytes its own way, so there they go one by one.
+ */
+function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[]; options?: Record<string, unknown> }>): void {
+  if (!model) throw new Error("open model is not loaded");
+  const m = model as unknown as { generateMany?: OpenModel["generateMany"]; chatIds?: (t: ChatTurn[]) => number[] };
+  const zip = model instanceof KimiLinearModel && translatorOn(modelDir);
+  if (zip || !m.generateMany || items.length === 1) {
+    for (const it of items) {
+      try { chatOne(it.id, it.turns, it.options ?? {}); }
+      catch (err) { parentPort!.postMessage({ type: "error", id: it.id, message: err instanceof Error ? err.message : String(err) }); }
+    }
+    parentPort!.postMessage({ type: "done", id: batchId, result: { together: 1 } });
+    return;
+  }
+  const loop = loopFor(modelDir);
+  const prompts: number[][] = [];
+  const opts: SampleOptions[] = [];
+  const remember: boolean[] = [];
+  for (const it of items) {
+    const o = { ...(it.options ?? {}) } as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
+    remember.push(o.incognito !== true);
+    delete o.incognito;
+    const turns = withEditRules(it.turns);
+    prompts.push(m.chatIds ? m.chatIds.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think }));
+    const deadline = o.deadline;
+    delete o.deadline;
+    delete o.think;
+    opts.push({
+      ...o,
+      loop,
+      onText: (text) => parentPort!.postMessage({ type: "text", id: it.id, text }),
+      shouldStop: () => Atomics.load(cancel, 0) === it.id || (typeof deadline === "number" && Date.now() > deadline),
+    });
+  }
+  const results = m.generateMany(prompts, opts);
+  results.forEach((r, i) => {
+    const text = finish(r.text);
+    parentPort!.postMessage({ type: "done", id: items[i].id, result: { ...r, text, together: items.length } });
+    if (remember[i]) rememberAfterChat(items[i].turns, text);
+  });
+  parentPort!.postMessage({ type: "done", id: batchId, result: { together: items.length } });
+}
 
 /** After the reply is sent: Kimi folds this exchange into its memory snapshot (flag NEUROCLAW_KIMI_SNAPSHOT). */
 function rememberAfterChat(turns: ChatTurn[], reply: string): void {

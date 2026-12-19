@@ -11,6 +11,7 @@ import { agentToolsOn, chatToolTurn, pluginAccessFrom } from "./workbench/agent-
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { setToolZipRedactor, sharedToolZip } from "../models && skills/core/tool-zip.js";
+import { setBunCommandRedactor, sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { redactSecrets } from "./workbench/passwords.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 
@@ -83,8 +84,9 @@ export class NeuroclawRunner extends EventEmitter {
     this.systemAccess = systemAccess ?? new SystemAccess({ multiDesktop: true, multiMouse: true, multiKeyboard: true });
     this.multiDesktopManager = multiDesktopManager ?? this.systemAccess.getMultiDesktop();
     // The agent tool harness for chat replies (NEUROCLAW_AGENT_TOOLS=1; interface/workbench/agent-executor.ts). Off, it answers null and nothing changes.
-    // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts).
+    // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts), nor into the Bun command log.
     setToolZipRedactor((t) => redactSecrets(t));
+    setBunCommandRedactor((t) => redactSecrets(t));
     llm.setToolLoop?.((req) => chatToolTurn(req, {
       workbench: () => sharedWorkbenchService().get(),
       plugins: () => pluginAccessFrom(this.pluginRegistry),
@@ -148,7 +150,9 @@ export class NeuroclawRunner extends EventEmitter {
     const harness = agentToolsOn() && openBrain().ready;
     const pluginResult = harness ? null : await this.pluginRegistry.dispatch(request, thornsOut.intent.intent);
     if (pluginResult != null) {
-      // The plugin's input (the message) and its answer go into the Zip Loop's plugins/ folder (core/tool-zip.ts).
+      // The plugin's input (the message) and its answer are a Bun command (core/bun-commands.ts); with the Zip Loop on
+      // (NEUROCLAW_ZIP_LOOP=on) they also go into its plugins/ folder (core/tool-zip.ts).
+      sharedBunCommands().record({ plugin: 'dispatch', command: thornsOut.intent.intent || 'message', input: prompt, output: String(pluginResult), ok: true });
       sharedToolZip().record({ plugin: 'dispatch', tool: thornsOut.intent.intent || 'message', input: prompt, response: String(pluginResult), ok: true });
       this.emit('plugin-response', { intent: thornsOut.intent.intent, result: pluginResult });
       return `[Plugin] ${pluginResult}`;

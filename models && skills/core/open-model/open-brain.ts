@@ -28,6 +28,8 @@
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
  *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
  */
+import { currentAi } from "../ai-lane.js";
+import { MAX_BATCH } from "./batch-decode.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, createWriteStream, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -196,9 +198,38 @@ export async function download(url: string, dest: string, expectBytes: number, o
 }
 
 /**
+ * Several AIs at once (Zach, Dec 18): with NEUROCLAW_PARALLEL_AI=on, replies
+ * asked for at the same time (a hive's agents thinking together) are written
+ * together in one batch on the one loaded model (batch-decode.ts), sharing
+ * each pass over the weights, instead of one after another. Off by default.
+ */
+export function parallelAiOn(): boolean {
+  return /^(on|1|true|yes)$/i.test(process.env.NEUROCLAW_PARALLEL_AI ?? "");
+}
+
+/**
+ * How long a hive agent's request waits for the other agents' requests to
+ * arrive before the batch starts (ms). Ordinary chat turns never wait.
+ */
+function gatherMs(): number {
+  const v = Number(process.env.NEUROCLAW_PARALLEL_AI_WAIT_MS);
+  return Number.isFinite(v) && v >= 0 ? v : 40;
+}
+
+type ChatOptions = { maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+
+/** One AI writing right now, for one thinking shape per AI. */
+export interface AiActivity { ai: string; pieces: number; ms: number; together: number }
+
+/**
  * One open model, in its own thread. Use `openBrain()` for the shared one.
  */
 export class OpenBrain {
+  /** Replies waiting to be written together (parallelAiOn). */
+  private waiting: Array<{ turns: ChatTurn[]; options: ChatOptions; ai: string | null; resolve: (r: ChatResult) => void; reject: (e: Error) => void }> = [];
+  private drainSet = false;
+  /** Who is writing now, by request id. */
+  private readonly writing = new Map<number, { ai: string; pieces: number; since: number; together: number }>();
   private worker: Worker | null = null;
   private readonly cancel = new Int32Array(new SharedArrayBuffer(4));
   private nextId = 1;
@@ -344,17 +375,74 @@ export class OpenBrain {
   }
 
   /** A reply to the conversation. Throws if the model is not ready. */
-  chat(turns: ChatTurn[], options: { maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void } = {}): Promise<ChatResult> {
+  chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
+    const ai = currentAi();
+    if (parallelAiOn()) {
+      return new Promise<ChatResult>((resolve, reject) => {
+        this.waiting.push({ turns, options, ai, resolve, reject });
+        this.scheduleDrain(ai ? gatherMs() : 0);
+      });
+    }
     const { onText, deadlineMs, ...rest } = options;
-    const run = () => this.call<ChatResult>({
-      type: "chat",
-      turns,
-      options: { ...rest, ...(typeof deadlineMs === "number" ? { deadline: Date.now() + deadlineMs } : {}) },
-    }, onText);
+    const run = () => {
+      const id = this.nextId;
+      this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
+      return this.call<ChatResult>({
+        type: "chat",
+        turns,
+        options: { ...rest, ...(typeof deadlineMs === "number" ? { deadline: Date.now() + deadlineMs } : {}) },
+      }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => this.writing.delete(id));
+    };
     const p = this.queue.then(run, run);
     this.queue = p.catch(() => undefined);
     return p;
+  }
+
+  /** Who is writing right now: one entry per AI (hive agent, or "chat" for an ordinary turn). */
+  activity(): AiActivity[] {
+    const now = Date.now();
+    return [...this.writing.values()].map((w) => ({ ai: w.ai, pieces: w.pieces, ms: now - w.since, together: w.together }));
+  }
+
+  private scheduleDrain(wait: number): void {
+    if (this.drainSet) return;
+    this.drainSet = true;
+    const go = () => {
+      const run = () => this.drain();
+      const p = this.queue.then(run, run);
+      this.queue = p.catch(() => undefined);
+    };
+    if (wait > 0) { const t = setTimeout(go, wait); t.unref?.(); } else go();
+  }
+
+  /** Write up to MAX_BATCH waiting replies together, in the model's thread. */
+  private async drain(): Promise<void> {
+    this.drainSet = false;
+    const take = this.waiting.splice(0, MAX_BATCH);
+    if (this.waiting.length) this.scheduleDrain(0);
+    if (take.length === 0) return;
+    const w = this.startWorker();
+    const items = take.map((t) => {
+      const id = this.nextId++;
+      const { onText, deadlineMs, ...rest } = t.options;
+      this.writing.set(id, { ai: t.ai ?? "chat", pieces: 0, since: Date.now(), together: take.length });
+      this.pending.set(id, {
+        resolve: (r: ChatResult) => { this.writing.delete(id); t.resolve(r); },
+        reject: (e: Error) => { this.writing.delete(id); t.reject(e); },
+        onText: (text: string) => { const a = this.writing.get(id); if (a) a.pieces++; onText?.(text); },
+      });
+      return { id, turns: t.turns, options: { ...rest, ...(typeof deadlineMs === "number" ? { deadline: Date.now() + deadlineMs } : {}) } };
+    });
+    const batchId = this.nextId++;
+    await new Promise<void>((resolve) => {
+      this.pending.set(batchId, { resolve: () => resolve(), reject: (e: Error) => {
+        // a failure of the whole batch fails every reply still open in it
+        for (const it of items) { const p = this.pending.get(it.id); if (p) { this.pending.delete(it.id); p.reject(e); } }
+        resolve();
+      } });
+      w.postMessage({ type: "chat-many", id: batchId, items });
+    });
   }
 
   /**
