@@ -38,6 +38,8 @@ import { runToolLoop, toolsUsedLine, type LoopModel, type LoopResult } from './t
 import { featureSkillsOn } from '../../models && skills/core/open-model/feature-skills.js';
 import { afterTask, selfExtendMode } from './self-extend.js';
 import { improveHarness } from './self-improve.js';
+import { SANDBOX_TOOL, sandboxOn } from './sandbox.js';
+import { learnAfter, learnTools, learnedGuide, pluginTools, selfLearnOn, useLearnModel } from './self-learn.js';
 import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.js';
 import type { AgentDef } from './agents.js';
 
@@ -82,6 +84,30 @@ export function selfExtendAfter(prompt: string, r: LoopResult, model: LoopModel,
     grow: async (tool) => { await openBrain().growFeatureSkill(tool); },
     improve: (byOwner) => improveHarness({ model, rounds: 1, byOwner, onLog: (line) => log('planted', `self-improvement: ${line}`) }),
   }).catch(() => undefined);
+}
+
+/**
+ * After a task (NEUROCLAW_SELF_LEARN=on): the learned skills and plugins it used are scored, failing plugins are
+ * rewritten and retested in the sandbox, weak skills get a rewrite tried side by side, and what went well becomes
+ * examples that grow a net skill on the open model (self-learn.ts). Runs after the reply is sent.
+ */
+export function selfLearnAfter(prompt: string, r: LoopResult, model: LoopModel): void {
+  if (!selfLearnOn()) return;
+  const log = (text: string) => { try { sharedAutonomy().log.add('planted', `self-learning: ${text}`, { from: 'agent' }); } catch { /* best effort */ } };
+  void learnAfter(prompt, r, {
+    model, log,
+    trainNet: async (name, notes, about) => {
+      const res = await openBrain().makeNetSkill(name, notes, about);
+      return { installed: res.installed, detail: `held-out loss ${res.baseLoss.toFixed(3)} -> ${res.finalLoss.toFixed(3)}` };
+    },
+  }).catch(() => undefined);
+}
+
+/** The system text with the learned skills that fit this request. */
+export function withLearnedGuide(system: string, prompt: string): string {
+  if (!selfLearnOn()) return system;
+  const g = learnedGuide(prompt);
+  return g ? `${system}\n\n${g}` : system;
 }
 
 /** The workbench tool name -> the agent tool gate's id (core/tool-safety.ts RISKY_TOOLS). */
@@ -148,6 +174,12 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   const ext = sharedExtensions();
   const make = extensionTools({ known: () => base.map(t => t.name), log: (_k, text) => { try { sharedAutonomy().log.add('planted', text, { from: 'agent' }); } catch { /* the log is best effort */ } } });
   all = [...base, ...make, ...ext.tools(() => base).filter(t => !base.some(b => b.name === t.name))];
+  // The sandbox (sandbox.ts) and what the AI learns itself (self-learn.ts): its plugins always run in the sandbox.
+  if (sandboxOn() || selfLearnOn()) all = [...all, SANDBOX_TOOL];
+  if (selfLearnOn()) {
+    const taken = all.map(t => t.name);
+    all = [...all, ...learnTools({ known: () => taken }), ...pluginTools().filter(t => !taken.includes(t.name))];
+  }
   return toolsForAgent(all, agent);
 }
 
@@ -183,11 +215,13 @@ export function toolLoopExecutor(fallback: Executor, deps: HarnessDeps): Executo
     const plugins = deps.plugins?.() ?? null;
     const tools = await toolsFor(call.agent, wb, plugins);
     const ctx = contextFor(call, wb, wb?.root ?? process.cwd(), plugins);
+    useLearnModel(() => model);
     const r = await runToolLoop({
-      model, system: call.system, history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: openModelPicker(),
+      model, system: withLearnedGuide(call.system, call.prompt), history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: openModelPicker(),
       maxTokens: call.route.effort === 'high' ? 1536 : call.route.effort === 'low' ? 512 : 1024,
     });
     selfExtendAfter(call.prompt, r, model, ctx, () => tools.map(t => t.name));
+    selfLearnAfter(call.prompt, r, model);
     return withToolsLine(r);
   };
 }
@@ -231,7 +265,8 @@ export async function chatToolTurn(
     subagents: (jobs: Array<{ agent: string; prompt: string }>) => wb.subagents(jobs, 0),
   };
   const tools = [...await toolsFor(agent, wb, plugins), ...CHAT_TOOLS];
-  const system = [req.system, TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
+  useLearnModel(() => model);
+  const system = [withLearnedGuide(req.system, req.prompt), TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
   const chat = newChatActions();
   // One checkpoint for the reply, as a workbench turn has, so undo puts back everything this reply changed.
   const opened = !wb.checkpoints.open;
@@ -240,6 +275,7 @@ export async function chatToolTurn(
     const ctx = { ...contextFor(call, wb, wb.root, plugins), chat };
     const result = await runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: stepsForEffort(req.effort), pickTools: openModelPicker() });
     selfExtendAfter(req.prompt, result, model, ctx, () => tools.map(t => t.name));
+    selfLearnAfter(req.prompt, result, model);
     // The texting tools are not "work", so they are left out of the tools-used line.
     const work = { ...result, steps: result.steps.filter(st => !CHAT_TOOLS.some(t => t.name === st.tool)) };
     return { text: withToolsLine(work), result: { ...result, chat } };

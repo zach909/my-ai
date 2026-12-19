@@ -206,3 +206,31 @@ written into the Zip Loop's archive the next time it runs, at the tool neurons' 
 these files, so the network still sees its tool use. The last 16 calls at most, each cut to 2000 characters; argument
 values named like password, token or secret are left out, and saved passwords are blanked. It is on whenever the
 harness is (`NEUROCLAW_AGENT_TOOLS=1`); `NEUROCLAW_TOOL_ZIP=0` turns just this part off.
+
+## Sandbox and self-learning (off by default)
+
+`NEUROCLAW_SANDBOX=on` offers the `sandbox_run` tool; `NEUROCLAW_SELF_LEARN=on` turns on self-learning (and the sandbox with it).
+
+**The sandbox** (`interface/workbench/sandbox.ts`) runs a command or a JavaScript module in a fresh empty folder with the
+system read-only, `/home`, `/root`, `/mnt`, `/media`, `/run` replaced by empty folders, no network, its own process list,
+and time, CPU, memory, file-size and open-file limits. It uses bubblewrap when installed, otherwise Linux namespaces
+through `unshare` (util-linux). Where neither works it refuses to run (`NEUROCLAW_SANDBOX_WEAK=on` runs with limits only,
+reported as not isolated). Plugins run in Node inside it with Node's permission model on top (no files, no child
+processes). Every run is logged to `<data>/sandbox/runs.jsonl`. Because it is contained, `sandbox_run` needs no Accept.
+
+**Self-learning** (`interface/workbench/self-learn.ts`):
+
+- *Plugins*: `make_plugin` takes a module (`export default function (input) {...}`) and at least two test cases. The cases
+  run in the sandbox; the model fixes the code until all pass (up to 3 rewrites), and only then is it saved as the tool
+  `plugin_<name>`, which always runs in the sandbox. Failed uses become new cases; after 2 the model rewrites it, and the
+  rewrite is kept only if it passes every old and new case. Trial: kept if 3 of its first 5 uses work, else switched off.
+- *Prompting skills*: `make_prompt_skill` saves guidance and the words that call it up; matching skills are added to the
+  instructions. Each use is scored by how the task went (answered with at most one failed step, and the owner's thumbs).
+  A skill doing badly gets one rewrite, tried in turns beside the old text; it replaces it only if it does strictly
+  better over 4 uses each. After a hard task that went well, the model may write a new skill from it.
+- *Net skills*: tasks that went well with a learned plugin or skill are kept as examples; at 12 (then every 8 new) they
+  are taught to the open model as the net skill `learned_<name>`, installed only if held-out text gets better.
+
+`GET /api/self-learn` lists everything with its scores and the last sandbox runs; `POST /api/self-learn`
+`{action: on|off|remove, kind: plugin|skill, name}` or `{action: "feedback", good}` (owner or admin). The autonomy stop
+switch stops all learning. Tests: `test/platform/sandbox-self-learn.test.mjs`.
