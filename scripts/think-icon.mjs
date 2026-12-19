@@ -46,6 +46,8 @@ export const THINK_ICONS = {
   share: { frames: ['·  ', '·→ ', '· →', '·  '], ms: 170, verb: 'sharing a skill' },
   // growing a skill: a signal running along three neurons
   skill: { frames: ['●─○─○', '○─●─○', '○─○─●', '○─●─○'], ms: 150, verb: 'growing a net skill' },
+  // Kimi's reply path as a network (net.txt): a signal passing through a small web of nodes
+  net: { frames: ['●╶┬╴○', '○╶┼╴○', '○╶┴╴●', '○╶┼╴○'], ms: 140, verb: 'building Kimi\'s network' },
   skills: { frames: ['○ ○ ○', '● ○ ○', '● ● ○', '● ● ●'], ms: 160, verb: 'listing net skills' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },
