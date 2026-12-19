@@ -71,8 +71,26 @@ export class BunCommandLog {
 let shared: BunCommandLog | null = null;
 export const sharedBunCommands = (): BunCommandLog => (shared ??= new BunCommandLog());
 
-/** One readable line per command, e.g. `agent/read_file {"path":"a.txt"} -> ok (12 ms)`. */
+/**
+ * The icon shown beside a Bun command: one picture per kind of command, so a status display can be read at a glance.
+ * The names cover the harness's own tools (workbench/agent-tools.ts), plugin dispatch and Kimi document commands;
+ * anything not listed gets the plain command glyph. Node built-ins and this repository's own modules only.
+ */
+export const COMMAND_ICONS: Record<string, string> = {
+  read_file: "📖", write_file: "📝", edit_file: "✏️", list_dir: "📁", glob: "🔎", grep: "🔍",
+  bash: "⌨️", web_search: "🌐", web_fetch: "🔗", todo_write: "📋", remember: "🧠", recall: "💭",
+  agent: "🤖", use_plugin: "🧩", make_tool: "🛠️", dispatch: "🧩", message: "💬",
+  "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
+};
+const DEFAULT_COMMAND_ICON = "❯";
+
+/** The icon for one command name (an unknown one gets the plain command glyph). */
+export function commandIcon(name: string): string {
+  return COMMAND_ICONS[String(name ?? "").trim()] ?? DEFAULT_COMMAND_ICON;
+}
+
+/** One readable line per command, with its icon up front, e.g. `📖 agent/read_file {"path":"a.txt"} -> ok (12 ms)`. */
 export function commandLine(c: BunCommand): string {
   const input = c.input.length > 120 ? `${c.input.slice(0, 117)}...` : c.input;
-  return `${c.plugin}/${c.command}${input ? ` ${input}` : ""} -> ${c.ok ? "ok" : "failed"}${c.ms !== null ? ` (${c.ms} ms)` : ""}`;
+  return `${commandIcon(c.command)} ${c.plugin}/${c.command}${input ? ` ${input}` : ""} -> ${c.ok ? "ok" : "failed"}${c.ms !== null ? ` (${c.ms} ms)` : ""}`;
 }

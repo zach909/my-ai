@@ -21,6 +21,8 @@ import { ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
 import { cleanTurns, contextBudget, contextCleanOn, reportLine } from './context-cleaner.js';
 import { redactSecrets } from './passwords.js';
 import { harnessConfig, type HarnessConfig } from './harness-config.js';
+import { commandIcon } from '../../models && skills/core/bun-commands.js';
+import { sharedBunCommands } from '../../models && skills/core/bun-commands.js';
 
 export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number }) => Promise<string>;
 
@@ -275,7 +277,10 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
         const fresh = await takeNewTools();
         if (fresh.length) result += ` It is ready now: call ${fresh.join(', ')} in your next step.`;
       }
-      steps.push({ tool: call.name, arguments: call.arguments, result: result.slice(0, 2000), ms: Date.now() - t0, ok });
+      const ms = Date.now() - t0;
+      // The command is written down in the Bun command log (core/bun-commands.ts), what the runtime runs by default.
+      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, output: result, ok, ms });
+      steps.push({ tool: call.name, arguments: call.arguments, result: result.slice(0, 2000), ms, ok });
       turns.push({ role: 'tool', content: cut(result, resultChars) });
     }
     squeeze();
