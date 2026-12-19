@@ -3,8 +3,9 @@
  * `npm run app` opens when no window can (no display, no WebKitGTK, over SSH). No browser, no port, no window.
  *
  * It talks to the same AI as the window's chat, the same way (interface/main.ts `startChat` builds the same core and
- * calls the same runner as POST /api/chat): the open model writes the reply when it is loaded, the Zip Loop when it is
- * not, and every message still goes through the mesh. Chats are saved in the same Chat History as the window, so a
+ * calls the same runner as POST /api/chat): the open model writes the reply when it is loaded, on Bun commands (the
+ * default runtime; the Zip Loop with NEUROCLAW_ZIP_LOOP=on, core/runtime.ts), the mesh when it is not, and every
+ * message still goes through the mesh. Chats are saved in the same Chat History as the window, so a
  * chat started here shows up there and the other way round (/chats, /open).
  *
  * It writes to the terminal's normal scrollback, not a full-screen view: scrolling, selecting and copying are the
@@ -510,13 +511,16 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
     let streamed = '';
     let dots = 0;
     const label = nameLine('assistant', started, p);
-    out(`${label}  ${paint(p, DIM, 'thinking')}`);
+    // The thinking icon: a dot walking inside a speech bubble (the same picture as `bun scripts/open-model.mjs chat`,
+    // scripts/think-icon.mjs), then the seconds so far.
+    const THINK = ['(·  )', '( · )', '(  ·)', '( · )'];
+    out(`${label}  ${paint(p, DIM, `${THINK[0]} thinking`)}`);
     const spin = setInterval(() => {
       if (streamed) return;
-      dots = (dots + 1) % 4;
+      dots = (dots + 1) % THINK.length;
       const s = Math.round((Date.now() - started) / 1000);
-      out(`\r\x1b[2K${label}  ${paint(p, DIM, `thinking${'.'.repeat(dots)}${s >= 3 ? ` ${s}s` : ''}`)}`);
-    }, 400);
+      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${s >= 3 ? ` ${s}s` : ''}`)}`);
+    }, 180);
     let cancelled = false;
     const gotText = (t: string) => {
       if (cancelled || !t) return;

@@ -88,6 +88,7 @@ import type { SkillDefinition } from "../plugin_manager/types.js";
 import { embedText } from "../models && skills/core/neuro-lang.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
 import { ToolNeuronLayer } from "../models && skills/core/tool-neurons.js";
+import { zipLoopOn } from "../models && skills/core/runtime.js";
 import { routeToolCall } from "../models && skills/core/tool-router.js";
 import { sharedAccessManager } from "../models && skills/core/access-settings.js";
 
@@ -1146,9 +1147,14 @@ export class NeuroclawSystem {
    * wins). The exact same text arriving twice in a row -- e.g. a message
    * processQuery() already fed, then reported again by the chat service --
    * is fed once.
+   *
+   * Only on the Zip Loop runtime (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts). With Bun commands, the default
+   * (owner, 2026-12-18), nothing is streamed through the doorway and this answers false: the mesh still sees each
+   * message's raw bytes in llm.generate's UnifiedBrain pass, without a background bit feed holding its settle loop.
    */
   learnFrom(text: string, source: LearnSource): boolean {
     if (source === "web") return false;
+    if (!zipLoopOn()) return false;
     // The brain is shared. It does not learn from someone the admin has not let it learn from.
     if (!sharedBrainOpen()) return false;
     const trimmed = typeof text === "string" ? text.trim() : "";
@@ -1268,6 +1274,13 @@ export class NeuroclawSystem {
     const thawed = await this.thawThread(threadId);
 
     const text = this.replayHistory(messages);
+    // The long-term replay runs through the Zip Loop's doorway: only on that runtime (NEUROCLAW_ZIP_LOOP=on).
+    // With Bun commands, the default, the frozen neurons above are what carries a conversation over.
+    if (!zipLoopOn()) {
+      return thawed.thawed
+        ? { primed: true, replayBytes: 0, compacting: false, via: "frozen", frozenAgeMs: thawed.ageMs }
+        : { primed: false, replayBytes: 0, compacting: false, via: "none" };
+    }
     if (Buffer.byteLength(text, "utf8") < 32) {
       return thawed.thawed
         ? { primed: true, replayBytes: 0, compacting: false, via: "frozen", frozenAgeMs: thawed.ageMs }
@@ -1469,8 +1482,8 @@ export class NeuroclawSystem {
     // and the settle loop is synchronous, so it would take every other
     // request with it -- which has already happened here once. See
     // PromptMeshFeed for why the queue is one deep.
-    this.learnFrom(input, "user");
-    details.zipBytes = packZip({ files: { "prompt.txt": input } }).length;
+    // Bun commands, the default runtime, skip it (learnFrom answers false) and report no archive bytes.
+    if (this.learnFrom(input, "user")) details.zipBytes = packZip({ files: { "prompt.txt": input } }).length;
 
     // Continuous learning: compares whatever the mesh predicted the user
     // would say against what they actually just said, then predicts the next
@@ -1481,7 +1494,8 @@ export class NeuroclawSystem {
     // never awaited, for the same measured cost. Shares promptFeed's own
     // doorway lock (see continuousLearner's construction above) so the two
     // can never drive the engine's settle() loop at the same time.
-    const engineForLearning = this.pipeline.getHyperEngine();
+    // Zip Loop runtime only (NEUROCLAW_ZIP_LOOP=on): the comparison runs through the doorway.
+    const engineForLearning = zipLoopOn() ? this.pipeline.getHyperEngine() : null;
     if (engineForLearning) {
       void this.continuousLearner.onUserMessage(engineForLearning, "", input)
         .then(cmp => {
