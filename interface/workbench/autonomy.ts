@@ -47,8 +47,10 @@ export interface TaskDials { effort?: number; questions?: number }
 export interface AgendaTask {
   id: string;
   text: string;
-  /** Who made it: the agent itself, a trigger, the watcher, or the owner. */
-  from: 'agent' | 'trigger' | 'watcher' | 'owner';
+  /** Who made it: the agent itself, a trigger, the watcher, the owner, or a wake hook (wake-hooks.ts). */
+  from: 'agent' | 'trigger' | 'watcher' | 'owner' | 'hook';
+  /** For a task a wake hook made: who made that hook. An owner's hook is the owner's standing ask. */
+  hookBy?: 'owner' | 'agent';
   status: TaskStatus;
   created: string;
   why?: string;
@@ -59,6 +61,8 @@ export interface AgendaTask {
   dials?: TaskDials;
   /** The owner's thumbs up / down on how it went. */
   feedback?: 'up' | 'down';
+  /** The owner said go on this task (Accept): the level's check does not hold it again. */
+  ownerOk?: boolean;
 }
 
 export const MAX_CHAIN = 5;
@@ -97,7 +101,7 @@ export class Agenda {
     }
     writeJsonAtomic(this.file, keep);
   }
-  add(text: string, from: AgendaTask['from'], why?: string, opts: { after?: string; dials?: unknown } = {}): { ok: true; task: AgendaTask } | { ok: false; reason: string } {
+  add(text: string, from: AgendaTask['from'], why?: string, opts: { after?: string; dials?: unknown; hookBy?: 'owner' | 'agent' } = {}): { ok: true; task: AgendaTask } | { ok: false; reason: string } {
     const t = String(text ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim().slice(0, TASK_CHARS);
     if (t.length < 4) return { ok: false, reason: 'The task is too short.' };
     const tasks = this.list();
@@ -118,18 +122,19 @@ export class Agenda {
     const dials = cleanDials(opts.dials);
     const task: AgendaTask = {
       id: randomBytes(4).toString('hex'), text: t, from, status: after && after.status !== 'done' ? 'waiting' : own, created: new Date().toISOString(),
-      ...(why ? { why: why.slice(0, 300) } : {}), ...(after ? { after: after.id } : {}), ...(dials ? { dials } : {}),
+      ...(why ? { why: why.slice(0, 300) } : {}), ...(after ? { after: after.id } : {}), ...(dials ? { dials } : {}), ...(from === 'hook' && opts.hookBy ? { hookBy: opts.hookBy } : {}),
     };
     this.save([...tasks, task]);
     return { ok: true, task };
   }
-  update(id: string, patch: Partial<Pick<AgendaTask, 'status' | 'result' | 'feedback'>>): AgendaTask | null {
+  update(id: string, patch: Partial<Pick<AgendaTask, 'status' | 'result' | 'feedback' | 'ownerOk'>>): AgendaTask | null {
     const tasks = this.list();
     const t = tasks.find(x => x.id === id);
     if (!t) return null;
     if (patch.status) { t.status = patch.status; if (['done', 'failed', 'dismissed'].includes(patch.status)) t.finished = new Date().toISOString(); }
     if (patch.result !== undefined) t.result = String(patch.result).slice(0, 2000);
     if (patch.feedback) t.feedback = patch.feedback;
+    if (patch.ownerOk) t.ownerOk = true;
     // The tasks chained after it: done lets them go (each through its own risk check); not done drops them.
     if (patch.status && ['done', 'failed', 'dismissed'].includes(patch.status)) {
       for (const c of tasks) {
@@ -227,7 +232,7 @@ export const PLANT_THRESHOLD = 0.85;
 
 // ── the audit log: every trigger and every self-started task, what made it and what it did ──
 
-export type LogKind = 'planted' | 'removed' | 'fired' | 'remembered' | 'task-added' | 'task-held' | 'task-started' | 'task-done' | 'task-failed' | 'task-dropped' | 'answered' | 'feedback' | 'level' | 'kill' | 'resume' | 'digest';
+export type LogKind = 'planted' | 'removed' | 'fired' | 'remembered' | 'task-added' | 'task-held' | 'task-started' | 'task-done' | 'task-failed' | 'task-dropped' | 'answered' | 'feedback' | 'level' | 'kill' | 'resume' | 'digest' | 'woke' | 'wake-skipped' | 'hook-added' | 'hook-removed';
 export interface LogEntry { at: string; kind: LogKind; id?: string; from?: string; text: string }
 export const LOG_KEEP = 2000;
 
@@ -603,6 +608,11 @@ export interface GateResult { start: boolean; status: TaskStatus; why: string; s
 /** Whether a self-made task may start now, at the given level. Never throws: a checker that fails means "ask". */
 export function gateTask(task: AgendaTask, level: AutonomyLevel, checker: Checker | null): GateResult {
   if (task.from === 'owner') return { start: true, status: 'pending', why: 'the owner asked for it' };
+  if (task.ownerOk && task.status !== 'waiting') return { start: true, status: 'pending', why: 'the owner said go' };
+  // A hook the owner set up is their standing ask: it starts, unless what it would do sends, buys, deletes or installs.
+  if (task.from === 'hook' && task.hookBy === 'owner' && task.status !== 'waiting') {
+    return RISKY_TASK.test(task.text) ? { start: false, status: 'ask', why: 'woken by your hook, but it would send, buy, delete or install' } : { start: true, status: 'pending', why: 'woken by a hook the owner set up' };
+  }
   if (task.status === 'waiting') return { start: false, status: 'waiting', why: `waits for ${task.after}` };
   if (level === 'full') return { start: true, status: 'pending', why: 'full control: no check' };
   if (level === 'ask' || !checker) return { start: false, status: 'ask', why: level === 'ask' ? 'waits for the owner (ask)' : 'no checker to ask' };
@@ -632,6 +642,8 @@ export interface LoopDeps {
   now?(): number;
   /** More things for the watcher to look at (calendar, email, messages): each with a stable key, seen once. */
   senses?(): Promise<Array<{ source: string; key: string; text: string }>>;
+  /** A task starts, finishes or fails (lifecycle hooks TaskStart / TaskDone / TaskFailed, and "task" wake hooks). */
+  onTask?(event: 'TaskStart' | 'TaskDone' | 'TaskFailed', task: AgendaTask, text?: string): void;
 }
 
 /** Which sensed items the watcher has already looked at, so each is scored once. */
@@ -659,9 +671,11 @@ export const DEFAULT_PER_DAY = 12;
 export class AutonomyLoop {
   private timer: NodeJS.Timeout | null = null;
   private busy = false;
+  /** Tasks a wake hook asked for while a round was running: each runs right after. */
+  private queued: string[] = [];
   private day = '';
   private ran = 0;
-  constructor(private readonly d: LoopDeps, private readonly opts: { tickMs?: number; perDay?: number; selfTask?: boolean } = {}) {}
+  constructor(private readonly d: LoopDeps, private readonly opts: { tickMs?: number; perDay?: number; selfTask?: boolean; timer?: boolean } = {}) {}
 
   private deps(): AutonomyDeps { return (this.d.autonomy ?? sharedAutonomy)(); }
 
@@ -686,7 +700,20 @@ export class AutonomyLoop {
     } catch { /* a sense that fails is skipped this round */ }
   }
 
-  async tick(): Promise<{ did: 'nothing' | 'ran' | 'held' | 'dropped' | 'shutdown' | 'cap' | 'busy' | 'killed'; task?: AgendaTask; text?: string }> {
+  /**
+   * Wake up now for one task (a wake hook fired): no waiting for the next round, no self-tasking, and not counted
+   * against the daily cap (wake hooks have their own caps). Busy: it runs right after the round that is running.
+   */
+  async wake(taskId: string): ReturnType<AutonomyLoop['tick']> {
+    if (this.busy) { if (!this.queued.includes(taskId)) this.queued.push(taskId); return { did: 'busy' }; }
+    return this.tick({ taskId });
+  }
+
+  private emit(event: 'TaskStart' | 'TaskDone' | 'TaskFailed', task: AgendaTask, text?: string): void {
+    try { this.d.onTask?.(event, task, text); } catch { /* a listener that fails never stops the loop */ }
+  }
+
+  async tick(opts: { taskId?: string } = {}): Promise<{ did: 'nothing' | 'ran' | 'held' | 'dropped' | 'shutdown' | 'cap' | 'busy' | 'killed'; task?: AgendaTask; text?: string }> {
     if (this.busy) return { did: 'busy' };
     this.busy = true;
     try {
@@ -694,13 +721,13 @@ export class AutonomyLoop {
       const today = new Date(now).toISOString().slice(0, 10);
       if (today !== this.day) { this.day = today; this.ran = 0; }
       const deps = this.deps();
-      this.digest(deps, today, now);
+      if (!opts.taskId) this.digest(deps, today, now);
       if (isKilled(deps.dataDir)) return { did: 'killed' };
-      await this.sense(deps);
-      if (this.ran >= (this.opts.perDay ?? DEFAULT_PER_DAY)) return { did: 'cap' };
+      if (!opts.taskId) await this.sense(deps);
+      if (!opts.taskId && this.ran >= (this.opts.perDay ?? DEFAULT_PER_DAY)) return { did: 'cap' };
       const { agenda, log } = deps;
-      let task = agenda.next();
-      if (!task && this.opts.selfTask !== false && this.d.propose) {
+      let task = opts.taskId ? agenda.list().find(t => t.id === opts.taskId && (t.status === 'pending' || t.status === 'ask')) ?? null : agenda.next();
+      if (!task && !opts.taskId && this.opts.selfTask !== false && this.d.propose) {
         const idea = await this.d.propose().catch(() => null);
         if (idea && !/^\s*none\b/i.test(idea)) {
           const r = agenda.add(idea, 'agent', 'proposed by the agent with nothing on its agenda');
@@ -719,24 +746,31 @@ export class AutonomyLoop {
       }
       agenda.update(task.id, { status: 'running' });
       log.add('task-started', task.text.slice(0, 200), { id: task.id, from: task.from });
-      this.ran++;
+      if (!opts.taskId) this.ran++;
+      this.emit('TaskStart', task);
       try {
         const text = await this.d.run(task);
         // The kill switch may have stopped it while it ran: then it stays failed.
         const stopped = isKilled(deps.dataDir);
         const t = agenda.update(task.id, stopped ? { status: 'failed', result: `Stopped by the kill switch. ${text}` } : { status: 'done', result: text }) ?? task;
         log.add(stopped ? 'task-failed' : 'task-done', text.slice(0, 300), { id: task.id, from: task.from });
+        this.emit(stopped ? 'TaskFailed' : 'TaskDone', t, text);
         return { did: 'ran', task: t, text };
       } catch (e) {
         const t = agenda.update(task.id, { status: 'failed', result: (e as Error).message }) ?? task;
         log.add('task-failed', (e as Error).message, { id: task.id, from: task.from });
+        this.emit('TaskFailed', t, (e as Error).message);
         return { did: 'ran', task: t, text: (e as Error).message };
       }
-    } finally { this.busy = false; }
+    } finally {
+      this.busy = false;
+      const next = this.queued.shift();
+      if (next) setTimeout(() => { void this.wake(next).catch(() => undefined); }, 0).unref?.();
+    }
   }
 
   start(): void {
-    if (this.timer) return;
+    if (this.timer || this.opts.timer === false) return;
     this.timer = setInterval(() => { void this.tick().catch(() => undefined); }, Math.max(10_000, this.opts.tickMs ?? DEFAULT_TICK_MS));
     this.timer.unref?.();
   }
@@ -751,5 +785,5 @@ export function answerTask(id: string, accept: boolean, deps: AutonomyDeps = sha
   teachWatcher(t.text, accept, deps);
   deps.log.add('answered', `${accept ? 'go' : 'not now'}: ${t.text.slice(0, 200)}`, { id, from: 'owner' });
   // Go on a chained task keeps it waiting for the task before it; go only lifts the owner's hold.
-  return deps.agenda.update(id, { status: accept ? (t.status === 'waiting' ? 'waiting' : 'pending') : 'dismissed', result: accept ? 'The owner said go.' : 'The owner said not now.' });
+  return deps.agenda.update(id, { status: accept ? (t.status === 'waiting' ? 'waiting' : 'pending') : 'dismissed', result: accept ? 'The owner said go.' : 'The owner said not now.', ...(accept ? { ownerOk: true } : {}) });
 }
