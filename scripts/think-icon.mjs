@@ -39,11 +39,15 @@ export const THINK_ICONS = {
   chat: { frames: ['(·  )', '( · )', '(  ·)', '( · )'], ms: 180, verb: 'thinking of a reply' },
   // measuring: a meter rising and falling
   bench: { frames: ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█', '▇', '▆', '▅', '▄', '▃', '▂'], ms: 80, verb: 'timing the model' },
+  // pacing: a stopwatch hand going round
+  pace: { frames: ['⏱·', '⏱:', '⏱⁝', '⏱⁞'], ms: 120, verb: 'timing each Neurons setting' },
   score: { frames: ['▁▃', '▂▅', '▃▇', '▅█', '▇▅', '█▃', '▅▂', '▃▁'], ms: 110, verb: 'scoring the text' },
   // sending: an arrow leaving
   share: { frames: ['·  ', '·→ ', '· →', '·  '], ms: 170, verb: 'sharing a skill' },
   // growing a skill: a signal running along three neurons
   skill: { frames: ['●─○─○', '○─●─○', '○─○─●', '○─●─○'], ms: 150, verb: 'growing a net skill' },
+  // Kimi's reply path as a network (net.txt): a signal passing through a small web of nodes
+  net: { frames: ['●╶┬╴○', '○╶┼╴○', '○╶┴╴●', '○╶┼╴○'], ms: 140, verb: 'building Kimi\'s network' },
   skills: { frames: ['○ ○ ○', '● ○ ○', '● ● ○', '● ● ●'], ms: 160, verb: 'listing net skills' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },

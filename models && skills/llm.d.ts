@@ -42,6 +42,11 @@ export interface GenerateOptions {
      */
     neurons: number;
     /**
+     * Instant: answer as fast as it goes. The open model then runs with the
+     * fewest islands a piece (core/open-model/pace.ts).
+     */
+    instant: boolean;
+    /**
      * Effort: how hard to try and how long to keep going, 0-100 (core/effort.ts). Sent through the
      * Zip Loop as effort/effort.txt (Port 8); nothing is sent when unset.
      */

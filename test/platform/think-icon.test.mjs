@@ -145,7 +145,7 @@ test('every agent tool has its own drawn icon, and every icon it names exists', 
   take((await wb('agent-tools.js')).BUILTIN_TOOLS);
   take((await wb('context-cleaner.js')).CONTEXT_TOOLS);
   take((await wb('chat-tools.js')).CHAT_TOOLS);
-  for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools']]) take((await wb(f))[fn]());
+  for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools'], ['wake-hooks.js', 'wakeHookTools']]) take((await wb(f))[fn]());
   assert.ok(names.size > 40, `found ${names.size} tools`);
   const seen = new Map();
   for (const n of names) {

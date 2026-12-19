@@ -37,6 +37,7 @@ import { startAutoOffload } from '../models && skills/core/store-offload.js';
 import { AVATAR_HTML } from './avatar.js';
 import { AMBIENT_CSS, AMBIENT_JS, injectAmbient, isAmbientRoute, isPwaRoute } from './ambient.js';
 import { parseNeurons } from '../models && skills/core/neurons.js';
+import { PACE_CLIENT_JS } from '../models && skills/core/open-model/pace.js';
 import { parseEffort } from '../models && skills/core/effort.js';
 import { parseAutoRoute, type RouteSummary } from '../models && skills/core/auto-route.js';
 import { parseQuestions } from '../models && skills/core/questions.js';
@@ -848,7 +849,7 @@ ${HARNESS_BAR_HTML}
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap route-wrap" aria-expanded="true">Hide options</button>
-  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways.">
+  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts, and how fast it must answer. Low asks more questions. High assumes. Very high does it both ways. Below 50 the running AI shrinks to reply faster; the answer's details show the response time.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
     <output id="neurons-out" for="neurons">50</output>
@@ -883,6 +884,8 @@ ${HARNESS_BAR_HTML}
   const input = document.getElementById('input');
   const sendBtn = document.getElementById('send-btn');
   // Neurons: how confident the AI acts (0-100), its own input beside the message. Kept in this browser only.
+  // Below 50 it is also a response time: the running AI shrinks (fewer islands a piece) to keep to it (core/open-model/pace.ts).
+${PACE_CLIENT_JS}
   const neuronsEl = document.getElementById('neurons');
   const neuronsOut = document.getElementById('neurons-out');
   const NEURONS_WORDS = [[90, 'certain'], [75, 'assured'], [50, 'balanced'], [25, 'cautious'], [0, 'unsure']];
@@ -890,7 +893,9 @@ ${HARNESS_BAR_HTML}
     const v = Number(neuronsEl.value);
     const w = NEURONS_WORDS.find(function (x) { return v >= x[0]; })[1];
     neuronsOut.textContent = String(v);
-    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w);
+    const speed = ncPaceWords(ncPaceTarget(v, false));
+    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w + ', ' + speed);
+    neuronsEl.title = 'Neurons ' + v + ': ' + w + '. Speed: ' + speed + (v < 50 ? ' (the AI shrinks as much as that needs)' : '') + '.';
   }
   try { const saved = localStorage.getItem('nc-neurons'); if (saved !== null && saved !== '') neuronsEl.value = saved; } catch (e) { /* storage may be blocked */ }
   showNeurons();
@@ -1026,6 +1031,13 @@ ${HARNESS_BAR_HTML}
     if (d.mesh) row(dl, 'mesh', d.mesh.neurons + ' neurons x ' + d.mesh.dimensions + ' dimensions');
     if (d.zipBytes) row(dl, 'zip loop', d.zipBytes + ' archive bytes through the bit neurons');
     if (d.ms !== undefined) row(dl, 'took', d.ms + ' ms');
+    if (d.pace) {
+      // The Neurons dial as response time (core/open-model/pace.ts): what was asked and what it measured.
+      const p = d.pace, sec = function (ms) { return ms >= 10000 ? Math.round(ms / 1000) + ' s' : (ms / 1000).toFixed(1) + ' s'; };
+      row(dl, 'response time', sec(p.totalMs) + ' in all, first word after ' + sec(p.firstPieceMs) + ', ' + p.wordsPerSecond + ' words/s');
+      row(dl, 'asked for', ncPaceWords(p.targetMs));
+      row(dl, 'AI size', p.canShrink ? p.islandsAvg + ' of ' + p.islandsFull + ' islands a piece' : 'whole (this model has no islands to leave out)');
+    }
     if (dl.children.length) box.appendChild(dl);
 
     const skills = document.createElement('div');
@@ -5661,6 +5673,8 @@ export class WebServer {
         if (isOwnerOrAdmin()) await profileWithMemory().catch(() => undefined); // the owner's profile is the owner's
         const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
         let response: string;
+        // The open model's last measured reply before this turn: only a new one belongs to this turn.
+        const paceBefore = this.runner.lastPace();
         // What auto routing decided for this message (effort, where, how much of the network), reported by the runner.
         let autoRoute: RouteSummary | undefined;
         try {
@@ -5693,6 +5707,10 @@ export class WebServer {
         } catch { /* the details are not the answer; never fail the reply for them */ }
         // The routing decision rides in the same panel as the rest of "how this answer was built".
         if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
+        // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
+        const paceNow = this.runner.lastPace();
+        const pace = paceNow && paceNow !== paceBefore ? paceNow : null;
+        if (pace) details = { ...(details && typeof details === 'object' ? details as object : {}), pace };
         // What the mesh expects the user to say next, so the reply can carry it (prediction/ in the reply zip) and it can be scored.
         const prediction = await this.currentNextMessageGuess();
         // Texting (interface/workbench/chat-tools.ts): reactions, a quoted reply, extra bubbles and ideas the agent
