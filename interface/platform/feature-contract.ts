@@ -92,7 +92,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a thinking icon while it replies (the ring turning round a glowing sphere; also in the top bar icon, and one per Bun command in the terminal), read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
-    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
+    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
     routes: [],
     needs: ENGINE, tests: [n('test/platform/chat-kit.test.mjs'), n('test/platform/think-icon.test.mjs')],
   },
