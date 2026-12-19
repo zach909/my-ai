@@ -29,6 +29,7 @@ import { readItem, listCatalog, readItemFile } from "../models && skills/core/st
 import { fetchItemFile } from "../models && skills/core/store-fetch.js";
 import { applyMod, revertMod, isApplied, listAppliedMods } from "../models && skills/core/mod-apply.js";
 import { sharedAccessManager } from "../models && skills/core/access-settings.js";
+import { foreverGuessOn, foreverNote, sharedForeverGuesser } from "../models && skills/core/forever-guess.js";
 
 const execAsync = promisify(exec);
 
@@ -62,6 +63,10 @@ export interface RunResult {
   stderr: string;
   returncode: number | null;
   error?: string;
+  /** With the forever guesser on: the background terminal a command that runs forever was left running in. */
+  background?: number;
+  /** What the AI is told about it (keep going). */
+  note?: string;
 }
 
 /** How much of a background terminal's output is kept readable, per stream. */
@@ -292,6 +297,9 @@ export class TerminalPlugin extends ToolPlugin {
     if (isBlockedCommand(cmd)) {
       return { stdout: "", stderr: "", returncode: null, error: "Blocked: destructive command pattern detected" };
     }
+    // With the forever guesser on (NEUROCLAW_FOREVER_GUESS=on, models && skills/core/forever-guess.ts) a command that
+    // runs forever is started as a background terminal instead of waited on, and the AI is told to keep going.
+    if (foreverGuessOn()) return this.runGuessed(cmd, opts);
     try {
       const { stdout, stderr } = await execAsync(cmd, {
         cwd: opts.cwd,
@@ -303,6 +311,39 @@ export class TerminalPlugin extends ToolPlugin {
       if (e.killed) {
         return { stdout: e.stdout ?? "", stderr: e.stderr ?? "", returncode: null, error: `Timeout after ${(opts.timeoutMs ?? 30_000) / 1000}s` };
       }
+      return { stdout: e.stdout ?? "", stderr: e.stderr ?? "", returncode: typeof e.code === "number" ? e.code : null, error: e.message };
+    }
+  }
+
+  private async runGuessed(cmd: string, opts: { cwd?: string; timeoutMs?: number }): Promise<RunResult> {
+    const guesser = sharedForeverGuesser();
+    const guess = guesser.guess(cmd);
+    const t0 = Date.now();
+    if (guess.forever) {
+      const pid = this.runBg(cmd, opts.cwd);
+      const peek = Number(process.env.NEUROCLAW_FOREVER_PEEK_MS);
+      const until = Date.now() + (Number.isFinite(peek) && peek >= 0 ? Math.min(peek, 60_000) : 3000);
+      while (Date.now() < until && this.sessions.get(pid)?.running) await new Promise(r => setTimeout(r, 100));
+      const s = this.sessions.get(pid)!;
+      if (!s.running) {
+        guesser.record(cmd, "finished", Date.now() - t0, guess, "ended during the look");
+        return { stdout: s.stdout, stderr: s.stderr, returncode: s.exitCode ?? null };
+      }
+      guesser.record(cmd, "forever", Date.now() - t0, guess, "still running after the look");
+      return { stdout: s.stdout, stderr: s.stderr, returncode: null, background: pid, note: foreverNote(pid, guess.why, "guessed", { name: `terminal ${pid}`, read: `read_terminal {"pid": ${pid}}`, stop: `run {"command": "kill ${pid}"}` }) };
+    }
+    const timeoutMs = opts.timeoutMs ?? 30_000;
+    try {
+      const { stdout, stderr } = await execAsync(cmd, { cwd: opts.cwd, timeout: timeoutMs });
+      guesser.record(cmd, "finished", Date.now() - t0, guess, "ended");
+      return { stdout, stderr, returncode: 0 };
+    } catch (err: unknown) {
+      const e = err as { code?: number; killed?: boolean; stdout?: string; stderr?: string; message?: string };
+      if (e.killed) {
+        guesser.record(cmd, "forever", Date.now() - t0, guess, "ran past the time limit");
+        return { stdout: e.stdout ?? "", stderr: e.stderr ?? "", returncode: null, error: `Timeout after ${timeoutMs / 1000}s` };
+      }
+      guesser.record(cmd, "finished", Date.now() - t0, guess, "ended");
       return { stdout: e.stdout ?? "", stderr: e.stderr ?? "", returncode: typeof e.code === "number" ? e.code : null, error: e.message };
     }
   }
