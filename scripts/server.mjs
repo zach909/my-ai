@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * server.mjs — `npm run server`: builds and starts the production
+ * server.mjs — `npm run RSI` (recursive self-improvement; `npm run rsi`
+ * and the old name `npm run server` run the same thing): builds and starts the production
  * backend, prints a read-only startup resource diagnostic and an
  * automatic update check, and launches six autonomous agents alongside
  * it: the self-improvement loop (scripts/self-improve.mjs, tunes
@@ -33,12 +34,12 @@ import { tunedEnv } from './process-tuning.mjs'
 import { DEFAULT_PEER_PORT } from './peer-sync.mjs'
 import { spawnAwait } from './spawn-utils.mjs'
 // --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
-await runQuietlyIfAsked({ name: 'server', self: import.meta.url });
+await runQuietlyIfAsked({ name: 'RSI', self: import.meta.url });
 
 const ROOT = process.cwd()
 const PORT = Number(process.env.PORT) || 7861
 
-console.log('[server] read-only startup diagnostics...')
+console.log('[RSI] read-only startup diagnostics...')
 printDiagnostics()
 
 // Startup-time optimization: the update check (a network call, up to a
@@ -53,19 +54,19 @@ printDiagnostics()
 // stays read-only-by-default and never blocks startup on failure
 // (offline/no-upstream degrades to a one-line notice) -- see its own
 // doc comment in update-check.mjs.
-console.log('[server] checking for updates and building backend...')
+console.log('[RSI] checking for updates and building backend...')
 const [, buildCode] = await Promise.all([
   spawnAwait('node', ['scripts/update-check.mjs'], { cwd: ROOT }),
   spawnAwait('node', ['scripts/build-backend.mjs'], { cwd: ROOT }),
 ])
 if (buildCode !== 0) {
-  console.error(`[server] backend build failed (exit ${buildCode})`)
+  console.error(`[RSI] backend build failed (exit ${buildCode})`)
   process.exit(buildCode)
 }
 
 const childEnv = tunedEnv()
 
-console.log(`[server] starting backend on port ${PORT}...`)
+console.log(`[RSI] starting backend on port ${PORT}...`)
 const backend = spawn('node', ['dist/interface/main.js', 'web', String(PORT)], {
   cwd: ROOT,
   stdio: 'inherit',
@@ -75,43 +76,43 @@ const backend = spawn('node', ['dist/interface/main.js', 'web', String(PORT)], {
 const children = [backend]
 
 if (process.env.NEUROCLAW_SELF_IMPROVE !== '0') {
-  console.log('[server] starting autonomous self-improvement loop...')
+  console.log('[RSI] starting autonomous self-improvement loop...')
   const improver = spawn('node', ['scripts/self-improve.mjs'], { cwd: ROOT, stdio: 'inherit', env: childEnv })
   children.push(improver)
 } else {
-  console.log('[server] self-improvement loop disabled (NEUROCLAW_SELF_IMPROVE=0)')
+  console.log('[RSI] self-improvement loop disabled (NEUROCLAW_SELF_IMPROVE=0)')
 }
 
 if (process.env.NEUROCLAW_SKILL_AGENT !== '0') {
-  console.log('[server] starting autonomous skill-creation agent (research -> wiki -> skill)...')
+  console.log('[RSI] starting autonomous skill-creation agent (research -> wiki -> skill)...')
   const skillAgent = spawn('node', ['scripts/skill-agent.mjs'], { cwd: ROOT, stdio: 'inherit', env: childEnv })
   children.push(skillAgent)
 } else {
-  console.log('[server] skill-creation agent disabled (NEUROCLAW_SKILL_AGENT=0)')
+  console.log('[RSI] skill-creation agent disabled (NEUROCLAW_SKILL_AGENT=0)')
 }
 
 if (process.env.NEUROCLAW_CONVERSATION_LEARNING !== '0') {
-  console.log('[server] starting conversation-learning agent (local only, never published)...')
+  console.log('[RSI] starting conversation-learning agent (local only, never published)...')
   const conversationLearner = spawn('node', ['scripts/conversation-learning-agent.mjs'], { cwd: ROOT, stdio: 'inherit', env: childEnv })
   children.push(conversationLearner)
 } else {
-  console.log('[server] conversation-learning agent disabled (NEUROCLAW_CONVERSATION_LEARNING=0)')
+  console.log('[RSI] conversation-learning agent disabled (NEUROCLAW_CONVERSATION_LEARNING=0)')
 }
 
 if (process.env.NEUROCLAW_AUTONOMOUS_LEARNING !== '0') {
-  console.log('[server] starting autonomous-learning agent (extracts domain learnings -> publishes net-skills)...')
+  console.log('[RSI] starting autonomous-learning agent (extracts domain learnings -> publishes net-skills)...')
   const autonomousLearner = spawn('node', ['scripts/autonomous-learning-agent.mjs'], { cwd: ROOT, stdio: 'inherit', env: childEnv })
   children.push(autonomousLearner)
 } else {
-  console.log('[server] autonomous-learning agent disabled (NEUROCLAW_AUTONOMOUS_LEARNING=0)')
+  console.log('[RSI] autonomous-learning agent disabled (NEUROCLAW_AUTONOMOUS_LEARNING=0)')
 }
 
 if (process.env.NEUROCLAW_SKILL_DRILLS !== '0') {
-  console.log('[server] starting skill-drill agent (constantly re-drills published skills, judges + graphs the result)...')
+  console.log('[RSI] starting skill-drill agent (constantly re-drills published skills, judges + graphs the result)...')
   const drillAgent = spawn('node', ['scripts/skill-drill-agent.mjs'], { cwd: ROOT, stdio: 'inherit', env: childEnv })
   children.push(drillAgent)
 } else {
-  console.log('[server] skill-drill agent disabled (NEUROCLAW_SKILL_DRILLS=0)')
+  console.log('[RSI] skill-drill agent disabled (NEUROCLAW_SKILL_DRILLS=0)')
 }
 
 // The sixth agent, and the only one whose job is to stop things getting worse
@@ -126,16 +127,16 @@ if (process.env.NEUROCLAW_SKILL_DRILLS !== '0') {
 // revert commits: an autonomous process that rewrites the program while nobody
 // is watching is a far worse failure than one that files an accurate complaint.
 if (process.env.CORONA_OPTIMIZE_AGENT !== '0') {
-  console.log('[server] starting optimization agent (watches for regressions, cleans test leftovers)...')
+  console.log('[RSI] starting optimization agent (watches for regressions, cleans test leftovers)...')
   const optimizer = spawn('node', ['scripts/optimize-agent.mjs'], { cwd: ROOT, stdio: 'inherit', env: childEnv })
   children.push(optimizer)
 } else {
-  console.log('[server] optimization agent disabled (CORONA_OPTIMIZE_AGENT=0)')
+  console.log('[RSI] optimization agent disabled (CORONA_OPTIMIZE_AGENT=0)')
 }
 
 if (process.env.NEUROCLAW_PEER_SYNC !== '0') {
   const peerPort = Number(process.env.NEUROCLAW_PEER_PORT) || DEFAULT_PEER_PORT
-  console.log(`[server] starting peer-sync listener on port ${peerPort}...`)
+  console.log(`[RSI] starting peer-sync listener on port ${peerPort}...`)
   const peers = spawn('node', ['scripts/peer-sync-server.mjs'], {
     cwd: ROOT,
     stdio: 'inherit',
@@ -143,18 +144,18 @@ if (process.env.NEUROCLAW_PEER_SYNC !== '0') {
   })
   children.push(peers)
 } else {
-  console.log('[server] peer-sync listener disabled (NEUROCLAW_PEER_SYNC=0)')
+  console.log('[RSI] peer-sync listener disabled (NEUROCLAW_PEER_SYNC=0)')
 }
 
 function shutdown() {
-  console.log('[server] shutting down...')
+  console.log('[RSI] shutting down...')
   for (const child of children) child.kill()
   process.exit(0)
 }
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
 backend.on('exit', (code) => {
-  console.error(`[server] backend exited with code ${code}`)
+  console.error(`[RSI] backend exited with code ${code}`)
   for (const child of children) if (child !== backend) child.kill()
   process.exit(code ?? 0)
 })

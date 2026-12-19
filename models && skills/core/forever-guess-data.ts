@@ -24,7 +24,7 @@ export const FOREVER_SEED: Array<[string, 0 | 1]> = [
   ['nginx -g "daemon off;"', 1], ['caddy run', 1], ['ollama serve', 1], ['llama-server -m model.gguf', 1], ['tensorboard --logdir runs', 1],
   ['docker compose up', 1], ['docker-compose up web', 1], ['docker run -p 80:80 nginx', 1], ['kubectl port-forward svc/web 8080:80', 1],
   ['ngrok http 3000', 1], ['ssh -N -L 5432:localhost:5432 db', 1], ['nc -l 9000', 1], ['socat TCP-LISTEN:8080,fork -', 1],
-  ['npm run app', 1], ['npm run server', 1], ['npm run launch', 1], ['bun scripts/serve.mjs', 1], ['node worker.js', 1],
+  ['npm run app', 1], ['npm run server', 1], ['npm run RSI', 1], ['npm run rsi', 1], ['npm run launch', 1], ['bun scripts/serve.mjs', 1], ['node worker.js', 1],
   ['python -m celery -A proj worker', 1], ['sidekiq', 1], ['node daemon.js', 1], ['python listener.py', 1], ['python3 monitor.py', 1],
   // watchers
   ['npm run watch', 1], ['tsc --watch', 1], ['tsc -w -p .', 1], ['npx jest --watch', 1], ['npx vitest', 1], ['vitest', 1],
@@ -63,7 +63,7 @@ export const FOREVER_SEED: Array<[string, 0 | 1]> = [
   ['curl -I http://localhost:3000', 0], ['wget https://example.com/file.zip', 0], ['ping -c 3 8.8.8.8', 0], ['ping -c1 localhost', 0],
   ['top -b -n 1', 0], ['vmstat 1 5', 0], ['watch --help', 0], ['yes | head -n 5', 0], ['sleep 2', 0], ['sleep 0.5', 0], ['timeout 10 npm run dev', 0],
   ['timeout 5s tail -f log', 0], ['npm run dev -- --help', 0], ['vite build', 0], ['next build', 0], ['ng build', 0], ['hugo', 0],
-  ['mkdocs build', 0], ['npm run app -- --quiet', 0], ['npm run server -- --stop', 0], ['npm run background', 0], ['npm run stop', 0],
+  ['mkdocs build', 0], ['npm run app -- --quiet', 0], ['npm run server -- --stop', 0], ['npm run RSI -- --stop', 0], ['npm run background', 0], ['npm run stop', 0],
   ['tar -czf out.tgz dist', 0], ['unzip file.zip', 0], ['ssh host uptime', 0], ['scp a host:b', 0], ['rsync -av src/ dst/', 0],
   ['sed -i s/a/b/ f.txt', 0], ['awk "{print $1}" f', 0], ['sort data.txt | uniq -c', 0], ['jq . data.json', 0], ['openssl rand -hex 16', 0],
   ['systemctl status nginx', 0], ['systemctl restart nginx', 0], ['journalctl -n 100', 0], ['dmesg | tail', 0], ['ps aux', 0], ['kill 1234', 0],

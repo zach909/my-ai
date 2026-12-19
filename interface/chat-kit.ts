@@ -12,6 +12,7 @@
  */
 
 import { THINKING_ICON_CSS, THINKING_SOLID_JS, thinkingIconSvg } from './thinking-icon.js';
+import { COMMAND_ICON_CSS, COMMAND_ICON_JS } from './command-icons.js';
 
 /** One emoji and the words that find it in the search box. */
 export type EmojiEntry = [emoji: string, words: string];
@@ -316,6 +317,8 @@ export const CHAT_KIT_CSS = `
     border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 24px;
   }
   .thinking.nc-typing { gap: 9px; padding: 9px 16px 9px 10px; }
+  .thinking.nc-typing { flex-wrap: wrap; }
+  .thinking.nc-typing .nc-cmds { flex-basis: 100%; margin-top: 2px; padding-left: 4px; }
   .nc-typing i { width: 7px; height: 7px; border-radius: 50%; background: #b9b9b9; display: block; animation: ncDot 1.2s ease-in-out infinite; }
   .nc-typing i:nth-child(2) { animation-delay: 0.15s; }
   .nc-typing i:nth-child(3) { animation-delay: 0.3s; }
@@ -379,6 +382,7 @@ export const CHAT_KIT_CSS = `
   }
 
 ${THINKING_ICON_CSS}
+${COMMAND_ICON_CSS}
 
   @media (prefers-reduced-motion: reduce) {
     .nc-emoji-panel, .nc-reaction, #nc-jump, #nc-toast, .message.nc-flash, .nc-typing i { animation: none; }
@@ -407,6 +411,91 @@ function ncThinkIcon(size) {
   return svg;
 }
 ${THINKING_SOLID_JS}
+${COMMAND_ICON_JS}
+// The commands the AI runs while it thinks (agent tools like bash, read_file, web_search, and plugin commands),
+// played into the thinking pop-up as they happen: ncThinkCommands(sinceMs) -> an element; el.stop() ends the
+// asking. It asks GET /api/bun-commands?since= (core/bun-commands.ts) every 0.8 s while it is on the page. The
+// running command shimmers with its seconds; finished ones show ok/failed and how long they took. Text only.
+function ncThinkCommands(since, opts) {
+  opts = opts || {};
+  var MAX = opts.max || 5;
+  var box = document.createElement('div');
+  box.className = 'nc-cmds';
+  box.setAttribute('aria-live', 'polite');
+  var rows = {}, stopped = false, timer = 0, inFlight = false;
+  function short(t, n) { t = String(t || ''); if (t === '{}' || t === '""') return ''; return t.length > n ? t.slice(0, n - 1) + '\u2026' : t; }
+  // What the command was given, as a person would say it: {"path":"a.ts"} -> a.ts, {"command":"npm test"} -> npm test.
+  function said(t) {
+    var v; try { v = JSON.parse(t); } catch (e) { return String(t || ''); }
+    if (v === null || typeof v !== 'object') return String(v);
+    var parts = [];
+    Object.keys(v).forEach(function (k) { var x = v[k]; if (typeof x === 'string' || typeof x === 'number') parts.push(String(x).replace(/\\s+/g, ' ')); });
+    return parts.length ? parts.join(' \u00b7 ') : String(t);
+  }
+  function secs(ms) { return ms >= 10000 ? Math.round(ms / 1000) + 's' : ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + ' ms'; }
+  function row(key, c, running) {
+    var r = rows[key];
+    if (!r) {
+      r = document.createElement('div');
+      r.className = 'nc-cmd';
+      var icon = document.createElement('span'); icon.className = 'nc-cmd-icon'; icon.setAttribute('aria-hidden', 'true');
+      var name = document.createElement('span'); name.className = 'nc-cmd-name';
+      var input = document.createElement('span'); input.className = 'nc-cmd-input';
+      var state = document.createElement('span'); state.className = 'nc-cmd-state';
+      r.appendChild(icon); r.appendChild(name); r.appendChild(input); r.appendChild(state);
+      rows[key] = r;
+    }
+    var k = r.children;
+    // Its drawn icon (interface/command-icons.ts), redrawn only when the command's picture changes.
+    var gk = c.glyph ? c.glyph.base + '/' + (c.glyph.badge || '') : '';
+    if (gk && k[0].dataset.g !== gk) { k[0].textContent = ''; k[0].appendChild(ncCmdIcon(c.glyph, 15)); k[0].dataset.g = gk; }
+    else if (!gk) k[0].textContent = c.icon || '\u276f';
+    k[1].textContent = (c.plugin && c.plugin !== 'agent' ? c.plugin + '/' : '') + c.command;
+    k[2].textContent = short(said(c.input), 70);
+    r.title = (c.plugin || 'agent') + '/' + c.command + (c.input ? ' ' + short(c.input, 400) : '');
+    r.classList.toggle('is-running', !!running);
+    r.classList.toggle('is-failed', !running && c.ok === false);
+    k[3].textContent = running ? secs(Math.max(0, Date.now() - c.at)) : (c.ok === false ? 'failed' : '\u2713') + (typeof c.ms === 'number' ? ' ' + secs(c.ms) : '');
+    return r;
+  }
+  function look() {
+    if (stopped || inFlight) return;
+    if (!box.isConnected && box.dataset.seen) { box.stop(); return; }
+    inFlight = true;
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var cut = setTimeout(function () { if (ctl) ctl.abort(); }, 2500);
+    fetch('/api/bun-commands?n=64&since=' + since, ctl ? { signal: ctl.signal } : undefined)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (stopped || !d) return;
+        if (box.isConnected) box.dataset.seen = '1';
+        var list = [];
+        (d.commands || []).forEach(function (c, i) { list.push({ key: 'd' + c.at + ':' + c.command + ':' + i, c: c, running: false, at: c.at - (c.ms || 0) }); });
+        (d.running || []).forEach(function (c) { list.push({ key: 'r' + c.id, c: c, running: true, at: c.at }); });
+        list.sort(function (a, b) { return a.at - b.at; });
+        // Rows already shown stay put (so they do not slide in again); a running row that has just finished is
+        // swapped for its done row in the same place.
+        // The running ones always show; the newest finished ones fill the rest.
+        var live = list.filter(function (x) { return x.running; });
+        var done = list.filter(function (x) { return !x.running; }).slice(-Math.max(0, MAX - live.length));
+        var keep = done.concat(live).sort(function (a, b) { return a.at - b.at; }).slice(-MAX), want = {};
+        keep.forEach(function (x) { want[x.key] = 1; });
+        Object.keys(rows).forEach(function (k) { if (!want[k]) { if (rows[k].parentNode === box) box.removeChild(rows[k]); delete rows[k]; } });
+        keep.forEach(function (x, i) {
+          var el = row(x.key, x.c, x.running);
+          el.classList.toggle('is-old', !x.running && i < keep.length - 2);
+          if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+        });
+        if (opts.onChange) opts.onChange(keep.length);
+      })
+      .catch(function () { /* the next look tries again */ })
+      .then(function () { clearTimeout(cut); inFlight = false; });
+  }
+  box.stop = function () { stopped = true; clearInterval(timer); };
+  timer = setInterval(look, 800);
+  setTimeout(look, 150);
+  return box;
+}
 var ncChat = (function () {
   var CATS = ${JSON.stringify(EMOJI_CATEGORIES)};
   var QUICK = ${JSON.stringify(QUICK_REACTIONS)};
