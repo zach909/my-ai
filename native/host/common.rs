@@ -23,9 +23,11 @@ pub struct WindowOptions {
     pub keep_above: bool,
     pub fullscreen: bool,
     pub undecorated: bool,
+    /// Start hidden: only the top bar icon shows until the launcher sends SHOW (the "Start at login" entry).
+    pub hidden: bool,
 }
 
-/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated`; anything odd falls back to the
+/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated --hidden`; anything odd falls back to the
 /// main window's defaults. A page has to be a path of this app (it starts with one `/`), so it can never point the
 /// window somewhere else.
 pub fn window_options(args: &[String]) -> WindowOptions {
@@ -48,6 +50,7 @@ pub fn window_options(args: &[String]) -> WindowOptions {
         keep_above: args.iter().any(|a| a == "--keep-above"),
         fullscreen: args.iter().any(|a| a == "--fullscreen"),
         undecorated: args.iter().any(|a| a == "--undecorated"),
+        hidden: args.iter().any(|a| a == "--hidden"),
     }
 }
 
@@ -227,7 +230,8 @@ mod tests {
     fn window_options_default_to_the_main_window() {
         let o = opts(&[]);
         assert_eq!((o.title.as_str(), o.page.as_str(), o.width, o.height), ("NeuroClaw", "/", 1100, 800));
-        assert!(!o.keep_above && !o.fullscreen && !o.undecorated);
+        assert!(!o.keep_above && !o.fullscreen && !o.undecorated && !o.hidden);
+        assert!(opts(&["--hidden"]).hidden, "the sign-in entry starts the window hidden");
     }
 
     #[test]

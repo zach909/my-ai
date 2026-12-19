@@ -56,6 +56,8 @@ export interface Learnable<T = unknown> {
   check(v: unknown): T;
   /** A new value to try, from what went wrong; null for none. */
   propose?(ev: Evidence<T>, model: LoopModel | null): Promise<T | null> | T | null;
+  /** False when only whether tasks worked counts, not how many steps they took (default true). */
+  costMatters?: boolean;
   /** Called when the kept value changes (to save it where the part keeps it). */
   onKeep?(v: T): void;
 }
@@ -96,18 +98,23 @@ export function learnScope<T>(prompt: string, fn: () => T): { result: T; used: (
   return { result: scope.run(s, fn), used: () => s.used };
 }
 
-/** A learnable's value for this task: the kept one, or the one on trial when it is its turn. The fallback when learning is off. */
-export function learned<T>(id: string, fallback: T, env?: NodeJS.ProcessEnv): T {
-  const l = registry.get(id) as Learnable<T> | undefined;
-  if (!on(env) || !l) return fallback;
-  const st = storeFor().read().items[id];
+/** The value one task gets: the kept one, or the one on trial when it is its turn. Records the choice in `used`. */
+function pick<T>(l: Learnable<T>, used: Map<string, 'value' | 'candidate'> | undefined): T {
+  const st = storeFor().read().items[l.id];
   let value: T = l.initial, which: 'value' | 'candidate' = 'value';
   try {
     if (st && !st.frozen && st.candidate && st.candidate.uses <= st.candidate.base.uses) { value = l.check(st.candidate.value); which = 'candidate'; }
     else if (st) value = l.check(st.value);
   } catch { value = l.initial; which = 'value'; }
-  scope.getStore()?.used.set(id, which);
+  used?.set(l.id, which);
   return value;
+}
+
+/** A learnable's value for this task: the kept one, or the one on trial when it is its turn. The fallback when learning is off. */
+export function learned<T>(id: string, fallback: T, env?: NodeJS.ProcessEnv): T {
+  const l = registry.get(id) as Learnable<T> | undefined;
+  if (!on(env) || !l) return fallback;
+  return pick(l, scope.getStore()?.used);
 }
 
 // ── after a task ──
@@ -119,9 +126,9 @@ const STOP = new Set(['this', 'that', 'with', 'from', 'what', 'when', 'have', 't
 /** The route a tool step counts for: the tool, or the plugin use_plugin called. */
 export const routeOf = (s: { tool: string; arguments: unknown }): string => s.tool === 'use_plugin' && s.arguments && typeof (s.arguments as Record<string, unknown>).plugin === 'string' ? `plugin:${String((s.arguments as Record<string, unknown>).plugin).toLowerCase()}` : s.tool;
 
-const better = (a: Counts, b: Counts): boolean => {
+const better = (a: Counts, b: Counts, costMatters = true): boolean => {
   const ra = a.ok / Math.max(1, a.uses), rb = b.ok / Math.max(1, b.uses);
-  if (ra !== rb) return ra > rb;
+  if (ra !== rb || !costMatters) return ra > rb;
   return a.cost / Math.max(1, a.uses) < COST_GAIN * (b.cost / Math.max(1, b.uses));
 };
 
@@ -154,7 +161,7 @@ export async function settle(prompt: string, used: Map<string, 'value' | 'candid
       if (which === 'candidate' && c) { c.uses++; c.cost += cost; if (success) c.ok++; }
       else { st.uses++; st.cost += cost; if (success) st.ok++; st.sinceDecision++; if (c) { c.base.uses++; c.base.cost += cost; if (success) c.base.ok++; } }
       if (c && c.uses >= AB_MIN && c.base.uses >= AB_MIN) {
-        if (better(c, c.base)) {
+        if (better(c, c.base, l.costMatters !== false)) {
           st.history.push({ at: new Date().toISOString(), from: st.value, to: c.value, why: `${c.why}; did better (${c.ok}/${c.uses} vs ${c.base.ok}/${c.base.uses})` });
           st.history = st.history.slice(-10);
           st.value = c.value; st.uses = c.uses; st.ok = c.ok; st.cost = c.cost; st.fails = [];
@@ -264,6 +271,110 @@ export function learnablesFeedback(good: boolean, store: LearnableStore = storeF
 
 /** A made template tool's text filled with its arguments (the same rule as extensions.ts). */
 export const fillTemplate = (tpl: string, args: Record<string, unknown>): string => tpl.replace(/\{\{\s*([a-z][a-z0-9_]{0,31})\s*\}\}/g, (_m, k: string) => String(args[k] ?? ''));
+
+// ── loop steps (plugin_manager/loop.ts): each optional step of the runner and the brain learns whether to run ──
+
+/**
+ * A loop step as a learnable: on (as the owner left it) or off for a turn. Only turns with a real verdict count: a turn
+ * that threw or wrote no reply is a failure at once; any other turn counts only when the owner rates the reply (a
+ * thumbs up or down reaction, or POST /api/self-learn feedback). An unrated turn teaches nothing, so a slow step is
+ * never dropped just for being slow: switching a step off is kept only if rated replies got strictly better without it.
+ */
+export function loopStepLearnable(id: string, description: string): Learnable<boolean> {
+  return {
+    id: `loop:${id}`, kind: 'loop step', about: description.slice(0, 200), initial: true, costMatters: false,
+    check: (v) => { if (typeof v !== 'boolean') throw new Error('on or off'); return v; },
+    propose: (ev) => !ev.value,
+  };
+}
+
+interface LoopToken { chain: string; used: Map<string, 'value' | 'candidate'> }
+const pendingTurns: Array<{ chain: string; used: Map<string, 'value' | 'candidate'>; at: number }> = [];
+export const RATE_WITHIN_MS = 30 * 60_000;
+
+/** The learner every loop chain asks (installed by the runner with NEUROCLAW_SELF_LEARN=on). */
+export function loopLearner(env?: NodeJS.ProcessEnv): LoopLearnerShape {
+  return {
+    begin: (chain) => ({ chain, used: new Map() } as LoopToken),
+    use(token, id, description) {
+      if (!on(env)) return true;
+      const lid = `loop:${id}`;
+      if (!registry.has(lid)) registerLearnable(loopStepLearnable(id, description));
+      return pick(registry.get(lid) as Learnable<boolean>, (token as LoopToken).used);
+    },
+    end(token, turn, error) {
+      const t = token as LoopToken;
+      if (!on(env) || !t.used.size) return;
+      const failed = !!error || !turn || !String(turn.answer ?? '').trim();
+      if (failed) { void settle(`(${t.chain} turn)`, t.used, { steps: [], stoppedBy: 'error' }, false, null, env).catch(() => undefined); return; }
+      pendingTurns.push({ chain: t.chain, used: t.used, at: Date.now() });
+      while (pendingTurns.length > 8) pendingTurns.shift();
+    },
+  };
+}
+/** The shape plugin_manager/loop.ts asks for (kept structural so this file does not load the plugin manager). */
+export interface LoopLearnerShape { begin(chain: string): unknown; use(token: unknown, id: string, description: string): boolean; end(token: unknown, turn: { answer: string | null } | null, error?: unknown): void }
+
+/** The owner rated the last reply: the loop turns that wrote it (the runner's and the brain's) are scored. */
+export async function loopFeedback(good: boolean, env?: NodeJS.ProcessEnv): Promise<string[]> {
+  const now = Date.now();
+  const turns = pendingTurns.splice(0).filter(t => now - t.at <= RATE_WITHIN_MS);
+  const lastAt = turns.length ? turns[turns.length - 1].at : 0;
+  const out: string[] = [];
+  for (const t of turns.filter(x => lastAt - x.at < 60_000)) out.push(...await settle(`(${t.chain} turn)`, t.used, { steps: [], stoppedBy: good ? 'answer' : 'error' }, good, null, env));
+  return out;
+}
+
+// ── the agent tool harness itself (Zach: "self learning harness") ──
+
+const GUIDE_LINE_MAX = 240, GUIDE_LINES_MAX = 12, NOTE_MAX = 200;
+const oneLine = (v: unknown, max: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const ask = async (model: LoopModel, system: string, user: string): Promise<string> => (await model([{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens: 200 })).replace(/^```\w*\n?|```\s*$/g, '').trim();
+const failList = (ev: Evidence<unknown>) => ev.fails.map(f => `- ${f.prompt} (${f.detail})`).join('\n') || '(none recorded)';
+
+/** The harness's own extra guidance lines (after the agent guide): the model adds a line from the tasks that failed. */
+export function guideLearnable(initial: string[]): Learnable<string[]> {
+  const check = (v: unknown): string[] => {
+    if (!Array.isArray(v)) throw new Error('a list of lines');
+    const lines = v.map(x => oneLine(x, GUIDE_LINE_MAX)).filter(Boolean).slice(0, GUIDE_LINES_MAX);
+    for (const l of lines) if (PROTECTED_WORDS.test(l)) throw new Error('may not touch permissions, approvals, secrets, safety or the measurement');
+    return lines;
+  };
+  return {
+    id: 'harness:guide', kind: 'harness', about: 'Extra lines of guidance the agent follows after its own guide', initial: check(initial), check,
+    async propose(ev, model) {
+      if (!model || !ev.fails.length) return null;
+      const line = oneLine(await ask(model, 'You improve how an AI agent works. From the tasks that went wrong, write ONE short line of guidance (at most 30 words) that would have helped. Answer with only that line.', `Its guidance now:\n${ev.value.map(l => `- ${l}`).join('\n') || '(none)'}\n\nTasks that went wrong:\n${failList(ev)}`), GUIDE_LINE_MAX);
+      return line ? [...ev.value, line].slice(-GUIDE_LINES_MAX) : null;
+    },
+  };
+}
+
+/** A note on one tool's description (how to call it well): written by the model after tasks where the tool failed. */
+export function toolNoteLearnable(tool: string, initial: string): Learnable<string> {
+  const check = (v: unknown): string => { const t = oneLine(v, NOTE_MAX); if (t && PROTECTED_WORDS.test(t)) throw new Error('may not touch permissions, approvals, secrets, safety or the measurement'); return t; };
+  return {
+    id: `harness:note:${tool}`, kind: 'harness', about: `A note on how to use the tool ${tool}`, initial: check(initial), check,
+    async propose(ev, model) {
+      if (!model || !ev.fails.length) return null;
+      return oneLine(await ask(model, `Write ONE short note (at most 25 words) to add to the description of the tool "${tool}" so an AI agent calls it correctly. Answer with only the note.`, `The note now: ${ev.value || '(none)'}\n\nTasks where it went wrong:\n${failList(ev)}`), NOTE_MAX) || null;
+    },
+  };
+}
+
+/** How much of one tool result the model sees: more when tasks fail, less when they go well (cheaper). */
+export function resultCharsLearnable(initial: number): Learnable<number> {
+  const check = clampInt(1000, 40_000);
+  return {
+    id: 'harness:result_chars', kind: 'harness', about: 'How many characters of one tool result the model reads', initial: check(initial), check,
+    propose: (ev) => ev.ok / Math.max(1, ev.uses) < WEAK_RATE ? Math.min(40_000, ev.value * 2) : Math.max(1000, Math.round(ev.value / 2)),
+  };
+}
+
+/** Whether the feature net skills pick which tools to show, or every tool is shown. */
+export function pickToolsLearnable(): Learnable<boolean> {
+  return { id: 'harness:pick_tools', kind: 'harness', about: 'Show only the tools the feature skills woke (on) or every tool (off)', initial: true, check: (v) => { if (typeof v !== 'boolean') throw new Error('on or off'); return v; }, propose: (ev) => !ev.value };
+}
 
 /** The owner's switches for a learnable: freeze (keep its value, try nothing), unfreeze, reset (back to its first value). */
 export function setLearnable(id: string, action: 'freeze' | 'unfreeze' | 'reset', store: LearnableStore = storeFor()): boolean {

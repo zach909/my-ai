@@ -76,7 +76,31 @@ export const THINKING_ICON_CSS = `
   }
   .nc-think-time { font-size: 12px; color: rgba(240,240,240,0.62); font-variant-numeric: tabular-nums; }
   @keyframes ncThinkShimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  /* The commands the AI runs while it thinks (ncThinkCommands): one row each, the running one shimmering. */
+  .nc-cmds { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; font-style: normal; max-width: min(520px, 92vw); }
+  .nc-cmds:empty { display: none; }
+  .nc-cmd {
+    display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.35; color: rgba(240,240,240,0.78);
+    font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace; white-space: nowrap; min-width: 0;
+    animation: ncCmdIn 0.28s ease-out both;
+  }
+  .nc-cmd-icon { flex: none; width: 1.3em; display: inline-flex; justify-content: center; font-family: system-ui, sans-serif; }
+  .nc-cmd-name { flex: none; color: #ffffff; }
+  .nc-cmd-input { overflow: hidden; text-overflow: ellipsis; color: rgba(240,240,240,0.55); min-width: 0; }
+  .nc-cmd-state { flex: none; margin-left: auto; padding-left: 8px; color: rgba(240,240,240,0.55); font-variant-numeric: tabular-nums; }
+  .nc-cmd.is-running .nc-cmd-icon { animation: ncCmdPulse 1s ease-in-out infinite; }
+  .nc-cmd.is-running .nc-cmd-name {
+    background: linear-gradient(90deg, rgba(240,240,240,0.5) 0%, #ffffff 50%, rgba(240,240,240,0.5) 100%);
+    background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: ncThinkShimmer 1.4s linear infinite;
+  }
+  .nc-cmd.is-failed .nc-cmd-state { color: #ff8a80; }
+  .nc-cmd.is-old { opacity: 0.72; }
+  @keyframes ncCmdIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes ncCmdPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.22); } }
   @media (prefers-reduced-motion: reduce) {
+    .nc-cmd, .nc-cmd.is-running .nc-cmd-icon, .nc-cmd.is-running .nc-cmd-name { animation: none; }
+    .nc-cmd.is-running .nc-cmd-name { color: #ffffff; background: none; }
     .nc-think-spin, .nc-think-tilt, .nc-think-core, .nc-think-glow, .nc-think-word { animation: none; }
     .nc-think-tilt { transform: scaleY(0.55); }
     .nc-think-spark, .nc-think-flow { display: none; }

@@ -872,7 +872,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | File | What it does |
 |---|---|
 | `scripts/dev.mjs` | `npm run dev`: builds the backend and runs it in the foreground on 7861 (`NEUROCLAW_WEB_PORT` / `NEUROCLAW_WEB_HOST` override). |
-| `scripts/server.mjs` | `npm run server`: production backend plus diagnostics, an update check, and the five autonomous agents. |
+| `scripts/server.mjs` | `npm run RSI`: production backend plus diagnostics, an update check, and the five autonomous agents. |
 | `scripts/launcher.mjs` | `npm run launch`: starts the server automatically when you open the web app, or shows a page with the command to run. |
 | `scripts/build-backend.mjs` | Compiles the TypeScript backend into `dist/` and copies the hand-written `.js` files. |
 | `scripts/finalize-static-build.mjs` | Flattens the TanStack Start build into a static `dist/` for any static host. |
@@ -1186,7 +1186,7 @@ Run with `python3 -m unittest discover -s tests/security -v` from the repo root.
 | `wiki/Quantum-Net.md` | Wave-signature "quantum" neural net. |
 | `wiki/Quick-Start.md` | Quick-start guide. |
 | `wiki/RLM.md` | Reinforcement learning module. |
-| `wiki/Self-Improvement.md` | Autonomous self-improvement and peer sync from `npm run server`. |
+| `wiki/Self-Improvement.md` | Autonomous self-improvement and peer sync from `npm run RSI`. |
 | `wiki/Skills.md` | Skills as MoE experts. |
 | `wiki/Syntax.md` | NeuroLang syntax cheat sheet. |
 | `wiki/System-Access.md` | Terminal, file, and desktop access. |

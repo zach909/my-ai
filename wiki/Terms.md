@@ -12,7 +12,7 @@ This software is provided as-is. It is a research/hobby project (an experimental
 
 ## Autonomous behavior — what runs on its own, and how to control it
 
-Running `npm run server` starts more than a web server. Before you run it, you should know what else it does:
+Running `npm run RSI` starts more than a web server. Before you run it, you should know what else it does:
 
 - **Autonomous self-improvement** (`scripts/self-improve.mjs`): periodically retrains a bounded set of this project's own skill networks with mutated hyperparameters, inside an isolated local sandbox, and — only if a candidate strictly outperforms the current best AND still passes the full runner test suite — pushes that result **directly to `main`, with no human review step**, and (if you've configured peers) to them directly too. This happens automatically, on a timer, once the server is running. **This is an explicit choice, not a conservative default** — commits land on your primary branch unattended the moment a candidate passes its checks. **Disable it entirely** with `NEUROCLAW_SELF_IMPROVE=0`, or redirect it to an isolated branch instead of `main` with `NEUROCLAW_SELF_IMPROVE_BRANCH=<branch>`.
 - **Peer sync** (`scripts/peer-sync.mjs`): listens on a local port for improvements from peers you configure, and only accepts a message if it's a real improvement over your own local best, matches a fixed whitelist of target scripts, and passes strict validation (no arbitrary code is ever executed from a peer message — see [[Privacy-Policy]]). Off/empty by default; you must configure `NEUROCLAW_PEERS` or `extension-builder/peers.txt` for it to talk to anyone. **Disable the listener** with `NEUROCLAW_PEER_SYNC=0`.

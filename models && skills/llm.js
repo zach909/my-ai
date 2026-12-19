@@ -20,7 +20,6 @@ import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
-import { sharedBunCommands } from "./core/bun-commands.js";
 import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -543,11 +542,11 @@ export class NeuroclawLLM {
                 const looped = await this.toolLoop({ system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1536 : 1024, effort: typeof options.effort === "number" ? options.effort : null, questions: typeof options.questions === "number" ? options.questions : null });
                 if (looped && looped.text.trim()) {
                     this.lastToolRun = looped.result;
-                    // Each tool call is a Bun command, written down as text (core/bun-commands.ts); with the Zip Loop on
+                    // Each tool call is a Bun command, already written down as text by the tool loop as it ran
+                    // (workbench/tool-loop.ts -> core/bun-commands.ts, so the thinking pop-ups saw it live); with the Zip Loop on
                     // (NEUROCLAW_ZIP_LOOP=on) its input and response also go into the archive's plugins/ folder (core/tool-zip.ts).
                     for (const st of looped.result?.steps ?? []) {
                         const where = pluginOf(st.tool, st.arguments);
-                        sharedBunCommands().record({ plugin: where.plugin, command: where.tool, input: st.arguments, output: st.result, ok: st.ok, ms: st.ms });
                         sharedToolZip().record({ plugin: where.plugin, tool: where.tool, input: st.arguments, response: st.result, ok: st.ok });
                     }
                     brain.noticeTurn?.(String(prompt), looped.text.trim());

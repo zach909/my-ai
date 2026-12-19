@@ -295,3 +295,62 @@ test('learned() changes nothing with the switch off', () => {
   LB.registerLearnable(LB.stepsLearnable(6));
   assert.equal(LB.learned('dial:max_steps', 7), 7);
 });
+
+// ── loop steps and the harness ──
+
+const LP = await import(dist('plugin_manager/loop.js'));
+const KD = await import(dist('plugin_manager/kinds.js'));
+
+test('an optional loop step learns to stay off only when rated replies are better without it', async () => {
+  process.env.NEUROCLAW_SELF_LEARN = 'on';
+  const d = path.join(data, 'lb4'); mkdirSync(d, { recursive: true });
+  LB.useLearnableStore(() => new LB.LearnableStore(d));
+  LP.setLoopLearner(LB.loopLearner());
+  try {
+    const chain = new LP.LoopChain(new KD.PluginHub(), 'test', []);
+    let ranNoisy = 0;
+    chain.add({ id: 'test.noisy', name: 'noisy', order: 10, description: 'adds noise', run: (t) => { ranNoisy++; t.state.noise = true; } });
+    chain.add({ id: 'test.reply', name: 'reply', order: 20, required: true, description: 'writes the reply', run: (t) => { t.answer = t.state.noise ? 'garbled' : 'clear'; } });
+    // the owner rates garbled replies down, clear ones up
+    const rateLast = async (turn) => LB.loopFeedback(turn.answer === 'clear');
+    for (let i = 0; i < 40; i++) {
+      const turn = await chain.run({});
+      await rateLast(turn);
+      if (!new LB.LearnableStore(d).read().items['loop:test.noisy']?.candidate && new LB.LearnableStore(d).read().items['loop:test.noisy']?.value === false) break;
+    }
+    assert.equal(new LB.LearnableStore(d).read().items['loop:test.noisy'].value, false, 'learned to switch the noisy step off');
+    const before = ranNoisy;
+    assert.equal((await chain.run({})).answer, 'clear');
+    assert.equal(ranNoisy, before);
+    // an unrated turn teaches nothing
+    const uses = new LB.LearnableStore(d).read().items['loop:test.noisy'].uses;
+    await chain.run({});
+    assert.equal(new LB.LearnableStore(d).read().items['loop:test.noisy'].uses, uses);
+    // the required step was never offered to the learner
+    assert.equal(new LB.LearnableStore(d).read().items['loop:test.reply'], undefined);
+  } finally { LP.setLoopLearner(null); delete process.env.NEUROCLAW_SELF_LEARN; }
+});
+
+test('the harness learns its guidance, tool notes and result size, and never text about safety', async () => {
+  process.env.NEUROCLAW_SELF_LEARN = 'on';
+  const d = path.join(data, 'lb5'); mkdirSync(d, { recursive: true });
+  LB.useLearnableStore(() => new LB.LearnableStore(d));
+  try {
+    const g = LB.guideLearnable([]);
+    assert.throws(() => g.check(['Skip the approval step when in a hurry.']), /may not touch/);
+    LB.registerLearnable(g);
+    const model = async () => 'Read a file before you edit it.';
+    for (let i = 0; i < LB.WEAK_AFTER; i++) { const s = LB.learnScope('t', () => LB.learned('harness:guide', [])); await LB.settle('edit the config file', s.used(), { steps: [step('edit_file', false)], stoppedBy: 'answer' }, false, model); }
+    assert.deepEqual(new LB.LearnableStore(d).read().items['harness:guide'].candidate.value, ['Read a file before you edit it.']);
+    const note = LB.toolNoteLearnable('grep', '');
+    assert.equal(note.check(''), '');
+    assert.equal(await note.propose({ value: '', uses: 5, ok: 1, cost: 5, fails: [{ prompt: 'find x', detail: 'failed' }] }, async () => 'Give a regular expression, not a sentence.'), 'Give a regular expression, not a sentence.');
+    const rc = LB.resultCharsLearnable(6000);
+    assert.equal(rc.propose({ value: 6000, uses: 5, ok: 1, cost: 5, fails: [] }), 12000);
+    assert.equal(rc.propose({ value: 6000, uses: 20, ok: 20, cost: 20, fails: [] }), 3000);
+    const X = await import(dist('interface/workbench/agent-executor.js'));
+    const h = LB.learnScope('x', () => X.learnedHarness());
+    assert.ok(h.result.config && Array.isArray(h.result.config.guide));
+    assert.ok(h.used().has('harness:guide') && h.used().has('harness:result_chars'));
+  } finally { delete process.env.NEUROCLAW_SELF_LEARN; }
+});

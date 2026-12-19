@@ -40,8 +40,10 @@ import { afterTask, selfExtendMode } from './self-extend.js';
 import { improveHarness } from './self-improve.js';
 import { SANDBOX_TOOL, sandboxOn } from './sandbox.js';
 import { learnAfter, learnTools, learnedGuide, pluginTools, selfLearnOn, useLearnModel, wentWell } from './self-learn.js';
-import { fillTemplate, learnScope, learned, registerLearnable, routeGuide, settle, stepsLearnable, templateLearnable } from './learnables.js';
+import { fillTemplate, guideLearnable, learnScope, learnables, learned, pickToolsLearnable, registerLearnable, resultCharsLearnable, routeGuide, settle, stepsLearnable, templateLearnable, toolNoteLearnable } from './learnables.js';
+import type { HarnessConfig } from './harness-config.js';
 import { harnessConfig } from './harness-config.js';
+import { maxTools } from './harness-max.js';
 import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.js';
 import type { AgentDef } from './agents.js';
 
@@ -97,6 +99,7 @@ export function selfLearnAfter(prompt: string, r: LoopResult, model: LoopModel, 
   if (!selfLearnOn()) return;
   const log = (text: string) => { try { sharedAutonomy().log.add('planted', `self-learning: ${text}`, { from: 'agent' }); } catch { /* best effort */ } };
   // everything else that learns (learnables.ts): dials, made tools, and which tools and plugins work for what
+  learnNotesFrom(r);
   void settle(prompt, used ?? new Map(), r, wentWell(r), model).then(lines => lines.forEach(log)).catch(() => undefined);
   void learnAfter(prompt, r, {
     model, log,
@@ -114,6 +117,36 @@ export function selfLearnAfter(prompt: string, r: LoopResult, model: LoopModel, 
 export function learnBuiltins(): void {
   const envSteps = Number(process.env.NEUROCLAW_AGENT_MAX_STEPS);
   registerLearnable(stepsLearnable(harnessConfig().maxSteps ?? (Number.isFinite(envSteps) && envSteps >= 4 && envSteps <= 40 ? Math.round(envSteps) : 12)));
+}
+
+/**
+ * The harness itself, learned (Zach: "self learning harness"): its extra guidance lines, a note on each tool that has
+ * failed, how much of a tool result the model reads, and whether the feature skills pick the tools. Read inside the
+ * task's learn scope, so each is scored by how the task goes. Permissions, approvals, hooks, the autonomy level and
+ * its checker are NOT learnable: they are the owner's safety settings, and the protected words keep any learned text
+ * from touching them.
+ */
+export function learnedHarness(): { config: HarnessConfig | undefined; pick: boolean } {
+  if (!selfLearnOn()) return { config: undefined, pick: true };
+  const cfg = harnessConfig();
+  registerLearnable(guideLearnable(cfg.guide ?? []));
+  const envChars = Number(process.env.NEUROCLAW_AGENT_RESULT_CHARS);
+  registerLearnable(resultCharsLearnable(cfg.resultChars ?? (Number.isFinite(envChars) && envChars >= 1000 && envChars <= 40_000 ? envChars : 6000)));
+  registerLearnable(pickToolsLearnable());
+  const notes: Record<string, string> = { ...(cfg.toolNotes ?? {}) };
+  for (const l of learnables()) if (l.id.startsWith('harness:note:')) { const tool = l.id.slice(13); const n = learned(l.id, notes[tool] ?? ''); if (n) notes[tool] = n; else delete notes[tool]; }
+  return {
+    config: { ...cfg, guide: learned('harness:guide', cfg.guide ?? []), toolNotes: notes, resultChars: learned('harness:result_chars', cfg.resultChars ?? 6000) },
+    // only learned where there is a picker (the feature skills switched on): otherwise there is nothing to choose
+    pick: openModelPicker() ? learned('harness:pick_tools', true) : true,
+  };
+}
+
+/** After a task, a tool that failed in it gets a note it can learn (tried from the next task on). */
+export function learnNotesFrom(r: LoopResult): void {
+  if (!selfLearnOn()) return;
+  const notes = harnessConfig().toolNotes ?? {};
+  for (const st of r.steps) if (!st.ok && !learnables().some(l => l.id === `harness:note:${st.tool}`)) { try { registerLearnable(toolNoteLearnable(st.tool, notes[st.tool] ?? '')); } catch { /* a protected note stays as it is */ } }
 }
 
 /** A made template tool that reads its learned text. */
@@ -186,7 +219,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools()];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools()];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
@@ -245,10 +278,10 @@ export function toolLoopExecutor(fallback: Executor, deps: HarnessDeps): Executo
     const tools = await toolsFor(call.agent, wb, plugins);
     const ctx = contextFor(call, wb, wb?.root ?? process.cwd(), plugins);
     useLearnModel(() => model);
-    const run = learnScope(call.prompt, () => runToolLoop({
-      model, system: withLearnedGuide(call.system, call.prompt), history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: openModelPicker(),
+    const run = learnScope(call.prompt, () => { const h = learnedHarness(); return runToolLoop({
+      model, system: withLearnedGuide(call.system, call.prompt), history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: h.pick ? openModelPicker() : undefined, config: h.config,
       maxTokens: call.route.effort === 'high' ? 1536 : call.route.effort === 'low' ? 512 : 1024, maxSteps: learnedSteps(undefined),
-    }));
+    }); });
     const r = await run.result;
     selfExtendAfter(call.prompt, r, model, ctx, () => tools.map(t => t.name));
     selfLearnAfter(call.prompt, r, model, run.used());
@@ -303,7 +336,7 @@ export async function chatToolTurn(
   if (opened) wb.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
     const ctx = { ...contextFor(call, wb, wb.root, plugins), chat };
-    const run = learnScope(req.prompt, () => runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: learnedSteps(stepsForEffort(req.effort)), pickTools: openModelPicker() }));
+    const run = learnScope(req.prompt, () => { const h = learnedHarness(); return runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: learnedSteps(stepsForEffort(req.effort)), pickTools: h.pick ? openModelPicker() : undefined, config: h.config }); });
     const result = await run.result;
     selfExtendAfter(req.prompt, result, model, ctx, () => tools.map(t => t.name));
     selfLearnAfter(req.prompt, result, model, run.used());

@@ -101,7 +101,7 @@ import { activeProfile, loadProfiles, saveProfiles } from './workbench/dial-prof
 import { activeSkinCss, approveExtension, sharedExtensions, type ExtKind } from './workbench/extensions.js';
 import { feedback as learnFeedback, learnedSummary, setLearned } from './workbench/self-learn.js';
 import { recentRuns as sandboxRuns } from './workbench/sandbox.js';
-import { learnablesFeedback, learnablesSummary, setLearnable } from './workbench/learnables.js';
+import { learnablesFeedback, learnablesSummary, loopFeedback, setLearnable } from './workbench/learnables.js';
 import { makePassword, sharedKeeper } from './workbench/passwords.js';
 import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
@@ -1246,6 +1246,11 @@ ${HARNESS_BAR_HTML}
     const list = entry.reactions || [];
     const at = list.indexOf(emoji);
     if (at >= 0) list.splice(at, 1); else list.push(emoji);
+    // Self-learning: a thumbs up or down on the newest reply rates it (/api/self-learn; ignored when learning is off).
+    if (at < 0 && entry.role === 'assistant' && (emoji === '👍' || emoji === '👎' || emoji === '❤️')) {
+      const lastAi = chatHistory.filter((e) => e.role === 'assistant').pop();
+      if (lastAi === entry) fetch('/api/self-learn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'feedback', good: emoji !== '👎' }) }).catch(() => {});
+    }
     entry.reactions = list;
     if (!list.length) delete entry.reactions;
     save();
@@ -1576,7 +1581,7 @@ ${HARNESS_BAR_HTML}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0;
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1619,6 +1624,10 @@ ${HARNESS_BAR_HTML}
     said.className = 'sr-only';
     said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
+    // The commands it runs while it thinks (agent tools, plugins), played in under the word as they happen.
+    const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
+    div.appendChild(cmds);
+    thinkCmds = cmds;
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
@@ -1628,6 +1637,7 @@ ${HARNESS_BAR_HTML}
     chat.removeAttribute('aria-busy');
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
+    if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
@@ -5795,7 +5805,7 @@ export class WebServer {
         if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
         if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can change what the AI learned.' }, 403); return; }
         const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; kind?: unknown; name?: unknown; good?: unknown };
-        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good) }); return; }
+        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good), loop: await loopFeedback(good) }); return; }
         if (body.action === 'freeze' || body.action === 'unfreeze' || body.action === 'reset') {
           const id = typeof (body as { id?: unknown }).id === 'string' ? String((body as { id?: unknown }).id) : '';
           const ok = !!id && setLearnable(id, body.action);
@@ -8015,10 +8025,16 @@ export class WebServer {
     // NEUROCLAW_ZIP_LOOP=on; core/runtime.ts) and the last commands it ran, as text (core/bun-commands.ts).
     if (pathname === '/api/bun-commands' && method === 'GET') {
       const { runtime } = await import('../models && skills/core/runtime.js');
-      const { sharedBunCommands, commandLine } = await import('../models && skills/core/bun-commands.js');
+      const { sharedBunCommands, commandLine, commandIcon, commandGlyph } = await import('../models && skills/core/bun-commands.js');
       const n = Math.max(1, Math.min(64, Number(parsedUrl.searchParams.get('n')) || 20));
-      const commands = sharedBunCommands().recent(n);
-      this.sendJson(res, { runtime: runtime(), commands, lines: commands.map(commandLine) });
+      // ?since=<ms>: only commands started at or after then (the thinking pop-ups ask for the ones of this turn).
+      const since = Number(parsedUrl.searchParams.get('since')) || 0;
+      const log = sharedBunCommands();
+      const commands = log.recent(n).filter((c) => !since || c.at - (c.ms ?? 0) >= since - 1000);
+      // running: the commands going on right now (agent tools, plugins). Each command has its emoji (icon) and its
+      // drawn icon (glyph, interface/command-icons.ts) for the pop-ups.
+      const running = log.running().filter((c) => !since || c.at >= since - 1000).map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) }));
+      this.sendJson(res, { runtime: runtime(), commands: commands.map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) })), running, lines: commands.map(commandLine) });
       return;
     }
 
