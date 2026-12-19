@@ -77,16 +77,59 @@ export const sharedBunCommands = (): BunCommandLog => (shared ??= new BunCommand
  * anything not listed gets the plain command glyph. Node built-ins and this repository's own modules only.
  */
 export const COMMAND_ICONS: Record<string, string> = {
-  read_file: "📖", write_file: "📝", edit_file: "✏️", list_dir: "📁", glob: "🔎", grep: "🔍",
-  bash: "⌨️", web_search: "🌐", web_fetch: "🔗", todo_write: "📋", remember: "🧠", recall: "💭",
-  agent: "🤖", use_plugin: "🧩", make_tool: "🛠️", dispatch: "🧩", message: "💬",
+  // Reading, navigation and discovery
+  read_file: "📖", read_files: "📚", open_file: "📖", list_dir: "📁", list_files: "🗂️",
+  glob: "🔎", grep: "🔍", search: "🔍", find: "🧭", inspect: "🔬", explore: "🧭",
+  // Writing and file changes
+  write_file: "📝", create_file: "📄", edit_file: "✏️", patch_file: "🩹", apply_patch: "🩹",
+  delete_file: "🗑️", move_file: "📦", copy_file: "📑", rename_file: "🏷️",
+  // Execution, tests and builds
+  bash: "⌨️", shell: "⌨️", run: "▶️", execute: "▶️", run_command: "▶️",
+  test: "🧪", run_tests: "🧪", lint: "🧹", typecheck: "🔎", check: "✅",
+  build: "🏗️", compile: "⚙️", install: "📥", launch: "🚀", stop: "⏹️", restart: "🔄",
+  // Git and repository operations
+  git_status: "🌿", git_diff: "🧾", git_log: "📜", git_branch: "🌱",
+  git_commit: "📌", git_push: "⬆️", git_pull: "⬇️", git_merge: "🔀",
+  commit: "📌", push: "⬆️", pull: "⬇️", create_pull_request: "🔀",
+  // Web and external information
+  web_search: "🌐", web_fetch: "🔗", browse: "🧭", fetch: "📡", download: "📥", upload: "📤",
+  // Planning, reasoning, memory and collaboration
+  todo_write: "📋", plan: "🗺️", think: "🧠", reason: "💭",
+  remember: "🧠", recall: "💭", agent: "🤖", delegate: "👥",
+  dispatch: "🧩", use_plugin: "🧩", make_tool: "🛠️", message: "💬", notify: "🔔",
+  // Document/navigation commands
   "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
 };
 const DEFAULT_COMMAND_ICON = "❯";
 
-/** The icon for one command name (an unknown one gets the plain command glyph). */
+/** Normalize tool names from plugin and MCP namespaces before choosing an icon. */
+function normalizeCommandName(name: string): string {
+  return String(name ?? "").trim().toLowerCase().replace(/\\/g, "/").split(/[/.]/).filter(Boolean).pop() ?? "";
+}
+
+/** The icon for one command name, including namespaced plugin/MCP tools. */
 export function commandIcon(name: string): string {
-  return COMMAND_ICONS[String(name ?? "").trim()] ?? DEFAULT_COMMAND_ICON;
+  const raw = String(name ?? "").trim().toLowerCase();
+  const direct = COMMAND_ICONS[raw] ?? COMMAND_ICONS[normalizeCommandName(raw)];
+  if (direct) return direct;
+
+  // Semantic fallback for tools whose provider-specific names are not in the table.
+  const key = normalizeCommandName(raw).replace(/[- ]/g, "_");
+  if (/read|open|view|show|fetch_file/.test(key)) return "📖";
+  if (/write|create|save|add|append/.test(key)) return "📝";
+  if (/edit|update|patch|modify/.test(key)) return "✏️";
+  if (/delete|remove|discard/.test(key)) return "🗑️";
+  if (/search|query|grep|find/.test(key)) return "🔍";
+  if (/list|browse|tree|directory/.test(key)) return "📁";
+  if (/test|spec|assert/.test(key)) return "🧪";
+  if (/build|compile|bundle/.test(key)) return "🏗️";
+  if (/install|setup|configure/.test(key)) return "⚙️";
+  if (/git|commit|push|pull|branch|merge|pr_/.test(key)) return "🌿";
+  if (/web|browser|url|http|navigate/.test(key)) return "🌐";
+  if (/agent|delegate|task/.test(key)) return "🤖";
+  if (/memory|remember|recall/.test(key)) return "🧠";
+  if (/message|comment|notify|send/.test(key)) return "💬";
+  return DEFAULT_COMMAND_ICON;
 }
 
 /** One readable line per command, with its icon up front, e.g. `📖 agent/read_file {"path":"a.txt"} -> ok (12 ms)`. */
