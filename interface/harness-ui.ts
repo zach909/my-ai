@@ -135,7 +135,7 @@ export const HARNESS_BAR_HTML = `
 </div>`;
 
 /** Goes in the input area, after the Questions dial. */
-export const HARNESS_DIALS_HTML = `<select id="dial-profile" aria-label="Behaviour profile" title="Behaviour profile: sets how persistent it is and how often it asks. Auto follows the clock."><option value="">Profile: auto</option></select>`;
+export const HARNESS_DIALS_HTML = `<select id="dial-profile" aria-label="Behaviour profile" title="Behaviour profile: sets Persistence (how long it keeps at a task) and how often it asks. Auto follows the clock."><option value="">Profile: auto</option></select>`;
 
 export const HARNESS_CLIENT_JS = `
 (function () {
@@ -404,9 +404,10 @@ export const HARNESS_CLIENT_JS = `
     if (activeProfile && typeof questionsEl !== 'undefined') {
       questionsEl.value = String(activeProfile.questions);
       questionsEl.dispatchEvent(new Event('input'));
+      if (typeof persistenceEl !== 'undefined') { persistenceEl.value = String(activeProfile.effort); persistenceEl.dispatchEvent(new Event('input')); }
       if (typeof activeProfile.neurons === 'number') { neuronsEl.value = String(activeProfile.neurons); neuronsEl.dispatchEvent(new Event('input')); }
     }
-    profileSel.title = activeProfile ? 'Profile ' + activeProfile.name + ' (' + profiles.why + '): effort ' + activeProfile.effort + ', questions ' + activeProfile.questions : 'No profile right now: the dials are yours';
+    profileSel.title = activeProfile ? 'Profile ' + activeProfile.name + ' (' + profiles.why + '): persistence ' + activeProfile.effort + ', questions ' + activeProfile.questions : 'No profile right now: the dials are yours';
   }
   async function loadProfiles() {
     try {
