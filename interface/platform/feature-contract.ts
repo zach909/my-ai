@@ -67,6 +67,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/agent-tools.test.mjs')],
   },
   {
+    id: 'forever-guess', title: 'Forever guesser for commands', description: 'Before the AI runs a shell command it guesses whether the command ends by itself or runs forever (a server, a watcher, tail -f, an endless loop), from rules, the real runs on this machine and a small byte-trigram network that learns from every run. A command guessed to run forever is left running as a background job and the AI is told to keep going (job_output and job_stop read and stop it); one guessed to end that prints "listening on" or "ready" while still running is handed to the background too. A guess, not a proof (the halting problem): about 96% right on the commands it was checked on and 81% on a list it was never tuned on. Off by default: NEUROCLAW_FOREVER_GUESS=on.',
+    implementation: ['models && skills/core/forever-guess.ts', 'models && skills/core/forever-guess-data.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/agent-tools.ts', 'plugins/terminal.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/forever-guess.test.mjs')],
+  },
+  {
     id: 'agent-autonomy', title: 'Ideas, texting and autonomy', description: 'The harness beyond answering: KOS tools (apps, AI OS layers, Agent Bridge plans, read-only kos commands); texting (the AI reacts, replies to a message, sends more than one message); Ideas (three things you might say next, tap to use, thumbs feed the watcher); an agenda the AI keeps for itself with chained follow-up tasks; a small watcher network that scores what happens (and the calendar and unread mail) against what you want; invisible triggers planted in the always-on mapper; three levels (ask, auto check by the security model, full control); a stop switch; an audit log behind a quiet dot (Ctrl+Alt+L) with a daily digest; behaviour profiles (work, chill) by time or app; and snapshots that grow a recent memory into the open model\'s weights. Autonomy is off by default: NEUROCLAW_AUTONOMY=1.',
     implementation: ['interface/workbench/kos-tools.ts', 'interface/workbench/chat-tools.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/dial-profiles.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'models && skills/core/open-model/open-brain.ts'],
     routes: ['POST /api/chat/ideas', 'GET /api/autonomy', 'POST /api/autonomy', 'GET /api/dials/profiles', 'POST /api/dials/profiles'],

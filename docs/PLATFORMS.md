@@ -47,6 +47,7 @@ and the permissions each OS prompts for.
 | Chat | yes | yes | yes | yes | yes | yes |
 | Coding-agent workbench | yes | yes | yes | yes | yes | yes |
 | Agent tool harness | yes | yes | yes | yes | yes | yes |
+| Forever guesser for commands | yes | yes | yes | yes | yes | yes |
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Text chat basics | yes | yes | yes | yes | yes | yes |
