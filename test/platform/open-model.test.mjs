@@ -584,3 +584,59 @@ test('Kimi: the expert format is picked from the free disk, a started run keeps 
     rmSync(data, { recursive: true, force: true });
   }
 });
+
+test('several AIs writing at once on one model write exactly what each writes alone (batch-decode.ts)', () => {
+  const prompts = [[1, 2, 3, 4, 5], [9, 40, 41, 77, 100, 3, 3, 8, 12, 60, 61], [7], [5, 9, 40, 41, 77, 100]];
+  for (const [dir, threads] of [[modelDir, 1], [modelDir, 3], [moeDir, 2]]) {
+    const m = new OpenModel(dir, { threads });
+    try {
+      const greedy = prompts.map(() => ({ maxTokens: 9, temperature: 0 }));
+      const sampled = prompts.map((_, i) => ({ maxTokens: 7, temperature: 0.9, seed: 11 + i }));
+      for (const opts of [greedy, sampled]) {
+        const alone = prompts.map((p, i) => m.generate(p, opts[i]));
+        m.resetCache();
+        const many = m.generateMany(prompts, opts);
+        assert.deepEqual(many.map((r) => r.text), alone.map((r) => r.text), `${dir} threads ${threads}`);
+        assert.deepEqual(many.map((r) => r.newTokens), alone.map((r) => r.newTokens));
+      }
+      // the model's own conversation cache is left as it was
+      const p = prompts[1];
+      m.generate(p, { maxTokens: 3, temperature: 0 });
+      m.generateMany([prompts[0], prompts[2]], [{ maxTokens: 3, temperature: 0 }, { maxTokens: 3, temperature: 0 }]);
+      assert.equal(m.generate(p, { maxTokens: 3, temperature: 0 }).reusedTokens, p.length - 1);
+      // more AIs than one step holds still all get their reply
+      const ten = Array.from({ length: 10 }, (_, i) => [i + 1, i + 2, i + 3]);
+      const r = m.generateMany(ten, ten.map(() => ({ maxTokens: 4, temperature: 0 })));
+      assert.equal(r.length, 10);
+      assert.equal(r[9].text, m.generate(ten[9], { maxTokens: 4, temperature: 0 }).text);
+    } finally { m.close(); }
+  }
+});
+
+test('with NEUROCLAW_PARALLEL_AI=on, hive agents asking at once are written together by the model thread, each reply the same as alone', async () => {
+  const { OpenBrain } = await import(dist('models && skills/core/open-model/open-brain.js'));
+  const { runAsAi } = await import(dist('models && skills/core/ai-lane.js'));
+  const saved = { model: process.env.NEUROCLAW_OPEN_MODEL, par: process.env.NEUROCLAW_PARALLEL_AI, shared: process.env.NEUROCLAW_SHARED_SKILLS };
+  process.env.NEUROCLAW_OPEN_MODEL = modelDir;
+  process.env.NEUROCLAW_SHARED_SKILLS = 'off';
+  const asks = ['hello', 'how are you today', 'a', 'tell me about the sea'].map((q) => [{ role: 'user', content: q }]);
+  const o = { maxTokens: 8, temperature: 0, seed: 1 };
+  try {
+    delete process.env.NEUROCLAW_PARALLEL_AI;
+    const one = new OpenBrain();
+    assert.ok(await one.prepare({ allowDownload: false }), JSON.stringify(one.getStatus()));
+    const alone = [];
+    for (const t of asks) alone.push((await one.chat(t, o)).text);
+    process.env.NEUROCLAW_PARALLEL_AI = 'on';
+    const seen = [];
+    const many = await Promise.all(asks.map((t, i) => runAsAi(`agent ${i}`, () => one.chat(t, { ...o, onText: () => seen.push(one.activity()) }))));
+    assert.deepEqual(many.map((r) => r.text), alone);
+    assert.ok(many.every((r) => r.together === 4), `written together: ${many.map((r) => r.together)}`);
+    const names = new Set(seen.flat().map((a) => a.ai));
+    assert.ok(names.has('agent 0') && names.has('agent 3'), `who was writing: ${[...names]}`);
+    assert.deepEqual(one.activity(), [], 'nobody is writing once all are done');
+    await one.close();
+  } finally {
+    for (const [k, v] of [['NEUROCLAW_OPEN_MODEL', saved.model], ['NEUROCLAW_PARALLEL_AI', saved.par], ['NEUROCLAW_SHARED_SKILLS', saved.shared]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});

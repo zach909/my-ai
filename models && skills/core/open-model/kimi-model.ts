@@ -41,6 +41,13 @@ import { sample, type GenerateResult, type SampleOptions } from "./model.js";
 import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
 import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
+import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+
+/** A layer's running state for one sequence: KDA's state and short history, or MLA's latent and rope caches. */
+interface KdaState { state: Float32Array; convHist: Float32Array }
+interface MlaCache { lat: Float32Array; rot: Float32Array }
+/** One AI's own sequence for batched writing (batch-decode.ts). */
+export interface KimiSequence { kda: Array<KdaState | null>; mla: Array<MlaCache | null>; cached: number[] }
 
 interface Mat { w: number; s: number; rows: number; cols: number }
 
@@ -141,7 +148,7 @@ interface Layer {
 
 const PREFILL_CHUNK = 32;
 
-export class KimiLinearModel {
+export class KimiLinearModel implements BatchModel<KimiSequence> {
   readonly config: KimiLinearConfig;
   readonly pieces: RankTable;
   readonly kernelKind: string;
@@ -233,14 +240,15 @@ export class KimiLinearModel {
     const slotBytes = 2 * c.expertFfn * c.dim * 1.125 + c.dim * c.expertFfn * 1.125;
     const want = Math.floor(((opts.cacheMB ?? (Number(process.env.NEUROCLAW_KIMI_CACHE_MB) || (totalmem() > 12e9 ? 2048 : 768))) * 2 ** 20) / slotBytes);
     // One WebAssembly memory holds at most 4 GiB: the slots get what the rest leaves.
-    const room = Math.floor((4 * 2 ** 30 - 64 * 2 ** 20 - top - 2 * PREFILL_CHUNK * 4 * 16384 * 4) / slotBytes);
+    const room = Math.floor((4 * 2 ** 30 - 64 * 2 ** 20 - top - 2 * PREFILL_CHUNK * 4 * 16384 * 4 - MAX_BATCH * this.output.rows * 4) / slotBytes);
     const nslots = Math.max(c.expertsUsed + 1, Math.min(want, room));
     for (let i = 0; i < nslots; i++) this.slots.push({ gateUp: mat(2 * c.expertFfn, c.dim), down: mat(c.dim, c.expertFfn), key: "", used: 0 });
     const maxCols = Math.max(c.dim, P, c.heads * c.vHead, c.ffnDim, c.expertFfn * Math.max(1, c.sharedExperts), hk);
     const maxRows = Math.max(3 * P + 2 * hk + c.kdaHeads, c.heads * qHead + c.kvLora + c.qkRope, 2 * c.ffnDim, 2 * c.expertFfn * Math.max(1, c.sharedExperts), c.dim, P);
     this.xq = take(PREFILL_CHUNK * maxCols);
     this.xs = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
-    this.y = take(Math.max(PREFILL_CHUNK * maxRows, this.output.rows) * 4);
+    // room for MAX_BATCH rows of scores: several AIs writing at once (batch-decode.ts) share the output matrix too
+    this.y = take(Math.max(PREFILL_CHUNK * maxRows, MAX_BATCH * this.output.rows) * 4);
     // The RAM tier gets what is free once this model's own memory (top: weights, slots and buffers, allocated just
     // below) is taken, less 3 GB for everything else. Counting free memory before that allocation gave the tier the
     // model's own 3-4 GB twice, and a 16 GB machine ran out of memory part way through the first replies.
@@ -417,7 +425,7 @@ export class KimiLinearModel {
     return slot;
   }
 
-  private ensureMla(L: MlaLayer, upTo: number): void {
+  private ensureMla(L: MlaCache, upTo: number): void {
     const c = this.config;
     if (L.lat.length >= upTo * c.kvLora) return;
     const size = Math.min(this.maxContext, Math.max(upTo, 256, (L.lat.length / c.kvLora) * 2));
@@ -442,7 +450,7 @@ export class KimiLinearModel {
 
   // ---- attention ---------------------------------------------------------
 
-  private kda(L: KdaLayer, xs: Float32Array[]): Float32Array[] {
+  private kda(L: KdaLayer, xs: Float32Array[], st: KdaState[] = xs.map(() => L)): Float32Array[] {
     const c = this.config, H = c.kdaHeads, K = c.kdaHeadDim, P = H * K, n = xs.length, cs = c.convSize;
     xs.forEach((x, t) => this.quantizeRow(x, t, c.dim));
     this.mm(L.inProj, n);
@@ -460,7 +468,7 @@ export class KimiLinearModel {
     for (let t = 0; t < n; t++) {
       const r = rows[t];
       // short causal convolution with silu, over the last cs inputs
-      const hist = L.convHist;
+      const hist = st[t].convHist;
       for (let ch = 0; ch < 3 * P; ch++) {
         const w = ch * cs;
         let s = L.conv[w + cs - 1] * r[ch];
@@ -477,7 +485,7 @@ export class KimiLinearModel {
         const qi = scale / Math.sqrt(qn + 1e-6), ki = 1 / Math.sqrt(kn + 1e-6);
         const A = Math.exp(L.aLog[h]);
         const beta = 1 / (1 + Math.exp(-r[3 * P + 2 * K + h]));
-        const S = L.state, so = h * K * K;
+        const S = st[t].state, so = h * K * K;
         // decay each key row of the state
         for (let i = 0; i < K; i++) {
           const z = fRows[t][h * K + i] + L.dtBias[h * K + i];
@@ -517,10 +525,11 @@ export class KimiLinearModel {
     return this.outRows(L.o, n);
   }
 
-  private mla(L: MlaLayer, xs: Float32Array[], start: number): Float32Array[] {
+  private mla(L: MlaLayer, xs: Float32Array[], start: number, rowPos?: number[], caches?: MlaCache[]): Float32Array[] {
     const c = this.config, H = c.heads, nope = c.qkNope, rope = c.qkRope, vh = c.vHead, lora = c.kvLora, n = xs.length;
     const qHead = nope + rope, qDim = H * qHead;
-    this.ensureMla(L, start + n);
+    if (caches) caches.forEach((m, t) => this.ensureMla(m, rowPos![t] + 1));
+    else this.ensureMla(L, start + n);
     xs.forEach((x, t) => this.quantizeRow(x, t, c.dim));
     this.mm(L.inProj, n);
     const rows = this.outRows(L.inProj, n);
@@ -528,15 +537,16 @@ export class KimiLinearModel {
     const outs: Float32Array[] = [];
     const per = nope + vh; // kv_b rows per head: key half then value half
     for (let t = 0; t < n; t++) {
-      const r = rows[t], pos = start + t;
-      this.rmsnorm(L.lat, r, L.kvANorm, qDim, pos * lora, lora);
+      const r = rows[t], pos = rowPos ? rowPos[t] : start + t;
+      const M: MlaCache = caches ? caches[t] : L;
+      this.rmsnorm(M.lat, r, L.kvANorm, qDim, pos * lora, lora);
       if (this.ropeFreq) {
         // Rotate each pair (2i, 2i+1) of the rope part by pos * freq[i]: the same
         // dot products as Moonshot's de-interleave then rotate_half.
         this.rotate(r, qDim + lora, pos);
         for (let h = 0; h < H; h++) this.rotate(r, h * qHead + nope, pos);
       }
-      L.rot.set(r.subarray(qDim + lora, qDim + lora + rope), pos * rope);
+      M.rot.set(r.subarray(qDim + lora, qDim + lora + rope), pos * rope);
       const o = new Float32Array(H * vh);
       const qLat = new Float32Array(lora);
       const ctx = new Float32Array(lora);
@@ -553,8 +563,8 @@ export class KimiLinearModel {
         for (let p = 0; p <= pos; p++) {
           let s = 0;
           const lo = p * lora, ro = p * rope;
-          for (let j = 0; j < lora; j++) s += qLat[j] * L.lat[lo + j];
-          for (let j = 0; j < rope; j++) s += r[h * qHead + nope + j] * L.rot[ro + j];
+          for (let j = 0; j < lora; j++) s += qLat[j] * M.lat[lo + j];
+          for (let j = 0; j < rope; j++) s += r[h * qHead + nope + j] * M.rot[ro + j];
           s *= scale;
           scores[p] = s;
           if (s > max) max = s;
@@ -564,7 +574,7 @@ export class KimiLinearModel {
         ctx.fill(0);
         for (let p = 0; p <= pos; p++) {
           const w = scores[p] / sum, lo = p * lora;
-          for (let j = 0; j < lora; j++) ctx[j] += w * L.lat[lo + j];
+          for (let j = 0; j < lora; j++) ctx[j] += w * M.lat[lo + j];
         }
         // the value half of kv_b on the mixed latent
         for (let d = 0; d < vh; d++) {
@@ -636,7 +646,19 @@ export class KimiLinearModel {
 
   /** Run pieces `ids` at positions start.. and return the scores for the next piece (or null). */
   private forward(ids: Array<number | Float32Array>, start: number, wantLogits: boolean): Float32Array | null {
+    const r = this.forwardRows(ids, start, wantLogits ? [ids.length - 1] : [], null);
+    return r.length ? r[0].logits : null;
+  }
+
+  /**
+   * The layers for `ids` at positions start.. of the model's own sequence, or,
+   * with `batch`, one piece from each of several sequences (batched writing,
+   * batch-decode.ts): each matrix is read once for every row. Scores and
+   * final state for each row in `logitRows`.
+   */
+  private forwardRows(ids: Array<number | Float32Array>, start: number, logitRows: number[], batch: KimiSequence[] | null): Array<{ logits: Float32Array; hidden: Float32Array }> {
     const c = this.config;
+    const rowPos = batch ? batch.map((s) => s.cached.length) : undefined;
     // A piece id is looked up in the word table; a vector (from the zip-loop translator) goes in as it is.
     const mm = this.meaningMap;
     const xs = ids.map((id) => { if (typeof id !== "number") return Float32Array.from(id); const x = new Float32Array(c.dim); this.embedRow(mm?.get(id) ?? id, x); return x; });
@@ -646,22 +668,24 @@ export class KimiLinearModel {
     for (let l = 0; l < upTo; l++) {
       const L = this.layers[l];
       const normed = xs.map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, L.inNorm); return v; });
-      const a = L.attn.kind === "kda" ? this.kda(L.attn, normed) : this.mla(L.attn, normed, start);
+      const a = L.attn.kind === "kda"
+        ? this.kda(L.attn, normed, batch ? batch.map((s) => s.kda[l]!) : undefined)
+        : this.mla(L.attn, normed, start, rowPos, batch ? batch.map((s) => s.mla[l]!) : undefined);
       xs.forEach((x, t) => { const r = a[t]; for (let i = 0; i < c.dim; i++) x[i] += r[i]; });
       const normed2 = xs.map((x) => { const v = new Float32Array(c.dim); this.rmsnorm(v, x, L.postNorm); return v; });
       const f = L.dense ? this.swiglu(L.dense.gateUp, L.dense.down, normed2) : this.islands(l, L, normed2);
       xs.forEach((x, t) => { const r = f[t]; for (let i = 0; i < c.dim; i++) x[i] += r[i]; });
     }
-    if (upTo < this.layers.length) { if (this.capture) for (const x of xs) this.capture.push(x.slice()); return null; }
+    if (upTo < this.layers.length) { if (this.capture) for (const x of xs) this.capture.push(x.slice()); return []; }
     for (const skill of this.netSkills) if (skill.enabled && skill.side !== "in") for (const x of xs) skill.apply(x);
     if (this.capture) for (const x of xs) this.capture.push(x.slice());
-    if (!wantLogits) return null;
-    this.lastHidden = xs[xs.length - 1];
+    if (logitRows.length === 0) return [];
+    if (logitRows.length === 1) this.lastHidden = xs[logitRows[0]];
     const v = new Float32Array(c.dim);
-    this.rmsnorm(v, xs[xs.length - 1], this.outNorm);
-    this.quantizeRow(v, 0, c.dim);
-    this.mm(this.output, 1);
-    return this.F.slice(this.y / 4, (this.y / 4) + this.output.rows);
+    logitRows.forEach((t, k) => { this.rmsnorm(v, xs[t], this.outNorm); this.quantizeRow(v, k, c.dim); });
+    this.mm(this.output, logitRows.length);
+    const y0 = this.y / 4, V = this.output.rows;
+    return logitRows.map((t, k) => ({ logits: this.F.slice(y0 + k * V, y0 + (k + 1) * V), hidden: xs[t] }));
   }
 
   private prefill(prompt: number[]): { logits: Float32Array; reused: number } {
@@ -937,6 +961,50 @@ export class KimiLinearModel {
     for (let i = 0; i < ids.length; i += chunk) logits = this.forward(ids.slice(i, i + chunk), i, i + chunk >= ids.length);
     this.resetCache();
     return logits!;
+  }
+
+  // ---- several AIs at once (batch-decode.ts) ---------------------------------
+
+  get startPieces(): number { return this.memory?.ids.length ?? 0; }
+
+  /** A new sequence, starting from Kimi's memory snapshot when there is one (a copy: the snapshot stays as it is). */
+  newSequence(): KimiSequence {
+    const m = this.memory;
+    return {
+      kda: this.layers.map((L, i) => (L.attn.kind === "kda" ? { state: m ? m.kda[i]!.state.slice() : new Float32Array(L.attn.state.length), convHist: m ? m.kda[i]!.convHist.slice() : new Float32Array(L.attn.convHist.length) } : null)),
+      mla: this.layers.map((L, i) => (L.attn.kind === "mla" ? { lat: m ? m.mla[i]!.lat.slice() : new Float32Array(0), rot: m ? m.mla[i]!.rot.slice() : new Float32Array(0) } : null)),
+      cached: m ? m.ids.slice() : [],
+    };
+  }
+
+  /** Swap `seq` in as the model's own state (by reference, nothing copied), run `fn`, swap back. */
+  private withSequence<T>(seq: KimiSequence, fn: () => T): T {
+    const swap = () => {
+      this.layers.forEach((L, i) => {
+        const a = L.attn;
+        if (a.kind === "kda") { const s = seq.kda[i]!; [a.state, s.state] = [s.state, a.state]; [a.convHist, s.convHist] = [s.convHist, a.convHist]; }
+        else { const s = seq.mla[i]!; [a.lat, s.lat] = [s.lat, a.lat]; [a.rot, s.rot] = [s.rot, a.rot]; }
+      });
+      [this.cached, seq.cached] = [seq.cached, this.cached];
+    };
+    swap();
+    try { return fn(); } finally { swap(); }
+  }
+
+  prefillSequence(seq: KimiSequence, prompt: number[]): { logits: Float32Array; reused: number } {
+    return this.withSequence(seq, () => this.prefill(prompt));
+  }
+
+  stepSequences(seqs: KimiSequence[], ids: number[]): Array<{ logits: Float32Array; hidden: Float32Array }> {
+    if (seqs.length > MAX_BATCH) throw new Error(`at most ${MAX_BATCH} sequences a step`);
+    const rows = this.forwardRows(ids, 0, ids.map((_, t) => t), seqs);
+    seqs.forEach((s, t) => s.cached.push(ids[t]));
+    return rows;
+  }
+
+  /** Several replies at once on the one loaded Kimi (batch-decode.ts); the same pieces as generate() on each alone. */
+  generateMany(prompts: number[][], options: SampleOptions[] = []): GenerateResult[] {
+    return generateMany(this, prompts, options, sample);
   }
 
   generate(prompt: number[], o: SampleOptions = {}): GenerateResult {
