@@ -101,6 +101,7 @@ export const HARNESS_BAR_HTML = `
     <button type="button" class="nc-pill" data-tab="made">Made by the AI</button>
     <button type="button" class="nc-pill" data-tab="pw">Passwords</button>
     <button type="button" class="nc-pill" data-tab="improve">Self-improvement</button>
+    <button type="button" class="nc-pill" data-tab="wake">Wake hooks</button>
   </div>
   <div id="nc-auto-log" data-pane="log" aria-live="polite"></div>
   <div id="nc-made" data-pane="made" hidden></div>
@@ -126,6 +127,20 @@ export const HARNESS_BAR_HTML = `
     <div class="row"><button type="button" class="nc-pill primary" id="nc-improve-run">Improve now</button><button type="button" class="nc-pill" id="nc-improve-undo">Undo last change</button></div>
     <div id="nc-improve-out" class="nc-dim" style="white-space:pre-wrap;font-size:12px"></div>
   </div>
+  <div id="nc-wake" data-pane="wake" hidden>
+    <div class="row">
+      <label for="nc-wake-kind" class="sr-only">When</label>
+      <select id="nc-wake-kind" class="nc-field" aria-label="What wakes it"></select>
+      <input id="nc-wake-a" class="nc-field" aria-label="Setting">
+      <input id="nc-wake-b" class="nc-field" aria-label="Second setting" hidden>
+    </div>
+    <div class="row">
+      <input id="nc-wake-prompt" class="nc-field" style="flex:1" placeholder="What the AI does when it wakes up" aria-label="What the AI does when it wakes up">
+      <button type="button" class="nc-pill primary" id="nc-wake-add">Add hook</button>
+    </div>
+    <div id="nc-wake-msg" class="nc-dim" style="font-size:12px;white-space:pre-wrap" aria-live="polite"></div>
+    <div id="nc-wake-list"></div>
+  </div>
 </div>
 <div id="nc-asks" hidden aria-live="polite"></div>
 <div id="nc-ideas" role="group" aria-label="Ideas for what to say next">
@@ -144,6 +159,7 @@ export const HARNESS_CLIENT_JS = `
   const ideasList = $('nc-ideas-list'), ideasBtn = $('nc-ideas-btn'), ideasAuto = $('nc-ideas-auto');
   const profileSel = $('dial-profile');
   let autonomy = null, profiles = null, activeProfile = null;
+  const NL = String.fromCharCode(10);
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json().catch(() => ({})));
 
   // ── texting: the AI's reactions, quoted reply and extra messages ──
@@ -346,6 +362,69 @@ export const HARNESS_CLIENT_JS = `
       out.textContent = lines.join(NL);
     } catch (e) { /* not available */ }
   }
+  // ── wake hooks: what wakes the AI up by itself (/api/wake-hooks) ──
+  // kind -> [label, first field (name, placeholder), second field or null]
+  const WAKE_FORM = {
+    at: ['At a time', ['at', 'in 20m, 08:00, tomorrow 08:00'], null],
+    every: ['Every few minutes', ['minutes', 'Minutes, like 30'], null],
+    daily: ['Every day', ['time', 'HH:MM, like 08:00'], null],
+    cron: ['Cron schedule', ['expr', '0 9 * * 1-5'], null],
+    startup: ['When the app starts', null, null],
+    file: ['Files change in a folder', ['path', '~/Downloads'], ['match', 'Names, like *.pdf (optional)']],
+    log: ['A line shows up in a log', ['path', '/var/log/syslog'], ['pattern', 'Pattern, like error|failed']],
+    webhook: ['A web address is called', null, null],
+    command: ['A check command changes', ['command', 'Command, like git -C ~/my-ai status --short'], ['when', 'change, fail, pass or match']],
+    url: ['A web page changes', ['url', 'https://...'], ['minutes', 'Minutes between looks (30)']],
+    app: ['A program starts or stops', ['name', 'Program, like firefox'], ['op', 'started or stopped']],
+    usb: ['A USB device is plugged in', ['op', 'plugged, unplugged or any'], ['match', 'Part of its name (optional)']],
+    net: ['Online or offline', ['op', 'online or offline'], null],
+    power: ['Charger or battery', ['op', 'plugged, unplugged or low'], ['below', 'Low means below this % (20)']],
+    idle: ['You come back after being away', ['minutes', 'Minutes away (30)'], null],
+    event: ['Something the AI notices', ['contains', 'Text it contains (optional)'], null],
+    task: ['One of its tasks finishes', ['op', 'done, failed or any'], ['contains', 'Text in the task (optional)']],
+    lifecycle: ['Any harness event', ['event', 'PostToolUse, UserPromptSubmit, Stop, TaskFailed ...'], ['matcher', 'Tools, like shell|write (optional)']],
+    message: ['You say a phrase in chat', ['contains', 'The phrase'], null],
+  };
+  const wakeKind = $('nc-wake-kind');
+  Object.keys(WAKE_FORM).forEach((k) => { const o = document.createElement('option'); o.value = k; o.textContent = WAKE_FORM[k][0]; wakeKind.appendChild(o); });
+  function wakeFields() {
+    const f = WAKE_FORM[wakeKind.value];
+    const a = $('nc-wake-a'), b = $('nc-wake-b');
+    a.hidden = !f[1]; b.hidden = !f[2];
+    if (f[1]) a.placeholder = f[1][1];
+    if (f[2]) b.placeholder = f[2][1];
+  }
+  wakeKind.onchange = wakeFields; wakeFields();
+  async function renderWake() {
+    let d;
+    try { d = await (await fetch('/api/wake-hooks')).json(); } catch (e) { return; }
+    const list = $('nc-wake-list'); list.textContent = '';
+    if (!d.on) $('nc-wake-msg').textContent = 'Wake hooks are switched off (NEUROCLAW_WAKE_HOOKS=0).';
+    (d.hooks || []).forEach((h) => {
+      const row = document.createElement('div');
+      const what = (WAKE_FORM[h.kind] ? WAKE_FORM[h.kind][0] : h.kind) + (h.from === 'agent' ? ' (set by the AI)' : '') + (h.on ? '' : ' [off]') + (h.approved ? '' : ' [waits for your OK]');
+      const when = h.next ? ' next ' + new Date(h.next).toLocaleString() : '';
+      row.appendChild(document.createTextNode(h.name + ': ' + what + when + ' -> ' + h.prompt.slice(0, 90) + (h.fires ? ' (woke ' + h.fires + 'x)' : '')));
+      if (!h.approved) row.appendChild(pill('Approve', () => post('/api/wake-hooks', { action: 'approve', id: h.id }).then(renderWake), true));
+      row.appendChild(pill(h.on ? 'Turn off' : 'Turn on', () => post('/api/wake-hooks', { action: h.on ? 'off' : 'on', id: h.id }).then(renderWake)));
+      row.appendChild(pill('Test', () => post('/api/wake-hooks', { action: 'fire', id: h.id }).then((r) => { $('nc-wake-msg').textContent = r.fired ? 'Woke the AI.' : 'Did not wake: ' + (r.why || r.error); renderWake(); })));
+      if (h.hasToken) row.appendChild(pill('Address', () => post('/api/wake-hooks', { action: 'token', id: h.id }).then((r) => { $('nc-wake-msg').textContent = r.token ? 'POST ' + location.origin + r.url + NL + 'Header X-Wake-Token: ' + r.token : (r.error || ''); })));
+      row.appendChild(pill('Remove', () => post('/api/wake-hooks', { action: 'remove', id: h.id }).then(renderWake)));
+      list.appendChild(row);
+    });
+  }
+  $('nc-wake-add').onclick = () => {
+    const kind = wakeKind.value, f = WAKE_FORM[kind];
+    const body = { action: 'add', kind, prompt: $('nc-wake-prompt').value, name: f[0] };
+    const put = (field, v) => { if (!field || !v.trim()) return; body[field[0]] = field[0] === 'minutes' || field[0] === 'below' ? Number(v) : v.trim(); };
+    put(f[1], $('nc-wake-a').value); put(f[2], $('nc-wake-b').value);
+    post('/api/wake-hooks', body).then((r) => {
+      if (r.error) { $('nc-wake-msg').textContent = r.error; return; }
+      $('nc-wake-prompt').value = ''; $('nc-wake-a').value = ''; $('nc-wake-b').value = '';
+      $('nc-wake-msg').textContent = r.token ? 'Call it with: POST ' + location.origin + r.url + NL + 'Header X-Wake-Token: ' + r.token + NL + '(Shown here; press Address to see it again.)' : 'Added.';
+      renderWake();
+    });
+  };
   $('nc-improve-run').onclick = () => post('/api/self-improve', { action: 'start' }).then((d) => { $('nc-improve-out').textContent = d.error || 'Started. It runs the reliability jobs, so it takes a while.'; });
   $('nc-improve-undo').onclick = () => post('/api/self-improve', { action: 'undo' }).then(renderImprove);
   panel.querySelectorAll('[data-tab]').forEach((b) => {
@@ -355,6 +434,7 @@ export const HARNESS_CLIENT_JS = `
       if (b.dataset.tab === 'made') renderMade();
       if (b.dataset.tab === 'pw') renderPasswords();
       if (b.dataset.tab === 'improve') renderImprove();
+      if (b.dataset.tab === 'wake') renderWake();
     };
   });
   async function refreshAutonomy() {

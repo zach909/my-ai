@@ -67,6 +67,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/agent-tools.test.mjs')],
   },
   {
+    id: 'wake-hooks', title: 'Wake hooks', description: 'Hooks that wake the AI up by itself, right away, to do what the hook says: at a time, every few minutes, daily, by cron, when the app starts; when files change in a folder or a line shows up in a log; when a web address is called with its token (scripts, cron, phone shortcuts, CI); when a check command or a web page changes; when a program starts or stops, a USB device is plugged in, the computer goes online or offline, the charger is plugged or the battery runs low; when the owner comes back or says a phrase; when something the AI notices happens, one of its tasks finishes, or any harness hook event fires (tool use, messages, Stop, TaskDone). The hook\'s prompt goes on the agenda and the autonomy loop runs it at once, through the tool gate and the kill switch. The AI can set its own (wake_me), slower and capped, and its command, url and webhook hooks wait for the owner. Wake hooks tab on the chat page. On unless NEUROCLAW_WAKE_HOOKS=0; with none set, nothing happens.',
+    implementation: ['interface/workbench/wake-hooks.ts', 'interface/workbench/hooks.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/agent-executor.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'docs/WAKE_HOOKS.md'],
+    routes: ['GET /api/wake-hooks', 'POST /api/wake-hooks', 'POST /api/wake/:id'],
+    needs: ENGINE, tests: [n('test/platform/wake-hooks.test.mjs')],
+  },
+  {
     id: 'forever-guess', title: 'Forever guesser for commands', description: 'Before the AI runs a shell command it guesses whether the command ends by itself or runs forever (a server, a watcher, tail -f, an endless loop), from rules, the real runs on this machine and a small byte-trigram network that learns from every run. A command guessed to run forever is left running as a background job and the AI is told to keep going (job_output and job_stop read and stop it); one guessed to end that prints "listening on" or "ready" while still running is handed to the background too. A guess, not a proof (the halting problem): about 96% right on the commands it was checked on and 81% on a list it was never tuned on. Off by default: NEUROCLAW_FOREVER_GUESS=on.',
     implementation: ['models && skills/core/forever-guess.ts', 'models && skills/core/forever-guess-data.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/agent-tools.ts', 'plugins/terminal.ts'],
     routes: [],
