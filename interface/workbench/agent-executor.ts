@@ -22,7 +22,7 @@
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { HOLD_SCORE, type ToolGate } from '../../models && skills/core/tool-safety.js';
-import { BUILTIN_TOOLS, mcpTool, toolsForAgent, type AgentTool, type ToolContext } from './agent-tools.js';
+import { BUILTIN_TOOLS, foreverJobTools, mcpTool, toolsForAgent, type AgentTool, type ToolContext } from './agent-tools.js';
 import { kosTools } from './kos-tools.js';
 import { CHAT_TOOLS, TEXTING_GUIDE, newChatActions, type ChatActions } from './chat-tools.js';
 import { AutonomyLoop, autonomyOn, autonomyTools, isKilled, recentWants, sharedAutonomy, type AgendaTask, type Checker } from './autonomy.js';
@@ -38,6 +38,10 @@ import { runToolLoop, toolsUsedLine, type LoopModel, type LoopResult } from './t
 import { featureSkillsOn } from '../../models && skills/core/open-model/feature-skills.js';
 import { afterTask, selfExtendMode } from './self-extend.js';
 import { improveHarness } from './self-improve.js';
+import { SANDBOX_TOOL, sandboxOn } from './sandbox.js';
+import { learnAfter, learnTools, learnedGuide, pluginTools, selfLearnOn, useLearnModel, wentWell } from './self-learn.js';
+import { fillTemplate, learnScope, learned, registerLearnable, routeGuide, settle, stepsLearnable, templateLearnable } from './learnables.js';
+import { harnessConfig } from './harness-config.js';
 import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.js';
 import type { AgentDef } from './agents.js';
 
@@ -82,6 +86,50 @@ export function selfExtendAfter(prompt: string, r: LoopResult, model: LoopModel,
     grow: async (tool) => { await openBrain().growFeatureSkill(tool); },
     improve: (byOwner) => improveHarness({ model, rounds: 1, byOwner, onLog: (line) => log('planted', `self-improvement: ${line}`) }),
   }).catch(() => undefined);
+}
+
+/**
+ * After a task (NEUROCLAW_SELF_LEARN=on): the learned skills and plugins it used are scored, failing plugins are
+ * rewritten and retested in the sandbox, weak skills get a rewrite tried side by side, and what went well becomes
+ * examples that grow a net skill on the open model (self-learn.ts). Runs after the reply is sent.
+ */
+export function selfLearnAfter(prompt: string, r: LoopResult, model: LoopModel, used?: Map<string, 'value' | 'candidate'>): void {
+  if (!selfLearnOn()) return;
+  const log = (text: string) => { try { sharedAutonomy().log.add('planted', `self-learning: ${text}`, { from: 'agent' }); } catch { /* best effort */ } };
+  // everything else that learns (learnables.ts): dials, made tools, and which tools and plugins work for what
+  void settle(prompt, used ?? new Map(), r, wentWell(r), model).then(lines => lines.forEach(log)).catch(() => undefined);
+  void learnAfter(prompt, r, {
+    model, log,
+    trainNet: async (name, notes, about) => {
+      const res = await openBrain().makeNetSkill(name, notes, about);
+      return { installed: res.installed, detail: `held-out loss ${res.baseLoss.toFixed(3)} -> ${res.finalLoss.toFixed(3)}` };
+    },
+  }).catch(() => undefined);
+}
+
+/**
+ * The built-in learnables (learnables.ts): the tool loop's step limit, and the text of every template tool the AI
+ * made (each such tool reads its learned text when it runs).
+ */
+export function learnBuiltins(): void {
+  const envSteps = Number(process.env.NEUROCLAW_AGENT_MAX_STEPS);
+  registerLearnable(stepsLearnable(harnessConfig().maxSteps ?? (Number.isFinite(envSteps) && envSteps >= 4 && envSteps <= 40 ? Math.round(envSteps) : 12)));
+}
+
+/** A made template tool that reads its learned text. */
+function learningTemplateTool(t: AgentTool, spec: { name: string; template?: string; args?: Record<string, string> }): AgentTool {
+  try { registerLearnable(templateLearnable(spec.name, String(spec.template ?? ''), Object.keys(spec.args ?? {}))); } catch { return t; }
+  return { ...t, async run(a) { return fillTemplate(learned(`tool:${spec.name}`, String(spec.template ?? '')), a); } };
+}
+
+/** The steps limit for a task the owner did not set one for: learned when self-learning is on. */
+const learnedSteps = (given: number | undefined): number | undefined => given ?? (selfLearnOn() ? learned('dial:max_steps', undefined as unknown as number) : undefined);
+
+/** The system text with the learned skills that fit this request. */
+export function withLearnedGuide(system: string, prompt: string): string {
+  if (!selfLearnOn()) return system;
+  const g = [learnedGuide(prompt), routeGuide(prompt)].filter(Boolean).join('\n');
+  return g ? `${system}\n\n${g}` : system;
 }
 
 /** The workbench tool name -> the agent tool gate's id (core/tool-safety.ts RISKY_TOOLS). */
@@ -138,7 +186,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : [])];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools()];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
@@ -147,7 +195,20 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   const base = all;
   const ext = sharedExtensions();
   const make = extensionTools({ known: () => base.map(t => t.name), log: (_k, text) => { try { sharedAutonomy().log.add('planted', text, { from: 'agent' }); } catch { /* the log is best effort */ } } });
-  all = [...base, ...make, ...ext.tools(() => base).filter(t => !base.some(b => b.name === t.name))];
+  const learning = selfLearnOn();
+  if (learning) learnBuiltins();
+  const specs = new Map(ext.list().filter(e => e.kind === 'tool').map(e => [e.name, e.spec as { name: string; kind?: string; template?: string; args?: Record<string, string> }]));
+  const made = ext.tools(() => base).filter(t => !base.some(b => b.name === t.name)).map(t => {
+    const sp = specs.get(t.name);
+    return learning && sp?.kind === 'template' ? learningTemplateTool(t, { ...sp, name: t.name }) : t;
+  });
+  all = [...base, ...make, ...made];
+  // The sandbox (sandbox.ts) and what the AI learns itself (self-learn.ts): its plugins always run in the sandbox.
+  if (sandboxOn() || selfLearnOn()) all = [...all, SANDBOX_TOOL];
+  if (selfLearnOn()) {
+    const taken = all.map(t => t.name);
+    all = [...all, ...learnTools({ known: () => taken }), ...pluginTools().filter(t => !taken.includes(t.name))];
+  }
   return toolsForAgent(all, agent);
 }
 
@@ -183,11 +244,14 @@ export function toolLoopExecutor(fallback: Executor, deps: HarnessDeps): Executo
     const plugins = deps.plugins?.() ?? null;
     const tools = await toolsFor(call.agent, wb, plugins);
     const ctx = contextFor(call, wb, wb?.root ?? process.cwd(), plugins);
-    const r = await runToolLoop({
-      model, system: call.system, history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: openModelPicker(),
-      maxTokens: call.route.effort === 'high' ? 1536 : call.route.effort === 'low' ? 512 : 1024,
-    });
+    useLearnModel(() => model);
+    const run = learnScope(call.prompt, () => runToolLoop({
+      model, system: withLearnedGuide(call.system, call.prompt), history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: openModelPicker(),
+      maxTokens: call.route.effort === 'high' ? 1536 : call.route.effort === 'low' ? 512 : 1024, maxSteps: learnedSteps(undefined),
+    }));
+    const r = await run.result;
     selfExtendAfter(call.prompt, r, model, ctx, () => tools.map(t => t.name));
+    selfLearnAfter(call.prompt, r, model, run.used());
     return withToolsLine(r);
   };
 }
@@ -231,15 +295,18 @@ export async function chatToolTurn(
     subagents: (jobs: Array<{ agent: string; prompt: string }>) => wb.subagents(jobs, 0),
   };
   const tools = [...await toolsFor(agent, wb, plugins), ...CHAT_TOOLS];
-  const system = [req.system, TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
+  useLearnModel(() => model);
+  const system = [withLearnedGuide(req.system, req.prompt), TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
   const chat = newChatActions();
   // One checkpoint for the reply, as a workbench turn has, so undo puts back everything this reply changed.
   const opened = !wb.checkpoints.open;
   if (opened) wb.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
     const ctx = { ...contextFor(call, wb, wb.root, plugins), chat };
-    const result = await runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: stepsForEffort(req.effort), pickTools: openModelPicker() });
+    const run = learnScope(req.prompt, () => runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: learnedSteps(stepsForEffort(req.effort)), pickTools: openModelPicker() }));
+    const result = await run.result;
     selfExtendAfter(req.prompt, result, model, ctx, () => tools.map(t => t.name));
+    selfLearnAfter(req.prompt, result, model, run.used());
     // The texting tools are not "work", so they are left out of the tools-used line.
     const work = { ...result, steps: result.steps.filter(st => !CHAT_TOOLS.some(t => t.name === st.tool)) };
     return { text: withToolsLine(work), result: { ...result, chat } };

@@ -99,6 +99,9 @@ import { hasChatActions, ideasFor } from './workbench/chat-tools.js';
 import { answerTask, autonomyLevel, autonomyOn, autonomyState, giveFeedback, killAutonomy, markSeen, noticeEvent, resumeAutonomy, setAutonomyLevel, sharedAutonomy, teachWatcher, triggerFired, unseenCount } from './workbench/autonomy.js';
 import { activeProfile, loadProfiles, saveProfiles } from './workbench/dial-profiles.js';
 import { activeSkinCss, approveExtension, sharedExtensions, type ExtKind } from './workbench/extensions.js';
+import { feedback as learnFeedback, learnedSummary, setLearned } from './workbench/self-learn.js';
+import { recentRuns as sandboxRuns } from './workbench/sandbox.js';
+import { learnablesFeedback, learnablesSummary, setLearnable } from './workbench/learnables.js';
 import { makePassword, sharedKeeper } from './workbench/passwords.js';
 import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
@@ -671,11 +674,11 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
   }
   #compact-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
   #compact-btn:active { transform: translateY(0) scale(0.95); }
-  #input-area.compact #neurons-wrap, #input-area.compact #questions-wrap, #input-area.compact #route-wrap { display: none; }
-  #neurons-wrap, #questions-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
-  #neurons, #questions { width: 96px; accent-color: #b6b6b6; }
-  #neurons-out, #questions-out { min-width: 2.2em; opacity: 0.8; }
-  @media (max-width: 600px) { #neurons-wrap, #questions-wrap { display: none; } }
+  #input-area.compact #neurons-wrap, #input-area.compact #questions-wrap, #input-area.compact #persistence-wrap, #input-area.compact #route-wrap { display: none; }
+  #neurons-wrap, #questions-wrap, #persistence-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
+  #neurons, #questions, #persistence { width: 96px; accent-color: #b6b6b6; }
+  #neurons-out, #questions-out, #persistence-out { min-width: 2.2em; opacity: 0.8; }
+  @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
   /* Auto routing: Auto picks effort, where to answer and how much of the network runs; Instant answers fast; Optimize tidies the prompt. */
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
@@ -843,7 +846,7 @@ ${HARNESS_BAR_HTML}
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
-  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap route-wrap" aria-expanded="true">Hide options</button>
+  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap route-wrap" aria-expanded="true">Hide options</button>
   <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
@@ -853,6 +856,11 @@ ${HARNESS_BAR_HTML}
     <span class="nc-dim">Questions</span>
     <input type="range" id="questions" min="0" max="100" step="5" value="50" aria-label="Questions, how often the AI asks when it is not sure, 0 to 100" aria-valuetext="50, sometimes">
     <output id="questions-out" for="questions">50</output>
+  </label>
+  <label id="persistence-wrap" for="persistence" title="Persistence: how long it keeps at a task before it answers or gives up. Low stops at the first answer that works. High keeps checking, fixing and trying another way.">
+    <span class="nc-dim">Persistence</span>
+    <input type="range" id="persistence" min="0" max="100" step="5" value="50" aria-label="Persistence, how long the AI keeps at a task, 0 to 100" aria-valuetext="50, steady">
+    <output id="persistence-out" for="persistence">50</output>
   </label>
   ${HARNESS_DIALS_HTML}
   <span id="route-wrap" role="group" aria-label="How the AI picks effort and processor">
@@ -899,6 +907,20 @@ ${HARNESS_BAR_HTML}
   try { const savedQ = localStorage.getItem('nc-questions'); if (savedQ !== null && savedQ !== '') questionsEl.value = savedQ; } catch (e) { /* storage may be blocked */ }
   showQuestions();
   questionsEl.addEventListener('input', function () { showQuestions(); try { localStorage.setItem('nc-questions', questionsEl.value); } catch (e) { /* not saved */ } });
+  // Persistence: how long the AI keeps at a task (0-100), sent as the effort dial (core/effort.ts: how many times it
+  // checks its answer, and in the tool harness how many steps it may take). Kept in this browser only.
+  const persistenceEl = document.getElementById('persistence');
+  const persistenceOut = document.getElementById('persistence-out');
+  const PERSISTENCE_WORDS = [[90, 'relentless'], [70, 'thorough'], [40, 'steady'], [15, 'light'], [0, 'first answer']];
+  function showPersistence() {
+    const v = Number(persistenceEl.value);
+    const w = PERSISTENCE_WORDS.find(function (x) { return v >= x[0]; })[1];
+    persistenceOut.textContent = String(v);
+    persistenceEl.setAttribute('aria-valuetext', v + ', ' + w);
+  }
+  try { const savedP = localStorage.getItem('nc-persistence'); if (savedP !== null && savedP !== '') persistenceEl.value = savedP; } catch (e) { /* storage may be blocked */ }
+  showPersistence();
+  persistenceEl.addEventListener('input', function () { showPersistence(); try { localStorage.setItem('nc-persistence', persistenceEl.value); } catch (e) { /* not saved */ } });
   // Auto routing switches. Auto is on unless it was turned off; Instant and Optimize start off. Kept in this browser only.
   const routeAutoEl = document.getElementById('route-auto');
   const routeInstantEl = document.getElementById('route-instant');
@@ -920,6 +942,12 @@ ${HARNESS_BAR_HTML}
     const qw = document.getElementById('questions-wrap');
     if (!qw.dataset.title) qw.dataset.title = qw.title;
     qw.title = routeAutoEl.checked ? 'Questions: Auto picks this for each message. Turn Auto off to set it by hand.' : qw.dataset.title;
+    // Persistence works the same way: Auto picks the effort for each message.
+    persistenceEl.disabled = routeAutoEl.checked;
+    const pw = document.getElementById('persistence-wrap');
+    pw.style.opacity = routeAutoEl.checked ? '0.4' : '';
+    if (!pw.dataset.title) pw.dataset.title = pw.title;
+    pw.title = routeAutoEl.checked ? 'Persistence: Auto picks this for each message. Turn Auto off to set it by hand.' : pw.dataset.title;
   }
   loadRoute(routeAutoEl, 'nc-route-auto', true);
   loadRoute(routeInstantEl, 'nc-route-instant', false);
@@ -1667,7 +1695,8 @@ ${HARNESS_BAR_HTML}
           neurons: Number(neuronsEl.value),
           // A behaviour profile in force sets the Questions dial and the effort, even with Auto on.
           questions: routeAutoEl.checked && !(window.ncHarness && ncHarness.effort() !== undefined) ? null : Number(questionsEl.value),
-          effort: window.ncHarness ? ncHarness.effort() : undefined,
+          // Persistence: the active profile's effort wins; else the slider, unless Auto picks it.
+          effort: window.ncHarness && ncHarness.effort() !== undefined ? ncHarness.effort() : routeAutoEl.checked ? undefined : Number(persistenceEl.value),
           auto: routeAutoEl.checked,
           instant: routeInstantEl.checked,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
@@ -5751,6 +5780,34 @@ export class WebServer {
           case 'use-skin': { try { ext.useSkin(name && name !== 'house' ? name : null); this.sendJson(res, { skin: ext.activeSkinName() }); } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); } return; }
           default: this.sendJson(res, { error: 'action must be approve, on, off, remove or use-skin.' }, 400); return;
         }
+      } catch (err) { this.sendError(res, err); }
+      return;
+    }
+
+    // /api/self-learn — what the AI learned itself (self-learn.ts) and the sandbox's runs (sandbox.ts).
+    //   GET                                                     { sandbox, plugins, skills, net, learnables, runs }
+    //   POST { action: "on" | "off" | "remove", kind: "plugin" | "skill", name }   (owner or admin)
+    //        | { action: "freeze" | "unfreeze" | "reset", id }   a learnable (learnables.ts: dials, made tools ...)
+    //        | { action: "feedback", good: true | false }         thumbs on the last task, for what it used
+    if (pathname === '/api/self-learn') {
+      try {
+        if (method === 'GET') { this.sendJson(res, { ...learnedSummary(), learnables: learnablesSummary(), runs: sandboxRuns(30) }); return; }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can change what the AI learned.' }, 403); return; }
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; kind?: unknown; name?: unknown; good?: unknown };
+        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good) }); return; }
+        if (body.action === 'freeze' || body.action === 'unfreeze' || body.action === 'reset') {
+          const id = typeof (body as { id?: unknown }).id === 'string' ? String((body as { id?: unknown }).id) : '';
+          const ok = !!id && setLearnable(id, body.action);
+          this.sendJson(res, { ok }, ok ? 200 : 404);
+          return;
+        }
+        const kind = body.kind === 'plugin' || body.kind === 'skill' ? body.kind : null;
+        const action = body.action === 'on' || body.action === 'off' || body.action === 'remove' ? body.action : null;
+        if (!kind || !action || typeof body.name !== 'string') { this.sendJson(res, { error: 'Give action (on, off, remove or feedback), kind (plugin or skill) and name.' }, 400); return; }
+        const ok = setLearned(kind, body.name, action);
+        if (ok) { try { sharedAutonomy().log.add('answered', `${action === 'remove' ? 'removed' : `turned ${action}`} the learned ${kind} ${body.name}`, { from: 'owner' }); } catch { /* best effort */ } }
+        this.sendJson(res, { ok }, ok ? 200 : 404);
       } catch (err) { this.sendError(res, err); }
       return;
     }

@@ -32,6 +32,8 @@ import type { ToolSpec } from './tool-protocol.js';
 import type { ToolOutcome, ToolRequest } from './workbench.js';
 import type { SubagentResult } from './teams.js';
 import type { MemoryEntry, MemoryKind } from './instructions.js';
+import { foreverGuessOn } from '../../models && skills/core/forever-guess.js';
+import { jobOutput, jobStop, runWithForeverGuess } from './forever-jobs.js';
 
 /** What a tool can reach. The loop builds one per job; a test builds one with plain functions. */
 export interface ToolContext {
@@ -335,9 +337,26 @@ export const BASH: AgentTool = {
     const command = str(a.command).trim();
     if (!command) return '[not done] No command given.';
     const ms = Math.min(MAX_BASH_MS, Math.max(1000, Math.floor(num(a.timeout_ms, DEFAULT_BASH_MS))));
+    // With the forever guesser on, a command that runs forever (a server, a watcher, tail -f) is left running as a job and the AI keeps going.
+    if (foreverGuessOn()) return guarded(ctx, { tool: 'bash', target: command }, async () => (await runWithForeverGuess(command, ctx.root, ms)).text);
     return guarded(ctx, { tool: 'bash', target: command }, () => runShell(command, ctx.root, ms));
   },
 };
+
+/** With the forever guesser on (NEUROCLAW_FOREVER_GUESS=on): read and stop the commands bash left running in the background. */
+export const JOB_OUTPUT: AgentTool = {
+  name: 'job_output', permission: 'bash',
+  description: 'Read what a background job (a command bash left running because it runs forever) has printed since you last looked, and whether it is still running.',
+  parameters: obj({ job: { type: 'integer', description: 'The job number bash gave' } }, ['job']),
+  async run(a) { return jobOutput(Math.floor(num(a.job, 0))); },
+};
+export const JOB_STOP: AgentTool = {
+  name: 'job_stop', permission: 'bash',
+  description: 'Stop a background job that bash left running.',
+  parameters: obj({ job: { type: 'integer', description: 'The job number bash gave' } }, ['job']),
+  async run(a) { return jobStop(Math.floor(num(a.job, 0))); },
+};
+export const foreverJobTools = (): AgentTool[] => (foreverGuessOn() ? [JOB_OUTPUT, JOB_STOP] : []);
 
 export const WEB_SEARCH: AgentTool = {
   name: 'web_search', permission: 'websearch',
