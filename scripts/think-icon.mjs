@@ -39,6 +39,8 @@ export const THINK_ICONS = {
   chat: { frames: ['(·  )', '( · )', '(  ·)', '( · )'], ms: 180, verb: 'thinking of a reply' },
   // measuring: a meter rising and falling
   bench: { frames: ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█', '▇', '▆', '▅', '▄', '▃', '▂'], ms: 80, verb: 'timing the model' },
+  // pacing: a stopwatch hand going round
+  pace: { frames: ['⏱·', '⏱:', '⏱⁝', '⏱⁞'], ms: 120, verb: 'timing each Neurons setting' },
   score: { frames: ['▁▃', '▂▅', '▃▇', '▅█', '▇▅', '█▃', '▅▂', '▃▁'], ms: 110, verb: 'scoring the text' },
   // sending: an arrow leaving
   share: { frames: ['·  ', '·→ ', '· →', '·  '], ms: 170, verb: 'sharing a skill' },
