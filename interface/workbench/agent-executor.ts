@@ -26,6 +26,7 @@ import { BUILTIN_TOOLS, foreverJobTools, mcpTool, toolsForAgent, type AgentTool,
 import { kosTools } from './kos-tools.js';
 import { CHAT_TOOLS, TEXTING_GUIDE, newChatActions, type ChatActions } from './chat-tools.js';
 import { AutonomyLoop, autonomyOn, autonomyTools, isKilled, recentWants, sharedAutonomy, type AgendaTask, type Checker } from './autonomy.js';
+import { sharedWakeHub, wakeHookTools, wakeHooksOn } from './wake-hooks.js';
 import { activeProfile, dialsFor, loadProfiles } from './dial-profiles.js';
 import { CLEAN_CONTEXT, CONTEXT_TOOLS } from './context-cleaner.js';
 import { passwordTools } from './passwords.js';
@@ -186,7 +187,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools()];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools()];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
@@ -399,12 +400,21 @@ export function pluginSenses(instance: (id: string) => unknown, now: () => numbe
   };
 }
 
-export function startAutonomy(deps: HarnessDeps & { checker?: () => Checker | null; notify?: (title: string, body: string) => void; senses?: () => Promise<Array<{ source: string; key: string; text: string }>> }, opts: { tickMs?: number; perDay?: number } = {}): AutonomyLoop {
-  if (loop) return loop;
+/**
+ * Start the autonomy loop. With `timer: false` (autonomy off, wake hooks on) it never runs a round by itself: it only
+ * runs what a wake hook wakes it for (loop.wake) and what the owner accepts.
+ */
+export function startAutonomy(deps: HarnessDeps & { checker?: () => Checker | null; notify?: (title: string, body: string) => void; senses?: () => Promise<Array<{ source: string; key: string; text: string }>> }, opts: { tickMs?: number; perDay?: number; timer?: boolean } = {}): AutonomyLoop {
+  if (loop) { if (opts.timer !== false) loop.start(); return loop; }
   const n = (k: string, d: number) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : d; };
   loop = new AutonomyLoop({
     run: (t) => runAgendaTask(t, deps), propose: () => proposeAgendaTask(deps), checker: deps.checker, notify: deps.notify, senses: deps.senses,
-  }, { tickMs: opts.tickMs ?? n('NEUROCLAW_AUTONOMY_TICK_MS', 5 * 60_000), perDay: opts.perDay ?? n('NEUROCLAW_AUTONOMY_PER_DAY', 12), selfTask: process.env.NEUROCLAW_AUTONOMY_SELF_TASK !== '0' });
+    // TaskStart / TaskDone / TaskFailed: the owner's lifecycle hooks (hooks.json) and the "task" wake hooks.
+    onTask: (event, task, text) => {
+      void deps.workbench()?.runHook({ event, target: task.id, prompt: task.text.slice(0, 2000), output: text?.slice(0, 4000) }).catch(() => undefined);
+      if (event !== 'TaskStart') sharedWakeHub()?.taskFinished(task, event === 'TaskFailed');
+    },
+  }, { tickMs: opts.tickMs ?? n('NEUROCLAW_AUTONOMY_TICK_MS', 5 * 60_000), perDay: opts.perDay ?? n('NEUROCLAW_AUTONOMY_PER_DAY', 12), selfTask: process.env.NEUROCLAW_AUTONOMY_SELF_TASK !== '0', timer: opts.timer });
   loop.start();
   return loop;
 }
