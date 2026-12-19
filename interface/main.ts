@@ -344,7 +344,7 @@ if (isEntryPoint()) {
           console.error(
             `Failed to start web backend: port ${port} is already in use.\n` +
             `This usually means another Neuroclaw backend is already running -- ` +
-            `check for an existing 'npm run dev' or 'npm run server' in another ` +
+            `check for an existing 'npm run dev' or 'npm run RSI' in another ` +
             `terminal, or pass a different port: node dist/interface/main.js web <port>.`
           );
         } else {
