@@ -101,7 +101,7 @@ import { activeProfile, loadProfiles, saveProfiles } from './workbench/dial-prof
 import { activeSkinCss, approveExtension, sharedExtensions, type ExtKind } from './workbench/extensions.js';
 import { feedback as learnFeedback, learnedSummary, setLearned } from './workbench/self-learn.js';
 import { recentRuns as sandboxRuns } from './workbench/sandbox.js';
-import { learnablesFeedback, learnablesSummary, setLearnable } from './workbench/learnables.js';
+import { learnablesFeedback, learnablesSummary, loopFeedback, setLearnable } from './workbench/learnables.js';
 import { makePassword, sharedKeeper } from './workbench/passwords.js';
 import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
@@ -1246,6 +1246,11 @@ ${HARNESS_BAR_HTML}
     const list = entry.reactions || [];
     const at = list.indexOf(emoji);
     if (at >= 0) list.splice(at, 1); else list.push(emoji);
+    // Self-learning: a thumbs up or down on the newest reply rates it (/api/self-learn; ignored when learning is off).
+    if (at < 0 && entry.role === 'assistant' && (emoji === '👍' || emoji === '👎' || emoji === '❤️')) {
+      const lastAi = chatHistory.filter((e) => e.role === 'assistant').pop();
+      if (lastAi === entry) fetch('/api/self-learn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'feedback', good: emoji !== '👎' }) }).catch(() => {});
+    }
     entry.reactions = list;
     if (!list.length) delete entry.reactions;
     save();
@@ -5800,7 +5805,7 @@ export class WebServer {
         if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
         if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can change what the AI learned.' }, 403); return; }
         const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; kind?: unknown; name?: unknown; good?: unknown };
-        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good) }); return; }
+        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good), loop: await loopFeedback(good) }); return; }
         if (body.action === 'freeze' || body.action === 'unfreeze' || body.action === 'reset') {
           const id = typeof (body as { id?: unknown }).id === 'string' ? String((body as { id?: unknown }).id) : '';
           const ok = !!id && setLearnable(id, body.action);
