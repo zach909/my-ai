@@ -62,9 +62,11 @@ test('the menu says what is going on and offers the actions', () => {
   assert.equal(s.state, 'ready');
   assert.equal(s.headline, 'NeuroClaw is running');
   assert.deepEqual(s.lines, ['Replies: kimi-k3.1 (ready)', 'Autonomy: auto, 3 new']);
-  const items = menuItems({ ...s, keepRunning: true });
-  assert.deepEqual(items.filter((i) => i.action).map((i) => i.action), ['open', 'popup', 'activity', 'keep', 'quit']);
+  const items = menuItems({ ...s, keepRunning: true, startAtLogin: true });
+  assert.deepEqual(items.filter((i) => i.action).map((i) => i.action), ['open', 'popup', 'activity', 'keep', 'login', 'quit']);
   assert.equal(items.find((i) => i.action === 'keep').checked, true);
+  assert.equal(items.find((i) => i.action === 'login').checked, true);
+  assert.equal(menuItems({}).find((i) => i.action === 'login').checked, false);
   assert.equal(items.find((i) => i.id === 1).enabled, false, 'the status lines are not buttons');
   assert.equal(describeStatus({ starting: true }).state, 'starting');
   assert.equal(menuItems(describeStatus({ starting: true })).find((i) => i.action === 'popup').enabled, false, 'no popup before the engine is up');

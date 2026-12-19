@@ -9,7 +9,9 @@ import { embedTranscript, formatTurn, type Speaker } from "../models && skills/c
 import type { Route } from "../models && skills/core/engine-router.js";
 import { chatToolTurn, pluginAccessFrom } from "./workbench/agent-executor.js";
 import { PluginHub } from "../plugin_manager/kinds.js";
-import { LoopChain, loopOffFromEnv, type LoopTraceEntry } from "../plugin_manager/loop.js";
+import { LoopChain, loopOffFromEnv, setLoopLearner, type LoopTraceEntry } from "../plugin_manager/loop.js";
+import { loopLearner } from "./workbench/learnables.js";
+import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
@@ -98,6 +100,8 @@ export class NeuroclawRunner extends EventEmitter {
     this.multiDesktopManager = multiDesktopManager ?? this.systemAccess.getMultiDesktop();
     // One hub for the whole runner. Switched-off plugins: NEUROCLAW_LOOP_OFF, then what a person saved.
     const off = [...loopOffFromEnv(), ...readSavedLoopOff()];
+    // Self-learning (NEUROCLAW_SELF_LEARN=on): each optional step of the runner and the brain learns whether to run.
+    if (selfLearnOn()) setLoopLearner(loopLearner() as unknown as Parameters<typeof setLoopLearner>[0]);
     this.hub = new PluginHub();
     this.plugins = new LoopChain<RunnerTurnState>(this.hub, 'runner', off);
     addRunnerPlugins(this.plugins, {

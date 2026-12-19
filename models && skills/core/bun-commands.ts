@@ -46,9 +46,34 @@ function asText(v: unknown): string {
   return redactor(s ?? "").slice(0, COMMAND_CHARS);
 }
 
+/** A command that has started and not finished yet, for the thinking pop-ups (they show it as it runs). */
+export interface RunningBunCommand { id: number; plugin: string; command: string; input: string; at: number }
+
 export class BunCommandLog {
   private items: BunCommand[] = [];
-  record(c: { plugin?: string; command: string; input?: unknown; output?: unknown; ok?: boolean; ms?: number | null; at?: number }): BunCommand {
+  private live = new Map<number, RunningBunCommand>();
+  private nextId = 1;
+  /** A command starts: it shows as running until end(id) or record() is called for it. Returns its id. */
+  begin(c: { plugin?: string; command: string; input?: unknown; at?: number }): number {
+    const id = this.nextId++;
+    this.live.set(id, {
+      id,
+      plugin: String(c.plugin ?? "agent").slice(0, 60),
+      command: String(c.command ?? "").slice(0, 80) || "command",
+      input: asText(c.input).slice(0, 300),
+      at: c.at ?? Date.now(),
+    });
+    // A command that never said it finished (a crash mid-step) leaves the list after ten minutes.
+    const stale = Date.now() - 600_000;
+    for (const [k, v] of this.live) if (v.at < stale) this.live.delete(k);
+    return id;
+  }
+  /** A started command is no longer running (record() it as well to keep what came back). */
+  end(id: number | undefined): void { if (id !== undefined) this.live.delete(id); }
+  /** The commands running right now, oldest first. */
+  running(): RunningBunCommand[] { return [...this.live.values()]; }
+  record(c: { plugin?: string; command: string; input?: unknown; output?: unknown; ok?: boolean; ms?: number | null; at?: number; id?: number }): BunCommand {
+    this.end(c.id);
     const entry: BunCommand = {
       plugin: String(c.plugin ?? "agent").slice(0, 60),
       command: String(c.command ?? "").slice(0, 80) || "command",
@@ -65,7 +90,7 @@ export class BunCommandLog {
   /** The newest `n` commands, oldest first. */
   recent(n = MAX_COMMANDS): BunCommand[] { return this.items.slice(-Math.max(0, n)); }
   get size(): number { return this.items.length; }
-  clear(): void { this.items = []; }
+  clear(): void { this.items = []; this.live.clear(); }
 }
 
 let shared: BunCommandLog | null = null;
@@ -99,6 +124,13 @@ export const COMMAND_ICONS: Record<string, string> = {
   dispatch: "🧩", use_plugin: "🧩", make_tool: "🛠️", message: "💬", notify: "🔔",
   // Document/navigation commands
   "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
+  // The rest of the agent tools (workbench/*), so none is left with the plain glyph
+  job_output: "📟", job_stop: "🛑", sandbox_run: "🧪", research: "📚", list_extensions: "🧩", add_connector: "🔌",
+  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️",
+  kos_apps: "🪟", kos_open: "🖥️", kos_layer: "🧱", kos_plan: "🗺️", make_picture: "🖼️", make_skin: "🎨", use_skin: "🖌️",
+  password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", react: "😊", reply_to: "↩️", suggest_replies: "💡",
+  context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
+  pin_context: "📌", unpin_context: "📍", zipped_context: "🗃️", unzip_context: "📂",
 };
 const DEFAULT_COMMAND_ICON = "❯";
 
@@ -136,4 +168,61 @@ export function commandIcon(name: string): string {
 export function commandLine(c: BunCommand): string {
   const input = c.input.length > 120 ? `${c.input.slice(0, 117)}...` : c.input;
   return `${commandIcon(c.command)} ${c.plugin}/${c.command}${input ? ` ${input}` : ""} -> ${c.ok ? "ok" : "failed"}${c.ms !== null ? ` (${c.ms} ms)` : ""}`;
+}
+
+/**
+ * The drawn icon for a command (interface/command-icons.ts draws it): a base picture for what it works on and a
+ * small badge for what it does. Every agent tool (workbench/*) has its own pair (test/platform/think-icon.test.mjs
+ * checks no two share one); anything else gets the nearest picture by its name.
+ */
+export interface CommandGlyph { base: string; badge: string | null }
+export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
+  // files and the shell
+  read_file: ["doc", "eye"], write_file: ["doc", "plus"], edit_file: ["pencil"], list_dir: ["folder"],
+  glob: ["folder", "find"], grep: ["doc", "find"], bash: ["terminal"], job_output: ["terminal", "eye"], job_stop: ["terminal", "stop"],
+  sandbox_run: ["cube", "play"],
+  // the web and looking things up
+  web_search: ["globe", "find"], web_fetch: ["link"], research: ["book", "find"],
+  // planning, memory, helpers
+  todo_write: ["checklist"], remember: ["brain", "plus"], recall: ["brain", "out"], agent: ["robot"],
+  use_plugin: ["puzzle", "play"], list_extensions: ["puzzle", "list"], add_connector: ["plug", "plus"],
+  make_tool: ["wrench", "plus"], make_self_tool: ["wrench", "star"], make_prompt_skill: ["bulb", "plus"], improve_plugin: ["puzzle", "star"], make_plugin: ["puzzle", "plus"],
+  // self-started tasks and quiet triggers (autonomy)
+  add_task: ["flag", "plus"], finish_task: ["flag", "check"], list_tasks: ["flag", "list"],
+  plant_trigger: ["bolt", "plus"], remove_trigger: ["bolt", "x"], list_triggers: ["bolt", "list"],
+  // KOS
+  kos_apps: ["grid"], kos_open: ["window", "play"], kos_layer: ["window", "plus"], kos_plan: ["window", "check"], kos_cli: ["window", "list"],
+  // pictures, skins, passwords, music
+  make_picture: ["image", "plus"], make_skin: ["brush", "plus"], use_skin: ["brush", "play"],
+  password_fill: ["key", "play"], password_list: ["key", "list"], password_new: ["key", "plus"], music: ["note"],
+  // chat (AI texting)
+  react: ["smile"], reply_to: ["reply"], send_message: ["plane"], suggest_replies: ["bulb"],
+  // the context tools
+  context_status: ["stack", "eye"], compact_context: ["stack", "minus"], clean_context: ["broom"], drop_tool_results: ["stack", "x"],
+  save_context: ["stack", "save"], pin_context: ["pin"], unpin_context: ["pin", "x"], zipped_context: ["zip", "eye"], unzip_context: ["zip", "out"],
+  // plugins dispatch and Kimi document commands
+  dispatch: ["puzzle"], message: ["chat"], "@goto": ["map"], "@read": ["doc", "eye"], "@write": ["doc", "plus"], "@search": ["doc", "find"], "@list": ["folder", "list"],
+  // common Bun / project commands
+  run: ["play"], test: ["flask"], build: ["hammer"], install: ["download"], download: ["download"], git_status: ["branch", "eye"], git_commit: ["branch", "check"],
+  git_push: ["branch", "out"], git_diff: ["branch", "list"], notify: ["bell"], plan: ["map"], think: ["brain"],
+};
+
+/** The icon to draw for a command, by name (namespaced plugin and MCP names included). */
+export function commandGlyph(name: string): CommandGlyph {
+  const raw = String(name ?? "").trim().toLowerCase();
+  const hit = COMMAND_GLYPHS[raw] ?? COMMAND_GLYPHS[normalizeCommandName(raw)];
+  if (hit) return { base: hit[0], badge: hit[1] ?? null };
+  const key = normalizeCommandName(raw).replace(/[- ]/g, "_");
+  const badge = /delete|remove|drop|discard/.test(key) ? "x" : /add|create|new|make/.test(key) ? "plus" : /list|status|show|view/.test(key) ? "list" : /stop|kill|cancel/.test(key) ? "stop" : null;
+  const base: Array<[RegExp, string]> = [
+    [/password|secret|key/, "key"], [/git|commit|branch|merge|push|pull/, "branch"], [/test|spec|assert/, "flask"],
+    [/build|compile|bundle/, "hammer"], [/install|download|fetch_model|get/, "download"], [/web|browser|url|http|navigate/, "globe"],
+    [/search|query|grep|find/, "magnifier"], [/file|read|write|edit|doc/, "doc"], [/dir|folder|tree/, "folder"],
+    [/shell|bash|exec|command|run/, "terminal"], [/memory|remember|recall|brain|think/, "brain"], [/agent|delegate|hive/, "robot"],
+    [/plugin|skill|tool/, "puzzle"], [/task|job/, "flag"], [/trigger|hook|watch/, "bolt"], [/message|reply|chat|send/, "chat"],
+    [/picture|image|photo|draw/, "image"], [/music|sound|song|audio/, "note"], [/context|zip/, "stack"], [/setting|config|setup/, "gear"],
+    [/notify|alert/, "bell"], [/kos|window|app/, "window"],
+  ];
+  for (const [re, b] of base) if (re.test(key)) return { base: b, badge };
+  return { base: "command", badge };
 }

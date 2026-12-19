@@ -47,6 +47,7 @@ export function menuItems(s) {
   if (s.unseen > 0) items.push({ id: 12, label: `What it did by itself (${s.unseen} new)`, action: 'activity' });
   items.push({ id: 19, separator: true });
   items.push({ id: 20, label: 'Keep running here when the window closes', toggle: true, checked: !!s.keepRunning, action: 'keep' });
+  items.push({ id: 21, label: 'Start at login', toggle: true, checked: !!s.startAtLogin, action: 'login' });
   items.push({ id: 29, separator: true });
   items.push({ id: 30, label: 'Quit NeuroClaw', action: 'quit' });
   return items;
@@ -79,7 +80,7 @@ export function desktopName(env = process.env) {
 }
 
 /**
- * Start the icon. `onAction(action)` is called with 'open', 'popup', 'activity', 'keep' or 'quit'.
+ * Start the icon. `onAction(action)` is called with 'open', 'popup', 'activity', 'keep', 'login' or 'quit'.
  * Resolves to a handle { backend, reason, update(status), close() }, or null when there is no session bus.
  */
 export async function startTray({ onAction, log = () => {}, env = process.env, dataDir = userDataDir(), run = spawnSync, iconSvg = [path.join(HERE, '..', '..', 'public', 'icon.svg'), path.join(HERE, 'ring.svg')].find((p) => existsSync(p)) } = {}) {
@@ -100,7 +101,7 @@ export async function startTray({ onAction, log = () => {}, env = process.env, d
     return cache.get(key);
   };
 
-  let status = { state: 'starting', headline: 'NeuroClaw is starting…', lines: [], unseen: 0, keepRunning: false, hidden: false };
+  let status = { state: 'starting', headline: 'NeuroClaw is starting…', lines: [], unseen: 0, keepRunning: false, startAtLogin: false, hidden: false };
   let revision = 1;
   const badgeOf = (s) => (s.state === 'error' ? null : s.unseen > 0 ? 'unseen' : null);
   // While the AI makes a reply the icon plays its thinking frames (icon.mjs) and the tooltip says so.

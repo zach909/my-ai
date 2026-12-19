@@ -422,7 +422,9 @@ pub fn run(options: &WindowOptions) {
         (api.g_signal_connect_data)(window, c("delete-event").as_ptr(), on_delete as P, null_mut(), null_mut(), 0);
         (api.gtk_container_add)(window, view);
         (api.webkit_web_view_load_html)(view, c(&starting_page()).as_ptr(), std::ptr::null());
-        (api.gtk_widget_show_all)(window);
+        // Started at sign-in (--hidden): everything inside is ready, the window itself stays hidden until SHOW
+        // (gtk_window_present shows it then).
+        if options.hidden { (api.gtk_widget_show_all)(view); } else { (api.gtk_widget_show_all)(window); }
 
         let gtk_main = api.gtk_main;
         let _ = STATE.set(State { api, opt, view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });

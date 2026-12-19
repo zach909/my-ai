@@ -23,6 +23,10 @@ import { redactSecrets } from './passwords.js';
 import { harnessConfig, type HarnessConfig } from './harness-config.js';
 import { commandIcon } from '../../models && skills/core/bun-commands.js';
 import { sharedBunCommands } from '../../models && skills/core/bun-commands.js';
+import {
+  CORE_TOOLS, PARALLEL_SAFE, PLAN_FIRST_GUIDE, TOOL_SEARCH, Transcript, VERIFY_PROMPT, askedText, cycleCount, cycleNudge, cycleNudgeOn, deferredLine,
+  jobTimeLimitMs, modelRetries, parallelOn, planFirstOn, repairCall, repairOn, searchTools, sleep, toolSearchOn, verifyOn,
+} from './harness-max.js';
 
 export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number }) => Promise<string>;
 
@@ -65,12 +69,31 @@ export interface LoopOptions {
   pickTools?: (prompt: string, names: string[]) => Promise<string[] | null>;
   /** Every tool there is now; asked after make_tool worked, so a tool made during the job can be used in it. */
   refreshTools?: () => AgentTool[] | Promise<AgentTool[]>;
+  /**
+   * The overkill harness (harness-max.ts). Each is read from its switch when left out.
+   *   toolSearch  only core tools written out, the rest listed by name and loaded with tool_search
+   *   verify      one more turn to check the answer against the tool results
+   *   maxMs       a time limit for the job (0 = none)
+   *   retries     times a model call that throws is tried again
+   *   repair / parallel / cycleNudge / planFirst / transcript   see harness-max.ts
+   */
+  toolSearch?: boolean;
+  verify?: boolean;
+  maxMs?: number;
+  retries?: number;
+  repair?: boolean;
+  parallel?: boolean;
+  cycleNudge?: boolean;
+  planFirst?: boolean;
+  transcript?: boolean;
+  /** Retry wait base in ms (doubles each time). Default 500. */
+  retryMs?: number;
 }
 
 export interface LoopResult {
   text: string;
   steps: ToolStep[];
-  stoppedBy: 'answer' | 'max-steps' | 'repeat' | 'stopped' | 'error';
+  stoppedBy: 'answer' | 'max-steps' | 'repeat' | 'stopped' | 'error' | 'ask' | 'time-limit';
   todos: ToolContext['todos'];
   /** In chat: what the page shows besides the answer (chat-tools.ts). */
   chat?: import('./chat-tools.js').ChatActions;
@@ -114,10 +137,29 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     const pick = await o.pickTools(o.prompt, tools.map(t => t.name)).catch(() => null);
     if (pick) { const keep = new Set(pick); offered = tools.filter(t => keep.has(t.name)); picking = true; }
   }
-  const guide = [AGENT_GUIDE, ...(cfg.guide ?? [])].join('\n');
+  const planFirst = o.planFirst ?? planFirstOn();
+  const guide = [AGENT_GUIDE, ...(planFirst && byName.has('todo_write') ? [PLAN_FIRST_GUIDE] : []), ...(cfg.guide ?? [])].join('\n');
+  /**
+   * Tool search: with a long tool list only the core tools are written out; the rest are one line each, and the model
+   * loads the ones it needs with tool_search. A call to a listed tool still runs even before it is loaded.
+   */
+  let deferred: AgentTool[] = [];
+  if ((o.toolSearch ?? toolSearchOn()) && offered.some(t => !CORE_TOOLS.has(t.name))) {
+    deferred = offered.filter(t => !CORE_TOOLS.has(t.name) && t.name !== 'tool_search');
+    if (!byName.has('tool_search')) { tools.push(TOOL_SEARCH); byName.set('tool_search', TOOL_SEARCH); }
+    offered = [...offered.filter(t => CORE_TOOLS.has(t.name) && t.name !== 'tool_search'), byName.get('tool_search')!];
+    o.ctx.loadTools = (query: string) => {
+      const hits = searchTools(query, deferred);
+      if (!hits.length) return `No tool matches "${query}". The tools you can load: ${deferred.map(t => t.name).join(', ') || 'none left'}.`;
+      deferred = deferred.filter(t => !hits.includes(t));
+      offered = [...offered, ...hits];
+      resetSystem();
+      return `Loaded ${hits.map(t => t.name).join(', ')}; they are written out with the other tools now:\n${hits.map(t => `- ${t.name}: ${t.description} Arguments: ${JSON.stringify(t.parameters.properties)}`).join('\n')}`;
+    };
+  }
   /** Notes the agent pinned (pin_context): always at the top, never cleaned or folded away. */
   const pins: string[] = [];
-  const systemFor = (list: AgentTool[]) => [o.system.trim(), pins.length ? `Pinned notes (yours, kept whatever is cleaned):\n${pins.map((p, i) => `${i + 1}. ${p}`).join('\n')}` : '', list.length ? guide : '', toolsPrompt(list)].filter(Boolean).join('\n\n');
+  const systemFor = (list: AgentTool[]) => [o.system.trim(), pins.length ? `Pinned notes (yours, kept whatever is cleaned):\n${pins.map((p, i) => `${i + 1}. ${p}`).join('\n')}` : '', list.length ? guide : '', toolsPrompt(list), deferredLine(deferred)].filter(Boolean).join('\n\n');
   const system = systemFor(offered);
   const resetSystem = () => { turns[0] = { role: 'system', content: systemFor(offered) }; };
   /**
@@ -224,31 +266,107 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     oldest: (n) => turns.slice(1, 1 + Math.max(1, n)).map(t => `${t.role}: ${t.content.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n'),
   };
 
+  const retries = o.retries ?? modelRetries();
+  const retryMs = o.retryMs ?? 500;
+  const maxMs = o.maxMs ?? jobTimeLimitMs();
+  const verify = o.verify ?? verifyOn();
+  const repair = o.repair ?? repairOn();
+  const parallel = o.parallel ?? parallelOn();
+  const nudgeCycles = o.cycleNudge ?? cycleNudgeOn();
+  const started = Date.now();
+  let verified = false, nudged = false;
+  const log = new Transcript(o.plugin ?? 'agent', o.transcript);
+  log.add('start', { prompt: o.prompt.slice(0, 4000), tools: offered.map(t => t.name), deferred: deferred.map(t => t.name), maxSteps, maxMs });
+  const done = (r: LoopResult): LoopResult => { log.add('end', { stoppedBy: r.stoppedBy, text: r.text.slice(0, 4000), steps: r.steps.length, ms: Date.now() - started }); return r; };
+
+  /** One model call, tried again (backing off) when it throws: a busy engine or a dropped worker is often gone a moment later. */
+  const ask = async (): Promise<string> => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await o.model(turns, { maxTokens }); }
+      catch (e) {
+        log.add('model-error', { attempt, error: (e as Error).message });
+        if (attempt >= retries || o.shouldStop?.()) throw e;
+        await sleep(retryMs * 2 ** attempt);
+      }
+    }
+  };
+
+  /** One call run: repaired, checked, run, its result cleaned. Never throws. */
+  const runCall = async (call: ToolCall, step: number): Promise<{ call: ToolCall; result: string; ok: boolean; ms: number; liveId: number }> => {
+    let note = '';
+    if (repair) { const r = repairCall(call, byName); call = r.call; note = r.note; }
+    const tool = byName.get(call.name);
+    const t0 = Date.now();
+    // Shown as running in the thinking pop-ups (GET /api/bun-commands -> running) until it is recorded below.
+    const liveId = sharedBunCommands().begin({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, at: t0 });
+    let result: string, ok = true;
+    if (!tool) {
+      result = `There is no tool called "${call.name}". The tools are: ${[...byName.keys()].join(', ')}.`;
+      ok = false;
+    } else {
+      const problem = checkArgs(tool, call.arguments);
+      if (problem) { result = `Wrong arguments for ${tool.name}: ${problem}`; ok = false; }
+      else {
+        o.onEvent?.({ type: 'tool', step, tool: tool.name });
+        try { result = await tool.run(call.arguments as Record<string, unknown>, o.ctx); ok = !result.startsWith('[not done]'); }
+        catch (e) { result = e instanceof ToolError ? `[not done] ${e.message}` : `[not done] It failed: ${(e as Error).message}`; ok = false; }
+      }
+    }
+    if (note) result = `${note}\n${result}`;
+    // A saved password never reaches the model, whichever tool turned it up (passwords.ts).
+    result = redactSecrets(result);
+    return { call, result, ok, ms: Date.now() - t0, liveId };
+  };
+
+  /** A result too long for the context is cut, but kept whole (zipped) so unzip_context can bring it back. */
+  const fit = (result: string, tool: string): string => {
+    // What unzip_context brings back is what the agent asked to see whole; the squeeze shortens it later like any result.
+    if (result.length <= resultChars || tool === 'unzip_context') return result;
+    stash.push({ id: stash.length + 1, role: 'tool', label: result.replace(/\s+/g, ' ').slice(0, 100), zipped: gzipSync(Buffer.from(result, 'utf8')), chars: result.length });
+    if (stash.length > 200) stash.shift();
+    const id = stash[stash.length - 1].id;
+    const back = byName.has('unzip_context') ? ` The whole result is zipped as piece ${id}; unzip_context ${id} brings it back.` : '';
+    return `${cut(result, resultChars)}${back ? `\n[${back.trim()}]` : ''}`;
+  };
+
+  /** Out of steps or time: one last turn with no tools, so the person gets an answer rather than a half-made call. */
+  const finalAnswer = async (lastText: string, why: 'max-steps' | 'time-limit'): Promise<LoopResult> => {
+    turns.push({ role: 'assistant', content: lastText });
+    turns.push({ role: 'user', content: why === 'max-steps' ? `You have used all ${maxSteps} tool steps. Do not call any more tools. Answer now with what you found and what is left to do.` : `The time for this job (${Math.round(maxMs / 1000)} s) is up. Do not call any more tools. Answer now with what you found and what is left to do.` });
+    const fallback = why === 'max-steps' ? 'I ran out of tool steps before finishing.' : 'I ran out of time before finishing.';
+    try {
+      const last = parseToolCalls(await ask(), byName.keys());
+      return done({ text: last.text || lastText || fallback, steps, stoppedBy: why, todos: o.ctx.todos });
+    } catch (e) {
+      return done({ text: `${fallback} (${(e as Error).message})`, steps, stoppedBy: why, todos: o.ctx.todos });
+    }
+  };
+
   for (let step = 1; ; step++) {
-    if (o.shouldStop?.()) return { text: 'Stopped.', steps, stoppedBy: 'stopped', todos: o.ctx.todos };
+    if (o.shouldStop?.()) return done({ text: 'Stopped.', steps, stoppedBy: 'stopped', todos: o.ctx.todos });
     let reply: string;
     try {
       o.onEvent?.({ type: 'model', step });
-      reply = await o.model(turns, { maxTokens });
+      reply = await ask();
     } catch (e) {
-      return { text: `The model failed: ${(e as Error).message}`, steps, stoppedBy: 'error', todos: o.ctx.todos };
+      return done({ text: `The model failed: ${(e as Error).message}`, steps, stoppedBy: 'error', todos: o.ctx.todos });
     }
+    log.add('model', { step, reply: reply.slice(0, 8000) });
     const parsed = parseToolCalls(reply, byName.keys());
     if (!parsed.calls.length && !parsed.broken.length) {
-      o.onEvent?.({ type: 'answer', step, text: parsed.text });
-      return { text: parsed.text, steps, stoppedBy: 'answer', todos: o.ctx.todos };
-    }
-    if (step > maxSteps) {
-      // Out of steps: one last turn with no tools, so the person gets an answer rather than a half-made call.
-      turns.push({ role: 'assistant', content: parsed.text });
-      turns.push({ role: 'user', content: `You have used all ${maxSteps} tool steps. Do not call any more tools. Answer now with what you found and what is left to do.` });
-      try {
-        const last = parseToolCalls(await o.model(turns, { maxTokens }), byName.keys());
-        return { text: last.text || parsed.text || 'I ran out of tool steps before finishing.', steps, stoppedBy: 'max-steps', todos: o.ctx.todos };
-      } catch (e) {
-        return { text: `I ran out of tool steps before finishing. (${(e as Error).message})`, steps, stoppedBy: 'max-steps', todos: o.ctx.todos };
+      // Self-check (NEUROCLAW_AGENT_VERIFY): after using tools, one more look before the answer goes out.
+      if (verify && !verified && steps.length && parsed.text) {
+        verified = true;
+        turns.push({ role: 'assistant', content: parsed.text });
+        turns.push({ role: 'user', content: VERIFY_PROMPT });
+        log.add('verify', { step });
+        continue;
       }
+      o.onEvent?.({ type: 'answer', step, text: parsed.text });
+      return done({ text: parsed.text, steps, stoppedBy: 'answer', todos: o.ctx.todos });
     }
+    if (step > maxSteps) return finalAnswer(parsed.text, 'max-steps');
+    if (maxMs > 0 && Date.now() - started > maxMs) return finalAnswer(parsed.text, 'time-limit');
     turns.push({ role: 'assistant', content: parsed.text, toolCalls: parsed.calls });
     for (const b of parsed.broken) turns.push({ role: 'tool', content: `That tool call could not be read as JSON: ${b.slice(0, 200)}. Write it as {"name": ..., "arguments": {...}}.` });
     for (const call of parsed.calls) {
@@ -256,34 +374,44 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       recent.push(key);
       if (recent.length >= 3 && recent.slice(-3).every(k => k === key)) {
         const text = parsed.text || `I kept repeating the same step (${call.name}) without getting further, so I stopped.`;
-        return { text, steps, stoppedBy: 'repeat', todos: o.ctx.todos };
+        return done({ text, steps, stoppedBy: 'repeat', todos: o.ctx.todos });
       }
-      const tool = byName.get(call.name);
-      const t0 = Date.now();
-      let result: string, ok = true;
-      if (!tool) {
-        result = `There is no tool called "${call.name}". The tools are: ${[...byName.keys()].join(', ')}.`;
-        ok = false;
-      } else {
-        const problem = checkArgs(tool, call.arguments);
-        if (problem) { result = `Wrong arguments for ${tool.name}: ${problem}`; ok = false; }
-        else {
-          o.onEvent?.({ type: 'tool', step, tool: tool.name });
-          try { result = await tool.run(call.arguments as Record<string, unknown>, o.ctx); ok = !result.startsWith('[not done]'); }
-          catch (e) { result = e instanceof ToolError ? `[not done] ${e.message}` : `[not done] It failed: ${(e as Error).message}`; ok = false; }
-        }
+    }
+    // A loop of two or three calls (A,B,A,B): pointed out once; if it goes round once more after that, stopped.
+    let cycleNote = '';
+    if (nudgeCycles) {
+      const times = cycleCount(recent);
+      if (times >= 3 && nudged) {
+        const text = parsed.text || 'I kept going round the same few steps without getting further, so I stopped.';
+        return done({ text, steps, stoppedBy: 'repeat', todos: o.ctx.todos });
       }
-      // A saved password never reaches the model, whichever tool turned it up (passwords.ts).
-      result = redactSecrets(result);
-      if (ok && call.name === 'make_tool') {
+      if (times >= 2 && !nudged) { nudged = true; cycleNote = cycleNudge(times); }
+    }
+    // Several read-only calls in one reply run at the same time; anything that can change something runs one by one.
+    const safe = (c: ToolCall) => { const t = byName.get(repair ? repairCall(c, byName).call.name : c.name); return !!t && PARALLEL_SAFE.has(t.permission); };
+    const ran = parallel && parsed.calls.length > 1 && parsed.calls.every(safe)
+      ? await Promise.all(parsed.calls.map(c => runCall(c, step)))
+      : await (async () => { const out = []; for (const c of parsed.calls) out.push(await runCall(c, step)); return out; })();
+    for (const r of ran) {
+      let { result } = r;
+      if (r.ok && r.call.name === 'make_tool') {
         const fresh = await takeNewTools();
         if (fresh.length) result += ` It is ready now: call ${fresh.join(', ')} in your next step.`;
       }
-      const ms = Date.now() - t0;
       // The command is written down in the Bun command log (core/bun-commands.ts), what the runtime runs by default.
-      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, output: result, ok, ms });
-      steps.push({ tool: call.name, arguments: call.arguments, result: result.slice(0, 2000), ms, ok });
-      turns.push({ role: 'tool', content: cut(result, resultChars) });
+      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: r.call.name, input: r.call.arguments, output: result, ok: r.ok, ms: r.ms, id: r.liveId });
+      steps.push({ tool: r.call.name, arguments: r.call.arguments, result: result.slice(0, 2000), ms: r.ms, ok: r.ok });
+      log.add('tool', { step, tool: r.call.name, arguments: r.call.arguments, ok: r.ok, ms: r.ms, result: result.slice(0, 4000) });
+      turns.push({ role: 'tool', content: fit(result, r.call.name) });
+    }
+    if (cycleNote) turns.push({ role: 'user', content: cycleNote });
+    // ask_user: the job ends with the question; the person's reply is the next message.
+    if (o.ctx.asked) {
+      const asked = o.ctx.asked;
+      o.ctx.asked = undefined;
+      const text = [parsed.text, askedText(asked)].filter(Boolean).join('\n\n');
+      o.onEvent?.({ type: 'answer', step, text });
+      return done({ text, steps, stoppedBy: 'ask', todos: o.ctx.todos });
     }
     squeeze();
     await rePick(turns.slice(-parsed.calls.length || -1).map(t => t.content).join('\n').slice(-1500));

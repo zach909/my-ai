@@ -244,3 +244,47 @@ step limit (`dial:max_steps`, for tasks the owner set no limit on) and the text 
 the model as a line of guidance once it has 3 uses. The owner freezes, unfreezes or resets a learnable with
 `POST /api/self-learn {action: freeze|unfreeze|reset, id}`. Loop plugins (PR #1113) can register their switches the
 same way once that lands.
+
+## Overkill harness (`interface/workbench/harness-max.ts`)
+
+Everything the big coding agents have that this harness did not. `GET /api/workbench/harness` lists every switch and
+whether it is on.
+
+**Always on with the harness** (they only turn a failure into a success; each has an off switch):
+
+| What | Off switch | Does |
+|---|---|---|
+| Call repair | `NEUROCLAW_TOOL_REPAIR=off` | `ReadFile`, `shell`, `str_replace`, a tool server's tool without its prefix, `file_path`/`cmd`/`old_string`, `"5"` for 5, arguments as JSON text: read as the tool and arguments meant. The model is told how its call was read. Unclear names are never guessed. |
+| Parallel reads | `NEUROCLAW_TOOL_PARALLEL=off` | Several read-only calls (read, search, web search, git, calc, the clock) in one reply run at the same time. A reply with anything that changes something runs in order. |
+| Model retries | `NEUROCLAW_AGENT_RETRIES=0` | A model call that throws is tried again twice, backing off (0.5 s, 1 s). |
+| Cycle nudge | `NEUROCLAW_CYCLE_NUDGE=off` | A loop of two or three calls (A,B,A,B) is pointed out once; if it goes round again it is stopped. |
+| Whole results | - | A result cut to fit the context is kept whole, zipped; `unzip_context N` brings it back. |
+
+**Off by default** (they cost prompt room or model turns). `NEUROCLAW_HARNESS_MAX=on` turns all of them on; each has
+its own switch too:
+
+| Switch | Does |
+|---|---|
+| `NEUROCLAW_MAX_TOOLS` | The extra tools below. |
+| `NEUROCLAW_TOOL_SEARCH` | Only the core tools are written out in the prompt; the rest get one line each and the model loads the ones it needs with `tool_search`. Keeps a long tool list small for a small model. |
+| `NEUROCLAW_AGENT_VERIFY` | After using tools, one more turn to check the answer against the tool results before it goes out. |
+| `NEUROCLAW_AGENT_PLAN_FIRST` | The model is told to write its steps with `todo_write` first. |
+| `NEUROCLAW_AGENT_TRANSCRIPT` | Every job written step by step to `<data>/harness/transcripts/*.jsonl`. |
+| `NEUROCLAW_AGENT_MAX_MS` | A time limit for one job (15 minutes with the max switch). When it runs out the model answers with what it has, like the step limit. |
+
+The extra tools: `multi_edit` (several replacements in one file, all or none), `apply_patch` (a unified diff or a
+`*** Begin Patch` patch over many files, adds, moves and deletes; every file is checked before anything is written),
+`notebook_edit` (Jupyter cells), `git` (read-only git without a shell; commit, push, reset and the like are refused),
+`http_request` (any method, headers, body; public addresses only, asks like `web_fetch`), `download_file` (into the
+workspace, up to 50 MB; asks for the fetch and the write), `calc` (exact arithmetic: whole numbers of any size and
+fractions stay exact, no eval), `now` (date and time in any time zone), `think` (a scratchpad), `wait` (up to 300 s),
+`ask_user` (the job ends with one question and its choices; the reply is the next message, or the terminal asks at once),
+`tool_search`. Plan mode gets none of the editing ones.
+**The harness and the loop steps.** The harness learns its own settings the same way: extra guidance lines
+(`harness:guide`, the model adds a line from failed tasks), a note on each tool that has failed (`harness:note:<tool>`),
+how much of a tool result the model reads (`harness:result_chars`), and whether the feature skills pick the tools
+(`harness:pick_tools`). Permissions, approvals, hooks, the autonomy level and its checker are not learnable. Every
+optional step of the runner and brain loop chains (`plugin_manager/loop.ts`) learns whether to run (`loop:<id>`): only
+turns with a verdict count (a turn that threw or wrote nothing, or a reply the owner rated with a 👍, ❤️ or 👎 reaction
+on the newest reply), so a step is never dropped just for being slow. Steps the owner switched off stay off, and the
+step that writes the reply always runs.

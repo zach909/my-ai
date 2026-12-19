@@ -33,6 +33,11 @@
  *        format is picked from the free disk unless given (about 2.0 TB at
  *        mx4, 1.2 TB at q2). Once finished, Kimi is the app's AI.
  *        Stop it any time; run it again and it carries on.
+ *   bun scripts/open-model.mjs net [--rebuild]
+ *        The network Kimi talks through: groups of neurons and the connections
+ *        between them, in <model>/net/net.txt (written on first load). The AI
+ *        runs from that file for every piece; edit it to change how it talks.
+ *        --rebuild writes the built one back. NEUROCLAW_KIMI_NET=off runs the old fixed program.
  *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
  *   bun scripts/open-model.mjs skills                         list net skills
  *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
@@ -372,6 +377,21 @@ if (cmd === 'status') {
   console.log(`wrote ${F.saveFeatureSkills(choice.dir, k.skills, about)}`);
   console.log('NEUROCLAW_FEATURE_SKILLS=on lets them pick the tools (off by default)');
   model.close();
+  process.exit(0);
+} else if (cmd === 'net') {
+  const choice = chosenModel();
+  const { isModelFolder, matrixShape } = await load('text-weights');
+  if (!choice || isModelFolder(choice.dir)) { console.error('the network is for Kimi (get it with: bun scripts/open-model.mjs get)'); process.exit(1); }
+  const { readKimiLinearConfig } = await load('kimi-model');
+  const { loadKimiNet, kimiNetOn } = await load('kimi-net');
+  const c = readKimiLinearConfig(choice.dir);
+  const file = path.join(choice.dir, 'net', 'net.txt');
+  if (args.includes('--rebuild') && existsSync(file)) (await import('node:fs')).rmSync(file);
+  const r = loadKimiNet(choice.dir, { dim: c.dim, layers: c.layers, vocab: matrixShape(choice.dir, 'lm_head.weight')[0], experts: c.experts, expertsUsed: c.expertsUsed, firstDense: c.firstDense, kdaLayers: c.kdaLayers, sharedExperts: c.sharedExperts });
+  const neurons = [...r.net.groups.values()].reduce((a, g) => a + g.size, 0);
+  console.log(`${choice.id}: ${r.net.groups.size} neuron groups (${neurons.toLocaleString()} neurons), ${r.net.lines.length} connections, ${r.note}`);
+  console.log(`file: ${r.file}`);
+  console.log(kimiNetOn() ? 'the AI talks through this network' : 'NEUROCLAW_KIMI_NET=off: the old fixed program talks instead');
   process.exit(0);
 } else if (cmd === 'island-switch') {
   // Each island (expert) of Kimi is a skill: switch one off and the router picks among the rest.

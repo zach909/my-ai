@@ -102,12 +102,13 @@ import { activeProfile, loadProfiles, saveProfiles } from './workbench/dial-prof
 import { activeSkinCss, approveExtension, sharedExtensions, type ExtKind } from './workbench/extensions.js';
 import { feedback as learnFeedback, learnedSummary, setLearned } from './workbench/self-learn.js';
 import { recentRuns as sandboxRuns } from './workbench/sandbox.js';
-import { learnablesFeedback, learnablesSummary, setLearnable } from './workbench/learnables.js';
+import { learnablesFeedback, learnablesSummary, loopFeedback, setLearnable } from './workbench/learnables.js';
 import { makePassword, sharedKeeper } from './workbench/passwords.js';
 import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
 import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { sharedWorkbenchService } from './workbench/service.js';
+import { sharedWakeHub, wakeHooksOn, wakeNotice, WAKE_KINDS, type WakeHook } from './workbench/wake-hooks.js';
 import { openBrain, parallelAiOn, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
@@ -1258,6 +1259,11 @@ ${PACE_CLIENT_JS}
     const list = entry.reactions || [];
     const at = list.indexOf(emoji);
     if (at >= 0) list.splice(at, 1); else list.push(emoji);
+    // Self-learning: a thumbs up or down on the newest reply rates it (/api/self-learn; ignored when learning is off).
+    if (at < 0 && entry.role === 'assistant' && (emoji === '👍' || emoji === '👎' || emoji === '❤️')) {
+      const lastAi = chatHistory.filter((e) => e.role === 'assistant').pop();
+      if (lastAi === entry) fetch('/api/self-learn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'feedback', good: emoji !== '👎' }) }).catch(() => {});
+    }
     entry.reactions = list;
     if (!list.length) delete entry.reactions;
     save();
@@ -1588,7 +1594,7 @@ ${PACE_CLIENT_JS}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0;
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1631,6 +1637,10 @@ ${PACE_CLIENT_JS}
     said.className = 'sr-only';
     said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
+    // The commands it runs while it thinks (agent tools, plugins), played in under the word as they happen.
+    const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
+    div.appendChild(cmds);
+    thinkCmds = cmds;
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
@@ -1640,6 +1650,7 @@ ${PACE_CLIENT_JS}
     chat.removeAttribute('aria-busy');
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
+    if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
@@ -2474,7 +2485,9 @@ export class WebServer {
     }
     // Autonomy (interface/workbench/autonomy.ts): with NEUROCLAW_AUTONOMY=1 (off by default) the agent works through
     // its own agenda every few minutes, as the agent acting on its own; risky tools still wait in the tool gate.
-    if (autonomyOn() && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+    // Wake hooks (interface/workbench/wake-hooks.ts): on unless NEUROCLAW_WAKE_HOOKS=0. They need the loop to run what
+    // they wake it for, so the loop is made for them too; with autonomy off it runs no rounds by itself.
+    if ((autonomyOn() || wakeHooksOn()) && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
       const { getNeuroclawSystem } = await import('../src/index.js');
       const registry = async () => (await getNeuroclawSystem()).pluginRegistry;
       let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
@@ -2486,8 +2499,17 @@ export class WebServer {
         checker: () => sharedSecurityModel(),
         notify: (title, text) => { void registry().then(r => (r.getPluginInstance('notifications') as { show?: (t: string, b: string) => Promise<string> } | undefined)?.show?.(title, text)).catch(() => undefined); },
         senses: async () => pluginSenses(id => registryNow?.getPluginInstance(id))(),
-      });
-      console.log(`[autonomy] on, level ${autonomyLevel()}`);
+      }, { timer: autonomyOn() });
+      if (autonomyOn()) console.log(`[autonomy] on, level ${autonomyLevel()}`);
+      if (wakeHooksOn()) {
+        const hub = sharedWakeHub({
+          wake: (task) => autonomyLoop()?.wake(task.id),
+          onWake: (h, task, why) => { void sharedWorkbenchService().get()?.runHook({ event: 'Wake', tool: h.kind, target: h.id, prompt: task.text.slice(0, 2000), output: why }).catch(() => undefined); },
+        });
+        hub?.start();
+        const n = hub?.list().filter(h => h.on).length ?? 0;
+        if (n) console.log(`[wake hooks] ${n} on`);
+      }
     }
     // Store content lives on its own branch now (store-sync.ts), not with
     // the app's own code -- a plain checkout of this branch does not bring
@@ -2576,7 +2598,7 @@ export class WebServer {
       this.stopMapPrompts = startMapPrompts({
         each: run => this.eachPerson(async () => { if (isOwnerOrAdmin()) await run(); }),
         // Every fire is written to the autonomy log; one the agent planted is dropped while the kill switch is on.
-        deps: async () => ({ act: async m => (triggerFired(m) ? withTimeout(this.runner.generate(m)) : 'Dropped: the kill switch is on.') }),
+        deps: async () => ({ act: async m => { wakeNotice(m); return triggerFired(m) ? withTimeout(this.runner.generate(m)) : 'Dropped: the kill switch is on.'; } }),
       });
     }
     // Same reasoning, same placement: loading every saved extension is
@@ -3636,7 +3658,9 @@ export class WebServer {
       // off keeps nothing open.
       routePlugins.isPublicRoute(pathname, method) ||
       isAmbientRoute(pathname, method) ||
-      isPwaRoute(pathname, method);
+      isPwaRoute(pathname, method) ||
+      // A wake hook's web address: its own secret token is the login (checked in constant time by the hub).
+      (method === 'POST' && /^\/api\/wake\/[a-z0-9-]{1,40}$/.test(pathname));
 
     // Bound remotely with no password set: only the login page answers, and
     // even the things that are normally public stay shut. An instance nobody
@@ -5601,6 +5625,8 @@ export class WebServer {
           this.sendJson(res, { error: 'Missing message field' }, 400);
           return;
         }
+        // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
+        if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
         // Incognito (the chat list's "Incognito" switch): the chat lives in the page's memory only. The reply comes
         // from the open model alone (runner.generateIncognito): no mesh, no learning, no memory, no tools, no
         // activity log, no next-message guess, nothing written. Attachments are refused because uploading writes them.
@@ -5753,11 +5779,78 @@ export class WebServer {
             const r = giveFeedback(kind, body.good === true, { id, text: typeof body.text === 'string' ? body.text : undefined }, a);
             this.sendJson(res, r, r.ok ? 200 : 400); return;
           }
-          case 'accept': case 'dismiss': { const t = answerTask(id, body.action === 'accept'); this.sendJson(res, t ? { task: t } : { error: 'No waiting task with that id.' }, t ? 200 : 404); return; }
+          case 'accept': case 'dismiss': {
+            const t = answerTask(id, body.action === 'accept');
+            // Go starts it now (also when autonomy's own rounds are off but the loop runs for wake hooks).
+            if (t && body.action === 'accept' && t.status === 'pending') void autonomyLoop()?.wake(t.id)?.catch(() => undefined);
+            this.sendJson(res, t ? { task: t } : { error: 'No waiting task with that id.' }, t ? 200 : 404); return;
+          }
           case 'level': { try { this.sendJson(res, { level: setAutonomyLevel(body.level) }); } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); } return; }
-          case 'event': this.sendJson(res, noticeEvent(String(body.text ?? ''))); return;
+          case 'event': wakeNotice(String(body.text ?? '')); this.sendJson(res, noticeEvent(String(body.text ?? ''))); return;
           case 'remove-trigger': { const removed = a.triggers.remove(id); if (removed) a.log.add('removed', id, { id, from: 'owner' }); this.sendJson(res, { removed }); return; }
           default: this.sendJson(res, { error: 'action must be add, accept, dismiss, level, event, remove-trigger, kill, resume, seen or feedback.' }, 400); return;
+        }
+      } catch (err) {
+        this.sendError(res, err);
+      }
+      return;
+    }
+
+    // POST /api/wake/<id>   a webhook wake hook: send its token as X-Wake-Token, Authorization: Bearer, or ?token=.
+    //                       The body (any text or JSON, up to 8 KB) goes to the AI as quoted data. No login needed:
+    //                       the token is the key, so a script, cron job, phone shortcut or CI run can call it.
+    {
+      const wm = method === 'POST' ? /^\/api\/wake\/([a-z0-9-]{1,40})$/.exec(pathname) : null;
+      if (wm) {
+        try {
+          const hub = sharedWakeHub();
+          if (!hub) { this.sendJson(res, { error: 'Wake hooks are not running (NEUROCLAW_WAKE_HOOKS=0, or the app is still starting).' }, 503); return; }
+          const auth = String(req.headers.authorization ?? '');
+          const token = String(req.headers['x-wake-token'] ?? '') || (auth.startsWith('Bearer ') ? auth.slice(7) : '') || (parsedUrl.searchParams.get('token') ?? '');
+          const body = await new Promise<string>((resolve) => {
+            const chunks: Buffer[] = []; let size = 0;
+            req.on('data', (c: Buffer) => { size += c.length; if (size <= 8 * 1024) chunks.push(c); });
+            req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+            req.on('error', () => resolve(''));
+          });
+          const r = hub.webhook(wm[1], token, body);
+          const status = r.why === 'no such webhook' || r.why === 'wrong token' ? 404 : r.fired ? 202 : 429;
+          this.sendJson(res, status === 404 ? { error: 'No such wake hook, or the wrong token.' } : { fired: r.fired, why: r.why, task: r.task?.id ?? null }, status);
+        } catch (err) { this.sendError(res, err); }
+        return;
+      }
+    }
+
+    // /api/wake-hooks — the hooks that wake the AI (interface/workbench/wake-hooks.ts). Owner or admin only.
+    //   GET                                            { on, running, kinds, hooks }
+    //   POST { action: "add", kind, prompt, ... }      a new hook (a webhook's token comes back once, here)
+    //   POST { action: "on" | "off" | "approve" | "remove" | "fire" | "token", id }
+    //   POST { action: "edit", id, prompt?, cooldown_s?, per_day? }
+    if (pathname === '/api/wake-hooks') {
+      try {
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can manage wake hooks.' }, 403); return; }
+        const hub = sharedWakeHub();
+        if (method === 'GET') {
+          this.sendJson(res, { on: wakeHooksOn(), running: !!hub?.running, kinds: WAKE_KINDS, hooks: (hub?.list() ?? []).map(h => hub!.view(h)) });
+          return;
+        }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        if (!hub) { this.sendJson(res, { error: 'Wake hooks are not running (NEUROCLAW_WAKE_HOOKS=0, or the app is still starting).' }, 503); return; }
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as Record<string, unknown>;
+        const id = typeof body.id === 'string' ? body.id : '';
+        const one = (h: WakeHook | null) => { if (h) this.sendJson(res, { hook: hub.view(h) }); else this.sendJson(res, { error: 'No wake hook with that id.' }, 404); };
+        switch (body.action) {
+          case 'add': {
+            try { const h = hub.add(body, 'owner'); this.sendJson(res, { hook: hub.view(h), ...(h.token ? { token: h.token, url: `/api/wake/${h.id}` } : {}) }); } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); }
+            return;
+          }
+          case 'on': case 'off': one(hub.set(id, { on: body.action === 'on' })); return;
+          case 'approve': one(hub.set(id, { approved: true, on: true })); return;
+          case 'edit': one(hub.set(id, { prompt: typeof body.prompt === 'string' ? body.prompt : undefined, cooldown_s: body.cooldown_s as number, per_day: body.per_day as number })); return;
+          case 'remove': this.sendJson(res, { removed: hub.remove(id, 'owner') }); return;
+          case 'token': { const h = hub.get(id); this.sendJson(res, h?.token ? { token: h.token, url: `/api/wake/${h.id}` } : { error: 'Not a webhook hook.' }, h?.token ? 200 : 404); return; }
+          case 'fire': { const r = hub.fire(id, 'the owner pressed Test'); this.sendJson(res, { fired: r.fired, why: r.why, task: r.task?.id ?? null }, r.fired ? 200 : 409); return; }
+          default: this.sendJson(res, { error: 'action must be add, on, off, approve, edit, remove, token or fire.' }, 400); return;
         }
       } catch (err) {
         this.sendError(res, err);
@@ -5813,7 +5906,7 @@ export class WebServer {
         if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
         if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can change what the AI learned.' }, 403); return; }
         const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; kind?: unknown; name?: unknown; good?: unknown };
-        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good) }); return; }
+        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good), loop: await loopFeedback(good) }); return; }
         if (body.action === 'freeze' || body.action === 'unfreeze' || body.action === 'reset') {
           const id = typeof (body as { id?: unknown }).id === 'string' ? String((body as { id?: unknown }).id) : '';
           const ok = !!id && setLearnable(id, body.action);
@@ -8033,10 +8126,16 @@ export class WebServer {
     // NEUROCLAW_ZIP_LOOP=on; core/runtime.ts) and the last commands it ran, as text (core/bun-commands.ts).
     if (pathname === '/api/bun-commands' && method === 'GET') {
       const { runtime } = await import('../models && skills/core/runtime.js');
-      const { sharedBunCommands, commandLine } = await import('../models && skills/core/bun-commands.js');
+      const { sharedBunCommands, commandLine, commandIcon, commandGlyph } = await import('../models && skills/core/bun-commands.js');
       const n = Math.max(1, Math.min(64, Number(parsedUrl.searchParams.get('n')) || 20));
-      const commands = sharedBunCommands().recent(n);
-      this.sendJson(res, { runtime: runtime(), commands, lines: commands.map(commandLine) });
+      // ?since=<ms>: only commands started at or after then (the thinking pop-ups ask for the ones of this turn).
+      const since = Number(parsedUrl.searchParams.get('since')) || 0;
+      const log = sharedBunCommands();
+      const commands = log.recent(n).filter((c) => !since || c.at - (c.ms ?? 0) >= since - 1000);
+      // running: the commands going on right now (agent tools, plugins). Each command has its emoji (icon) and its
+      // drawn icon (glyph, interface/command-icons.ts) for the pop-ups.
+      const running = log.running().filter((c) => !since || c.at >= since - 1000).map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) }));
+      this.sendJson(res, { runtime: runtime(), commands: commands.map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) })), running, lines: commands.map(commandLine) });
       return;
     }
 

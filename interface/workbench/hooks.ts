@@ -6,7 +6,9 @@
  *   { "hooks": { "PreToolUse": [ { "matcher": "edit|write", "hooks": [ { "command": "./check.sh", "timeout": 10 } ] } ] },
  *     "formatters": [ { "extensions": [".ts", ".js"], "command": ["myfmt", "--write", "{file}"] } ] }
  *
- * Events: SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop.
+ * Events: SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop, and the autonomy ones:
+ * Wake (a wake hook woke the AI), TaskStart, TaskDone, TaskFailed (a task it runs on its own; see wake-hooks.ts).
+ * Every event also reaches the "lifecycle" wake hooks (onHookEvent), so any of them can wake the AI.
  * A hook gets one JSON object on stdin. Exit 0 carries on; exit 2 blocks (its stderr is the reason, and for
  * PreToolUse the tool does not run); any other exit is a warning that does not block.
  * A matcher is a `|`-separated list of tool names with `*` wildcards; absent or `*` matches everything.
@@ -21,7 +23,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { globMatch } from './text-utils.js';
 
-export const HOOK_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop'] as const;
+export const HOOK_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'Wake', 'TaskStart', 'TaskDone', 'TaskFailed'] as const;
 export type HookEvent = typeof HOOK_EVENTS[number];
 
 export interface HookCommand { command: string; timeout?: number; env?: string[] }
@@ -33,6 +35,15 @@ export interface HookConfig {
 }
 
 export interface HookPayload { event: HookEvent; tool?: string; target?: string; input?: unknown; output?: string; prompt?: string; session?: string; cwd: string }
+
+/** Everything that listens to every hook event in this process (the wake hooks' "lifecycle" kind). */
+type HookListener = (payload: Omit<HookPayload, 'cwd'>) => void;
+const listeners = new Set<HookListener>();
+/** Hear every hook event, configured or not. Returns the way to stop listening. A listener never blocks or throws. */
+export function onHookEvent(fn: HookListener): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
+export function emitHookEvent(payload: Omit<HookPayload, 'cwd'>): void {
+  for (const fn of listeners) { try { fn(payload); } catch { /* a listener that fails is skipped */ } }
+}
 
 export interface HookOutcome {
   blocked: boolean;
@@ -129,6 +140,7 @@ export class HookRunner {
 
   async run(payload: Omit<HookPayload, 'cwd'>): Promise<HookOutcome> {
     const outcome: HookOutcome = { blocked: false, warnings: [], notes: [], ran: 0 };
+    emitHookEvent(payload);
     const body = JSON.stringify({ ...payload, cwd: this.cwd });
     for (const group of this.config.hooks?.[payload.event] ?? []) {
       if (!matcherMatches(group.matcher, payload.tool)) continue;
