@@ -31,6 +31,7 @@ import { chooserEnabled, routeMessage, type Route } from "../models && skills/co
 import { agentToolsOn } from "./workbench/agent-executor.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { sharedToolZip } from "../models && skills/core/tool-zip.js";
+import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 import { configFile } from "./platform/app-paths.js";
 
@@ -112,7 +113,9 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
         const intent = s.thorns?.intent.intent ?? "";
         const result = await host.pluginRegistry.dispatch(s.request, intent);
         if (result == null) return;
-        // The plugin's input (the message) and its answer go into the Zip Loop's plugins/ folder (core/tool-zip.ts).
+        // The plugin's input (the message) and its answer are a Bun command (core/bun-commands.ts); with the Zip Loop on
+        // (NEUROCLAW_ZIP_LOOP=on) they also go into its plugins/ folder (core/tool-zip.ts).
+        sharedBunCommands().record({ plugin: "dispatch", command: intent || "message", input: s.prompt, output: String(result), ok: true });
         sharedToolZip().record({ plugin: "dispatch", tool: intent || "message", input: s.prompt, response: String(result), ok: true });
         host.emit("plugin-response", { intent, result });
         s.remember = false;

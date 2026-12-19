@@ -13,10 +13,10 @@ import { LoopChain, loopOffFromEnv, type LoopTraceEntry } from "../plugin_manage
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
-import { setToolZipRedactor, sharedToolZip } from "../models && skills/core/tool-zip.js";
-import { setBunCommandRedactor, sharedBunCommands } from "../models && skills/core/bun-commands.js";
+import { setToolZipRedactor } from "../models && skills/core/tool-zip.js";
+import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { redactSecrets } from "./workbench/passwords.js";
-import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
+import type { AutoRouteContext, AutoRouteRequest, RouteSummary } from "../models && skills/core/auto-route.js";
 
 /** Auto routing for one message: the switches, and where to report what it decided (per call, so two chats never share a result). */
 export interface AutoRouteCall {
@@ -156,41 +156,6 @@ export class NeuroclawRunner extends EventEmitter {
     const parts = !!opts?.request?.trim();
     // What the tool harness did and where the chooser sent it are per turn: a turn must not show the last one's.
     this.llm.lastToolRun = null;
-
-    // Section 4.1/7: every real prompt also feeds the continuous output
-    // loop's own queue -- "the model never stopped and was autonomous and
-    // never forgot the context as new prompts were added" is what
-    // injectInput() is *for*; before this it was only ever a public method
-    // nothing actually called, so the loop (once started) just ticked on
-    // the mesh's own recurrent dynamics with no real user input reaching
-    // it at all.
-    this.injectInput(request, 'user');
-
-    // Run THORNS analysis first to determine intent. Intent detection and
-    // plugin routing always use the raw prompt, so recalled memory never
-    // distorts which capability handles the request.
-    const thornsOut = await this.llm.thinkAbout(request);
-    this.emit('thought', thornsOut);
-
-    // Try plugin dispatch: active plugins get first chance at the intent. Not with the agent tool harness on and the
-    // model ready: then the model reads every message first and uses a plugin only when it chooses to (use_plugin),
-    // so a plugin that matched a word no longer takes an ordinary message ("write a poem") away from it.
-    const harness = agentToolsOn() && openBrain().ready;
-    const pluginResult = harness ? null : await this.pluginRegistry.dispatch(request, thornsOut.intent.intent);
-    if (pluginResult != null) {
-      // The plugin's input (the message) and its answer are a Bun command (core/bun-commands.ts); with the Zip Loop on
-      // (NEUROCLAW_ZIP_LOOP=on) they also go into its plugins/ folder (core/tool-zip.ts).
-      sharedBunCommands().record({ plugin: 'dispatch', command: thornsOut.intent.intent || 'message', input: prompt, output: String(pluginResult), ok: true });
-      sharedToolZip().record({ plugin: 'dispatch', tool: thornsOut.intent.intent || 'message', input: prompt, response: String(pluginResult), ok: true });
-      this.emit('plugin-response', { intent: thornsOut.intent.intent, result: pluginResult });
-      return `[Plugin] ${pluginResult}`;
-    }
-
-    // Optional chooser (NEUROCLAW_CHOOSER=1, see models && skills/core/engine-router.ts):
-    // reads this device (memory, load, speed, battery) and the size of the job,
-    // and may hand a big one to a bigger computer this device may borrow. If it
-    // does not, or that computer fails, this device answers below exactly as
-    // before, so turning it on can only add an answerer, never remove one.
     this.lastRoute = null;
     // Every step from here on is a loop plugin (interface/runner-plugins.ts): listen, THORNS, tool plugins, auto
     // route, chooser, brain, remember. `this.plugins` lists them, turns them on and off, and takes new ones.
