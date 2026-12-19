@@ -20,6 +20,7 @@ import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
+import { sharedBunCommands } from "./core/bun-commands.js";
 import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -368,6 +369,10 @@ export class NeuroclawLLM {
         this.lastOpenModelRun = null;
         const openReply = options.useOpenModel === false ? null : await this.openModelReply(prompt, options);
         const oneBrainPrompt = prompt.length > ONE_BRAIN_PROMPT_CHAR_CAP ? prompt.slice(0, ONE_BRAIN_PROMPT_CHAR_CAP) : prompt;
+        // Bun commands are the default runtime (core/runtime.ts, owner 2026-12-18): with the open model answering,
+        // nothing goes through the doorway unless NEUROCLAW_ZIP_LOOP=on. Only while the open model is not ready
+        // (or is turned off) does the mesh write the reply through it, on either runtime: it is the mesh's only way
+        // to say anything, and the skills grafted into it at boot answer that way.
         const zip = openReply !== null ? null : new ZipLoopInterface(this.brain.getHyper(), zipLoopIdsFor(this.brain.getHyper()));
         // The applicable prompting skills go in WITH the prompt, each in its
         // own prompting-skills/<name>/ folder -- the same shape
@@ -411,7 +416,7 @@ export class NeuroclawLLM {
             const watch = new ZipLoopInterface(this.brain.getHyper(), zipLoopIdsFor(this.brain.getHyper()));
             await runUntilStoppedAsync(watch, { files: zipFiles }, { quietTicks: 8, maxTicks: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
         }
-        const oneBrainRun = openReply !== null ? { tree: null } : await runUntilStoppedAsync(zip, { files: zipFiles }, {
+        const oneBrainRun = zip === null ? { tree: null } : await runUntilStoppedAsync(zip, { files: zipFiles }, {
             quietTicks: 32,
             maxTicks: GENERATE_MAX_TICKS,
             // An absolute wall-clock cutoff, for callers that must answer in
@@ -642,9 +647,11 @@ export class NeuroclawLLM {
                 const looped = await this.toolLoop({ system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1536 : 1024, effort: typeof options.effort === "number" ? options.effort : null, questions: typeof options.questions === "number" ? options.questions : null });
                 if (looped && looped.text.trim()) {
                     this.lastToolRun = looped.result;
-                    // Each tool call's input and response go into the Zip Loop's plugins/ folder (core/tool-zip.ts).
+                    // Each tool call is a Bun command, written down as text (core/bun-commands.ts); with the Zip Loop on
+                    // (NEUROCLAW_ZIP_LOOP=on) its input and response also go into the archive's plugins/ folder (core/tool-zip.ts).
                     for (const st of looped.result?.steps ?? []) {
                         const where = pluginOf(st.tool, st.arguments);
+                        sharedBunCommands().record({ plugin: where.plugin, command: where.tool, input: st.arguments, output: st.result, ok: st.ok, ms: st.ms });
                         sharedToolZip().record({ plugin: where.plugin, tool: where.tool, input: st.arguments, response: st.result, ok: st.ok });
                     }
                     brain.noticeTurn?.(String(prompt), looped.text.trim());
