@@ -859,3 +859,37 @@ test('several AIs writing at once on one Kimi write exactly what each writes alo
     } finally { m.close(); }
   }
 });
+
+test('the Neurons dial shrinks the running Kimi by time: fewer islands a piece, then whole again (pace.ts)', async () => {
+  const dir = path.join(work, 'q8');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  try {
+    const whole = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1 });
+    // no time asked: the same reply as before, measured
+    const same = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1, paceMs: null });
+    assert.equal(same.text, whole.text);
+    assert.equal(same.pace.islandsFull, 2);
+    assert.equal(same.pace.islandsAvg, 2);
+    assert.equal(same.pace.targetMs, null);
+    assert.ok(same.pace.canShrink);
+    assert.ok(same.pace.totalMs >= 0 && same.pace.firstPieceMs >= 0);
+    // as fast as it goes: one island a piece
+    const fast = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1, paceMs: 0 });
+    assert.equal(fast.pace.islandsAvg, 1);
+    assert.equal(fast.pace.targetMs, 0);
+    // a shrunk reply really runs another (smaller) network: its scores differ from the whole one
+    let fewer = 0;
+    const realIslands = model['islands'].bind(model);
+    model['islandsNow'] = 1;
+    const shrunk = model.logitsAfter(ids);
+    model['islandsNow'] = null;
+    const full = model.logitsAfter(ids);
+    for (let i = 0; i < full.length; i++) if (Math.abs(full[i] - shrunk[i]) > 1e-6) fewer++;
+    assert.ok(fewer > 0, 'one island a piece changes the scores');
+    assert.ok(realIslands);
+    // and afterwards it is whole again
+    const again = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1 });
+    assert.equal(again.text, whole.text);
+    assert.equal(again.pace.islandsAvg, 2);
+  } finally { model.close(); }
+});

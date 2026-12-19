@@ -22,6 +22,7 @@ import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { sharedBunCommands } from "./core/bun-commands.js";
 import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
 import { PluginHub } from "../plugin_manager/kinds.js";
@@ -559,6 +560,8 @@ export class NeuroclawLLM {
         try {
             const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
+                // The Neurons dial below 50, or Instant, is a time to keep to: the AI shrinks as much as that needs (pace.ts).
+                paceMs: paceTarget(typeof options.neurons === "number" ? options.neurons : null, options.instant === true),
                 ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}),
                 // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),

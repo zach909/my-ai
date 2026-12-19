@@ -172,6 +172,8 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
             ...(s.promptingSkills && s.promptingSkills.length ? { promptingSkills: s.promptingSkills } : {}),
             // Neurons (how confident to act) is its own Zip Loop input beside the prompt.
             ...(typeof s.neurons === "number" ? { neurons: s.neurons } : {}),
+            // Instant: as fast as it goes. With the dial below 50 it sets the time the open model keeps to (pace.ts).
+            ...(s.autoCall?.request?.instant === true ? { instant: true } : {}),
             // Effort (how hard to try) is the next input beside it, on its own port.
             ...(typeof s.sendEffort === "number" ? { effort: s.sendEffort } : {}),
             // Questions (how often to ask when unsure) is the third, on Port 9.

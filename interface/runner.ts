@@ -201,6 +201,8 @@ export class NeuroclawRunner extends EventEmitter {
 
   /** What the agent tool harness did for the last generate() (its tool steps and texting actions), or null. */
   lastToolRun(): NeuroclawLLM['lastToolRun'] { return this.llm.lastToolRun; }
+  /** What the open model's last reply measured against the Neurons dial's time (core/open-model/pace.ts), or null. */
+  lastPace(): NonNullable<NeuroclawLLM['lastOpenModelRun']>['pace'] | null { return this.llm.lastOpenModelRun?.pace ?? null; }
 
   async start(): Promise<void> {
     if (this.running) return;
