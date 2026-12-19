@@ -98,6 +98,9 @@ import { hasChatActions, ideasFor } from './workbench/chat-tools.js';
 import { answerTask, autonomyLevel, autonomyOn, autonomyState, giveFeedback, killAutonomy, markSeen, noticeEvent, resumeAutonomy, setAutonomyLevel, sharedAutonomy, teachWatcher, triggerFired, unseenCount } from './workbench/autonomy.js';
 import { activeProfile, loadProfiles, saveProfiles } from './workbench/dial-profiles.js';
 import { activeSkinCss, approveExtension, sharedExtensions, type ExtKind } from './workbench/extensions.js';
+import { feedback as learnFeedback, learnedSummary, setLearned } from './workbench/self-learn.js';
+import { recentRuns as sandboxRuns } from './workbench/sandbox.js';
+import { learnablesFeedback, learnablesSummary, setLearnable } from './workbench/learnables.js';
 import { makePassword, sharedKeeper } from './workbench/passwords.js';
 import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
@@ -5750,6 +5753,34 @@ export class WebServer {
           case 'use-skin': { try { ext.useSkin(name && name !== 'house' ? name : null); this.sendJson(res, { skin: ext.activeSkinName() }); } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); } return; }
           default: this.sendJson(res, { error: 'action must be approve, on, off, remove or use-skin.' }, 400); return;
         }
+      } catch (err) { this.sendError(res, err); }
+      return;
+    }
+
+    // /api/self-learn — what the AI learned itself (self-learn.ts) and the sandbox's runs (sandbox.ts).
+    //   GET                                                     { sandbox, plugins, skills, net, learnables, runs }
+    //   POST { action: "on" | "off" | "remove", kind: "plugin" | "skill", name }   (owner or admin)
+    //        | { action: "freeze" | "unfreeze" | "reset", id }   a learnable (learnables.ts: dials, made tools ...)
+    //        | { action: "feedback", good: true | false }         thumbs on the last task, for what it used
+    if (pathname === '/api/self-learn') {
+      try {
+        if (method === 'GET') { this.sendJson(res, { ...learnedSummary(), learnables: learnablesSummary(), runs: sandboxRuns(30) }); return; }
+        if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can change what the AI learned.' }, 403); return; }
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; kind?: unknown; name?: unknown; good?: unknown };
+        if (body.action === 'feedback') { const good = body.good === true; this.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good) }); return; }
+        if (body.action === 'freeze' || body.action === 'unfreeze' || body.action === 'reset') {
+          const id = typeof (body as { id?: unknown }).id === 'string' ? String((body as { id?: unknown }).id) : '';
+          const ok = !!id && setLearnable(id, body.action);
+          this.sendJson(res, { ok }, ok ? 200 : 404);
+          return;
+        }
+        const kind = body.kind === 'plugin' || body.kind === 'skill' ? body.kind : null;
+        const action = body.action === 'on' || body.action === 'off' || body.action === 'remove' ? body.action : null;
+        if (!kind || !action || typeof body.name !== 'string') { this.sendJson(res, { error: 'Give action (on, off, remove or feedback), kind (plugin or skill) and name.' }, 400); return; }
+        const ok = setLearned(kind, body.name, action);
+        if (ok) { try { sharedAutonomy().log.add('answered', `${action === 'remove' ? 'removed' : `turned ${action}`} the learned ${kind} ${body.name}`, { from: 'owner' }); } catch { /* best effort */ } }
+        this.sendJson(res, { ok }, ok ? 200 : 404);
       } catch (err) { this.sendError(res, err); }
       return;
     }
