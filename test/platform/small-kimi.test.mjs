@@ -859,3 +859,72 @@ test('several AIs writing at once on one Kimi write exactly what each writes alo
     } finally { m.close(); }
   }
 });
+
+const { buildKimiNet, netToText, netFromText } = await import(dist('models && skills/core/open-model/kimi-net.js'));
+
+/** A model with the reply path run as a network (net.txt) or as the fixed program (NEUROCLAW_KIMI_NET=off). */
+function loadAs(dir, net, opts = {}) {
+  const before = process.env.NEUROCLAW_KIMI_NET;
+  process.env.NEUROCLAW_KIMI_NET = net ? 'on' : 'off';
+  try { return new KimiLinearModel(dir, { threads: 1, cacheMB: 0, ...opts }); }
+  finally { if (before === undefined) delete process.env.NEUROCLAW_KIMI_NET; else process.env.NEUROCLAW_KIMI_NET = before; }
+}
+
+test('Kimi run as a network (net.txt) writes exactly what the fixed program wrote, bit for bit, on both model kinds', async () => {
+  for (const dir of [path.join(work, 'q8'), path.join(work, 'linear')]) {
+    rmSync(path.join(dir, 'net'), { recursive: true, force: true });
+    const asNet = loadAs(dir, true), fixed = loadAs(dir, false);
+    try {
+      assert.ok(asNet.net && !fixed.net);
+      assert.equal(asNet.netNote, 'built');
+      assert.ok(readFileSync(path.join(dir, 'net', 'net.txt'), 'utf8').includes('words <= read final'), 'the network is written out to open');
+      for (const chunk of [32, 5, 1]) assert.deepEqual(Array.from(asNet.logitsAfter(ids, chunk)), Array.from(fixed.logitsAfter(ids, chunk)), `${path.basename(dir)} chunk ${chunk}`);
+      assert.deepEqual(asNet.score(ids), fixed.score(ids));
+      assert.deepEqual(asNet.hiddenStates(ids.slice(0, 6)).map((h) => Array.from(h)), fixed.hiddenStates(ids.slice(0, 6)).map((h) => Array.from(h)));
+      assert.deepEqual(asNet.hiddenStatesAfter(ids.slice(0, 4), ids.slice(4), 2).map((h) => Array.from(h)), fixed.hiddenStatesAfter(ids.slice(0, 4), ids.slice(4), 2).map((h) => Array.from(h)), 'stopping after 2 layers');
+      for (const o of [{ maxTokens: 8, temperature: 0 }, { maxTokens: 8, temperature: 0.9, seed: 11 }]) {
+        const a = asNet.generate(ids, o), b = fixed.generate(ids, o);
+        assert.equal(a.text, b.text);
+        assert.equal(a.newTokens, b.newTokens);
+      }
+      const prompts = [ids, ids.slice(2, 7)], opts = prompts.map((_, i) => ({ maxTokens: 5, temperature: 0.8, seed: 5 + i }));
+      assert.deepEqual(asNet.generateMany(prompts, opts).map((r) => r.text), fixed.generateMany(prompts, opts).map((r) => r.text), 'several AIs at once');
+      asNet.setMemory([5, 61, 18]); fixed.setMemory([5, 61, 18]);
+      assert.equal(asNet.generate(ids, { maxTokens: 6, temperature: 0 }).text, fixed.generate(ids, { maxTokens: 6, temperature: 0 }).text, 'from the memory snapshot');
+    } finally { asNet.close(); fixed.close(); }
+  }
+});
+
+test('the network file is what the AI runs: an edit changes how it talks, a broken file falls back to the built one', async () => {
+  const dir = path.join(work, 'q8'), file = path.join(dir, 'net', 'net.txt');
+  rmSync(path.join(dir, 'net'), { recursive: true, force: true });
+  const built = loadAs(dir, true);
+  const base = Array.from(built.logitsAfter(ids));
+  built.close();
+  const text = readFileSync(file, 'utf8');
+  const shape = { dim: C.hidden_size, layers: C.num_hidden_layers, vocab: C.vocab_size, experts: C.n_routed_experts, expertsUsed: C.num_experts_per_tok, firstDense: 1, kdaLayers: new Set(), sharedExperts: 1 };
+  assert.equal(netToText(netFromText(text, shape)), text, 'reads back as written');
+  assert.equal(netToText(buildKimiNet(shape)), text);
+  // skip layer 2's islands: its stream is just what came out of attention
+  writeFileSync(file, text.replace('stream.3 <= add mid.2 ff.2', 'stream.3 <= add mid.2'));
+  const edited = loadAs(dir, true);
+  try {
+    assert.equal(edited.netNote, 'from net.txt');
+    assert.notDeepEqual(Array.from(edited.logitsAfter(ids)), base, 'the edit changed the scores');
+  } finally { edited.close(); }
+  // greedy choose line wins over the chat's temperature
+  writeFileSync(file, text.replace('word <= choose words', 'word <= choose words temperature=0'));
+  const greedy = loadAs(dir, true), fixed = loadAs(dir, false);
+  try {
+    assert.equal(greedy.generate(ids, { maxTokens: 6, temperature: 1.5, seed: 9 }).text, fixed.generate(ids, { maxTokens: 6, temperature: 0 }).text);
+  } finally { greedy.close(); fixed.close(); }
+  for (const broken of [text.replace('mid.0 <= add stream.0 att.0', 'mid.0 <= add stream.0 att.9'), text.replace('words <= read final', ''), text + 'x <= dense ffin.1 layer=1\n']) {
+    writeFileSync(file, broken);
+    const m = loadAs(dir, true);
+    try {
+      assert.match(m.netNote, /net\.txt not used/);
+      assert.deepEqual(Array.from(m.logitsAfter(ids)), base, 'runs the built network');
+    } finally { m.close(); }
+  }
+  rmSync(path.join(dir, 'net'), { recursive: true, force: true });
+});
