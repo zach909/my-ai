@@ -57,6 +57,7 @@
  * CORONA_HIVES_FILE).
  */
 
+import { runAsAi } from "./ai-lane.js";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeJsonAtomic } from "./atomic-write.js";
@@ -502,7 +503,8 @@ async function safeThink(deps: HiveDeps, agent: HiveAgentRecord, prompt: string)
   const key = `${fileOf(deps)}|${agent.id}`;
   thinking.set(key, (thinking.get(key) ?? 0) + 1);
   try {
-    return String((await deps.think(agent, prompt)) ?? "");
+    // As this agent: with NEUROCLAW_PARALLEL_AI=on the open model writes for every agent thinking now in one batch.
+    return String((await runAsAi(agent.name, () => deps.think(agent, prompt))) ?? "");
   } catch {
     return "";
   } finally {

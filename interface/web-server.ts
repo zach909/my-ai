@@ -102,7 +102,7 @@ import { improveHarness, type ImproveResult } from './workbench/self-improve.js'
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
 import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { sharedWorkbenchService } from './workbench/service.js';
-import { openBrain, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
+import { openBrain, parallelAiOn, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
   STORE_KIND_LABELS,
@@ -5255,6 +5255,14 @@ export class WebServer {
     // each gets its own sphere and shoggoth. Names and whether the hive is working, nothing more.
     if (pathname === '/api/hive-agents' && method === 'GET') {
       this.sendJson(res, { agents: hiveAgentsOverview() });
+      return;
+    }
+
+    // GET /api/ai-activity — every AI the open model is writing for right now (a hive agent's name, or "chat"),
+    // how far along it is, and how many write together in one batch (NEUROCLAW_PARALLEL_AI=on). One thinking shape each.
+    if (pathname === '/api/ai-activity' && method === 'GET') {
+      const brain = openBrain();
+      this.sendJson(res, { parallel: parallelAiOn(), ais: brain.activity() });
       return;
     }
 

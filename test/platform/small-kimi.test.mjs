@@ -839,3 +839,23 @@ test('the research skill: a neuron on Kimi’s state says when to look a questio
   rmSync(path.dirname(f), { recursive: true, force: true });
   model.close();
 });
+
+test('several AIs writing at once on one Kimi write exactly what each writes alone, from its memory too (batch-decode.ts)', async () => {
+  const prompts = [ids, ids.slice(0, 5), [12, 99, 200], ids.slice(3)];
+  const greedy = prompts.map(() => ({ maxTokens: 6, temperature: 0 }));
+  const sampled = prompts.map((_, i) => ({ maxTokens: 5, temperature: 0.9, seed: 3 + i }));
+  for (const dir of [path.join(work, 'q8'), path.join(work, 'linear')]) {
+    const m = new KimiLinearModel(dir, { threads: 2, cacheMB: 0 });
+    try {
+      for (const memory of [[], [5, 61, 18, 40]]) {
+        m.setMemory(memory);
+        for (const opts of [greedy, sampled]) {
+          const alone = prompts.map((p, i) => m.generate(p, opts[i]));
+          const many = m.generateMany(prompts, opts);
+          assert.deepEqual(many.map((r) => r.text), alone.map((r) => r.text), `${path.basename(dir)} memory ${memory.length}`);
+        }
+      }
+      m.setMemory([]);
+    } finally { m.close(); }
+  }
+});
