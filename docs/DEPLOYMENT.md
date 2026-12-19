@@ -36,7 +36,7 @@ A single `web` service on `node:22-slim` with the repo bind-mounted at `/app`. F
 ## Production server
 
 ```bash
-npm run server
+npm run RSI
 ```
 
 `scripts/server.mjs` builds and starts the production backend, prints a read-only startup resource diagnostic and an update check, and launches the autonomous background agents alongside it (self-improvement loop, skill-creation agent, skill-drill agent, conversation-learning agent, peer-sync listener). All of them are torn down together when the server exits.
@@ -60,7 +60,7 @@ After=network.target
 Type=simple
 User=YOUR_USER
 WorkingDirectory=/path/to/repo
-ExecStart=/usr/bin/npm run server
+ExecStart=/usr/bin/npm run RSI
 Restart=on-failure
 RestartSec=10
 

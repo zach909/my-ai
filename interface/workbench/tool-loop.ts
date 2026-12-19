@@ -260,6 +260,8 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       }
       const tool = byName.get(call.name);
       const t0 = Date.now();
+      // Shown as running in the thinking pop-ups (GET /api/bun-commands -> running) until it is recorded below.
+      const liveId = sharedBunCommands().begin({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, at: t0 });
       let result: string, ok = true;
       if (!tool) {
         result = `There is no tool called "${call.name}". The tools are: ${[...byName.keys()].join(', ')}.`;
@@ -281,7 +283,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       }
       const ms = Date.now() - t0;
       // The command is written down in the Bun command log (core/bun-commands.ts), what the runtime runs by default.
-      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, output: result, ok, ms });
+      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, output: result, ok, ms, id: liveId });
       steps.push({ tool: call.name, arguments: call.arguments, result: result.slice(0, 2000), ms, ok });
       turns.push({ role: 'tool', content: cut(result, resultChars) });
     }
