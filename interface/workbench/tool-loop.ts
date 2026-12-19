@@ -292,11 +292,13 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   };
 
   /** One call run: repaired, checked, run, its result cleaned. Never throws. */
-  const runCall = async (call: ToolCall, step: number): Promise<{ call: ToolCall; result: string; ok: boolean; ms: number }> => {
+  const runCall = async (call: ToolCall, step: number): Promise<{ call: ToolCall; result: string; ok: boolean; ms: number; liveId: number }> => {
     let note = '';
     if (repair) { const r = repairCall(call, byName); call = r.call; note = r.note; }
     const tool = byName.get(call.name);
     const t0 = Date.now();
+    // Shown as running in the thinking pop-ups (GET /api/bun-commands -> running) until it is recorded below.
+    const liveId = sharedBunCommands().begin({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, at: t0 });
     let result: string, ok = true;
     if (!tool) {
       result = `There is no tool called "${call.name}". The tools are: ${[...byName.keys()].join(', ')}.`;
@@ -313,7 +315,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     if (note) result = `${note}\n${result}`;
     // A saved password never reaches the model, whichever tool turned it up (passwords.ts).
     result = redactSecrets(result);
-    return { call, result, ok, ms: Date.now() - t0 };
+    return { call, result, ok, ms: Date.now() - t0, liveId };
   };
 
   /** A result too long for the context is cut, but kept whole (zipped) so unzip_context can bring it back. */
@@ -382,22 +384,6 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       if (times >= 3 && nudged) {
         const text = parsed.text || 'I kept going round the same few steps without getting further, so I stopped.';
         return done({ text, steps, stoppedBy: 'repeat', todos: o.ctx.todos });
-      const tool = byName.get(call.name);
-      const t0 = Date.now();
-      // Shown as running in the thinking pop-ups (GET /api/bun-commands -> running) until it is recorded below.
-      const liveId = sharedBunCommands().begin({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, at: t0 });
-      let result: string, ok = true;
-      if (!tool) {
-        result = `There is no tool called "${call.name}". The tools are: ${[...byName.keys()].join(', ')}.`;
-        ok = false;
-      } else {
-        const problem = checkArgs(tool, call.arguments);
-        if (problem) { result = `Wrong arguments for ${tool.name}: ${problem}`; ok = false; }
-        else {
-          o.onEvent?.({ type: 'tool', step, tool: tool.name });
-          try { result = await tool.run(call.arguments as Record<string, unknown>, o.ctx); ok = !result.startsWith('[not done]'); }
-          catch (e) { result = e instanceof ToolError ? `[not done] ${e.message}` : `[not done] It failed: ${(e as Error).message}`; ok = false; }
-        }
       }
       if (times >= 2 && !nudged) { nudged = true; cycleNote = cycleNudge(times); }
     }
@@ -413,7 +399,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
         if (fresh.length) result += ` It is ready now: call ${fresh.join(', ')} in your next step.`;
       }
       // The command is written down in the Bun command log (core/bun-commands.ts), what the runtime runs by default.
-      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: r.call.name, input: r.call.arguments, output: result, ok: r.ok, ms: r.ms });
+      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: r.call.name, input: r.call.arguments, output: result, ok: r.ok, ms: r.ms, id: r.liveId });
       steps.push({ tool: r.call.name, arguments: r.call.arguments, result: result.slice(0, 2000), ms: r.ms, ok: r.ok });
       log.add('tool', { step, tool: r.call.name, arguments: r.call.arguments, ok: r.ok, ms: r.ms, result: result.slice(0, 4000) });
       turns.push({ role: 'tool', content: fit(result, r.call.name) });
@@ -426,9 +412,6 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       const text = [parsed.text, askedText(asked)].filter(Boolean).join('\n\n');
       o.onEvent?.({ type: 'answer', step, text });
       return done({ text, steps, stoppedBy: 'ask', todos: o.ctx.todos });
-      sharedBunCommands().record({ plugin: o.plugin ?? 'agent', command: call.name, input: call.arguments, output: result, ok, ms, id: liveId });
-      steps.push({ tool: call.name, arguments: call.arguments, result: result.slice(0, 2000), ms, ok });
-      turns.push({ role: 'tool', content: cut(result, resultChars) });
     }
     squeeze();
     await rePick(turns.slice(-parsed.calls.length || -1).map(t => t.content).join('\n').slice(-1500));
