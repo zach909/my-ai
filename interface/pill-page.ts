@@ -5,8 +5,13 @@
  *
  * An emoji button beside the box opens the same picker as the chat page (interface/chat-kit.ts).
  *
+ * While it thinks it shows the run clock under the word (ncRunTimer, chat-kit.ts): the time so far, rolling up from
+ * seconds to minutes, hours, days, weeks and months, and a guess of how much longer.
+ *
  * It springs in, and closes itself: Escape, the close click, or 25 seconds with nothing typed. Clicking the pill
- * opens the full app. This page does not carry the ring behind it (the marker below keeps the ambient layer off):
+ * brings up the main NeuroClaw window (POST /api/open-app) and closes the popup. The popup never shows a browser: no
+ * page but this one loads in it, no link opens from it, and it has no right-click menu (native/host keeps page
+ * windows to their one page). This page does not carry the ring behind it (the marker below keeps the ambient layer off):
  * the window is a few hundred pixels wide and the pill is the whole picture.
  */
 
@@ -38,6 +43,7 @@ body { display: grid; place-content: center; gap: 16px; padding: 18px; color: va
 #ask:focus { border-color: rgba(185, 185, 185, 0.6); background: rgba(185, 185, 185, 0.1); }
 #hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; display: flex; align-items: center; gap: 6px; }
 #hint .nc-think-word { font-size: 12px; }
+#hint .nc-run-time { font-size: 11px; }
 #cmds .nc-cmds { margin-top: -6px; max-width: 300px; gap: 1px; }
 #cmds .nc-cmd { font-size: 11px; }
 ${LED_PILL_CSS}
@@ -66,7 +72,10 @@ ${CHAT_KIT_CSS}
   function rearm() { clearTimeout(idle); idle = setTimeout(function () { if (window.ncChat && ncChat.isOpen()) rearm(); else if (!busy) leave(); }, 25000); }
   document.addEventListener('keydown', function (e) { rearm(); if (e.key === 'Escape') { e.preventDefault(); leave(); } });
   document.addEventListener('pointerdown', rearm);
-  pill.element.onclick = function () { window.open('/', '_blank'); leave(); };
+  // The pill brings up the main window: never the full app inside this little window, and never a browser.
+  pill.element.title = 'Open NeuroClaw';
+  pill.element.onclick = function () { fetch('/api/open-app', { method: 'POST' }).catch(function () {}).then(leave); };
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   ask.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' || busy) return;
     var q = ask.value.trim();
@@ -74,6 +83,8 @@ ${CHAT_KIT_CSS}
     busy = true; ask.disabled = true; pill.busy(true);
     // The thinking icon (interface/thinking-icon.ts) beside the word while the reply is made.
     hint.textContent = ''; var nv = null; try { nv = localStorage.getItem('nc-neurons'); } catch (e) { /* blocked */ } hint.appendChild(ncThinkSolid(ncThinkLevel(nv === null || nv === '' ? 50 : Number(nv)), 20)); var w = document.createElement('span'); w.className = 'nc-think-word'; w.textContent = 'Thinking...'; hint.appendChild(w);
+    // The run clock: time so far and the time-left guess.
+    var clock = ncRunTimer(Date.now(), { kind: 'chat' }); hint.appendChild(clock);
     // The commands it runs while it thinks (agent tools, plugins), played in under the hint as they happen.
     var cmds = ncThinkCommands(Date.now(), { max: 2 }); cmdsBox.textContent = ''; cmdsBox.appendChild(cmds);
     fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q } : { message: q, neurons: Number(nv) }) })
@@ -85,7 +96,7 @@ ${CHAT_KIT_CSS}
         pill.say(d.response.replace(/[\`*#_>\\[\\]]/g, ''));
       })
       .catch(function () { pill.busy(false); hint.textContent = 'Could not reach NeuroClaw. Is it running?'; })
-      .then(function () { cmds.stop(); cmdsBox.textContent = ''; busy = false; ask.disabled = false; ask.value = ''; ask.focus(); rearm(); });
+      .then(function () { cmds.stop(); clock.stop(); cmdsBox.textContent = ''; busy = false; ask.disabled = false; ask.value = ''; ask.focus(); rearm(); });
   });
   // The emoji button beside the box: the picker fills the little window and Escape closes only the picker.
   document.getElementById('row').appendChild(ncChat.emojiButton(ask, { onPick: rearm }));

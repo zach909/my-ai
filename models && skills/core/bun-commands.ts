@@ -12,6 +12,8 @@
  * Node built-ins and this repository's own modules only.
  */
 
+import { sharedRunClock } from "./run-clock.js";
+
 export interface BunCommand {
   /** Where the command belongs: "agent" for the harness's own tools, a plugin, or mcp-<server>. */
   plugin: string;
@@ -66,6 +68,8 @@ export class BunCommandLog {
     // A command that never said it finished (a crash mid-step) leaves the list after ten minutes.
     const stale = Date.now() - 600_000;
     for (const [k, v] of this.live) if (v.at < stale) this.live.delete(k);
+    // One more step for every run on the run clock (run-clock.ts): the pace feeds its time-left guess.
+    if (this === shared) { try { sharedRunClock().step(); } catch { /* the clock never fails a command */ } }
     return id;
   }
   /** A started command is no longer running (record() it as well to keep what came back). */

@@ -96,6 +96,7 @@ export const HARNESS_BAR_HTML = `
     <button type="button" class="nc-pill" data-level="full" title="Starts every task; risky tools still ask">Full control</button>
   </div>
   <div class="row"><button type="button" class="nc-pill stop" id="nc-kill">Stop everything</button><span id="nc-auto-state" class="nc-dim"></span></div>
+  <div class="row nc-dim" id="nc-auto-run" hidden></div>
   <div class="row" role="tablist" aria-label="Sections">
     <button type="button" class="nc-pill" data-tab="log" aria-pressed="true">Log</button>
     <button type="button" class="nc-pill" data-tab="made">Made by the AI</button>
@@ -283,6 +284,19 @@ export const HARNESS_CLIENT_JS = `
     const kill = $('nc-kill');
     kill.textContent = autonomy && autonomy.killed ? 'Turn back on' : 'Stop everything';
     $('nc-auto-state').textContent = !autonomy ? '' : autonomy.killed ? 'Stopped: ' + (autonomy.killedWhy || '') : autonomy.on ? (autonomy.running ? 'Running' : 'On') : 'Off (NEUROCLAW_AUTONOMY=1 turns it on)';
+    // The task it is on now, with the run clock (ncRunTimer, chat-kit.ts): time so far and a guess of the time left.
+    const runBox = $('nc-auto-run');
+    const runningTask = autonomy ? autonomy.tasks.find((t) => t.status === 'running') : null;
+    if (runBox.ncClock) { runBox.ncClock.stop(); runBox.ncClock = null; }
+    runBox.textContent = '';
+    runBox.hidden = !runningTask;
+    if (runningTask) {
+      const what = document.createElement('span');
+      what.textContent = 'Working on: ' + runningTask.text.slice(0, 120) + ' ';
+      runBox.appendChild(what);
+      runBox.ncClock = ncRunTimer(0, { kind: 'task' });
+      runBox.appendChild(runBox.ncClock);
+    }
     logBox.textContent = '';
     const done = autonomy ? autonomy.tasks.filter((t) => t.status === 'done' && !t.feedback).slice(0, 3) : [];
     done.forEach((t) => {

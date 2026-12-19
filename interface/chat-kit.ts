@@ -412,6 +412,72 @@ function ncThinkIcon(size) {
 }
 ${THINKING_SOLID_JS}
 ${COMMAND_ICON_JS}
+// The run clock (models && skills/core/run-clock.ts): how long a job has run, rolling up from seconds to minutes,
+// hours, days, weeks, months and years (ncSpan, the same as formatSpan there), and a guess of how much longer.
+var NC_SPAN_UNITS = [['y', 31536000000], ['mo', 2592000000], ['w', 604800000], ['d', 86400000], ['h', 3600000], ['m', 60000], ['s', 1000]];
+function ncSpan(ms, round) {
+  if (!(ms >= 0) || !isFinite(ms)) ms = 0;
+  if (ms < 60000) return Math.floor(ms / 1000) + 's';
+  if (round === 'minutes') ms = Math.round(ms / 60000) * 60000;
+  var i = 0; while (i < NC_SPAN_UNITS.length - 1 && ms < NC_SPAN_UNITS[i][1]) i++;
+  var big = NC_SPAN_UNITS[i], n = Math.floor(ms / big[1]), next = NC_SPAN_UNITS[i + 1];
+  if (!next || (round === 'minutes' && next[0] === 's')) return n + big[0];
+  var r = Math.floor((ms - n * big[1]) / next[1]);
+  if (r === 0 && round === 'minutes') return n + big[0];
+  var pad = next[0] === 'm' || next[0] === 's' ? (r < 10 ? '0' + r : String(r)) : String(r);
+  return n + big[0] + ' ' + pad + next[0];
+}
+function ncSpanWords(ms) {
+  var names = { y: 'year', mo: 'month', w: 'week', d: 'day', h: 'hour', m: 'minute', s: 'second' };
+  return ncSpan(ms).split(' ').map(function (p) { var m = /^(\\d+)([a-z]+)$/.exec(p); if (!m) return p; var n = Number(m[1]); return n + ' ' + names[m[2]] + (n === 1 ? '' : 's'); }).join(' ');
+}
+// ncRunTimer(sinceMs, { kind }) -> an element that reads "12m 04s · ~8m left": the time so far (ticking every second)
+// and the server's guess of the time still to go (GET /api/run-clock, asked every 4 s). Nothing shows for the first
+// 3 seconds. With since 0 it follows the oldest run of that kind going on now. el.stop() ends it.
+function ncRunTimer(since, opts) {
+  opts = opts || {};
+  var el = document.createElement('span');
+  el.className = 'nc-run-time';
+  var start = since || 0, guess = null, guessAt = 0, stopped = false, n = 0, inFlight = false, found = false;
+  function draw() {
+    if (stopped) return;
+    if (!el.isConnected && el.dataset.seen) { el.stop(); return; }
+    if (el.isConnected) el.dataset.seen = '1';
+    if (!start) { el.textContent = ''; return; }
+    var t = Date.now() - start;
+    if (t < 3000) { el.textContent = ''; el.title = ''; return; }
+    var text = ncSpan(t), tip = 'Running for ' + ncSpanWords(t) + '.';
+    if (guess && t >= 5000) {
+      var left = guess.remainingMs - (Date.now() - guessAt);
+      if (left > 0) text += ' \u00b7 ~' + ncSpan(left, 'minutes') + ' left';
+      else text += ' \u00b7 taking longer than guessed';
+      tip += ' Time left, guessed ' + (guess.basis === 'history' ? 'from ' + guess.n + ' past run' + (guess.n === 1 ? '' : 's') + ' like it' : 'with too few past runs (about as long again)') +
+        ': most likely ' + ncSpanWords(Math.max(0, left)) + ', likely between ' + ncSpan(guess.lowMs, 'minutes') + ' and ' + ncSpan(guess.highMs, 'minutes') + '.';
+    }
+    el.textContent = text; el.title = tip;
+    el.setAttribute('aria-label', tip);
+  }
+  function ask() {
+    if (stopped || inFlight) return;
+    inFlight = true;
+    var q = '/api/run-clock?' + (opts.kind ? 'kind=' + encodeURIComponent(opts.kind) + '&' : '') + (since ? 'since=' + since : '');
+    fetch(q).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (stopped || !d || !d.runs) return;
+      var run = d.runs.length ? d.runs[0] : null;
+      if (!run) { if (!since) { start = 0; guess = null; } if (found && opts.onEnd) opts.onEnd(); return; }
+      found = true;
+      // The server's own count of time so far, on this machine's clock.
+      start = Date.now() - run.elapsedMs;
+      guess = run.guess; guessAt = Date.now();
+      if (opts.onRun) opts.onRun(run);
+      draw();
+    }).catch(function () {}).then(function () { inFlight = false; });
+  }
+  var tick = setInterval(function () { draw(); if (++n % 4 === 1) ask(); }, 1000);
+  el.stop = function () { stopped = true; clearInterval(tick); };
+  draw(); ask();
+  return el;
+}
 // The commands the AI runs while it thinks (agent tools like bash, read_file, web_search, and plugin commands),
 // played into the thinking pop-up as they happen: ncThinkCommands(sinceMs) -> an element; el.stop() ends the
 // asking. It asks GET /api/bun-commands?since= (core/bun-commands.ts) every 0.8 s while it is on the page. The
@@ -432,7 +498,7 @@ function ncThinkCommands(since, opts) {
     Object.keys(v).forEach(function (k) { var x = v[k]; if (typeof x === 'string' || typeof x === 'number') parts.push(String(x).replace(/\\s+/g, ' ')); });
     return parts.length ? parts.join(' \u00b7 ') : String(t);
   }
-  function secs(ms) { return ms >= 10000 ? Math.round(ms / 1000) + 's' : ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + ' ms'; }
+  function secs(ms) { return ms >= 60000 ? ncSpan(ms) : ms >= 10000 ? Math.round(ms / 1000) + 's' : ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + ' ms'; }
   function row(key, c, running) {
     var r = rows[key];
     if (!r) {

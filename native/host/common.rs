@@ -209,6 +209,22 @@ pub fn target_of(uri: &str) -> Option<String> {
     }
 }
 
+/// Whether a window opened on one page (`--page`, like the Ctrl+Alt+Space popup on /pill) may load `uri` itself.
+/// Such a window stays on its own page: no other page of the app loads in it (clicking around would turn the little
+/// popup into a browser of the whole app), and no outside page or link opens from it. The main window (page "/")
+/// allows every page of the app. Blank, data and blob pages are the window's own drawing and always allowed.
+pub fn page_window_allows(page: &str, uri: &str) -> bool {
+    if uri.starts_with("about:") || uri.starts_with("data:") || uri.starts_with("blob:") {
+        return true;
+    }
+    let Some(target) = target_of(uri) else { return false };
+    if page == "/" || page.is_empty() {
+        return true;
+    }
+    let path = target.split('?').next().unwrap_or("");
+    path == page.split('?').next().unwrap_or("")
+}
+
 /// Only these request headers are passed on: the engine's rules need Content-Type (CSRF guard) and Accept (page or API).
 pub const FORWARDED_HEADERS: [&str; 2] = ["Content-Type", "Accept"];
 
@@ -219,6 +235,19 @@ pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_window_stays_on_its_page() {
+        assert!(page_window_allows("/pill", "nc://app/pill"));
+        assert!(page_window_allows("/pill", "nc://app/pill?x=1#y"));
+        assert!(page_window_allows("/pill", "about:blank"));
+        assert!(!page_window_allows("/pill", "nc://app/"));
+        assert!(!page_window_allows("/pill", "nc://app"));
+        assert!(!page_window_allows("/pill", "nc://app/settings"));
+        assert!(!page_window_allows("/pill", "https://example.com/"));
+        assert!(page_window_allows("/", "nc://app/settings"));
+        assert!(!page_window_allows("/", "https://example.com/"));
+    }
 
     fn opts(a: &[&str]) -> WindowOptions {
         let mut v = vec!["neuroclaw-window".to_string()];

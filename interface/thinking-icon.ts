@@ -75,6 +75,8 @@ export const THINKING_ICON_CSS = `
     animation: ncThinkShimmer 1.8s linear infinite;
   }
   .nc-think-time { font-size: 12px; color: rgba(240,240,240,0.62); font-variant-numeric: tabular-nums; }
+  /* The run clock (ncRunTimer): time so far, rolling up to minutes, hours, days, weeks, months, and the time-left guess. */
+  .nc-run-time { font-size: 12px; color: rgba(240,240,240,0.62); font-variant-numeric: tabular-nums; white-space: nowrap; }
   @keyframes ncThinkShimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   /* The commands the AI runs while it thinks (ncThinkCommands): one row each, the running one shimmering. */
   .nc-cmds { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; font-style: normal; max-width: min(520px, 92vw); }
