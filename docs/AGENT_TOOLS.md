@@ -234,3 +234,13 @@ processes). Every run is logged to `<data>/sandbox/runs.jsonl`. Because it is co
 `GET /api/self-learn` lists everything with its scores and the last sandbox runs; `POST /api/self-learn`
 `{action: on|off|remove, kind: plugin|skill, name}` or `{action: "feedback", good}` (owner or admin). The autonomy stop
 switch stops all learning. Tests: `test/platform/sandbox-self-learn.test.mjs`.
+
+**Everything else** (`interface/workbench/learnables.ts`): any part of NeuroClaw can register a *learnable* (a dial, a
+text, a switch) and read it with `learned(id, fallback)` during a task. Every task is scored the same way; a learnable
+that does badly (or every 20 uses, to look for better) proposes a new value, which takes turns with the current one and
+is kept only if tasks went strictly better over 4 uses each (or as well with 20% fewer steps). Built in: the tool loop's
+step limit (`dial:max_steps`, for tasks the owner set no limit on) and the text of every template tool the AI made
+(`tool:<name>`). Every tool and every plugin also learns a route (which request words it worked or failed for), shown to
+the model as a line of guidance once it has 3 uses. The owner freezes, unfreezes or resets a learnable with
+`POST /api/self-learn {action: freeze|unfreeze|reset, id}`. Loop plugins (PR #1113) can register their switches the
+same way once that lands.

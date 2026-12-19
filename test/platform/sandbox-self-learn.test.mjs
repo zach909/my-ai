@@ -225,3 +225,73 @@ test('the harness offers the sandbox and learning tools only with their switches
     for (const t of ['sandbox_run', 'make_plugin', 'improve_plugin', 'make_prompt_skill', 'list_learned']) assert.ok(all.includes(t), t);
   } finally { delete process.env.NEUROCLAW_SELF_LEARN; }
 });
+
+// ── everything else that learns (learnables.ts) ──
+
+const LB = await import(dist('interface/workbench/learnables.js'));
+const step = (tool, ok = true, args = {}) => ({ tool, arguments: args, result: ok ? 'fine' : '[not done] no', ms: 1, ok });
+
+test('a learnable is tried side by side and its new value kept only when it does better', async () => {
+  process.env.NEUROCLAW_SELF_LEARN = 'on';
+  const d = path.join(data, 'lb1'); mkdirSync(d, { recursive: true });
+  LB.useLearnableStore(() => new LB.LearnableStore(d));
+  try {
+    LB.registerLearnable(LB.stepsLearnable(6));
+    // tasks run out of steps with 6: it proposes more
+    for (let i = 0; i < LB.WEAK_AFTER; i++) {
+      const s = LB.learnScope(`job ${i}`, () => LB.learned('dial:max_steps', 6));
+      assert.equal(s.result, 6);
+      await LB.settle(`job ${i}`, s.used(), { steps: [step('bash')], stoppedBy: 'max-steps' }, false, null);
+    }
+    assert.equal(new LB.LearnableStore(d).read().items['dial:max_steps'].candidate.value, 10);
+    // the world: 10 steps is enough, 6 is not; both take turns until the trial ends
+    const seen = new Set();
+    for (let i = 0; i < 3 * LB.AB_MIN && new LB.LearnableStore(d).read().items['dial:max_steps'].candidate; i++) {
+      const s = LB.learnScope(`more ${i}`, () => LB.learned('dial:max_steps', 6));
+      seen.add(s.result);
+      await LB.settle(`more ${i}`, s.used(), { steps: [step('bash')], stoppedBy: s.result >= 10 ? 'answer' : 'max-steps' }, s.result >= 10, null);
+    }
+    assert.deepEqual([...seen].sort(), [10, 6]);
+    assert.equal(new LB.LearnableStore(d).read().items['dial:max_steps'].value, 10);
+    assert.equal(LB.learned('dial:max_steps', 6), 10);
+    // frozen: kept as it is, nothing tried
+    assert.equal(LB.setLearnable('dial:max_steps', 'freeze', new LB.LearnableStore(d)), true);
+    assert.equal(LB.learnablesSummary(new LB.LearnableStore(d)).items.find((x) => x.id === 'dial:max_steps').frozen, true);
+  } finally { delete process.env.NEUROCLAW_SELF_LEARN; }
+});
+
+test('a made template tool learns its text from the model, and a rewrite that does not do better is dropped', async () => {
+  process.env.NEUROCLAW_SELF_LEARN = 'on';
+  const d = path.join(data, 'lb2'); mkdirSync(d, { recursive: true });
+  LB.useLearnableStore(() => new LB.LearnableStore(d));
+  try {
+    LB.registerLearnable(LB.templateLearnable('greet', 'Hi {{who}}', ['who']));
+    assert.throws(() => LB.templateLearnable('x', 'Hi {{nope}}', ['who']), /not an argument/);
+    const model = async () => 'Hello {{who}}, welcome';
+    for (let i = 0; i < LB.WEAK_AFTER; i++) { const s = LB.learnScope('g', () => LB.learned('tool:greet', 'Hi {{who}}')); await LB.settle('greet someone', s.used(), { steps: [], stoppedBy: 'answer' }, false, model); }
+    assert.equal(new LB.LearnableStore(d).read().items['tool:greet'].candidate.value, 'Hello {{who}}, welcome');
+    // the rewrite does no better (everything fails): the old text stays
+    for (let i = 0; i < 3 * LB.AB_MIN && new LB.LearnableStore(d).read().items['tool:greet'].candidate; i++) { const s = LB.learnScope('g', () => LB.learned('tool:greet', '')); await LB.settle('greet someone', s.used(), { steps: [], stoppedBy: 'answer' }, false, async () => 'Hi {{who}}'); }
+    assert.equal(new LB.LearnableStore(d).read().items['tool:greet'].value, 'Hi {{who}}');
+    assert.equal(LB.fillTemplate('Hi {{who}}', { who: 'Zach' }), 'Hi Zach');
+  } finally { delete process.env.NEUROCLAW_SELF_LEARN; }
+});
+
+test('every tool and plugin learns a route: what worked for which requests becomes guidance', async () => {
+  process.env.NEUROCLAW_SELF_LEARN = 'on';
+  const d = path.join(data, 'lb3'); mkdirSync(d, { recursive: true });
+  const st = new LB.LearnableStore(d);
+  LB.useLearnableStore(() => st);
+  try {
+    for (let i = 0; i < 4; i++) await LB.settle('send the invoice email to the client', new Map(), { steps: [step('use_plugin', true, { plugin: 'Email' }), step('web_fetch', false)], stoppedBy: 'answer' }, true, null);
+    const g = LB.routeGuide('please email the invoice', st);
+    assert.match(g, /use_plugin with "email" \(100% worked\)/);
+    assert.match(g, /not worked.*web_fetch/);
+    assert.equal(LB.routeGuide('what is the weather', st), '');
+  } finally { delete process.env.NEUROCLAW_SELF_LEARN; }
+});
+
+test('learned() changes nothing with the switch off', () => {
+  LB.registerLearnable(LB.stepsLearnable(6));
+  assert.equal(LB.learned('dial:max_steps', 7), 7);
+});
