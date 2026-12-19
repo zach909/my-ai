@@ -216,7 +216,7 @@ function gatherMs(): number {
   return Number.isFinite(v) && v >= 0 ? v : 40;
 }
 
-type ChatOptions = { maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+type ChatOptions = { paceMs?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
 
 /** One AI writing right now, for one thinking shape per AI. */
 export interface AiActivity { ai: string; pieces: number; ms: number; together: number }
@@ -644,6 +644,8 @@ export interface ChatResult {
   prefillMs: number;
   decodeMs: number;
   stoppedBy: "end" | "length" | "stopped";
+  /** What the reply measured against the Neurons dial's time (pace.ts). */
+  pace?: import("./pace.js").PaceReport;
 }
 
 /** How many things the person told it before the model grows a net skill from them. */

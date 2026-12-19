@@ -20,6 +20,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, quantizeRows, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { PacedRun, SizePacer, type PaceReport } from "./pace.js";
 
 interface Mat { w: number; s: number; rows: number; cols: number }
 /** Where one sequence keeps a layer's keys and values (a Layer is one: the model's own sequence). */
@@ -54,6 +55,11 @@ export interface SampleOptions {
   shouldStop?: () => boolean;
   /** The loop skill: after each piece, given the model's final state, "go" on or "stop" (Kimi runner only). */
   loop?: (hidden: Float32Array, pieces: number) => "go" | "stop";
+  /**
+   * The Neurons dial as a time (pace.ts): ms per piece to keep to, shrinking the AI (fewer islands a piece) as much
+   * as that needs. null or missing = the whole AI; 0 = as fast as it goes.
+   */
+  paceMs?: number | null;
 }
 
 export interface GenerateResult {
@@ -64,6 +70,8 @@ export interface GenerateResult {
   prefillMs: number;
   decodeMs: number;
   stoppedBy: "end" | "length" | "stopped";
+  /** What the reply measured: time to the first word, words per second, islands a piece (pace.ts). */
+  pace?: PaceReport;
 }
 
 const PREFILL_CHUNK = 32;
@@ -534,7 +542,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
    */
   private islandsForward(L: Layer, xs: Float32Array[], rs: number, pos: number[], last = false): void {
     const c = this.config;
-    const n = xs.length, dim = c.dim, effn = c.expertFfnDim, k = c.expertsUsed;
+    const n = xs.length, dim = c.dim, effn = c.expertFfnDim, k = Math.max(1, this.islandsNow ?? c.expertsUsed);
     const F = this.F, y0 = this.y >> 2;
     const normed = xs.map((x) => { const v = new Float32Array(dim); this.rmsnorm(v, x, L.ffnNorm); return v; });
     // route
@@ -579,6 +587,16 @@ export class OpenModel implements BatchModel<OpenSequence> {
       }
     }
     for (let t = 0; t < n; t++) { const x = xs[t], o = out[t]; for (let j = 0; j < dim; j++) x[j] += rs * o[j]; }
+  }
+
+  /** Islands answering each piece while the Neurons dial shrinks the AI (pace.ts); null = as trained. */
+  private islandsNow: number | null = null;
+  private sizePacer: SizePacer | null = null;
+  /** The pacer for this model, or null for a dense model (nothing to leave out). */
+  pacer(): SizePacer | null {
+    const k = this.config.expertsUsed;
+    if (!(this.config.experts > 0 && k > 1)) return null;
+    return (this.sizePacer ??= new SizePacer(k, 1));
   }
 
   /**
@@ -669,9 +687,12 @@ export class OpenModel implements BatchModel<OpenSequence> {
       prompt = prompt.slice(prompt.length + maxTokens - this.maxContext);
     }
     const rng = mulberry32(o.seed ?? (Date.now() & 0x7fffffff));
+    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; });
+    try {
     const t0 = Date.now();
     let { logits, reused } = this.prefill(prompt);
     const prefillMs = Date.now() - t0;
+    pace.piece();
     const out: number[] = [];
     let emitted = 0;
     let stoppedBy: GenerateResult["stoppedBy"] = "length";
@@ -692,6 +713,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
       }
       logits = this.forward([next], this.cached.length, true)!;
       this.cached.push(next);
+      pace.piece();
     }
     return {
       text: this.pieces.decode(out),
@@ -701,7 +723,9 @@ export class OpenModel implements BatchModel<OpenSequence> {
       prefillMs,
       decodeMs: Date.now() - t1,
       stoppedBy,
+      pace: pace.end(),
     };
+    } finally { this.islandsNow = null; }
   }
 }
 

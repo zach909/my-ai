@@ -42,6 +42,7 @@ import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
 import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { PacedRun, SizePacer } from "./pace.js";
 import { kimiNetOn, loadKimiNet, type KimiNet } from "./kimi-net.js";
 
 /** A layer's running state for one sequence: KDA's state and short history, or MLA's latent and rope caches. */
@@ -189,6 +190,15 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    * skill"). Switched-off islands are listed in islands/OFF.txt, one "layer.island" a line.
    */
   private readonly islandsOff = new Set<string>();
+  /** Islands answering each piece while the Neurons dial shrinks the AI (pace.ts); null = as trained. */
+  private islandsNow: number | null = null;
+  private sizePacer: SizePacer | null = null;
+  /** The pacer for this model (null when it has no routed islands to leave out). */
+  pacer(): SizePacer | null {
+    const k = this.config.expertsUsed;
+    if (!(this.config.experts > 0 && k > 1)) return null;
+    return (this.sizePacer ??= new SizePacer(k, 1));
+  }
   /** How many times each island was picked since loading, by "layer.island". */
   readonly islandUses = new Map<string, number>();
   /** Meaning space (flag NEUROCLAW_MEANING_SPACE, off by default): piece -> its meaning unit's head. */
@@ -626,7 +636,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
         for (let i = 0; i < c.dim; i++) s += L.router![row + i] * x[i];
         score[e] = 1 / (1 + Math.exp(-s));
       }
-      const order = Array.from({ length: E }, (_, e) => e).filter((e) => !this.islandsOff.has(`${l}.${e}`)).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
+      const order = Array.from({ length: E }, (_, e) => e).filter((e) => !this.islandsOff.has(`${l}.${e}`)).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, this.islandsNow ?? c.expertsUsed);
       const weight = (e: number) => (c.biasInWeight ? score[e] + L.routerBias![e] : score[e]);
       let sum = 0;
       for (const e of order) sum += weight(e);
@@ -1155,9 +1165,12 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     if (prompt.length + maxTokens > room) prompt = prompt.slice(prompt.length + maxTokens - room);
     let seed = (o.seed ?? (Date.now() & 0x7fffffff)) >>> 0;
     const rng = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; });
+    try {
     const t0 = Date.now();
     let { logits, reused } = this.prefill(prompt);
     const prefillMs = Date.now() - t0;
+    pace.piece();
     const out: number[] = [];
     let emitted = 0;
     let stoppedBy: GenerateResult["stoppedBy"] = "length";
@@ -1177,9 +1190,11 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       }
       logits = this.forward([next], this.cached.length, true)!;
       this.cached.push(next);
+      pace.piece();
       // The loop skill (loop-skill.ts): a learned net skill reading Kimi's state decides when the reply is done.
       if (o.loop && this.lastHidden && o.loop(this.lastHidden, out.length) === "stop") { stoppedBy = "end"; break; }
     }
-    return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs, decodeMs: Date.now() - t1, stoppedBy };
+    return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs, decodeMs: Date.now() - t1, stoppedBy, pace: pace.end() };
+    } finally { this.islandsNow = null; }
   }
 }
