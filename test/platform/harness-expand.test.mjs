@@ -271,7 +271,7 @@ test('every command the AI runs is written down as text, bounded, secrets left o
   const login = log.record({ plugin: 'agent', command: 'login', input: { user: 'z', password: 'hunter2-long' }, output: 'it said hunter2-long', ok: false });
   assert.match(login.input, /\[left out\]/);
   assert.equal(login.output, 'it said [password hidden]');
-  assert.equal(BC.commandLine(login), 'agent/login {"user":"z","password":"[left out]"} -> failed');
-  assert.equal(BC.commandLine(log.recent(2)[0]), `agent/read_file {"path":"f${BC.MAX_COMMANDS + 9}"} -> ok (3 ms)`);
+  assert.equal(BC.commandLine(login), '❯ agent/login {"user":"z","password":"[left out]"} -> failed');
+  assert.equal(BC.commandLine(log.recent(2)[0]), `📖 agent/read_file {"path":"f${BC.MAX_COMMANDS + 9}"} -> ok (3 ms)`);
   BC.setBunCommandRedactor((t) => t);
 });
