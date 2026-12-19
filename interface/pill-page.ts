@@ -38,6 +38,8 @@ body { display: grid; place-content: center; gap: 16px; padding: 18px; color: va
 #ask:focus { border-color: rgba(185, 185, 185, 0.6); background: rgba(185, 185, 185, 0.1); }
 #hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; display: flex; align-items: center; gap: 6px; }
 #hint .nc-think-word { font-size: 12px; }
+#cmds .nc-cmds { margin-top: -6px; max-width: 300px; gap: 1px; }
+#cmds .nc-cmd { font-size: 11px; }
 ${LED_PILL_CSS}
 ${CHAT_KIT_CSS}
 @media (prefers-reduced-motion: reduce) { #stage, #stage.bye { animation: none; } }
@@ -48,12 +50,13 @@ ${CHAT_KIT_CSS}
   <div id="pill"></div>
   <div id="row"><input id="ask" type="text" autocomplete="off" spellcheck="false" placeholder="Ask NeuroClaw..." aria-label="Ask NeuroClaw"></div>
   <div id="hint" aria-live="polite">Enter to ask &middot; Esc to close</div>
+  <div id="cmds"></div>
 </div>
 <script>${LED_PILL_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
 <script>
 (function () {
-  var stage = document.getElementById('stage'), ask = document.getElementById('ask'), hint = document.getElementById('hint');
+  var stage = document.getElementById('stage'), ask = document.getElementById('ask'), hint = document.getElementById('hint'), cmdsBox = document.getElementById('cmds');
   var pill = ncLed.mount(document.getElementById('pill'));
   var idle = 0, busy = false;
   function leave() {
@@ -71,6 +74,8 @@ ${CHAT_KIT_CSS}
     busy = true; ask.disabled = true; pill.busy(true);
     // The thinking icon (interface/thinking-icon.ts) beside the word while the reply is made.
     hint.textContent = ''; var nv = null; try { nv = localStorage.getItem('nc-neurons'); } catch (e) { /* blocked */ } hint.appendChild(ncThinkSolid(ncThinkLevel(nv === null || nv === '' ? 50 : Number(nv)), 20)); var w = document.createElement('span'); w.className = 'nc-think-word'; w.textContent = 'Thinking...'; hint.appendChild(w);
+    // The commands it runs while it thinks (agent tools, plugins), played in under the hint as they happen.
+    var cmds = ncThinkCommands(Date.now(), { max: 2 }); cmdsBox.textContent = ''; cmdsBox.appendChild(cmds);
     fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q } : { message: q, neurons: Number(nv) }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
@@ -80,7 +85,7 @@ ${CHAT_KIT_CSS}
         pill.say(d.response.replace(/[\`*#_>\\[\\]]/g, ''));
       })
       .catch(function () { pill.busy(false); hint.textContent = 'Could not reach NeuroClaw. Is it running?'; })
-      .then(function () { busy = false; ask.disabled = false; ask.value = ''; ask.focus(); rearm(); });
+      .then(function () { cmds.stop(); cmdsBox.textContent = ''; busy = false; ask.disabled = false; ask.value = ''; ask.focus(); rearm(); });
   });
   // The emoji button beside the box: the picker fills the little window and Escape closes only the picker.
   document.getElementById('row').appendChild(ncChat.emojiButton(ask, { onPick: rearm }));

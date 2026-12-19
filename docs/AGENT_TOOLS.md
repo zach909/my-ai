@@ -280,3 +280,11 @@ workspace, up to 50 MB; asks for the fetch and the write), `calc` (exact arithme
 fractions stay exact, no eval), `now` (date and time in any time zone), `think` (a scratchpad), `wait` (up to 300 s),
 `ask_user` (the job ends with one question and its choices; the reply is the next message, or the terminal asks at once),
 `tool_search`. Plan mode gets none of the editing ones.
+**The harness and the loop steps.** The harness learns its own settings the same way: extra guidance lines
+(`harness:guide`, the model adds a line from failed tasks), a note on each tool that has failed (`harness:note:<tool>`),
+how much of a tool result the model reads (`harness:result_chars`), and whether the feature skills pick the tools
+(`harness:pick_tools`). Permissions, approvals, hooks, the autonomy level and its checker are not learnable. Every
+optional step of the runner and brain loop chains (`plugin_manager/loop.ts`) learns whether to run (`loop:<id>`): only
+turns with a verdict count (a turn that threw or wrote nothing, or a reply the owner rated with a 👍, ❤️ or 👎 reaction
+on the newest reply), so a step is never dropped just for being slow. Steps the owner switched off stay off, and the
+step that writes the reply always runs.

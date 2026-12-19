@@ -112,3 +112,57 @@ test('the top bar turns a different solid for each power, and the loop has no ju
   const key = (es) => es.map(([a, b, c, d]) => [[a, b], [c, d]].map((p) => p.map((x) => x.toFixed(3)).join(',')).sort().join(';')).sort().join('|');
   for (let l = 0; l < 18; l++) assert.equal(key(solidEdges(l, THINK_FRAMES)), key(solidEdges(l, 0)), `solid ${l} jumps at the loop`);
 });
+
+// "the things that pop up while it is thinking: play the agent commands" (Zach, Dec 19): the command log knows
+// which commands are running right now, and the pop-ups' client code plays them in.
+test('the command log shows a command as running until it is recorded, and the pop-ups play them', async () => {
+  const BC = await import(new URL(`file://${path.join(ROOT, 'dist', 'models && skills', 'core', 'bun-commands.js')}`).href);
+  const log = new BC.BunCommandLog();
+  const id = log.begin({ plugin: 'agent', command: 'bash', input: { command: 'ls', token: 'x' } });
+  const other = log.begin({ command: 'web_search', input: { query: 'bun' } });
+  assert.deepEqual(log.running().map((c) => c.command), ['bash', 'web_search']);
+  assert.match(log.running()[0].input, /\[left out\]/, 'secret-looking inputs stay out while running too');
+  log.record({ command: 'bash', input: { command: 'ls' }, output: 'a.txt', ok: true, ms: 4, id });
+  assert.deepEqual(log.running().map((c) => c.command), ['web_search']);
+  assert.equal(log.size, 1);
+  log.end(other);
+  assert.equal(log.running().length, 0);
+  const { CHAT_KIT_CLIENT_JS } = await import(new URL(`file://${path.join(ROOT, 'dist', 'interface', 'chat-kit.js')}`).href);
+  assert.match(CHAT_KIT_CLIENT_JS, /function ncThinkCommands/);
+  assert.match(CHAT_KIT_CLIENT_JS, /\/api\/bun-commands\?n=64&since=/);
+  new Function(CHAT_KIT_CLIENT_JS); // it parses
+  const { pillPage } = await import(new URL(`file://${path.join(ROOT, 'dist', 'interface', 'pill-page.js')}`).href);
+  assert.match(pillPage(), /ncThinkCommands\(/);
+});
+
+// "make icons for comands" (Zach, Dec 19): every agent tool has a drawn icon of its own and an emoji of its own.
+test('every agent tool has its own drawn icon, and every icon it names exists', async () => {
+  const BC = await import(new URL(`file://${path.join(ROOT, 'dist', 'models && skills', 'core', 'bun-commands.js')}`).href);
+  const CI = await import(new URL(`file://${path.join(ROOT, 'dist', 'interface', 'command-icons.js')}`).href);
+  const wb = (f) => import(new URL(`file://${path.join(ROOT, 'dist', 'interface', 'workbench', f)}`).href);
+  const names = new Set();
+  const take = (v) => { for (const t of v ?? []) if (t && typeof t.name === 'string' && typeof t.run === 'function') names.add(t.name); };
+  take((await wb('agent-tools.js')).BUILTIN_TOOLS);
+  take((await wb('context-cleaner.js')).CONTEXT_TOOLS);
+  take((await wb('chat-tools.js')).CHAT_TOOLS);
+  for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools']]) take((await wb(f))[fn]());
+  assert.ok(names.size > 40, `found ${names.size} tools`);
+  const seen = new Map();
+  for (const n of names) {
+    assert.ok(BC.COMMAND_GLYPHS[n], `no drawn icon for ${n}`);
+    assert.notEqual(BC.commandIcon(n), '❯', `no emoji for ${n}`);
+    const g = BC.commandGlyph(n);
+    const key = `${g.base}/${g.badge}`;
+    assert.ok(!seen.has(key), `${n} looks the same as ${seen.get(key)}`);
+    seen.set(key, n);
+  }
+  for (const [n, [base, badge]] of Object.entries(BC.COMMAND_GLYPHS)) {
+    assert.ok(CI.GLYPH_BASES[base], `${n}: no picture called ${base}`);
+    if (badge) assert.ok(CI.GLYPH_BADGES[badge], `${n}: no badge called ${badge}`);
+  }
+  // Unknown names still get the nearest picture.
+  assert.deepEqual(BC.commandGlyph('mcp-github/create_issue'), { base: 'command', badge: 'plus' });
+  assert.equal(BC.commandGlyph('my_plugin.delete_note').badge, 'x');
+  assert.equal(BC.commandGlyph('run_tests').base, 'flask');
+  assert.match(CI.commandIconSvg(BC.commandGlyph('write_file')), /<svg[^>]*nc-cmd-glyph[\s\S]*nc-glyph-badge/);
+});
