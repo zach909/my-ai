@@ -244,3 +244,12 @@ step limit (`dial:max_steps`, for tasks the owner set no limit on) and the text 
 the model as a line of guidance once it has 3 uses. The owner freezes, unfreezes or resets a learnable with
 `POST /api/self-learn {action: freeze|unfreeze|reset, id}`. Loop plugins (PR #1113) can register their switches the
 same way once that lands.
+
+**The harness and the loop steps.** The harness learns its own settings the same way: extra guidance lines
+(`harness:guide`, the model adds a line from failed tasks), a note on each tool that has failed (`harness:note:<tool>`),
+how much of a tool result the model reads (`harness:result_chars`), and whether the feature skills pick the tools
+(`harness:pick_tools`). Permissions, approvals, hooks, the autonomy level and its checker are not learnable. Every
+optional step of the runner and brain loop chains (`plugin_manager/loop.ts`) learns whether to run (`loop:<id>`): only
+turns with a verdict count (a turn that threw or wrote nothing, or a reply the owner rated with a 👍, ❤️ or 👎 reaction
+on the newest reply), so a step is never dropped just for being slow. Steps the owner switched off stay off, and the
+step that writes the reply always runs.

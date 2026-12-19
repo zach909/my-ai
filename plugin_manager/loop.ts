@@ -80,6 +80,21 @@ export function loopOffFromEnv(value: string | undefined = typeof process !== "u
   return String(value ?? "").split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
 }
 
+/**
+ * A learner that may switch optional steps off for one turn, to find out whether the AI does better without them
+ * (interface/workbench/learnables.ts, NEUROCLAW_SELF_LEARN=on). It only ever sees steps that are switched on and not
+ * required: a step a person turned off stays off, and the step that writes the reply always runs.
+ */
+export interface LoopLearner {
+  begin(chain: string): unknown;
+  /** Whether this optional, switched-on step runs this turn. */
+  use(token: unknown, id: string, description: string): boolean;
+  end(token: unknown, turn: LoopTurn<unknown> | null, error?: unknown): void;
+}
+let learner: LoopLearner | null = null;
+/** Install (or remove, with null) the learner every chain asks. */
+export function setLoopLearner(l: LoopLearner | null): void { learner = l; }
+
 export function isLoopPlugin(p: HubPlugin): p is LoopPlugin {
   return p.kind === "loop" && typeof (p as LoopPlugin).chain === "string";
 }
@@ -169,17 +184,26 @@ export class LoopChain<S> {
   /** Runs one turn through the chain. */
   async run(state: S): Promise<LoopTurn<S>> {
     const turn: LoopTurn<S> = { state, answer: null, answeredBy: null, trace: [] };
-    for (const p of this.plugins()) {
-      if (!p.run || !this.isEnabled(p.id)) continue;
-      const after = p.phase === "after";
-      if (!after && turn.answer !== null) continue;
-      const hadAnswer = turn.answer !== null;
-      const t0 = Date.now();
-      await p.run(turn);
-      const answered = !hadAnswer && turn.answer !== null;
-      if (answered && turn.answeredBy === null) turn.answeredBy = p.id;
-      turn.trace.push({ id: p.id, ms: Date.now() - t0, ...(answered ? { answered: true } : {}) });
+    const l = learner;
+    const token = l ? l.begin(this.chain) : null;
+    try {
+      for (const p of this.plugins()) {
+        if (!p.run || !this.isEnabled(p.id)) continue;
+        const after = p.phase === "after";
+        if (!after && turn.answer !== null) continue;
+        if (l && !p.required && !l.use(token, p.id, p.description)) continue;
+        const hadAnswer = turn.answer !== null;
+        const t0 = Date.now();
+        await p.run(turn);
+        const answered = !hadAnswer && turn.answer !== null;
+        if (answered && turn.answeredBy === null) turn.answeredBy = p.id;
+        turn.trace.push({ id: p.id, ms: Date.now() - t0, ...(answered ? { answered: true } : {}) });
+      }
+    } catch (err) {
+      if (l) l.end(token, null, err);
+      throw err;
     }
+    if (l) l.end(token, turn as LoopTurn<unknown>);
     return turn;
   }
 }
