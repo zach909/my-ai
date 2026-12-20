@@ -6493,3 +6493,218 @@ This pass adds 120 comparisons focused on the semantics of executing structured 
 - Which parts of proof normalization can be represented as local interaction without losing global correctness guarantees?
 
 These 120 comparisons, twelve candidate architectures, twenty tests, and twelve open research questions are proposed directions for investigation. They do not claim implementation, empirical superiority, or final selection.
+
+## 1BD. Fifty-first deep-ML pass: sheaf reasoning, local-to-global consistency, and persistent topology
+
+This pass identifies further shared architectural problems and alternative ways to address them: AI systems must combine partial views, reconcile context-dependent information, represent higher-order relationships, and decide which structural patterns remain meaningful as a representation changes. The flags below are candidate alternatives for OneBrain, not implementation claims. They concern model representation and inference, not training, datasets, hardware, or deployment.
+
+### OX. Local sections and context-indexed knowledge
+
+**2027. Local sections:** represent a fact as valid over a declared region or context rather than assuming every fact applies globally.
+**2028. Restriction maps:** narrow a local interpretation to a smaller domain through an explicit meaning-preserving operation.
+**2029. Overlap compatibility:** compare local interpretations on shared domains before attempting to merge them.
+**2030. Gluing:** construct a global interpretation only when local sections agree on every required overlap.
+**2031. Gluing obstruction:** preserve a structured explanation when locally valid views cannot form one consistent global view.
+**2032. Context-indexed truth:** attach scope to validity so context-dependent claims are not promoted to universal facts.
+**2033. Partial coverage:** distinguish an uncovered region from a region where evidence explicitly supports absence.
+**2034. Cover selection:** choose context regions and overlaps that preserve the relations required by the task.
+**2035. Sheaf-like memory:** store several scoped views of one concept with explicit restriction and compatibility rules.
+**2036. Scope-preserving answers:** limit a conclusion to regions where compatible evidence actually supports it.
+
+### OY. Presheaves and coherent context transformations
+
+**2037. Presheaf of observations:** organize observations by context and provide restriction maps between scopes.
+**2038. Contravariant restriction:** make the direction from broad scope to narrower scope explicit in the representation.
+**2039. Restriction identity law:** require restricting to the same domain to leave the section unchanged.
+**2040. Restriction composition law:** require successive restrictions to agree with direct restriction to the final domain.
+**2041. Subpresheaf knowledge:** define a selected knowledge subset that remains closed under every valid restriction.
+**2042. Contextual natural transformation:** translate observations across representation systems while commuting with restriction.
+**2043. Sheafification:** complete locally coherent information into a sheaf-like structure without inventing unsupported values.
+**2044. Local/global truth distinction:** represent local validity and global validity with different types and promotion rules.
+**2045. Context morphism provenance:** retain source and transformation history when a claim is moved between contexts.
+**2046. Presheaf refinement:** add a finer context cover while preserving the relationship between old and new local views.
+
+### OZ. Obstructions and cohomological conflict structure
+
+**2047. Overlap obstruction:** identify the precise intersection where two otherwise valid sections disagree.
+**2048. Čech-style overlap analysis:** inspect the intersection pattern of a cover rather than treating every conflict as an isolated pair.
+**2049. Cocycle consistency:** test whether transformations around context loops return a compatible interpretation.
+**2050. Higher-order overlap checks:** detect inconsistencies on triple or larger intersections that pairwise checks miss.
+**2051. Minimal obstruction witness:** return the smallest set of regions and constraints sufficient to prove that gluing fails.
+**2052. Local versus global conflict:** distinguish a repairable local mismatch from an obstruction involving the whole cover.
+**2053. Obstruction persistence:** retain resolved conflicts so later context changes can reveal whether the repair still holds.
+**2054. Uncertain gluing:** define compatibility under explicit uncertainty bounds without forcing uncertain sections into exact agreement.
+**2055. Local repair search:** find the smallest local section changes that restore global consistency.
+**2056. Obstruction-scoped abstention:** answer only within compatible regions when a global interpretation cannot be justified.
+
+### PA. Simplicial and higher-order relational representations
+
+**2057. Simplicial relations:** represent a supported relation among several entities as a higher-order simplex, not merely independent pairwise edges.
+**2058. Faces as subrelations:** retain constituent lower-dimensional relations of each higher-order relation.
+**2059. Simplicial closure:** enforce face closure when the chosen semantics require every face of a simplex to exist.
+**2060. Nerve of a cover:** encode which context regions overlap and which higher-order intersections exist.
+**2061. Clique versus simplex:** distinguish a clique inferred from pairwise edges from a directly supported joint relation.
+**2062. Hypergraph preservation:** preserve multi-entity relation identity when translating between hypergraphs and simplicial structures.
+**2063. Boundary operator:** define boundaries algebraically and verify the boundary-of-boundary identity.
+**2064. Chains:** represent formal combinations of relational structures with declared coefficients and addition.
+**2065. Cycles and holes:** distinguish a topological cycle from arbitrary missing edges or disconnected regions.
+**2066. Higher-dimensional connectivity:** represent connectivity mediated by higher-dimensional simplices, not only graph paths.
+
+### PB. Persistent homology and multiscale structure
+
+**2067. Filtration:** represent a nested sequence of relational structures across a declared scale parameter.
+**2068. Feature birth and death:** record the scales where a structural feature appears and disappears.
+**2069. Persistence intervals:** represent each feature by its lifetime across the filtration.
+**2070. Persistence diagrams:** preserve birth-death pairs rather than reducing all structure to one count.
+**2071. Barcode representation:** retain multiple simultaneous feature lifetimes in an inspectable form.
+**2072. Feature lineage:** track features as they continue, merge, or split across scales.
+**2073. Zigzag persistence:** handle structures that both gain and lose relations as context changes.
+**2074. Extended persistence:** include boundary and complementary structure when ordinary filtrations omit relevant features.
+**2075. Persistence threshold policy:** make feature-selection thresholds task-dependent and preserve borderline cases as unresolved.
+**2076. Stability under perturbation:** test whether bounded input changes produce bounded changes in the reported persistence structure.
+
+### PC. Mapper, Reeb graphs, and topological abstraction
+
+**2077. Reeb graph:** summarize connected components of level sets of a selected semantic or structural function.
+**2078. Mapper abstraction:** construct overlapping local clusters over a cover and preserve their nerve as a summary.
+**2079. Cover sensitivity:** record how cover resolution and overlap affect the topological summary.
+**2080. Filter-function choice:** select summary functions tied to the reasoning question rather than arbitrary scalar projections.
+**2081. Overlapping membership:** allow one region or item to belong to several local clusters when the structure supports it.
+**2082. Branch preservation:** retain branching and merging patterns rather than flattening them into a linear ordering.
+**2083. Multivariate filters:** use multiple filter coordinates when a single scalar view erases important distinctions.
+**2084. Resolution metadata:** attach abstraction resolution and distinguish stable structure from cover-dependent artifacts.
+**2085. Nerve verification:** validate the overlap and nerve construction before treating the Mapper graph as a faithful summary.
+**2086. Uncertain Reeb structure:** preserve alternative branch structures when uncertain function values change level-set connectivity.
+
+### PD. Discrete Morse reduction and certified simplification
+
+**2087. Discrete gradient matching:** identify candidate cell pairs for simplification through an explicit matching.
+**2088. Critical cells:** preserve cells that remain after valid cancellations as the reduced structural core.
+**2089. Morse complex:** construct a reduced complex connected to the original through a declared equivalence.
+**2090. Acyclicity verification:** reject gradient matchings that introduce forbidden cycles.
+**2091. Cancellation certificates:** retain evidence that each reduction preserves the selected invariants.
+**2092. Critical-point roles:** interpret critical structures through their effects on topology, not merely their scalar values.
+**2093. Alternative reduction paths:** compare different valid matchings and identify which critical structures are invariant.
+**2094. Representation reduction versus fact deletion:** distinguish simplifying a structure from discarding the underlying evidence.
+**2095. Global impact analysis:** inspect whether a local cancellation changes global connectivity or feature correspondence.
+**2096. Reversible reduction records:** retain enough information to reconstruct or audit the original complex.
+
+### PE. Distributed perspectives and sheaf consistency
+
+**2097. Graph-indexed local state:** attach local data to regions or agents and compatibility maps to shared interfaces.
+**2098. Overlap message checks:** verify that agents agree on shared entities and variables before merging their views.
+**2099. Global-section existence:** determine whether local agent states admit a single compatible global assignment.
+**2100. Scoped disagreement:** distinguish differences over disjoint scopes from genuine contradictions on shared scopes.
+**2101. Locally valid, globally impossible views:** detect cases where every agent is locally consistent but no global state satisfies all constraints.
+**2102. Minimal overlap repair:** identify the smallest shared assignments that must change to restore compatibility.
+**2103. Perspective sheaves:** represent each perspective as a local section with explicit restrictions to common domains.
+**2104. Scope-preserving evidence fusion:** combine only compatible evidence and retain the domain of validity.
+**2105. Distributed uncertainty sections:** preserve uncertainty locally and define conditions for combining it globally.
+**2106. Global completion status:** report covered, uncovered, compatible, and obstructed regions separately.
+
+### PF. Topological invariants and representational verification
+
+**2107. Betti signatures:** compare component, cycle, and higher-hole counts as coarse structural descriptors.
+**2108. Euler characteristic checks:** use Euler characteristic as a limited structural sanity check when its assumptions apply.
+**2109. Homology versus homotopy:** do not infer full structural equivalence from matching homology alone.
+**2110. Coefficient choice:** test whether the coefficient field changes detected topological features.
+**2111. Relative homology:** represent the relation between an interior structure and a designated boundary.
+**2112. Persistent cohomology:** retain cohomological structure when functions and algebraic pairings matter.
+**2113. Cup products:** inspect interactions between cohomology classes that individual ranks cannot reveal.
+**2114. Fundamental-group sensitivity:** use loop structure when non-commutative path distinctions matter.
+**2115. Invariant-preserving translation:** specify which topological invariants a representation bridge must preserve.
+**2116. Invariant insufficiency warnings:** state what a selected invariant establishes and which distinctions it cannot detect.
+
+### PG. Uncertain topology and robust structural claims
+
+**2117. Uncertain complexes:** represent several admissible relational complexes rather than forcing every relation to be present or absent.
+**2118. Interval-valued filtration:** preserve uncertain relation strengths as intervals rather than point estimates.
+**2119. Bounded feature lifetimes:** calculate bounds on birth and death scales under uncertain filtration values.
+**2120. Adversarial perturbation:** search for the smallest allowed change that destroys a claimed structural feature.
+**2121. Persistence versus truth:** treat long persistence as structural stability evidence, not proof of semantic correctness.
+**2122. Ambiguous feature correspondence:** retain multiple valid matches when features across representations cannot be uniquely paired.
+**2123. Uncertain nerve:** represent uncertain region intersections and test whether the nerve changes under plausible assignments.
+**2124. Gluing stability:** measure which context perturbations preserve global compatibility and which create obstructions.
+**2125. Topological uncertainty propagation:** carry uncertainty through cover construction, filtration, and feature matching.
+**2126. Structural abstention:** withhold global claims when plausible complexes support incompatible interpretations.
+
+### PH. Local-to-global computation and semantic interfaces
+
+**2127. Section-valued query results:** return answers as scoped sections when a query spans regions with different validity.
+**2128. Restriction-aware retrieval:** retrieve a fact together with the maps needed to interpret it in a narrower context.
+**2129. Overlap-first reasoning:** inspect shared context before attempting to unify local conclusions.
+**2130. Gluing certificates:** attach a checkable witness showing that local sections agree and form the reported global result.
+**2131. Partial global models:** allow a global interpretation over only the subset of regions where gluing succeeds.
+**2132. Context-cover refinement:** split a problematic region into smaller scopes when finer local distinctions may resolve an obstruction.
+**2133. Cover coarsening:** merge regions only when their sections and overlap behavior support the coarser representation.
+**2134. Section update propagation:** propagate a local change only through restriction and overlap dependencies that it can affect.
+**2135. Local explanation views:** generate explanations from the section relevant to the requested scope without claiming unrelated regions are covered.
+**2136. Cross-cover comparison:** compare two different context covers through common refinements rather than comparing labels directly.
+
+### PI. Topological feature semantics and controlled interpretation
+
+**2137. Feature-to-concept hypotheses:** treat a persistent structural feature as a candidate concept cue requiring independent semantic validation.
+**2138. Structural provenance:** link each detected feature to the relations, regions, and thresholds that produced it.
+**2139. Feature stability profiles:** report how a feature behaves across several filtrations instead of relying on one scale parameter.
+**2140. Semantic counterexamples:** search for examples where a stable topological feature corresponds to different meanings.
+**2141. Feature merge ambiguity:** distinguish a genuine merge of represented regions from a summary artifact caused by cover choice.
+**2142. Feature split ambiguity:** determine whether a split reflects a meaningful distinction or a change in resolution.
+**2143. Topological analogy:** compare relational structures through invariant patterns while retaining the limits of the analogy.
+**2144. Invariant-guided retrieval:** use stable structural signatures to find candidate related knowledge, then verify source-level relations.
+**2145. Structural novelty detection:** flag newly appearing topological patterns without automatically treating novelty as importance or truth.
+**2146. Semantic validation gate:** require independent evidence before converting a topological descriptor into a factual concept claim.
+
+### PJ. Alternative architecture plans for OneBrain
+
+1. **Sheaf-indexed knowledge engine:** store scoped facts as local sections and create global interpretations only after overlap compatibility checks.
+2. **Obstruction-aware reasoner:** produce minimal witnesses explaining why local views cannot be reconciled globally.
+3. **Simplicial relational memory:** represent directly supported higher-order relations and preserve their constituent faces.
+4. **Persistent-structure analyzer:** track structural features across filtrations and report their scale lifetimes without equating persistence with truth.
+5. **Mapper abstraction engine:** build overlapping local summaries and preserve their nerve and provenance.
+6. **Discrete-Morse simplifier:** reduce structures through certified cancellations with reversible records.
+7. **Distributed sheaf consensus engine:** check for a compatible global section rather than relying on majority vote.
+8. **Cohomological conflict diagnostician:** analyze overlap patterns and cocycle failures to localize global inconsistency.
+9. **Robust topological inference engine:** evaluate families of plausible structures and report features stable across perturbations.
+10. **Invariant-checked representation bridge:** translate structures while checking declared topological invariants and documenting lost distinctions.
+11. **Uncertainty-aware filtration engine:** propagate interval-valued relation strengths into bounded persistence results.
+12. **Multi-scale relational cognition engine:** combine higher-order relations, topological summaries, and source-linked structural features.
+
+### PK. Tests for the alternative flags
+
+1. **Restriction identity:** restricting a section to its own domain leaves it unchanged.
+2. **Restriction composition:** nested restrictions agree with direct restriction to the final domain.
+3. **Gluing success:** compatible local sections produce a global section with the required restrictions.
+4. **Gluing obstruction:** incompatible local sections produce a localized obstruction rather than an averaged answer.
+5. **Higher-overlap conflict:** triple-overlap inconsistency is detected even when every pair agrees.
+6. **Scope preservation:** evidence valid in one region cannot silently support a universal claim.
+7. **Nerve construction:** known pairwise and triple intersections produce the expected simplices.
+8. **Clique/simplex distinction:** pairwise edges alone do not create an unsupported higher-order relation.
+9. **Boundary identity:** applying the boundary operator twice yields zero under the declared chain semantics.
+10. **Persistence intervals:** a finite filtration with known feature lifetimes produces the expected intervals.
+11. **Zigzag updates:** feature identity is tracked through both additions and removals.
+12. **Perturbation stability:** bounded filtration changes respect the declared stability bound.
+13. **Mapper sensitivity:** varying cover resolution identifies stable features and cover-dependent artifacts.
+14. **Morse acyclicity:** cyclic gradient matchings are rejected.
+15. **Reduction reconstruction:** stored cancellation data reconstructs the original finite complex.
+16. **Global-section existence:** locally consistent agent views are correctly classified as globally compatible or obstructed.
+17. **Minimal obstruction:** redundant conflict evidence is reduced to a sufficient obstruction witness.
+18. **Homology limitation:** structures with matching Betti numbers but different topology are not declared fully equivalent.
+19. **Uncertain-complex classification:** features are classified as present in all, some, or none of the admissible complexes.
+20. **Structural abstention:** incompatible plausible global interpretations cause abstention rather than unsupported selection.
+
+### PL. Unknowns and research decisions
+
+- Which knowledge domains genuinely have local-to-global structure, and how should their context covers be chosen?
+- Can sheaf compatibility distinguish contradictions from harmless differences in scope or perspective?
+- What obstruction representation best explains why locally valid views cannot form one global interpretation?
+- How can sheaf-like completion avoid inventing values in uncovered regions?
+- Which multi-entity relations require simplicial structure rather than ordinary hypergraphs?
+- How should filtration scales be selected so persistence measures meaningful structure rather than arbitrary thresholds?
+- What independent evidence is needed before a persistent feature can be interpreted as a semantic concept?
+- Can Mapper and Reeb summaries preserve enough provenance to trace branches back to source relations?
+- How should topological simplification interact with mutable knowledge without deleting underlying evidence?
+- Can cohomological obstructions produce explanations that are actionable as well as mathematically precise?
+- How should uncertainty over both relations and context covers be represented?
+- Which combinations of local consistency, persistent topology, and logical verification provide useful guarantees without unnecessary complexity?
+
+These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
