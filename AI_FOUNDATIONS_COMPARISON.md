@@ -607,3 +607,109 @@ This second pass adds distinct model-level questions beyond the first 72. It con
 8. Require every candidate to expose its intermediate records and operation results sufficiently for independent inspection.
 
 **Second-pass leading hypothesis:** A typed, file-backed engine can use explicit variables, event records, validated operations, progressive retrieval, and temporary task state to perform substantial structured reasoning. A learned language matcher can remain at the input and output boundaries without becoming the permanent storage format for knowledge.
+
+
+## 1H. Third deep-ML pass: goals, action selection, simulation, and abstraction
+
+This pass stays within inference-time model architecture. It does not specify training, datasets, optimizers, hardware, or deployment. The comparisons explore how an AI can decide what matters, choose among possible operations, represent possible futures, and transfer reasoning across different situations.
+
+### T. Goals, priorities, and utility representation
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 123 | Represent what a task is trying to achieve | Goal tokens or implicit task embeddings | **Explicit goal records** | Store each goal as a typed record containing the desired condition, scope, owner, and completion test. |
+| 124 | Distinguish the requested outcome from the requested method | Joint instruction representation | **Outcome/method separation** | Parse the desired end state separately from suggested steps. The engine can preserve the outcome while checking whether a proposed method is valid. |
+| 125 | Handle several goals at once | Multi-objective latent representations | **Goal dependency graph** | Represent goals as nodes with prerequisite, conflict, and support edges. Resolve prerequisites before declaring a goal complete. |
+| 126 | Decide which goal should take priority | Learned policy scores or attention weights | **Priority rule engine** | Apply explicit priority classes, deadlines, safety constraints, and user-set ordering before any soft preference score. |
+| 127 | Represent trade-offs between outcomes | Scalar reward or blended objective | **Pareto outcome ledger** | Keep separate outcome dimensions and identify candidates that are not dominated. Avoid hiding important trade-offs inside one arbitrary score. |
+| 128 | Know when a goal is actually complete | Generative confidence or stop token | **Completion predicate** | Each goal defines observable conditions that must be satisfied. A plausible-sounding answer alone cannot mark the goal complete. |
+| 129 | Handle goals that cannot all be satisfied | Implicit compromise in a policy | **Conflict-preserving goal set** | Retain the incompatible goals, identify the exact conflict, and ask for a priority decision when no valid solution satisfies them all. |
+| 130 | Adapt to a changed request without losing the original intent | Re-encode the full conversation | **Goal-delta update** | Compare the new instruction with the active goal record and change only the affected fields; preserve unaffected constraints. |
+
+### U. Action selection and policy structure
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 131 | Choose the next reasoning operation | Next-token prediction or learned action policy | **Operation-choice table** | Select from typed operations whose preconditions match the current task state. Record why each candidate operation is eligible. |
+| 132 | Separate deciding from doing | Policy directly emits actions | **Plan/execute boundary** | Produce a proposed action record first. A separate executor checks permissions, preconditions, and reversibility before carrying it out. |
+| 133 | Choose between asking, searching, calculating, or answering | Implicit tool-selection policy | **Capability dispatch matrix** | Match the unresolved information need to a declared capability and its input/output contract. |
+| 134 | Avoid repeating an ineffective action | Recurrent policy state | **Attempt ledger** | Record each attempted operation, its result, and the condition that failed. Block identical retries unless an input or assumption changes. |
+| 135 | Decide whether to continue reasoning | Learned stopping probability | **Unresolved-obligation counter** | Continue while required claims, checks, or goal conditions remain unresolved; stop when obligations are satisfied or a defined limit is reached. |
+| 136 | Choose a safe fallback when an operation is unavailable | Learned fallback behavior | **Fallback ladder** | Define ordered alternatives for each operation, including a terminal state that reports the missing capability instead of pretending it succeeded. |
+| 137 | Handle actions with different levels of consequence | General action policy with safety tuning | **Consequence-typed actions** | Label actions by reversibility and impact. Require stronger validation or explicit approval as consequence increases. |
+| 138 | Explain why one action was selected | Post-hoc generated explanation | **Decision trace record** | Preserve candidate actions, rejected preconditions, applied priorities, and the selected operation as part of the decision itself. |
+
+### V. Internal simulation and possible outcomes
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 139 | Predict what an action may change | Learned world-model prediction | **Explicit transition simulator** | Apply declared transition rules to a copy of the current task state and list the fields that would change. |
+| 140 | Compare several possible next steps | Beam search or sampled action sequences | **Parallel scenario branches** | Create isolated state branches for candidate actions, evaluate them against the same goal conditions, and retain their assumptions. |
+| 141 | Distinguish a possible outcome from a real event | Shared latent state | **Hypothetical-state namespace** | Mark simulated facts as hypothetical and prevent them from entering the observed-event ledger unless verified. |
+| 142 | Predict consequences several steps ahead | Latent rollout model | **Bounded transition chain** | Follow explicit transitions for a limited number of steps, recording dependencies and stopping at unknown or unsupported transitions. |
+| 143 | Compare predicted and actual results | Prediction error in hidden state | **Outcome-difference record** | After an observation arrives, compare it field by field with the predicted state and identify which assumptions failed. |
+| 144 | Reason when a transition rule is missing | Generalization from learned dynamics | **Unknown-transition boundary** | Mark the transition as unsupported, preserve the possible branches, and avoid inventing a deterministic outcome. |
+| 145 | Represent risk across possible futures | Implicit uncertainty in model scores | **Outcome range ledger** | Keep best-case, expected, and adverse outcomes separate, with evidence and assumptions attached to each. |
+| 146 | Avoid treating one imagined future as certain | Single generated continuation | **Multi-scenario consensus test** | Compare independent scenario branches and identify which conclusions hold across all supported branches. |
+
+### W. Abstraction, invariants, and transfer
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 147 | Recognize the same structure in different domains | Shared latent embedding | **Structure-pattern records** | Match explicit role and relation patterns even when the surface objects and vocabulary differ. |
+| 148 | Preserve what matters while ignoring irrelevant details | Learned abstraction | **Invariant extraction** | Identify properties that remain unchanged across valid transformations and use only those properties for the current inference. |
+| 149 | Move between detailed and general descriptions | Hierarchical representations | **Reversible abstraction ladder** | Link each abstract record to the detailed records that support it, allowing the engine to zoom in when detail affects the answer. |
+| 150 | Avoid applying an analogy outside its valid range | Similarity-based transfer | **Analogy applicability contract** | Store the matched structure, the differing properties, and the conditions under which the analogy is valid. |
+| 151 | Identify which differences matter to a conclusion | Feature attribution or attention | **Difference-impact operator** | Change one property at a time in a temporary copy and test whether the result changes. |
+| 152 | Reuse a solution in a new situation | Retrieval of similar examples | **Procedure transfer with bindings** | Transfer a procedure only after binding its roles to the new case and checking every precondition. |
+| 153 | Detect when a category is too broad | Fixed taxonomy or learned clusters | **Boundary counterexample records** | Attach positive and negative examples to category rules; a counterexample can narrow or split an overbroad category. |
+| 154 | Combine several abstractions without losing their origins | Compressed latent representation | **Provenance-linked abstraction** | Every general rule points to the source cases and conditions from which it was derived. |
+
+### X. Attention alternatives and competition between information
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 155 | Decide which information deserves processing | Attention weights | **Need-driven retrieval competition** | Information candidates compete only after the task declares what evidence is needed; relevance is based on explicit matching criteria. |
+| 156 | Prevent one highly similar record from dominating | Similarity ranking | **Evidence diversity constraint** | Limit duplicate or same-origin records in a candidate set so independent evidence is not crowded out by repeated copies. |
+| 157 | Combine evidence that supports different parts of an answer | Weighted feature aggregation | **Coverage-based evidence assembly** | Assign each evidence item to the specific answer obligation it supports, then check whether all required obligations are covered. |
+| 158 | Resolve competing interpretations of an input | One dominant contextual representation | **Interpretation branch set** | Keep multiple parses when ambiguity changes the result; eliminate a branch only when evidence or constraints rule it out. |
+| 159 | Decide when context is irrelevant | Context-window inclusion | **Relevance expiration rule** | Give each context item a task-specific relevance condition and stop using it when that condition no longer applies. |
+| 160 | Avoid circular support between claims | Distributed activation or self-reinforcing context | **Evidence-dependency cycle check** | Build a dependency graph and flag conclusions whose only support ultimately loops back to the conclusion itself. |
+
+### Y. Self-model, other-agent model, and perspective boundaries
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 161 | Track what the system can and cannot do | Implicit capability knowledge | **Capability-state registry** | Maintain explicit capability records with input requirements, known limits, and current availability; never infer success from intention. |
+| 162 | Predict what another person knows or intends | Theory-of-mind latent representation | **Agent-specific information state** | Maintain separate, evidence-linked records of what each agent has said, observed, or may know; label inferred intentions as hypotheses. |
+| 163 | Distinguish a user's preference from a general rule | Contextual preference representation | **Preference-scope records** | Store preferences with owner, domain, strength, and expiry conditions so a local preference is not treated as universal. |
+| 164 | Handle changes in a person's stated preference | Updated conversational representation | **Preference revision history** | Preserve prior and current preference statements with timestamps and scope; apply the newest relevant statement without erasing the history. |
+| 165 | Avoid claiming access to hidden mental states | Generated social inference | **Observable-evidence boundary** | Separate direct statements and observed actions from inferred beliefs or emotions; report the inference level explicitly. |
+
+### Z. Candidate architectures from the third pass
+
+| Candidate | Internal design | What makes it different |
+|---|---|---|
+| Goal-and-contract engine | Explicit goals, completion predicates, priority rules, and capability contracts | The model is organized around verifiable outcomes rather than a single implicit instruction representation. |
+| Branching transition reasoner | Isolated hypothetical states, explicit transition rules, and outcome comparisons | It evaluates possible consequences without confusing simulated states with observed reality. |
+| Invariant-and-procedure engine | Structural patterns, invariants, applicability contracts, and bound procedures | It transfers reasoning through preserved structure and checked conditions rather than broad similarity alone. |
+| Need-driven evidence engine | Answer obligations, retrieval competition, diversity limits, and dependency checks | Information is selected because it fills a declared need, not merely because it receives a high attention score. |
+| Perspective-and-preference engine | Agent-specific information, scoped preferences, and observable-evidence boundaries | It models what different agents may know or prefer without collapsing inference into fact. |
+| Hybrid goal/simulation/file engine | File-backed knowledge, typed goals, temporary scenario branches, and validated operations | It combines persistent source records with task-specific planning while keeping hypothetical state separate. |
+
+### Third-pass architecture tests
+
+1. Give the engine multiple goals with explicit conflicts; check whether it preserves the conflict instead of silently dropping one.
+2. Change one requested method while keeping the desired outcome fixed; verify that the goal remains stable.
+3. Present several possible actions with different prerequisites and consequences; inspect the decision trace and rejected candidates.
+4. Simulate an action, then provide a different real outcome; verify that hypothetical state never overwrites observation and that the failed prediction is localized.
+5. Test an unknown transition; the engine must mark the boundary instead of fabricating a result.
+6. Present structurally similar problems with one crucial difference; verify that the applicability contract blocks invalid transfer.
+7. Supply many duplicate sources and a few independent sources; verify that evidence diversity and lineage are handled correctly.
+8. Create circularly dependent claims; verify that the dependency-cycle check detects unsupported self-confirmation.
+9. Give two agents different information and conflicting beliefs; verify that their information states remain separate.
+10. Change a scoped preference; verify that the new preference applies only where relevant and does not become a universal rule.
+
+**Third-pass leading hypothesis:** A goal-and-contract engine combined with file-backed evidence, need-driven retrieval, and a bounded branching transition reasoner is a distinct alternative to a conventional neural-network core. Its central computation would be typed operations over explicit records and temporary possible states. Language interpretation could translate requests into goal and evidence requirements; language generation could render only the validated result.
+
+**Still undecided:** The best representation for utility when priorities cannot be reduced to a simple ordering; how to compare uncertain simulated outcomes without inventing precision; and how much agent-specific mental-state modelling is useful before it becomes speculative. These remain open architecture questions, not selected flags.
