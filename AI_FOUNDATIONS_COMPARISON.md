@@ -4590,3 +4590,121 @@ This pass examines whether an ML reasoning system should use explicit computatio
 - Can a system infer the minimum expressive class required by a new task reliably enough to select an architecture before attempting the full computation?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AR. Thirty-ninth deep-ML pass: transactional knowledge state and incremental inference
+
+This pass investigates database transaction theory as a model for changing internal knowledge safely. It focuses on how an inference system reads a consistent state, stages proposed changes, detects conflicting updates, and maintains derived conclusions when source facts change.
+
+### KJ. Transaction boundaries for inference
+
+**1393. Atomic reasoning updates.** Similarity: a multi-step inference may publish intermediate conclusions before the complete reasoning operation succeeds. Alternative: stage all conclusions as one transaction and expose them only when the operation commits successfully.
+
+**1394. Read snapshots for coherent reasoning.** Similarity: different steps in one answer may retrieve facts from different versions of a changing knowledge store. Alternative: bind the complete reasoning operation to one consistent read snapshot and record that snapshot's identity.
+
+**1395. Write-set declaration.** Similarity: an inference operation may modify whichever facts its execution happens to touch. Alternative: declare its intended write set and reject or review modifications outside that set.
+
+**1396. Commit validation.** Similarity: a conclusion may be committed because its local calculation succeeded, even though its assumptions changed during calculation. Alternative: validate all read dependencies and write conflicts immediately before commit.
+
+**1397. Abort without residue.** Similarity: a failed reasoning operation may leave partial state changes that influence later answers. Alternative: define rollback over every state mutation in the transaction and test that abort leaves the prior committed state unchanged.
+
+**1398. Nested reasoning transactions.** Similarity: a subtask may publish changes that the parent task later needs to reject. Alternative: allow nested transactions whose changes remain provisional until the parent commits, with explicit rules for savepoints and rollback.
+
+### KK. Isolation and conflicting updates
+
+**1399. Conflict serializability.** Similarity: concurrent reasoning operations may produce a result that cannot arise from any valid sequential order. Alternative: construct a dependency graph of conflicting reads and writes and reject schedules containing a serialization cycle.
+
+**1400. Snapshot-isolation write skew.** Similarity: two operations may each read a valid snapshot and independently update different records, jointly violating a global invariant. Alternative: validate cross-record constraints at commit, not only direct write-write conflicts.
+
+**1401. Predicate conflict detection.** Similarity: a transaction may depend on the absence of matching records without recording that dependency. Alternative: track predicate reads or equivalent range dependencies so a concurrent insertion cannot silently invalidate the conclusion.
+
+**1402. Read-your-writes consistency.** Similarity: an operation may fail to observe its own staged conclusions in later steps. Alternative: define whether a transaction reads its private writes and ensure the behavior is consistent throughout its reasoning sequence.
+
+**1403. Repeatable-read semantics.** Similarity: a fact may change between two reads within one reasoning operation. Alternative: specify whether repeated reads must return the same version and detect when the chosen isolation level permits a changed result.
+
+**1404. Isolation-level selection.** Similarity: every reasoning task may use one global consistency policy. Alternative: select an explicit isolation level according to the consequences of inconsistency, and disclose when weaker isolation is used.
+
+### KL. Versioned facts and multi-version state
+
+**1405. Multi-version knowledge records.** Similarity: updating a fact may overwrite the prior value and erase the state against which an earlier conclusion was made. Alternative: retain versioned records and let each inference transaction read the appropriate historical version.
+
+**1406. Version visibility rules.** Similarity: all stored versions may be treated as equally available. Alternative: define which versions are visible to a transaction based on its snapshot and commit boundary.
+
+**1407. Historical reconstruction.** Similarity: an earlier answer may be difficult to reproduce after knowledge has changed. Alternative: preserve the committed versions and dependency snapshot needed to reconstruct the answer's information state.
+
+**1408. Concurrent version conflict resolution.** Similarity: two updates to the same conceptual fact may be resolved by whichever arrives last. Alternative: compare their evidence, scope, authority, and dependency versions before selecting, retaining, or flagging the competing updates.
+
+**1409. Version garbage-collection safety.** Similarity: old versions may be deleted based only on age or storage pressure. Alternative: retain every version still needed by active snapshots, unresolved derivations, audit requirements, or reproducible answers.
+
+**1410. Read-time versus commit-time truth.** Similarity: a conclusion may be treated as simply true or false despite depending on when its source was observed. Alternative: distinguish truth at the transaction's read snapshot from validity against the latest committed state.
+
+### KM. Incremental maintenance of derived conclusions
+
+**1411. Dependency-directed invalidation.** Similarity: changing one source fact may trigger either no recalculation or a complete rebuild. Alternative: maintain a dependency graph and invalidate only conclusions whose derivations depend on the changed fact.
+
+**1412. Incremental view maintenance.** Similarity: every derived relationship may be recomputed from the entire knowledge base after each update. Alternative: propagate insertions and deletions through derivation rules to update only the affected derived results.
+
+**1413. Retraction of multiply supported conclusions.** Similarity: removing one supporting fact may incorrectly remove a conclusion that has other valid derivations. Alternative: track distinct derivation supports and retract the conclusion only when all sufficient supports have disappeared.
+
+**1414. Deletion-induced discovery.** Similarity: inference may react to newly added facts but overlook conclusions that become valid only after conflicting or blocking facts are removed. Alternative: treat deletions as first-class inference events and reevaluate affected defaults, exclusions, and constraints.
+
+**1415. Differential update propagation.** Similarity: an update may be represented only as a new complete state. Alternative: represent the precise change delta and propagate its positive and negative effects through dependent computations.
+
+**1416. Incremental recomputation equivalence.** Similarity: a faster incremental result may be trusted without comparison to a full recomputation. Alternative: verify on bounded cases that incremental maintenance produces the same result as rebuilding from the current committed state.
+
+### KN. Query semantics and materialized reasoning results
+
+**1417. Materialized conclusion validity.** Similarity: a cached conclusion may remain available after its supporting facts change. Alternative: attach dependency versions and require validation or refresh before reuse.
+
+**1418. Query-plan semantic preservation.** Similarity: an inference query may be reordered for convenience without checking whether the operations commute. Alternative: preserve the query's formal meaning when changing join order, evaluation order, or operator placement.
+
+**1419. Predicate pushdown conditions.** Similarity: filters may be moved earlier because doing so appears to reduce work. Alternative: move a predicate only when its semantics remain equivalent across null-like values, uncertain facts, aggregation, and non-monotonic operators.
+
+**1420. Join multiplicity preservation.** Similarity: combining relationships may accidentally collapse multiple distinct matches into one. Alternative: preserve the declared set, bag, or weighted multiplicity semantics through every join and projection.
+
+**1421. Empty-result semantics.** Similarity: no matching record may be interpreted as proof that a proposition is false. Alternative: distinguish an empty query result from a closed-world negative conclusion, especially when the knowledge source is incomplete.
+
+**1422. Query result stability.** Similarity: the same query may silently produce a different result as underlying records change. Alternative: bind each result to a snapshot and separately expose whether it remains valid against the latest state.
+
+### KO. Constraint-preserving state transitions
+
+**1423. Invariant-aware commit.** Similarity: each record update may be locally valid while the resulting knowledge state violates a global invariant. Alternative: evaluate declared invariants against the complete proposed transaction state before commit.
+
+**1424. Deferred constraint checking.** Similarity: a temporary intermediate state may be rejected even though the complete transaction would restore consistency. Alternative: allow explicitly deferred constraints and check them at the transaction's defined validation boundary.
+
+**1425. Constraint dependency indexing.** Similarity: every invariant may be reevaluated after every update. Alternative: index which state components each invariant depends on and reevaluate only potentially affected constraints.
+
+**1426. Compensating transactions.** Similarity: an already committed incorrect conclusion may be edited in place as if it never existed. Alternative: issue a compensating transaction that explicitly reverses its effects while preserving the history of the original commit.
+
+**1427. Idempotent reasoning operations.** Similarity: retrying an interrupted operation may duplicate conclusions or side effects. Alternative: assign stable operation identities and define idempotent commit behavior for repeated execution.
+
+**1428. Transaction outcome certainty.** Similarity: a timeout or interrupted response may be treated as proof that a transaction failed. Alternative: distinguish committed, aborted, and unknown outcomes, then query the transaction identity before retrying an uncertain operation.
+
+### KP. Additional candidate architecture combinations
+
+1. **Snapshot-bound reasoner:** evaluates each answer against a stable multi-version knowledge snapshot and records the exact state used.
+2. **Serializable inference coordinator:** stages concurrent reasoning updates, detects dependency conflicts, and commits only schedules that preserve declared consistency.
+3. **Incremental derivation engine:** maintains conclusions through dependency-indexed insertions, deletions, and support tracking instead of rebuilding the entire knowledge state.
+4. **Version-aware conclusion cache:** reuses derived results only when their source versions and query semantics remain valid.
+5. **Invariant-checked knowledge transaction system:** validates global constraints, handles deferred checks, and records compensating transactions for corrections.
+6. **Adaptive-isolation architecture:** selects consistency guarantees by task consequence and explicitly reports when a result was computed under weaker isolation.
+
+### KQ. New architecture tests
+
+1. **Atomicity test:** interrupt a multi-step update at every stage and verify that no partial conclusions become committed.
+2. **Snapshot-consistency test:** change source facts during an inference operation and verify that all reads obey the declared snapshot semantics.
+3. **Write-skew test:** run two individually valid transactions whose combined result violates a global invariant and verify that commit validation catches the conflict.
+4. **Predicate-conflict test:** make a transaction depend on the absence of matching records, insert a matching record concurrently, and verify that the dependency is detected.
+5. **Multi-version reconstruction test:** reproduce an earlier answer from its recorded snapshot after newer versions have been committed.
+6. **Multiple-support retraction test:** remove one derivation of a conclusion while retaining another and verify that the conclusion remains supported.
+7. **Incremental-equivalence test:** apply a sequence of insertions and deletions and compare incremental results with a full recomputation after every change.
+8. **Query-rewrite test:** reorder eligible query operations and verify semantic equivalence, including multiplicity and incomplete-data behavior.
+9. **Invariant-commit test:** stage individually valid changes that jointly violate an invariant and verify that the transaction is rejected or explicitly left provisional.
+10. **Unknown-outcome retry test:** simulate an interrupted commit response and verify that the system checks the original transaction identity before retrying.
+
+### KR. Unknowns to investigate
+
+- Which transaction-isolation guarantees are necessary for different classes of inference, and how can the system choose among them without making ordinary reasoning prohibitively rigid?
+- How can incremental maintenance remain correct when learned inference operators are probabilistic, context-dependent, or not monotonic under additions and deletions?
+- What is the right boundary between immutable historical conclusions, invalidated current conclusions, and compensating updates when the system revises its knowledge?
+
+These remain open research questions, not selected architecture decisions.
