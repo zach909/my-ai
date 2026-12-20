@@ -3660,3 +3660,107 @@ This pass explores model structures for reasoning about transformations, invaria
 - How should higher-order, time-varying relations be represented so that their identity and history remain stable while their participants and properties change?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AJ. Thirty-first deep-ML pass: modal time, event structures, semantic measurement, and compositional computation
+
+This pass explores how an AI can represent temporal truth, concurrent and partially ordered events, measurement as a semantic operation, and computation whose meaning depends on composition. The proposals concern model structure and inference-time reasoning only.
+
+### HQ. Temporal modalities and persistence conditions
+
+**1105. Temporal truth operators.** Similarity: a proposition may be stored as true or false without specifying when it holds. Alternative: distinguish propositions that hold now, have always held, will eventually hold, or must continue to hold over a defined interval.
+
+**1106. Until and release semantics.** Similarity: temporal relationships may be reduced to before-and-after ordering. Alternative: represent conditions such as one proposition remaining true until another occurs, and the dual condition in which a requirement is released by an event.
+
+**1107. Bounded temporal obligations.** Similarity: a future condition may be represented as an undated goal. Alternative: attach temporal bounds and distinguish satisfaction within the permitted interval from late satisfaction, early invalidation, or expiration.
+
+**1108. Persistence under interruption.** Similarity: a process may be assumed to continue through missing observations. Alternative: represent whether a property persists through interruption, pauses, or becomes unknown until a new observation establishes its state.
+
+**1109. Temporal logic over branching futures.** Similarity: a future proposition may be evaluated along one predicted timeline. Alternative: distinguish claims true on all possible continuations from claims true on at least one continuation, preserving branching alternatives.
+
+**1110. Temporal consistency of commitments.** Similarity: a promise or obligation may be recorded without checking its time constraints against other commitments. Alternative: detect incompatible overlapping obligations, impossible deadlines, and commitments whose required preconditions cannot occur in time.
+
+### HR. Concurrency and partial-order event structures
+
+**1111. Partial-order time instead of total sequence.** Similarity: all events may be forced into one chronological list. Alternative: represent only the ordering constraints supported by causal or observational evidence, leaving independent events unordered.
+
+**1112. Concurrency as a first-class relation.** Similarity: events without a known order may be treated as uncertain sequential events. Alternative: represent concurrency explicitly when neither event causally precedes the other.
+
+**1113. Event conflict and mutual exclusion.** Similarity: alternative events may be placed together in one history. Alternative: represent conflicts that prevent two events from belonging to the same valid execution, distinguishing alternatives from simultaneous occurrences.
+
+**1114. Event causality versus temporal precedence.** Similarity: an earlier event may be treated as the cause of every later event. Alternative: maintain separate relations for temporal order, causal dependency, and mere coincidence.
+
+**1115. Partial-order histories and linearizations.** Similarity: one arbitrary sequence may be selected to describe a partially ordered history. Alternative: retain the partial order and treat each compatible total sequence as a linearization, avoiding false claims about the order of concurrent events.
+
+**1116. Synchronization constraints.** Similarity: events from different processes may be aligned by approximate timestamps alone. Alternative: represent explicit synchronization conditions, causal handshakes, and clock uncertainty separately from event identity.
+
+### HS. Measurement semantics and reference systems
+
+**1117. Measurand identity.** Similarity: a numeric value may be stored without specifying exactly what property was measured. Alternative: bind each measurement to a defined measurand, including the entity, property, conditions, and operational definition.
+
+**1118. Measurement procedure as semantic context.** Similarity: values from different procedures may be compared directly when their units match. Alternative: retain the measurement procedure and determine whether the procedures operationalize the same property.
+
+**1119. Reference-standard lineage.** Similarity: a measurement may cite a unit while omitting the reference standard used to realize it. Alternative: track calibration and reference-standard lineage so comparisons can account for traceability and shared systematic error.
+
+**1120. Measurement scale type.** Similarity: all numeric values may be treated as if arithmetic operations have the same meaning. Alternative: distinguish nominal, ordinal, interval, and ratio scales, permitting only transformations and operations justified by each scale.
+
+**1121. Aggregation validity across measurement scales.** Similarity: values may be averaged because they share a numeric encoding. Alternative: require semantic justification for aggregation, distinguishing meaningful averages from operations that depend on arbitrary labels or origins.
+
+**1122. Measurement invariance across populations.** Similarity: one measurement interpretation may be assumed to hold for every group or environment. Alternative: test whether the measurement relation has the same meaning across populations before comparing scores or interpreting changes.
+
+### HT. Compositional computation and denotational meaning
+
+**1123. Denotation of an internal operation.** Similarity: an internal symbol may be understood through its observed output examples alone. Alternative: define the operation by the mathematical function or relation it denotes, including its domain and conditions of definedness.
+
+**1124. Compositional semantics of expressions.** Similarity: a complex expression may be interpreted as a whole pattern. Alternative: derive its meaning from the denotations of its parts and the explicit composition rules connecting them.
+
+**1125. Contextual equivalence of computations.** Similarity: two operations may be considered equivalent when they return the same result in a few examples. Alternative: determine whether they are interchangeable in every permitted surrounding context, including contexts that observe errors or effects.
+
+**1126. Observational equivalence boundaries.** Similarity: internal states may be considered different whenever their representations differ. Alternative: identify which internal differences are observable to downstream operations and quotient out only those differences that cannot affect permitted behavior.
+
+**1127. Domain and codomain preservation.** Similarity: operations may be chained whenever output formats look compatible. Alternative: require semantic compatibility between the actual codomain of one operation and the domain of the next, including units, identity scope, and definedness.
+
+**1128. Partial functions and explicit undefined cases.** Similarity: an operation may be forced to return a default value for inputs outside its meaningful domain. Alternative: represent partial functions with explicit undefined conditions and prevent defaults from masquerading as valid results.
+
+### HU. Counterfactual time and temporal identity
+
+**1129. Event identity across alternate histories.** Similarity: events in different hypothetical histories may be matched only by timestamp or description. Alternative: represent shared event ancestry and branch-specific realization, distinguishing one event considered under alternatives from genuinely different events.
+
+**1130. Temporal counterpart relations.** Similarity: an entity in one possible future may be assumed identical to an entity in every other future. Alternative: represent counterpart mappings with explicit identity criteria and preserve cases where no justified counterpart exists.
+
+**1131. Counterfactual persistence conditions.** Similarity: a property may be assumed to persist in a hypothetical history because it persists in the observed history. Alternative: state the mechanism or rule that would preserve it under the intervention and mark unsupported persistence as unknown.
+
+**1132. Temporal abstraction with event boundaries.** Similarity: a long process may be compressed into a duration or summary label. Alternative: preserve semantically decisive start, stop, interruption, and transition boundaries while abstracting irrelevant internal detail.
+
+**1133. Recurrence versus repeated identity.** Similarity: a recurring pattern may be treated as one event continuing indefinitely. Alternative: distinguish repeated event instances from one persistent event and represent the recurrence rule connecting them.
+
+**1134. Temporal aliasing detection.** Similarity: observations at coarse intervals may be interpreted as proof that no intermediate changes occurred. Alternative: represent unobserved intervals and detect when multiple event histories are compatible with the same sampled observations.
+
+### HV. Additional candidate architecture combinations
+
+1. **Temporal-modal reasoner:** models now, always, eventually, until, bounded obligations, persistence, and branching-future truth.
+2. **Partial-order event engine:** represents concurrency, event conflict, causal order, synchronization, and valid history linearizations.
+3. **Measurement-semantic model:** binds values to measurands, procedures, standards, scale types, and population-invariance checks.
+4. **Denotational computation engine:** composes operations by explicit meaning, domain compatibility, contextual equivalence, and definedness.
+5. **Branch-aware temporal identity model:** tracks event ancestry, counterparts, counterfactual persistence, recurrence, and temporal aliasing.
+6. **Unified temporal-compositional architecture:** combines modal time, event structures, semantic measurement, and formally defined operations while preserving their separate assumptions.
+
+### HW. New architecture tests
+
+1. **Temporal-operator test:** distinguish a proposition that is eventually true from one that must remain true continuously.
+2. **Bounded-obligation test:** classify a condition met after its deadline as late rather than as timely completion.
+3. **Branching-future test:** distinguish a property true on every possible continuation from one true on only one continuation.
+4. **Concurrency test:** preserve two independent events as unordered rather than inventing a sequence.
+5. **Causal-order test:** distinguish an event that merely occurred earlier from one supported as a cause.
+6. **Measurement-scale test:** reject an arithmetic average of nominal categories while allowing valid operations on an appropriate numeric scale.
+7. **Measurement-invariance test:** detect when the same score has different measurement meaning across two populations.
+8. **Contextual-equivalence test:** distinguish two operations that match on ordinary outputs but differ in an observable error or side effect.
+9. **Partial-function test:** return an explicit undefined result outside an operation's domain instead of a plausible default.
+10. **Temporal-aliasing test:** preserve multiple possible intermediate event histories when sparse observations cannot distinguish them.
+
+### HX. Unknowns to investigate
+
+- Which temporal logic is expressive enough for practical reasoning about obligations and branching futures without making ordinary queries unnecessarily expensive?
+- How should event structures combine partial orders, uncertainty in clocks, and causal dependencies when each source of ordering evidence has different reliability?
+- What semantic conditions are necessary for measurements from different procedures or populations to be legitimately compared as instances of the same property?
+
+These remain open research questions, not selected architecture decisions.
