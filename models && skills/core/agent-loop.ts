@@ -31,6 +31,8 @@ import {
 
 /** What the loop is allowed to do. Every field optional: a host exposes only what it wants reachable. */
 export interface AgentCapabilities {
+  /** Current local date/time; injectable so tests and hosts can control the clock. */
+  now?: () => Date;
   /** Semantic search over long-term memory. */
   recall?: (query: string) => string[] | Promise<string[]>;
   /** Search the folder-tree memory the agent files notes into (memory-folders.ts). */
@@ -140,6 +142,23 @@ async function perceive(skill: PromptingSkill, goal: string, last: string | unde
       if (!caps.callPlugin || !skill.plugin) return [];
       const out = describe(await caps.callPlugin(skill.plugin, query));
       return out ? [out] : [];
+    }
+    case "clock": {
+      const now = caps.now ? caps.now() : new Date();
+      if (!(now instanceof Date) || !Number.isFinite(now.getTime())) return [];
+      const month = now.getMonth();
+      const season = month === 11 || month <= 1
+        ? "winter"
+        : month <= 4
+          ? "spring"
+          : month <= 7
+            ? "summer"
+            : "autumn";
+      const date = now.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+      const quarter = Math.floor(month / 3) + 1;
+      return [
+        `Current local date: ${date}. Month: ${month + 1}. Quarter: Q${quarter}. Year: ${now.getFullYear()}. Northern Hemisphere season: ${season} (the Southern Hemisphere season is the opposite).`,
+      ];
     }
     default:
       return [];
