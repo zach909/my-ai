@@ -604,6 +604,7 @@ export const HARNESS_CLIENT_JS = `
       '11-10':['🔬','World Science Day','Celebrate science, evidence, discovery, and scientific literacy.']
     };
     var hit=dates[m+'-'+day];if(hit)out.push({id:'observance-'+m+'-'+day,icon:hit[0],name:hit[1],category:'Today',description:hit[2],prompt:'Today is '+hit[1]+'. '+hit[2]+' Connect this observance to the conversation only when useful.'});
+    if((m===12&&day>=20)||(m===1&&day<=7))out.push({id:'year-in-review-'+d.getFullYear(),icon:'📅',name:'Year in Review',category:'Year',description:'Look back on the year, identify milestones, and prepare for the year ahead.',prompt:'Use the current calendar year ('+d.getFullYear()+') as context. Help review meaningful events, progress, lessons, unfinished goals, and upcoming milestones. Separate known facts from assumptions and help plan the year ahead.'});
     return out;
   }
   function allAvailable(){return builtSkills.concat(personas).concat(dateSkills()).concat(skillStore);}
