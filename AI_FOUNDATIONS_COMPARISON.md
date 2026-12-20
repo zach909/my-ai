@@ -337,3 +337,159 @@ The user wants to explore a chatbot whose intelligence does not depend on mainta
 - Conversation history may still be retained as dialogue context; that is distinct from maintaining a permanent model of the world.
 
 The preferred direction to investigate is the hybrid file-and-temporary-reasoning engine. Keep it as a proposal until it is compared with the other designs on the same tasks.
+
+
+## 1F. Deep machine-learning architecture comparison: shared problems and alternative solutions
+
+**Scope:** This section covers the internal ML model and its inference-time computation: how it represents input, relates information, maintains state, selects relevant information, composes answers, and produces outputs. It deliberately excludes training procedures, datasets as training material, optimizers, hardware, deployment, and application features.
+
+These are recurring computational problems across many AI architectures, not a claim that every model implements them in the same way. Each alternative is a design hypothesis for OneBrain. Several alternatives can be combined; they are not mutually exclusive.
+
+### A. Input representation and internal structure
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 1 | Convert raw input into something the model can operate on | Token IDs, embeddings, feature vectors, or modality-specific representations | **Dataset-native input engine** | Keep input as structured records or file fragments. Parse only enough structure to identify fields, links, and candidate matches; let the engine operate on those records rather than converting everything into neuron activations. |
+| 2 | Represent the meaning of a word, symbol, object, or event | Distributed embedding vectors | **Record identity plus relation operations** | Give each record a stable identity and let meaning arise from its properties, links, and use in a query. Test whether relations can replace dense semantic vectors for the intended tasks. |
+| 3 | Represent similarity between concepts or inputs | Distance or angle in a learned vector space | **Operational similarity** | Define similarity by whether two records support the same operations, answers, substitutions, or predictions. Two items are similar when they behave similarly in relevant tests, not merely because their vectors are close. |
+| 4 | Combine smaller pieces into larger meaningful structures | Token composition through successive neural layers | **On-demand composition** | Assemble a temporary structure from the records needed for the current question. Do not require every possible combination to exist as a permanent representation. |
+| 5 | Represent relationships among pieces of information | Attention links, latent vectors, or explicit graphs | **File-link traversal** | Store explicit references between records and traverse only links relevant to the current query. A permanent world graph is optional, not required. |
+| 6 | Represent a concept in different contexts | Context-dependent hidden states | **One record, many operational views** | Keep a canonical source record and derive a temporary interpretation from the current question. Preserve the source while allowing context-specific meanings to be computed when needed. |
+| 7 | Represent both precise symbols and approximate meaning | Hybrid symbolic and continuous representations | **Exact-record / approximate-match split** | Use exact keys and typed fields for facts that must not drift; use approximate matching only to find candidate records. Never let approximate similarity silently rewrite exact facts. |
+| 8 | Represent uncertainty or missing information | Probabilities, distributions, confidence scores, or implicit uncertainty | **Explicit unknown state** | Every query result can be known, contradicted, incomplete, or unknown. Return missing fields and unresolved alternatives explicitly rather than filling every gap with a plausible guess. |
+| 9 | Preserve the source and identity of information | Usually implicit in model parameters; sometimes external metadata | **Provenance-carrying representations** | Carry source identifiers and evidence pointers with every retrieved claim through the reasoning process, so an answer can be traced to the records that support it. |
+| 10 | Compress large internal representations | Low-dimensional latent vectors or compact hidden states | **Query-specific sufficient packet** | Build the smallest temporary packet of records and relations that preserves the information needed for the current question. Test answer equivalence against using the full source. |
+
+### B. Relevance, attention, and information selection
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 11 | Decide which input parts matter to the current computation | Attention scores over tokens or features | **Question-driven retrieval** | Convert the question into explicit search conditions and retrieve records that satisfy them. Relevance comes from query matching and evidence, not a learned attention map over every input element. |
+| 12 | Decide which relationship to inspect next | Attention weighting or learned routing | **Stepwise link navigation** | Start from the strongest matching records, inspect their links, and continue only when a link can answer an unresolved part of the question. |
+| 13 | Combine evidence from multiple locations | Weighted aggregation of hidden states | **Evidence ledger** | Keep each supporting or conflicting record separate, then apply explicit rules for agreement, source independence, recency, and relevance. Do not blend contradictory claims into one vector. |
+| 14 | Select which internal computation should handle a task | Dense layers, routing networks, or mixture-of-experts gates | **Capability-contract dispatch** | Each specialist declares which operations it can perform. Route a subproblem to a specialist only when its declared capability matches; combine results with evidence and verification. |
+| 15 | Ignore irrelevant information | Attention suppression or learned gating | **Hard scope filters before scoring** | First apply exact constraints such as subject, time, type, and permissions. Only then rank remaining candidates. This prevents a semantically similar but out-of-scope item from dominating. |
+| 16 | Decide when more information is needed | Additional attention or deeper model computation | **Unresolved-question trigger** | Track which required answer fields remain unsupported. Retrieve more evidence only for those fields; stop when all required fields are supported or the search budget is exhausted. |
+| 17 | Handle very long inputs | Long-context attention, recurrence, or external memory | **Segment index with selective opening** | Index sections and relationships, then open only the relevant segments. Maintain a compact map of source locations rather than compressing the entire input into one hidden state. |
+
+### C. Context, memory, and state during inference
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 18 | Use earlier conversation turns to interpret the current turn | Context window and hidden states | **Dialogue ledger** | Store speaker turns as explicit events. Resolve references such as “that one” against recent dialogue records instead of keeping all world knowledge in a persistent neural state. |
+| 19 | Maintain information while a multi-step answer is being produced | Recurrent hidden state or context vectors | **Temporary work table** | Keep intermediate results in a task-local table with named fields. Delete it when the task ends, while preserving only the final answer and any explicitly durable conversation record. |
+| 20 | Recall information from outside the current input | Learned parameters or external retrieval | **File-backed recall only** | Search persistent files at the moment of need. The core model need not permanently encode a complete world model; it needs reliable query and result operations. |
+| 21 | Distinguish short-lived state from durable knowledge | Separate context and memory subsystems | **Explicit lifetime labels** | Mark each item as turn-local, task-local, conversation-local, or durable. Expiration follows the label, not an implicit decay of a hidden activation. |
+| 22 | Update an existing belief when new information arrives | Hidden-state updates or parameter changes | **Append-only claim versions** | Add a new claim version with its evidence and timestamp. Resolve which version applies at query time; do not erase the earlier claim. |
+| 23 | Prevent irrelevant old information from affecting the answer | Context truncation, attention, or memory selection | **Fresh query isolation** | Start each answer with an empty task workspace, then load only the current message, required dialogue references, and retrieved evidence. |
+| 24 | Maintain continuity across multiple turns | Persistent context or memory vectors | **Dialogue references without world-state persistence** | Retain only conversational commitments, unresolved questions, and explicit references. Retrieve factual knowledge afresh from files rather than maintaining an always-active world representation. |
+
+### D. Reasoning, composition, and answer construction
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 25 | Combine multiple pieces of information to answer a question | Layered nonlinear transformations over hidden states | **Explicit answer assembly** | Break the question into required fields, retrieve a source for each field, and assemble the response from supported values using compositional rules. |
+| 26 | Perform multi-step reasoning | Repeated neural transformations or generated reasoning sequences | **Operation graph for one task** | Represent the current task as temporary operations with inputs, outputs, and dependencies. Execute each operation, check its result, and discard the graph afterward. |
+| 27 | Compare possible answers | Latent scoring or next-token probabilities | **Candidate-and-test engine** | Generate a limited set of candidate answers from retrieved evidence, then test each against constraints and source records. Select only a candidate that passes; otherwise report uncertainty. |
+| 28 | Apply general rules to a specific case | Learned abstractions or symbolic rules | **Executable rule records** | Store rules as explicit conditions and consequences. Apply a rule only when its stated conditions match; keep the rule's source and exceptions attached. |
+| 29 | Handle exceptions to general patterns | Contextual neural representations | **Rule plus exception index** | Keep the general rule and explicit exception records separately. Check for matching exceptions before applying the general rule. |
+| 30 | Make inferences from several relations | Distributed representations or graph reasoning | **Bounded relational joins** | Treat reasoning as joining records on shared fields and following typed links. Limit join depth and preserve the path that produced each result. |
+| 31 | Produce coherent language | Autoregressive token generation or other decoders | **Template-and-fragment composition** | Construct a response from answer fields, short language fragments, and grammar operations. Use a language generator only for the portions that require flexible wording. |
+| 32 | Decide the order in which to solve subproblems | Learned sequence generation or planner policies | **Dependency-first execution** | Build dependencies among unanswered fields and solve prerequisite questions before dependent ones. Choose order from explicit dependencies rather than a learned global plan. |
+| 33 | Keep reasoning internally consistent | Shared hidden-state computation or consistency objectives | **Constraint ledger** | Record constraints established by the question and reject any candidate answer that violates them. Keep constraints separate from evidence so assumptions are visible. |
+| 34 | Avoid inventing missing details | Learned probability distribution over plausible continuations | **Evidence-gated completion** | Permit a factual field to be filled only by retrieved evidence or a declared inference rule. Otherwise return unknown, ask a question, or state the assumption explicitly. |
+
+### E. Time, sequence, and dynamic information
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 35 | Represent order | Positional embeddings, recurrence, or sequence indices | **Explicit event ordering** | Store events with sequence IDs and timestamps. Compare order directly rather than encoding it only as a position-dependent vector. |
+| 36 | Represent duration and intervals | Positional/time embeddings or temporal features | **Interval algebra** | Represent start, end, duration, overlap, before, and after as explicit values and relations. |
+| 37 | Model change over time | Recurrent state or temporal attention | **Difference records** | Store what changed between observations and when. Answer temporal questions by comparing versions rather than relying on a continuously changing hidden state. |
+| 38 | Process simultaneous events | Parallel attention across positions | **Set-of-events representation** | Represent events as an unordered set with explicit timestamps and relations. Apply ordering only when the task requires it. |
+| 39 | Predict what happens next | Learned sequence prediction | **Transition lookup and causal rules** | Select applicable transition records and causal rules, then compute possible next states. Keep prediction distinct from observed fact. |
+| 40 | Reason about delayed effects | Temporal hidden states or sequence models | **Cause-event timeline** | Store a proposed cause, delay, expected effect, and conditions. Compare later observations against the prediction and preserve failed predictions. |
+
+### F. Similarity, abstraction, and generalization inside the model
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 41 | Recognize the same idea in different wording | Embedding similarity and learned invariance | **Meaning by answer behavior** | Treat expressions as equivalent when they resolve to the same structured query or produce the same verified result under relevant substitutions. |
+| 42 | Recognize a new instance of a known category | Learned feature abstraction | **Property-based membership** | Define a category through required and optional properties. Match a new item against those properties and return partial membership when evidence is incomplete. |
+| 43 | Combine known concepts in a new way | Distributed compositional representations | **Compositional record operations** | Combine existing records through explicit operators such as contains, causes, part-of, before, and compatible-with. The combination need not be pre-stored. |
+| 44 | Ignore irrelevant changes in wording or presentation | Learned invariance | **Canonical query normalization** | Normalize spelling, aliases, units, and formatting into a canonical query while retaining the original text for audit and ambiguity checks. |
+| 45 | Distinguish meaningful changes from superficial changes | Feature sensitivity learned in representations | **Declared property comparison** | Compare only properties relevant to the requested operation. A change is meaningful when it changes a required property or verified outcome. |
+| 46 | Recognize when a known pattern does not apply | Learned decision boundaries | **Explicit applicability conditions** | Every reusable procedure or rule includes its valid conditions and known exceptions. Refuse reuse when the current case falls outside them. |
+
+### G. Uncertainty, ambiguity, and contradiction
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 47 | Estimate how reliable an answer is | Probability distribution or confidence estimate | **Evidence coverage score** | Score how many required answer fields have direct support, how independent the sources are, and whether contradictions remain. Keep this separate from subjective confidence. |
+| 48 | Handle ambiguous questions | Contextual interpretation in hidden states | **Multiple query interpretations** | Produce a small set of explicit interpretations, test each against the dialogue and available records, and ask the user when the ambiguity changes the answer. |
+| 49 | Handle contradictory evidence | Latent compromise or learned preference | **Contradiction-preserving answer** | Keep conflicting claims separate, show their sources and dates, and report that the evidence disagrees. Do not average incompatible facts into a fabricated middle answer. |
+| 50 | Know when it lacks enough information | Implicit uncertainty or abstention threshold | **Required-field completeness test** | Define what information an answer requires. If a required field is absent, ask for it or mark the answer incomplete instead of guessing. |
+| 51 | Distinguish a likely answer from a verified answer | Model confidence or verifier model | **Status-typed claims** | Label each result as observed, source-reported, rule-inferred, predicted, disputed, or unknown. Do not let one status silently become another. |
+| 52 | Recover when two internal processes disagree | Ensemble comparison or hidden-state competition | **Disagreement-triggered inspection** | Identify the exact records, rules, or intermediate results that disagree. Recompute only the disputed part and preserve both paths until resolved. |
+
+### H. Causality, relations, and structured knowledge
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 53 | Represent cause and effect | Learned correlations, causal latent variables, or causal graphs | **Intervention records** | Store what changed when a condition was deliberately changed, under what conditions, and what happened. Infer causality only when the evidence supports an intervention-based claim. |
+| 54 | Predict counterfactual outcomes | Generative simulation or causal models | **Editable what-if table** | Copy the relevant task records into a temporary scenario, change one condition, and recompute consequences using declared rules. Label the result as hypothetical. |
+| 55 | Represent part-whole and category relations | Latent relational structure or knowledge graphs | **Typed relation files** | Store relation types explicitly and validate which combinations are legal. Query them as needed rather than keeping a global map active. |
+| 56 | Detect cycles or impossible relation chains | Graph constraints or learned consistency | **Local relation checks** | Validate each proposed chain against relation rules and detect cycles only in the portion of the file network used by the current query. |
+| 57 | Reason about quantities and constraints | Numeric embeddings, specialized heads, or external tools | **Exact value operators** | Use exact arithmetic and explicit units for quantities. Keep approximate semantic matching away from numeric calculation. |
+| 58 | Combine qualitative and quantitative evidence | Shared latent representation | **Separate evidence channels with a join step** | Keep numerical measurements exact and qualitative descriptions textual; combine them only through explicit comparison rules. |
+
+### I. Modality and grounding inside the model
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 59 | Represent different input types | Separate encoders mapped into a shared latent space | **Independent modality records** | Keep image, audio, text, and sensor data in their native structured forms. Link them through shared event or object identifiers when evidence establishes the link. |
+| 60 | Connect a word to an observed object or event | Joint embeddings or contrastive representations | **Reference-grounded labels** | Attach a label to a specific observation and its conditions. Do not assume two similar labels refer to the same object or event without a matching reference. |
+| 61 | Translate between modalities | Cross-modal latent projections or decoders | **Paired record transformations** | Store paired examples and explicit transformation procedures. Given one side, retrieve or construct the corresponding other side while marking missing or ambiguous pairings. |
+| 62 | Combine information from different senses | Shared multimodal hidden states | **Evidence fusion at query time** | Retrieve relevant records from each modality and combine them only for the current task. Preserve which modality supplied each part of the answer. |
+| 63 | Handle missing or noisy modality data | Robust encoders and modality dropout behavior | **Partial-evidence operation** | Continue with available modalities, mark missing channels, and avoid fabricating an observation for an absent sensor. |
+| 64 | Maintain identity across changing observations | Learned object or speaker representations | **Identity hypotheses with evidence links** | Keep separate observations and propose identity links only when matching properties support them. Allow identity to remain unresolved. |
+
+### J. Internal control and computation dynamics
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 65 | Decide how much computation a question needs | Fixed-depth networks, adaptive depth, or recurrent refinement | **Unresolved-work stopping rule** | Continue only while required answer fields remain unresolved and useful operations are available. Stop when evidence is sufficient, no useful operation remains, or a declared budget is reached. |
+| 66 | Stabilize an iterative internal process | Normalization, residual connections, or recurrent dynamics | **Bounded operation state** | Each temporary operation has explicit input/output types, limits, and termination rules. Detect loops and repeated states instead of allowing indefinite propagation. |
+| 67 | Prevent one internal signal from dominating | Normalization, gating, or residual scaling | **Evidence-weighted contribution caps** | Limit how much one source or one repeated claim can contribute. Count independent evidence rather than repeated copies of the same source. |
+| 68 | Separate specialized functions | Modular blocks, experts, or subnetworks | **Independent capability modules** | Keep capabilities as separate callable operations with explicit contracts. A module need not be a neural subnetwork; it can be a deterministic relation engine or a learned component. |
+| 69 | Combine specialist results | Learned gating or shared hidden-state integration | **Typed result merger** | Merge outputs by their declared type: facts, calculations, hypotheses, or preferences. Resolve conflicts explicitly instead of averaging incompatible results. |
+| 70 | Avoid circular reasoning | Shared model computation can repeat unsupported assumptions | **Dependency-cycle detection** | Track which result depends on which prior result. Flag a conclusion that ultimately relies only on itself or on an unsupported premise. |
+| 71 | Preserve a stable answer while refining details | Repeated generation can drift | **Answer snapshot with targeted edits** | Freeze supported answer fields and revise only the field affected by new evidence. Keep the prior answer version for comparison. |
+| 72 | Distinguish computation from stored knowledge | Learned weights can mix both roles | **Pure engine / external knowledge separation** | Keep the inference engine's procedures separate from the files it consults. The same engine can operate on different knowledge stores without absorbing them into a permanent world model. |
+
+### K. Candidate architecture families to compare
+
+The individual flags above can be assembled into distinct model designs. These are candidates, not decisions.
+
+| Candidate | Core design | Potential strength | Main weakness to test |
+|---|---|---|---|
+| Dataset-native relationship engine | No neurons; structured records, file links, query operations, and answer selection | Inspectable knowledge and direct source traceability | Generalization and flexible language understanding may be limited without additional learned components |
+| Retrieval-and-composition chatbot | Query parsing, file retrieval, temporary reasoning table, answer assembly | No persistent world map; each answer is grounded in retrieved material | Query parsing and retrieval errors can prevent a correct answer |
+| Temporary symbolic reasoner | Explicit task operations, rules, constraints, and temporary scenario state | Transparent multi-step reasoning | Brittle behavior when rules or input structure are incomplete |
+| Learned matcher plus deterministic engine | A learned component proposes relevant records; deterministic operations verify and combine them | Flexible matching with exact factual and numeric operations | The matcher may miss relevant records or return misleading candidates |
+| Relational neural model | Learned representations of entities and relations, with explicit relation operations | Can learn patterns while retaining structured links | Still has neural internal representations and may build implicit world structure |
+| Event-and-state engine | Events, timestamps, state transitions, and causal records are the primary representation | Strong fit for temporal and action-based problems | Static concepts and open-ended language may require additional mechanisms |
+| Hybrid file-and-temporary-reasoning engine | Persistent source files; query-time retrieval; temporary operation graph; evidence-gated answer construction | Combines file-based knowledge with multi-step reasoning without a permanent world model | More explicit machinery; must prove it handles ambiguity and unseen compositions |
+
+### Recommended comparison rules
+
+1. Compare the candidates on identical questions, evidence files, dialogue context, and answer requirements.
+2. Include questions whose answers are directly present, require joining multiple records, require a calculation, contain ambiguity, contain contradictory sources, or cannot be answered from the available information.
+3. Include paraphrases and new combinations so a system cannot pass only by matching memorized question wording.
+4. Score factual correctness, evidence traceability, missing-information behavior, contradiction handling, consistency, and answer usefulness separately.
+5. Measure how often the system invents a relation, applies a rule outside its conditions, or treats a prediction as an observed fact.
+6. Keep a permanent world model optional. Do not add one merely because conventional models use latent representations.
+7. Do not assume file-based computation is automatically intelligent: it must demonstrate flexible query interpretation, composition, and generalization.
+8. Treat every candidate as an experiment. Keep successful components and reject components that do not improve measured results.
+
+**Leading architecture hypothesis:** A file-backed relationship engine with learned query interpretation, temporary reasoning structures, exact deterministic operations, and evidence-gated answer construction could provide a capable chatbot without a persistent internal world map. This is a testable design hypothesis, not a claim that it already matches a large language model.
