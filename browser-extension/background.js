@@ -1,9 +1,7 @@
-// One click on the toolbar icon takes you to NeuroClaw: back to the tab that already has your server open,
-// or to the launcher tab, which finds the server and opens it.
+// The toolbar action opens the Browser Agent side panel. The launcher remains available as a fallback.
 import { DEFAULT_SERVER } from './connection.js'
 
 const launcher = chrome.runtime.getURL('app.html')
-
 const urlOf = (tab) => tab.url || tab.pendingUrl || ''
 
 async function focus(tab) {
@@ -12,7 +10,6 @@ async function focus(tab) {
   return tab.id
 }
 
-// A second click while the first is still working must not open a second tab.
 let inFlight = null
 function openLauncher() {
   inFlight ??= openOnce().finally(() => { inFlight = null })
@@ -24,8 +21,6 @@ const sameOrigin = (url, origin) => { try { return new URL(url).origin === origi
 async function openOnce() {
   const { server } = await chrome.storage.local.get('server')
   const origin = typeof server === 'string' && server ? server : DEFAULT_SERVER
-  // The tab this extension opened last time, if it is still open and still ours (still the launcher or the server's page).
-  // A tab that has not finished loading has no readable address yet, which is why this is remembered by id as well.
   const { launcherTab } = await chrome.storage.session.get('launcherTab')
   if (typeof launcherTab === 'number') {
     try {
@@ -35,10 +30,8 @@ async function openOnce() {
     } catch { /* closed */ }
   }
   const tabs = await chrome.tabs.query({})
-  // A tab already showing this server (its address is only visible to us for servers we may talk to).
   const open = tabs.find((t) => sameOrigin(urlOf(t), origin))
   if (open) return focus(open)
-  // This extension's own pages are listed by getContexts without needing the broad "tabs" permission.
   const mine = (await chrome.runtime.getContexts({ contextTypes: ['TAB'] })).find((c) => (c.documentUrl || '').startsWith(launcher))
   if (mine) return focus({ id: mine.tabId, windowId: mine.windowId })
   const created = await chrome.tabs.create({ url: launcher })
@@ -47,5 +40,21 @@ async function openOnce() {
 }
 
 chrome.action.onClicked.addListener(openLauncher)
-// Reachable from the DevTools console of the service worker, and from the extension test, without a real toolbar click.
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (!alarm.name.startsWith('browser-task-')) return
+  const { browserSchedules = [] } = await chrome.storage.local.get('browserSchedules')
+  const task = browserSchedules.find((item) => item.id === alarm.name)
+  if (task) {
+    await chrome.notifications.create(alarm.name, {
+      type: 'basic',
+      iconUrl: 'icons/icon-128.png',
+      title: 'NeuroClaw browser task',
+      message: task.name,
+      priority: 1
+    })
+  }
+})
+
 globalThis.openLauncher = openLauncher
