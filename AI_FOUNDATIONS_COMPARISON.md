@@ -4472,3 +4472,121 @@ This pass examines how an AI should reason about which internal information can 
 - How should cumulative disclosure be measured when outputs reveal overlapping information and an adversary's background knowledge is incomplete or changing?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AQ. Thirty-eighth deep-ML pass: automata, transducers, and computational expressivity
+
+This pass examines whether an ML reasoning system should use explicit computational-state machines for selected classes of inference. The focus is not ordinary language parsing or software implementation. It is the expressive boundary between finite-state, stack-based, tree-structured, register-based, and graph-based internal processes.
+
+### KA. Finite-state representations and memory limits
+
+**1357. Finite-state inference contracts.** Similarity: a model may use an unconstrained latent state even when a task has a finite set of meaningful states. Alternative: represent the task as a finite-state transition system and test whether its state inventory is sufficient to preserve every decision-relevant distinction.
+
+**1358. State distinguishability.** Similarity: two internal states may be merged because their current outputs match. Alternative: distinguish states by whether any possible future input sequence can make their outputs differ; merge only behaviorally equivalent states.
+
+**1359. Minimal-state reasoning.** Similarity: adding more internal states may be assumed to increase reasoning ability. Alternative: minimize a state machine while preserving its observable behavior, then measure whether the smaller representation improves interpretability without losing required distinctions.
+
+**1360. Finite-memory boundary detection.** Similarity: a system may attempt to solve every sequential task with a fixed-size context representation. Alternative: test whether the task requires unbounded counting, nested dependencies, or other memory that no finite-state machine can represent exactly.
+
+**1361. State aliasing under long sequences.** Similarity: distinct histories may collapse to the same bounded state after enough inputs. Alternative: construct histories that require different future behavior and detect when the state representation aliases them incorrectly.
+
+**1362. Automaton equivalence as a model check.** Similarity: two candidate reasoning mechanisms may be compared only on sampled examples. Alternative: for finite-state components, check whether they accept or produce the same behavior over the entire defined input language.
+
+### KB. Stack memory, nesting, and recursive structure
+
+**1363. Stack-based dependency tracking.** Similarity: nested dependencies may be flattened into a sequence of loosely associated tokens. Alternative: use push/pop state for properly nested scopes and test whether each closing operation matches the correct unresolved opening operation.
+
+**1364. Nested-context depth.** Similarity: a fixed window may be assumed to preserve arbitrarily deep nesting. Alternative: represent nesting depth explicitly and report when a bounded implementation truncates or confuses scopes.
+
+**1365. Recursive structure recognition.** Similarity: recursive patterns may be approximated through repeated local associations. Alternative: use pushdown-style transitions when the task requires recursively nested structure, and compare against finite-state and unrestricted learned alternatives.
+
+**1366. Stack discipline alternatives.** Similarity: every dependency may be forced into last-in-first-out order. Alternative: test whether the task genuinely has nested stack structure or instead requires multiple independently addressable stores, queues, or graph references.
+
+**1367. Return-state preservation.** Similarity: after completing a nested operation, a system may reconstruct its prior context from a summary. Alternative: preserve the exact continuation state on a stack and verify that returning restores the correct pending computation.
+
+**1368. Bounded versus unbounded recursion.** Similarity: a maximum nesting limit may be hidden as if it were a property of the task. Alternative: state the bound explicitly and test increasing nesting depths to identify the point where behavior ceases to be exact.
+
+### KC. Tree and graph automata
+
+**1369. Tree-structured state transitions.** Similarity: hierarchical objects may be processed as flat sequences. Alternative: use tree-automaton transitions that combine child states into parent states while preserving branching structure.
+
+**1370. Bottom-up versus top-down evaluation.** Similarity: a single traversal direction may be assumed universally suitable. Alternative: compare bottom-up aggregation with top-down context propagation and determine which direction preserves the task's required dependencies.
+
+**1371. Tree-state composition.** Similarity: each subtree may be interpreted independently and then joined by an informal summary. Alternative: define explicit state-combination rules so that subtree results compose predictably at their parent.
+
+**1372. Graph-walk state memory.** Similarity: graph reasoning may store only the current node and lose relevant path history. Alternative: include the necessary path state, such as visited-node constraints or traversal mode, and test whether cycles cause incorrect repeated conclusions.
+
+**1373. Tree-to-graph conversion boundaries.** Similarity: shared substructures may be duplicated when a graph is represented as a tree. Alternative: preserve node identity and explicit references when multiple paths point to the same underlying object.
+
+**1374. Structural automaton selection.** Similarity: one generic graph mechanism may be used for every structured input. Alternative: select finite-tree, ranked-tree, alternating-tree, or graph-state machinery according to the actual structure and required recognition properties.
+
+### KD. Transducers and transformations of structured information
+
+**1375. State-aware transduction.** Similarity: a transformation may rewrite each input element independently. Alternative: use a transducer whose output depends on both the current symbol and its computational state, preserving sequence-level conditions.
+
+**1376. Input-output alignment.** Similarity: generated output may be compared with input only at the whole-sequence level. Alternative: maintain explicit alignment between consumed input regions and emitted output regions, including insertions, deletions, and one-to-many mappings.
+
+**1377. Transducer composition.** Similarity: multiple transformations may be chained without checking whether their intermediate alphabets and state assumptions agree. Alternative: compose transducers with explicit compatibility conditions and verify that the composite preserves the intended mapping.
+
+**1378. Inverse transformation ambiguity.** Similarity: a system may assume that a transformation can be reversed because it is deterministic in the forward direction. Alternative: represent whether the inverse is unique, set-valued, or impossible because information was discarded.
+
+**1379. Streaming output delay.** Similarity: a transducer may be required to emit output immediately even when later input determines the correct result. Alternative: model bounded or unbounded output delay explicitly and test whether the task admits an online solution.
+
+**1380. Transformation equivalence.** Similarity: two rewriting systems may be judged equivalent because they match on a limited set of examples. Alternative: compare their complete input-output relations over a defined domain, or state the exact restricted domain over which equivalence is established.
+
+### KE. Registers, symbolic identities, and streaming computation
+
+**1381. Register automata for unbounded identities.** Similarity: every encountered entity identifier may be assigned a fixed vocabulary slot. Alternative: use a finite set of registers that can store and compare arbitrary identity values without requiring a finite identifier vocabulary.
+
+**1382. Equality-pattern reasoning.** Similarity: identity comparisons may rely on learned similarity scores. Alternative: separate exact equality, inequality, and unknown identity relations so that arbitrary new identifiers can be handled consistently.
+
+**1383. Register freshness.** Similarity: a newly observed identifier may accidentally inherit state from a previous entity that used a similar representation. Alternative: define fresh-register allocation and explicit lifetime rules, then test repeated creation and reuse.
+
+**1384. Streaming automaton with bounded memory.** Similarity: a streaming task may accumulate the full input even when only a compact summary is needed. Alternative: define a bounded-state streaming machine and determine whether its summary is sufficient for every future decision.
+
+**1385. Online versus offline recognition.** Similarity: a task may be treated as if all input were available before any decision. Alternative: distinguish online recognition, where decisions must be made incrementally, from offline recognition, where the complete sequence is available.
+
+**1386. Adversarial stream ordering.** Similarity: a stream processor may be evaluated only on a convenient input order. Alternative: permute independent events and construct worst-case orderings to expose hidden assumptions about arrival order and retained state.
+
+### KF. Expressivity boundaries and formal guarantees
+
+**1387. Language-class capability declarations.** Similarity: a reasoning component may claim general sequence understanding without identifying the class of patterns it can represent exactly. Alternative: declare whether its mechanism is finite-state, pushdown, context-sensitive, or another formal class, with clear limits.
+
+**1388. Pumping-boundary counterexamples.** Similarity: a finite-state mechanism may appear capable because all tested examples are short. Alternative: use lengthening families of inputs that expose patterns requiring memory beyond a finite-state representation.
+
+**1389. Closure-property checks.** Similarity: a transformation or combination may be assumed to preserve the original mechanism's expressive class. Alternative: check whether the relevant class is closed under the proposed union, intersection, complement, substitution, or composition operation.
+
+**1390. Alternation versus nondeterminism.** Similarity: multiple possible transitions may be treated as one undifferentiated branching mechanism. Alternative: distinguish existential choice from universal branching, since accepting one successful path and satisfying all required paths have different semantics.
+
+**1391. Decision versus recognition.** Similarity: recognizing that a valid structure exists may be confused with constructing or selecting one. Alternative: specify whether a component only decides membership, produces a witness, counts witnesses, or ranks valid structures.
+
+**1392. Formal expressivity fallback.** Similarity: when a mechanism reaches its expressive limit, it may silently produce an approximate answer. Alternative: detect the violated capability boundary and explicitly dispatch to a more expressive representation or return an unresolved result.
+
+### KG. Additional candidate architecture combinations
+
+1. **Finite-state semantic controller:** uses minimized automata for bounded procedural and sequential distinctions, with explicit checks for state aliasing and memory limits.
+2. **Stack-augmented reasoning engine:** combines learned interpretation with pushdown state for recursive and nested dependencies, exposing depth limits rather than hiding them.
+3. **Tree-and-graph automaton reasoner:** selects structural automata for hierarchical objects and identity-preserving graph traversal for shared or cyclic structures.
+4. **Compositional transducer network:** chains state-aware transformations with typed intermediate alphabets, alignment records, and equivalence checks.
+5. **Register-based entity processor:** handles unbounded symbolic identities using finite registers, exact equality tests, freshness rules, and explicit lifetimes.
+6. **Expressivity-aware hybrid:** declares each component's formal capability class and dispatches tasks when their required structure exceeds that component's proven boundary.
+
+### KH. New architecture tests
+
+1. **Distinguishable-state test:** construct histories with identical current outputs but different future behavior and verify that the machine does not merge them.
+2. **Finite-memory limit test:** increase sequence length and nesting requirements until a finite-state component's limitations become observable.
+3. **Nested-scope test:** generate deeply nested structures and verify correct push/pop matching and continuation restoration.
+4. **Tree-composition test:** compare whole-tree evaluation with recursively composed subtree states and verify identical results.
+5. **Graph-identity test:** represent shared substructures and cycles, then verify that traversal preserves identity and terminates according to its declared rules.
+6. **Transducer-composition test:** compose several transformations and verify intermediate compatibility and end-to-end output equivalence.
+7. **Inverse-ambiguity test:** apply a lossy transformation and verify that the system reports multiple possible originals rather than inventing a unique inverse.
+8. **Register-freshness test:** introduce many previously unseen identifiers and verify exact equality, inequality, and isolation across register reuse.
+9. **Online-order test:** stream the same logical events in different arrival orders and verify the declared online behavior and order assumptions.
+10. **Expressivity-boundary test:** supply a pattern outside a component's formal capability class and verify explicit fallback or unresolved status rather than silent approximation.
+
+### KI. Unknowns to investigate
+
+- Which formal automaton classes provide useful exact guarantees for real-world reasoning tasks without forcing the entire model into a brittle symbolic representation?
+- How should learned latent components exchange state with finite-state, stack-based, tree, graph, and register automata while preserving the guarantees of each formal component?
+- Can a system infer the minimum expressive class required by a new task reliably enough to select an architecture before attempting the full computation?
+
+These remain open research questions, not selected architecture decisions.
