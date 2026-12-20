@@ -15,4 +15,5 @@
 pub mod hdmath;
 pub mod hyper;
 pub mod q8;
+pub mod fused;
 pub mod ring;

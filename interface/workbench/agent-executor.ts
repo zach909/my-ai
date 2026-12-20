@@ -64,7 +64,7 @@ export interface PluginAccess { list(): Array<{ id: string; description: string 
 export function openModelLoop(): LoopModel | null {
   const brain = openBrain();
   if (!brain.ready) return null;
-  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens })).text;
+  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens, ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}) })).text;
 }
 
 /**

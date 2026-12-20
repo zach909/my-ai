@@ -248,14 +248,40 @@ export async function getSmallKimi(opts: GetOptions): Promise<{ how: "release" |
   return { how: "converted", format: experts };
 }
 
+/**
+ * How long a download may go without a single byte before it is dropped and tried again, ms:
+ * NEUROCLAW_DOWNLOAD_STALL_MS, default 60 s. A connection that stops sending without closing used to hang the first
+ * prompt for ever (the reply waits for the model, and the model waited for the download).
+ */
+export function downloadStallMs(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NEUROCLAW_DOWNLOAD_STALL_MS);
+  return env.NEUROCLAW_DOWNLOAD_STALL_MS && Number.isFinite(n) && n >= 1000 ? n : 60_000;
+}
+
+/** An AbortController that fires when `poke` has not been called for `ms`; `stop` clears it. */
+export function stallTimer(ms: number): { signal: AbortSignal; poke: () => void; stop: () => void } {
+  const ac = new AbortController();
+  let t: ReturnType<typeof setTimeout> | null = null;
+  const poke = () => {
+    if (t) clearTimeout(t);
+    t = setTimeout(() => ac.abort(new Error(`no data for ${Math.round(ms / 1000)} s`)), ms);
+    (t as { unref?: () => void }).unref?.();
+  };
+  poke();
+  return { signal: ac.signal, poke, stop: () => { if (t) clearTimeout(t); t = null; } };
+}
+
 async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: string) => void, format: string = RELEASE_FORMAT, shrinkTo: "q4" | "q2" | null = null, needBytes = 0): Promise<void> {
   const f = opts.fetchImpl ?? fetch;
   const base = opts.from ?? releaseUrl("", releaseTag(id, format)).replace(/\/$/, "");
+  let stall: ReturnType<typeof stallTimer> | null = null;
   const get = async (name: string): Promise<Response | Buffer> => {
     if (!/^https?:\/\//.test(base)) return readFileSync(path.join(base, name));
     // "tag/file": a part kept in another release of the same repo (one release holds at most 1000 files)
     const url = name.includes("/") ? `${base.replace(/\/[^/]+$/, "")}/${name}` : `${base}/${name}`;
-    const res = await f(url, { redirect: "follow" });
+    stall?.stop();
+    stall = stallTimer(downloadStallMs());
+    const res = await f(url, { redirect: "follow", signal: stall.signal });
     if (!res.ok || !res.body) throw new Error(`${name}: HTTP ${res.status}`);
     return res;
   };
@@ -288,6 +314,7 @@ async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: s
         const body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> = Buffer.isBuffer(res) ? [res] : (res.body as unknown as AsyncIterable<Uint8Array>);
         async function* counted() {
           for await (const c of body) {
+            stall?.poke();
             hash.update(c); n += c.length;
             if (n - lastLog > 200e6) { lastLog = n; log(`${p.name}: ${((done + n) / total * 100).toFixed(0)}% of ${(total / 1e9).toFixed(1)} GB (${((done + n) / 1e6 / ((Date.now() - t0) / 1000 + 1e-3)).toFixed(0)} MB/s)`); }
             yield c;
@@ -300,10 +327,12 @@ async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: s
         } catch (err) {
           throw new Error(`${p.name} arrived damaged (${(err as Error).message})`);
         }
+        stall?.stop();
         un.end();
         if (n !== p.bytes || hash.digest("hex") !== p.sha256) throw new Error(`${p.name} arrived damaged`);
         break;
       } catch (err) {
+        stall?.stop();
         if (attempt >= 4) throw err;
         log(`${(err as Error).message}; trying again (${attempt}/3)`);
         await new Promise((r) => setTimeout(r, 2000 * attempt));

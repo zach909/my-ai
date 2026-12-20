@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 export interface NativeAddon {
   kind(): string;
   matmul(mem: Uint8Array, w: number, s: number, xq: number, xs: number, y: number, rows: number, cols: number, ntok: number, ystride: number): void;
+  /** Fused gate+up+silu+quantize for rows i0..i1 (native/fused.rs); missing in addons built before it. */
+  swigluQ8?(mem: Uint8Array, w: number, s: number, xq: number, xs: number, ffn: number, cols: number, ntok: number, aq: number, as: number, i0: number, i1: number): void;
 }
 
 let cached: NativeAddon | null | undefined;
