@@ -3556,3 +3556,107 @@ This pass focuses on how a reasoner identifies the information that actually sup
 - How should a system choose the smallest reversible revision when its prior commitments have different kinds of authority, reliability, and logical dependency?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AI. Thirtieth deep-ML pass: symmetry, compositional invariants, semantic games, and inference over relational change
+
+This pass explores model structures for reasoning about transformations, invariants, strategic interpretation, and changing relations. It focuses on what an inference engine represents and how it derives conclusions, not how it is trained or deployed.
+
+### HI. Symmetry, equivalence, and transformation groups
+
+**1069. Symmetry-aware representations.** Similarity: different configurations may be stored as unrelated states even when a transformation makes them equivalent. Alternative: represent the transformations that preserve relevant meaning and reason over equivalence classes when the task is invariant to those transformations.
+
+**1070. Invariant versus equivariant conclusions.** Similarity: every output may be expected to remain unchanged when inputs are transformed. Alternative: distinguish invariant outputs, which remain the same, from equivariant outputs, which transform predictably with the input.
+
+**1071. Symmetry breaking by evidence.** Similarity: a symmetric model may preserve all equivalent possibilities indefinitely. Alternative: identify evidence that breaks a symmetry and narrows the state, while retaining unresolved symmetries where evidence does not distinguish alternatives.
+
+**1072. Transformation composition.** Similarity: transformations may be applied as isolated edits without tracking their algebra. Alternative: represent composition, inverses, and identity transformations explicitly, enabling the reasoner to simplify or compare transformation sequences.
+
+**1073. Gauge freedom and representational redundancy.** Similarity: multiple internal descriptions of the same underlying state may be mistaken for distinct realities. Alternative: identify representational degrees of freedom that do not change observable meaning and avoid treating them as factual differences.
+
+**1074. Symmetry-sensitive uncertainty.** Similarity: uncertainty over equivalent representations may be counted as uncertainty over the underlying object. Alternative: separate uncertainty about representational choice from uncertainty about the invariant properties of the object itself.
+
+### HJ. Compositional invariants and structural preservation
+
+**1075. Invariants across multi-step operations.** Similarity: each operation may be checked only against its immediate input and output. Alternative: declare properties that must remain true across an entire composed sequence and verify that every intermediate transformation preserves them.
+
+**1076. Invariant discovery from examples.** Similarity: recurring patterns may be stored as correlations. Alternative: propose candidate invariants and test whether they hold across the relevant transformations, clearly distinguishing observed regularities from proven preservation rules.
+
+**1077. Local-to-global consistency.** Similarity: locally valid relationships may be assumed to form a globally consistent structure. Alternative: check whether local constraints can coexist in one global assignment, and produce a conflict witness when they cannot.
+
+**1078. Boundary-preserving composition.** Similarity: components may be composed while ignoring the interfaces between their domains. Alternative: require each composition to preserve declared boundary conditions, including scope, identity, units, and permitted state transitions.
+
+**1079. Invariant-specific abstraction.** Similarity: abstraction may remove details without specifying which properties survive. Alternative: define abstractions relative to a selected invariant set, so downstream reasoning knows exactly which conclusions remain valid.
+
+**1080. Conservation laws as inference constraints.** Similarity: quantities may be recomputed independently after each state transition. Alternative: represent conserved quantities as global constraints and reject transitions that violate them unless an explicit source or sink is modeled.
+
+### HK. Semantic games and interactive interpretation
+
+**1081. Meaning as a game of permissible moves.** Similarity: meaning may be assigned only from a static symbol-to-definition mapping. Alternative: represent a concept partly through the questions, challenges, demonstrations, and responses that count as valid moves in its use.
+
+**1082. Challenge-response semantics.** Similarity: a claim may be accepted when stated fluently. Alternative: represent challenges that request evidence, counterexamples, definitions, or consequences, and track whether the claim survives the applicable responses.
+
+**1083. Inferential commitments and entitlements.** Similarity: asserting a proposition may be treated as merely adding a fact. Alternative: record the commitments incurred by the assertion and the evidence or rules that entitle the speaker to make it.
+
+**1084. Dialogue move legality.** Similarity: every conversational turn may be interpreted as ordinary text. Alternative: classify moves by their role in the current semantic exchange and determine which replies are licensed by the commitments already made.
+
+**1085. Meaning disagreement versus rule disagreement.** Similarity: participants who reach different conclusions may be treated as disagreeing about a fact. Alternative: distinguish disagreement about the world from disagreement about definitions, inference rules, evidence standards, or permitted moves.
+
+**1086. Negotiated definitions with preserved history.** Similarity: a conversation may silently replace a disputed definition with a new shared one. Alternative: represent provisional negotiated meanings as scoped agreements, preserve prior usages, and record which conclusions depend on the negotiated convention.
+
+### HL. Relational change and higher-order dynamics
+
+**1087. Relations as time-varying objects.** Similarity: relations may be treated as static edges between entities. Alternative: represent relations with their own identity, validity interval, and change history, allowing the relation itself to be created, suspended, transformed, or ended.
+
+**1088. Relation events versus entity events.** Similarity: every meaningful change may be attached to one of the participating entities. Alternative: represent changes to the relationship independently, such as a role reassignment or a change in dependency, without implying either entity changed internally.
+
+**1089. Higher-order relation structure.** Similarity: every relation may be forced into a binary edge. Alternative: represent relations that connect multiple participants or other relations, preserving group-level structure that cannot be reduced without loss to pairwise links.
+
+**1090. Relation composition conditions.** Similarity: two edges with compatible endpoint types may be composed automatically. Alternative: define semantic composition rules that specify when a chain of relations supports a meaningful derived relation and when composition is invalid.
+
+**1091. Relational role migration.** Similarity: an entity's role may be stored as a permanent property. Alternative: represent roles as context- and interval-bound assignments, preserving transitions and preventing current roles from being projected into the past.
+
+**1092. Relational counterfactuals.** Similarity: a hypothetical change may alter one entity while leaving all connected relations fixed. Alternative: model which relations would change as consequences of the intervention, which would persist, and which become undefined.
+
+### HM. Perspective transformations and viewpoint consistency
+
+**1093. Coordinate-frame ownership.** Similarity: spatial or conceptual coordinates may be interpreted without recording whose frame defines them. Alternative: attach each frame to an observer, object, or reference system and transform values explicitly when changing viewpoint.
+
+**1094. Perspective composition.** Similarity: a nested viewpoint may be flattened into one absolute description. Alternative: compose transformations between frames while retaining the chain of perspective changes and its assumptions.
+
+**1095. Viewpoint-invariant identity.** Similarity: an entity may be treated as different because it appears differently from another viewpoint. Alternative: separate identity criteria from viewpoint-dependent properties and preserve cross-perspective correspondence.
+
+**1096. Perspective conflict localization.** Similarity: incompatible descriptions from different viewpoints may be treated as a global contradiction. Alternative: determine whether the descriptions conflict within one frame or are jointly valid under distinct frames and access conditions.
+
+**1097. Partial viewpoint alignment.** Similarity: two observers may be assumed either fully aligned or wholly incomparable. Alternative: represent which frame dimensions and observations can be mapped between them, leaving unmatched dimensions explicitly unresolved.
+
+**1098. Viewpoint transformation uncertainty.** Similarity: a conversion between perspectives may be treated as exact. Alternative: propagate uncertainty in the frame mapping separately from uncertainty in the observed object, preventing coordinate ambiguity from becoming false object ambiguity.
+
+### HN. Additional candidate architecture combinations
+
+1. **Symmetry-aware inference engine:** represents transformation groups, invariant and equivariant properties, symmetry breaking, and representational redundancy.
+2. **Invariant-preserving composition system:** checks global invariants, local-to-global consistency, boundary conditions, and conservation constraints across operation chains.
+3. **Inferential game reasoner:** models claims through commitments, challenges, entitlements, dialogue moves, and negotiated semantic conventions.
+4. **Dynamic relational model:** gives relations their own identity and history, supports higher-order relations, and defines valid composition and counterfactual change.
+5. **Perspective-transform engine:** tracks coordinate-frame ownership, nested viewpoint transformations, identity correspondence, and localized perspective conflicts.
+6. **Unified structural inference architecture:** combines symmetry-aware representations, invariant-preserving operations, dynamic relations, and explicit perspective transformations.
+
+### HO. New architecture tests
+
+1. **Symmetry test:** transform an input without changing its invariant meaning and verify that invariant conclusions remain unchanged.
+2. **Equivariance test:** transform an input and verify that an equivariant output changes according to the declared transformation rule.
+3. **Symmetry-breaking test:** use distinguishing evidence to eliminate only the equivalent possibilities that the evidence actually rules out.
+4. **Global-invariant test:** compose individually valid operations and detect when their sequence violates a declared invariant.
+5. **Local-to-global test:** identify a set of locally consistent constraints that cannot all be satisfied in one global assignment.
+6. **Semantic-game test:** challenge a claim with a relevant counterexample and verify that the reasoner updates its commitment rather than merely restating the claim.
+7. **Relation-history test:** change a relationship while preserving the identities and unchanged properties of its participants.
+8. **Higher-order-relation test:** represent a relation involving several participants without silently replacing it with independent pairwise edges.
+9. **Perspective-conflict test:** preserve two descriptions that are compatible in distinct reference frames instead of marking them globally contradictory.
+10. **Frame-uncertainty test:** distinguish uncertainty in a viewpoint transformation from uncertainty in the object being observed.
+
+### HP. Unknowns to investigate
+
+- How can an AI discover useful symmetries and invariants from its internal representations without mistaking accidental regularities for meaning-preserving transformations?
+- Which semantic-game rules are sufficiently general to model claims, challenges, and commitments across different domains without forcing every form of reasoning into conversational debate?
+- How should higher-order, time-varying relations be represented so that their identity and history remain stable while their participants and properties change?
+
+These remain open research questions, not selected architecture decisions.
