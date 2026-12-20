@@ -32,7 +32,7 @@
  * (NEUROCLAW_KIMI_CACHE_MB, default 2048 with more than 12 GB of memory, else 768), so the model runs in a few GB.
  */
 import { cpus, freemem, totalmem } from "node:os";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
@@ -153,6 +153,85 @@ const PREFILL_CHUNK = 32;
 /** A router's answer for some rows: gate neurons (one per island), and for each row the open islands in pick order with their weights. */
 interface Routed { gates: Float32Array[]; order: number[][]; weights: number[][] }
 
+
+const evictLru = (): boolean => /^lru$/i.test((process.env.NEUROCLAW_ISLAND_EVICT ?? "").trim());
+
+/** Free memory the RAM tier always leaves the machine (bytes). */
+const RAM_FLOOR = 1.5e9;
+
+/**
+ * The island slot cache (NEUROCLAW_ISLAND_CACHE, on unless set to off): next to an island's text weights, slot.bin
+ * holds the exact bytes the text turns into in memory (8-bit weights and their scales, in slot order), so the next
+ * time that island is needed it is one read into memory instead of reading ~13 MB of text and decoding it: about
+ * a third less from the disk and no decoding. The text stays the weights; slot.bin is only a copy made from them,
+ * checked against the text files' sizes and times on every read and remade when they change, and it can be deleted
+ * at any time. It is written only while the disk keeps NEUROCLAW_ISLAND_CACHE_FREE_GB (default 10) free.
+ * Islands are read like this for almost every piece Kimi writes once they no longer fit in memory, so this is
+ * what decides how long a reply takes on most machines.
+ */
+export function islandCacheOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !/^(0|off|false|no)$/i.test((env.NEUROCLAW_ISLAND_CACHE ?? "").trim());
+}
+const SLOT_MAGIC = "neuroclaw slot 1";
+function slotStamp(dir: string): string | null {
+  try {
+    return ["gate.txt", "up.txt", "down.txt"].map((f) => { const st = statSync(path.join(dir, f)); return `${st.size}:${Math.round(st.mtimeMs)}`; }).join(" ");
+  } catch { return null; }
+}
+function slotHeader(dir: string, total: number): Buffer | null {
+  const stamp = slotStamp(dir);
+  if (!stamp) return null;
+  const h = Buffer.alloc(128, 32);
+  h.write(`${SLOT_MAGIC} ${total} ${stamp}`.slice(0, 126));
+  h[127] = 10;
+  return h;
+}
+/** Fills `parts` from <island>/slot.bin; false when it is off, missing, stale or short (then the text is read). */
+function readSlotCache(dir: string, parts: Uint8Array[]): boolean {
+  if (!islandCacheOn()) return false;
+  const file = path.join(dir, "slot.bin");
+  if (!existsSync(file)) return false;
+  const total = parts.reduce((a, p) => a + p.length, 0);
+  const want = slotHeader(dir, total);
+  if (!want) return false;
+  let fd = -1;
+  try {
+    fd = openSync(file, "r");
+    const head = Buffer.alloc(128);
+    if (readSync(fd, head, 0, 128, 0) !== 128 || !head.equals(want)) return false;
+    let at = 128;
+    for (const p of parts) {
+      let got = 0;
+      while (got < p.length) { const n = readSync(fd, p, got, p.length - got, at + got); if (n <= 0) return false; got += n; }
+      at += p.length;
+    }
+    return true;
+  } catch { return false; } finally { if (fd >= 0) closeSync(fd); }
+}
+/** Writes <island>/slot.bin from `parts` (just read from the text), when it is on and the disk has room. Never throws. */
+function writeSlotCache(dir: string, parts: Uint8Array[]): void {
+  if (!islandCacheOn()) return;
+  const total = parts.reduce((a, p) => a + p.length, 0);
+  const head = slotHeader(dir, total);
+  if (!head) return;
+  const file = path.join(dir, "slot.bin"), tmp = `${file}.${process.pid}.tmp`;
+  let fd = -1;
+  try {
+    const st = statfsSync(dir);
+    const keep = (Number(process.env.NEUROCLAW_ISLAND_CACHE_FREE_GB) > 0 ? Number(process.env.NEUROCLAW_ISLAND_CACHE_FREE_GB) : 10) * 1e9;
+    if (Number(st.bavail) * Number(st.bsize) < keep + total) return;
+    fd = openSync(tmp, "w");
+    writeSync(fd, head);
+    for (const p of parts) writeSync(fd, p);
+    closeSync(fd);
+    fd = -1;
+    renameSync(tmp, file);
+  } catch {
+    if (fd >= 0) try { closeSync(fd); } catch { /* already closed */ }
+    try { rmSync(tmp, { force: true }); } catch { /* nothing to clean */ }
+  }
+}
+
 export class KimiLinearModel implements BatchModel<KimiSequence> {
   readonly config: KimiLinearConfig;
   readonly pieces: RankTable;
@@ -169,6 +248,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   private readonly output: Mat;
   private readonly outNorm: Float32Array;
   private readonly xq: number; private readonly xs: number; private readonly y: number;
+  /** The fused swiglu's quantized output (native/fused.rs), read by the down matmul. */
+  private readonly aq: number; private readonly as: number;
   private readonly slots: Array<{ gateUp: Mat; down: Mat; key: string; used: number }> = [];
   private clock = 0;
   private ropeFreq: Float32Array | null = null;
@@ -183,7 +264,14 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    */
   private memory: { ids: number[]; kda: Array<{ state: Float32Array; convHist: Float32Array } | null>; mla: Array<{ lat: Float32Array; rot: Float32Array } | null> } | null = null;
   /** Islands read from disk and slot hits since loading. */
-  readonly islandStats = { loads: 0, hits: 0, fromRam: 0 };
+  readonly islandStats = { loads: 0, hits: 0, fromRam: 0, fromCache: 0 };
+  /** Where the time went since loading, ms (prompt-latency.mjs reads it): islands from disk, islands from the RAM tier, matmuls. */
+  private readonly prof = { islandDiskMs: 0, islandRamMs: 0, islandCacheMs: 0, matmulMs: 0, matmuls: 0 };
+  profile(): { islandTextMs: number; islandRamMs: number; islandCacheMs: number; matmulMs: number; matmuls: number; slots: number; ramTierMB: number } {
+    let ram = 0;
+    for (const v of this.ram.values()) ram += v.length;
+    return { islandTextMs: Math.round(this.prof.islandDiskMs), islandRamMs: Math.round(this.prof.islandRamMs), islandCacheMs: Math.round(this.prof.islandCacheMs), matmulMs: Math.round(this.prof.matmulMs), matmuls: this.prof.matmuls, slots: this.slots.length, ramTierMB: Math.round(ram / 2 ** 20) };
+  }
   /**
    * Each island (expert) is a skill: it can be switched off, and then the
    * router picks among the islands still on (Zach, Dec 12: "each MoE is a
@@ -270,6 +358,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     this.xs = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
     // room for MAX_BATCH rows of scores: several AIs writing at once (batch-decode.ts) share the output matrix too
     this.y = take(Math.max(PREFILL_CHUNK * maxRows, MAX_BATCH * this.output.rows) * 4);
+    this.aq = take(PREFILL_CHUNK * maxCols);
+    this.as = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
     // The RAM tier gets what is free once this model's own memory (top: weights, slots and buffers, allocated just
     // below) is taken, less 3 GB for everything else. Counting free memory before that allocation gave the tier the
     // model's own 3-4 GB twice, and a 16 GB machine ran out of memory part way through the first replies.
@@ -386,7 +476,10 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   }
 
   private mm(m: Mat, ntok: number): void {
+    const t = performance.now();
     this.pool.matmul(m.w, m.s, this.xq, this.xs, this.y, m.rows, m.cols, ntok);
+    this.prof.matmulMs += performance.now() - t;
+    this.prof.matmuls++;
   }
 
   /** Rows of the last matmul, one Float32Array per piece. */
@@ -398,6 +491,16 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   private swiglu(gateUp: Mat, down: Mat, inputs: Float32Array[]): Float32Array[] {
     const ffn = down.cols;
     inputs.forEach((v, t) => this.quantizeRow(v, t, v.length));
+    if (this.pool.fused) {
+      // One pass in Rust (native/fused.rs): gate and up rows, silu(gate)*up and its 8-bit form, with nothing written
+      // back to JavaScript in between; then the down matmul reads that 8-bit form directly. Same numbers as below.
+      const t0 = performance.now();
+      this.pool.swiglu(gateUp.w, gateUp.s, this.xq, this.xs, ffn, gateUp.cols, inputs.length, this.aq, this.as);
+      this.pool.matmul(down.w, down.s, this.aq, this.as, this.y, down.rows, down.cols, inputs.length);
+      this.prof.matmulMs += performance.now() - t0;
+      this.prof.matmuls += 2;
+      return this.outRows(down, inputs.length);
+    }
     this.mm(gateUp, inputs.length);
     const gu = this.outRows(gateUp, inputs.length);
     const act = new Float32Array(ffn);
@@ -409,13 +512,33 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return this.outRows(down, inputs.length);
   }
 
+  /**
+   * The slot to give up for a new island. Least recently used was the rule, but a piece walks the layers in order
+   * and needs about layers x islands-per-piece islands (Moonlight: 26 x 6 = 156); with fewer slots than that (768 MB
+   * holds 79), the island a piece used at layer l was always pushed out before the next piece came back to layer l,
+   * so after the prompt nearly every island was read from disk again for every piece. Now the island the router has
+   * picked least often so far goes first (ties: least recently used), so the islands it keeps coming back to stay.
+   * NEUROCLAW_ISLAND_EVICT=lru brings back the old rule. Which islands sit in memory never changes the numbers.
+   */
+  private victim(): { gateUp: Mat; down: Mat; key: string; used: number } {
+    if (evictLru()) return this.slots.reduce((a, b) => (b.used < a.used ? b : a));
+    let best = this.slots[0], bestUses = Infinity;
+    for (const sl of this.slots) {
+      if (sl.key === "") return sl;
+      if (sl.used === this.clock) continue; // the island just handed out for this very step
+      const u = this.islandUses.get(sl.key) ?? 0;
+      if (u < bestUses || (u === bestUses && sl.used < best.used)) { best = sl; bestUses = u; }
+    }
+    return best;
+  }
+
   /** A slot holding island `e` of layer `l`, read from disk if it is not already in one. */
   private island(l: number, e: number): { gateUp: Mat; down: Mat } {
     const key = `${l}.${e}`;
     let slot = this.slots.find((s) => s.key === key);
     if (slot) this.islandStats.hits++;
     else {
-      slot = this.slots.reduce((a, b) => (b.used < a.used ? b : a));
+      slot = this.victim();
       const dir = islandDir(this.dir, l, e);
       const { gateUp, down } = slot;
       const ffn = this.config.expertFfn, cols = this.config.dim;
@@ -426,16 +549,26 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
         new Uint8Array(buf, down.w, cols * ffn), new Uint8Array(buf, down.s, (cols * ffn / GROUP) * 4),
       ];
       const kept = this.ram.get(key);
+      const tRead = performance.now();
       if (kept) {
         let at = 0;
         for (const p of parts) { p.set(kept.subarray(at, at + p.length)); at += p.length; }
         this.islandStats.fromRam++;
+        this.prof.islandRamMs += performance.now() - tRead;
+      } else if (readSlotCache(dir, parts)) {
+        this.islandStats.fromCache++;
+        this.prof.islandCacheMs += performance.now() - tRead;
       } else {
         const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(buf, m.w + row * c, rows * c), new Float32Array(buf, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
         readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
         readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
         readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
+        writeSlotCache(dir, parts);
         const size = parts.reduce((a, p) => a + p.length, 0);
+        // The RAM tier stops growing when the machine runs short, whatever it was given at the start: it was sized
+        // once from the free memory then, and other programs (or this one) taking memory later ended in an
+        // out-of-memory kill part way through a reply.
+        if (size <= this.ramLeft && freemem() < RAM_FLOOR + size) this.ramLeft = 0;
         if (size <= this.ramLeft) {
           const copy = new Uint8Array(size);
           let at = 0;
@@ -443,6 +576,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
           this.ram.set(key, copy);
           this.ramLeft -= size;
         }
+        this.prof.islandDiskMs += performance.now() - tRead;
       }
       slot.key = key;
       this.islandStats.loads++;

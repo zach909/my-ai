@@ -210,7 +210,9 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
       const log = (line: string) => process.stderr.write(`[open model] ${line}\n`);
       const loaded = await openBrain().prepare({ allowDownload: false, log }).catch(() => false);
       if (!loaded && openBrain().getStatus().state !== 'off') {
-        if (agentToolsOn()) await openBrain().prepare({ log }).catch(() => false);
+        // Never wait here for a download: the model is gigabytes, and the first prompt sat behind it (all night on a slow
+        // line). It comes in the background, with its progress on stderr; replies use it once it is ready.
+        if (agentToolsOn()) { log('not on this computer yet: getting it in the background; replies come from the mesh until it is ready'); void openBrain().prepare({ log }).catch(() => false); }
         else if (mode === 'tui') { log('not on this computer yet: getting it in the background; replies come from the mesh until it is ready'); void openBrain().prepare({}).catch(() => false); }
       }
     }

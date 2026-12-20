@@ -28,7 +28,8 @@ import {
   jobTimeLimitMs, modelRetries, parallelOn, planFirstOn, repairCall, repairOn, searchTools, sleep, toolSearchOn, verifyOn,
 } from './harness-max.js';
 
-export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number }) => Promise<string>;
+/** deadlineMs: what is left of the job's time; a model that can stop part way through a reply should stop by then. */
+export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number }) => Promise<string>;
 
 export interface ToolStep {
   tool: string;
@@ -282,10 +283,12 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   /** One model call, tried again (backing off) when it throws: a busy engine or a dropped worker is often gone a moment later. */
   const ask = async (): Promise<string> => {
     for (let attempt = 0; ; attempt++) {
-      try { return await o.model(turns, { maxTokens }); }
+      // The job's time limit also bounds each reply: one reply of 1024 pieces could otherwise outlast the whole job.
+      const left = maxMs > 0 ? Math.max(1000, maxMs - (Date.now() - started)) : undefined;
+      try { return await o.model(turns, left === undefined ? { maxTokens } : { maxTokens, deadlineMs: left }); }
       catch (e) {
         log.add('model-error', { attempt, error: (e as Error).message });
-        if (attempt >= retries || o.shouldStop?.()) throw e;
+        if (attempt >= retries || o.shouldStop?.() || (maxMs > 0 && Date.now() - started > maxMs)) throw e;
         await sleep(retryMs * 2 ** attempt);
       }
     }

@@ -37,7 +37,7 @@ function make() {
 
 test('everything extra is off by default; the safeguards that only fix failures are on; one switch turns the rest on', () => {
   assert.equal(H.harnessMaxOn({}), false);
-  assert.equal(H.maxToolsOn({}), false); assert.equal(H.toolSearchOn({}), false); assert.equal(H.verifyOn({}), false); assert.equal(H.jobTimeLimitMs({}), 0);
+  assert.equal(H.maxToolsOn({}), false); assert.equal(H.toolSearchOn({}), false); assert.equal(H.verifyOn({}), false); assert.equal(H.jobTimeLimitMs({}), 10 * 60_000); assert.equal(H.jobTimeLimitMs({ NEUROCLAW_AGENT_MAX_MS: '0' }), 0);
   assert.equal(H.repairOn({}), true); assert.equal(H.parallelOn({}), true); assert.equal(H.modelRetries({}), 2); assert.equal(H.cycleNudgeOn({}), true);
   const max = { NEUROCLAW_HARNESS_MAX: 'on' };
   assert.ok(H.maxToolsOn(max) && H.toolSearchOn(max) && H.verifyOn(max) && H.planFirstOn(max) && H.transcriptOn(max));
