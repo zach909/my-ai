@@ -50,6 +50,7 @@ import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { solidLevel } from './thinking-icon.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
+import { PROMPTING_SKILLS_CSS, PROMPTING_SKILLS_HEADER_HTML, PROMPTING_SKILLS_DRAWER_HTML, PROMPTING_SKILLS_CLIENT_JS } from './prompting-skills-drawer.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS, parseVisualEvent, plainText, visualAppPage, visualEventMessage, visualSkillsFor } from './visuals.js';
 import { OS_REQUEST_MAX, OS_TOOLS, VisualAppError, VisualAppStore, isUnavailable } from '../models && skills/core/visual-apps.js';
@@ -820,6 +821,7 @@ ${UPLOAD_CSS}
 ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
+${PROMPTING_SKILLS_CSS}
 </style>
 </head>
 <body>
@@ -832,6 +834,7 @@ ${CHAT_LIST_HTML}
     <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
     <button id="clear-btn" aria-label="Clear chat history">Clear</button>
     ${HARNESS_HEADER_HTML}
+    ${PROMPTING_SKILLS_HEADER_HTML}
     <div id="status-text" style="font-size:12px; color:var(--text); opacity:0.6;">Starting...</div>
   </div>
 </div>
@@ -844,6 +847,7 @@ ${CHAT_LIST_HTML}
 ${CHAT_LIST_BANNER_HTML}
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
 ${HARNESS_BAR_HTML}
+${PROMPTING_SKILLS_DRAWER_HTML}
 <div id="nc-replying" hidden></div>
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
@@ -1905,6 +1909,7 @@ ${PACE_CLIENT_JS}
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>
+<script>${PROMPTING_SKILLS_CLIENT_JS}</script>
 </body>
 </html>`;
 
