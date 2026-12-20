@@ -7646,3 +7646,462 @@ These 120 comparisons, twelve alternative architecture plans, twenty tests, and 
 - For every gap, record an implementation flag, test, result, and commit when work begins.
 - Re-audit after substantial engine, memory, modality, agent, or platform changes.
 - Keep capability gaps separate from speculative architecture proposals so missing features remain visible and measurable.
+
+## 1BI. Fifty-sixth deep-ML pass: neural fields, implicit representations, inverse problems, and operator learning
+
+**Scope:** This pass examines models that represent geometry, scenes, physical quantities, and transformations as continuous or queryable functions. It focuses on inference architecture and representational alternatives, not training recipes, hardware, or rendering-product features.
+
+### Similarities across AI approaches and alternative OneBrain flags
+
+#### 1. Coordinate-based implicit representations
+
+**2617. Represent a scene as a continuous function queried at coordinates rather than a fixed grid.**
+**2618. Separate coordinate inputs from learned feature codes so geometry and appearance can be queried independently.**
+**2619. Use signed-distance fields to represent surfaces through inside/outside distance.**
+**2620. Use occupancy fields to estimate whether a queried location belongs to an object.**
+**2621. Use radiance fields to represent view-dependent appearance and visibility.**
+**2622. Represent motion with time-conditioned fields instead of independent frame snapshots.**
+**2623. Represent material properties as fields distinct from geometry.**
+**2624. Represent uncertainty as a spatially varying field rather than one confidence score.**
+**2625. Represent object identity with instance-conditioned fields that share a common coordinate system.**
+**2626. Compare coordinate fields by query behavior, not merely by stored parameter similarity.**
+
+#### 2. Neural fields and geometric inference
+
+**2627. Use local coordinate charts to model complex surfaces without one global parameterization.**
+**2628. Join overlapping charts with explicit boundary-consistency constraints.**
+**2629. Use multi-resolution hash or grid features as queryable geometric memories.**
+**2630. Use octree-conditioned fields to allocate detail only where geometry requires it.**
+**2631. Use adaptive sampling to query regions with high geometric uncertainty.**
+**2632. Use ray-conditioned inference to distinguish visible evidence from occluded structure.**
+**2633. Use differentiable ray integration to infer which regions explain an observation.**
+**2634. Use surface normals as first-class relational evidence.**
+**2635. Use signed-distance gradients to derive local orientation and surface constraints.**
+**2636. Track topology changes separately from smooth geometric deformation.**
+
+#### 3. Scene decomposition and object-centric fields
+
+**2637. Represent each object with its own field and transform instead of one entangled scene function.**
+**2638. Represent object existence separately from its shape and appearance.**
+**2639. Use compositing rules to combine object fields into a scene-level prediction.**
+**2640. Represent occlusion order as an explicit relation among object fields.**
+**2641. Separate persistent object identity from temporary pose.**
+**2642. Represent articulated parts with linked local coordinate systems.**
+**2643. Use part-level fields to support reasoning at multiple geometric scales.**
+**2644. Represent deformable objects with material coordinates and time-varying deformation.**
+**2645. Represent object affordances as fields over reachable contact regions.**
+**2646. Test whether object decomposition improves identity preservation under viewpoint changes.**
+
+#### 4. Inverse problems and observation operators
+
+**2647. Treat each sensor view as an observation operator applied to a latent scene.**
+**2648. Compare candidate scenes by reconstructing the measurements they should produce.**
+**2649. Represent missing measurements as unobserved rather than as negative evidence.**
+**2650. Use multiple observation operators to separate ambiguous latent causes.**
+**2651. Model sensor blur, sampling, and projection as explicit parts of inference.**
+**2652. Use inverse rendering to infer latent geometry from images under known observation models.**
+**2653. Use tomography-style integration to recover hidden structure from multiple projections.**
+**2654. Use phase retrieval when observations omit direct phase information.**
+**2655. Use deconvolution as an inference operation with explicit noise assumptions.**
+**2656. Track non-identifiability when multiple latent scenes explain the same measurements.**
+
+#### 5. Multi-view and spatial consistency
+
+**2657. Use shared latent geometry to reconcile observations from different viewpoints.**
+**2658. Represent camera or sensor pose as uncertain state coupled to scene inference.**
+**2659. Use loop-closure constraints to detect inconsistent accumulated spatial estimates.**
+**2660. Separate global alignment error from local shape error.**
+**2661. Use cross-view correspondences as evidence with confidence and provenance.**
+**2662. Represent view-dependent appearance separately from view-invariant identity.**
+**2663. Use epipolar constraints to reject geometrically impossible correspondences.**
+**2664. Use bundle-adjustment-style joint inference over poses and landmarks.**
+**2665. Detect when a scene cannot be explained by one rigid transform.**
+**2666. Use consistency residuals to localize which views disagree.**
+
+#### 6. Temporal fields and motion
+
+**2667. Represent trajectories as continuous functions of time rather than sampled event lists alone.**
+**2668. Use neural ordinary differential equations as continuous latent-state evolution models.**
+**2669. Use neural controlled differential equations for irregularly sampled observations.**
+**2670. Represent discontinuous events with hybrid continuous-discrete state transitions.**
+**2671. Use motion fields to predict where scene content moves between observations.**
+**2672. Separate object motion from camera motion through joint latent inference.**
+**2673. Represent velocity and acceleration as derived field quantities.**
+**2674. Use trajectory tubes to represent sets of plausible future paths.**
+**2675. Represent temporal uncertainty as time-dependent spatial regions.**
+**2676. Detect identity swaps by enforcing trajectory continuity and appearance consistency.**
+
+#### 7. Operator learning and physical systems
+
+**2677. Learn mappings between entire input functions and output functions rather than fixed-size vectors.**
+**2678. Use neural operators to predict field evolution under changed boundary conditions.**
+**2679. Represent physical laws as operators acting on spatial or temporal fields.**
+**2680. Compare candidate operators by their response across many initial conditions.**
+**2681. Use conservation residuals to reject physically inconsistent field predictions.**
+**2682. Represent boundary conditions separately from interior dynamics.**
+**2683. Use Green-function-like influence representations to estimate local response to interventions.**
+**2684. Use Koopman observables to express nonlinear evolution through lifted linear dynamics.**
+**2685. Use operator composition to model sequential physical processes.**
+**2686. Track the domain where a learned operator is supported by evidence.**
+
+#### 8. Resolution, scale, and representation
+
+**2687. Use scale-space representations to compare structure across resolutions.**
+**2688. Separate sampling resolution from the true geometric detail of a represented object.**
+**2689. Use anti-aliasing-aware queries to avoid inventing detail beyond observations.**
+**2690. Represent uncertainty caused by insufficient resolution explicitly.**
+**2691. Use coarse-to-fine field queries as a reasoning strategy rather than only a rendering trick.**
+**2692. Use local refinement where prediction residuals remain high.**
+**2693. Represent scale transitions with explicit consistency maps.**
+**2694. Compare fractal or self-similar structure across scales without assuming exact repetition.**
+**2695. Use band-limited field models when observations cannot support arbitrarily sharp detail.**
+**2696. Test whether scale changes preserve object identity and topological features.**
+
+#### 9. Field-based memory and retrieval
+
+**2697. Store reusable scene fragments as queryable fields rather than only text summaries.**
+**2698. Retrieve memory by spatial or functional query location.**
+**2699. Use field overlap to detect related memories while preserving separate episode identity.**
+**2700. Represent provenance as a field over regions contributed by each observation.**
+**2701. Use temporal validity masks to prevent stale geometry from being treated as current.**
+**2702. Merge compatible field memories while retaining conflicting alternatives.**
+**2703. Use local update operators so one new observation changes only supported regions.**
+**2704. Represent forgotten or unavailable regions as explicit unknown domains.**
+**2705. Use field completion proposals that remain marked as inferred rather than observed.**
+**2706. Test memory retrieval under changed viewpoint, scale, and partial occlusion.**
+
+#### 10. Field reasoning and semantics
+
+**2707. Represent predicates as functions over entities, coordinates, and contexts.**
+**2708. Represent relation strength as a field over possible entity pairs.**
+**2709. Use zero-crossings or level sets to define concept boundaries.**
+**2710. Represent vague concepts with graded regions and explicit context dependence.**
+**2711. Use field intersections to compute compatible constraints.**
+**2712. Use field unions to represent alternative explanations without collapsing them.**
+**2713. Represent exceptions as localized deviations from a general field.**
+**2714. Use field gradients to identify which input changes alter a semantic judgment.**
+**2715. Separate a field's descriptive fit from whether its interpretation is causally justified.**
+**2716. Translate field queries into symbolic claims with evidence regions attached.**
+
+#### 11. Uncertainty and identifiability
+
+**2717. Represent epistemic uncertainty separately from sensor noise in each field region.**
+**2718. Use ensembles of fields to expose multiple plausible reconstructions.**
+**2719. Detect unsupported extrapolation outside observed coordinate regions.**
+**2720. Represent equivalence classes of latent scenes when observations cannot distinguish them.**
+**2721. Use posterior field variance to guide the next observation location.**
+**2722. Distinguish numerical approximation error from model uncertainty.**
+**2723. Represent confidence in surface location separately from confidence in object identity.**
+**2724. Use adversarial observation tests to expose brittle field reconstructions.**
+**2725. Track whether a field is calibrated across different scene categories.**
+**2726. Require explicit evidence before converting a plausible completion into a factual memory.**
+
+#### 12. Interfaces and hybrid architectures
+
+**2727. Use field models as a geometric specialist connected to symbolic reasoning.**
+**2728. Translate field outputs into typed entities, regions, and relations with provenance.**
+**2729. Allow symbolic constraints to restrict field queries without overwriting raw observations.**
+**2730. Use a bidirectional interface where symbolic hypotheses request targeted field measurements.**
+**2731. Compare a field-based subsystem against graph, grid, and object-centric alternatives.**
+**2732. Use deterministic geometry checks to validate learned field predictions.**
+**2733. Keep field proposals isolated until they pass cross-view and physical consistency tests.**
+**2734. Represent query cost so the reasoner can choose between exact and approximate field evaluation.**
+**2735. Use compact field summaries for communication between specialist components.**
+**2736. Test whether a field subsystem improves tasks beyond image reconstruction, including navigation and causal explanation.**
+
+### Alternative OneBrain architecture plans
+
+1. **Queryable world-field subsystem:** Maintain continuous, typed fields for geometry, occupancy, identity, and uncertainty; expose explicit query APIs to the reasoner.
+2. **Object-field composition engine:** Store objects as independently addressable fields and compose them using transparent visibility and relation rules.
+3. **Inverse-observation reasoner:** Evaluate hypotheses by predicting what each sensor should observe, then compare predictions with actual measurements.
+4. **Multi-view consistency engine:** Jointly reason over viewpoints, poses, correspondences, and scene structure while preserving disagreement.
+5. **Temporal field predictor:** Represent trajectories and changing scenes with continuous-time state plus explicit event boundaries.
+6. **Neural-operator specialist:** Model transformations between whole fields and expose domain, boundary-condition, and conservation assumptions.
+7. **Adaptive-resolution reasoner:** Allocate detail according to uncertainty and task relevance, while recording where observations cannot support fine detail.
+8. **Field-memory store:** Retrieve and update spatial or functional memories locally, retaining episode identity, provenance, and temporal validity.
+9. **Semantic level-set engine:** Represent graded concepts and relations as queryable regions, then export symbolic claims with evidence.
+10. **Identifiability auditor:** Detect when multiple latent structures explain the same observations and prevent unsupported certainty.
+11. **Hybrid symbolic-field bridge:** Let symbolic constraints guide field queries and let field evidence propose typed relations without silently replacing observations.
+12. **Field validation gate:** Require independent geometric, temporal, physical, and cross-view checks before field-derived claims enter approved memory.
+
+### Tests
+
+1. Reconstruct held-out scenes from novel viewpoints and report geometry and identity errors separately.
+2. Test partial occlusion without treating hidden regions as observed.
+3. Compare object-centric fields with a single entangled scene field on object identity preservation.
+4. Change coordinate scale and verify stable geometry and semantic labels.
+5. Test out-of-domain coordinates and require explicit extrapolation warnings.
+6. Remove one view and measure which conclusions legitimately change.
+7. Add a contradictory view and preserve competing reconstructions until resolved.
+8. Test moving objects while the camera also moves.
+9. Test articulated and deformable objects without identity swaps.
+10. Verify conservation constraints under changed initial and boundary conditions.
+11. Test irregularly sampled motion and discontinuous events.
+12. Compare predicted sensor measurements with real held-out observations.
+13. Test whether field uncertainty rises in unobserved or ambiguous regions.
+14. Test whether local memory updates leave unrelated regions unchanged.
+15. Remove a source observation and verify provenance-based invalidation.
+16. Test semantic region boundaries under context changes.
+17. Compare field-derived relations with independently checked symbolic ground truth.
+18. Test multiple latent explanations that are observationally indistinguishable.
+19. Measure whether adaptive resolution improves task answers rather than only visual detail.
+20. Run regression tests for navigation, spatial questions, temporal reasoning, and causal explanation.
+
+### Research questions
+
+- Which world facts are best represented as fields, graphs, objects, events, or explicit symbols?
+- How should OneBrain represent regions where no observation exists?
+- When does a continuous representation conceal discrete identity or topology changes?
+- How can uncertainty, provenance, and time validity remain queryable at every coordinate?
+- Which inverse problems are identifiable from available sensors?
+- How should a reasoner choose the next viewpoint or measurement?
+- Can operator learning support useful physical reasoning without implying that correlation is a law?
+- How should field memories be merged when their coordinate frames or assumptions disagree?
+- What is the simplest field representation that preserves task-relevant distinctions?
+- Which field-derived claims can be independently verified before entering durable memory?
+- How should symbolic constraints interact with learned fields when they conflict?
+- Which tasks justify the added complexity of a field-based subsystem?
+
+These 120 comparisons, twelve architecture plans, twenty tests, and twelve research questions are proposals. They do not claim implementation or demonstrated superiority.
+
+## Expanded full-stack capability-gap register: what other AI systems offer that OneBrain does not yet demonstrate
+
+**Permanent scope clarification:** In this register, “AI” means the complete AI system, not only its neural network or machine-learning engine. Compare the entire lifecycle and product stack: research and design, data and model creation, chips and devices, compute, memory, storage, networking, power and cooling, sensors and actuators, firmware, runtimes, operating systems, model serving, interfaces, tools, integrations, security, privacy, reliability, accessibility, updates, support, manufacturing, supply chain, and end-user capabilities. Include AI hardware products and physical/robotic systems as well as software assistants.
+
+**Comparison rule:** Other AI systems do not all possess every capability. Record the specific systems that demonstrate each capability when a real comparison is performed. For OneBrain, use **not demonstrated**, **partial**, **unverified**, **missing**, or **demonstrated** based on repository evidence and end-to-end tests. Do not imply that OneBrain owns or needs to manufacture every component: distinguish owning, designing, integrating, supporting, and being compatible with a capability.
+
+### Additional full-stack gaps to audit
+
+#### A. Silicon, compute, and hardware design
+
+1. **Custom AI accelerator design — NOT DEMONSTRATED.** Audit whether OneBrain has a defined accelerator architecture, design specification, and validated implementation path.
+2. **GPU execution support — PARTIAL / UNVERIFIED.** Verify actual inference execution, supported operations, memory behavior, and fallback paths on representative GPUs.
+3. **Dedicated NPU support — UNVERIFIED.** Verify model execution on device NPUs rather than merely detecting their presence.
+4. **TPU-class accelerator support — UNVERIFIED.** Audit compatibility with tensor accelerators and their software runtimes.
+5. **FPGA inference support — NOT DEMONSTRATED.** Test whether a defined inference graph can be mapped and executed on reconfigurable logic.
+6. **ASIC integration — NOT DEMONSTRATED.** Define interfaces for domain-specific accelerators without claiming a custom chip exists.
+7. **CPU-only optimized inference — PARTIAL / UNVERIFIED.** Test complete supported workloads on ordinary CPUs.
+8. **Heterogeneous CPU/GPU/NPU scheduling — NOT DEMONSTRATED.** Verify coordinated execution across different processor types.
+9. **Chiplet-based compute compatibility — NOT DEMONSTRATED.** Audit support for multi-die accelerators and their memory/interconnect topology.
+10. **Neuromorphic hardware compatibility — NOT DEMONSTRATED.** Identify supported event-driven hardware interfaces and measurable use cases.
+11. **Analog in-memory compute compatibility — NOT DEMONSTRATED.** Audit precision, calibration, and error-correction interfaces.
+12. **Photonic compute compatibility — NOT DEMONSTRATED.** Track optical compute interfaces as experimental until validated.
+13. **Quantized accelerator kernels — PARTIAL / UNVERIFIED.** Verify numerical correctness for supported low-bit operations.
+14. **Sparse and structured compute kernels — NOT DEMONSTRATED.** Test whether structured sparsity is actually exploited, not just represented.
+15. **Custom instruction or operator support — NOT DEMONSTRATED.** Define a safe extension interface for specialized inference operations.
+16. **Hardware capability discovery — PARTIAL / UNVERIFIED.** Detect compute units, memory limits, supported precisions, and runtime versions reliably.
+17. **Thermal-aware inference scheduling — NOT DEMONSTRATED.** Test throttling, sustained workloads, and safe recovery under thermal limits.
+18. **Power-aware inference scheduling — NOT DEMONSTRATED.** Measure energy and schedule work within configurable power budgets.
+19. **Hardware fault detection — NOT DEMONSTRATED.** Detect device errors, corrupted outputs, and failing memory paths.
+20. **Hardware fallback and failover — NOT DEMONSTRATED.** Continue safely on an alternate supported device after accelerator failure.
+
+#### B. Memory, storage, and data movement
+
+21. **High-bandwidth memory compatibility — UNVERIFIED.** Verify supported HBM devices and actual workload behavior.
+22. **Unified memory support — UNVERIFIED.** Test coherent access and page migration across CPU and accelerators.
+23. **Large system RAM management — PARTIAL / UNVERIFIED.** Measure model loading, context storage, and memory pressure behavior.
+24. **On-chip SRAM-aware execution — NOT DEMONSTRATED.** Audit operator scheduling around local accelerator memory.
+25. **CXL memory expansion — NOT DEMONSTRATED.** Define and test pooled or expanded memory support where available.
+26. **NVMe model and memory storage — PARTIAL / UNVERIFIED.** Test durable model storage and low-latency retrieval under load.
+27. **Persistent memory abstraction — NOT DEMONSTRATED.** Separate durable user memory from caches and temporary inference state.
+28. **Tiered memory management — PARTIAL / UNVERIFIED.** Test movement among registers, caches, RAM, accelerator memory, and storage.
+29. **Memory-mapped model access — NOT DEMONSTRATED.** Verify safe access to large model artifacts without unnecessary full copies.
+30. **Checkpoint integrity — PARTIAL / UNVERIFIED.** Test checksums, atomic writes, corruption detection, and recovery.
+31. **Storage encryption at rest — PARTIAL / UNVERIFIED.** Verify encryption, key handling, and recovery behavior.
+32. **Secure deletion and memory expiry — PARTIAL / UNVERIFIED.** Test removal from primary stores, indexes, caches, and derived artifacts.
+33. **Data deduplication with provenance — NOT DEMONSTRATED.** Avoid losing source identity when duplicate content is consolidated.
+34. **Content-addressed artifact storage — NOT DEMONSTRATED.** Verify immutable identities for models, datasets, and releases.
+35. **High-throughput data pipelines — PARTIAL / UNVERIFIED.** Measure ingestion and retrieval without assuming throughput from architecture descriptions.
+
+#### C. Networking and distributed infrastructure
+
+36. **High-speed accelerator interconnect — NOT DEMONSTRATED.** Audit PCIe, NVLink-class, or equivalent device communication where supported.
+37. **Multi-node inference — NOT DEMONSTRATED.** Test a single inference request across multiple machines.
+38. **Distributed memory or context — NOT DEMONSTRATED.** Verify consistency, ownership, privacy, and failure recovery.
+39. **Ethernet-based cluster operation — NOT DEMONSTRATED.** Test multi-node discovery, communication, and recovery.
+40. **InfiniBand or RDMA support — NOT DEMONSTRATED.** Audit low-latency data transfer interfaces for large deployments.
+41. **Optical interconnect compatibility — NOT DEMONSTRATED.** Record supported optical networking components and limits.
+42. **Offline-first operation — PARTIAL / UNVERIFIED.** Prove core functions work with network access disabled.
+43. **Local-network collaboration — NOT DEMONSTRATED.** Test private peer discovery and authenticated communication.
+44. **WAN synchronization — NOT DEMONSTRATED.** Test encrypted synchronization, conflict handling, and bandwidth limits.
+45. **Network partition recovery — NOT DEMONSTRATED.** Test continued local operation and safe reconciliation after reconnection.
+
+#### D. Power, cooling, enclosure, and physical product
+
+46. **Power supply design and validation — NOT DEMONSTRATED.** Define safe input ranges, protection, and operating limits for any proposed hardware.
+47. **Battery-powered AI operation — NOT DEMONSTRATED.** Measure useful inference under realistic battery constraints.
+48. **Power-state management — NOT DEMONSTRATED.** Test sleep, wake, suspend, resume, and state preservation.
+49. **Thermal design validation — NOT DEMONSTRATED.** Validate sustained operation, cooling requirements, and safe shutdown.
+50. **Passive cooling support — NOT DEMONSTRATED.** Test fanless operation on suitable low-power hardware.
+51. **Liquid-cooled server compatibility — NOT DEMONSTRATED.** Document supported rack infrastructure if large-scale deployment is pursued.
+52. **Acoustic/noise constraints — NOT DEMONSTRATED.** Measure noise under sustained workloads for desktop and home deployments.
+53. **Compact physical enclosure — NOT DEMONSTRATED.** Define serviceable, safe enclosure requirements for a dedicated device.
+54. **Ruggedized deployment — NOT DEMONSTRATED.** Test vibration, dust, humidity, and temperature limits for industrial use.
+55. **Hardware health telemetry — PARTIAL / UNVERIFIED.** Report temperatures, power, fan state, device health, and failures transparently.
+
+#### E. Sensors, cameras, and real-world I/O
+
+56. **Integrated camera pipeline — PARTIAL / UNVERIFIED.** Verify capture, timestamps, image interpretation, privacy controls, and local processing.
+57. **Multi-camera synchronization — NOT DEMONSTRATED.** Test synchronized streams and cross-camera identity continuity.
+58. **Depth-camera support — NOT DEMONSTRATED.** Verify depth accuracy and uncertainty handling.
+59. **LiDAR input — NOT DEMONSTRATED.** Test point-cloud interpretation, localization, and object mapping.
+60. **Radar input — NOT DEMONSTRATED.** Audit sensor ingestion and fusion for supported radar data.
+61. **Microphone-array processing — NOT DEMONSTRATED.** Test direction-of-arrival, noise suppression, and speaker separation.
+62. **Spatial audio input/output — NOT DEMONSTRATED.** Verify direction and spatial placement, not just transcription.
+63. **IMU sensor fusion — NOT DEMONSTRATED.** Test accelerometer and gyroscope integration with visual or spatial state.
+64. **GPS/GNSS integration — NOT DEMONSTRATED.** Test location confidence, signal loss, and spoofing resilience.
+65. **Environmental sensors — NOT DEMONSTRATED.** Audit temperature, humidity, air-quality, and other sensor adapters.
+66. **Industrial sensor protocols — NOT DEMONSTRATED.** Test safe ingestion of supported fieldbus and industrial telemetry.
+67. **Sensor timestamp synchronization — NOT DEMONSTRATED.** Verify clock alignment and uncertainty across streams.
+68. **Sensor calibration management — NOT DEMONSTRATED.** Store calibration versions and detect drift.
+69. **Missing or faulty sensor detection — NOT DEMONSTRATED.** Avoid silently treating absent or damaged signals as valid readings.
+70. **Privacy-aware sensor activation — PARTIAL / UNVERIFIED.** Require visible permission, activation state, and auditable capture controls.
+
+#### F. Robotics, actuators, and physical action
+
+71. **Robot operating-system integration — NOT DEMONSTRATED.** Audit supported ROS 2 or equivalent interfaces.
+72. **Robot arm control — NOT DEMONSTRATED.** Test bounded, supervised motion in simulation before hardware.
+73. **Mobile robot navigation — NOT DEMONSTRATED.** Test mapping, localization, path planning, and obstacle avoidance.
+74. **Humanoid or legged robot control — NOT DEMONSTRATED.** Treat as a separate high-risk capability requiring validated control systems.
+75. **Drone control — NOT DEMONSTRATED.** Audit simulation, geofencing, safety interlocks, and legal constraints before any real flight.
+76. **Vehicle interface support — NOT DEMONSTRATED.** Require read-only defaults and strict safety boundaries.
+77. **Gripper and end-effector control — NOT DEMONSTRATED.** Test force, contact, and object-release constraints in simulation.
+78. **Haptic feedback — NOT DEMONSTRATED.** Verify actuator output and user-controlled limits.
+79. **Real-time control loop — NOT DEMONSTRATED.** Measure deadlines, jitter, watchdogs, and safe fallback.
+80. **Emergency stop integration — NOT DEMONSTRATED.** Require independent physical safety controls for any robot or actuator.
+81. **Collision and force limits — NOT DEMONSTRATED.** Validate independent safety enforcement outside the language model.
+82. **Simulation-to-real transfer — NOT DEMONSTRATED.** Measure the gap between simulated and physical behavior.
+83. **Human teleoperation handoff — NOT DEMONSTRATED.** Test immediate human takeover and verified control transfer.
+84. **Physical action audit trail — NOT DEMONSTRATED.** Record proposed, approved, executed, and verified actions separately.
+85. **Actuator failure recovery — NOT DEMONSTRATED.** Test stuck, disconnected, delayed, and miscalibrated actuators.
+
+#### G. Firmware, operating systems, runtimes, and developer stack
+
+86. **Boot and firmware integrity — NOT DEMONSTRATED.** Define secure boot, signed firmware, and recovery requirements for dedicated hardware.
+87. **Device firmware update — NOT DEMONSTRATED.** Test signed updates, rollback, and interrupted-update recovery.
+88. **Hardware abstraction layer — PARTIAL / UNVERIFIED.** Provide consistent interfaces across supported devices without hiding capability differences.
+89. **Accelerator runtime integration — PARTIAL / UNVERIFIED.** Verify supported vendor runtimes, versions, and actual execution.
+90. **Kernel/operator library — PARTIAL / UNVERIFIED.** Test correctness and coverage of core operations on each backend.
+91. **Compiler and graph lowering — NOT DEMONSTRATED.** Convert supported model graphs into validated backend execution plans.
+92. **Runtime graph inspection — NOT DEMONSTRATED.** Expose which operations execute on which devices and why.
+93. **Runtime compatibility matrix — PARTIAL / UNVERIFIED.** Track OS, driver, runtime, accelerator, and model compatibility.
+94. **Plugin and driver isolation — NOT DEMONSTRATED.** Prevent third-party components from gaining unrestricted system access.
+95. **Developer SDK — PARTIAL / UNVERIFIED.** Provide stable documented interfaces, examples, versioning, and tests.
+96. **Model interchange formats — PARTIAL / UNVERIFIED.** Test import/export fidelity and supported operator semantics.
+97. **Reproducible build system — PARTIAL / UNVERIFIED.** Rebuild release artifacts from recorded source and dependency versions.
+98. **Software bill of materials — NOT DEMONSTRATED.** Generate and audit component inventories and licenses.
+99. **Third-party dependency vulnerability process — PARTIAL / UNVERIFIED.** Track, prioritize, patch, and verify dependency vulnerabilities.
+100. **Developer diagnostics — PARTIAL / UNVERIFIED.** Provide actionable logs, traces, runtime state, and hardware error details.
+
+#### H. Model lifecycle and production operations
+
+101. **Model registry and version lineage — PARTIAL / UNVERIFIED.** Track model identity, provenance, compatibility, and approval state.
+102. **Model signing and authenticity — NOT DEMONSTRATED.** Verify model artifacts before loading or updating.
+103. **Model rollback — PARTIAL / UNVERIFIED.** Restore a previously approved model and its matching configuration.
+104. **Model serving API — PARTIAL / UNVERIFIED.** Test stable local interfaces, authentication, and versioned contracts.
+105. **Concurrent inference scheduling — PARTIAL / UNVERIFIED.** Test isolation, fairness, cancellation, and resource limits.
+106. **Batch and streaming inference — NOT DEMONSTRATED.** Validate both request modes with correct ordering and backpressure.
+107. **KV-cache and context lifecycle management — NOT DEMONSTRATED.** Test allocation, eviction, isolation, and cleanup.
+108. **Continuous service monitoring — PARTIAL / UNVERIFIED.** Measure latency, error rate, memory, power, and quality signals.
+109. **Canary model releases — NOT DEMONSTRATED.** Route limited workloads to a candidate and automatically stop on regression.
+110. **Production incident response — NOT DEMONSTRATED.** Define alerting, diagnosis, recovery, and post-incident evidence.
+111. **Service-level objectives — NOT DEMONSTRATED.** Define measurable availability, latency, and correctness targets.
+112. **Load shedding and backpressure — NOT DEMONSTRATED.** Fail predictably rather than exhausting resources under overload.
+113. **Multi-tenant isolation — NOT DEMONSTRATED.** Test separation of user data, memory, credentials, and execution.
+114. **Disaster recovery — NOT DEMONSTRATED.** Test backup restoration and recovery-time objectives.
+115. **Fleet management — NOT DEMONSTRATED.** Audit secure enrollment, policy, updates, and status across many devices.
+
+#### I. Security, privacy, and trust across the full system
+
+116. **Hardware root of trust — NOT DEMONSTRATED.** Audit TPM or secure-element integration where supported.
+117. **Secure key storage — PARTIAL / UNVERIFIED.** Test OS keychain, TPM, secure enclave, or equivalent storage.
+118. **Measured boot and attestation — NOT DEMONSTRATED.** Verify system integrity before accepting sensitive workloads.
+119. **Confidential computing — NOT DEMONSTRATED.** Audit protected execution and its actual threat model.
+120. **Memory isolation between users — PARTIAL / UNVERIFIED.** Test cross-user leakage through caches, logs, temporary files, and model context.
+121. **Network egress controls — PARTIAL / UNVERIFIED.** Prove the no-external-API mode blocks unapproved outbound traffic.
+122. **Supply-chain provenance — NOT DEMONSTRATED.** Record source, builder, dependencies, signatures, and release chain.
+123. **Tamper-evident audit logs — NOT DEMONSTRATED.** Detect unauthorized alteration of security-relevant events.
+124. **Physical access threat model — NOT DEMONSTRATED.** Define risks from device theft, debug ports, removable storage, and local console access.
+125. **Secure recovery mode — NOT DEMONSTRATED.** Recover from compromised or corrupted updates without exposing user data.
+
+#### J. Product, user experience, and support
+
+126. **Dedicated AI appliance — NOT DEMONSTRATED.** Define whether OneBrain will support a purpose-built physical device or integrate with existing computers.
+127. **Phone-native on-device AI — PARTIAL / UNVERIFIED.** Test sustained local inference, privacy, battery use, and offline behavior on actual phones.
+128. **Tablet-native experience — PARTIAL / UNVERIFIED.** Verify layout, peripherals, local models, and feature parity.
+129. **Desktop-native experience — PARTIAL / UNVERIFIED.** Test installation, permissions, updates, and core features on each supported OS.
+130. **Wearable AI integration — NOT DEMONSTRATED.** Audit voice, sensor, battery, and privacy constraints for watches or similar devices.
+131. **Smart-home device integration — NOT DEMONSTRATED.** Test local control, interoperability, and safe automation.
+132. **Vehicle and in-car assistant integration — NOT DEMONSTRATED.** Audit offline operation, driver distraction, and read-only safety defaults.
+133. **Television and living-room device integration — NOT DEMONSTRATED.** Test voice, remote control, display, and privacy modes.
+134. **Accessibility hardware integration — NOT DEMONSTRATED.** Test switch devices, assistive input, speech output, and alternative controls.
+135. **Peripheral ecosystem — PARTIAL / UNVERIFIED.** Track supported cameras, microphones, storage, displays, and input devices.
+136. **Multi-device handoff — PARTIAL / UNVERIFIED.** Continue a task between desktop, phone, and other supported devices without losing context or privacy boundaries.
+137. **User-facing hardware diagnostics — NOT DEMONSTRATED.** Explain device compatibility, bottlenecks, and failures in understandable terms.
+138. **Repairability and replaceable components — NOT DEMONSTRATED.** Define service and replacement options for any dedicated hardware.
+139. **Warranty and support process — NOT DEMONSTRATED.** Define support scope and escalation for released products.
+140. **Clear capability and compatibility catalog — PARTIAL / UNVERIFIED.** Publish tested devices, unsupported features, required drivers, and known limitations.
+
+#### K. Manufacturing, sourcing, and lifecycle
+
+141. **Hardware bill of materials — NOT DEMONSTRATED.** Create a versioned component list for any proposed physical product.
+142. **Component availability tracking — NOT DEMONSTRATED.** Identify single-source parts and end-of-life risks.
+143. **Manufacturing partner qualification — NOT DEMONSTRATED.** Define quality, security, and traceability requirements before production.
+144. **PCB design and validation — NOT DEMONSTRATED.** Require reviewed schematics, layout constraints, and electrical tests for custom boards.
+145. **Thermal and electrical certification — NOT DEMONSTRATED.** Identify applicable safety and regulatory requirements before release.
+146. **EMI/EMC testing — NOT DEMONSTRATED.** Verify electromagnetic compatibility for any hardware product.
+147. **Reliability and burn-in testing — NOT DEMONSTRATED.** Measure failure rates under sustained operation.
+148. **Factory provisioning — NOT DEMONSTRATED.** Define secure device identity, key injection, and initial software installation.
+149. **Repair, refurbishment, and recycling — NOT DEMONSTRATED.** Plan safe component replacement and end-of-life handling.
+150. **Hardware lifecycle security updates — NOT DEMONSTRATED.** Define how long firmware, drivers, and security fixes are supported.
+
+### Full-stack comparison matrix required for future audits
+
+For every relevant competitor or AI product, record these layers separately rather than giving one overall “has AI” score:
+
+- **Research and design:** architecture, model family, intended use, limitations.
+- **Model and cognition:** language, reasoning, memory, multimodality, planning, verification.
+- **Creation and evaluation:** model provenance, evaluation evidence, release gates, rollback.
+- **Silicon:** CPU, GPU, NPU, TPU, FPGA, ASIC, memory technologies, packaging.
+- **System hardware:** boards, servers, racks, storage, interconnects, power, cooling.
+- **Personal devices:** phones, PCs, tablets, wearables, home devices, dedicated appliances.
+- **Physical AI:** cameras, microphones, sensors, robots, vehicles, drones, actuators.
+- **Firmware and software:** boot, drivers, runtimes, compilers, SDKs, operating systems.
+- **Serving and infrastructure:** local, edge, cloud, distributed execution, monitoring, recovery.
+- **Interfaces and ecosystem:** voice, visual UI, APIs, plugins, integrations, developer tools.
+- **Security and privacy:** permissions, isolation, encryption, data retention, supply chain, physical security.
+- **Operations and lifecycle:** installation, upgrades, compatibility, repair, support, manufacturing, end-of-life.
+
+### Required fields for every future capability-gap entry
+
+- Capability and exact layer.
+- Specific competing product/system that demonstrates it.
+- Evidence link and date checked.
+- OneBrain status and repository evidence checked.
+- Whether the gap is a product feature, software integration, model capability, hardware compatibility, or physical-hardware design.
+- Proposed OneBrain flag or implementation plan.
+- Dependencies and safety constraints.
+- Reproducible acceptance test.
+- Result, commit, and date when tested.
+
+### Full-stack audit rules
+
+- Do not compare OneBrain only with chatbots. Include AI platforms, open models, agent systems, hardware accelerators, edge devices, robotics platforms, and complete AI products.
+- Do not assume every competitor has every feature. Name the exact system and evidence.
+- Distinguish **uses**, **supports**, **integrates**, **designs**, and **manufactures** hardware. These are different claims.
+- Do not claim OneBrain lacks a feature merely because this document has not mentioned it; inspect the repository and run tests first.
+- Do not claim OneBrain has a capability because a roadmap, mock, interface, or class exists.
+- Keep hardware and software comparisons separate, then evaluate the full end-to-end system.
+- Preserve the project's local-first and no-unapproved-external-API requirements as explicit design constraints; document any optional network-dependent integration separately.
+- Add newly discovered gaps continuously. Do not cap this register at 150 additional entries.
+- Every future “do it again” pass must add new deep-ML comparisons **and** re-audit the full-stack capability register for newly discovered gaps.
+
+### Reference basis for the hardware scope
+
+The full-stack checklist reflects the distinct compute, memory, networking, power, sensor, edge, and system-integration layers described in contemporary AI infrastructure references. It is a comparison framework, not a claim that every listed component belongs in OneBrain's product. See the Semiconductor Industry Association's overview of AI semiconductor requirements, Microsoft's AI data-center hardware lifecycle discussion, and the 2026 Stanford AI Index infrastructure overview.
+
+- https://www.semiconductors.org/wp-content/uploads/2026/05/SIA-Takeaways-from-AI-Report.pdf
+- https://www.microsoft.com/en-us/research/wp-content/uploads/2026/03/AI-DC-Lifecycle-Compass.pdf
+- https://hai.stanford.edu/assets/files/ai_index_report_2026_chapter_1_research_development.pdf
+
+This pass adds 120 new inference-architecture comparisons and 150 additional full-stack capability-gap audit items. The register remains open-ended and must continue to grow as concrete competitors and capabilities are discovered.
