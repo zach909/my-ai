@@ -6198,3 +6198,298 @@ This pass investigates category-theoretic structures as possible foundations for
 - Can categorical architecture specifications be translated into executable tests that detect semantic errors rather than merely type mismatches?
 
 These 100 comparisons, ten candidate architectures, sixteen tests, and ten research questions are proposals for investigation. They are not implementation claims or a declaration that categorical methods are the preferred architecture.
+
+## 1BC. Fiftieth deep-ML pass: lambda-calculus execution, continuation semantics, resource logic, and interaction-based computation
+
+This pass adds 120 comparisons focused on the semantics of executing structured reasoning expressions: how expressions reduce, how evaluation order changes results, how computations suspend and resume, how resources are consumed or shared, and how independent computational agents interact through explicit protocols. It examines inference-time model structure rather than training, datasets, hardware, or deployment. These are candidate mechanisms and research questions, not implementation claims.
+
+### OM. Lambda-calculus expressions and higher-order inference
+
+**1917. Expressions as executable meaning.** Similarity: an internal representation may store a conclusion as a static symbolic object. Alternative: represent selected knowledge and operations as expressions whose meaning is determined by a declared evaluation semantics.
+
+**1918. Function-valued concepts.** Similarity: a concept may be represented only by a fixed description or feature vector. Alternative: allow a concept to denote a function from arguments or contexts to structured results when its meaning is inherently relational or procedural.
+
+**1919. Higher-order functions.** Similarity: operations may accept only ordinary data values. Alternative: permit operations to accept other operations as arguments, enabling reusable inference combinators and task-specific reasoning procedures.
+
+**1920. Currying and partial application.** Similarity: every operation may require all arguments at once. Alternative: represent partially applied operations as values, preserving already supplied arguments and leaving the remaining inputs explicit.
+
+**1921. Closures with explicit environments.** Similarity: a function may rely on hidden global context. Alternative: represent a closure as code plus the exact environment it captures, making contextual dependencies inspectable.
+
+**1922. Lexical scope.** Similarity: a variable reference may resolve through whichever context happens to be active. Alternative: bind references according to the expression's declared lexical environment, preventing accidental capture by unrelated reasoning contexts.
+
+**1923. Alpha-equivalence.** Similarity: expressions with different variable names may be treated as different. Alternative: compare expressions modulo consistent renaming of bound variables, separating variable spelling from binding structure.
+
+**1924. Capture-avoiding substitution.** Similarity: replacing a variable may accidentally change the meaning of nested expressions. Alternative: perform substitution with explicit renaming safeguards so free variables remain free and bound variables retain their intended scope.
+
+**1925. De Bruijn-style binding representation.** Similarity: variable identity may depend on textual names. Alternative: represent bound-variable references by structural binding distance or another canonical binding index, reducing name-collision ambiguity.
+
+**1926. Explicit substitutions.** Similarity: substitution may be performed as an invisible preprocessing step. Alternative: represent substitutions as first-class expressions with their own composition and evaluation rules.
+
+**1927. Recursive functions and fixed points.** Similarity: recursive reasoning may rely on unbounded self-reference without a declared semantics. Alternative: represent recursion through explicit fixed-point operators and specify the conditions under which a least or greatest fixed point is intended.
+
+**1928. Normal forms as canonical results.** Similarity: an expression may be considered complete when one execution path stops. Alternative: distinguish a normal form from a merely stuck expression and verify that no valid reduction remains.
+
+**1929. Weak-head normal form.** Similarity: every expression may be fully evaluated before it can be used. Alternative: evaluate only enough structure to expose the outer computational form when the caller does not need complete normalization.
+
+**1930. Eta-equivalence and extensionality.** Similarity: functions may be compared only by their internal syntax. Alternative: compare functions by their behavior on admissible arguments, while stating the domain over which extensional equivalence is justified.
+
+**1931. Typed expression evaluation.** Similarity: expression well-formedness may be checked only after an execution failure. Alternative: attach type judgments to expressions and verify that each reduction preserves the declared type.
+
+### ON. Evaluation strategies and operational semantics
+
+**1932. Call-by-value evaluation.** Similarity: arguments may be evaluated according to an implicit mixture of strategies. Alternative: use a declared strict strategy that evaluates an argument before applying the function, making effects and termination behavior predictable.
+
+**1933. Call-by-name evaluation.** Similarity: every argument may be evaluated once before use. Alternative: substitute an unevaluated expression and evaluate it only when demanded, preserving the semantics of non-strict computation.
+
+**1934. Call-by-need sharing.** Similarity: repeated references may recompute the same expression. Alternative: evaluate a demanded expression once and share the result, while making the sharing boundary explicit.
+
+**1935. Evaluation-context semantics.** Similarity: the next expression to evaluate may be selected by an opaque interpreter. Alternative: represent evaluation contexts explicitly so the permitted next reduction position is inspectable.
+
+**1936. Small-step semantics.** Similarity: a computation may be described only by its final input-output behavior. Alternative: define individual transition steps, enabling reasoning about intermediate states, divergence, and stuck configurations.
+
+**1937. Big-step semantics.** Similarity: every execution trace may need to be retained even for simple evaluations. Alternative: define a direct relation between expression and result for tasks where intermediate transitions are irrelevant.
+
+**1938. Agreement between operational semantics.** Similarity: small-step and big-step definitions may be assumed equivalent. Alternative: test correspondence between them and identify cases involving divergence, effects, or stuck states where equivalence needs qualification.
+
+**1939. Evaluation order as a semantic choice.** Similarity: left-to-right, right-to-left, and parallel evaluation may be treated as interchangeable. Alternative: declare evaluation order and test whether reordering changes values, effects, or termination.
+
+**1940. Strictness analysis at inference time.** Similarity: every argument may be evaluated regardless of whether its value is needed. Alternative: identify strict and non-strict argument positions so unnecessary computations can remain unevaluated without changing meaning.
+
+**1941. Short-circuit semantics.** Similarity: Boolean-like combinations may evaluate every branch. Alternative: define short-circuit operations that avoid evaluating a branch when the first result determines the outcome, with explicit side-effect restrictions.
+
+**1942. Lazy infinite structures.** Similarity: an infinite conceptual sequence may need to be fully materialized. Alternative: represent a potentially infinite structure through demand-driven observations and require each query to consume only a finite justified portion.
+
+**1943. Evaluation fuel and bounded semantics.** Similarity: a computation may stop after a timeout with no semantic result. Alternative: define a reduction budget and return a typed incomplete computation that distinguishes budget exhaustion from logical failure.
+
+**1944. Divergence as a result category.** Similarity: nontermination may be indistinguishable from an unavailable answer. Alternative: represent divergence or unresolved execution explicitly, with a clear distinction from falsehood and undefinedness.
+
+**1945. Contextual equivalence.** Similarity: two expressions may be compared only on a few direct evaluations. Alternative: compare whether every admissible surrounding program context can distinguish them, scoped to a declared language and observation model.
+
+**1946. Abstract machines for inference.** Similarity: expression evaluation may be implemented as recursive host-language calls. Alternative: define an abstract machine with explicit control state, environment, continuation, and value registers so execution can be inspected and resumed.
+
+### OO. Continuations, control flow, and suspended reasoning
+
+**1947. Continuations as remaining computation.** Similarity: a reasoning operation may return a value without representing what should happen next. Alternative: represent the rest of the computation as an explicit continuation that can be inspected, stored, or resumed.
+
+**1948. Continuation-passing representation.** Similarity: operations may return directly to an implicit caller. Alternative: pass the next computation explicitly, exposing control flow and enabling alternative continuation policies.
+
+**1949. First-class continuations.** Similarity: a suspended reasoning path may be impossible to capture as data. Alternative: allow a continuation to be captured and invoked as a value, subject to explicit scope and safety rules.
+
+**1950. Delimited continuations.** Similarity: capturing control may capture the entire surrounding reasoning process. Alternative: delimit capture to a declared boundary so a subproblem can suspend and resume without owning unrelated outer work.
+
+**1951. Prompt and reset boundaries.** Similarity: nested reasoning scopes may share one undifferentiated control context. Alternative: use explicit delimiters to define where a continuation is captured and where its effect is handled.
+
+**1952. Continuation composition.** Similarity: resumed subproblems may be connected through ad hoc callback chains. Alternative: compose continuations with defined associativity and scope behavior.
+
+**1953. Multi-shot continuations.** Similarity: a captured reasoning path may be resumed only once. Alternative: permit controlled reuse when the continuation is immutable or its effects are safely isolated, enabling comparison of several future branches.
+
+**1954. One-shot continuations.** Similarity: every suspended computation may be duplicated freely. Alternative: enforce single-use continuation ownership when resuming twice would duplicate an action, consume a resource twice, or violate state assumptions.
+
+**1955. Backtracking through continuations.** Similarity: failed reasoning branches may need to reconstruct their previous control state manually. Alternative: capture choice-point continuations so a search procedure can resume at the next alternative.
+
+**1956. Exception handling as control semantics.** Similarity: errors may be returned as ordinary values and checked inconsistently. Alternative: represent exceptional control transfer with explicit handlers and typed exception classes.
+
+**1957. Algebraic effects and handlers.** Similarity: control operations may be hard-coded into each inference component. Alternative: declare effects such as request-evidence, branch, suspend, or reject, then interpret them through replaceable handlers.
+
+**1958. Handler scope and effect ownership.** Similarity: an effect may be intercepted by whichever handler is nearest in implementation order. Alternative: define handler scope and ownership so a component cannot silently consume an effect intended for its caller.
+
+**1959. Resumable versus abortive effects.** Similarity: every interruption may either terminate the operation or resume it by convention. Alternative: distinguish resumable requests from abortive failures in the effect type.
+
+**1960. Continuation checkpoints.** Similarity: a long inference process may need to restart from the beginning after interruption. Alternative: checkpoint continuation and environment state together, with version and validity checks before resumption.
+
+**1961. Continuation provenance.** Similarity: a resumed path may be detached from the assumptions that created it. Alternative: retain the originating context, assumptions, and branch identity with the continuation.
+
+### OP. Linear logic, resource sensitivity, and controlled reuse
+
+**1962. Linear propositions.** Similarity: every fact may be copied or discarded without distinction. Alternative: represent selected facts as linear resources that must be consumed exactly once by valid inference operations.
+
+**1963. Affine resources.** Similarity: a resource may be required to be used even when the task does not need it. Alternative: allow at-most-once use, distinguishing consumable evidence from reusable knowledge.
+
+**1964. Relevant resources.** Similarity: unused premises may be silently ignored. Alternative: require every declared relevant resource to participate in a derivation, exposing hidden premise omission.
+
+**1965. Exponential modality for reusable facts.** Similarity: persistent facts and one-use evidence may share the same storage semantics. Alternative: mark reusable resources explicitly and permit controlled copying only for those marked persistent.
+
+**1966. Tensor as resource combination.** Similarity: combining two premises may not express whether both are required. Alternative: use a multiplicative conjunction whose proof requires both resources and whose composition accounts for their consumption.
+
+**1967. With versus plus choices.** Similarity: alternative conclusions may be represented by one generic disjunction. Alternative: distinguish a choice where the consumer controls selection from a choice where the provider selects the available branch.
+
+**1968. Linear implication.** Similarity: ordinary implication may ignore the resource cost of using its premise. Alternative: represent an implication that consumes its input resource when producing its output.
+
+**1969. Resource-aware proof construction.** Similarity: a derivation may reuse the same observation in incompatible ways. Alternative: track resource ownership through each inference step and reject illegal duplication or loss.
+
+**1970. Evidence-use budgets.** Similarity: repeated reuse of one observation may make a conclusion appear independently supported. Alternative: declare whether evidence can be reused and cap its contribution when it is not independent.
+
+**1971. Ownership transfer.** Similarity: a fact may be copied between reasoning agents with no transfer semantics. Alternative: represent transfer of exclusive control separately from sharing a read-only reference.
+
+**1972. Borrowed read-only evidence.** Similarity: a component may need to duplicate the evidence record to inspect it. Alternative: permit temporary read-only borrowing while preserving the original owner's authority and preventing mutation.
+
+**1973. Mutable-resource exclusivity.** Similarity: concurrent reasoning branches may update the same mutable state. Alternative: require exclusive ownership or an explicit synchronization protocol for state-changing operations.
+
+**1974. Linear state transitions.** Similarity: a state may be read and updated through unrelated operations. Alternative: model a transition as consuming one state version and producing its successor, preventing stale-version reuse.
+
+**1975. Resource-sensitive uncertainty.** Similarity: uncertainty annotations may be copied as if they were independent evidence. Alternative: track shared origin as a resource identity so repeated references do not falsely multiply support.
+
+**1976. Resource conservation audits.** Similarity: reasoning may discard or duplicate premises without detection. Alternative: audit resource flow from input through intermediate derivations to final outputs.
+
+### OQ. Session types and structured interaction protocols
+
+**1977. Protocol-typed interaction.** Similarity: two reasoning components may exchange messages based only on informal conventions. Alternative: define a session type describing the permitted sequence and direction of messages.
+
+**1978. Send and receive duality.** Similarity: sender and receiver interfaces may be designed independently. Alternative: derive dual protocol views and verify that each send is matched by a compatible receive.
+
+**1979. Protocol state progression.** Similarity: a component may accept messages in any order. Alternative: track protocol state so only messages valid at the current stage can be sent or accepted.
+
+**1980. Branching protocols.** Similarity: a receiver may not know which interaction branch the sender selected. Alternative: represent labeled choice and branching so both sides agree on the selected continuation.
+
+**1981. Internal versus external choice.** Similarity: all branching decisions may be represented by one undifferentiated alternative. Alternative: distinguish the party that selects a branch, preventing control-ownership confusion.
+
+**1982. Protocol completion.** Similarity: an interaction may be treated as complete when no message is currently pending. Alternative: require an explicit end state and verify that all obligations have been discharged.
+
+**1983. Protocol deadlock detection.** Similarity: components may each wait for a message that the other cannot send. Alternative: analyze protocol states for cyclic waits and unreachable communication transitions.
+
+**1984. Protocol progress guarantees.** Similarity: a well-typed protocol may be assumed to make progress automatically. Alternative: separately verify progress conditions, since local message compatibility alone may not prevent global deadlock.
+
+**1985. Multiparty session structure.** Similarity: multi-agent interaction may be assembled from unrelated pairwise conversations. Alternative: define one global protocol and project compatible local views for each participant.
+
+**1986. Protocol projection validity.** Similarity: local agent protocols may be written independently and assumed to match. Alternative: verify that local protocols are valid projections of the global interaction specification.
+
+**1987. Delegation of a subprotocol.** Similarity: a component may hand off a task without transferring its interaction obligations. Alternative: delegate a typed subprotocol and make responsibility for its completion explicit.
+
+**1988. Cancellation semantics.** Similarity: one participant may stop while others continue waiting indefinitely. Alternative: define cancellation messages and cleanup transitions for every affected protocol participant.
+
+**1989. Timeout as protocol state.** Similarity: elapsed time may trigger an ad hoc exception. Alternative: model timeout as an explicit protocol branch with a declared recovery or unresolved outcome.
+
+**1990. Protocol evolution.** Similarity: changing a message format may silently break existing participants. Alternative: version protocol types and define compatibility mappings between versions.
+
+**1991. Evidence exchange protocols.** Similarity: agents may exchange conclusions without specifying what evidence must accompany them. Alternative: define message types requiring claim, source, uncertainty, and verification status as appropriate to the interaction.
+
+### OR. Interaction nets, graph reduction, and local computation
+
+**1992. Local interaction rules.** Similarity: a graph computation may require a global traversal to determine every update. Alternative: define local rewrite interactions between connected node types, with explicit rules for each valid pair.
+
+**1993. Interaction-net agents.** Similarity: nodes may be passive records manipulated by a central interpreter. Alternative: let node types define local interaction behavior, while the global graph determines which interactions are possible.
+
+**1994. Active-pair reduction.** Similarity: every graph region may be scanned for arbitrary transformations. Alternative: identify active node pairs and apply only their declared local interaction rule.
+
+**1995. Confluence of local interactions.** Similarity: different reduction orders may produce incompatible outcomes. Alternative: analyze whether independent local reductions converge to equivalent results.
+
+**1996. Locality and parallel independence.** Similarity: all graph rewrites may be serialized. Alternative: identify disjoint interactions that commute and can be evaluated independently without changing the result.
+
+**1997. Shared-subgraph preservation.** Similarity: graph reduction may duplicate common subexpressions into separate trees. Alternative: preserve shared nodes and update references consistently when the semantics permit sharing.
+
+**1998. Graph versus tree execution.** Similarity: every expression may be unfolded into a tree. Alternative: retain graph identity where repeated subexpressions or cyclic structures make tree expansion misleading or wasteful.
+
+**1999. Cyclic graph semantics.** Similarity: cycles may be treated as malformed recursive structures. Alternative: distinguish intentional cyclic definitions from accidental cycles and define their evaluation semantics explicitly.
+
+**2000. Interaction-net deadlock.** Similarity: a graph with no active pair may be considered fully evaluated. Alternative: distinguish normal form from a stuck graph whose required interaction is missing or whose protocol cannot proceed.
+
+**2001. Rewrite locality certificates.** Similarity: a graph rewrite may be trusted because its local pattern matched. Alternative: retain a certificate showing the matched neighborhood and the exact replacement rule.
+
+**2002. Graph reduction trace.** Similarity: only the final graph may be preserved. Alternative: retain a compact interaction trace so a result can be audited or replayed.
+
+**2003. Graph garbage and reachability.** Similarity: unreachable nodes may remain indistinguishable from active knowledge. Alternative: distinguish reachable computational state from detached remnants and define when removal is semantically safe.
+
+**2004. Graph sharing and ownership.** Similarity: every reference to a shared node may be assumed harmless. Alternative: track whether shared nodes are immutable, reference-counted, linear, or otherwise subject to ownership rules.
+
+**2005. Cut elimination as computation.** Similarity: proof composition may be treated as a static relation between premises and conclusions. Alternative: interpret elimination of intermediate proof links as computation and inspect the resulting normal form.
+
+**2006. Interaction-based proof normalization.** Similarity: proof simplification may rely on a separate symbolic engine. Alternative: represent proof components as interacting structures whose local reductions normalize the derivation.
+
+### OS. Control, resources, and protocol composition
+
+**2007. Control-flow ownership.** Similarity: any component may redirect the next reasoning step. Alternative: declare which component owns control at each protocol state and which effects it may invoke.
+
+**2008. Structured concurrency semantics.** Similarity: child reasoning tasks may outlive the context that created them. Alternative: define parent-child lifetimes so a parent scope cannot complete while required child tasks remain unresolved.
+
+**2009. Cancellation propagation.** Similarity: cancellation may stop only the initiating component. Alternative: propagate cancellation according to explicit ownership and cleanup rules through dependent subcomputations.
+
+**2010. Join semantics for child computations.** Similarity: parallel results may be merged whenever they arrive. Alternative: define whether the parent requires all children, any child, a quorum, or a proof-bearing subset before resuming.
+
+**2011. Race-independent results.** Similarity: whichever branch finishes first may determine the answer. Alternative: separate completion order from semantic selection and use a declared aggregation rule.
+
+**2012. Deterministic replay of control flow.** Similarity: a failed inference may be difficult to reproduce because scheduling changed. Alternative: record branch choices, continuation captures, and effect results so the control path can be replayed.
+
+**2013. Reentrant reasoning scopes.** Similarity: a component may be unable to invoke itself safely during an active computation. Alternative: define reentrant scopes with isolated local state and explicit continuation boundaries.
+
+**2014. Stack versus heap continuation storage.** Similarity: every suspended computation may use one implicit call-stack model. Alternative: choose explicit stack-like or heap-like continuation storage according to whether the continuation is nested, persistent, or shareable.
+
+**2015. Delimited rollback.** Similarity: undoing a failed branch may revert unrelated state. Alternative: scope rollback to a captured continuation and its owned effects, preserving independent work.
+
+**2016. Control-flow proof obligations.** Similarity: a valid local operation may be assumed to make the overall process valid. Alternative: specify and verify obligations for reachability, termination conditions, handler coverage, and completion.
+
+### OT. Semantics of interaction, observation, and equivalence
+
+**2017. Contextual behavior of effectful expressions.** Similarity: expressions may be compared only by their returned values. Alternative: include observable effects such as state changes, messages, resource use, and continuation behavior in the equivalence definition.
+
+**2018. Trace equivalence.** Similarity: two protocols may be considered equivalent when they reach the same final result. Alternative: compare their permitted observable traces and identify differences in intermediate interaction behavior.
+
+**2019. Bisimulation for interactive processes.** Similarity: interactive components may be compared by finite test transcripts. Alternative: use a stepwise relation matching each possible observable action and response.
+
+**2020. May versus must behavior.** Similarity: one successful execution may be treated as proof that a behavior is guaranteed. Alternative: distinguish behavior that may occur from behavior that must occur across all admissible executions.
+
+**2021. Fairness assumptions.** Similarity: a process that remains enabled may be assumed eventually to execute. Alternative: state the fairness assumption explicitly and avoid claiming progress when the scheduler or environment can indefinitely postpone it.
+
+**2022. Refusal and availability semantics.** Similarity: a component's silence may be interpreted as absence of an answer. Alternative: distinguish refusal, temporary unavailability, disabled transition, and a valid empty response.
+
+**2023. Observational granularity.** Similarity: every internal step may be visible to every evaluator. Alternative: declare which internal transitions are silent and which are externally observable, preventing accidental overclaiming of equivalence.
+
+**2024. Weak versus strong bisimulation.** Similarity: systems may be compared either with every internal step exposed or with all internal steps hidden. Alternative: choose strong or weak behavioral equivalence according to the intended observation boundary.
+
+**2025. Trace refinement under added capabilities.** Similarity: adding a new interaction branch may be assumed to preserve compatibility. Alternative: verify whether the new behavior refines or breaks the old protocol's permitted traces.
+
+**2026. Noninterference between concurrent sessions.** Similarity: separate conversations may be isolated only by convention. Alternative: test whether actions in one session can alter observations or control behavior in another session.
+
+### OU. Additional candidate architecture combinations
+
+1. **Higher-order expression reasoner:** represents concepts and operations as typed lambda expressions with explicit environments, capture-avoiding substitution, and declared normal forms.
+2. **Strategy-aware evaluation engine:** supports call-by-value, call-by-name, and call-by-need under explicit operational semantics and checks where evaluation order affects behavior.
+3. **Continuation-based inference controller:** stores suspended reasoning paths as explicit continuations, supports bounded capture and resumption, and records branch provenance.
+4. **Effect-handler reasoning system:** represents requests, branching, uncertainty, failure, and state changes as algebraic effects interpreted by scoped handlers.
+5. **Linear evidence calculus:** tracks evidence as reusable, affine, or one-use resources and audits every derivation for illegal duplication or omission.
+6. **Protocol-typed multi-agent engine:** coordinates agents through global session specifications, validated local projections, delegation, cancellation, and completion states.
+7. **Interaction-net inference core:** executes local graph interactions with explicit active pairs, sharing rules, reduction traces, and confluence checks.
+8. **Structured-concurrency reasoner:** manages nested and parallel reasoning tasks with parent-owned lifetimes, cancellation propagation, and declared join semantics.
+9. **Behavioral-equivalence verifier:** compares reasoning components through traces and bisimulation rather than output samples alone.
+10. **Replayable abstract machine:** exposes environments, control state, continuations, effects, and reduction steps so a computation can be suspended, inspected, and deterministically replayed.
+11. **Resource-and-protocol composition engine:** combines linear ownership with session-typed communication so both information use and interaction order are checked.
+12. **Proof-normalizing interaction architecture:** represents derivations as interacting graph structures and uses local computation to normalize and verify proof composition.
+
+### OV. New architecture tests
+
+1. **Capture-avoidance test:** substitute expressions containing free and bound variables and verify that no unintended variable capture occurs.
+2. **Alpha-equivalence test:** rename bound variables consistently and verify that expression meaning and evaluation remain unchanged.
+3. **Evaluation-strategy test:** compare call-by-value, call-by-name, and call-by-need on expressions where evaluation order changes termination or effect behavior.
+4. **Sharing test:** reference one expensive expression multiple times and verify that call-by-need evaluates it once while preserving the declared result.
+5. **Small-step/big-step agreement test:** compare both semantics on terminating examples and explicitly classify divergence and stuck cases.
+6. **Fuel-exhaustion test:** stop evaluation at a declared reduction budget and verify that incomplete execution is not reported as false or as a completed answer.
+7. **Continuation-resumption test:** capture and resume a delimited continuation and verify that only the intended control region is restored.
+8. **Multi-shot isolation test:** resume a reusable continuation along separate branches and verify that branch-local effects do not leak.
+9. **Effect-handler scope test:** nest handlers and verify that each effect is intercepted by the declared owner rather than an accidental outer or inner handler.
+10. **Linear-resource test:** attempt to duplicate and discard one-use evidence and verify that invalid resource flows are rejected.
+11. **Evidence-independence test:** pass the same source through multiple branches and verify that shared provenance does not become false independent support.
+12. **Session-duality test:** generate sender and receiver protocols and verify that their send/receive actions are compatible at every reachable state.
+13. **Protocol-progress test:** construct cyclic waits and verify that deadlock or progress failures are detected.
+14. **Global-projection test:** project a multiparty protocol into local views and verify that their combined behavior conforms to the global specification.
+15. **Protocol-version test:** change a message schema and verify that incompatible peers are rejected or migrated through a validated compatibility mapping.
+16. **Interaction-net confluence test:** apply independent local reductions in different orders and compare their resulting normal forms.
+17. **Graph-sharing test:** reduce a graph with shared subexpressions and verify that sharing is preserved without changing evaluation semantics.
+18. **Cyclic-definition test:** distinguish a valid coinductive cycle from an accidental nonproductive cycle and return the correct status.
+19. **Structured-cancellation test:** cancel a parent reasoning task and verify that owned child tasks stop and release their resources.
+20. **Behavioral-equivalence test:** construct components with matching sample outputs but different future traces and verify that they are not falsely declared equivalent.
+
+### OW. Unknowns to investigate
+
+- Which reasoning concepts benefit from higher-order executable expressions, and which should remain declarative facts to avoid confusing knowledge with procedures?
+- Can an inference engine select evaluation strategy from semantic requirements without allowing hidden strategy changes to alter meaning?
+- How can continuations be captured and reused while guaranteeing that state, evidence, and side effects remain correctly isolated?
+- Which evidence types should be linear, affine, or freely reusable, and how should the system infer those resource semantics?
+- Can session types express the real coordination requirements of collaborating reasoning agents without making interaction protocols brittle?
+- Which local graph-reduction systems are confluent enough to support deterministic explanations and stable results?
+- How should an architecture distinguish a computation that is stuck, divergent, suspended, cancelled, or merely awaiting external information?
+- What observation boundary is appropriate for behavioral equivalence when internal reasoning traces may be large but some control behavior must remain auditable?
+- Can structured concurrency and protocol typing prevent orphaned reasoning tasks and incomplete multi-agent decisions?
+- How should executable expression semantics interact with persistent knowledge so a stored procedure cannot silently rewrite the meaning of a fact?
+- Can linear resource accounting reduce false confidence caused by repeated use of correlated evidence?
+- Which parts of proof normalization can be represented as local interaction without losing global correctness guarantees?
+
+These 120 comparisons, twelve candidate architectures, twenty tests, and twelve open research questions are proposed directions for investigation. They do not claim implementation, empirical superiority, or final selection.
