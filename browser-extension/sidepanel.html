@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NeuroClaw Browser Agent</title><link rel="stylesheet" href="ambient.css">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0e0e0e;color:#f0f0f0;font:14px system-ui,sans-serif;padding:14px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}h1{font-size:18px;margin:0}.muted{color:#aaa;font-size:12px}
+section{border:1px solid #343434;border-radius:12px;padding:12px;margin:10px 0;background:#171717}h2{font-size:14px;margin:0 0 10px}
+button,input,textarea,select{font:inherit;color:inherit;background:#242424;border:1px solid #494949;border-radius:8px;padding:9px;min-width:0}
+button{cursor:pointer;min-height:38px}button.primary{background:#8c493f;border-color:#b96b5d}button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:7px;flex-wrap:wrap;margin:7px 0}.row>*{flex:1}.wide{width:100%}textarea{width:100%;resize:vertical;min-height:70px}
+#pageText{white-space:pre-wrap;max-height:210px;overflow:auto;font-size:12px;color:#ccc}
+#status{min-height:18px;color:#9ed9ac;font-size:12px}label{display:block;margin:8px 0 4px;font-size:12px;color:#bbb}
+.tab{display:flex;align-items:center;gap:8px;padding:7px;border-bottom:1px solid #333;font-size:12px}.tab button{padding:5px;min-height:30px}
+#chat{white-space:pre-wrap;max-height:240px;overflow:auto;font-size:13px}
+.small{font-size:11px;color:#aaa}details summary{cursor:pointer}
+</style></head>
+<body class="nc-soft">
+<header><div><h1>NeuroClaw Browser Agent</h1><div class="muted">Your browser, with your permission</div></div><button id="settings" title="Extension settings">⚙</button></header>
+<div id="status" role="status" aria-live="polite">Ready</div>
+<section><h2>Current page</h2><div id="pageTitle" class="muted">No page read yet</div><div class="row"><button id="read" class="primary">Read page</button><button id="screenshot">Capture screenshot</button></div><div id="pageText">Page text and structure will appear here.</div><div class="row"><button id="askPage">Ask NeuroClaw about this page</button><button id="group">Group open tabs</button></div></section>
+<section><h2>Browser actions</h2><p class="small">Actions run only after you press the button. Use a CSS selector from the page.</p>
+<label for="selector">Element CSS selector</label><input id="selector" class="wide" placeholder="button[type=submit]">
+<div class="row"><button id="click">Click element</button><button id="inspect">Inspect element</button></div>
+<label for="value">Text to enter</label><textarea id="value" placeholder="Text to type into the selected field"></textarea>
+<div class="row"><button id="type">Fill selected field</button><button id="extract">Extract structured links</button></div>
+<label for="url">Navigate current tab</label><input id="url" class="wide" placeholder="https://example.com">
+<button id="navigate" class="wide">Go to address</button>
+</section>
+<section><h2>Ask your local NeuroClaw</h2><div id="chat" aria-live="polite">Ask a question about the current page, or paste a task for NeuroClaw to help plan.</div><textarea id="prompt" placeholder="What would you like to understand or do?"></textarea><button id="send" class="primary wide">Send to NeuroClaw</button></section>
+<section><h2>Tabs</h2><div id="tabs"></div><button id="refreshTabs" class="wide">Refresh tabs</button></section>
+<section><h2>Shortcuts</h2><div class="row"><input id="shortcutName" placeholder="Name"><input id="shortcutText" placeholder="Saved prompt"></div><button id="saveShortcut" class="wide">Save shortcut</button><div id="shortcuts"></div></section>
+<section><h2>Scheduled tasks</h2><p class="small">Schedules a reminder to start the task. Browser actions never run unattended.</p><input id="scheduleText" class="wide" placeholder="Task reminder"><div class="row"><select id="scheduleEvery"><option value="1440">Daily</option><option value="10080">Weekly</option><option value="43200">Monthly (30 days)</option></select><button id="schedule" class="primary">Schedule</button></div><div id="schedules"></div></section>
+<details><summary>Safety and limits</summary><p class="small">The extension uses the active tab permission and explicit button presses. It does not bypass logins, CAPTCHAs, paywalls, or site security. It does not inspect passwords or hidden form values. Automatic unattended clicks, network interception, animated GIF recording, and local CLI/IDE control are not enabled in this build.</p></details>
+<script src="ambient.js"></script><script type="module" src="sidepanel.js"></script>
+</body></html>
