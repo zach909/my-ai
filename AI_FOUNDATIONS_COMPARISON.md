@@ -1337,3 +1337,121 @@ This pass explores additional inference-time mechanisms and alternative internal
 
 These remain unresolved research questions, not selected architecture decisions.
 
+## 1O. Tenth deep-ML pass: compositional mathematics, resource-bounded reasoning, and semantic execution
+
+This pass adds further inference-architecture comparisons. It remains limited to model internals and inference-time reasoning; it does not cover training, datasets, optimizers, hardware, or deployment.
+
+### AU. Mathematical objects and proof structure
+
+**379. Expression trees with shared subexpressions.** Similarity: mathematical expressions may be stored as strings or expanded trees. Alternative: represent expressions as typed operator graphs, allowing shared subexpressions without duplicating them. Preserve evaluation order and operator semantics.
+
+**380. Dimensional reasoning as a type system.** Similarity: units may be attached as descriptive labels after calculation. Alternative: make dimensions part of the value type and reject invalid operations before evaluation. Conversions are explicit operations.
+
+**381. Exactness and approximation separation.** Similarity: rounded and exact values may be mixed in one numeric representation. Alternative: distinguish integers, rationals, symbolic values, floating approximations, and intervals. Every conversion declares its precision and loss.
+
+**382. Proof obligations per inference step.** Similarity: a multi-step derivation may be accepted because its final result looks plausible. Alternative: each operation declares the premises and rule that justify it. A result is accepted only when every required obligation is discharged or clearly marked unresolved.
+
+**383. Proof search with counterexample search.** Similarity: reasoning may search only for supporting derivations. Alternative: run bounded attempts to find both a proof and a counterexample. A failed search is not proof of impossibility; report the search boundary.
+
+**384. Definitions as executable contracts.** Similarity: definitions may be stored as prose separate from their use. Alternative: represent a definition with membership conditions, exclusions, and test cases. Use the same contract for classification and explanation, while preserving disputed definitions.
+
+### AV. Resource-bounded reasoning and search control
+
+**385. Cost-aware operation selection.** Similarity: the engine may use the same reasoning procedure regardless of task complexity. Alternative: each operation declares an estimated cost, expected information gain, and failure modes. Select a procedure that fits the task's limits without equating cheapness with correctness.
+
+**386. Anytime answer refinement.** Similarity: a system may wait for a complete solution or return a premature guess. Alternative: maintain a valid best-so-far result with explicit completeness status, improving it as additional reasoning proceeds. Never present an intermediate result as final when required checks remain.
+
+**387. Search frontier diversity.** Similarity: search may keep only the highest-scoring candidates, collapsing onto one interpretation too early. Alternative: preserve candidates that differ structurally, by assumption, or by evidence lineage. Prune duplicates while retaining materially distinct possibilities.
+
+**388. Search-boundary certificates.** Similarity: a search may stop without explaining what was explored. Alternative: record the search space definition, visited candidates, pruning rules, limits reached, and remaining frontier. The system can distinguish exhaustive search within a domain from a partial search.
+
+**389. Adaptive decomposition.** Similarity: a problem may be split into fixed-size subtasks. Alternative: decompose according to dependency structure and uncertainty. Split a subproblem when its internal complexity blocks progress; combine tightly coupled parts when separate treatment loses meaning.
+
+**390. Reasoning dead-end diagnosis.** Similarity: failed reasoning may trigger repetition of the same approach. Alternative: classify failure as missing evidence, invalid assumption, incompatible types, circular dependency, exhausted search, or contradictory constraints. Choose a different operation based on the diagnosis.
+
+### AW. Program-like internal representations
+
+**391. Declarative versus procedural knowledge.** Similarity: facts and procedures may be mixed in one representation. Alternative: separate statements about what holds from instructions about how to compute or act. Link procedures to the declarative conditions under which they are valid.
+
+**392. Typed intermediate representation.** Similarity: modules may exchange free-form text or loosely structured objects. Alternative: use a typed intermediate language for entities, values, constraints, events, and operations. Each translation to or from natural language preserves the typed structure.
+
+**393. Static validation before execution.** Similarity: invalid operation sequences may be discovered only after partial execution. Alternative: check types, required inputs, permissions, scope, and dependency cycles before running the operation graph.
+
+**394. Effect tracking.** Similarity: an operation's changes to state may be implicit. Alternative: declare whether it reads, writes, creates, deletes, or externally affects state. Reject a supposedly pure computation that contains undeclared effects.
+
+**395. Safe fallback semantics.** Similarity: a failed operation may be replaced by an approximate alternative without signaling the change. Alternative: declare acceptable fallback operations and the weaker guarantees they provide. The final result records which path was actually used.
+
+**396. Semantic equivalence checking.** Similarity: two procedures may be treated as equivalent because they return the same result on a few examples. Alternative: compare their contracts and proof conditions, and use bounded examples only as supporting evidence rather than a universal guarantee.
+
+### AX. Causal structure and mechanism reasoning
+
+**397. Mechanism graphs with typed links.** Similarity: causal relations may be stored as generic graph edges. Alternative: distinguish enabling conditions, direct mechanisms, feedback, mediation, inhibition, and correlation. Each relation type has explicit interpretation rules.
+
+**398. Mechanism completeness checklist.** Similarity: a plausible causal story may be accepted with missing intermediate steps. Alternative: represent the expected mechanism stages and mark which are observed, inferred, or missing. Do not fill gaps with invented events.
+
+**399. Multiple sufficient causes.** Similarity: systems may assume one cause must explain an outcome. Alternative: represent alternative sufficient causes and combinations of jointly necessary conditions. Determine which causal structure the evidence supports.
+
+**400. Feedback-loop unrolling.** Similarity: cyclic causal relations may be treated as static mutual influence. Alternative: represent feedback as time-indexed transitions, making clear which state at one point influences a later state.
+
+**401. Confounder and mediator separation.** Similarity: every intermediate variable may be treated as a cause in the same way. Alternative: distinguish common causes, mediators, moderators, and colliders in the causal graph, and state which causal queries are valid under the declared assumptions.
+
+**402. Mechanism portability test.** Similarity: a causal explanation may be transferred to a new setting because the surface pattern is similar. Alternative: identify which mechanism components remain invariant and which background conditions changed before transferring the explanation.
+
+### AY. Perspective, agency, and communication
+
+**403. Knowledge-access boundaries.** Similarity: an agent may be assigned facts that exist in the overall system even when it could not access them. Alternative: track what each speaker or agent observed, was told, inferred, or could access at each time.
+
+**404. Belief revision without history erasure.** Similarity: an agent's current belief may replace its previous belief. Alternative: retain belief versions, evidence received, and the revision reason. Distinguish a belief change from a change in the underlying world.
+
+**405. Intention versus prediction.** Similarity: predicted behavior may be mistaken for intended behavior. Alternative: represent an agent's stated goal, inferred goal, observed action, and predicted next action as separate claims with different evidence status.
+
+**406. Communication channel model.** Similarity: a message may be interpreted as if the recipient received the sender's full intended meaning. Alternative: represent sender intent, encoded message, channel limitations, received content, and recipient interpretation as separate stages.
+
+**407. Misunderstanding localization.** Similarity: a communication failure may be treated as a general lack of knowledge. Alternative: identify whether the mismatch occurred in reference, wording, encoding, access, inference, or expectation. Repair only the failed stage.
+
+**408. Multi-agent commitment coordination.** Similarity: shared plans may be represented as one collective intention. Alternative: record each participant's commitments, dependencies, authority, and acceptance separately. A shared plan is valid only when required commitments are present.
+
+### AZ. Novelty, analogy, and concept transfer
+
+**409. Structural analogy mappings.** Similarity: analogy may rely on shared vocabulary or surface features. Alternative: map entities, relations, and constraints between source and target structures. Score whether the relational mapping is consistent, not merely whether terms resemble each other.
+
+**410. Analogy boundary conditions.** Similarity: a useful analogy may be transferred beyond its valid scope. Alternative: record which structural properties map, which do not, and what target conditions are required. Every transferred conclusion inherits those limits.
+
+**411. Novelty by structural difference.** Similarity: novelty may be estimated from unusual wording or distance in a feature space. Alternative: compare the candidate's relation structure, operation sequence, assumptions, and outcomes against known patterns. A new label for an old structure is not automatically a new idea.
+
+**412. Concept combination with incompatibility checks.** Similarity: combining concepts may simply merge their attributes. Alternative: compose their constraints and relations, detect incompatible requirements, and produce either a valid new structure or a precise conflict report.
+
+**413. Transfer by shared mechanism.** Similarity: knowledge transfer may be based on category membership. Alternative: transfer a procedure only when the target shares the mechanism's required causal and operational conditions. Similar categories alone are insufficient.
+
+**414. Boundary-case generation.** Similarity: concepts may be defined only by typical examples. Alternative: generate nearby cases that challenge the current boundary, then record whether each is included, excluded, or unresolved and why.
+
+### BA. Additional candidate architecture combinations
+
+1. **Proof-obligation mathematics engine:** typed expression graphs, dimensional types, exactness tracking, and per-step proof obligations.
+2. **Anytime bounded reasoner:** valid intermediate results, structurally diverse search frontiers, explicit search certificates, and failure diagnosis.
+3. **Typed semantic execution engine:** declarative facts, procedural operations, static validation, effect tracking, and declared fallback guarantees.
+4. **Mechanism-centered causal reasoner:** typed causal links, time-indexed feedback, multiple sufficient causes, and portability checks.
+5. **Perspective-scoped agent model:** time-indexed knowledge access, belief revisions, intention distinctions, and communication-stage diagnosis.
+6. **Structural transfer engine:** relational analogy maps, boundary conditions, mechanism-based transfer, and concept-combination validation.
+
+### BB. New architecture tests
+
+1. **Dimensional-type test:** reject a mathematically invalid operation involving incompatible units.
+2. **Proof-obligation test:** prevent a result from being accepted when a required inference step has no justification.
+3. **Counterexample-search test:** distinguish a failed bounded proof search from a proof that no solution exists.
+4. **Anytime-validity test:** ensure every intermediate answer is labeled with its actual completeness and verification status.
+5. **Effect-declaration test:** detect an operation that changes state despite declaring itself pure.
+6. **Causal-feedback test:** correctly order a feedback loop across successive states rather than treating it as simultaneous circular causation.
+7. **Knowledge-boundary test:** prevent an agent from using information it had not observed, received, or inferred at the relevant time.
+8. **Communication-stage test:** distinguish sender intent from the message actually received and interpreted.
+9. **Analogy-boundary test:** transfer only relations supported by the structural mapping and its boundary conditions.
+10. **Concept-combination test:** detect incompatible constraints when two concepts are composed.
+
+### BC. Unknowns to investigate
+
+- Which proof representation can support useful verification while allowing incomplete or defeasible reasoning without pretending every claim is formally proven?
+- How should an anytime reasoner decide when a partial result is useful enough to return but not complete enough to present as the final answer?
+- What is the best formal test for determining whether a causal mechanism is genuinely portable to a new domain?
+
+These remain open research questions, not selected architecture decisions.
+
