@@ -4944,3 +4944,121 @@ This pass examines solver architectures as internal reasoning components. It foc
 - Can conflict clauses and unsatisfiable cores become reusable semantic knowledge across related tasks without incorrectly transferring assumptions from one problem context to another?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AU. Forty-second deep-ML pass: probabilistic graphical inference and structured uncertainty
+
+This pass examines probabilistic graphical models as explicit inference machinery. It focuses on factorization, conditional-independence structure, exact marginalization, message passing, approximate inference, and the limits of probabilistic conclusions. The goal is to compare structured probability computation with opaque confidence scores, not to revisit training procedures.
+
+### LK. Factorization and conditional independence
+
+**1501. Explicit joint factorization.** Similarity: a model may represent uncertainty as one undifferentiated confidence value. Alternative: factor a joint distribution into local factors and record which variables each factor connects.
+
+**1502. Conditional-independence claims.** Similarity: variables may be treated as independent because they are far apart in a representation. Alternative: encode independence only when it follows from the declared graph and conditioning set, and expose the assumptions behind each separation.
+
+**1503. Bayesian-network directionality.** Similarity: a dependency graph may be treated as an undirected association structure. Alternative: distinguish directed conditional distributions from undirected compatibility factors and preserve the different semantics.
+
+**1504. Markov blanket inference.** Similarity: updating a belief may require reconsidering every variable in the model. Alternative: use the Markov blanket of a target variable to identify the local variables sufficient for its conditional distribution under the graph's assumptions.
+
+**1505. Factor scope minimization.** Similarity: a factor may include variables that do not affect its value. Alternative: minimize each factor's scope where mathematically valid and verify that the represented joint distribution is unchanged.
+
+**1506. Independence under conditioning changes.** Similarity: a dependency may be assumed to remain absent after adding evidence. Alternative: recompute relevant separation relationships when the conditioning set changes, since conditioning can create or remove dependencies.
+
+### LL. Exact marginalization and elimination structure
+
+**1507. Variable elimination order.** Similarity: marginalization may follow the order variables happen to appear. Alternative: select an elimination order that controls intermediate factor size while preserving exact marginal results.
+
+**1508. Induced width estimation.** Similarity: inference difficulty may be judged only by the number of variables. Alternative: estimate induced graph width under candidate elimination orders to identify when exact inference will create large intermediate factors.
+
+**1509. Sum-product versus max-product.** Similarity: the most probable complete assignment may be confused with the marginally most probable value of an individual variable. Alternative: distinguish summing over alternatives to compute marginals from maximizing to find a joint MAP assignment.
+
+**1510. Marginal-MAP ordering.** Similarity: marginal variables and maximization variables may be eliminated in an arbitrary order. Alternative: preserve the noncommuting semantics of sum and max operations and test order restrictions for mixed marginal-MAP queries.
+
+**1511. Partition-function semantics.** Similarity: normalized beliefs may be computed without knowing whether the underlying model has a finite normalizing constant. Alternative: track the partition function or its existence conditions and distinguish normalized distributions from unnormalized potentials.
+
+**1512. Exact-inference feasibility boundary.** Similarity: a system may silently switch to approximation when exact inference becomes expensive. Alternative: report whether a result is exact, bounded, approximate, or unfinished, and identify the structural reason exact inference was not completed.
+
+### LM. Junction trees and cluster-based reasoning
+
+**1513. Clique-tree construction.** Similarity: local factors may be connected without ensuring that cluster overlaps preserve the required consistency property. Alternative: construct a junction tree satisfying the running-intersection property before using cluster message passing.
+
+**1514. Separator consistency.** Similarity: neighboring clusters may produce incompatible marginal beliefs over their shared variables. Alternative: exchange separator messages and verify that adjacent clusters agree on their shared marginal.
+
+**1515. Cluster-size trade-offs.** Similarity: a cluster representation may be selected by a fixed number of variables. Alternative: choose clusters based on induced width and factor complexity, while exposing the computational consequences of larger separators.
+
+**1516. Calibrated versus uncalibrated beliefs.** Similarity: intermediate cluster values may be presented as globally consistent marginals. Alternative: mark beliefs as uncalibrated until message passing establishes separator consistency.
+
+**1517. Local evidence insertion.** Similarity: new evidence may trigger rebuilding the entire cluster representation. Alternative: insert evidence into the affected clique and propagate only the messages whose values can change.
+
+**1518. Junction-tree exactness assumptions.** Similarity: cluster message passing may be assumed exact regardless of graph construction. Alternative: state the required tree structure, factor coverage, and calibration conditions before claiming exact marginals.
+
+### LN. Message passing and approximate inference
+
+**1519. Sum-product message semantics.** Similarity: a message may be treated as a generic score passed between connected components. Alternative: define each message as a function over the separator variable and compute it by marginalizing the sending factor's other variables.
+
+**1520. Loopy belief propagation status.** Similarity: convergence of messages may be interpreted as proof that the resulting beliefs are exact. Alternative: distinguish convergence from correctness and report that loopy belief propagation is generally approximate outside applicable special cases.
+
+**1521. Message normalization.** Similarity: message magnitudes may grow or shrink numerically without changing the represented normalized belief. Alternative: normalize messages under a declared convention and preserve any scale information needed for partition-function calculations.
+
+**1522. Damping and oscillation.** Similarity: oscillating messages may be mistaken for changing evidence. Alternative: use explicit damping or alternative update schedules as convergence aids, while retaining the distinction between numerical stabilization and exact inference.
+
+**1523. Asynchronous message updates.** Similarity: every message may be updated in a rigid global round. Alternative: schedule local updates when inputs change and test whether the schedule affects convergence or the final approximation.
+
+**1524. Message residual as stopping criterion.** Similarity: inference may stop after a fixed number of message rounds. Alternative: monitor message residuals and belief changes, while reporting that a small residual is not itself a proof of exactness.
+
+### LO. Sampling-based probabilistic inference
+
+**1525. Importance-weighted samples.** Similarity: samples may be treated as equally informative even when drawn from a proposal distribution unlike the target. Alternative: weight each sample by the target-to-proposal density ratio and monitor weight degeneracy.
+
+**1526. Effective sample size.** Similarity: a large raw sample count may be assumed to guarantee a reliable estimate. Alternative: estimate effective sample size from normalized weights and distinguish nominal sample count from independent information.
+
+**1527. Sequential resampling trade-offs.** Similarity: particle resampling may be performed at every step, discarding diversity unnecessarily. Alternative: resample according to a declared degeneracy threshold and measure the effect on particle diversity.
+
+**1528. Particle impoverishment.** Similarity: repeated resampling may cause many particles to share the same ancestry. Alternative: monitor genealogical diversity and introduce justified rejuvenation moves when the target distribution permits them.
+
+**1529. Markov-chain mixing diagnostics.** Similarity: a chain that has run for many steps may be assumed to have explored its target distribution. Alternative: inspect autocorrelation, effective sample size, multiple-chain agreement, and other diagnostics while acknowledging that diagnostics cannot prove convergence.
+
+**1530. Sampling uncertainty versus model uncertainty.** Similarity: variation in an estimate may be attributed entirely to uncertainty in the underlying world. Alternative: separate finite-sample estimation error from uncertainty encoded by the probabilistic model itself.
+
+### LP. Probabilistic semantics and evidence quality
+
+**1531. Likelihood versus posterior distinction.** Similarity: a high likelihood may be reported as a high posterior probability without accounting for prior probability. Alternative: preserve the distinction between data likelihood, prior, evidence normalization, and posterior.
+
+**1532. Prior sensitivity analysis.** Similarity: a posterior result may be treated as determined by observed evidence alone. Alternative: vary defensible priors and report which conclusions are robust and which depend materially on prior assumptions.
+
+**1533. Likelihood misspecification.** Similarity: posterior concentration may be interpreted as certainty even when the likelihood model is wrong. Alternative: test alternative likelihood structures and distinguish precision conditional on a model from confidence that the model itself is adequate.
+
+**1534. Calibration across query classes.** Similarity: one global calibration score may be assumed to apply to every kind of inference. Alternative: assess probability calibration by task class, evidence regime, and relevant conditioning context.
+
+**1535. Impossible evidence and zero-probability events.** Similarity: conditioning on an event assigned zero probability may produce arbitrary or undefined results. Alternative: detect zero-probability evidence and require an explicit model-revision or regular conditional probability treatment rather than silently normalizing.
+
+**1536. Probability semantics under approximation.** Similarity: approximate marginals may be displayed with the same status as exact probabilities. Alternative: attach method, approximation assumptions, and available error diagnostics to every approximate probabilistic result.
+
+### LQ. Additional candidate architecture combinations
+
+1. **Factor-graph reasoner:** represents uncertainty through local factors, explicit variable scopes, and graph-derived conditional-independence structure.
+2. **Exact elimination engine:** selects variable-elimination orders using induced width and returns exact marginals when the structural cost is tractable.
+3. **Junction-tree inference core:** constructs calibrated clique trees and performs exact local message passing with explicit separator consistency.
+4. **Approximate message-passing engine:** supports loopy belief propagation, damping, asynchronous updates, and convergence diagnostics without mislabeling approximations as exact.
+5. **Sequential sampling reasoner:** uses importance weighting, effective sample size, adaptive resampling, and particle-diversity diagnostics for complex posterior inference.
+6. **Probability-audited hybrid:** combines exact and approximate inference while tracking priors, likelihood assumptions, model sensitivity, calibration scope, and numerical uncertainty.
+
+### LR. New architecture tests
+
+1. **Factorization test:** compare a declared factorized joint distribution with direct enumeration on small models and verify equality.
+2. **Conditional-independence test:** construct collider and chain structures and verify that independence changes correctly when conditioning sets change.
+3. **Elimination-order test:** run multiple valid orders and verify identical exact marginals while measuring intermediate factor widths.
+4. **Marginal-MAP test:** construct a case where sum-max and max-sum orders differ and verify that the solver preserves the query's intended semantics.
+5. **Junction-tree calibration test:** verify the running-intersection property and equality of separator marginals after calibration.
+6. **Loopy-message test:** create a cyclic factor graph and verify that convergence is not reported as proof of exactness.
+7. **Importance-weight test:** use a deliberately mismatched proposal distribution and verify correct weighting and effective-sample-size reporting.
+8. **Particle-diversity test:** induce repeated resampling and verify that ancestry collapse is detected.
+9. **Prior-sensitivity test:** vary plausible priors while holding likelihood evidence fixed and identify conclusions that change materially.
+10. **Approximation-label test:** compare exact and approximate outputs and verify that method, status, and uncertainty diagnostics remain attached to the result.
+
+### LS. Unknowns to investigate
+
+- Which portions of a general learned model's uncertainty can be represented faithfully as a factor graph without imposing false conditional-independence assumptions?
+- How should an inference engine allocate work between exact elimination, junction-tree methods, message passing, and sampling when graph structure changes during reasoning?
+- What useful guarantees can be attached to approximate probabilistic beliefs when the underlying factorization itself may be incomplete or misspecified?
+
+These remain open research questions, not selected architecture decisions.
