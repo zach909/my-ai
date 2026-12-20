@@ -1594,7 +1594,7 @@ ${PACE_CLIENT_JS}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkClock = null;
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkRoll = null, thinkClock = null;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1640,6 +1640,12 @@ ${PACE_CLIENT_JS}
     const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
     div.appendChild(cmds);
     thinkCmds = cmds;
+    // The rolling thinking view (ncThinkingRoll, chat-kit.ts): command neurons, Bun commands, zip content before
+    // compression and Kimi's bytes, rolling in as they happen. Collapsible; it stops with the bubble.
+    const roll = ncThinkingRoll({ since: started, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
+    roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
+    div.appendChild(roll);
+    thinkRoll = roll;
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
@@ -1650,6 +1656,7 @@ ${PACE_CLIENT_JS}
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
     if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
+    if (thinkRoll) { thinkRoll.stop(); thinkRoll = null; }
     if (thinkClock) { thinkClock.stop(); thinkClock = null; }
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
@@ -8178,6 +8185,45 @@ export class WebServer {
       // drawn icon (glyph, interface/command-icons.ts) for the pop-ups.
       const running = log.running().filter((c) => !since || c.at >= since - 1000).map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) }));
       this.sendJson(res, { runtime: runtime(), commands: commands.map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) })), running, lines: commands.map(commandLine) });
+      return;
+    }
+
+    // The rolling thinking view (core/thinking-stream.ts): command neurons firing and the commands they issue, Bun
+    // commands, Zip archives and Zip I/O chunks as they are BEFORE compression, Kimi's bytes through the zip
+    // translator, and the RSI harness's stages (it writes <data folder>/thinking/rsi.jsonl, followed here).
+    //   GET /api/thinking/events?since=<seq>&n=   JSON (GET /api/thinking stays the top bar's is-it-thinking check)
+    //   GET /api/thinking/stream?since=    Server-Sent Events, one `data:` line per event, as they happen
+    //   GET /thinking                      a page that shows the stream full height
+    // Owner or admin only: the stream can hold what anyone's chat put through the zip loop.
+    if ((pathname === '/api/thinking/events' || pathname === '/api/thinking/stream' || pathname === '/thinking') && method === 'GET') {
+      if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can watch the thinking stream.' }, 403); return; }
+      const { sharedThinking, defaultThinkingFile, thinkingOn } = await import('../models && skills/core/thinking-stream.js');
+      const { dataRoot } = await import('./platform/app-paths.js');
+      const stream = sharedThinking();
+      // Follow the RSI harness's file from the first look on (with its last ~200 KB, so the view opens on recent work).
+      stream.follow(process.env.NEUROCLAW_THINKING_OUT || defaultThinkingFile(dataRoot()), 500, 200_000);
+      stream.pollFollowed();
+      const since = Math.max(0, Number(parsedUrl.searchParams.get('since')) || 0);
+      if (pathname === '/thinking') {
+        const { THINKING_PAGE } = await import('./thinking-page.js');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(injectAmbient(THINKING_PAGE));
+        return;
+      }
+      if (pathname === '/api/thinking/events') {
+        const n = Math.max(1, Math.min(500, Number(parsedUrl.searchParams.get('n')) || 200));
+        this.sendJson(res, { on: thinkingOn(), lastSeq: stream.lastSeq, events: stream.since(since, n) });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write(`retry: 2000\n: thinking stream (on: ${thinkingOn()})\n\n`);
+      const send = (e: unknown) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`); } catch { /* the client went away */ } };
+      for (const e of stream.since(since, 200)) send(e);
+      const off = stream.subscribe(send);
+      const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* closed */ } stream.pollFollowed(); }, 1000);
+      const done = () => { clearInterval(ping); off(); };
+      req.on('close', done);
+      res.on('error', done);
       return;
     }
 

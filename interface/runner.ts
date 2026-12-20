@@ -17,6 +17,7 @@ import { sharedWorkbenchService } from "./workbench/service.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
+import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
 import { redactSecrets } from "./workbench/passwords.js";
 import type { AutoRouteContext, AutoRouteRequest, RouteSummary } from "../models && skills/core/auto-route.js";
 
@@ -118,6 +119,7 @@ export class NeuroclawRunner extends EventEmitter {
     // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts), nor into the Bun command log.
     setToolZipRedactor((t) => redactSecrets(t));
     setBunCommandRedactor((t) => redactSecrets(t));
+    setThinkingRedactor((t) => redactSecrets(t));
     llm.setToolLoop?.((req) => chatToolTurn(req, {
       workbench: () => sharedWorkbenchService().get(),
       plugins: () => pluginAccessFrom(this.pluginRegistry),

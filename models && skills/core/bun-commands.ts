@@ -13,6 +13,7 @@
  */
 
 import { sharedRunClock } from "./run-clock.js";
+import { think } from "./thinking-stream.js";
 
 export interface BunCommand {
   /** Where the command belongs: "agent" for the harness's own tools, a plugin, or mcp-<server>. */
@@ -70,6 +71,8 @@ export class BunCommandLog {
     for (const [k, v] of this.live) if (v.at < stale) this.live.delete(k);
     // One more step for every run on the run clock (run-clock.ts): the pace feeds its time-left guess.
     if (this === shared) { try { sharedRunClock().step(); } catch { /* the clock never fails a command */ } }
+    // The rolling thinking view (thinking-stream.ts): the command as it starts.
+    if (this === shared) { const r = this.live.get(id)!; think({ kind: "command", source: "bun-commands", title: `${r.plugin}/${r.command} started`, detail: r.input, data: { id, state: "running" } }); }
     return id;
   }
   /** A started command is no longer running (record() it as well to keep what came back). */
@@ -88,6 +91,7 @@ export class BunCommandLog {
       at: c.at ?? Date.now(),
     };
     this.items.push(entry);
+    if (this === shared) think({ kind: "command", source: "bun-commands", title: `${entry.plugin}/${entry.command} -> ${entry.ok ? "ok" : "failed"}${entry.ms !== null ? ` (${entry.ms} ms)` : ""}`, detail: entry.output ? `in: ${entry.input}\nout: ${entry.output}` : entry.input, data: { state: entry.ok ? "ok" : "failed", ms: entry.ms } });
     if (this.items.length > MAX_COMMANDS) this.items = this.items.slice(-MAX_COMMANDS);
     return entry;
   }

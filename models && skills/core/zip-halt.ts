@@ -38,6 +38,7 @@
 
 import { gzipSync, gunzipSync } from "node:zlib";
 import { LiveUnzip, liveUnzipOn, type LiveEvent } from "./live-unzip.js";
+import { think } from "./thinking-stream.js";
 
 /**
  * The folders the network sees, on the way in and on the way out.
@@ -147,7 +148,10 @@ export function packZip(tree: ZipTree): Uint8Array {
     for (const key of Object.keys(tree.binary).sort()) orderedBinary[key] = tree.binary[key];
     payload.binary = orderedBinary;
   }
-  return new Uint8Array(gzipSync(Buffer.from(JSON.stringify(payload), "utf8")));
+  const raw = JSON.stringify(payload);
+  // The rolling thinking view (thinking-stream.ts): the archive's files as they are BEFORE they are compressed.
+  think({ kind: "zip-raw", source: "zip-halt", title: `zip archive: ${Object.keys(ordered).length} file(s), ${raw.length} bytes before gzip`, detail: Object.entries(ordered).map(([k, v]) => `── ${k}\n${v}`).join("\n"), data: { files: Object.keys(ordered), rawBytes: raw.length } });
+  return new Uint8Array(gzipSync(Buffer.from(raw, "utf8")));
 }
 
 /**

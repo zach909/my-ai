@@ -12,6 +12,7 @@
 
 import * as zlib from 'zlib';
 import { promisify } from 'util';
+import { think, bytesForView } from './thinking-stream.js';
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -85,6 +86,7 @@ export class ZipIOLoop {
    */
   async writeInput(data: string | Buffer): Promise<string> {
     const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    think({ kind: 'zip-raw', source: 'zip-io-loop', title: `Zip I/O loop input: ${buffer.length} bytes before gzip`, detail: bytesForView(buffer), data: { rawBytes: buffer.length } });
     const id = `input_${Date.now()}_${this.stats.writeCount}`;
     
     let compressedData: Buffer;
@@ -159,6 +161,7 @@ export class ZipIOLoop {
    */
   async writeOutput(data: string | Buffer): Promise<string> {
     const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    think({ kind: 'zip-raw', source: 'zip-io-loop', title: `Zip I/O loop output: ${buffer.length} bytes before gzip`, detail: bytesForView(buffer), data: { rawBytes: buffer.length, side: 'output' } });
     const id = `output_${Date.now()}_${this.stats.writeCount}`;
     
     let compressedData: Buffer;

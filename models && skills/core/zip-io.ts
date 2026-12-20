@@ -18,6 +18,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { DoorwayLock } from './doorway-lock.js';
+import { think, bytesForView } from './thinking-stream.js';
 
 export interface ZipChunk {
   id: string;
@@ -61,6 +62,8 @@ export class InfiniteZipLoop {
    */
   async zipInput(data: string | Buffer): Promise<ZipChunk> {
     const rawData = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    // The rolling thinking view: the chunk as it is BEFORE it is compressed.
+    think({ kind: 'zip-raw', source: 'zip-io', title: `Zip I/O input chunk: ${rawData.length} bytes before gzip`, detail: bytesForView(rawData), data: { rawBytes: rawData.length } });
     
     // Compress (Zip)
     const compressed = await this.compressBuffer(rawData);

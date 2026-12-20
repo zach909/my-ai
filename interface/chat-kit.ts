@@ -157,6 +157,27 @@ export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'
 export const EMOJI_RECENT_MAX = 24;
 
 export const CHAT_KIT_CSS = `
+
+  /* The rolling thinking view (ncThinkingRoll, core/thinking-stream.ts): command neurons, Bun commands, zip content
+     before compression, Kimi's bytes and RSI stages, rolling in as they happen. Glass, round, silver. */
+  .nc-roll { margin-top: 6px; border-radius: 24px; border: 1px solid rgba(235,235,235,.2); background: rgba(244,244,244,.07);
+    backdrop-filter: blur(26px) saturate(1.5); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); color: #f0f0f0; flex-basis: 100%; }
+  .nc-roll > summary { cursor: pointer; list-style: none; padding: 8px 14px; font-size: 12.5px; color: rgba(240,240,240,.62); border-radius: 999px; }
+  .nc-roll > summary::-webkit-details-marker { display: none; }
+  .nc-roll > summary::before { content: '\\25B8'; display: inline-block; margin-right: 6px; transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+  .nc-roll[open] > summary::before { transform: rotate(90deg); }
+  .nc-roll-body { max-height: 220px; overflow-y: auto; padding: 0 14px 10px; font: 12px/1.45 ui-monospace, 'SF Mono', Menlo, monospace;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px); mask-image: linear-gradient(to bottom, transparent 0, #000 18px); }
+  .nc-roll.is-full .nc-roll-body { max-height: none; height: calc(100vh - 140px); }
+  .nc-roll-ev { padding: 2px 0; opacity: 0; transform: translateY(4px); animation: nc-roll-in .35s cubic-bezier(.34,1.56,.64,1) forwards; }
+  .nc-roll-ev .t { color: rgba(240,240,240,.45); margin-right: 6px; }
+  .nc-roll-ev .k { color: #b9b9b9; margin-right: 6px; }
+  .nc-roll-ev.k-neuron-fire .k, .nc-roll-ev.k-neuron-call .k { color: #8fe3a8; }
+  .nc-roll-ev.is-failed .k { color: #ff9aa8; }
+  .nc-roll-ev pre { margin: 3px 0 4px 18px; padding: 6px 10px; white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow: auto;
+    border-radius: 16px; background: rgba(0,0,0,.25); border: 1px solid rgba(235,235,235,.12); color: #d8d8d8; }
+  @keyframes nc-roll-in { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .nc-roll-ev { animation: none; opacity: 1; transform: none; } }
   /* The emoji button beside the message box. */
   .nc-emoji-btn {
     background: rgba(242, 242, 242, 0.07);
@@ -560,6 +581,59 @@ function ncThinkCommands(since, opts) {
   box.stop = function () { stopped = true; clearInterval(timer); };
   timer = setInterval(look, 800);
   setTimeout(look, 150);
+  return box;
+}
+// The rolling thinking view: ncThinkingRoll(opts) -> a <details> element that rolls in what the AI is doing as it does
+// it (GET /api/thinking/stream, Server-Sent Events from core/thinking-stream.ts): command neurons firing and the
+// commands they issue, Bun commands, zip archives and Zip I/O chunks as they are BEFORE compression, Kimi's bytes in
+// and out, RSI harness stages. Open while it runs, auto-scrolling unless you scroll up; el.stop() closes the stream.
+// opts: { since: ms (only events from then on), open: bool, full: bool (full-height page), max: rows kept }.
+function ncThinkingRoll(opts) {
+  opts = opts || {};
+  var MAX = opts.max || 300, since = opts.since || 0, count = 0;
+  var box = document.createElement('details');
+  box.className = 'nc-roll' + (opts.full ? ' is-full' : '');
+  if (opts.open !== false) box.open = true;
+  var sum = document.createElement('summary');
+  sum.textContent = 'Thinking';
+  var body = document.createElement('div');
+  body.className = 'nc-roll-body';
+  body.setAttribute('aria-live', 'polite');
+  box.appendChild(sum); box.appendChild(body);
+  var pinned = true;
+  body.addEventListener('scroll', function () { pinned = body.scrollTop + body.clientHeight >= body.scrollHeight - 24; });
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function add(e) {
+    if (!e || (since && e.at < since - 1000)) return;
+    count++;
+    var row = document.createElement('div');
+    row.className = 'nc-roll-ev k-' + e.kind + (e.data && (e.data.state === 'failed' || e.data.ok === false) ? ' is-failed' : '');
+    var d = new Date(e.at);
+    var t = document.createElement('span'); t.className = 't'; t.textContent = two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+    var k = document.createElement('span'); k.className = 'k'; k.textContent = e.kind;
+    var x = document.createElement('span'); x.textContent = e.title;
+    row.appendChild(t); row.appendChild(k); row.appendChild(x);
+    if (e.detail) { var pre = document.createElement('pre'); pre.textContent = e.detail; row.appendChild(pre); }
+    body.appendChild(row);
+    while (body.children.length > MAX) body.removeChild(body.firstChild);
+    sum.textContent = 'Thinking \u00b7 ' + count + ' step' + (count === 1 ? '' : 's') + ' \u00b7 ' + e.title.slice(0, 60);
+    if (pinned) body.scrollTop = body.scrollHeight;
+  }
+  var es = null, poll = 0, lastSeq = 0, stopped = false;
+  function take(e) { if (e.seq > lastSeq) { lastSeq = e.seq; add(e); } }
+  function startPoll() {
+    if (poll || stopped) return;
+    poll = setInterval(function () {
+      fetch('/api/thinking/events?since=' + lastSeq).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d && d.events) d.events.forEach(take); }).catch(function () {});
+    }, 1000);
+  }
+  if (typeof EventSource === 'function') {
+    es = new EventSource('/api/thinking/stream');
+    es.onmessage = function (m) { try { take(JSON.parse(m.data)); } catch (err) { /* skip a torn event */ } };
+    es.onerror = function () { if (es && es.readyState === 2) { es = null; startPoll(); } };
+  } else startPoll();
+  box.stop = function () { stopped = true; if (es) es.close(); es = null; clearInterval(poll); box.open = false; };
   return box;
 }
 var ncChat = (function () {
