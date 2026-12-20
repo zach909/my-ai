@@ -5180,3 +5180,121 @@ This pass examines compilation of logical knowledge into representations that ma
 - Can a model learn to choose its own compilation target and variable ordering from the expected structure of future queries while preserving independently checkable correctness?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AW. Forty-fourth deep-ML pass: tensor-network representations and kernel-space inference
+
+This pass explores two mathematical families for representing relationships without requiring one monolithic dense latent state. Tensor networks express high-order interactions through connected lower-order tensors; kernel methods express similarity and nonlinear relationships through geometry in feature spaces. The focus is their inference-time representational properties, not training procedures or hardware.
+
+### MC. Tensor-network factorization and representation
+
+**1573. High-order tensor factorization.** Similarity: a many-variable relationship may be stored as one unrestricted high-order tensor. Alternative: factor it into connected lower-order tensors and preserve the exact contraction semantics that reconstruct the represented interaction.
+
+**1574. Tensor-train state representation.** Similarity: a long structured state may require a dense tensor whose size grows exponentially with its number of dimensions. Alternative: represent it as a chain of cores with explicit bond dimensions and evaluate whether the factorization retains the dependencies required by the task.
+
+**1575. Tensor-network topology selection.** Similarity: all high-order relationships may be forced into one fixed factorization layout. Alternative: compare chain, tree, ring, and more general network topologies according to the dependency structure of the represented problem.
+
+**1576. Bond-dimension meaning.** Similarity: compression capacity may be controlled by an arbitrary latent width with no structural interpretation. Alternative: treat bond dimension as the rank of information passed between tensor partitions and identify which distinctions are lost when it is bounded.
+
+**1577. Exact versus truncated factorization.** Similarity: a truncated representation may be treated as equivalent to the original tensor. Alternative: distinguish exact factorization from rank truncation and attach a reconstruction-error bound or explicit unknown error status to the latter.
+
+**1578. Gauge freedom in tensor representations.** Similarity: different internal tensor values may be interpreted as different represented knowledge even when they define the same overall tensor. Alternative: recognize gauge-equivalent internal parameterizations and compare the represented function rather than raw core values.
+
+### MD. Tensor contraction and inference structure
+
+**1579. Contraction-order optimization.** Similarity: a tensor network may be evaluated in the order its edges happen to be listed. Alternative: choose a contraction order that limits intermediate tensor size while preserving the exact scalar, vector, or tensor result.
+
+**1580. Contraction width and complexity.** Similarity: inference cost may be estimated from the number of tensors alone. Alternative: analyze the width induced by the network topology and contraction order, since intermediate rank and size govern the actual complexity.
+
+**1581. Boundary-tensor semantics.** Similarity: a query may be answered by collapsing every variable, including those whose values are requested. Alternative: preserve open indices for query variables and contract only hidden indices so the output retains its intended structure.
+
+**1582. Evidence insertion into tensor networks.** Similarity: new evidence may require rebuilding the complete representation. Alternative: encode evidence as local boundary vectors or tensors and contract the affected network under the same declared semantics.
+
+**1583. Tensor-network marginalization.** Similarity: marginal values may be estimated by a generic similarity score. Alternative: sum over hidden indices through exact contraction when tractable and explicitly label any approximate contraction method.
+
+**1584. Network topology and conditional independence.** Similarity: tensor connections may be treated as arbitrary computational links. Alternative: distinguish representational connectivity from probabilistic conditional independence and declare the assumptions that make a tensor factorization correspond to a valid probabilistic model.
+
+### ME. Low-rank structure and expressivity
+
+**1585. Rank as interaction capacity.** Similarity: representation width may be increased without identifying which cross-partition interactions require it. Alternative: analyze the rank needed to express dependencies across partitions and identify where low-rank restrictions impose a real expressivity limit.
+
+**1586. Separation-rank diagnostics.** Similarity: a model may be judged only by its overall approximation error. Alternative: inspect rank across different variable partitions to reveal which relationships are difficult to represent compactly.
+
+**1587. Low-rank plus residual decomposition.** Similarity: a compact approximation may discard all information not captured by its dominant factors. Alternative: retain an explicit residual component and distinguish the dominant structured approximation from unresolved interaction detail.
+
+**1588. Mixtures of tensor factorizations.** Similarity: one factorization may be expected to represent incompatible modes of interaction. Alternative: combine multiple factorized components with explicit mixture semantics and test whether each component captures a distinct structural regime.
+
+**1589. Adaptive rank allocation.** Similarity: every partition may receive the same rank budget. Alternative: allocate rank according to the complexity and sensitivity of each interaction boundary, while recording where the representation remains capacity-limited.
+
+**1590. Tensor approximation error propagation.** Similarity: local truncation errors may be evaluated independently even though later contractions can amplify them. Alternative: propagate approximation bounds through the network and report a bound on the final inference quantity when derivable.
+
+### MF. Kernel spaces and implicit feature representations
+
+**1591. Kernel-defined feature geometry.** Similarity: two inputs may be compared only through explicit feature vectors. Alternative: define an inner product in an implicit feature space through a kernel function, allowing nonlinear relationships to be evaluated without constructing the full feature map.
+
+**1592. Kernel validity conditions.** Similarity: any function that produces plausible similarity scores may be treated as a usable kernel. Alternative: verify symmetry and positive semidefiniteness under the intended domain when the inference method requires a valid reproducing kernel.
+
+**1593. Kernel choice as an inductive assumption.** Similarity: a similarity function may be treated as a neutral measurement. Alternative: state which invariances, smoothness assumptions, and notions of neighborhood are encoded by the kernel and test whether they match the task.
+
+**1594. Kernel composition.** Similarity: separate similarity signals may be combined with an arbitrary weighted sum. Alternative: use kernel composition rules with known validity conditions and preserve the meaning of each component in the combined geometry.
+
+**1595. Local versus global kernel geometry.** Similarity: one global similarity scale may be assumed appropriate across the entire input domain. Alternative: compare local and global kernel structures and detect regions where a single geometry collapses meaningful distinctions.
+
+**1596. Kernel-induced equivalence limits.** Similarity: a zero or small kernel distance may be treated as proof that two inputs are semantically identical. Alternative: distinguish equality in the kernel's represented feature space from equality in the underlying domain, especially when the kernel is not injective.
+
+### MG. Kernel inference and structured similarity
+
+**1597. Kernel ridge inference semantics.** Similarity: a query result may be generated by unconstrained nearest-neighbor resemblance. Alternative: use a kernel-defined linear operator over the query similarities and state the regularization and solution semantics governing the result.
+
+**1598. Representer-based query structure.** Similarity: a function over an input space may be assumed to require an arbitrary infinite-dimensional representation. Alternative: for applicable regularized problems, express the solution in terms of a finite span of kernel evaluations against reference cases.
+
+**1599. Multiple-kernel decomposition.** Similarity: one similarity geometry may be forced to cover text, relations, time, and other distinct structures. Alternative: combine separately defined kernels for different information sources while preserving their individual semantics and valid composition conditions.
+
+**1600. Kernel conditional dependence.** Similarity: pairwise similarity may be mistaken for conditional dependence after accounting for other variables. Alternative: use kernel-based dependence measures or conditional embedding methods when their assumptions hold, and distinguish them from ordinary similarity scores.
+
+**1601. Kernel mean embeddings.** Similarity: a distribution may be summarized only by a small set of hand-selected statistics. Alternative: represent a distribution through its expected feature map in a suitable reproducing kernel Hilbert space and test which distributional distinctions the kernel can detect.
+
+**1602. Distribution comparison through embeddings.** Similarity: two populations may be compared only through their individual sample pairs. Alternative: compare their kernel mean embeddings to measure distribution-level differences, with explicit attention to kernel characteristic properties and sampling uncertainty.
+
+### MH. Hybrid tensor-kernel architectures and boundaries
+
+**1603. Kernelized tensor factors.** Similarity: tensor factors may be limited to fixed finite tables even when their input domains are continuous or open-ended. Alternative: define selected factors through kernels while preserving the surrounding tensor-network composition.
+
+**1604. Tensorized kernel evaluation.** Similarity: a composite kernel may be evaluated as one opaque function. Alternative: factor its structure into tensorized components so repeated subexpressions and interaction scopes remain explicit.
+
+**1605. Kernel approximation versus tensor truncation.** Similarity: distinct approximation methods may be summarized by one generic confidence score. Alternative: track kernel approximation error separately from tensor rank-truncation error and propagate each through the resulting inference.
+
+**1606. Geometry-aware tensor partitioning.** Similarity: tensor partitions may be chosen without considering the geometry of their input domains. Alternative: align partitions with kernel-defined neighborhoods or invariances when doing so reduces interaction rank without erasing meaningful distinctions.
+
+**1607. Exactness boundaries in hybrid inference.** Similarity: combining exact tensor contractions with approximate kernel representations may cause the entire output to be called exact. Alternative: track exact and approximate components separately and state which final quantities retain formal guarantees.
+
+**1608. Representation selection by query structure.** Similarity: one mathematical representation may be used for every inference request. Alternative: select tensor networks for explicit high-order factor structure, kernel methods for implicit nonlinear geometry, or a hybrid when the query benefits from both.
+
+### MI. Additional candidate architecture combinations
+
+1. **Tensor-network reasoner:** represents high-order relationships through connected low-order tensors, explicit open query indices, and controlled contraction semantics.
+2. **Adaptive-rank interaction model:** allocates bond dimensions by partition complexity, tracks residual interactions, and reports rank-induced expressivity limits.
+3. **Contraction-planned inference engine:** chooses tensor contraction orders using induced width and preserves error bounds when approximate contractions are necessary.
+4. **Kernel-geometry reasoner:** uses validated kernels to represent nonlinear similarity, distribution embeddings, and structured dependence measures.
+5. **Multiple-kernel relational engine:** combines distinct kernels for different relation types and keeps their invariances and composition assumptions explicit.
+6. **Tensor-kernel hybrid:** uses kernel-defined factors inside a tensor network, separating kernel approximation, rank truncation, and exact contraction guarantees.
+
+### MJ. New architecture tests
+
+1. **Tensor-reconstruction test:** factor a small high-order tensor and verify that exact contraction reconstructs every original entry.
+2. **Gauge-invariance test:** apply valid gauge transformations to tensor cores and verify that the represented global tensor remains unchanged.
+3. **Contraction-order test:** evaluate the same network under multiple valid contraction orders and verify identical exact results.
+4. **Open-index test:** retain selected query variables as open indices and compare the resulting tensor with direct marginal enumeration.
+5. **Rank-boundary test:** reduce bond dimensions and measure which cross-partition dependencies become unrepresentable.
+6. **Error-propagation test:** introduce controlled truncation errors and verify that reported output bounds contain the observed final error.
+7. **Kernel-validity test:** evaluate candidate kernels for symmetry and positive semidefiniteness on representative domains.
+8. **Kernel-geometry test:** construct inputs that are close under one kernel but distinct under another and verify that the system does not confuse kernel similarity with semantic identity.
+9. **Distribution-embedding test:** compare distributions with known differences and verify that the selected characteristic kernel detects them under adequate sampling.
+10. **Hybrid-guarantee test:** combine approximate kernel factors with exact tensor contractions and verify that the final result is not mislabeled as wholly exact.
+
+### MK. Unknowns to investigate
+
+- Which tensor-network topologies can represent useful reasoning dependencies compactly while remaining interpretable enough to inspect and revise?
+- Can kernel-defined similarity spaces provide stable relational primitives for open-ended concepts without collapsing distinctions that matter to downstream reasoning?
+- How should a hybrid model choose between explicit tensor factorization and implicit kernel geometry when both can represent the same observed relationships but imply different generalization behavior?
+
+These remain open research questions, not selected architecture decisions.
