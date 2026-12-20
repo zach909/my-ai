@@ -5534,3 +5534,121 @@ This pass examines sheaf-theoretic representations for reasoning across overlapp
 - How can approximate compatibility handle noisy and uncertain local descriptions without turning a genuine semantic contradiction into a harmless numerical discrepancy?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AZ. Forty-seventh deep-ML pass: structured state-space sequence models and recurrent operator inference
+
+This pass examines sequence models that represent context through a dynamical state updated as inputs arrive. The focus is the inference-time computation: recurrence, state transition operators, input/output maps, convolutional equivalence, selective updates, and the limits of compressing a long history into a finite state. This is distinct from generic event timelines: the subject here is the mathematical architecture that transforms an input sequence into a persistent computational state.
+
+### ND. State-space sequence representations
+
+**1681. Explicit latent state recurrence.** Similarity: a sequence model may retain every previous token representation as a separate context item. Alternative: maintain a state vector updated by a recurrence, with explicit transition and input-injection operators.
+
+**1682. State transition operator.** Similarity: the internal state may be updated through an opaque learned transformation. Alternative: expose a transition operator that defines how the previous state persists and changes between input steps.
+
+**1683. Input and output maps.** Similarity: the same internal state may be treated as both memory and answer representation. Alternative: separate the map that injects observations into state from the map that reads task-relevant information out of state.
+
+**1684. Continuous-to-discrete state semantics.** Similarity: a recurrence may be treated as an arbitrary stepwise rule. Alternative: define a continuous-time state equation and an explicit discretization, making the relationship between time scale and discrete updates inspectable.
+
+**1685. Zero-order hold versus alternative discretizations.** Similarity: discretization may be an invisible implementation detail. Alternative: compare zero-order hold, bilinear, and other valid discretizations because they induce different discrete transition operators and stability behavior.
+
+**1686. State-space composition across segments.** Similarity: processing a long sequence in chunks may reset context at each boundary. Alternative: compose segment transition operators and carry the final state forward so chunked processing matches the intended full-sequence recurrence.
+
+### NE. Memory timescales and transition structure
+
+**1687. Multi-timescale state channels.** Similarity: every state component may decay or persist at approximately the same rate. Alternative: represent multiple transition timescales so rapidly changing context and slowly changing context can coexist.
+
+**1688. Stable and marginal state modes.** Similarity: all state modes may be treated as equally persistent. Alternative: distinguish decaying modes, persistent modes, and unstable modes, with explicit policies for whether each is appropriate for the task.
+
+**1689. Input-dependent state transitions.** Similarity: the same transition may be applied regardless of the current input. Alternative: allow the input to select or modify transition behavior, making the memory update content-dependent.
+
+**1690. Selective state update.** Similarity: every input may alter every state component. Alternative: use input-conditioned gates or structured selectors to determine which state channels should update, persist, or reset.
+
+**1691. State reset as a semantic operation.** Similarity: resets may be inferred from token boundaries or sequence length alone. Alternative: define explicit reset conditions for task boundaries, entity changes, contradictions, or context invalidation.
+
+**1692. State partitioning by information role.** Similarity: all remembered information may be mixed in one undifferentiated vector. Alternative: partition state into channels with declared roles, such as current entity, unresolved dependency, temporal context, and active objective.
+
+### NF. Recurrent and convolutional equivalence
+
+**1693. Recurrent-to-convolutional formulation.** Similarity: recurrence and convolution may be treated as unrelated model families. Alternative: derive the equivalent sequence convolution for a linear time-invariant recurrence and use the equivalence to inspect the same operator from two perspectives.
+
+**1694. Impulse-response representation.** Similarity: a state transition may be understood only through repeated matrix updates. Alternative: characterize the input-output behavior through its impulse response, revealing how information from earlier positions influences later outputs.
+
+**1695. Finite versus infinite impulse response.** Similarity: sequence influence may be assumed to have one fixed finite receptive field. Alternative: distinguish finite impulse response from theoretically unbounded recurrent influence and state how truncation changes the represented function.
+
+**1696. Kernel generation from state dynamics.** Similarity: a long sequence kernel may be stored as an unrelated table of coefficients. Alternative: derive the kernel from the transition and readout operators, preserving the relationship between recurrence and convolution.
+
+**1697. Boundary conditions in chunked convolution.** Similarity: independently convolved chunks may be concatenated without preserving cross-boundary history. Alternative: carry the exact recurrent boundary state or equivalent convolution history across chunks.
+
+**1698. Parallel scan of associative transitions.** Similarity: recurrent steps may be assumed to require strictly sequential evaluation. Alternative: represent each step as an affine state transformation and compose transformations with an associative operation where the model permits it.
+
+### NG. Structured transition operators
+
+**1699. Diagonal state transitions.** Similarity: every state transition may require a fully general dense matrix. Alternative: use diagonal or block-diagonal transitions when independent or grouped state modes provide sufficient expressivity.
+
+**1700. Normal and non-normal transition structure.** Similarity: transition stability may be inferred only from eigenvalue magnitudes. Alternative: inspect non-normal transient amplification and distinguish asymptotic stability from potentially large temporary state growth.
+
+**1701. Low-rank transition corrections.** Similarity: a fixed transition matrix may be the only available state interaction structure. Alternative: combine a structured base transition with low-rank corrections to introduce controlled cross-channel interactions.
+
+**1702. Block-structured state dynamics.** Similarity: all state channels may interact through one unrestricted operator. Alternative: represent groups of state variables as blocks with explicit within-block and cross-block coupling.
+
+**1703. Semiseparable sequence operators.** Similarity: long-range sequence interactions may require a dense matrix or a short fixed window. Alternative: use semiseparable structure, where off-diagonal blocks admit low-rank descriptions and can encode structured long-range dependence.
+
+**1704. State-space hierarchy.** Similarity: one recurrence may be expected to represent every temporal scale. Alternative: compose state-space modules at different scales, with explicit mappings between local and slower summary states.
+
+### NH. Selectivity, content dependence, and context fidelity
+
+**1705. Content-dependent time constants.** Similarity: every input may be retained or forgotten according to a fixed temporal decay. Alternative: allow input content to influence effective retention timescales, while preserving a clear definition of the resulting transition.
+
+**1706. Input-dependent discretization.** Similarity: every input interval may use the same discrete transition. Alternative: condition the discretization step or effective time interval on input properties when variable-duration observations are part of the model.
+
+**1707. Selective information propagation.** Similarity: state information may propagate uniformly through every sequence position. Alternative: use content-dependent selection to determine which observations alter the persistent state and which pass through with limited state impact.
+
+**1708. State collision detection.** Similarity: two different histories may be assumed distinguishable because they produced different input sequences. Alternative: detect when distinct histories collapse to the same finite state and identify which downstream queries can no longer distinguish them.
+
+**1709. State sufficiency by query family.** Similarity: a compressed recurrent state may be called a complete memory of the past. Alternative: define sufficiency relative to a declared family of future queries and test whether the state preserves the distinctions those queries require.
+
+**1710. Residual history channels.** Similarity: information omitted by the main recurrent state may be irretrievably lost. Alternative: preserve a bounded residual record or selected event references alongside the state and define when exact history retrieval is required.
+
+### NI. State inspection, uncertainty, and lifecycle
+
+**1711. State attribution.** Similarity: a model may return a result without identifying which state components materially influenced it. Alternative: expose controlled readout contributions or sensitivity analyses linking outputs to state channels.
+
+**1712. State uncertainty representation.** Similarity: the recurrent state may be treated as a single certain vector even when the input history is ambiguous. Alternative: represent uncertainty over state values or alternative state hypotheses when the task requires it, rather than treating one compressed state as verified fact.
+
+**1713. State drift detection.** Similarity: a persistent state may be carried indefinitely without checking whether it remains relevant. Alternative: detect divergence between the current state and the expected state distribution or task context, and trigger review or reset policies.
+
+**1714. State checkpoint semantics.** Similarity: a saved state may be restored without checking which model or input interpretation produced it. Alternative: version state snapshots with transition definition, input position, context identity, and relevant model semantics.
+
+**1715. State migration across model versions.** Similarity: a recurrent state may be reused after the transition model changes, even though its coordinates no longer have the same meaning. Alternative: define explicit state migration maps or invalidate incompatible snapshots.
+
+**1716. Exactness boundary of recurrent memory.** Similarity: recurrent compression may be described as remembering the entire history. Alternative: distinguish exact finite-state sufficiency, approximate history summarization, and information that must remain externally addressable.
+
+### NJ. Additional candidate architecture combinations
+
+1. **Structured state-space reasoner:** maintains explicit latent state with declared transition, input, and readout operators and supports segmented sequence processing.
+2. **Selective multiscale memory engine:** combines input-conditioned updates with multiple retention timescales and semantic reset conditions.
+3. **Recurrent-convolution hybrid:** uses recurrent state semantics for streaming updates and equivalent convolutional or associative-scan formulations where valid.
+4. **Semiseparable sequence model:** represents long-range sequence interactions through structured low-rank off-diagonal operators rather than an unrestricted dense context matrix.
+5. **Query-sufficient recurrent memory:** defines memory sufficiency relative to supported future query families and retains residual history references for distinctions the state cannot preserve.
+6. **Versioned stateful inference core:** checkpoints recurrent states with provenance, detects state drift, and migrates or invalidates states when model semantics change.
+
+### NK. New architecture tests
+
+1. **Recurrence-convolution equivalence test:** compare recurrent outputs with the derived convolutional formulation on small sequences and verify numerical agreement.
+2. **Chunk-boundary test:** process one sequence as a whole and in multiple chunks, verifying that carried boundary state produces the same result.
+3. **Discretization test:** compare alternative discretizations against the declared continuous-time system and verify their expected stability and approximation behavior.
+4. **Selective-update test:** present inputs that should update different state channels and verify that irrelevant channels remain unchanged within specified tolerances.
+5. **Associative-scan test:** compose affine state transformations in different groupings and verify that the final state is identical.
+6. **Transient-stability test:** construct non-normal transitions with stable eigenvalues and verify that temporary state amplification is detected.
+7. **History-collision test:** create distinct histories that map to the same recurrent state and verify that unsupported distinctions are not later claimed as remembered.
+8. **Query-sufficiency test:** define a family of future queries and compare recurrent-state answers with answers using the full history to identify lost distinctions.
+9. **State-version test:** restore a snapshot under a changed transition model and verify that it is migrated safely or rejected.
+10. **Reset-boundary test:** introduce entity, task, and contradiction boundaries and verify that state reset or preservation follows explicit semantic rules.
+
+### NL. Unknowns to investigate
+
+- Which state-space structures can preserve the relational and semantic distinctions needed for reasoning, rather than only compressing sequence statistics?
+- Can input-selective recurrence retain the useful context from very long histories without silently discarding rare facts that become important much later?
+- What practical tests can establish that a recurrent state is sufficient for a declared set of future reasoning queries, rather than merely performing well on familiar sequences?
+
+These remain open research questions, not selected architecture decisions.
