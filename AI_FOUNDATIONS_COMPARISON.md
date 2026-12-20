@@ -193,3 +193,57 @@ Priority:
 7. Promote an experiment into the approved engine only when it passes the regression gate.
 
 **Core principle:** A different architecture is an opportunity to test a different hypothesis, not evidence of superiority. OneBrain should earn each claimed capability through reproducible results.
+
+
+## 1B. Flags proposed directly by the user
+
+These flags capture the additional architectural directions discussed for OneBrain. They are design proposals, not claims that the mechanisms already exist or are proven. Keep experiments isolated so a failed mechanism cannot damage the approved system.
+
+### Goals, learning, and memory
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Goal-driven intelligence | **Pursue explicit goals rather than making pattern matching and data prediction the entire objective.** | Represent goals, constraints, progress, and completion criteria. Evaluate success on held-out tasks where the wording and path to success vary. |
+| File-based learning | **Use files as a durable knowledge store.** | Save, index, revise, and retrieve learned records with provenance. Measure recall, update cost, and corruption recovery. |
+| Dataset-native learning | **Explore an AI whose primary learning system is a structured dataset that changes as it learns, rather than a neural network.** | Define records, relationships, update rules, conflict handling, and retrieval. Compare it with a neural baseline on learning, reasoning, storage, and generalization. |
+| Network-state snapshots | **Use snapshots of neural activity as a form of memory.** | Capture neuron activation/state patterns, associate them with experiences, and test whether restoring or matching snapshots helps recall without confusing unrelated contexts. |
+| Growing neural architecture | **Allow the system to create new neurons when existing capacity is insufficient.** | Add neurons in an isolated experimental branch, define when growth is triggered, and test whether new capacity improves performance without destabilizing old skills. |
+| Reality-first learning | **Treat direct observation and interaction with the real world as the primary evidence source; treat human explanations as secondary evidence.** | Record observations, sensor reliability, conditions, and repeatability. Distinguish direct observation from interpretation and reported claims. |
+| Self-verifying encyclopedia | **Maintain an internal wiki as the trusted, versioned knowledge base, and write claims into it only after an evidence-review process.** | For each claim, inspect sources one at a time, test internal consistency and physical possibility, simulate where simulation is meaningful, assess source authorship and incentives, compare independent evidence, and retain contradictions. Ask the user about unresolved unusual claims when appropriate. Publish with evidence links, verification status, and calibrated confidence; use “unknown” when evidence is insufficient. The wiki is an organized record, not an infallible authority. |
+| Goal-based training | **Train by accomplishing goals and evaluating outcomes, not only by predicting the next piece of data.** | Use task environments with explicit success criteria, repeatable trials, and held-out goals. Prevent reward hacking by independently checking outcomes. |
+| Self-correction and experimentation | **Let OneBrain inspect and revise its own prior outputs and predictions, evaluate its actions, run experiments, document results, and propose verified discoveries for the wiki.** | Keep immutable audit history; edits create revisions rather than erase what was said. Separate experiment results from verified knowledge. Ask users for ratings and compare predicted feedback with actual feedback. |
+| Randomized exploration | **Use controlled random perturbations to explore different solution regions instead of following only one locally promising optimization path.** | Run multiple seeded trials, vary exploration strength, compare against deterministic optimization, and retain only independently validated improvements. |
+
+### Computation and representation
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Single-pass execution | **Explore a coordinated execution plan that brings required context into the processor once and produces the result after one planned execution, minimizing repeated RAM–CPU transfers and unnecessary stages.** | Profile actual memory traffic, cache misses, synchronization, latency, and energy. Compare with a staged baseline. Do not assume all transfers can be eliminated: capacity limits, cache behavior, interrupts, and dependencies may still require data movement. |
+| Temporal neuron | **Add a time-sensitive unit whose activity represents time.** | Test encoding of timestamps, intervals, duration, ordering, and periodicity; compare with explicit timestamp features. |
+| Causal-tree reasoning | **Represent reasoning as a tree of causes and consequences rather than requiring neuron-based thought as the only representation.** | Let the system revise branches and internal controls; test causal prediction, counterfactuals, and consistency against observed outcomes. A tree may coexist with other representations. |
+| Simultaneous event integration | **Represent multiple events and their relationships together when the input provides them simultaneously, rather than forcing every task into a word-by-word sequence.** | Compare whole-input, event-based, and sequential processing on tasks involving concurrent events, temporal order, and cross-event dependencies. |
+
+### Architecture growth and multi-agent organization
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Expand without discarding | **Allow existing networks to improve, change, or coexist with newly built specialized networks. New networks gain controlled access to existing capabilities; working networks are not discarded just because a new architecture is introduced.** | Use versioned modules, explicit interfaces, compatibility tests, and rollback. Measure capability retention and cross-network transfer. |
+| Collaborative agents | **Allow multiple agents to divide work and collaborate through messages or exchanged network-state snapshots.** | Compare message-only collaboration, snapshot exchange, and independent work. Track communication cost, privacy boundaries, error propagation, and combined task success. |
+| Governance alternatives | **Support both a dictatorship model, where one coordinating agent directs the others, and a democracy model, where agents contribute weighted votes that combine into a decision.** | Make the governance mode explicit per task. Test decision quality, deadlock, minority evidence preservation, coordinator failure, and resistance to coordinated bad votes. Treat votes as decision inputs, not proof of truth. |
+| Fault isolation | **Separate system parts so one faulty or compromised part cannot destroy the whole system.** | Use process or module boundaries, least-privilege interfaces, resource limits, health checks, backups, and recovery tests. Inject failures and verify that unaffected capabilities remain available. |
+
+### Uncertainty and evaluation
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Competing explanations with self-estimated uncertainty | **Keep multiple plausible explanations alive when evidence is incomplete or conflicting, and estimate how uncertain the system is about each claim.** | Calibrate confidence against observed correctness, preserve evidence for each hypothesis, and abstain when confidence is not reliable. |
+| User feedback as an evaluation signal | **Ask users to rate outcomes and compare predicted user feedback with actual ratings, without treating preference as factual verification.** | Keep preference labels separate from evidence and task success; measure calibration and avoid changing factual records solely to satisfy a rating. |
+
+### Implementation rules
+
+- Preserve previous working networks, datasets, files, and validated capabilities. New approaches must be additive, versioned, and reversible.
+- Keep experimental components isolated from approved components. A failure in one learner, agent, or network must not corrupt the whole system.
+- Do not treat a simulation as proof that a claim is true in the real world. Simulations test consistency under their assumptions; observations and independent evidence test those assumptions.
+- The internal wiki must show sources, dates, confidence, contradictions, and verification status. “Trusted” means governed by a transparent verification process, not immune to correction.
+- Self-editing must preserve an audit trail. The system may revise its answer or prediction, but it must not silently rewrite the historical record of what it previously said or did.
+- Every flag needs a baseline, an isolated experiment, explicit success criteria, and regression tests before promotion.
