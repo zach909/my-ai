@@ -49,7 +49,7 @@ export const PROMPTING_CATEGORY_LABELS: Record<PromptingCategory, string> = {
  * all. Somebody running with no network simply has no `web` capability, and a
  * skill that wanted it contributes nothing instead of failing.
  */
-export const PERCEPTION_SOURCES = ["memory", "topics", "wiki", "store", "chats", "web", "plugin"] as const;
+export const PERCEPTION_SOURCES = ["memory", "topics", "wiki", "store", "chats", "web", "plugin", "clock"] as const;
 export type PerceptionSource = (typeof PERCEPTION_SOURCES)[number];
 
 /**
@@ -300,6 +300,21 @@ export function builtInPromptingSkills(): PromptingSkill[] {
       priority: 90,
     }),
     parsePromptingSkill({
+      name: "calendar-season-and-year-awareness",
+      category: "perception",
+      title: "Bring in the current date, season and year",
+      description:
+        "Adds the machine's current local date, month, quarter and year when planning, scheduling or discussing seasonal events. The season is labelled for the Northern Hemisphere so the opposite hemisphere is not silently assumed.",
+      author: "neuroclaw",
+      source: "clock",
+      when: [
+        "plan", "planning", "calendar", "schedule", "season", "seasonal", "holiday",
+        "year", "annual", "month", "quarter", "week", "upcoming", "spring", "summer",
+        "fall", "autumn", "winter", "birthday", "anniversary",
+      ],
+      priority: 100,
+    }),
+    parsePromptingSkill({
       name: "break-it-down",
       category: "cognitive",
       title: "Break the goal into steps",
@@ -308,6 +323,36 @@ export function builtInPromptingSkills(): PromptingSkill[] {
       author: "neuroclaw",
       strategy: "decompose",
       priority: 100,
+    }),
+    parsePromptingSkill({
+      name: "coach-the-hard-right-thing",
+      category: "cognitive",
+      title: "Coach me toward the hard but right next step",
+      description:
+        "When the user is avoiding a difficult but worthwhile action, turn the situation into one concrete, manageable next step. Prefer honest trade-offs and long-term consequences over easy reassurance or pressure.",
+      author: "neuroclaw",
+      strategy: "plan-next-step",
+      when: [
+        "hard thing", "hard but right", "difficult choice", "procrastinating", "putting off",
+        "avoid", "afraid to", "should i", "doing the right thing", "discipline",
+        "uncomfortable", "tough decision", "can't bring myself",
+      ],
+      priority: 110,
+    }),
+    parsePromptingSkill({
+      name: "annual-review-and-fresh-start",
+      category: "cognitive",
+      title: "Turn year changes into a practical review",
+      description:
+        "When the user is reviewing a year or planning a new one, break the work into lessons, unfinished commitments, priorities and a realistic first action. Use the current date supplied by the clock-awareness skill rather than assuming a year.",
+      author: "neuroclaw",
+      strategy: "decompose",
+      when: [
+        "new year", "this year", "next year", "year in review", "annual review",
+        "yearly goals", "new year's", "resolutions", "year plan", "end of year",
+        "start of the year",
+      ],
+      priority: 105,
     }),
     parsePromptingSkill({
       name: "use-the-tools-plugin",
