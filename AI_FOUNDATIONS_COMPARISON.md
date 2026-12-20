@@ -7338,3 +7338,311 @@ Research questions:
 - What guarantees keep gradient-based inference subordinate to evidence, exact constraints, and declared safety boundaries?
 
 These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
+
+## 1BH. Fifty-fifth deep-ML pass: Bayesian nonparametrics, adaptive concept spaces, and inference over unknown structure
+
+This pass explores inference systems that do not assume the number of concepts, clusters, latent causes, or representational components is known in advance. The goal is to let OneBrain discover new distinctions, preserve uncertainty about them, and avoid forcing every observation into a fixed inventory. These are inference and representation proposals, not claims that Bayesian nonparametrics is the only route to adaptive intelligence.
+
+### SA. Unknown-size concept inventories
+
+**2497. Open-world concept inventory:** Let the concept inventory expand only when a new distinction is supported..
+**2498. Novel-concept probability:** Estimate whether an observation fits an existing concept or requires a new one..
+**2499. Evidence threshold for concept birth:** Require evidence before creating a category for an unusual input..
+**2500. Uncertainty over concept count:** Represent uncertainty about how many concepts explain the observations..
+**2501. Concept-birth provenance:** Record observations and distinctions that justified each new concept..
+**2502. Concept retirement uncertainty:** Distinguish an unused concept from an invalid or redundant one..
+**2503. Reversible concept birth:** Permit later merging or retirement without erasing concept history..
+**2504. Concept proliferation safeguards:** Constrain uncontrolled concept growth with evidence and complexity checks..
+**2505. Local versus global novelty:** Distinguish novelty within one context from novelty across the system..
+**2506. Unknown-category abstention:** Return unknown when no existing category is adequately supported..
+
+### SB. Adaptive clustering
+
+**2507. Adaptive cluster count:** Infer the number of groups instead of fixing it in advance..
+**2508. Existing-cluster assignment uncertainty:** Retain uncertainty over which known group generated an observation..
+**2509. New-cluster probability:** Represent the possibility that an observation starts a new group..
+**2510. Concentration-parameter semantics:** Define how priors control new-group tendency without calling it confidence..
+**2511. Cluster-size bias audit:** Detect assignments driven by popularity rather than evidence fit..
+**2512. Context-conditioned clustering:** Allow context-specific groups while recording their scope..
+**2513. Evidence-based cluster split:** Split groups when their members require incompatible explanations..
+**2514. Evidence-based cluster merge:** Merge groups only when their distinction is unsupported..
+**2515. Split-merge alternatives:** Preserve multiple plausible partitions when evidence is insufficient..
+**2516. Cluster lineage:** Track group identity through splits and merges..
+
+### SC. Overlapping latent features
+
+**2517. Multiple latent-feature membership:** Allow one observation to express several latent features..
+**2518. Adaptive feature count:** Infer how many features are needed to describe the observations..
+**2519. Feature-presence uncertainty:** Distinguish present, absent, and unobserved features..
+**2520. Shared-feature discovery:** Find features recurring across otherwise different concepts..
+**2521. Rare-feature protection:** Retain rare but meaningful features rather than pruning by frequency..
+**2522. Feature redundancy detection:** Identify features encoding the same distinction..
+**2523. Feature dependency graph:** Represent dependencies among latent features..
+**2524. Feature co-occurrence explanation:** Explain which observations support a feature combination..
+**2525. Overlapping ontology:** Let concepts share attributes without losing separate identities..
+**2526. Feature-set uncertainty:** Preserve uncertainty about the feature inventory itself..
+
+### SD. Structural model uncertainty
+
+**2527. Competing structure posterior:** Maintain uncertainty over alternative representational structures..
+**2528. Structure evidence comparison:** Compare structures by explanatory fit and complexity..
+**2529. Relative posterior interpretation:** Distinguish relative model support from an absolute probability of truth..
+**2530. Structural uncertainty propagation:** Carry structural uncertainty into downstream conclusions..
+**2531. Structure-sensitive prediction:** Flag predictions that change across plausible structures..
+**2532. Semantically valid model averaging:** Combine predictions only when averaging is semantically valid..
+**2533. Hidden model-selection risk:** Expose uncertainty concealed by selecting one structure..
+**2534. Prior sensitivity audit:** Test whether conclusions depend on prior choices..
+**2535. Complexity-prior transparency:** Document how priors favor or penalize complexity..
+**2536. Structural abstention:** Do not assert one structure when alternatives remain similarly supported..
+
+### SE. Adaptive concept hierarchies
+
+**2537. Adaptive hierarchy depth:** Infer how many levels a concept hierarchy needs..
+**2538. Parent-child uncertainty:** Retain uncertainty about broader category membership..
+**2539. Context-specific hierarchy:** Permit task-specific groupings without asserting one universal taxonomy..
+**2540. Hierarchical novelty:** Distinguish a new subtype from a new top-level category..
+**2541. Branch-growth threshold:** Require evidence before adding a hierarchy branch..
+**2542. Branch collapse:** Simplify unsupported branches while preserving their history..
+**2543. Cross-hierarchy mapping:** Relate concepts across taxonomies without falsely equating them..
+**2544. Hierarchy uncertainty propagation:** Carry parent-assignment uncertainty into dependent conclusions..
+**2545. Hierarchy lineage:** Preserve how categories were split, merged, or redefined..
+**2546. Task-dependent granularity:** Choose useful detail without erasing finer distinctions..
+
+### SF. Exchangeability and observation assumptions
+
+**2547. Exchangeability declaration:** State when observations may be treated as order-independent..
+**2548. Order-sensitive alternative:** Use sequence reasoning when order carries temporal or causal meaning..
+**2549. Grouped exchangeability:** Allow interchangeability within groups but not across groups..
+**2550. Contextual exchangeability:** Require matching context before treating observations as interchangeable..
+**2551. Duplicate-source correction:** Distinguish repeated copies from independent evidence..
+**2552. Dependence-aware grouping:** Prevent correlated observations from inflating support..
+**2553. Exchangeability violation detection:** Detect when order or dependence contradicts model assumptions..
+**2554. Source-level identity:** Retain source identities for repeated reports of one event..
+**2555. Permutation stability:** Verify that irrelevant reordering does not change inferred partitions..
+**2556. Assumption-bound results:** Attach independence assumptions to dependent conclusions..
+
+### SG. Nonparametric support and density
+
+**2557. Unknown support estimation:** Infer where valid observations may occur without fixing support beforehand..
+**2558. Sparse-region uncertainty:** Distinguish an empty region from one with insufficient observations..
+**2559. Multimodal density preservation:** Preserve distinct modes rather than averaging them into an unobserved case..
+**2560. Adaptive density resolution:** Allocate representational detail where the distribution requires it..
+**2561. Boundary uncertainty:** Identify uncertain boundaries between supported and unsupported regions..
+**2562. Outlier-versus-new-mode reasoning:** Distinguish an isolated anomaly from a new population..
+**2563. Density uncertainty:** Separate uncertainty in a distribution estimate from uncertainty in one case..
+**2564. Local support warning:** Flag queries in regions with little or no evidence..
+**2565. Distribution-tail preservation:** Retain rare but consequential distribution regions..
+**2566. Density-structure comparison:** Compare plausible support and density models before prediction..
+
+### SH. Adaptive nonparametric functions
+
+**2567. Adaptive function complexity:** Increase function complexity only when evidence justifies it..
+**2568. Local function behavior:** Represent different local behavior without forcing one global form..
+**2569. Change-point uncertainty:** Represent uncertainty about where function behavior changes..
+**2570. Explicit smoothness assumptions:** Declare when continuity or smoothness is assumed..
+**2571. Discontinuity preservation:** Allow abrupt changes when the domain requires them..
+**2572. Adaptive basis expansion:** Add basis components when they capture validated distinctions..
+**2573. Basis redundancy pruning:** Remove redundant basis components only after preservation tests..
+**2574. Function posterior bands:** Represent multiple plausible functions rather than one point estimate..
+**2575. Extrapolation uncertainty:** Increase uncertainty beyond observed support..
+**2576. Local function disagreement:** Expose regions where plausible functions disagree..
+
+### SI. Evidence accumulation for concept discovery
+
+**2577. Evidence-weighted concept birth:** Create concepts only when new-structure evidence beats existing explanations..
+**2578. Source-dependence correction:** Prevent reports derived from one source multiplying support as independent evidence..
+**2579. Negative evidence incorporation:** Let measured absence reduce support when a feature was expected..
+**2580. Missingness semantics:** Distinguish unobserved from observed-absent attributes..
+**2581. Contradiction retention:** Preserve conflicting evidence and update structural uncertainty..
+**2582. Evidence recency model:** Represent when evidence expires or remains historically valid..
+**2583. Source reliability separation:** Model source reliability separately from hypothesis fit..
+**2584. Posterior update provenance:** Record which evidence changed support for each structure..
+**2585. Evidence-removal sensitivity:** Test conclusions after removing or correcting a source..
+**2586. Discovery-confirmation separation:** Separate evidence proposing a concept from independent validation..
+
+### SJ. Adaptive relational structure
+
+**2587. Unknown relation inventory:** Propose relation types when existing ones cannot express an observed connection..
+**2588. Relation novelty threshold:** Require a useful distinction before adding a relation label..
+**2589. Adaptive graph degree:** Let meaningful relation counts vary by entity and evidence..
+**2590. Unknown motif discovery:** Discover recurring graph patterns without a fixed motif list..
+**2591. Motif posterior uncertainty:** Preserve competing explanations for recurring graph patterns..
+**2592. Relation hierarchy growth:** Discover broad and narrow relation families..
+**2593. Graph partition uncertainty:** Retain uncertainty over community or subsystem boundaries..
+**2594. New-node versus new-edge test:** Decide whether evidence implies a new entity, relation, or attribute..
+**2595. Structural anomaly reasoning:** Distinguish unusual valid relations from missing or incorrect rules..
+**2596. Relational discovery provenance:** Trace each discovered node type, edge type, and motif to evidence..
+
+### SK. Complexity control and simplicity
+
+**2597. Complexity-aware concept creation:** Penalize needless concepts while allowing useful distinctions..
+**2598. Minimum-description structure comparison:** Compare explanatory adequacy with representational complexity..
+**2599. Simplicity-coverage trade-off:** Expose important observations omitted by a simpler model..
+**2600. Complexity budget allocation:** Spend representational complexity where measured benefit is likely..
+**2601. Complexity saturation detection:** Detect when extra concepts stop improving held-out inference..
+**2602. Rare-exception protection:** Retain rare valid exceptions when simplification would erase them..
+**2603. Overfit detection:** Distinguish reusable structure from memorized partitions..
+**2604. Underfit detection:** Identify when a fixed inventory merges distinct explanations..
+**2605. Complexity rollback:** Reverse an expansion that fails held-out evaluation..
+**2606. Simplicity explanation:** Report which distinctions a simpler model merges or omits..
+
+### SL. Decisions under structural uncertainty
+
+**2607. Structure-aware decision-making:** Evaluate decisions across plausible structures rather than assuming one is certain..
+**2608. Decision stability across structures:** Identify actions that remain appropriate across competing explanations..
+**2609. Structure-sensitive risk:** Measure whether structural uncertainty changes the cost of an action..
+**2610. Value of structural information:** Estimate whether evidence gathering could change a consequential decision..
+**2611. Reversible decision preference:** Prefer reversible actions when structural uncertainty and costs are high..
+**2612. Robust posterior action:** Choose actions that perform acceptably across plausible models..
+**2613. Structure-conditioned abstention:** Abstain when plausible structures imply incompatible actions..
+**2614. Decision provenance:** Record structural hypotheses and evidence behind each action..
+**2615. Structural update trigger:** Define which new observations justify revisiting a decision..
+**2616. Decision rollback:** Restore a prior safe state when revised structure invalidates an action..
+
+### SM. Alternative architecture plans for OneBrain
+
+1. **Open-world concept engine:** classify observations against existing concepts or create evidence-supported new ones.
+2. **Adaptive clustering layer:** maintain variable-size groups with reversible split and merge operations.
+3. **Overlapping feature allocator:** share latent features without collapsing concept identity.
+4. **Structural model council:** compare candidate representations and propagate disagreement.
+5. **Adaptive concept hierarchy:** grow, refine, and simplify taxonomies according to evidence and task needs.
+6. **Assumption-aware evidence model:** declare exchangeability, dependence, and source-independence assumptions.
+7. **Nonparametric support map:** estimate where evidence supports prediction and mark unsupported regions.
+8. **Adaptive function library:** add local functions only when they improve held-out behavior.
+9. **Bayesian discovery ledger:** track evidence that proposed, changed, or rejected each concept.
+10. **Adaptive relational ontology:** discover relation types and graph motifs with independent validation.
+11. **Complexity-governed representation:** balance coverage and simplicity with reversible changes.
+12. **Structural uncertainty interface:** expose alternative concept inventories, hierarchies, and graph structures.
+
+### SN. Tests
+
+1. Novel-concept test: distinguish known categories from genuinely unknown categories.
+2. Cluster split/merge test: verify evidence-supported and reversible partition changes.
+3. Feature-overlap test: represent examples with several simultaneous features.
+4. Structural posterior test: retain alternatives when data support multiple structures.
+5. Prior sensitivity test: measure which conclusions change under plausible prior variations.
+6. Hierarchy-growth test: add subtypes at the correct level.
+7. Exchangeability test: permute observations where order should not matter.
+8. Dependence test: duplicate correlated evidence and verify no artificial support increase.
+9. Missingness test: distinguish unobserved attributes from measured absence.
+10. Outlier/new-mode test: separate isolated anomalies from coherent new populations.
+11. Support-boundary test: query inside, near, and outside observed support.
+12. Change-point test: represent a genuine abrupt function change without smoothing it away.
+13. Relation-discovery test: propose new relations only when existing types fail.
+14. Graph-uncertainty test: preserve alternative partitions for ambiguous structures.
+15. Complexity test: reject added complexity that does not improve held-out results.
+16. Rare-exception test: retain infrequent but valid distinctions.
+17. Provenance test: reconstruct posterior changes from their source evidence.
+18. Evidence-removal test: update only conclusions dependent on a removed source.
+19. Overfit test: test unseen combinations rather than memorized partitions.
+20. Rollback test: restore the approved representation after an unhelpful expansion.
+
+### SO. Research questions
+
+- Which concept inventories should be open-ended, and which need fixed typed definitions?
+- What evidence is sufficient to create a concept without turning every unusual observation into a new category?
+- How should OneBrain split or merge concepts while preserving their history?
+- How should overlapping features interact with skills and relational representations?
+- Which structural priors are justified, and how sensitive are conclusions to them?
+- How can a new population be distinguished from an outlier or source artifact?
+- Which exchangeability assumptions are valid for language, events, relations, and repeated evidence?
+- How should hierarchy uncertainty affect answers that depend on parent-child relations?
+- Can adaptive functions improve unfamiliar-task generalization without uncontrolled complexity?
+- How should source dependence affect structural posterior updates?
+- How should adaptive concept growth be compared with fixed representations under equal conditions?
+- Which structural changes should be reversible automatically, and which require approval?
+
+These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
+
+## Dedicated capability-gap register: things other AI systems have that OneBrain does not yet demonstrate
+
+**Standing requirement:** Keep this as a first-class, continuously maintained section. Whenever a relevant AI capability is available in other systems but OneBrain does not demonstrate it at comparable quality, add it here with its current status, evidence, proposed direction, priority, and a test that would prove the gap is closed. Do not bury missing capabilities among speculative architecture ideas.
+
+### Status and comparison rules
+
+"Other AI systems" means relevant examples among hosted assistants, open-weight foundation models, local assistants, and agent systems; it does not mean every competitor has every feature. A filename, class, mock, wiki page, or design proposal does not prove an end-to-end capability. The entries below are grounded in the repository's current comparison matrix, implementation notes, README, and platform documentation. **Not demonstrated** means adequate comparable evidence is missing; it does not prove that no partial implementation exists.
+
+### Capability gaps: 70 items
+
+1. **Broad language generalization — PRIORITY GAP.** The recorded mesh experiment failed held-out paraphrase generalization and behaved like a lookup on question tails; test unseen paraphrases, compositional language, and unfamiliar concepts.
+2. **Paraphrase robustness — PRIORITY GAP.** Test equivalent requests with changed syntax, synonyms, indirect references, and distractors.
+3. **Long-form language composition — NOT DEMONSTRATED.** Test nested references and dependencies across long passages.
+4. **Multilingual understanding — NOT DEMONSTRATED.** Test language identification, translation, cross-lingual retrieval, and mixed-language prompts.
+5. **Broad factual knowledge — NOT DEMONSTRATED AT PARITY.** Measure coverage, factual accuracy, freshness, and uncertainty.
+6. **Instruction hierarchy — NOT DEMONSTRATED AT PARITY.** Test conflicting system constraints, user requests, and untrusted retrieved content.
+7. **Structured output reliability — NOT DEMONSTRATED AT PARITY.** Test strict JSON/schema output, validation, repair, and explicit failure.
+8. **Calibrated confidence — PRIORITY GAP.** Measure calibration, abstention quality, and selective accuracy by domain.
+9. **Uncertainty communication — PARTIAL / UNVERIFIED.** Distinguish unknown, ambiguous, conflicting, unsupported, and low-confidence states.
+10. **Multi-turn reference resolution — NOT DEMONSTRATED.** Test pronouns, corrections, topic shifts, and delayed references.
+11. **General mathematics — NOT DEMONSTRATED AT PARITY.** Test arithmetic, algebra, geometry, proofs, and word problems with exact checking.
+12. **General coding ability — NOT DEMONSTRATED AT PARITY.** Test code generation, debugging, repository edits, hidden tests, and regressions.
+13. **Image question answering — NOT DEMONSTRATED AT PARITY.** A camera or photo picker is not image understanding; test scenes, charts, documents, and spatial questions.
+14. **Document and screenshot understanding — PARTIAL / UNVERIFIED.** Test OCR, layout, scanned pages, tables, charts, and UI interpretation.
+15. **Speech recognition — PARTIAL / UNVERIFIED.** Microphone and voice-input components are listed; measure accuracy, noise robustness, accents, and offline behavior.
+16. **Natural speech generation — NOT DEMONSTRATED AT PARITY.** Test pronunciation, prosody, interruption, and local voice availability.
+17. **Real-time voice conversation — NOT DEMONSTRATED AT PARITY.** Test low-latency turn-taking, barge-in, and sustained dialogue.
+18. **Audio understanding beyond transcription — NOT DEMONSTRATED.** Test music, environmental sounds, speaker changes, and non-speech events.
+19. **Video understanding — PARTIAL / UNVERIFIED.** A video plugin label is not temporal comprehension; test event order, tracking, scene changes, and clip QA.
+20. **Cross-modal grounding — NOT DEMONSTRATED.** Test whether text, image, audio, and video refer to the same entities and events.
+21. **Spatial and embodied perception — NOT DEMONSTRATED AT PARITY.** Test depth, object positions, motion, geometry, and sensor fusion against ground truth.
+22. **Live sensor interpretation — PARTIAL / UNVERIFIED.** Verify semantic interpretation, not merely raw device access.
+23. **Accessible communication modes — PARTIAL / UNVERIFIED.** Test captions, speech I/O, screen readers, and multimodal controls.
+24. **Long-context semantic retention — PRIORITY GAP.** Bit transport does not prove meaning retention; measure semantic recall and contradictions over increasing lengths.
+25. **Episodic memory — PARTIAL / UNVERIFIED.** Test who did what, when, and under which conditions, with source links.
+26. **Semantic knowledge memory — PARTIAL / UNVERIFIED.** Test entity, concept, and relation recall without stale or confused facts.
+27. **Procedural memory — NOT DEMONSTRATED AT PARITY.** Test storage, retrieval, adaptation, and safe reuse of workflows.
+28. **Memory consolidation — NOT DEMONSTRATED AT PARITY.** Test conversion of temporary context into durable knowledge with provenance.
+29. **Memory conflict resolution — PARTIAL / UNVERIFIED.** Test corrections, contradictory sources, changed facts, and versioned beliefs.
+30. **Memory expiry and forgetting — NOT DEMONSTRATED AT PARITY.** Test retention controls, expiry, and removal from derived indexes.
+31. **Source-grounded retrieval — PARTIAL / UNVERIFIED.** Test exact passage retrieval, source identity, access control, and claim traceability.
+32. **Large knowledge-base reasoning — NOT DEMONSTRATED AT PARITY.** Test cross-document questions, entity linking, contradictions, and synthesis.
+33. **Cross-device conversation continuity — PARTIAL / UNVERIFIED.** Test private, conflict-safe synchronization between desktop and mobile.
+34. **Privacy-preserving personalization — NOT DEMONSTRATED AT PARITY.** Test scoped preferences, profile separation, and retention controls.
+35. **Verified web research — PARTIAL / UNVERIFIED.** Research design exists; verify live retrieval, source quality, dates, claim links, and contradictions.
+36. **Citation-grounded answers — PARTIAL / UNVERIFIED.** Test that every sourced factual claim is supported by its cited passage.
+37. **Reliable browser operation — PARTIAL / UNVERIFIED.** Test page reading, navigation, forms, multi-tab work, downloads, and recovery.
+38. **Prompt-injection-resistant browsing — NOT DEMONSTRATED AT PARITY.** Test hostile page text, hidden instructions, malicious documents, and tool-output attacks.
+39. **Typed tool calling — PARTIAL / UNVERIFIED.** Test argument schemas, validation, tool errors, retries, and truthful success reporting.
+40. **Broad tool ecosystem — PARTIAL / UNVERIFIED.** Expand only through explicit, auditable local plugins or authorized connectors consistent with no-unapproved-external-API constraints.
+41. **Multi-step computer use — PARTIAL / UNVERIFIED.** Test application navigation, file operations, commands, state verification, and recovery.
+42. **Code execution sandbox — NOT DEMONSTRATED AT PARITY.** Test isolation, resource limits, filesystem/network restrictions, cleanup, and escape resistance.
+43. **Cross-tool task completion — NOT DEMONSTRATED AT PARITY.** Test workflows with intermediate verification, partial failure, retries, and rollback.
+44. **Action preview and replayable audit — PARTIAL / UNVERIFIED.** Test dry-run plans, previews, approval, logs, and replay.
+45. **External knowledge refresh — PARTIAL / UNVERIFIED.** Test updates with provenance, freshness checks, and offline fallback.
+46. **General multi-step reasoning — NOT DEMONSTRATED AT PARITY.** Benchmark deduction, induction, abduction, math, planning, and transfer on held-out tasks.
+47. **Independent answer verification — PARTIAL / UNVERIFIED.** Test a verifier that checks claims and calculations independently of the generator.
+48. **Long-horizon planning — NOT DEMONSTRATED AT PARITY.** Test many dependent steps, changing conditions, deadlines, and resource limits.
+49. **Dynamic replanning — PARTIAL / UNVERIFIED.** Test changed conditions, plan updates, and preservation of completed work.
+50. **Reliable multi-agent collaboration — NOT DEMONSTRATED AT PARITY.** Test independent specialists, handoffs, duplicate-work prevention, conflicts, and synthesis.
+51. **Strategic and opponent reasoning — NOT DEMONSTRATED AT PARITY.** Test negotiation, hidden information, adversarial planning, and deception.
+52. **Scientific hypothesis testing — PARTIAL / UNVERIFIED.** Test controls, falsification, reproducibility, and evidence records.
+53. **Creative generation with verification — NOT DEMONSTRATED AT PARITY.** Test useful originality and independent correctness checking.
+54. **Error recovery — PARTIAL / UNVERIFIED.** Test diagnosis, correction, retry, rollback, and truthful failure reporting.
+55. **Competing-goal prioritization — PARTIAL / UNVERIFIED.** Test deadlines, resource limits, changing preferences, and explicit trade-offs.
+56. **Continual learning without catastrophic forgetting — PRIORITY GAP.** The comparison record reports naive updates erased an earlier readout; require replay, frozen regression suites, checkpoints, and rollback.
+57. **Transfer to unfamiliar tasks — NOT DEMONSTRATED.** Test genuinely new domains and combinations, not repeated examples.
+58. **Successful self-improvement — PRIORITY GAP.** The recorded loop ran but 24 proposals produced zero promotions; rejection controls are not proof of successful improvement.
+59. **Benchmark breadth — PRIORITY GAP.** Build reproducible suites across language, math, code, vision, audio, research, tools, memory, and planning.
+60. **Human-expert comparison — NOT DEMONSTRATED.** Use pre-registered tasks, qualified baselines, fair conditions, and uncertainty intervals.
+61. **Strong-model comparison — NOT DEMONSTRATED.** Run identical held-out tasks against relevant strong open and hosted models with versions recorded.
+62. **Adversarial robustness — PARTIAL / UNVERIFIED.** Test misleading premises, malformed data, prompt injection, distribution shift, and adversarial examples.
+63. **Reproducible capability claims — PARTIAL / UNVERIFIED.** Record commit, data, command, seeds, metrics, and raw results for every claim.
+64. **Regression-proof releases — PARTIAL / UNVERIFIED.** Verify new capabilities do not damage language, memory, tools, privacy, or platform behavior.
+65. **iOS native parity — GAP.** The README says iPhone and iPad are not available yet; build and test native support.
+66. **Cross-platform feature parity — PARTIAL.** The platform matrix records OS-specific differences; test each capability on each OS.
+67. **Offline feature parity — PARTIAL / UNVERIFIED.** Test claimed local features with outbound network access blocked.
+68. **Install and upgrade reliability — PARTIAL / UNVERIFIED.** Test clean install, upgrade, rollback, permissions, and recovery on every supported OS.
+69. **Accessibility parity — PARTIAL / UNVERIFIED.** Test keyboard use, screen readers, captions, contrast, scalable text, and touch targets.
+70. **Transparent capability discovery — NOT DEMONSTRATED AT PARITY.** Show users verified features, unavailable features, limitations, and required permissions.
+
+### Gap-register maintenance rules
+
+- Every entry must have a status: **missing**, **partial**, **unverified**, **not demonstrated**, or **demonstrated**.
+- Never infer implementation from a filename, class name, wiki page, mock, or roadmap.
+- Close a gap only with a reproducible end-to-end test tied to a specific commit.
+- Preserve failed tests and negative results; adding code does not automatically close a gap.
+- Compare multiple relevant AI families, not one imagined universal competitor.
+- Keep local-first privacy and no-unapproved-external-API constraints explicit.
+- For every gap, record an implementation flag, test, result, and commit when work begins.
+- Re-audit after substantial engine, memory, modality, agent, or platform changes.
+- Keep capability gaps separate from speculative architecture proposals so missing features remain visible and measurable.
