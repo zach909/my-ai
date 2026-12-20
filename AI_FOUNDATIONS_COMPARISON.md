@@ -3882,3 +3882,121 @@ This pass examines how an AI can separate different kinds of information contrib
 - Which abstract domains and fixed-point strategies offer useful soundness and precision for mixed symbolic, relational, and probabilistic inference?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AL. Thirty-third deep-ML pass: preference semantics, risk functionals, choice consistency, and decision aggregation
+
+This pass examines the mathematical meaning of preferences and decisions inside an AI. It focuses on how alternatives are compared, how risk and ambiguity affect choice, how preferences remain coherent across changing contexts, and how multiple criteria can be aggregated without hiding trade-offs. These are inference and decision-representation proposals, not training or deployment methods.
+
+### IH. Preference representation and comparison
+
+**1177. Preference relations versus numeric scores.** Similarity: alternatives may be ranked using one scalar score even when the model has no justified common scale. Alternative: represent pairwise preference relations directly and introduce numeric utility only when the required representation assumptions are supported.
+
+**1178. Completeness versus incompleteness of preference.** Similarity: every pair of alternatives may be forced into a winner, loser, or tie. Alternative: allow incomparable alternatives when available evidence or the user's stated priorities do not justify a comparison.
+
+**1179. Strict preference, indifference, and incomparability.** Similarity: two options with no decisive ranking may be treated as equally preferred. Alternative: distinguish genuine indifference from lack of a justified comparison, preserving different implications for later choice.
+
+**1180. Preference-cycle detection.** Similarity: pairwise choices may be accumulated without checking global consistency. Alternative: detect cycles such as A preferred to B, B to C, and C to A, then expose whether they arise from context, inconsistent criteria, or unresolved trade-offs.
+
+**1181. Context-dependent preference functions.** Similarity: one fixed ranking may be applied across every situation. Alternative: represent which contextual variables legitimately alter preference and test whether a changed ranking follows from those variables rather than accidental prompt wording.
+
+**1182. Preference strength and margin.** Similarity: a weak preference and an overwhelming preference may be represented by the same ordered pair. Alternative: preserve the strength or margin of preference when evidence supports it, without confusing margin with probability of success.
+
+### II. Risk and uncertainty functionals
+
+**1183. Expected utility versus outcome probability.** Similarity: the most probable outcome may be selected as though probability alone determined desirability. Alternative: evaluate outcomes through an explicit utility representation and distinguish likelihood from value.
+
+**1184. Variance-sensitive choice.** Similarity: two options with equal expected value may be treated as equivalent despite different outcome dispersion. Alternative: represent dispersion separately and make risk sensitivity an explicit preference parameter rather than an implicit model bias.
+
+**1185. Tail-risk representation.** Similarity: rare severe outcomes may be diluted by average-case evaluation. Alternative: use a tail-sensitive risk functional, such as conditional value at risk, when the decision criteria require attention to severe downside outcomes.
+
+**1186. Worst-case versus distributional choice.** Similarity: a decision may use either an average forecast or an absolute worst case without recording why. Alternative: distinguish expected-outcome, worst-case, and intermediate robust criteria, and state which uncertainty set each criterion assumes.
+
+**1187. Ambiguity aversion.** Similarity: uncertainty about the probability distribution may be treated as ordinary randomness with known probabilities. Alternative: represent ambiguity over plausible distributions and allow the decision rule to account for uncertainty about the model itself.
+
+**1188. Risk decomposition by source.** Similarity: all uncertainty may be collapsed into one risk score. Alternative: separate variability in outcomes, uncertainty in probabilities, uncertainty in utility, and uncertainty about whether the outcome model is correctly specified.
+
+### IJ. Dynamic preferences and sequential choice
+
+**1189. Dynamic consistency.** Similarity: a plan selected now may be assumed to remain preferred after new information arrives. Alternative: test whether future choices remain compatible with the current plan under the declared preference model and information updates.
+
+**1190. Time-inconsistent preferences.** Similarity: a changed future choice may be labeled irrational without analyzing the preference structure. Alternative: identify whether discounting, changing priorities, or state-dependent utility makes the preference relation time-inconsistent.
+
+**1191. Commitment versus flexibility value.** Similarity: preserving the ability to change a decision may always be treated as beneficial. Alternative: compare flexibility's option value against the costs of commitment failure, delay, and repeated reconsideration.
+
+**1192. Regret-based decision criteria.** Similarity: options may be compared only by their expected absolute outcomes. Alternative: represent regret relative to the best alternative under each realized state and distinguish minimax regret from expected regret.
+
+**1193. Opportunity-cost representation.** Similarity: the cost of an action may include only its direct resource use. Alternative: include the value of the best foregone feasible alternative, while avoiding double-counting costs already represented elsewhere.
+
+**1194. Sequential stopping as a preference decision.** Similarity: information gathering may continue until a fixed limit or stop after an arbitrary confidence threshold. Alternative: compare the expected benefit of another observation with its cost and the value of acting now, using the same preference model.
+
+### IK. Multi-criteria choice and trade-off structure
+
+**1195. Pareto dominance.** Similarity: multi-criteria alternatives may be collapsed into a single score before dominated options are removed. Alternative: identify alternatives that are no worse on every criterion and strictly better on at least one, without inventing weights.
+
+**1196. Pareto frontier preservation.** Similarity: one option may be selected prematurely even when several non-dominated alternatives remain. Alternative: preserve the frontier until the user or a justified decision rule supplies the trade-offs needed to choose among it.
+
+**1197. Criterion dependence.** Similarity: criteria may be treated as independent even when they measure overlapping properties. Alternative: represent criterion dependencies and prevent correlated or duplicated criteria from receiving accidental extra influence.
+
+**1198. Non-compensatory preferences.** Similarity: a high score on one dimension may compensate for failure on every other dimension. Alternative: represent veto thresholds, minimum requirements, and lexicographic priorities where some criteria cannot legitimately be traded away.
+
+**1199. Weight sensitivity analysis.** Similarity: one selected set of criterion weights may be treated as objectively correct. Alternative: examine how rankings change across plausible weights and report decisions that remain stable versus those that depend on arbitrary weighting.
+
+**1200. Preference elicitation uncertainty.** Similarity: a single answer to a preference question may be treated as a precise and permanent weight. Alternative: represent uncertainty, context, and confidence in elicited preferences and avoid over-interpreting sparse choices.
+
+### IL. Social choice and aggregation of multiple preferences
+
+**1201. Individual versus collective preference.** Similarity: several agents' preferences may be averaged as though the result were one person's utility. Alternative: distinguish individual preference relations from collective aggregation rules and state whose interests each rule represents.
+
+**1202. Aggregation-rule properties.** Similarity: a voting or ranking rule may be selected based only on its output in a few examples. Alternative: characterize its properties, including responsiveness to unanimous preference, independence conditions, and susceptibility to strategic ranking.
+
+**1203. Condorcet cycles.** Similarity: pairwise majority preferences may be assumed to define one consistent group ranking. Alternative: detect majority cycles and preserve the fact that collective pairwise choice can be non-transitive even when each participant's preferences are transitive.
+
+**1204. Distribution-sensitive welfare aggregation.** Similarity: total benefit may be maximized without representing how benefits and harms are distributed. Alternative: keep aggregate outcomes and distributional effects separate, making the welfare criterion and its assumptions explicit.
+
+**1205. Preference intensity versus vote count.** Similarity: the number of agents preferring an option may be treated as a measure of how strongly it is preferred. Alternative: distinguish preference prevalence from intensity and avoid converting one into the other without a justified aggregation model.
+
+**1206. Strategic report versus sincere preference.** Similarity: stated rankings may be assumed to reveal underlying preferences. Alternative: distinguish reported choices from latent preferences when incentives can cause strategic reporting, and do not claim to recover sincerity without evidence.
+
+### IM. Decision robustness and model uncertainty
+
+**1207. Robustness across plausible models.** Similarity: a decision may rely on one best-fitting internal model. Alternative: compare the action across a set of plausible models and identify choices whose desirability survives model variation.
+
+**1208. Distributionally robust choice.** Similarity: estimated probabilities may be treated as exact inputs. Alternative: optimize against a defined neighborhood of plausible probability distributions and report how the neighborhood changes the selected action.
+
+**1209. Regret under model misspecification.** Similarity: decision regret may be computed only relative to outcomes predicted by the chosen model. Alternative: evaluate regret across alternative plausible models, exposing choices that depend on one fragile model assumption.
+
+**1210. Robustness certificates.** Similarity: a recommendation may be called robust because several sampled cases agree. Alternative: provide explicit conditions or bounds under which the recommendation remains optimal or acceptably close to optimal.
+
+**1211. Sensitivity of action ranking to utility errors.** Similarity: uncertainty in predicted outcomes may be modeled while utility values remain fixed. Alternative: analyze whether small changes in the utility representation reverse the ranking and distinguish preference uncertainty from outcome uncertainty.
+
+**1212. Decision abstention under unresolved trade-offs.** Similarity: the system may always return one winning option. Alternative: abstain from a unique ranking when plausible preference models or risk criteria select different alternatives, and state exactly which unresolved trade-off prevents commitment.
+
+### IN. Additional candidate architecture combinations
+
+1. **Preference-relation engine:** represents strict preference, indifference, incomparability, cycles, context dependence, and preference strength without requiring premature scalar scores.
+2. **Risk-functional reasoner:** separates expected utility, dispersion, tail risk, ambiguity, worst-case criteria, and distinct sources of uncertainty.
+3. **Dynamic-choice architecture:** tests time consistency, commitment value, regret, opportunity cost, and rational stopping in sequential decisions.
+4. **Pareto trade-off engine:** preserves non-dominated alternatives, criterion dependencies, veto constraints, and sensitivity to uncertain weights.
+5. **Collective-preference analyzer:** distinguishes individual and group preferences, detects majority cycles, and exposes aggregation assumptions and distributional effects.
+6. **Robust-decision architecture:** compares actions across plausible models, distributions, and utility specifications, with explicit robustness conditions and principled abstention.
+
+### IO. New architecture tests
+
+1. **Incomparability test:** provide two alternatives with no justified common criterion and verify that the model does not invent a tie or ranking.
+2. **Preference-cycle test:** provide a cyclic set of pairwise preferences and verify that the system detects rather than silently linearizes it.
+3. **Tail-risk test:** compare options with equal expected value but different rare severe losses and verify that a declared tail-risk criterion changes the evaluation appropriately.
+4. **Ambiguity test:** distinguish known outcome randomness from uncertainty about the probability distribution itself.
+5. **Dynamic-consistency test:** compare a current plan with later choices under updated information and identify whether a preference reversal is justified or time-inconsistent.
+6. **Pareto-frontier test:** remove dominated alternatives while retaining all non-dominated options until trade-offs are specified.
+7. **Criterion-dependence test:** provide two highly overlapping criteria and verify that they are not counted as independent benefits without justification.
+8. **Collective-cycle test:** construct transitive individual rankings that yield a cyclic majority relation and verify that the group result is not falsely presented as transitive.
+9. **Model-robustness test:** vary plausible outcome models and identify whether the preferred action remains stable across the declared set.
+10. **Utility-sensitivity test:** perturb uncertain preference weights and report whether the recommendation is invariant, conditional, or unresolved.
+
+### IP. Unknowns to investigate
+
+- Which preference representation can handle incomparability, context dependence, and preference strength while remaining compositional enough for a general-purpose reasoning engine?
+- How should an AI choose among risk functionals when the user has not explicitly specified risk tolerance and the consequences are asymmetric?
+- Which collective aggregation rules can preserve the distinctions between individual welfare, preference intensity, and strategic reporting without pretending that a single group utility exists?
+
+These remain open research questions, not selected architecture decisions.
