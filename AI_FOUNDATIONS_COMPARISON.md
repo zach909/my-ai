@@ -2447,3 +2447,121 @@ This pass examines the internal mechanics of inference as computation: how opera
 
 These remain open research questions, not selected architecture decisions.
 
+## 1Y. Twentieth deep-ML pass: representation geometry, semantic binding, and predictive control
+
+This pass investigates how an AI can represent graded structure without losing exact distinctions, bind roles to entities across complex inputs, use prediction errors to revise internal models, and control inference through explicit computational dependencies.
+
+### EB. Geometry of internal representations
+
+**715. Geometry with interpretable dimensions.** Similarity: a representation may encode many features in an opaque distributed space. Alternative: organize dimensions around explicit semantic factors where possible, while allowing learned residual dimensions for structure that cannot be cleanly named.
+
+**716. Local versus global similarity.** Similarity: one distance measure may be used across an entire representation space. Alternative: use relation- and task-conditioned similarity so two objects can be close under one property while remaining distant under another.
+
+**717. Topology separate from metric distance.** Similarity: closeness may be treated as the only basis for neighborhood structure. Alternative: represent connectivity and continuity separately from measured distance, preserving meaningful paths or category boundaries even when metric similarity is misleading.
+
+**718. Manifold-aware composition.** Similarity: combining two representations may assume ordinary vector addition. Alternative: define composition operations that respect the geometry and valid regions of each representation space, with explicit mappings when crossing spaces.
+
+**719. Coordinate-frame invariance.** Similarity: a concept's representation may depend on arbitrary coordinate choices. Alternative: identify transformations of the coordinate frame that should leave the represented relation unchanged and test invariance under those transformations.
+
+**720. Geometry-to-symbol boundary.** Similarity: a continuous similarity score may directly determine a discrete symbolic fact. Alternative: use explicit decision boundaries with uncertainty regions, preserving borderline cases rather than silently converting them into categorical certainty.
+
+### EC. Variable binding and role assignment
+
+**721. Binding independent of position.** Similarity: entity roles may be inferred mainly from word order or input position. Alternative: represent role bindings explicitly so the same relation can be understood across different orderings and modalities.
+
+**722. Binding scope and lifetime.** Similarity: a variable binding may persist throughout a context by default. Alternative: attach bindings to explicit scopes and lifetimes, preventing a name or role from leaking into unrelated clauses, tasks, or dialogue turns.
+
+**723. Rebinding with identity preservation.** Similarity: changing an object's role may create a new object representation. Alternative: update the role assignment while preserving the entity's stable identity and recording the context in which the new role applies.
+
+**724. Binding ambiguity as alternatives.** Similarity: an ambiguous reference may be resolved immediately to one candidate. Alternative: preserve multiple candidate bindings with their supporting constraints until later information distinguishes them.
+
+**725. Role constraints across relations.** Similarity: each relation may assign roles independently. Alternative: propagate role constraints across connected relations, detecting when one proposed binding makes another relation impossible.
+
+**726. Binding consistency across modalities.** Similarity: a name, visual object, and sound source may be represented as unrelated candidates. Alternative: maintain cross-modal identity hypotheses with evidence and uncertainty, merging only when identity conditions are met.
+
+### ED. Predictive processing and model revision
+
+**727. Prediction error by source.** Similarity: every mismatch may be represented as one undifferentiated error. Alternative: classify mismatch by perception, timing, missing cause, incorrect rule, changed environment, or representation failure before revising the model.
+
+**728. Prediction error localization.** Similarity: an unexpected result may trigger broad changes to the entire internal model. Alternative: trace the prediction's dependency path and revise the smallest component that can explain the mismatch.
+
+**729. Prediction versus observation separation.** Similarity: predicted and observed states may be merged into one current representation. Alternative: preserve them as separate records and create an explicit update operation that reconciles the difference.
+
+**730. Error accumulation and drift detection.** Similarity: small repeated mismatches may be handled independently. Alternative: detect persistent directional error patterns that indicate a drifting assumption, changing environment, or systematic measurement bias.
+
+**731. Model revision with retained alternatives.** Similarity: one unexpected observation may cause the current explanation to be replaced immediately. Alternative: maintain competing model hypotheses and update their support according to how well each predicts subsequent observations.
+
+**732. Prediction confidence by horizon.** Similarity: one confidence value may cover predictions at every future distance. Alternative: represent uncertainty as a function of prediction horizon and event dependencies, avoiding the assumption that near-term and long-term forecasts are equally reliable.
+
+### EE. Discourse structure and reference across language
+
+**733. Discourse entities versus world entities.** Similarity: every noun phrase may be treated as a direct reference to a real-world object. Alternative: distinguish actual entities from fictional, hypothetical, generic, quoted, and discourse-only entities while preserving their links to the surrounding text.
+
+**734. Reference chain tracking.** Similarity: pronouns and shortened descriptions may be resolved only against the immediately preceding phrase. Alternative: maintain discourse-level reference chains with salience, grammatical constraints, topic continuity, and explicit ambiguity.
+
+**735. Scope of quoted and attributed claims.** Similarity: statements inside quotations may enter the system's own knowledge as assertions. Alternative: attach claims to their speaker or source context and preserve whether the current speaker endorses, rejects, questions, or merely reports them.
+
+**736. Presupposition versus assertion.** Similarity: background assumptions embedded in a sentence may be treated as directly asserted facts. Alternative: represent asserted content separately from presuppositions and allow either to be challenged independently.
+
+**737. Discourse relation composition.** Similarity: adjacent sentences may be interpreted independently. Alternative: represent explanation, contrast, concession, elaboration, condition, and consequence as explicit relations between discourse units.
+
+**738. Ellipsis recovery with uncertainty.** Similarity: omitted words or actions may be filled from the most common pattern. Alternative: reconstruct omitted content from syntactic and discourse constraints while preserving multiple readings when the context does not determine one.
+
+### EF. Numerical and quantitative semantics
+
+**739. Exact versus approximate quantity.** Similarity: all numerical values may be treated as ordinary scalar values. Alternative: distinguish exact integers, measured values, estimates, intervals, ratios, and symbolic quantities, preserving their precision semantics through calculations.
+
+**740. Quantity provenance.** Similarity: a number may be detached from how it was obtained. Alternative: bind each quantity to its measurement method, source, units, uncertainty, and transformation history so derived results retain their evidential basis.
+
+**741. Nonlinear quantity composition.** Similarity: numerical composition may assume that component contributions add linearly. Alternative: represent the operation's functional form explicitly, including multiplicative, logarithmic, threshold, saturating, and conditional interactions.
+
+**742. Dimensional reasoning across transformations.** Similarity: unit conversion may be treated as a display operation. Alternative: preserve dimensions through every intermediate calculation and reject equations whose dimensional structure is invalid.
+
+**743. Quantifier-sensitive aggregation.** Similarity: summaries may collapse "all," "some," "most," and "at least one" into a generic count. Alternative: preserve quantifier semantics and the domain over which the claim is evaluated, including unknown members and exceptions.
+
+**744. Aggregation with missing populations.** Similarity: a statistic may be calculated as if the observed sample were the complete population. Alternative: represent population coverage and missingness explicitly, and restrict conclusions to the observed subset unless representativeness is established.
+
+### EG. Inference control and computational dependency
+
+**745. Dependency-triggered execution.** Similarity: reasoning steps may run in a fixed sequence regardless of their dependencies. Alternative: execute an operation when its required inputs become available, while preserving declared ordering constraints and reproducibility.
+
+**746. Shared subproblem identity.** Similarity: repeated subquestions may be solved separately. Alternative: identify semantically equivalent subproblems, reuse their result when assumptions and scope match, and keep distinct versions when context differs.
+
+**747. Inference cancellation semantics.** Similarity: stopping a reasoning branch may leave its partial results indistinguishable from completed results. Alternative: mark results as complete, provisional, cancelled, or invalidated and prevent incomplete branches from satisfying final proof requirements.
+
+**748. Cyclic dependency interpretation.** Similarity: every cycle in a reasoning graph may be treated as an execution error. Alternative: distinguish legitimate fixed-point definitions from unsupported circular justification, and require convergence or grounding conditions appropriate to the cycle type.
+
+**749. Incremental recomputation boundaries.** Similarity: a changed input may trigger recomputation of an entire reasoning process. Alternative: track dependency boundaries and recompute only affected results, while verifying that cached results still satisfy current assumptions.
+
+**750. Inference trace compression.** Similarity: a long derivation may be retained in full or reduced to an opaque summary. Alternative: compress repeated subderivations into reusable trace units while preserving references to premises, rule versions, and proof-checkable expansion paths.
+
+### EH. Additional candidate architecture combinations
+
+1. **Geometry-aware semantic model:** combines interpretable semantic factors with task-conditioned similarity, topology-aware relations, and explicit boundaries between graded and categorical claims.
+2. **Explicit variable-binding engine:** tracks entity identity, role assignments, scope, cross-relation constraints, and multimodal reference hypotheses.
+3. **Predictive model-revision system:** separates predictions from observations, localizes errors, tracks drift, and maintains competing explanations over time.
+4. **Discourse-structured language reasoner:** models reference chains, attribution, presupposition, quotation, and relations between utterances.
+5. **Quantity-semantics engine:** preserves exactness, units, uncertainty, quantifiers, population coverage, and nonlinear operations throughout numerical reasoning.
+6. **Dependency-driven inference runtime:** schedules semantic operations by dependencies, reuses valid subproblems, handles cycles explicitly, and maintains expandable proof traces.
+
+### EI. New architecture tests
+
+1. **Metric-invariance test:** change arbitrary coordinates while preserving semantic relations and verify that the system's conclusions remain stable.
+2. **Role-reordering test:** express the same relation with different entity orderings and verify that explicit role bindings preserve its meaning.
+3. **Binding-scope test:** reuse a variable name in a separate scope and ensure its earlier binding does not leak.
+4. **Prediction-localization test:** introduce an error caused by one rule and verify that unrelated model components remain unchanged.
+5. **Quoted-claim test:** ensure a statement attributed to another speaker is not silently stored as the system's own assertion.
+6. **Presupposition test:** challenge an embedded assumption without incorrectly treating the main assertion as disproven.
+7. **Quantity-semantics test:** combine exact values, estimates, intervals, and units without losing their precision or dimensional meaning.
+8. **Population-coverage test:** prevent a statistic over incomplete observations from being presented as a fact about the entire population.
+9. **Dependency-reuse test:** reuse an identical subproblem but refuse reuse when its scope or assumptions differ.
+10. **Cycle-validity test:** accept a grounded convergent fixed-point definition while rejecting a circular argument that supplies no independent justification.
+
+### EJ. Unknowns to investigate
+
+- Which parts of semantic representation benefit from continuous geometry, and which require explicit symbolic boundaries to prevent similarity from being mistaken for identity?
+- How can predictive model revision distinguish a genuinely changed environment from a faulty representation or a systematic observation error?
+- What execution semantics can support legitimate recursive and fixed-point reasoning while guaranteeing that circular justifications are not mistaken for evidence?
+
+These remain open research questions, not selected architecture decisions.
+
