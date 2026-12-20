@@ -301,3 +301,17 @@ These proposals extend Section 1B. They record the user's intended mechanisms wi
 - Reward speed only as a secondary consideration. Verified correctness, goal completion, and safety take priority.
 - Confidence is a prediction to calibrate against outcomes, not proof that a claim is true.
 - Specialist review and agent voting are independent evidence-gathering or decision mechanisms; neither majority agreement nor a clean context guarantees correctness.
+
+
+## 1D. Unknowns to investigate
+
+These are questions the user has not answered or selected an architecture for yet. Keep them separate from accepted flags; do not treat an unanswered question as agreement with the conventional AI approach.
+
+| Topic | What is currently unknown | What needs to be understood or decided |
+|---|---|---|
+| Attention / relevance selection | The user has not yet chosen how the model should identify which information is relevant to other information. | Explain attention in plain language, then compare it with alternatives such as direct relationship lookup, graph traversal, scoring, and the dataset-native engine. |
+| Multiple representations of a concept | The user has not yet chosen whether or how one concept should have different internal representations depending on context. | Explain the problem with concrete examples and compare a single canonical record, context-specific representations, and linked representations. |
+| Causal understanding mechanism | The user wants examples distinguishing causation from correlation, but the specific internal mechanism is undecided. | Develop concrete intervention and counterexample cases before selecting a representation or algorithm. |
+| Internal contradiction resolution | The mechanism for resolving conflicts between existing beliefs and new evidence remains unsolved. | Design a process that detects conflicts, evaluates evidence and provenance, and preserves the history of both claims. |
+
+**Rule:** When the user says “I don't know,” record the topic here as undecided. Do not convert it into a chosen flag. Explain the concept when useful, then let the user decide whether to adopt, reject, or modify an approach.
