@@ -46,6 +46,6 @@ async function openOnce() {
   return created.id
 }
 
-chrome.action.onClicked.addListener(async () => {\n  if (chrome.sidePanel?.open) {\n    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })\n    if (tab?.windowId) await chrome.sidePanel.open({ windowId: tab.windowId })\n  } else {\n    await openLauncher()\n  }\n})
+chrome.action.onClicked.addListener(openLauncher)\nchrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {})\n\nchrome.alarms.onAlarm.addListener(async (alarm) => {\n  if (!alarm.name.startsWith('browser-task-')) return\n  const { browserSchedules = [] } = await chrome.storage.local.get('browserSchedules')\n  const task = browserSchedules.find((item) => item.id === alarm.name)\n  if (task) await chrome.notifications.create(alarm.name, { type: 'basic', iconUrl: 'icons/icon-128.png', title: 'NeuroClaw browser task', message: task.name, priority: 1 })\n})
 // Reachable from the DevTools console of the service worker, and from the extension test, without a real toolbar click.
 globalThis.openLauncher = openLauncher
