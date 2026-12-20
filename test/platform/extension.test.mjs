@@ -30,7 +30,8 @@ test('manifest: MV3, one clear icon set, one-click action, and the smallest perm
   assert.deepEqual([...manifest.optional_host_permissions].sort(), ['http://*/*', 'https://*/*'], 'other servers only after the person agrees, per address');
   assert.equal(manifest.content_security_policy, undefined, 'the strict MV3 default stays: no remote code, no eval');
   assert.equal(manifest.content_scripts, undefined, 'it never injects itself into pages you browse');
-  assert.ok(!manifest.permissions.includes('<all_urls>'));\n  assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
+  assert.ok(!manifest.permissions.includes('<all_urls>'));
+  assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
   assert.ok(manifest.options_ui.page && existsSync(path.join(EXT, manifest.options_ui.page)));
   assert.match(manifest.description, /does not|not inside/i, 'it says plainly that the engine is not in the extension');
 });
