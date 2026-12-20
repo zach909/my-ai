@@ -4236,3 +4236,121 @@ This pass examines inference architectures that treat internal reasoning as a dy
 - What equivalence conditions are strong enough to permit state-space reduction while preserving the future reasoning behavior that matters to answers?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AO. Thirty-sixth deep-ML pass: computational complexity, structural tractability, reductions, and proof-size reasoning
+
+This pass examines the intrinsic computational structure of reasoning problems: which problem families are tractable, which structural properties make difficult cases manageable, and how an AI can use reductions, certificates, and complexity bounds to choose valid inference procedures. The focus is the mathematical organization of inference problems, not hardware speed or training.
+
+### JI. Complexity as a property of reasoning problems
+
+**1285. Problem-class recognition.** Similarity: different reasoning tasks may be handled by one generic search procedure. Alternative: classify task structure by its formal problem class and select inference rules whose correctness and complexity assumptions match that class.
+
+**1286. Worst-case versus instance complexity.** Similarity: a problem's general difficulty may be used to predict the difficulty of every particular instance. Alternative: distinguish worst-case complexity from the structural properties of the current instance and avoid treating a hard problem class as proof that every case is hard.
+
+**1287. Average-case assumptions.** Similarity: typical-looking examples may be treated as evidence of typical-case tractability. Alternative: state the distribution over instances required by an average-case claim and distinguish it from an unsupported intuition about what inputs are common.
+
+**1288. Output-sensitive complexity.** Similarity: inference cost may be measured only against input size. Alternative: account for output size when a task must enumerate many valid answers, distinguishing unavoidable output cost from unnecessary search.
+
+**1289. Decision, search, and counting formulations.** Similarity: deciding whether a solution exists, finding one solution, and counting all solutions may be treated as the same task. Alternative: represent them as distinct computational problems with different guarantees and complexity properties.
+
+**1290. Complexity of verification versus discovery.** Similarity: a problem may be considered easy because a proposed answer is easy to check. Alternative: distinguish efficient certificate verification from the potentially much harder process of discovering a certificate.
+
+### JJ. Structural parameters and tractable subproblems
+
+**1291. Parameterized complexity.** Similarity: complexity may be expressed only as a function of total input size. Alternative: identify a meaningful structural parameter and analyze whether the problem is fixed-parameter tractable with respect to that parameter.
+
+**1292. Parameter selection semantics.** Similarity: any small input feature may be chosen as a complexity parameter. Alternative: require a parameter to correspond to a property that controls the difficult structure of the reasoning problem, and report when its value fails to remain small.
+
+**1293. Treewidth-guided reasoning.** Similarity: a relational problem may be searched as one undifferentiated graph. Alternative: use treewidth and tree decompositions to identify when a globally difficult relation structure admits tractable local dynamic programming.
+
+**1294. Pathwidth and sequential structure.** Similarity: tree-like and sequence-like structures may be grouped together. Alternative: distinguish pathwidth from treewidth and exploit narrow sequential decompositions when the dependency structure has a natural progression.
+
+**1295. Bounded-width constraint reasoning.** Similarity: constraint problems may be treated as equally difficult regardless of interaction structure. Alternative: characterize the width of the constraint graph or hypergraph and select exact propagation or dynamic-programming methods justified by that width.
+
+**1296. Structural parameter combinations.** Similarity: one parameter may be assumed to capture every source of difficulty. Alternative: represent interacting parameters, such as width plus domain size, and analyze whether tractability depends on one parameter alone or their combination.
+
+### JK. Reductions and problem transformation
+
+**1297. Many-one reductions.** Similarity: two tasks may be called equivalent because they appear conceptually similar. Alternative: define a transformation that maps instances of one problem to instances of another while preserving yes/no answers, and record its computational cost.
+
+**1298. Turing reductions.** Similarity: reductions may be assumed to require one direct transformed instance. Alternative: represent reductions that use an oracle for another problem through multiple queries, distinguishing this stronger form of access from a single mapping.
+
+**1299. Reduction direction integrity.** Similarity: a reduction relationship may be used without checking its direction. Alternative: track source and target problem orientation explicitly so that hardness evidence is not mistakenly interpreted as an algorithm for the harder problem.
+
+**1300. Approximation-preserving reductions.** Similarity: an exact reduction may be assumed to preserve approximation quality. Alternative: specify which reductions preserve approximation ratios or solution gaps and which support only exact decision equivalence.
+
+**1301. Parameter-preserving reductions.** Similarity: a reduction may be considered useful even when it makes the controlling parameter enormous. Alternative: track parameter growth and use only reductions whose parameter mapping preserves the tractability claim being made.
+
+**1302. Kernelization as semantic preprocessing.** Similarity: preprocessing may be treated as an informal simplification step. Alternative: define a smaller equivalent instance with a size bound in the parameter, preserving the original answer while making the reduced problem's guarantees explicit.
+
+### JL. Proof complexity and certificate structure
+
+**1303. Proof length as an inference measure.** Similarity: a proof may be judged only by whether it is valid. Alternative: represent proof size as a distinct property, because a valid conclusion may require an impractically large derivation under one proof system.
+
+**1304. Proof-system dependence.** Similarity: proof difficulty may be treated as an intrinsic property independent of representation. Alternative: record the proof system and inference rules, since the same proposition can have radically different proof lengths across systems.
+
+**1305. Certificate construction versus checking.** Similarity: a concise certificate may be treated as evidence that finding it is easy. Alternative: separate the complexity of constructing a witness from the complexity of validating it once supplied.
+
+**1306. Proof compression and expansion.** Similarity: a short proof may be assumed to remain short when expanded into explicit steps. Alternative: track compressed proof representations and the potentially large expansion needed for direct verification or explanation.
+
+**1307. Local proof-checking interfaces.** Similarity: every proof component may require the full global derivation to validate. Alternative: define local proof objects with explicit assumptions and conclusions, enabling independent checking and safe composition.
+
+**1308. Proof search branching structure.** Similarity: search complexity may be estimated only by depth. Alternative: characterize branching, forced steps, symmetry, and proof reuse so that inference strategy reflects the structure of the proof space.
+
+### JM. Approximation guarantees and hardness boundaries
+
+**1309. Approximation ratio semantics.** Similarity: an approximate answer may be labeled close without a formal bound. Alternative: attach a mathematically defined approximation ratio or additive error guarantee to the objective and state the conditions under which it holds.
+
+**1310. Additive versus multiplicative approximation.** Similarity: one generic error percentage may be used for every objective. Alternative: distinguish additive error from multiplicative ratio, especially when objective values can be near zero or change sign.
+
+**1311. Approximation hardness boundaries.** Similarity: a system may keep searching for a better approximation without recognizing a known barrier. Alternative: represent proven inapproximability thresholds and distinguish algorithmic failure from limits established under stated complexity assumptions.
+
+**1312. Exact islands inside hard problems.** Similarity: a problem classified as hard may be approximated everywhere. Alternative: identify restricted cases where exact solutions remain tractable, such as special graph classes, bounded parameters, or constrained input domains.
+
+**1313. Gap-preserving reasoning.** Similarity: two candidate solutions with close scores may be compared without considering the resolution required by the task. Alternative: represent objective gaps and determine whether an approximation guarantee is sufficient to distinguish the alternatives.
+
+**1314. Approximation composition.** Similarity: individually bounded approximations may be chained as though their combined error were unchanged. Alternative: derive how approximation errors compose across operations and retain the resulting end-to-end guarantee.
+
+### JN. Decomposition, modularity, and complexity interfaces
+
+**1315. Separator-based decomposition.** Similarity: a large relational problem may be divided into arbitrary pieces. Alternative: identify small separators whose removal splits the problem into components that can be solved conditionally and recombined through the separator state.
+
+**1316. Dynamic programming over decompositions.** Similarity: subproblem results may be cached without a formal interface. Alternative: define a state summary over each decomposition boundary that is sufficient to combine subproblem solutions exactly.
+
+**1317. Component independence verification.** Similarity: disconnected-looking subproblems may be solved independently based on surface structure. Alternative: verify that no hidden shared constraint or variable couples the components before composing their results.
+
+**1318. Complexity of interface summaries.** Similarity: decomposition may be considered beneficial whenever it creates smaller components. Alternative: account for the number and size of boundary states, since a small number of large interfaces can erase the benefit of decomposition.
+
+**1319. Reusable decomposition certificates.** Similarity: a structural decomposition may be recomputed for every related query. Alternative: retain a verifiable decomposition certificate and reuse it only while the underlying structural conditions remain valid.
+
+**1320. Complexity-aware method selection.** Similarity: one preferred inference algorithm may be used for every instance. Alternative: select among exact search, decomposition, parameterized algorithms, approximation, or explicit abstention based on proven structural conditions and the task's required guarantee.
+
+### JO. Additional candidate architecture combinations
+
+1. **Complexity-class-aware reasoner:** distinguishes decision, search, counting, verification, and output-sensitive formulations and selects procedures by formal problem structure.
+2. **Parameterized-structure engine:** identifies meaningful parameters, treewidth, pathwidth, constraint width, and parameter interactions to expose tractable instance families.
+3. **Reduction-aware problem compiler:** uses many-one, oracle, approximation-preserving, and parameter-preserving reductions with direction and cost tracking.
+4. **Proof-complexity reasoner:** models proof systems, certificate discovery, proof length, compressed derivations, and local proof verification.
+5. **Guaranteed-approximation engine:** carries additive and multiplicative bounds, recognizes hardness barriers, and composes approximation guarantees across operations.
+6. **Decomposition-driven inference architecture:** uses separators, boundary summaries, component-independence checks, and reusable structural certificates to solve large problems compositionally.
+
+### JP. New architecture tests
+
+1. **Problem-formulation test:** distinguish deciding existence, finding one witness, and counting all witnesses for the same underlying relation.
+2. **Verification-versus-discovery test:** provide an efficiently checkable certificate and verify that the system does not infer that certificate discovery is equally easy.
+3. **Parameterization test:** compare instances with equal total size but different values of a structurally meaningful parameter and verify that the complexity analysis reflects the difference.
+4. **Treewidth test:** solve a small relational problem using a supplied tree decomposition and verify that boundary summaries preserve exact results.
+5. **Reduction-direction test:** provide a reduction from problem A to problem B and verify that the system draws only the hardness or algorithmic implications justified by that direction.
+6. **Parameter-growth test:** apply a reduction that increases the parameter substantially and verify that it does not claim fixed-parameter tractability from the original parameter bound.
+7. **Proof-system test:** compare proof lengths under two distinct proof systems and verify that the model does not treat proof complexity as representation-independent.
+8. **Approximation-composition test:** chain two approximate operations and verify that the final error guarantee accounts for both stages.
+9. **Separator test:** decompose a graph problem across a separator and verify that independently solved components recombine to the same result as exact global solving.
+10. **Method-selection test:** present instances with different structural guarantees and verify that the architecture selects exact, parameterized, approximate, or unresolved outcomes according to the required guarantee.
+
+### JQ. Unknowns to investigate
+
+- Which structural parameters are most useful for a general-purpose AI because they recur across logical, relational, planning, and program-reasoning tasks?
+- How should a model represent complexity claims whose guarantees depend on unproven assumptions, keeping conditional results distinct from unconditional facts?
+- Can proof-size, decomposition-width, and approximation guarantees be combined into one method-selection framework without reducing fundamentally different guarantees to a misleading scalar score?
+
+These remain open research questions, not selected architecture decisions.
