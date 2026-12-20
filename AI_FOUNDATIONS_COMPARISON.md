@@ -2905,3 +2905,107 @@ This pass explores additional internal mechanisms: inference over continuously c
 
 These remain open research questions, not selected architecture decisions.
 
+## 1AC. Twenty-fourth deep-ML pass: belief revision, typed resources, information flow, and abstraction refinement
+
+This pass examines how an inference system should revise beliefs when premises change, reason about resources and permissions as part of meaning, control the flow of information between contexts, and refine abstractions when they hide distinctions needed for a correct conclusion.
+
+### FK. Belief revision and nonmonotonic inference
+
+**859. Belief revision versus belief addition.** Similarity: new information may simply be appended to the knowledge state. Alternative: distinguish adding a compatible belief from revising an existing belief when both cannot remain accepted, and record which prior commitments were displaced.
+
+**860. Minimal-change revision.** Similarity: a contradiction may trigger broad rebuilding of the knowledge base. Alternative: revise the smallest set of dependent commitments necessary to restore consistency, while retaining unaffected beliefs and their provenance.
+
+**861. Retraction with dependency closure.** Similarity: removing one assertion may delete only that record. Alternative: identify conclusions that depended on the retracted assertion and mark them unsupported or recompute them, without deleting conclusions that have independent support.
+
+**862. Defeasible rules and exceptions.** Similarity: general rules may be treated as universally valid once stored. Alternative: represent defeasible rules as normally applicable defaults that can be defeated by more specific evidence, preserving the exception and the reason it overrides the default.
+
+**863. Priority among conflicting defaults.** Similarity: conflicting defaults may be resolved by whichever rule is encountered first. Alternative: represent explicit specificity, authority, and context priorities, and retain unresolved conflicts when no justified priority determines the winner.
+
+**864. Belief-state versioning.** Similarity: the current accepted knowledge may overwrite its earlier state. Alternative: maintain versioned belief states so an inference can be reconstructed under the assumptions and accepted claims that existed at the time.
+
+### FL. Typed resources, ownership, and permissions
+
+**865. Linear resource semantics.** Similarity: every object or capability may be freely copied and reused in reasoning. Alternative: mark resources that must be consumed exactly once, such as a unique authorization token or one-time commitment, and reject derivations that duplicate or discard them improperly.
+
+**866. Affine resource semantics.** Similarity: resources may either be reusable or strictly single-use. Alternative: support resources that may be used at most once but can remain unused, distinguishing them from both unrestricted and exactly-once resources.
+
+**867. Ownership transfer as a state change.** Similarity: ownership may be represented as a static relation. Alternative: model transfer as an event with preconditions, authorization, prior owner, new owner, and resulting state, preventing simultaneous incompatible ownership claims.
+
+**868. Borrowing and temporary access.** Similarity: access may be treated as equivalent to ownership. Alternative: represent temporary borrowing with scope, permitted operations, expiry, and return conditions, while preserving the owner's underlying claim.
+
+**869. Capability-scoped reasoning.** Similarity: a reasoner may assume that because an action is technically possible, it is permitted. Alternative: bind each proposed operation to an explicit capability and scope, distinguishing knowledge of an action from authorization to perform it.
+
+**870. Permission revocation propagation.** Similarity: revoking a permission may affect only future action requests. Alternative: trace active tasks and derived capabilities that rely on the permission, then suspend or invalidate affected operations without disturbing unrelated work.
+
+### FM. Information-flow boundaries and context isolation
+
+**871. Information-flow labels.** Similarity: stored facts may be treated as equally shareable once known. Alternative: attach source and handling labels to information and enforce which contexts, tasks, or outputs may receive it.
+
+**872. Noninterference between isolated contexts.** Similarity: separate workspaces may be assumed independent because they have different names. Alternative: define which information flows are permitted and test whether changes in a restricted context can influence an output in a context that must remain isolated.
+
+**873. Controlled declassification.** Similarity: information may either remain private or be shared in full. Alternative: permit an explicit transformation that releases only an approved summary or property, preserving the distinction between authorized disclosure and accidental leakage.
+
+**874. Derived-information taint.** Similarity: a transformed or summarized fact may lose the restrictions of its source. Alternative: propagate information-flow labels through derivations so paraphrases, aggregates, and inferred attributes retain applicable restrictions.
+
+**875. Cross-context identity separation.** Similarity: matching names or identifiers may cause records from separate contexts to be merged. Alternative: require evidence and authorization for identity linkage, maintaining separate entities when cross-context equivalence is not established.
+
+**876. Output-channel policy checking.** Similarity: policy may be checked only when information is first stored. Alternative: evaluate the destination and audience at release time, because a fact permitted in one internal context may be impermissible in another output channel.
+
+### FN. Abstraction refinement and precision control
+
+**877. Counterexample-guided abstraction refinement.** Similarity: an abstract model may be made more detailed whenever it seems insufficient. Alternative: refine only after a concrete counterexample shows that the abstraction merged states whose distinction changes a conclusion.
+
+**878. Spurious counterexample detection.** Similarity: every abstract counterexample may be treated as a real failure. Alternative: check whether the counterexample corresponds to a realizable concrete state sequence; if not, refine the abstraction rather than changing the underlying model.
+
+**879. Predicate discovery for refinement.** Similarity: refinement may add arbitrary detail to separate two cases. Alternative: identify the smallest meaningful predicate or relation that distinguishes the conflicting cases and incorporate that distinction into the abstract state.
+
+**880. Precision budget by consequence.** Similarity: every representation may use the same level of detail. Alternative: preserve finer distinctions where they can change a high-consequence conclusion and use coarser abstractions where differences are decision-irrelevant.
+
+**881. Abstraction soundness contracts.** Similarity: an abstract representation may be trusted because it has worked on prior examples. Alternative: declare which concrete properties the abstraction preserves and refuse conclusions that require properties outside that guarantee.
+
+**882. Refinement termination criteria.** Similarity: repeated refinement may continue indefinitely or stop after a fixed number of changes. Alternative: define progress measures, resource bounds, and an explicit unresolved result when no adequate abstraction is found within those limits.
+
+### FO. Semantic grounding through affordances and constraints
+
+**883. Affordance as a relation among agent, object, and conditions.** Similarity: an object may have a fixed list of possible actions. Alternative: represent an affordance as conditional on the object's state, the acting agent's capabilities, surrounding conditions, and the intended outcome.
+
+**884. Capability versus affordance.** Similarity: an available action may be confused with an action an agent can perform. Alternative: distinguish what the environment makes possible from what a particular agent is physically, cognitively, and permissibly able to do.
+
+**885. Functional role under changed conditions.** Similarity: an object's function may be stored as a permanent label. Alternative: represent function as a role supported by structure and context, allowing the same object to serve different functions without changing its physical identity.
+
+**886. Constraint-based affordance verification.** Similarity: an action may be considered possible because it is linguistically plausible. Alternative: test the action against geometry, physical constraints, agent capability, and environmental conditions before treating it as executable.
+
+**887. Failed affordance as evidence.** Similarity: an unsuccessful action may be recorded only as a failed attempt. Alternative: use the failure to update the specific capability or environmental constraint implicated, without generalizing beyond the evidence.
+
+**888. Affordance transfer boundary.** Similarity: an action learned for one object may be transferred to another based on appearance. Alternative: transfer only when the relevant functional structure and operating conditions correspond, and retain uncertainty where hidden physical differences matter.
+
+### FP. Additional candidate architecture combinations
+
+1. **Versioned belief-revision engine:** supports minimal-change updates, defeasible rules, explicit priorities, retraction, and historical reconstruction of accepted knowledge.
+2. **Typed resource-and-capability reasoner:** models linear and affine resources, ownership, borrowing, authorization, and permission revocation as semantic state.
+3. **Information-flow inference system:** propagates handling labels through derivations and enforces isolation, controlled disclosure, and destination-aware output checks.
+4. **Counterexample-guided abstraction engine:** refines representations only when concrete counterexamples expose a decision-relevant loss of distinction.
+5. **Affordance-grounded action model:** evaluates possible actions through agent capabilities, object state, environmental constraints, and functional roles.
+6. **Unified state-integrity architecture:** combines versioned beliefs, resource ownership, information-flow labels, and abstraction contracts so each inference carries its relevant validity conditions.
+
+### FQ. New architecture tests
+
+1. **Minimal-revision test:** introduce one conflicting fact and verify that only the necessary dependent beliefs are revised.
+2. **Retraction test:** remove a premise and invalidate conclusions that rely solely on it while retaining independently supported conclusions.
+3. **Default-exception test:** apply a general default, then introduce a more specific exception and verify that the exception defeats only the appropriate conclusion.
+4. **Linear-resource test:** reject a derivation that uses a single-use resource twice.
+5. **Ownership-transfer test:** prevent two incompatible owners from being asserted after a completed transfer.
+6. **Information-flow test:** ensure a restricted source fact cannot influence a protected output through an indirect summary.
+7. **Context-isolation test:** change information in one isolated workspace and verify that a prohibited workspace's outputs remain unchanged.
+8. **Abstraction-refinement test:** detect a spurious abstract counterexample and refine only the predicate needed to distinguish the concrete cases.
+9. **Affordance test:** distinguish an action that is possible for the environment from one that the current agent is capable and authorized to perform.
+10. **Affordance-transfer test:** refuse to transfer an action to a visually similar object when its functional constraints differ.
+
+### FR. Unknowns to investigate
+
+- How can belief revision minimize unnecessary change when multiple inconsistent claims have independent provenance and different degrees of defeasibility?
+- What formal information-flow model can preserve useful cross-context abstraction while preventing restricted source details from leaking through derived conclusions?
+- How can an AI discover the right abstraction predicates automatically while guaranteeing that refinement preserves every property required by the current decision?
+
+These remain open research questions, not selected architecture decisions.
+
