@@ -6910,3 +6910,217 @@ This pass examines another family of alternatives for OneBrain: computation that
 - What combination of local dynamics, explicit symbolic verification, and source provenance provides the best balance of flexibility and reliability?
 
 These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
+
+## 1BF. Fifty-third deep-ML pass: kernelized representations, implicit feature spaces, and function-space inference
+
+This pass investigates models that reason through similarity functions and operations over spaces of functions, rather than requiring every concept to be stored as an explicit finite feature vector. The central question is whether OneBrain can use implicit representations to compare, compose, transform, and verify meanings while retaining interpretable interfaces. This is about inference architecture and representation semantics, not training procedures.
+
+### QA. Kernel functions as representational primitives
+
+**2257. Similarity as an operator:** represent a comparison between two inputs through a defined function whose behavior is part of the model's semantics.
+**2258. Positive-definite similarity:** require a similarity function to satisfy the mathematical conditions needed for a valid inner-product interpretation when that interpretation is used.
+**2259. Kernel-induced geometry:** let the chosen comparison function define the geometry in which concepts are considered near or far.
+**2260. Multiple semantic kernels:** maintain separate comparison functions for identity, function, context, cause, and other relation types instead of collapsing them into one similarity score.
+**2261. Context-conditioned kernels:** change the comparison function according to an explicitly represented context while retaining the context used for each result.
+**2262. Asymmetric relation handling:** distinguish symmetric similarity from directed relations such as causes, enables, precedes, or refers-to.
+**2263. Kernel composition:** combine comparison functions through declared sum, product, or other valid composition operations, preserving the meaning of each component.
+**2264. Kernel normalization:** distinguish raw similarity magnitude from normalized similarity and document what information normalization removes.
+**2265. Similarity calibration:** map a kernel score to a task-specific interpretation only after validating what the score means for that task.
+**2266. Kernel semantics registry:** store each comparison function's domain, assumptions, invariants, and intended interpretation so scores from incompatible kernels are not compared blindly.
+
+### QB. Implicit feature spaces and concept representation
+
+**2267. Implicit feature representation:** represent a concept through its comparisons with other objects without explicitly constructing every feature coordinate.
+**2268. Feature-space identity:** distinguish two objects that share a current similarity profile but differ under a comparison not yet included in the representation.
+**2269. Kernel sections as concept probes:** use the comparison of an input against a selected reference object as a measurable semantic probe.
+**2270. Reference-set dependence:** record which reference objects define an implicit representation and detect when changing that set changes conclusions.
+**2271. Reference-set expansion:** add a new reference object when it reveals a distinction that the existing probes cannot express.
+**2272. Reference-set minimization:** remove redundant probes only when task-relevant distinctions and reconstruction guarantees remain intact.
+**2273. Implicit coordinate interpretation:** avoid treating a kernel score as a literal feature value unless a valid interpretation has been established.
+**2274. Feature-space equivalence:** identify when two different explicit or implicit encodings preserve the same relevant pairwise relations.
+**2275. Nonlinear concept separation:** use a nonlinear comparison geometry to distinguish concepts that overlap under a simpler representation.
+**2276. Preimage ambiguity:** report when a point in an implicit feature space does not map uniquely to an understandable input-space object.
+
+### QC. Kernel mean embeddings and distributions
+
+**2277. Distribution-as-embedding:** represent a set or probability distribution by its expected comparison against reference functions.
+**2278. Set-level semantic comparison:** compare groups of examples or evidence collections without reducing them to one arbitrary representative.
+**2279. Characteristic-kernel distinction:** determine whether the selected comparison function can distinguish all distributions in the relevant class.
+**2280. Distribution identity limits:** state when two distinct distributions may share the same embedding under the selected kernel.
+**2281. Evidence-collection embeddings:** summarize a body of evidence as a distributional object while retaining links to the individual sources.
+**2282. Mixture decomposition:** represent a distribution as weighted semantic components and test whether those components can be recovered.
+**2283. Conditional distribution embeddings:** represent how an outcome distribution changes under a condition, query, or context.
+**2284. Distribution shift detection:** compare current evidence distributions with previously observed ones without assuming every difference means a factual contradiction.
+**2285. Embedding uncertainty:** distinguish uncertainty in the underlying distribution from uncertainty caused by a limited or biased sample.
+**2286. Distribution witness explanations:** identify comparison functions that most strongly distinguish two evidence collections.
+
+### QD. Maximum mean discrepancy and witness-based comparison
+
+**2287. Distribution discrepancy:** use a function-space distance to compare evidence distributions rather than comparing only their averages or individual samples.
+**2288. Witness-function explanation:** expose which regions or properties of the represented space contribute most to a distributional difference.
+**2289. Local discrepancy maps:** locate where two evidence collections differ instead of reporting only one global discrepancy value.
+**2290. Task-weighted discrepancy:** weight differences according to the current reasoning task while preserving the unweighted comparison for audit.
+**2291. Conditional discrepancy:** compare distributions within matched contexts so unrelated context mixtures do not create misleading differences.
+**2292. Subgroup discrepancy:** inspect whether a global match hides important disagreement in a particular subgroup or region.
+**2293. Discrepancy decomposition:** separate differences caused by location, spread, multimodality, or other supported distributional properties.
+**2294. Discrepancy thresholds:** define decision thresholds using task consequences and validation rather than treating every nonzero distance as meaningful.
+**2295. Discrepancy provenance:** trace each detected difference to the evidence samples and comparison functions that produced it.
+**2296. Contradiction versus shift:** distinguish evidence that conflicts about the same claim from evidence drawn from a genuinely different population or context.
+
+### QE. Conditional embeddings and relational inference
+
+**2297. Conditional operator representation:** represent a relationship between an input condition and an expected output distribution as an operator in a function space.
+**2298. Context-to-outcome mapping:** compare alternative outcome mappings under different contexts without flattening context into an unexamined feature.
+**2299. Relational conditional embeddings:** encode directed relations through conditional operators rather than symmetric similarity alone.
+**2300. Multi-step conditional composition:** compose conditional mappings across successive relations and preserve the assumptions at each step.
+**2301. Conditional independence probes:** test whether an additional variable changes the represented conditional relationship.
+**2302. Intervention distinction:** distinguish observational conditioning from an intervention that changes the causal system.
+**2303. Operator uncertainty:** represent uncertainty about the conditional mapping separately from uncertainty about a particular outcome.
+**2304. Conditional support limits:** detect when a query asks about a condition outside the evidence support of the represented mapping.
+**2305. Counterfactual operator comparison:** compare alternative conditional mappings while making explicit which background assumptions are held fixed.
+**2306. Relational explanation:** translate an operator-based result into a trace of input condition, transformation, and supported output.
+
+### QF. Operator-valued kernels and structured outputs
+
+**2307. Structured-output kernels:** compare outputs that are graphs, sequences, distributions, programs, or typed records rather than plain scalar labels.
+**2308. Operator-valued similarity:** let a comparison return a structured transformation or matrix-valued relation when scalar similarity discards necessary information.
+**2309. Typed output spaces:** preserve output type and valid-operation constraints during kernelized inference.
+**2310. Graph-valued comparison:** compare structured relational objects while accounting for node roles, edge directions, and graph-level context.
+**2311. Sequence-valued comparison:** compare ordered outputs with explicit treatment of alignment, order, and repeated elements.
+**2312. Set-valued output comparison:** compare outputs where order is irrelevant but membership and multiplicity may matter.
+**2313. Function-valued output comparison:** compare candidate functions by their behavior over declared input regions.
+**2314. Program-behavior kernels:** compare programs by observable behavior under specified conditions instead of source-text resemblance alone.
+**2315. Structured uncertainty:** retain uncertainty over individual output components rather than compressing a structured result into one confidence score.
+**2316. Output-structure preservation:** verify that a kernelized transformation has not silently changed required output invariants.
+
+### QG. Compositional kernels and relational algebra
+
+**2317. Component-wise semantic kernels:** assign comparison functions to parts of a compound object and compose them according to the object's structure.
+**2318. Role-sensitive composition:** distinguish the same component when it occupies different semantic roles.
+**2319. Binding-aware comparison:** prevent two expressions from appearing equivalent merely because their variable names or surface forms resemble one another.
+**2320. Order-aware composition:** preserve order for sequences and operations while allowing order-insensitive comparison for sets where appropriate.
+**2321. Tree-structured kernels:** compare hierarchical expressions by recursively comparing corresponding branches and their relations.
+**2322. Graph-structured kernels:** compare relational structures while handling cycles, shared substructures, and node identity explicitly.
+**2323. Composition-depth effects:** detect when repeated composition makes scores too diffuse or causes unrelated structures to appear similar.
+**2324. Component attribution:** report which substructures contribute to a compound similarity or discrepancy.
+**2325. Algebraic compatibility:** check that the chosen kernel composition respects the algebraic properties assumed by downstream reasoning.
+**2326. Compositional counterexamples:** preserve examples where two locally similar components produce globally different meanings because their composition differs.
+
+### QH. Kernel geometry, manifolds, and semantic neighborhoods
+
+**2327. Local geometry estimation:** infer local neighborhood structure from comparison functions without assuming one global Euclidean geometry.
+**2328. Manifold-aware similarity:** distinguish proximity along a meaningful semantic manifold from straight-line proximity in an ambient representation.
+**2329. Geodesic semantic comparison:** compare concepts through paths constrained to the represented manifold when direct distance is misleading.
+**2330. Curvature-sensitive neighborhoods:** detect regions where local geometry changes and adjust neighborhood interpretation accordingly.
+**2331. Disconnected semantic regions:** preserve separate components when no supported path connects their meanings.
+**2332. Neighborhood overlap tests:** determine whether two local neighborhoods share meaningful structure or only incidental nearby points.
+**2333. Density-aware similarity:** distinguish a close match in a crowded region from a close match in a sparse region.
+**2334. Boundary ambiguity:** report when an input lies near multiple semantic regions and no unique neighborhood assignment is justified.
+**2335. Geometry-preserving transformations:** allow representation changes only when declared distances, relations, or invariants remain preserved.
+**2336. Geometry-to-symbol interface:** convert geometric neighborhood results into symbolic relations only under explicit interpretation rules.
+
+### QI. Kernel selection, alignment, and disagreement
+
+**2337. Task-specific kernel selection:** choose a comparison function according to the distinction the current task needs, not a universal similarity preference.
+**2338. Kernel disagreement:** preserve cases where different valid comparison functions rank the same candidates differently.
+**2339. Kernel selection explanation:** record why a particular comparison function was selected for a query.
+**2340. Kernel alignment diagnostics:** measure whether a comparison function agrees with independently specified semantic distinctions.
+**2341. Negative alignment cases:** retain examples where a kernel groups objects that the task requires to distinguish.
+**2342. Adaptive kernel mixtures:** combine several comparison functions with explicit weights and preserve the contribution of each.
+**2343. Context-dependent kernel mixtures:** change the mixture when task context changes, while recording the change and its rationale.
+**2344. Kernel conflict arbitration:** resolve disagreement using task semantics and evidence rather than averaging incompatible scores automatically.
+**2345. Kernel drift detection:** detect when a comparison function's behavior changes enough to invalidate earlier conclusions.
+**2346. Kernel fallback behavior:** define a safe alternative when no available comparison function is valid for the input domain.
+
+### QJ. Function-space inference and representer-style reasoning
+
+**2347. Function-valued hypotheses:** represent candidate explanations as functions over possible inputs rather than isolated answers.
+**2348. Query-point evaluation:** evaluate a candidate explanation at the specific conditions relevant to a question.
+**2349. Function agreement regions:** identify where competing hypotheses make the same predictions and where their consequences differ.
+**2350. Functional uncertainty:** represent uncertainty over the candidate function itself rather than only uncertainty at one queried point.
+**2351. Sparse witness sets:** use a small set of strategically selected evaluations to distinguish candidate functions.
+**2352. Adaptive witness selection:** choose the next evaluation where competing functions disagree most on a consequential question.
+**2353. Out-of-domain warning:** detect when a function is being evaluated beyond the conditions supported by its representation.
+**2354. Functional equivalence under scope:** treat two functions as equivalent only over a declared domain and tolerance.
+**2355. Counterexample-guided function refinement:** use a verified counterexample to revise a candidate function while preserving earlier valid constraints.
+**2356. Function explanation traces:** report the conditions and component operations responsible for a function's output.
+
+### QK. Information-preserving interfaces and practical kernel reasoning
+
+**2357. Kernel-to-symbolic handoff:** pass a similarity result to symbolic reasoning with its kernel identity, reference set, domain, and provenance.
+**2358. Similarity-evidence separation:** keep a similarity score distinct from evidence that two claims are factually identical.
+**2359. Reference-set versioning:** bind every result to the exact reference set used to calculate it.
+**2360. Kernel-domain validation:** reject inputs outside the declared domain instead of returning plausible-looking scores.
+**2361. Approximation disclosure:** label approximate kernel computations and expose the approximation method and known limitations.
+**2362. Score comparability checks:** prohibit direct ranking across scores from incompatible kernels or differently normalized domains.
+**2363. Evidence-backed nearest neighbors:** require source and context checks before a nearest neighbor can support a factual answer.
+**2364. Similarity abstention:** abstain when candidate rankings are unstable, tied, or unsupported by task-relevant evidence.
+**2365. Kernel result caching semantics:** reuse a prior comparison only when its inputs, kernel version, context, and reference set match.
+**2366. Auditable kernel inference:** preserve enough information to reproduce a result and inspect the exact comparisons that influenced it.
+
+### QL. Failure modes, safeguards, and architecture-level evaluation
+
+**2367. Similarity-is-not-truth safeguard:** test that high similarity alone never establishes factual truth, causal connection, or identity.
+**2368. Kernel misspecification detection:** identify when a comparison function encodes the wrong distinction for the current task.
+**2369. Reference leakage test:** ensure evaluation references do not accidentally contain the answer or reveal the target label.
+**2370. Distribution-collapse detection:** detect when distinct evidence collections become indistinguishable under the chosen embedding.
+**2371. Conditional-support test:** verify that unsupported conditions trigger a warning rather than an unjustified extrapolation.
+**2372. Structured-output integrity test:** confirm that graph, sequence, and typed output structure survives comparison and transformation.
+**2373. Geometry distortion test:** compare neighborhood and path relations before and after a representation transformation.
+**2374. Kernel disagreement benchmark:** construct tasks where distinct kernels intentionally disagree and verify that the system exposes the conflict.
+**2375. Reproducibility test:** recompute stored comparisons from their recorded inputs, kernel version, and reference set.
+**2376. End-to-end semantic audit:** test whether a final answer can be traced from the original evidence through kernel comparisons to symbolic interpretation.
+
+### QM. Alternative architecture plans for OneBrain
+
+1. **Multi-kernel semantic engine:** maintain specialized comparison functions for identity, role, context, causality, and structure, selecting them according to task semantics.
+2. **Implicit concept space:** represent concepts through reference comparisons and add or remove reference probes under explicit distinction-preservation tests.
+3. **Distributional evidence memory:** represent evidence collections as kernel mean embeddings while retaining source-level records and distribution-shift diagnostics.
+4. **Witness-based discrepancy reasoner:** explain differences between competing evidence collections through witness functions and localized discrepancy maps.
+5. **Conditional relation engine:** encode context-to-outcome mappings as operators and distinguish observation, conditioning, and intervention.
+6. **Structured-output kernel system:** compare graphs, sequences, sets, functions, and programs without discarding their structural invariants.
+7. **Compositional kernel interpreter:** build compound semantic comparisons from role-aware component kernels and provide component attribution.
+8. **Manifold-aware concept navigator:** use local geometry and supported paths to navigate semantic neighborhoods without assuming one global metric.
+9. **Kernel disagreement council:** preserve and adjudicate conflicting similarity functions using explicit task requirements and evidence.
+10. **Function-space hypothesis engine:** store candidate explanations as functions and select informative evaluation points to distinguish them.
+11. **Verified similarity bridge:** connect implicit comparisons to symbolic reasoning through typed, provenance-bearing, domain-checked interfaces.
+12. **Auditable kernel inference core:** make every comparison reproducible, versioned, scoped, and incapable of silently becoming a factual assertion.
+
+### QN. Tests and research questions
+
+1. **Kernel validity test:** verify the mathematical validity conditions required by each kernel's claimed interpretation.
+2. **Reference-set sensitivity test:** change the reference set and measure which concept relations change.
+3. **Distribution identity test:** construct distinct distributions and test whether the selected embedding can distinguish them.
+4. **Witness localization test:** verify that a discrepancy explanation identifies the regions responsible for the difference.
+5. **Conditional-shift test:** change context while holding other variables fixed and verify that the conditional representation responds appropriately.
+6. **Intervention distinction test:** compare observational conditioning with an explicit intervention and ensure the system does not conflate them.
+7. **Structured-output test:** compare graphs and sequences with similar elements but different structure and verify that the difference remains visible.
+8. **Compositional role test:** swap component roles and verify that role-sensitive similarity changes as expected.
+9. **Manifold-path test:** compare ambient distance with supported path distance in a curved or disconnected semantic space.
+10. **Kernel disagreement test:** present conflicting rankings from valid kernels and verify that the system reports rather than hides the disagreement.
+11. **Out-of-domain test:** query a conditional or function-space model outside its supported domain and verify an explicit warning or abstention.
+12. **Similarity-to-truth guard test:** supply highly similar but factually incompatible examples and verify that similarity is not treated as proof.
+13. **Approximation audit test:** compare approximate results with exact results on a tractable subset and expose material deviations.
+14. **Cache validity test:** change one input, context, kernel version, or reference set and verify that an incompatible cached result is not reused.
+15. **Provenance reconstruction test:** reproduce a result using only its stored inputs, kernel identity, and reference-set version.
+16. **Negative-example retention test:** ensure examples that expose a kernel's semantic weakness remain available to future audits.
+17. **Adaptive witness test:** verify that selected evaluations maximally distinguish candidate functions on task-relevant conditions.
+18. **Score calibration test:** test whether score interpretations remain valid across different contexts and distributions.
+19. **Semantic interface test:** verify that symbolic consumers receive the kernel's domain, assumptions, uncertainty, and source provenance.
+20. **End-to-end comparison test:** compare the kernelized architecture with a transparent baseline on the same reasoning tasks, measuring correctness, calibration, explanation quality, and failure detection.
+
+Research questions:
+- Which semantic distinctions benefit from implicit function-space representations, and which require explicit symbolic structure?
+- What is the smallest reference set that preserves the distinctions OneBrain needs across changing contexts?
+- Which kernels are characteristic or otherwise sufficiently discriminative for the evidence distributions being represented?
+- How should OneBrain choose between multiple kernels when they encode different legitimate notions of similarity?
+- Can witness functions produce explanations that are understandable and faithful to the actual distributional difference?
+- How can conditional embeddings preserve the distinction between observation, conditioning, and intervention?
+- Which structured-output kernels preserve the invariants needed for graphs, programs, sequences, and typed relations?
+- When does manifold-aware geometry improve reasoning, and when does it introduce unjustified assumptions about semantic distance?
+- How should function-space hypotheses represent uncertainty and unsupported extrapolation?
+- What guarantees are needed before a similarity result can influence a factual or causal conclusion?
+- How should approximate implicit representations expose their error and preserve reproducibility?
+- Which combination of kernelized comparison, explicit relational reasoning, and provenance produces the most reliable architecture?
+
+These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
