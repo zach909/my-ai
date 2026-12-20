@@ -493,3 +493,117 @@ The individual flags above can be assembled into distinct model designs. These a
 8. Treat every candidate as an experiment. Keep successful components and reject components that do not improve measured results.
 
 **Leading architecture hypothesis:** A file-backed relationship engine with learned query interpretation, temporary reasoning structures, exact deterministic operations, and evidence-gated answer construction could provide a capable chatbot without a persistent internal world map. This is a testable design hypothesis, not a claim that it already matches a large language model.
+
+
+## 1G. Second deep-ML pass: additional internal mechanisms and alternatives
+
+This second pass adds distinct model-level questions beyond the first 72. It continues to exclude training procedures, datasets used for training, hardware, deployment, and application plumbing. These are architectural candidates, not claims that conventional models all use the same mechanism.
+
+### L. Binding, variables, and structured composition
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 73 | Bind a property to the correct object | Distributed feature binding in hidden states | **Explicit subject-property slots** | Store each property with the identity of the object it describes. A property cannot migrate to another object merely because both appear in the same context. |
+| 74 | Distinguish two similar objects in one scene or sentence | Contextual representations and positional information | **Instance handles** | Assign temporary handles such as object-A and object-B, then attach every observation and relation to a handle. |
+| 75 | Represent variables such as “someone,” “something,” or “the same person” | Latent contextual features | **Typed variable records** | Represent an unresolved variable with a type, constraints, and a binding state. Resolve it only when evidence identifies a matching record. |
+| 76 | Track who did what to whom | Sequence-sensitive representations | **Role-labelled event records** | Represent an event with explicit agent, action, recipient, object, time, and conditions. Keep grammatical roles distinct from word order. |
+| 77 | Represent nested structures | Deep hidden layers or recursive sequence patterns | **Recursive containers** | Allow records to contain other records with typed boundaries. Apply the same operations at each level without flattening the structure into an ambiguous sequence. |
+| 78 | Reuse a subexpression or subproblem | Repeated computation or latent reuse | **Named intermediate results** | Give each computed sub-result an identifier and reuse it while its inputs remain unchanged. Invalidate it when a dependency changes. |
+| 79 | Represent references such as “it,” “they,” or “the former” | Contextual coreference representations | **Explicit reference resolution** | Search recent dialogue and task records for candidates matching number, type, recency, and semantic role. Ask when multiple candidates remain plausible. |
+| 80 | Preserve scope in statements such as “not all,” “only,” or “unless” | Learned semantic composition | **Scope-aware operators** | Parse logical operators into explicit nested conditions and test their scope. Do not treat negation or quantifiers as ordinary keywords. |
+
+### M. Operators, rules, and reusable procedures
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 81 | Apply an operation to information | Learned transformations in neural layers | **Typed operation library** | Define operations with accepted input types, output types, preconditions, and failure results. Compose operations only when their interfaces match. |
+| 82 | Learn or represent a reusable procedure | Distributed patterns in parameters or generated plans | **Procedure records** | Store a procedure as named steps with required inputs, expected outputs, and applicability conditions. Execute it against new records and report where it does not fit. |
+| 83 | Handle recursive definitions | Repeated learned transformations | **Bounded recursion engine** | Permit a procedure to call itself on a smaller subproblem, with explicit depth, progress, and cycle limits. |
+| 84 | Choose between alternative rules | Learned gating or latent competition | **Condition-first rule selection** | Evaluate each rule's stated preconditions, then compare only rules whose conditions match. Keep unresolved conflicts visible. |
+| 85 | Represent exceptions and overrides | Context-dependent activations | **Specificity-ordered rules** | Apply the most specific valid rule, while recording which general rule it overrides and why. |
+| 86 | Reuse knowledge in a new domain | Abstract features and transfer representations | **Parameterised procedure transfer** | Reuse a procedure by mapping its named inputs to the new domain's records. Require compatible types and conditions instead of assuming surface similarity is enough. |
+| 87 | Compose several operations safely | Sequential neural computation | **Validated operation pipeline** | Check every operation's output contract before passing it to the next step. Stop at the first invalid result and preserve the error location. |
+| 88 | Represent a procedure that can branch | Learned policy or generated control flow | **Explicit decision nodes** | Use condition nodes with labelled outcomes. Keep the selected branch and the evidence for that selection in the task trace. |
+
+### N. Search, retrieval, and addressing
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 89 | Find information by content | Vector similarity or learned retrieval | **Multi-key file index** | Index exact terms, aliases, types, dates, and relation fields separately. Combine index hits according to the question rather than relying on one embedding score. |
+| 90 | Find information when wording differs | Semantic embeddings | **Alias and transformation lookup** | Resolve known aliases, paraphrase patterns, spelling variants, and unit conversions into canonical search keys; retain the original query to detect ambiguity. |
+| 91 | Search across many linked records | Vector search or graph traversal | **Progressive retrieval frontier** | Keep a frontier of unexamined candidate records. Expand the frontier only from records that answer a missing part of the query. |
+| 92 | Avoid repeatedly inspecting the same information | Attention patterns or retrieval caching | **Visited-record ledger** | Track inspected record IDs and why they were inspected. Revisit only if new evidence changes the query or invalidates a previous result. |
+| 93 | Choose between broad and narrow retrieval | Learned retrieval scoring | **Question-specific retrieval policy** | Use broad retrieval for exploratory questions and strict filters for exact questions. Make the policy depend on the requested answer type. |
+| 94 | Detect when retrieval is incomplete | Implicit confidence or reranking | **Coverage checklist** | Convert the question into required evidence slots and mark each slot as supported, conflicting, missing, or not applicable. |
+| 95 | Avoid duplicate evidence | Similarity-based deduplication | **Source-lineage deduplication** | Detect when multiple records repeat the same underlying source. Count independent origins rather than the number of copies. |
+| 96 | Retrieve a precise passage from a larger source | Long-context attention or chunk retrieval | **Hierarchical address lookup** | Locate a source, section, paragraph, and exact span through nested indices. Return the smallest sufficient passage with its source address. |
+
+### O. State transitions and internal dynamics
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 97 | Represent the current state of a task | Hidden-state vectors | **Explicit task-state record** | Store current goal, completed steps, pending steps, assumptions, and unresolved fields in named slots. |
+| 98 | Update state after a new event | Recurrent hidden-state update | **Event-sourced state** | Keep the event history and derive the current state by applying events in order. A correction adds a compensating event rather than erasing history. |
+| 99 | Distinguish a state from a transition | Temporal latent representation | **State-transition pair** | Store the before-state, triggering event, operation, and after-state separately. Test whether each transition is supported by the event. |
+| 100 | Detect an unexpected state change | Prediction error or surprise signal | **Expected-versus-observed diff** | Predict the fields expected to change, compare them with observed changes, and inspect only the differences. |
+| 101 | Maintain multiple possible futures | Probabilistic hidden states or beam hypotheses | **Scenario branches** | Create separate temporary branches for plausible outcomes, track assumptions on each, and remove a branch only when evidence or constraints rule it out. |
+| 102 | Return to a prior reasoning state | Checkpoints or recurrent context | **Task-state snapshots** | Save named snapshots of the temporary work table and restore one when a branch fails. Keep snapshots separate from durable knowledge. |
+| 103 | Detect a stalled reasoning process | Repeated hidden states or decoding limits | **No-progress detector** | Compare successive task states. If no required field changes and no new evidence arrives, stop, change strategy, or ask the user. |
+| 104 | Coordinate interacting processes | Shared latent state or learned communication | **Message-passing contracts** | Let independent processes exchange typed messages with sender, purpose, evidence, and expected response. Reject malformed or out-of-scope messages. |
+
+### P. Language understanding and generation without a single latent language space
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 105 | Identify the function of a sentence | Contextual token representations | **Intent-and-slot parse** | Extract the requested operation and its required arguments into a structured query. Preserve the original sentence for cases where parsing loses nuance. |
+| 106 | Distinguish a question, command, claim, and preference | Learned sequence classification | **Speech-act labels** | Assign one or more explicit dialogue-act labels and route each to the appropriate operation. Allow mixed acts such as a question plus a constraint. |
+| 107 | Understand negation and contrast | Contextual composition | **Polarity and contrast fields** | Attach positive, negative, contrast, and exception markers to the exact proposition they modify. |
+| 108 | Interpret idioms and figurative language | Learned linguistic patterns | **Literal-first interpretation with idiom records** | Try literal interpretation, then check known figurative patterns and context. Preserve ambiguity when both readings remain possible. |
+| 109 | Generate a natural response | Autoregressive decoding | **Content-first surface realisation** | Finalize supported answer content first, then render it using grammar, discourse, and style rules. Wording changes must not alter the underlying answer fields. |
+| 110 | Maintain a consistent conversational voice | Style-conditioned generation | **Separate style controller** | Store style constraints separately from factual content. Apply tone and length choices only during rendering. |
+| 111 | Adapt the amount of detail to the question | Learned response-length behavior | **Information-demand controller** | Estimate how many answer fields the question requires and render only that amount, with expansion available on request. |
+| 112 | Ask a useful clarification question | Learned dialogue policy | **Ambiguity-impact test** | Ask only when unresolved interpretations would materially change the answer or action. Otherwise state a safe assumption and proceed. |
+
+### Q. Mathematical, spatial, and constraint representations
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 113 | Perform exact arithmetic | Learned numerical patterns or specialized neural heads | **Exact arithmetic operator** | Route arithmetic to deterministic numeric operations with explicit precision and units. Treat the result as a calculation, not a language-model guess. |
+| 114 | Reason about spatial relations | Spatial embeddings or scene representations | **Coordinate and relation records** | Represent position, distance, direction, containment, and overlap with explicit coordinates or typed relations. |
+| 115 | Solve constraint problems | Learned representations or search policies | **Constraint satisfaction engine** | Express variables, domains, and constraints explicitly; eliminate impossible assignments and retain the reason each candidate was rejected. |
+| 116 | Handle units and dimensions | Learned numeric context | **Dimensional type checking** | Attach units to quantities and reject invalid operations such as adding incompatible dimensions. Convert units through explicit conversion rules. |
+| 117 | Compare quantities with tolerances | Approximate numerical representations | **Exact value plus tolerance interval** | Preserve the measured value and uncertainty interval separately. Make comparisons against the interval, not a rounded display value. |
+| 118 | Solve geometry or symbolic equations | Learned approximations or external symbolic solvers | **Composable symbolic operators** | Represent expressions as typed trees and apply algebraic transformations with validity conditions. Verify the final result by substitution. |
+
+### R. Identity, boundaries, and perspective
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 119 | Distinguish the model's knowledge from the user's beliefs | Implicit dialogue context | **Perspective-tagged claims** | Tag each claim with its holder: user-stated, assistant-inferred, source-reported, or independently observed. Never silently merge these perspectives. |
+| 120 | Distinguish truth from what a character or speaker believes | Contextual narrative representations | **Speaker-scoped belief records** | Store beliefs under the speaker or agent who holds them. Reason about mistaken beliefs without treating them as facts about the world. |
+| 121 | Track permissions and epistemic access within reasoning | Often handled outside the core model | **Access-scoped retrieval** | Each record carries an access scope. Retrieval and reasoning cannot use a record that the current process is not authorized to inspect. |
+| 122 | Distinguish the model's own prediction from an observation | Learned prediction and context representations | **Prediction/observation type separation** | Store predictions and observations in different record types. A prediction becomes an observation only after an actual measurement is recorded. |
+
+### S. Candidate combinations from this pass
+
+| Candidate | Internal design | What makes it different |
+|---|---|---|
+| Slot-and-operation engine | Typed records, variables, role binding, and validated operators | Meaning is manipulated through explicit slots and operations rather than a single distributed hidden representation. |
+| Event-sourced conversational engine | Dialogue events, task-state records, transitions, and temporary snapshots | Continuity comes from an inspectable event history rather than a persistent latent world state. |
+| Progressive retrieval reasoner | Multi-key indexing, a retrieval frontier, coverage checklist, and temporary operation graph | It searches only as far as needed to resolve the current question. |
+| Content-first language engine | Structured intent and answer fields followed by a separate language renderer | The wording generator cannot silently change facts or calculations. |
+| Perspective-aware evidence engine | Speaker-scoped claims, provenance, access scopes, and prediction/observation separation | It can reason about what different agents know or believe without collapsing all statements into one truth store. |
+| Exact-symbolic / flexible-matcher hybrid | Learned language matching plus typed symbolic operations and exact value handling | Flexible input interpretation is separated from operations that require exactness. |
+
+### Additional comparison rules
+
+1. Test object binding with multiple similar entities and pronouns that could refer to either one.
+2. Test nested conditions, negation, quantifiers, exceptions, and recursive procedures.
+3. Test retrieval with aliases, duplicate sources, long documents, and deliberately missing evidence.
+4. Test state restoration, failed branches, repeated states, and unexpected transitions.
+5. Test language rendering separately from answer correctness by holding structured answer fields constant while varying style.
+6. Test perspective errors using dialogue where a user, narrator, and source disagree.
+7. Test exact arithmetic, units, geometry, and constraints independently from language fluency.
+8. Require every candidate to expose its intermediate records and operation results sufficiently for independent inspection.
+
+**Second-pass leading hypothesis:** A typed, file-backed engine can use explicit variables, event records, validated operations, progressive retrieval, and temporary task state to perform substantial structured reasoning. A learned language matcher can remain at the input and output boundaries without becoming the permanent storage format for knowledge.
