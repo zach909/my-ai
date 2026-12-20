@@ -315,3 +315,25 @@ These are questions the user has not answered or selected an architecture for ye
 | Internal contradiction resolution | The mechanism for resolving conflicts between existing beliefs and new evidence remains unsolved. | Design a process that detects conflicts, evaluates evidence and provenance, and preserves the history of both claims. |
 
 **Rule:** When the user says “I don't know,” record the topic here as undecided. Do not convert it into a chosen flag. Explain the concept when useful, then let the user decide whether to adopt, reject, or modify an approach.
+
+
+## 1E. Chatbot architectures without a persistent world model
+
+The user wants to explore a chatbot whose intelligence does not depend on maintaining a permanent internal map of the world or a persistent concept graph. Knowledge can remain in files, while the model's computation finds and uses relevant information to answer the current message.
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| File-relationship answer engine | **Keep information in files and make the relationships between records the basis of answering.** The engine searches relevant connections and constructs an answer without requiring a permanent internal world model. | Define how relationships are represented, discovered, ranked, and traversed. Test multi-hop questions, conflicting records, missing information, and whether the answer can cite its supporting records. |
+| Question-to-answer engine | **Turn the user's message into a query, retrieve relevant information, and compute the best answer from the retrieved material.** | Test query interpretation, retrieval precision and recall, answer grounding, and the ability to say that the files do not contain enough information. |
+| Temporary reasoning structure | **Construct a temporary working structure only while answering a question, then discard it instead of retaining a permanent world map.** | Measure whether temporary structures support multi-step reasoning and whether discarding them avoids stale assumptions. Test follow-up questions that need prior conversation context separately from durable world knowledge. |
+| Pattern-matching response engine | **Match the current message and conversation against learned examples or response patterns, then select and combine useful matches without building a persistent concept map.** | Test novel wording, unfamiliar combinations, ambiguity, and adversarial examples. Measure whether the engine can answer beyond near-duplicate examples and avoid unsupported pattern completion. |
+| Hybrid file-and-temporary-reasoning engine | **Combine the file-relationship answer engine with temporary reasoning: keep durable knowledge in files, retrieve relevant relationships for each question, reason over them temporarily, and discard the temporary structure afterward.** | Compare against each component alone on multi-step questions, consistency across sessions, memory use, answer grounding, and generalization. This is a candidate architecture, not a final selection. |
+
+### Design distinction
+
+- A **persistent world model** stores an ongoing internal representation of entities, concepts, and how the world relates.
+- A **file-based knowledge store** retains source information and explicit record relationships without requiring the chatbot to maintain a continuously active world model.
+- A **temporary reasoning structure** is assembled for one task and discarded when that task is complete.
+- Conversation history may still be retained as dialogue context; that is distinct from maintaining a permanent model of the world.
+
+The preferred direction to investigate is the hybrid file-and-temporary-reasoning engine. Keep it as a proposal until it is compared with the other designs on the same tasks.
