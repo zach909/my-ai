@@ -8272,3 +8272,214 @@ This pass adds 120 new inference-architecture comparisons and 150 additional ful
 - Future comparison passes should prioritize new agent architecture similarities and new agent capability gaps. Do not continue adding generic hardware inventory entries.
 
 This section adds 110 agent-specific capability gaps as candidates for verification. It supersedes the previous broad hardware-centric scope for future comparisons; it does not erase the historical hardware audit already recorded above.
+
+## 1BJ — Full-Stack AI Agent Comparison Framework
+
+### Purpose and scope
+
+This section establishes a permanent, end-to-end comparison framework for OneBrain against other AI agents and agent platforms. The comparison covers the complete system: the intelligence inside the agent, the model and context interfaces, prompts, harness, tools, network, data, training and learning, runtime, safety, and user-facing product. It is not limited to the model or to the agent harness.
+
+The framework has two independent goals:
+
+1. Identify capabilities demonstrated by other agent systems that OneBrain does not yet demonstrate, with evidence and reproducible tests.
+2. Develop alternative OneBrain implementations that achieve the useful capability without automatically copying another system's architecture, dependencies, or trade-offs.
+
+A capability listed below is a comparison target, not a claim that every competing agent has it or that OneBrain definitively lacks it. Record implementation status as **verified**, **partially verified**, **not demonstrated**, **not applicable**, or **unknown**. Do not mark a capability complete from documentation alone when it requires working behavior.
+
+### The 20 comparison layers
+
+#### 1. Core intelligence and decision-making
+Compare reasoning, inference, decomposition, abstraction, uncertainty handling, causal reasoning, decision policies, goal selection, contradiction handling, self-correction, and the separation of facts from hypotheses.
+
+Candidate capability gaps to investigate: calibrated uncertainty; explicit evidence tracking; causal and counterfactual reasoning; independent verification; recognition of underspecified tasks; deciding when not to act; and detecting when additional reasoning is no longer useful.
+
+Potential OneBrain directions: explicit evidence-bearing state; competing candidate solutions; confidence derived from evidence and tests rather than fluent wording; bounded iterative reasoning; and a distinct verification process.
+
+#### 2. Model and internal architecture
+Compare transformer and non-transformer models, hybrid systems, symbolic and neural components, retrieval-based reasoning, state-space approaches, recurrent processing, structured representations, model routing, and model-independent agent interfaces.
+
+Candidate gaps: interchangeable model backends; capability-aware routing; model fallback; local model selection; structured internal state; and graceful operation when a preferred model is unavailable.
+
+Potential OneBrain directions: keep the agent contract independent of the inference engine; allow multiple internal reasoning mechanisms; and evaluate alternatives by task performance, latency, resource use, and reliability.
+
+#### 3. Context construction and compression
+Compare context-window management, context selection, summarization, compression, retrieval, truncation policies, context prioritization, source provenance, and preservation of critical instructions.
+
+Candidate gaps: relevance scoring; loss-aware compression; preservation of exact constraints; context conflict detection; context expiry; source-linked summaries; and recovery of omitted details.
+
+Potential OneBrain directions: a structured context ledger with provenance, priority, expiry, and reconstruction references; test whether compressed and full context produce equivalent task-relevant decisions.
+
+#### 4. Prompts and instruction systems
+Compare system, developer, user, and tool instructions; prompt templates; prompt libraries; prompt routing; prompt composition; dynamic instruction selection; prompt versioning; prompt testing; and defense against conflicting or malicious instructions.
+
+Candidate gaps: reusable prompt packages; instruction precedence enforcement; prompt regression tests; prompt injection classification; context-specific prompt assembly; and auditable prompt changes.
+
+Potential OneBrain directions: compile prompts into typed, inspectable instruction objects; separate trusted policy from untrusted content; version every prompt; and test prompt behavior against adversarial and ordinary cases.
+
+#### 5. Agent harness and orchestration
+Compare the execution loop surrounding the model: observe, interpret, plan, choose, call, inspect, continue, stop, and report. Include state machines, event loops, orchestration graphs, checkpoints, retries, cancellation, and handoffs.
+
+Candidate gaps: resumable runs; explicit lifecycle states; cancellation propagation; bounded retries; step-level deadlines; interruption handling; and deterministic replay of recorded runs.
+
+Potential OneBrain directions: a small explicit execution kernel with typed states, durable checkpoints, event-driven transitions, and a policy gate before side effects.
+
+#### 6. Tools, plugins, and integrations
+Compare tool discovery, registration, schemas, argument validation, tool selection, invocation, output parsing, tool permissions, connector lifecycle, plugin isolation, and integration testing.
+
+Candidate gaps: dynamic tool discovery; schema negotiation; tool health checks; capability-based selection; tool version compatibility; structured error recovery; and verification that a tool's claimed action actually occurred.
+
+Potential OneBrain directions: capability manifests, typed tool contracts, least-privilege grants, isolated adapters, and post-action verification. Distinguish a listed integration from a tested end-to-end workflow.
+
+#### 7. Network and external connectivity
+Compare web search, browsing, HTTP/API access, remote services, messaging, peer-to-peer communication, distributed execution, network policy, offline behavior, and data transfer controls.
+
+Candidate gaps: source-aware web retrieval; network allowlists; offline queues; connection recovery; rate-limit handling; remote-service health monitoring; and clear disclosure of which operations require external services.
+
+Potential OneBrain directions: local-first network broker, explicit per-connector permission, provenance-preserving retrieval, optional connectivity, and no silent external API dependency. Record every cloud dependency and provide an offline alternative where feasible.
+
+#### 8. Memory and continuity
+Compare working, episodic, semantic, procedural, user, project, and organizational memory; memory creation, retrieval, consolidation, correction, expiry, deletion, and privacy boundaries.
+
+Candidate gaps: memory provenance; confidence and contradiction tracking; scoped memory; user correction workflows; retention policies; task resumption; and separation between temporary context and persistent memory.
+
+Potential OneBrain directions: typed memory records with source, scope, timestamp, confidence, retention, and correction history; retrieve only memory relevant to the current task and permission scope.
+
+#### 9. Planning and task execution
+Compare goal interpretation, task decomposition, dependency graphs, scheduling, plan revision, progress tracking, parallel work, deadline handling, and completion criteria.
+
+Candidate gaps: dependency-aware planning; plan validation; dynamic replanning; long-running task checkpoints; resource budgets; parallel subtask execution; and explicit completion proofs.
+
+Potential OneBrain directions: plans as executable, inspectable graphs with preconditions, postconditions, dependencies, budgets, and recovery paths.
+
+#### 10. Skills and specialist capabilities
+Compare reusable skills, agent profiles, specialist subagents, instruction bundles, workflow templates, domain-specific tools, skill discovery, skill installation, and skill versioning.
+
+Candidate gaps: portable skill format; skill dependency resolution; skill compatibility tests; safe skill updates; skill isolation; and automatic selection based on demonstrated capability.
+
+Potential OneBrain directions: skills as signed, versioned capability packages with explicit inputs, outputs, permissions, tests, and resource limits.
+
+#### 11. Training, adaptation, and learning
+Compare pretraining, supervised fine-tuning, preference optimization, reinforcement learning, tool-use learning, feedback-driven adaptation, online learning, continual learning, and runtime adaptation. Separate model training from learning that occurs during agent operation.
+
+Candidate gaps: user-approved feedback capture; task outcome learning; policy improvement from verified results; regression protection; rollback of harmful adaptations; and clear separation of private user memory from global model updates.
+
+Potential OneBrain directions: begin with auditable non-weight-changing adaptation—memory, policies, skill selection, and verified workflow improvements—before considering model-weight updates. Require evaluation and rollback for every persistent change.
+
+#### 12. Data, retrieval, and knowledge
+Compare file ingestion, document parsing, databases, search indexes, vector retrieval, knowledge graphs, structured records, citations, source ranking, deduplication, and data freshness.
+
+Candidate gaps: multi-format ingestion; incremental indexing; source conflict resolution; freshness detection; permission-aware retrieval; exact quotation traceability; and answer-to-source verification.
+
+Potential OneBrain directions: a unified retrieval interface over local files and approved connectors, with provenance and access controls preserved through every transformation.
+
+#### 13. Multimodal perception and interaction
+Compare image, audio, speech, video, document, spatial, and sensor inputs; modality conversion; cross-modal grounding; temporal alignment; and multimodal output generation.
+
+Candidate gaps: synchronized audio/video understanding; visual state tracking; document layout understanding; modality-specific uncertainty; and cross-modal evidence linking.
+
+Potential OneBrain directions: modality adapters that produce a shared time-stamped, source-linked event representation while retaining access to original evidence.
+
+#### 14. Browser and computer control
+Compare browser automation, desktop control, terminal use, file operations, application interaction, visual grounding, keyboard/mouse control, UI state inspection, and action verification.
+
+Candidate gaps: robust element identification; visual fallback when selectors fail; multi-application workflows; session recovery; safe file operations; and verification after every consequential UI action.
+
+Potential OneBrain directions: an observation-action-verification loop with scoped permissions, previews for destructive actions, and recorded evidence of the resulting UI state.
+
+#### 15. Multi-agent coordination
+Compare delegation, role assignment, agent discovery, communication protocols, shared state, task negotiation, consensus, conflict resolution, parallel execution, and supervisor patterns.
+
+Candidate gaps: interoperable agent messages; explicit delegation contracts; subagent permission inheritance; shared task ledgers; duplicate-work prevention; disagreement resolution; and accountable result aggregation.
+
+Potential OneBrain directions: treat each subagent as an untrusted capability-bounded worker; require typed task contracts, provenance-bearing outputs, and independent verification before accepting results.
+
+#### 16. Security, privacy, and permission control
+Compare identity, authentication, authorization, secret handling, sandboxing, isolation, prompt-injection defense, data-loss prevention, audit logs, approval gates, and tenant/user separation.
+
+Candidate gaps: per-tool permission scopes; secret redaction; untrusted-content boundaries; action previews; revocable grants; secure credential storage; and audit trails that identify the actor and authority behind each action.
+
+Potential OneBrain directions: default-deny capabilities, short-lived grants, isolated execution, explicit human approval for irreversible actions, and private per-user data boundaries.
+
+#### 17. Evaluation, verification, and observability
+Compare task benchmarks, live evaluations, tool-call accuracy, success criteria, traces, logs, metrics, replay, regression tests, failure classification, and human review.
+
+Candidate gaps: end-to-end agent benchmarks; reproducible environment snapshots; trace inspection; task-level success verification; failure clustering; and measuring unnecessary actions, not just successful outcomes.
+
+Potential OneBrain directions: every agent run emits a structured trace linking request, plan, prompt version, model, context sources, tool calls, permissions, observations, verification, and final outcome.
+
+#### 18. User experience and collaboration
+Compare chat, voice, notifications, progress views, approval interfaces, shared workspaces, handoff, personalization, accessibility, and user correction.
+
+Candidate gaps: live progress and cancellation; approval queues; resumable conversations; cross-device continuity; clear source inspection; accessible multimodal controls; and user-editable memory and automation settings.
+
+Potential OneBrain directions: one consistent interaction model across platforms, with transparent task status, clear permission prompts, and user control over persistence and autonomy.
+
+#### 19. Runtime, deployment, and reliability
+Compare local and hosted execution, model serving, resource scheduling, concurrency, streaming, process supervision, crash recovery, updates, installation, and platform support.
+
+Candidate gaps: stable background operation; resource-aware scheduling; graceful shutdown; crash-safe checkpoints; model/runtime compatibility checks; health monitoring; and reliable upgrades with rollback.
+
+Potential OneBrain directions: a supervised local runtime with explicit resource budgets, restart-safe state, modular model serving, and platform-specific packaging around one shared agent contract.
+
+#### 20. Agent lifecycle and ecosystem
+Compare installation, onboarding, configuration, identity, updates, extensions, skill distribution, version compatibility, migration, backup, export, and removal.
+
+Candidate gaps: reproducible installation; configuration migration; extension compatibility checks; signed update verification; portable agent profiles; user-controlled export; and clean uninstall behavior.
+
+Potential OneBrain directions: a versioned agent manifest, signed extension packages, reversible migrations, exportable user data, and a clear separation between shared application files and private user state.
+
+### Cross-layer capability comparisons
+
+In addition to the 20 layers, compare capabilities that span the whole system:
+
+- End-to-end task completion from an ordinary request to a verified result.
+- Long-running work that survives process restarts, device restarts, and temporary network loss.
+- Background and event-triggered operation with user-defined schedules and conditions.
+- Human-in-the-loop approval, escalation, correction, and takeover.
+- Reversible execution, rollback, and compensating actions after partial failure.
+- Transaction-like execution for workflows that change multiple files, records, or services.
+- Idempotency and duplicate-action prevention when retries occur.
+- Agent portability across models, runtimes, operating systems, and tool providers.
+- Interoperability with external agents and agent communication protocols.
+- Delegated work with scoped authority, deadlines, budgets, and verifiable deliverables.
+- Adaptive autonomy: selecting the least authority and autonomy necessary for a task.
+- Proactive monitoring and notification without unauthorized action.
+- Personalization that respects user control, privacy, and memory scope.
+- Offline-first behavior and graceful degradation when optional services are unavailable.
+- Transparent provenance for decisions, retrieved information, and external actions.
+- Recovery from ambiguous instructions, conflicting goals, tool errors, and unexpected environmental changes.
+
+### Required comparison record for every candidate capability
+
+Every new comparison entry must contain:
+
+1. **Capability:** the concrete behavior being evaluated.
+2. **Layer:** one or more of the 20 layers above.
+3. **Agent examples:** named systems that demonstrate it, where evidence is available.
+4. **Evidence:** source URL, access date, and the specific documented or observed behavior.
+5. **OneBrain status:** verified, partially verified, not demonstrated, not applicable, or unknown.
+6. **Gap:** what is missing or unproven, stated narrowly.
+7. **Alternative implementation:** at least one viable OneBrain design that may differ from the competing design.
+8. **Flag or component:** the proposed implementation unit and its dependencies.
+9. **Permissions and risks:** data access, network access, side effects, and approval requirements.
+10. **Acceptance test:** a reproducible test with expected results and failure cases.
+11. **Evidence of completion:** test output, trace, or observed end-to-end result.
+12. **Decision:** implement, defer, reject, or investigate further, with rationale.
+
+### Permanent research and implementation rules
+
+- Continue expanding this framework with new agent capabilities; do not treat these 20 layers as a closed list.
+- Research actual agent products and open-source agent projects, not only model families.
+- Compare complete systems as well as individual components: prompts, harnesses, tools, network, memory, training, runtime, and user experience all count.
+- Do not claim that a competitor has a feature without evidence. Do not claim OneBrain lacks a feature solely because it is absent from a short description; inspect the repository and test it.
+- Mark unverified items as unknown or not demonstrated. Keep candidate gaps separate from confirmed implementation gaps.
+- For every useful capability, investigate at least one alternative architecture that could achieve the same outcome.
+- Prefer local-first, private, modular implementations. Clearly label optional cloud services and external APIs; never silently introduce them as mandatory dependencies.
+- Do not confuse training-time improvements with inference-time agent capabilities. Track both when relevant.
+- Do not confuse model intelligence with harness behavior, tool availability, or product packaging. Record which layer actually supplies each capability.
+- Require end-to-end acceptance tests for claims about working agents. Unit tests and documentation alone do not prove a complete workflow.
+- Include failure, interruption, recovery, security, permission, and adversarial-input tests—not only successful demonstrations.
+- Link every accepted implementation gap to its proposed flag/component, test, result, and commit.
+- Keep the existing historical comparison sections intact. Add new work as new sections rather than rewriting or renumbering prior records.
+
+This framework broadens the ongoing comparison from agent-facing features alone to the entire AI-agent stack, from internal intelligence and model architecture through prompts, harnesses, tools, networks, learning, and the deployed user experience.
