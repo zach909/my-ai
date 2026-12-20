@@ -3764,3 +3764,121 @@ This pass explores how an AI can represent temporal truth, concurrent and partia
 - What semantic conditions are necessary for measurements from different procedures or populations to be legitimately compared as instances of the same property?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AK. Thirty-second deep-ML pass: information decomposition, local-state reasoning, fixed points, and algorithmic structure
+
+This pass examines how an AI can separate different kinds of information contributed by multiple inputs, reason locally about structured mutable state, compute stable semantic consequences, and distinguish meaningful regularity from accidental pattern. These are model and inference architecture proposals, not training or hardware proposals.
+
+### HY. Information decomposition across evidence sources
+
+**1141. Unique information contribution.** Similarity: evidence sources may be ranked by total correlation with an answer. Alternative: estimate the information a source contributes that is not available from the other sources, distinguishing unique contribution from shared evidence.
+
+**1142. Redundant evidence detection.** Similarity: repeated agreement may be counted as multiple independent confirmations. Alternative: identify overlapping information content and prevent duplicated or copied evidence from artificially increasing support.
+
+**1143. Synergistic evidence representation.** Similarity: each input may be evaluated separately, missing information that exists only in their combination. Alternative: represent synergistic contributions where neither source alone determines a conclusion but their joint structure does.
+
+**1144. Partial information decomposition.** Similarity: evidence may be reduced to one relevance score per source. Alternative: decompose joint information into unique, redundant, and synergistic components, retaining the distinction during inference.
+
+**1145. Conditional information contribution.** Similarity: a source's value may be treated as fixed regardless of what is already known. Alternative: evaluate its incremental contribution relative to the current evidence set and the question being answered.
+
+**1146. Evidence interaction signatures.** Similarity: source relationships may be represented only as agreement or disagreement. Alternative: characterize whether sources reinforce, duplicate, complement, or obscure one another, and use the interaction type when combining evidence.
+
+### HZ. Local reasoning over structured mutable state
+
+**1147. Separation-logic assertions.** Similarity: a claim about one part of a structured state may require inspecting or restating the entire state. Alternative: represent assertions about disjoint regions so that a local fact can be reasoned about without assuming facts about unrelated regions.
+
+**1148. Frame-rule inference.** Similarity: every state-changing operation may trigger a full revalidation of all known properties. Alternative: preserve assertions about untouched state regions when an operation's footprint proves they are unaffected.
+
+**1149. Mutation footprint semantics.** Similarity: an operation may be described only by its input and output values. Alternative: specify exactly which state locations it may read, write, allocate, or invalidate, enabling local reasoning about interference.
+
+**1150. Aliasing-sensitive state reasoning.** Similarity: two references may be treated as separate because they have different names. Alternative: represent possible shared identity of referenced state and prevent unsound independence assumptions when aliases overlap.
+
+**1151. Heap-shape predicates.** Similarity: linked or nested structures may be represented as undifferentiated collections of values. Alternative: use predicates for structural properties such as list segments, trees, disjoint regions, and ownership boundaries.
+
+**1152. Local proof composition.** Similarity: a global state claim may be established through an opaque end-to-end argument. Alternative: compose local assertions with explicit interfaces and verify that each component's footprint and preconditions satisfy the next component.
+
+### IA. Fixed points and semantic consequence closure
+
+**1153. Least-fixed-point meaning.** Similarity: repeated inference may stop after a chosen number of reasoning steps. Alternative: define the intended result as the least fixed point of a consequence operator, where no further valid consequences can be added.
+
+**1154. Greatest-fixed-point meaning.** Similarity: persistent behavior may be approximated by a finite list of observed states. Alternative: represent properties that remain valid through arbitrarily continuing processes using greatest-fixed-point semantics.
+
+**1155. Monotone consequence operators.** Similarity: inference rules may be applied without checking how adding premises affects conclusions. Alternative: characterize whether the consequence operator is monotone and rely on fixed-point guarantees only when their conditions hold.
+
+**1156. Non-monotone closure boundaries.** Similarity: conclusions derived from absence may be retained after new evidence arrives. Alternative: isolate non-monotone assumptions and retract or recompute affected consequences when the information state expands.
+
+**1157. Fixed-point dependency localization.** Similarity: one changed fact may trigger recomputation of every derived conclusion. Alternative: retain dependency links and recompute only the affected portion of the consequence closure while preserving global correctness.
+
+**1158. Convergence versus semantic correctness.** Similarity: an inference process that stabilizes may be considered correct. Alternative: evaluate convergence and correctness separately; a stable fixed point can still encode invalid rules or unsupported premises.
+
+### IB. Abstract interpretation and sound approximation
+
+**1159. Abstract-domain design.** Similarity: compressed internal states may be treated as generic summaries. Alternative: define an abstract domain whose elements have explicit meanings, such as possible value ranges, sign classes, or sets of feasible states.
+
+**1160. Sound over-approximation.** Similarity: a simplified representation may discard possibilities without recording the risk. Alternative: require an abstract result to include every concrete possibility, allowing false positives but preventing omitted valid states.
+
+**1161. Precision ordering.** Similarity: two summaries may be compared only by size or detail. Alternative: order abstract descriptions by how much they constrain the concrete possibilities, distinguishing more precise information from merely different encoding.
+
+**1162. Widening as termination control.** Similarity: iterative analysis may continue indefinitely or stop at an arbitrary limit. Alternative: use a widening operation with stated soundness conditions to force convergence while tracking the precision sacrificed.
+
+**1163. Narrowing after widening.** Similarity: a coarse converged approximation may be accepted as the final answer. Alternative: apply a sound refinement phase that recovers precision without losing the guarantees of the approximation.
+
+**1164. Abstraction boundary validation.** Similarity: an abstract representation may be trusted because it is internally consistent. Alternative: test whether its abstraction and concretization mappings preserve the properties required by downstream reasoning.
+
+### IC. Algorithmic structure and meaningful regularity
+
+**1165. Algorithmic randomness distinction.** Similarity: irregular data may be labeled noise because no simple pattern is visible. Alternative: distinguish randomness relative to a chosen description language from patterns that are merely difficult for the current model to detect.
+
+**1166. Minimum-description explanations.** Similarity: the shortest available description may be assumed to explain the data. Alternative: compare description length together with predictive adequacy and account for the language in which descriptions are encoded.
+
+**1167. Incompressibility as a limit signal.** Similarity: every input may be expected to admit a useful compact representation. Alternative: allow that some sequences have no substantially shorter effective description and avoid forcing spurious structure onto them.
+
+**1168. Model-relative regularity.** Similarity: a pattern may be treated as an intrinsic property independent of representation. Alternative: record the representation and coding assumptions under which a regularity is simple, since simplicity can change with the description language.
+
+**1169. Structured residual analysis.** Similarity: unexplained residuals may be discarded after fitting a pattern. Alternative: inspect residual structure for omitted variables, regime changes, or a better explanatory representation before classifying it as irreducible.
+
+**1170. Predictive compression separation.** Similarity: a compressed representation may be judged by reconstruction size alone. Alternative: measure whether compression preserves the distinctions needed for prediction and reasoning, separately from byte-level or symbol-level compactness.
+
+### ID. Semantic composition across mathematical structures
+
+**1171. Monoidal composition of independent components.** Similarity: independent pieces of a representation may be combined using ad hoc concatenation. Alternative: define a composition operation with an identity element and explicit rules for combining independent components.
+
+**1172. Composition order sensitivity.** Similarity: a sequence of transformations may be reordered when each transformation appears individually valid. Alternative: determine whether the operations commute and preserve order whenever composition is noncommutative.
+
+**1173. Distributive structure of inference.** Similarity: alternatives and combined conditions may be expanded without tracking their algebraic relationships. Alternative: define when composition distributes over alternatives, and avoid expansion where the equivalence does not hold.
+
+**1174. Idempotent semantic operations.** Similarity: repeated application of an operation may duplicate conclusions or alter state unnecessarily. Alternative: identify operations whose repeated application should have the same meaning as one application and enforce that property where justified.
+
+**1175. Inverses and partial reversibility.** Similarity: transformations may be classified as either reversible or irreversible. Alternative: represent left inverses, right inverses, partial inverses, and the exact information lost by a transformation.
+
+**1176. Algebraic law validation.** Similarity: an operation may be assumed to obey familiar algebraic laws based on its name. Alternative: test associativity, commutativity, identity, distributivity, and idempotence against the operation's actual semantics before using those laws in reasoning.
+
+### IE. Additional candidate architecture combinations
+
+1. **Information-decomposition reasoner:** separates unique, redundant, and synergistic evidence and computes question-relative incremental contributions.
+2. **Local-state proof engine:** uses state footprints, alias analysis, structural predicates, and frame-rule composition for localized reasoning.
+3. **Fixed-point consequence engine:** computes least and greatest fixed points, tracks dependencies, and separates convergence from validity.
+4. **Sound abstraction engine:** uses explicit abstract domains, over-approximation, widening, narrowing, and abstraction-boundary checks.
+5. **Algorithmic-structure evaluator:** compares model-relative descriptions, predictive compression, incompressible residuals, and unexplained regularities.
+6. **Algebraic composition engine:** defines and validates composition laws, operation order, identity, idempotence, distributivity, and partial reversibility.
+
+### IF. New architecture tests
+
+1. **Redundancy test:** provide multiple copied reports and verify that duplicated information does not count as independent confirmation.
+2. **Synergy test:** provide two individually inconclusive inputs whose combination supports a conclusion, and verify that joint information is retained.
+3. **Frame-rule test:** modify one disjoint state region and verify that proven assertions about untouched regions remain valid.
+4. **Aliasing test:** make two differently named references point to the same state region and verify that the reasoner detects interference.
+5. **Fixed-point test:** apply a valid consequence operator until closure and verify that no additional consequence remains.
+6. **Retraction test:** add evidence that invalidates a default based on absence and verify that dependent conclusions are revised.
+7. **Sound-abstraction test:** compare an abstract result with all concrete states in a small exhaustive example and verify that none are omitted.
+8. **Widening-and-narrowing test:** verify termination under widening and measure whether narrowing restores precision without excluding concrete possibilities.
+9. **Residual-structure test:** fit a simple regularity to data containing a second pattern and verify that residual analysis detects the omitted structure.
+10. **Algebraic-law test:** use deliberately noncommuting and non-idempotent operations and verify that the engine does not apply invalid reorderings or duplicate-elimination rules.
+
+### IG. Unknowns to investigate
+
+- Which practical information-decomposition method can distinguish unique, redundant, and synergistic evidence for complex model inputs without relying on an arbitrary source ordering?
+- How should local-state assertions and alias-aware footprints interact with uncertain identity when the model cannot establish whether two references share underlying state?
+- Which abstract domains and fixed-point strategies offer useful soundness and precision for mixed symbolic, relational, and probabilistic inference?
+
+These remain open research questions, not selected architecture decisions.
