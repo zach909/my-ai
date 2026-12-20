@@ -2801,3 +2801,107 @@ This pass examines representation choices that are easy to blur in ordinary lang
 
 These remain open research questions, not selected architecture decisions.
 
+## 1AB. Twenty-third deep-ML pass: continuous inference, decision-sensitive information, semantic execution, and task scheduling
+
+This pass explores additional internal mechanisms: inference over continuously changing state, information gathering when actions have unequal consequences, execution semantics for computational objects, and scheduling reasoning work by its effect on the final decision. These are architecture hypotheses, not implementation commitments.
+
+### FC. Continuous and event-triggered inference
+
+**823. Continuous-time latent state.** Similarity: internal state may update only in discrete reasoning steps. Alternative: represent selected state variables as continuous-time processes, allowing gradual change between explicit events while retaining discrete transitions where the domain requires them.
+
+**824. Event-triggered state updates.** Similarity: every input or clock tick may trigger the same update cycle. Alternative: update a state component only when a meaningful event or threshold crossing occurs, with explicit rules for what counts as a state-changing event.
+
+**825. Hybrid discrete-continuous state.** Similarity: a system may choose either symbolic states or continuous values as its universal representation. Alternative: combine continuous quantities with discrete modes and define the transition rules connecting them, such as a system switching from operating to failed mode when a continuous quantity crosses a boundary.
+
+**826. Temporal resolution by phenomenon.** Similarity: all processes may be represented at one fixed temporal granularity. Alternative: assign each process a temporal resolution appropriate to its dynamics, while defining synchronization and aggregation rules when processes interact.
+
+**827. State derivative as evidence.** Similarity: the model may reason only over observed state values. Alternative: represent rates of change and acceleration as distinct evidence, so a stable value and a rapidly changing value are not treated as equivalent.
+
+**828. Event-triggered prediction correction.** Similarity: prediction errors may be corrected at fixed intervals. Alternative: trigger localized revision when observations violate a predicted transition or cross a meaningful uncertainty boundary, preserving unaffected state components.
+
+### FD. Decision-sensitive information gathering
+
+**829. Value of information by decision impact.** Similarity: information may be ranked by how much uncertainty it removes. Alternative: rank information by whether it can change the selected action or expected loss, so uncertainty reduction alone does not justify a query.
+
+**830. Asymmetric loss representation.** Similarity: incorrect alternatives may be assigned one generic penalty. Alternative: represent distinct costs for false positives, false negatives, delay, irreversible change, and missed opportunity, and derive decisions from the applicable loss structure.
+
+**831. Reversibility-aware action threshold.** Similarity: action confidence may use the same threshold for every action. Alternative: require stronger evidence for actions that are difficult to reverse, while permitting lower thresholds for safe, reversible probes.
+
+**832. Value of waiting.** Similarity: delay may be treated only as lost time. Alternative: represent waiting as an option that may produce new evidence, avoid premature commitment, or incur its own time-dependent cost.
+
+**833. Decision partition by outcome equivalence.** Similarity: every possible world may be considered separately. Alternative: group states that imply the same optimal action, focusing information gathering on distinctions that could actually change the decision.
+
+**834. Robust action across plausible models.** Similarity: select an action using the single most likely model. Alternative: compare actions across the plausible model set, identifying choices that remain acceptable when the model is wrong and exposing unacceptable worst-case outcomes.
+
+### FE. Computational and software semantics as internal knowledge
+
+**835. Denotational meaning of a procedure.** Similarity: a procedure may be represented by its name, code text, or observed examples. Alternative: represent its meaning as a mapping from valid inputs and states to outputs and resulting states, with explicit preconditions and postconditions.
+
+**836. Operational transition semantics.** Similarity: program execution may be treated as a sequence of opaque tool calls. Alternative: represent each computational step as a state transition with defined effects, so the reasoner can inspect intermediate states and explain failures.
+
+**837. Side-effect separation.** Similarity: a function's returned value may be treated as its entire meaning. Alternative: distinguish returned values from state changes, external effects, exceptions, and resource or permission requirements.
+
+**838. Semantic equivalence of procedures.** Similarity: two procedures may be considered equivalent when their code or names look similar. Alternative: compare their behavior over specified input domains and state assumptions, recording whether equivalence is proven, bounded, or merely observed.
+
+**839. Undefined behavior as an explicit outcome.** Similarity: invalid or unsupported operations may be forced into a normal result or generic failure. Alternative: represent undefined, exceptional, blocked, and underspecified behavior as distinct semantic outcomes.
+
+**840. Compositional effect reasoning.** Similarity: the effects of a composed procedure may be inferred only by executing the whole procedure. Alternative: compose declared effects and state transformations from its parts, detecting incompatible effects before execution where the contracts are sufficient.
+
+### FF. Robustness to changing conditions at inference time
+
+**841. Input-regime change detection.** Similarity: every unfamiliar input may be treated as ordinary uncertainty. Alternative: distinguish uncertainty within a known regime from evidence that the generating conditions have changed, and track which assumptions may no longer hold.
+
+**842. Local versus global regime shift.** Similarity: a detected change may trigger replacement of the entire internal model. Alternative: localize change to the affected variables, relations, or environment region, preserving stable components.
+
+**843. Inference-time adaptation boundary.** Similarity: the model may revise its representations whenever a new observation disagrees. Alternative: separate temporary context adjustment, persistent model revision, and unresolved anomaly storage, requiring different evidence thresholds for each.
+
+**844. Shift-aware confidence.** Similarity: confidence may be calculated without considering whether the current input belongs to a familiar regime. Alternative: condition confidence on regime compatibility and expose when a conclusion relies on extrapolation beyond the model's established scope.
+
+**845. Invariance under irrelevant environmental change.** Similarity: any contextual change may alter the inferred answer. Alternative: identify which environmental variables should be causally or semantically irrelevant to a conclusion, and test whether the inference remains invariant when those variables change.
+
+**846. Recovery after regime reversion.** Similarity: once a model has adapted to a changed regime, it may overwrite its prior state. Alternative: preserve regime-specific models and determine when a previous regime has returned, avoiding unnecessary relearning or contradictory blended assumptions.
+
+### FG. Reasoning-work scheduling and dependency criticality
+
+**847. Expected decision impact scheduling.** Similarity: reasoning tasks may be scheduled by size or order of discovery. Alternative: prioritize tasks by their expected ability to change the answer, resolve a critical dependency, or prevent a high-cost error.
+
+**848. Critical-path inference scheduling.** Similarity: all unresolved subtasks may be treated as equally urgent. Alternative: identify dependency chains whose delay blocks the final decision, and schedule critical-path tasks ahead of independent refinements.
+
+**849. Value-aware stopping.** Similarity: reasoning may stop after a fixed number of steps or continue until no candidates remain. Alternative: stop when the expected benefit of further reasoning is lower than its cost and the remaining uncertainty cannot change the decision beyond an accepted bound.
+
+**850. Interruptible reasoning with resumable state.** Similarity: interrupted reasoning may need to restart from the beginning. Alternative: preserve a typed checkpoint containing completed derivations, unresolved dependencies, active assumptions, and pending tasks, allowing safe resumption.
+
+**851. Parallel task conflict prediction.** Similarity: independent-looking subtasks may be run concurrently without checking shared assumptions. Alternative: detect shared mutable hypotheses, overlapping evidence dependencies, and incompatible scope assumptions before parallel execution.
+
+**852. Scheduling under uncertain task duration.** Similarity: tasks may be ordered using one estimated duration. Alternative: account for duration uncertainty and the value of partial results, favoring tasks that can deliver useful intermediate conclusions early.
+
+### FH. Additional candidate architecture combinations
+
+1. **Hybrid continuous-event reasoner:** combines continuous state trajectories with discrete event transitions and event-triggered localized updates.
+2. **Decision-sensitive information engine:** selects queries and actions according to expected decision impact, asymmetric loss, reversibility, and value of waiting.
+3. **Semantic execution model:** represents procedures through preconditions, postconditions, state transitions, side effects, and compositional effect contracts.
+4. **Regime-aware inference system:** detects changes in input conditions, localizes affected assumptions, and separates temporary adjustment from persistent model revision.
+5. **Dependency-critical scheduler:** prioritizes reasoning tasks by expected decision impact, critical-path status, and the value of partial results.
+6. **Robust multi-model decision engine:** evaluates actions across plausible models, identifies decision-equivalent states, and preserves options when evidence is insufficient.
+
+### FI. New architecture tests
+
+1. **Hybrid-state test:** represent a continuously changing quantity that triggers a discrete mode transition at a defined boundary.
+2. **Event-trigger test:** verify that an irrelevant input does not trigger an unnecessary state revision, while a meaningful threshold crossing does.
+3. **Decision-information test:** prefer a query that can change the selected action over one that reduces uncertainty without affecting the decision.
+4. **Reversibility test:** require stronger support for an irreversible action than for a harmless reversible probe under the same uncertainty.
+5. **Procedure-semantics test:** distinguish a procedure's returned value from its side effects and resulting state.
+6. **Effect-composition test:** detect incompatible side effects when composing two individually valid procedures.
+7. **Regime-shift test:** identify that an input condition has changed and lower confidence only for conclusions dependent on the affected regime.
+8. **Invariance test:** preserve a conclusion when a context variable changes that should be irrelevant to the underlying relation.
+9. **Critical-path test:** prioritize an unresolved dependency that blocks the answer over an unrelated refinement with similar estimated effort.
+10. **Resumability test:** interrupt and resume a reasoning task without duplicating completed operations or losing active assumptions.
+
+### FJ. Unknowns to investigate
+
+- What semantics allow continuous state evolution and discrete symbolic events to interact without discretization artifacts or ambiguous transition ownership?
+- How should an AI estimate the value of information when both the outcome probabilities and the loss function are uncertain?
+- What minimal checkpoint representation is sufficient to resume a complex inference safely after interruption while preserving dependency and assumption integrity?
+
+These remain open research questions, not selected architecture decisions.
+
