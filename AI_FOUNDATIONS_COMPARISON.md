@@ -1002,3 +1002,120 @@ This pass explores inference architectures for learning what actions mean throug
 **Sixth-pass leading hypothesis:** An explicit belief-state engine combined with interactive action-effect contracts and adaptive concept records offers a useful alternative to a fixed latent world representation. It can preserve several possible states, learn the practical meaning of actions from observed outcomes, and evolve categories through explicit, versioned changes. Contract-based specialist processes can extend its capabilities without hiding disagreements.
 
 **Still undecided:** How to keep possible-state sets tractable without discarding decision-relevant alternatives; how to decide when a new concept deserves permanent status; and how to distinguish genuinely independent specialist reasoning from correlated reasoning with different wording. These remain open architecture questions, not selected flags.
+
+## 1L. Seventh deep-ML pass: norms, commitments, semantic change, and compositional control
+
+This pass adds new inference-architecture comparisons. It focuses on how a model represents obligations, commitments, changing meanings, compositional structure, and the limits of what can be concluded. It does not add training methods, datasets, optimizers, hardware, or deployment topics.
+
+### T. Norms, permissions, and commitments
+
+**281. Separate facts from obligations.** Similarity: many models encode what is true and what should be done in overlapping representations. Alternative: use distinct typed records for observations, rules, permissions, prohibitions, preferences, and commitments. An answer cannot silently convert a preference into a fact or a rule into an observation.
+
+**282. Context-scoped permissions.** Similarity: a permission is often treated as a general property. Alternative: represent permission as a relation among an actor, action, object, purpose, scope, and validity interval. Permission in one context does not automatically transfer to another.
+
+**283. Commitment ledger.** Similarity: conversational systems can lose track of promises and decisions across turns. Alternative: maintain explicit commitment records with owner, content, conditions, status, and expiry. A commitment can be fulfilled, cancelled, superseded, or still pending.
+
+**284. Conflict between rules and preferences.** Similarity: systems often combine all signals into one score. Alternative: classify constraints as hard requirements, defeasible rules, or soft preferences, then resolve them in a declared order. A soft preference cannot override a hard prohibition merely because its score is larger.
+
+**285. Exception provenance.** Similarity: exceptions can be stored as detached special cases. Alternative: link each exception to the exact rule it modifies, the conditions that activate it, and the authority or evidence supporting it. This makes exception scope inspectable.
+
+**286. Responsibility-aware action selection.** Similarity: an action may be selected from predicted utility alone. Alternative: represent who is responsible for an action, who is affected, what authority is required, and whether approval is outstanding. The engine can distinguish recommending an action from being authorized to perform it.
+
+### U. Semantic change and concept boundaries
+
+**287. Time-versioned meanings.** Similarity: a term is often assigned one stable definition. Alternative: store definitions with time ranges, source, community or domain, and context. Interpret a term using the meaning applicable to the current statement rather than overwriting older meanings.
+
+**288. Local meaning negotiation.** Similarity: ambiguous terms are often resolved by one global definition. Alternative: maintain competing candidate meanings and ask a targeted clarification only when the difference changes the result. Otherwise preserve the ambiguity in the answer.
+
+**289. Concept-boundary tests.** Similarity: category membership is often inferred from resemblance. Alternative: represent category criteria as explicit necessary, sufficient, typical, and disputed properties. Evaluate membership against the relevant criterion instead of a single similarity score.
+
+**290. Gradual concept drift without silent rewriting.** Similarity: changing usage can make stored concepts stale. Alternative: create a proposed successor concept linked to the previous one, record which properties changed, and preserve both meanings for historical interpretation.
+
+**291. Contextual type refinement.** Similarity: an entity may receive one broad type label. Alternative: refine its type only when evidence and context justify it, retaining the broader type and the refinement conditions. A temporary role does not permanently redefine the entity.
+
+**292. Distinguish names, descriptions, and referents.** Similarity: text labels can be treated as if they were the entities themselves. Alternative: maintain separate records for a name string, a description, and the entity or hypothetical entity being referred to. Alias changes do not create a new entity automatically.
+
+### V. Compositional meaning and structural integrity
+
+**293. Meaning-preserving composition contracts.** Similarity: components are combined because their outputs appear compatible. Alternative: each component declares input types, output types, assumptions, and guarantees. Composition is valid only when the contracts connect.
+
+**294. Non-commutative operation records.** Similarity: relation operations may be treated as interchangeable. Alternative: explicitly mark operations whose order matters, such as subtracting values, applying transformations, or assigning roles. The engine must not reorder them as if they were commutative.
+
+**295. Scope-preserving composition.** Similarity: nested statements can lose the scope of negation, quantifiers, or conditions. Alternative: represent scope as a tree of operators and arguments. Transformations must preserve the tree or provide a proof of equivalence.
+
+**296. Compositional uncertainty.** Similarity: a combined conclusion may inherit one confidence value without showing where uncertainty entered. Alternative: attach uncertainty to individual premises and operations, then calculate or bound the conclusion's uncertainty using the semantics of the operation.
+
+**297. Contradiction locality.** Similarity: one contradiction can contaminate a broad knowledge area. Alternative: attach conflict status to the smallest disputed proposition and its context. Unrelated claims remain usable unless a dependency connects them.
+
+**298. Dependency-sensitive invalidation.** Similarity: changing a premise may leave derived conclusions stale. Alternative: record exact dependencies for each derived result and invalidate only descendants that rely on the changed premise. Preserve unaffected results.
+
+### W. Epistemic limits and answer boundaries
+
+**299. Knowability status.** Similarity: systems often use a single confidence scale for all unknowns. Alternative: distinguish not retrieved, not represented, inaccessible, undecidable from available evidence, contradictory, and genuinely unknown. Each status implies a different next step.
+
+**300. Evidence sufficiency by claim type.** Similarity: one generic evidence threshold is applied to every answer. Alternative: define what evidence is sufficient for each claim class, such as direct observation, mathematical derivation, source report, or prediction. The answer engine checks the matching standard.
+
+**301. Negative-evidence discipline.** Similarity: absence of a record may be interpreted as evidence that something does not exist. Alternative: track whether a source was expected to contain the fact, whether the search was complete, and whether the source has coverage of the relevant scope. Missing data is not automatically a negative fact.
+
+**302. Open-world and closed-world regions.** Similarity: systems apply one assumption about missing facts everywhere. Alternative: declare which data domains are closed-world, where absence can count as false, and which are open-world, where absence means unknown. Keep the assumption attached to each query.
+
+**303. Claim-strength limiter.** Similarity: fluent generation can make weak evidence sound definitive. Alternative: map evidence status to permitted linguistic strength. A hypothesis cannot be rendered as an established fact, and a partial result cannot be phrased as exhaustive.
+
+**304. Answerability certificate.** Similarity: a model may produce an answer without showing whether all required parts were resolved. Alternative: produce an internal certificate listing requested subclaims, evidence or operation supporting each, unresolved parts, and the reason for stopping. The user-facing answer can summarize it.
+
+### X. Structural transformation and representation choice
+
+**305. Representation selection by operation.** Similarity: one internal representation is used for every problem. Alternative: choose among graph, sequence, table, tree, equation, event set, or executable procedure according to the operations required. Preserve links back to the source representation.
+
+**306. Reversible versus lossy transformations.** Similarity: representations are converted without tracking information loss. Alternative: every transformation declares whether it is reversible, what information is discarded, and which queries remain answerable afterward.
+
+**307. Invariant-based transformation checks.** Similarity: transformed representations are accepted because they look plausible. Alternative: define invariants that must remain unchanged, such as entity identity, quantity, causal direction, or logical scope. Reject transformations that violate them.
+
+**308. Minimal sufficient structure.** Similarity: a model may build an elaborate internal structure for a simple question. Alternative: construct only the smallest representation that supports the required operations, expanding it when a failed check reveals a missing dependency.
+
+**309. Cross-representation consistency.** Similarity: separate symbolic, spatial, temporal, and linguistic representations may disagree. Alternative: connect them through shared entity and event identifiers, then run consistency checks over corresponding properties rather than forcing all modalities into one embedding.
+
+**310. Representation disagreement as a signal.** Similarity: conflicting internal formats may be averaged or ignored. Alternative: treat disagreement as a diagnostic event. Identify the exact property and source transformation responsible before deciding which representation, if any, should be revised.
+
+### Y. Internal computation boundaries and reusable results
+
+**311. Pure function versus stateful operation.** Similarity: operations may have hidden side effects on conversational state. Alternative: declare each operation pure or stateful. Pure operations return results without changing state; stateful operations must declare the state they read and modify.
+
+**312. Idempotent action contracts.** Similarity: repeating an operation can accidentally duplicate effects. Alternative: mark operations as idempotent or non-idempotent and attach an operation identity. Repeated requests can safely reuse a completed result when the contract permits it.
+
+**313. Result caching by semantic dependencies.** Similarity: cached answers may be reused after relevant facts change. Alternative: key reusable results by normalized inputs, operation version, and the exact evidence dependencies. Invalidate only when one of those dependencies changes.
+
+**314. Partial-result composition.** Similarity: a failed subtask can cause an entire answer to be discarded. Alternative: return typed partial results with explicit missing components and let the final composer use only the parts whose contracts are satisfied.
+
+**315. Graceful degradation with preserved boundaries.** Similarity: systems may either guess or refuse when one component is unavailable. Alternative: produce the strongest supported partial answer, identify the missing capability or evidence, and state exactly which conclusions cannot be drawn.
+
+### Z. Additional candidate architecture combinations
+
+1. **Norm-aware relational engine:** typed facts, rules, permissions, commitments, and responsibility records, resolved by explicit precedence and scope.
+2. **Versioned semantic graph:** concepts and names have contextual, time-scoped meanings, with preserved history and explicit successor links.
+3. **Contract-composition reasoner:** operations expose typed assumptions and guarantees; composition and transformations are checked against them.
+4. **Epistemic-status engine:** unknowns, inaccessible facts, contradictions, and insufficient evidence are distinct states that control answerability.
+5. **Multi-representation invariant engine:** selects a task-appropriate representation and verifies identity, scope, quantity, and relation invariants across transformations.
+6. **Pure-operation workspace:** computes with explicit state boundaries, dependency-aware result reuse, and typed partial outputs.
+
+### AA. New architecture tests
+
+1. **Permission-scope test:** verify that permission for one actor, purpose, or context does not leak into another.
+2. **Commitment-update test:** verify that fulfilled, cancelled, and superseded commitments remain distinguishable.
+3. **Semantic-version test:** interpret the same word correctly under two explicitly different time or domain contexts.
+4. **Scope-preservation test:** transform nested negation and quantifier statements without changing their meaning.
+5. **Open-world test:** distinguish an absent record from a proven false claim.
+6. **Evidence-strength test:** prevent a weakly supported hypothesis from being expressed as certain.
+7. **Transformation-invariant test:** convert between representations while preserving entity identity and relevant quantities.
+8. **Dependency-invalidation test:** change one premise and invalidate only conclusions that depend on it.
+9. **Partial-result test:** return supported sub-results without inventing missing components.
+10. **State-boundary test:** repeat a pure operation and confirm it does not silently mutate dialogue or durable knowledge.
+
+### AB. Unknowns to investigate
+
+- What formal representation can express permissions, defeasible rules, commitments, and responsibility without making the inference engine brittle?
+- Which semantic invariants are sufficient to verify meaning-preserving transformations across graph, sequence, table, and language representations?
+- How should uncertainty propagate through mixed symbolic and learned operations when their assumptions differ?
+
+These are unresolved design questions, not selected architecture decisions.
+
