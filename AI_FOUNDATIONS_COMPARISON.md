@@ -5062,3 +5062,121 @@ This pass examines probabilistic graphical models as explicit inference machiner
 - What useful guarantees can be attached to approximate probabilistic beliefs when the underlying factorization itself may be incomplete or misspecified?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AV. Forty-third deep-ML pass: knowledge compilation, decision diagrams, and reusable inference circuits
+
+This pass examines compilation of logical knowledge into representations that make repeated queries easier to answer. Instead of solving every query from scratch, a system compiles a constraint or knowledge base into a structured circuit with known properties. The focus is on representation structure, query capabilities, exact counting, and the trade-off between compilation cost and repeated inference.
+
+### LT. Decision diagrams and canonical representations
+
+**1537. Binary decision diagrams.** Similarity: a logical condition may remain as an expression tree that must be traversed repeatedly. Alternative: compile it into a directed acyclic decision graph whose internal nodes test variables and whose terminal nodes represent outcomes.
+
+**1538. Variable ordering sensitivity.** Similarity: a decision diagram's size may be treated as an intrinsic property of the represented function. Alternative: evaluate variable orders explicitly because equivalent functions can produce dramatically different diagram sizes under different orders.
+
+**1539. Reduced decision diagrams.** Similarity: duplicate subgraphs and redundant tests may remain in the compiled representation. Alternative: merge identical subgraphs and eliminate tests whose branches are equivalent, yielding a reduced canonical diagram under a fixed variable order.
+
+**1540. Complemented-edge representation.** Similarity: negated subfunctions may be duplicated as separate graph structures. Alternative: represent negation through complemented edges where supported, reducing duplication while preserving exact Boolean semantics.
+
+**1541. Multi-valued decision diagrams.** Similarity: every variable may be forced into a binary encoding even when its domain has several meaningful values. Alternative: use multi-valued decision nodes when direct domain representation reduces unnecessary encoding structure.
+
+**1542. Decision-diagram equivalence checking.** Similarity: two compiled expressions may be compared by testing many assignments. Alternative: under a shared variable order and canonical reduction, compare canonical roots to decide function equivalence exactly.
+
+### LU. Decomposable and deterministic circuit structure
+
+**1543. Decomposable conjunctions.** Similarity: a conjunction may combine components that share variables, preventing independent evaluation. Alternative: compile conjunction nodes whose children have disjoint variable scopes, enabling structured composition and tractable operations.
+
+**1544. Deterministic disjunctions.** Similarity: alternative branches may overlap, causing the same assignment to be represented more than once. Alternative: use disjunctions whose branches are mutually exclusive so counting and probability aggregation do not double-count assignments.
+
+**1545. Smooth circuit structure.** Similarity: disjunctive branches may mention different variable sets, complicating model counting. Alternative: smooth the circuit so each branch accounts for the same relevant variables before applying counting operations.
+
+**1546. Structured negation.** Similarity: negating a compiled circuit may require expanding it into a potentially enormous expression. Alternative: use a representation with supported negation operations or compile the complement under a controlled size policy.
+
+**1547. Circuit property contracts.** Similarity: a compiled circuit may be used for counting or conditioning without knowing whether its structure supports those operations efficiently. Alternative: attach verified properties such as decomposability, determinism, smoothness, and scope.
+
+**1548. Property-preserving circuit transformations.** Similarity: a circuit may be simplified by a rewrite that breaks the structural property responsible for efficient inference. Alternative: verify that every transformation preserves the required circuit properties or invalidate the associated capability guarantee.
+
+### LV. Knowledge compilation and query reuse
+
+**1549. Compile-once, query-many inference.** Similarity: the complete knowledge base may be searched again for every related question. Alternative: compile stable constraints into a reusable circuit and answer supported queries directly against that representation.
+
+**1550. Compilation-query trade-off.** Similarity: compilation cost may be judged without considering how often the representation will be queried. Alternative: compare total compilation plus query cost over the expected query workload and choose compilation only when reuse justifies it.
+
+**1551. Query language capability declarations.** Similarity: a compiled representation may be assumed to answer every possible query efficiently. Alternative: declare supported operations—such as conditioning, entailment, equivalence, counting, and optimization—and identify operations that require recompilation.
+
+**1552. Conditioning without full recompilation.** Similarity: adding evidence may trigger a complete rebuild of the compiled knowledge base. Alternative: apply supported conditioning operations directly to the circuit and verify that the result retains the properties required by later queries.
+
+**1553. Forgetting and projection.** Similarity: removing variables may be implemented by deleting their nodes, which can change the meaning of the remaining formula. Alternative: perform existential projection or the appropriate quantified operation and preserve the exact semantics of forgotten variables.
+
+**1554. Compiled-query caching.** Similarity: repeated queries may be cached only by their surface text. Alternative: cache by normalized logical query, compiled knowledge version, evidence conditions, and relevant semantic settings.
+
+### LW. Model counting and weighted inference
+
+**1555. Exact model counting.** Similarity: the system may identify whether at least one satisfying assignment exists but not how many assignments satisfy the constraints. Alternative: count satisfying assignments using a compiled representation with verified counting properties.
+
+**1556. Weighted model counting.** Similarity: all satisfying assignments may be treated as equally likely. Alternative: attach weights to assignments or literals and compute a weighted sum under clearly stated independence and normalization assumptions.
+
+**1557. Marginal queries from compiled circuits.** Similarity: each probability query may require a fresh inference search. Alternative: evaluate compiled circuits under evidence and query weights to obtain repeated marginals when the representation supports the required operations.
+
+**1558. Counting with don't-care variables.** Similarity: variables absent from a circuit may be ignored even though they contribute multiple assignments. Alternative: track the declared variable universe and account for omitted variables correctly in counts and probabilities.
+
+**1559. Counting under partial evidence.** Similarity: evidence may be treated as a complete assignment even when only some variables are observed. Alternative: condition on the observed subset and sum over every unobserved variable included in the model.
+
+**1560. Counting semantics under duplicate representations.** Similarity: multiple circuit paths may be mistaken for distinct models even when they represent the same assignment. Alternative: require deterministic structure or otherwise correct for overlap before reporting model counts.
+
+### LX. Arithmetic circuits and differentiable evaluation
+
+**1561. Arithmetic-circuit representation.** Similarity: a probability expression may be evaluated as a flat formula with repeated subexpressions. Alternative: compile it into a directed acyclic arithmetic circuit that shares common subcomputations.
+
+**1562. Sum-product circuit semantics.** Similarity: addition and multiplication may be used as generic numerical operators without a clear probabilistic interpretation. Alternative: assign sum and product nodes explicit scope and weight semantics so evaluation corresponds to a defined marginal or partition computation.
+
+**1563. Circuit evaluation under evidence.** Similarity: evidence may require rebuilding a probability expression for each observed assignment. Alternative: evaluate a reusable circuit with evidence-specific indicator values while retaining the original circuit structure.
+
+**1564. Circuit derivatives for sensitivity.** Similarity: the influence of one input weight may be estimated by repeatedly perturbing and reevaluating the entire model. Alternative: use circuit derivatives where valid to calculate local sensitivity of the output to parameters or evidence weights.
+
+**1565. Numerical stability in deep circuits.** Similarity: long products of small probabilities may underflow and distort the result. Alternative: use log-domain evaluation, scaling, or stable accumulation methods while preserving the circuit's mathematical meaning.
+
+**1566. Circuit smoothness and completeness.** Similarity: an arithmetic circuit may be evaluated without checking whether all alternatives and variable scopes are represented consistently. Alternative: verify the structural conditions required for the intended sum-product interpretation before trusting its output.
+
+### LY. Incremental compilation and representation lifecycle
+
+**1567. Incremental knowledge-base compilation.** Similarity: every source change may require recompiling the entire knowledge base. Alternative: identify affected compiled components and update them incrementally when the compilation method supports a correctness-preserving update.
+
+**1568. Compilation invalidation boundaries.** Similarity: a small source edit may leave a cached circuit in use even though its semantics changed. Alternative: record exact source dependencies and invalidate every compiled region whose meaning depends on the changed material.
+
+**1569. Circuit sharing across related queries.** Similarity: each query may receive a separate compiled representation even when large subproblems are identical. Alternative: share common subcircuits while retaining query-specific roots, evidence, and variable scopes.
+
+**1570. Compilation under changing vocabularies.** Similarity: adding a new variable or value may be treated as a harmless extension of an existing circuit. Alternative: distinguish extension-compatible changes from changes that invalidate variable ordering, domain assumptions, or circuit completeness.
+
+**1571. Bounded compilation and anytime results.** Similarity: compilation may be treated as all-or-nothing. Alternative: expose partial compilation progress and usable intermediate results only when their semantics and supported operations are explicitly known.
+
+**1572. Compiled representation provenance.** Similarity: a circuit may be reused without knowing which source constraints and compilation rules produced it. Alternative: attach source versions, variable universe, compiler semantics, and verified structural properties to every reusable compiled artifact.
+
+### LZ. Additional candidate architecture combinations
+
+1. **Canonical decision-diagram reasoner:** compiles Boolean knowledge into reduced ordered decision diagrams and uses canonical structure for exact equivalence and supported queries.
+2. **Decomposable deterministic circuit engine:** compiles knowledge into circuits with verified decomposability, determinism, smoothness, and explicit operation guarantees.
+3. **Compile-once query engine:** amortizes expensive compilation over repeated inference requests and caches normalized queries against versioned compiled knowledge.
+4. **Weighted model-counting reasoner:** answers exact counting and probabilistic queries through compiled representations with explicit variable-universe and weight semantics.
+5. **Arithmetic-circuit inference core:** evaluates reusable sum-product circuits, supports evidence substitution and sensitivity derivatives, and applies numerically stable evaluation.
+6. **Incremental knowledge compiler:** tracks source dependencies, updates affected compiled regions, and invalidates stale artifacts when the knowledge base or variable universe changes.
+
+### MA. New architecture tests
+
+1. **Variable-order test:** compile the same Boolean function under several variable orders and verify semantic equivalence while measuring representation-size differences.
+2. **Canonical-equivalence test:** reduce equivalent functions under the same variable order and verify that their canonical decision-diagram roots match.
+3. **Circuit-property test:** independently inspect decomposability, determinism, smoothness, and scope before enabling operations that depend on them.
+4. **Conditioning test:** apply partial evidence directly to a compiled circuit and compare its result with direct evaluation of the original knowledge base.
+5. **Projection test:** forget selected variables using the declared quantifier semantics and compare the result with exhaustive enumeration on small instances.
+6. **Model-count test:** compare compiled exact counts with exhaustive assignment enumeration, including variables absent from the circuit.
+7. **Weighted-count test:** compare weighted circuit evaluation with direct weighted enumeration under the same declared weight model.
+8. **Arithmetic-stability test:** evaluate deep circuits with very small factors and verify agreement between ordinary and numerically stable evaluation within declared precision.
+9. **Incremental-compile test:** modify one source constraint and verify that incremental compilation matches a complete rebuild.
+10. **Provenance-invalidation test:** alter a source dependency or variable universe and verify that stale compiled artifacts cannot be used as current results.
+
+### MB. Unknowns to investigate
+
+- Which compiled representation offers the best combination of compactness, exact query support, and updateability for a knowledge base that changes continuously?
+- How can uncertain learned relations be incorporated into deterministic compiled circuits without falsely treating uncertain propositions as exact Boolean facts?
+- Can a model learn to choose its own compilation target and variable ordering from the expected structure of future queries while preserving independently checkable correctness?
+
+These remain open research questions, not selected architecture decisions.
