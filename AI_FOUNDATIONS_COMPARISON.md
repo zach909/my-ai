@@ -1231,3 +1231,109 @@ This pass adds further inference-architecture comparisons without revisiting tra
 
 These remain open research questions, not selected architecture decisions.
 
+## 1N. Ninth deep-ML pass: compositional agents, counterfactuals, and semantic invariance
+
+This pass explores additional inference-time mechanisms and alternative internal architectures. It excludes training procedures, datasets, optimizers, hardware, and deployment.
+
+### AL. Counterfactual and hypothetical reasoning
+
+**349. Explicit possible-world branches.** Similarity: hypothetical alternatives may be blended into the active account of reality. Alternative: create isolated scenario branches with unique identifiers, assumptions, and lifetimes. Facts from a hypothetical branch cannot leak into the observed-state record.
+
+**350. Minimal-change counterfactuals.** Similarity: a counterfactual may alter many details without tracking which changes are necessary. Alternative: declare the intervention and preserve all unaffected premises by default. The system must identify any additional changes required for consistency.
+
+**351. Counterfactual comparison by delta.** Similarity: alternative scenarios may be compared by regenerating two complete descriptions. Alternative: compare their explicit differences, affected dependencies, and resulting outcomes. Keep shared premises represented once.
+
+**352. Nested hypothetical scope.** Similarity: nested assumptions can be confused with facts or with outer hypotheticals. Alternative: give every assumption a scope stack and require conclusions to carry the scopes on which they depend. Closing a branch invalidates its scoped conclusions.
+
+**353. Counterfactual limits from missing mechanisms.** Similarity: a system may predict an alternative outcome from correlation alone. Alternative: require a causal mechanism or mark the counterfactual as underdetermined. State which missing relation prevents a reliable answer.
+
+### AM. Invariance and symmetry
+
+**354. Transformation-invariant identity.** Similarity: identity may be tied to surface form or a fixed representation. Alternative: define which transformations preserve identity for the task, such as rotation, renaming, or harmless formatting changes. Do not assume every transformation is identity-preserving.
+
+**355. Symmetry-aware reasoning.** Similarity: equivalent arrangements may be processed as unrelated cases. Alternative: represent the symmetry operation and reason over equivalence classes when the task permits it. Preserve orientation or ordering whenever those properties matter.
+
+**356. Equivariance contracts.** Similarity: a system may be expected to give the same answer after an input transformation. Alternative: specify whether outputs should remain invariant or transform correspondingly. Test the declared relation between transformed inputs and outputs.
+
+**357. Canonicalization with retained originals.** Similarity: normalization may overwrite distinctions in the original input. Alternative: maintain a canonical form for matching and computation while retaining the original form and a reversible mapping where possible.
+
+**358. Invariant discovery separated from proof.** Similarity: a repeated pattern may be treated as a universal rule. Alternative: store a candidate invariant separately from a verified invariant, including its tested domain, counterexamples, and proof status.
+
+### AN. Multi-step plans and dependency structure
+
+**359. Plan partial-order graph.** Similarity: plans are commonly represented as linear step lists. Alternative: represent prerequisite relations, independent steps, and mutually exclusive steps in a directed acyclic dependency structure. Linearize only when execution requires it.
+
+**360. Goal regression.** Similarity: a planner may search forward from the current state without using the desired outcome's requirements. Alternative: derive the conditions that must hold immediately before the goal, then recursively derive the conditions needed to establish those conditions.
+
+**361. Plan repair by affected dependency.** Similarity: one failed step may cause the entire plan to be discarded. Alternative: identify which later steps depend on the failed result and repair only that portion, preserving independent completed work.
+
+**362. Resource and capability preconditions.** Similarity: an action may be considered valid because its logical preconditions hold. Alternative: include required capabilities, permissions, information, and available resources in its precondition contract. A logically valid action may still be unavailable.
+
+**363. Plan robustness under state variation.** Similarity: a plan may assume one exact future state. Alternative: specify acceptable state ranges and branch conditions. Prefer plans whose required outcomes hold across the supported range, or explicitly identify fragile assumptions.
+
+### AO. Semantic parsing and compositional language
+
+**364. Scope-preserving paraphrase.** Similarity: paraphrases may preserve topic while changing quantifier, negation, or condition scope. Alternative: compare semantic operator structures before accepting a paraphrase as equivalent.
+
+**365. Presupposition records.** Similarity: implied assumptions may be accepted as facts when interpreting a sentence. Alternative: extract presuppositions as separate claims with provenance and status. Do not promote them to observations merely because the sentence relies on them.
+
+**366. Implicature versus asserted content.** Similarity: conversational implications may be merged with literal assertions. Alternative: represent asserted content, conventional implication, and context-dependent implicature as distinct claim types.
+
+**367. Ellipsis reconstruction with alternatives.** Similarity: omitted words may be filled using one guessed interpretation. Alternative: generate candidate reconstructions from dialogue structure and grammatical constraints, then retain ambiguity if candidates lead to different answers.
+
+**368. Compositional quotation and attribution.** Similarity: quoted claims may be mistaken for claims endorsed by the current speaker. Alternative: preserve quotation boundaries, speaker identity, and embedding depth throughout parsing and answer generation.
+
+### AP. Information provenance and evidence structure
+
+**369. Evidence transformation chain.** Similarity: evidence may be stored only as a final extracted claim. Alternative: retain the chain from source segment through extraction, normalization, interpretation, and derived conclusion. Each transformation has its own status and provenance.
+
+**370. Claim granularity alignment.** Similarity: a broad source statement may be used to support a narrower claim without checking scope. Alternative: compare the scope and granularity of evidence with the target claim; flag unsupported specificity.
+
+**371. Source disagreement by dimension.** Similarity: conflicting sources may be ranked globally. Alternative: compare them separately by time, jurisdiction, definition, measurement method, and subject scope. Sources may each be correct within different boundaries.
+
+**372. Evidence freshness as a typed property.** Similarity: recency may be represented as a generic score. Alternative: attach validity intervals and update expectations to claims. A claim can be stable, periodically refreshed, or time-sensitive.
+
+**373. Derived-claim revocation.** Similarity: corrected source material may leave downstream claims in circulation. Alternative: propagate retraction or supersession through the dependency graph and mark affected conclusions as stale until recomputed.
+
+### AQ. Semantic memory and retrieval organization
+
+**374. Memory by retrieval operation.** Similarity: memories may be organized only by topic or embedding proximity. Alternative: index them by the operations they support, such as compare, calculate, explain, locate, sequence, or verify, alongside topic and entity indexes.
+
+**375. Episode-to-rule separation.** Similarity: one experience may be generalized directly into a reusable rule. Alternative: keep episode records distinct from candidate regularities and verified rules. A rule links to the episodes and boundary cases that support it.
+
+**376. Memory interference isolation.** Similarity: similar memories may overwrite or contaminate one another. Alternative: retain separate episodes with explicit identity, time, and context; use similarity only to retrieve candidates, not to merge records automatically.
+
+**377. Retrieval stopping by answer sufficiency.** Similarity: retrieval may stop after a fixed number of matches. Alternative: stop when every required answer component has adequate evidence and all material dependencies are covered, or when a declared search boundary is reached.
+
+**378. Memory conflict as competing versions.** Similarity: a changed fact may overwrite its older version. Alternative: preserve versioned claims with time and source, then resolve which version applies to the query rather than erasing history.
+
+### AR. Additional candidate architecture combinations
+
+1. **Scoped counterfactual engine:** isolated hypothetical branches, minimal interventions, delta-based comparisons, and explicit causal limits.
+2. **Invariant-and-symmetry reasoner:** task-declared invariance and equivariance contracts, canonical forms, and retained original representations.
+3. **Dependency-graph planner:** partial-order plans, goal regression, local repair, capability preconditions, and robustness checks.
+4. **Scope-aware language engine:** explicit representation of presupposition, implicature, ellipsis, quotation, and semantic operator scope.
+5. **Provenance-chain evidence engine:** claim-level lineage, granularity checks, dimension-specific source disagreement, and downstream revocation.
+6. **Operation-indexed episodic memory:** separates experiences from rules, retrieves by supported operation, and preserves competing versions.
+
+### AS. New architecture tests
+
+1. **Hypothetical isolation test:** ensure facts from a counterfactual branch never enter the observed-state record.
+2. **Minimal-intervention test:** change only the declared cause and identify any extra assumptions needed for a counterfactual result.
+3. **Symmetry test:** transform an input and verify that the output follows the declared invariant or equivariant relation.
+4. **Plan-repair test:** fail one step and preserve completed or independent plan branches.
+5. **Quotation-attribution test:** distinguish a quoted assertion from the current speaker's own assertion.
+6. **Presupposition test:** identify an implied assumption without silently treating it as established fact.
+7. **Evidence-granularity test:** prevent a broad source from being used as proof of an unsupported narrow claim.
+8. **Retraction-propagation test:** revise a source claim and mark all dependent conclusions for recomputation.
+9. **Episode-generalization test:** prevent one unusual episode from becoming a universal rule without supporting boundary evidence.
+10. **Retrieval-sufficiency test:** stop when all required claims are supported, and report the search boundary when they are not.
+
+### AT. Unknowns to investigate
+
+- What is the most compact representation for nested counterfactual scopes that prevents hypothetical assumptions from contaminating factual state?
+- How can a planner measure robustness across uncertain future states without hiding important trade-offs in one aggregate score?
+- What formal criteria distinguish a genuinely general rule from a pattern that only fits the retrieved episodes?
+
+These remain unresolved research questions, not selected architecture decisions.
+
