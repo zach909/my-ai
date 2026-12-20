@@ -5652,3 +5652,278 @@ This pass examines sequence models that represent context through a dynamical st
 - What practical tests can establish that a recurrent state is sufficient for a declared set of future reasoning queries, rather than merely performing well on familiar sequences?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1BA. Forty-eighth deep-ML pass: optimal transport, manifold-valued representations, and numerical operator reasoning
+
+This expanded pass adds 100 comparisons across several mathematical architectures that can change how an inference system represents correspondence, distance, transformation, and structured numerical state. The focus is inference-time meaning and computation, not training procedures, datasets, hardware, or deployment. Each item is a candidate design distinction to investigate, not an adopted implementation.
+
+### NM. Optimal transport and correspondence between representations
+
+**1717. Coupling as explicit correspondence.** Similarity: two collections may be compared only through pairwise similarity scores. Alternative: represent a coupling that specifies how mass or representational content in one collection corresponds to content in another.
+
+**1718. Marginal preservation.** Similarity: a matching procedure may produce correspondences without checking whether every source and target contribution is accounted for. Alternative: constrain the coupling's marginals so the correspondence respects declared source and target distributions.
+
+**1719. Monge map versus Kantorovich plan.** Similarity: every source element may be forced to map to one target element. Alternative: compare deterministic transport maps with general transport plans that allow one source to distribute its mass across several targets.
+
+**1720. Grounded transport cost.** Similarity: transport cost may be an arbitrary learned similarity score. Alternative: define costs from inspectable semantic differences, task consequences, relational mismatches, or explicit feature transformations.
+
+**1721. Wasserstein distance as movement cost.** Similarity: distributions may be compared by pointwise divergence alone. Alternative: compare them by the minimum cost of transforming one distribution into another under a declared ground metric.
+
+**1722. Transport plan versus scalar distance.** Similarity: a distribution comparison may return only one distance value. Alternative: retain the plan itself so the system can inspect which concepts, events, or hypotheses correspond and where mass moved.
+
+**1723. Partial transport.** Similarity: every item in one representation must be matched. Alternative: allow only a selected amount of mass to move, leaving unmatched content explicit when the two domains differ.
+
+**1724. Unbalanced transport.** Similarity: source and target mass must be exactly conserved. Alternative: permit controlled mass creation or removal with explicit penalties, representing missing, newly appearing, or irrelevant content.
+
+**1725. Capacity-constrained transport.** Similarity: any target may absorb unlimited correspondence. Alternative: assign capacities to target concepts or roles so an apparently attractive match cannot absorb more evidence than its semantic capacity permits.
+
+**1726. Outlier-aware transport.** Similarity: every unusual item must distort the global correspondence. Alternative: isolate outlier mass or assign it to an unmatched reservoir, while preserving a record that it was excluded.
+
+### NN. Transport objectives, duality, and solution interpretation
+
+**1727. Entropic regularization.** Similarity: transport plans may be optimized without controlling their diffuseness. Alternative: add an entropy term to obtain smoother plans and tractable iterative solutions, while treating the regularization strength as a semantic resolution parameter.
+
+**1728. Regularization bias inspection.** Similarity: a regularized transport result may be treated as the exact optimum of the original problem. Alternative: report how regularization changes the plan and distinguish the regularized objective from the unregularized transport cost.
+
+**1729. Debiased Sinkhorn comparison.** Similarity: entropic transport cost may be used directly as a distance even when self-comparison has a nonzero bias. Alternative: use a debiased divergence and test whether it restores the desired self-similarity behavior.
+
+**1730. Dual potentials as explanations.** Similarity: the solver may expose only a final correspondence. Alternative: expose dual potentials as certificates describing which source and target regions constrain the optimum.
+
+**1731. Primal-dual optimality gap.** Similarity: a numerical solver may return a plan without a measure of solution quality. Alternative: track a primal-dual gap and label approximate plans according to their verified optimality tolerance.
+
+**1732. Cost sensitivity analysis.** Similarity: the chosen ground cost may be treated as neutral. Alternative: perturb cost components and measure whether the correspondence changes, identifying conclusions that depend on arbitrary cost choices.
+
+**1733. Lexicographic transport objectives.** Similarity: all matching criteria may be collapsed into one weighted sum. Alternative: satisfy hard semantic constraints first, then optimize soft similarity, then minimize residual unmatched mass in a declared priority order.
+
+**1734. Robust transport ambiguity sets.** Similarity: one estimated distribution may be treated as exact. Alternative: optimize against a set of plausible distributions or costs and distinguish correspondences stable across that set from fragile ones.
+
+**1735. Multi-marginal transport.** Similarity: alignment may be performed only between two representations at a time. Alternative: solve a joint correspondence across several modalities, perspectives, or time points with shared consistency constraints.
+
+**1736. Transport plan non-uniqueness.** Similarity: one returned optimal plan may be assumed to be the uniquely correct semantic alignment. Alternative: detect multiple near-optimal plans and preserve the ambiguity when the evidence cannot choose among them.
+
+### NO. Structured and relational transport
+
+**1737. Gromov-Wasserstein alignment.** Similarity: two domains must share the same feature coordinates to be compared. Alternative: align their internal pairwise relational structures, allowing different spaces to correspond through their relationships.
+
+**1738. Fused feature-and-structure transport.** Similarity: alignment may use either feature similarity or relational structure alone. Alternative: combine feature costs with relational distortion, exposing the trade-off between matching attributes and preserving structure.
+
+**1739. Relation-preserving coupling.** Similarity: each object may be matched independently. Alternative: evaluate whether a set of matches preserves relations among matched objects, such as ordering, containment, causal role, or spatial adjacency.
+
+**1740. Hierarchical transport.** Similarity: all concepts may be transported at one flat level. Alternative: align coarse categories first and refine correspondence within matched categories, while allowing evidence to reject a coarse match.
+
+**1741. Tree-structured transport.** Similarity: a hierarchy may be compared only by leaf labels. Alternative: define transport costs over both branch structure and leaf content so that moving between distant branches incurs a different cost from moving among siblings.
+
+**1742. Graph-structured transport.** Similarity: graph representations may be reduced to independent node features. Alternative: transport node mass while penalizing changes to edges and neighborhood structure.
+
+**1743. Temporal transport.** Similarity: distributions from different times may be compared without preserving event continuity. Alternative: constrain transport across time so that correspondences respect declared persistence, transition, and event-identity relations.
+
+**1744. Multi-scale transport.** Similarity: one resolution may be used for every comparison. Alternative: compare coarse distributions for broad alignment and finer distributions for local distinctions, retaining disagreement between scales.
+
+**1745. Barycentric projection.** Similarity: a transport plan may be difficult to turn into a usable target representation. Alternative: project each source representation toward a weighted target barycenter, while preserving the original plan for audit.
+
+**1746. Transport barycenters.** Similarity: a representative of several distributions may be computed by averaging coordinates. Alternative: define a barycenter minimizing aggregate transport cost, yielding a prototype that respects distribution geometry.
+
+### NP. Transport composition, dynamics, and semantic limits
+
+**1747. Composition of transport plans.** Similarity: sequential correspondences may be treated as unrelated pairwise matches. Alternative: compose plans through a shared intermediate representation and inspect the resulting end-to-end correspondence.
+
+**1748. Composition error accumulation.** Similarity: composed mappings may be assumed to remain reliable. Alternative: track uncertainty and distortion introduced at every intermediate transport step.
+
+**1749. Cycle consistency.** Similarity: mappings among three domains may be evaluated independently. Alternative: test whether transporting A to B to C and back to A approximately preserves the original representation.
+
+**1750. Path-dependent correspondence.** Similarity: the same endpoints may be assumed to imply the same semantic mapping. Alternative: detect when different intermediate paths produce different alignments and retain that path dependence as evidence of ambiguity.
+
+**1751. Dynamic optimal transport.** Similarity: transport may be treated as a static comparison between snapshots. Alternative: represent a time-indexed flow that describes how a distribution evolves, with explicit continuity constraints.
+
+**1752. Displacement interpolation.** Similarity: intermediate states may be generated by linear interpolation between endpoint vectors. Alternative: construct intermediate distributions by moving mass along transport paths, distinguishing geometric movement from coordinate averaging.
+
+**1753. Transport velocity fields.** Similarity: distribution change may be represented only by before-and-after states. Alternative: represent a velocity field describing the local direction and rate of mass movement.
+
+**1754. Semantic mass conservation.** Similarity: all content may be treated as interchangeable mass. Alternative: declare which semantic quantities should be conserved, which may split or merge, and which require explicit creation or deletion events.
+
+**1755. Identity-preserving transport.** Similarity: a low-cost match may be treated as proof that two records refer to the same entity. Alternative: separate geometric correspondence from identity claims and require independent identity evidence.
+
+**1756. Transport as a proposal, not a fact.** Similarity: the optimal plan may be written directly into persistent knowledge. Alternative: treat it as a candidate alignment that must pass semantic, provenance, and contradiction checks before it changes knowledge.
+
+### NQ. Manifold-valued representations and coordinate-independent meaning
+
+**1757. Manifold-valued internal states.** Similarity: every representation is assumed to inhabit an unconstrained Euclidean vector space. Alternative: allow states to inhabit a manifold whose geometry reflects constraints such as rotations, normalized directions, or structured transformations.
+
+**1758. Coordinate charts.** Similarity: one coordinate system may be assumed to cover every valid state. Alternative: use local charts and explicit transition maps when no single coordinate representation is globally suitable.
+
+**1759. Coordinate invariance.** Similarity: a conclusion may depend on the arbitrary coordinates used to express a state. Alternative: define operations whose meaning is preserved under valid coordinate changes.
+
+**1760. Tangent-space reasoning.** Similarity: differences between manifold points may be computed by direct vector subtraction. Alternative: represent local changes in tangent spaces, where infinitesimal directions have a well-defined geometric interpretation.
+
+**1761. Exponential-map updates.** Similarity: an update direction may be added directly to a constrained state. Alternative: map a tangent displacement back onto the manifold using an exponential map or a declared approximation.
+
+**1762. Logarithmic-map differences.** Similarity: distance and direction between two states may be conflated. Alternative: map a target point into the source tangent space to obtain a geometrically meaningful displacement when the logarithmic map is defined.
+
+**1763. Geodesic distance.** Similarity: straight-line Euclidean distance may be used between all representations. Alternative: measure shortest paths along the manifold and test whether this better reflects the intended state geometry.
+
+**1764. Curvature-aware composition.** Similarity: local displacements may be combined as if the space were flat. Alternative: account for curvature when transporting and composing directions across distant points.
+
+**1765. Parallel transport.** Similarity: tangent vectors at different points may be compared directly. Alternative: transport directions along a specified path before comparing them, preserving their geometric interpretation.
+
+**1766. Riemannian metric selection.** Similarity: the metric may be inherited from raw coordinates without scrutiny. Alternative: define a metric that specifies which local changes count as large or small for the represented task.
+
+### NR. Manifold structure, symmetries, and singular cases
+
+**1767. Product manifolds.** Similarity: heterogeneous state components may be flattened into one vector space. Alternative: represent independent structured components on a product of manifolds and define how operations act on each factor.
+
+**1768. Quotient spaces.** Similarity: states that differ only by an irrelevant symmetry may be stored as distinct. Alternative: represent equivalence classes under a declared group action so redundant coordinate variants share one semantic state.
+
+**1769. Lie-group-valued transformations.** Similarity: rotations and other composable transformations may be encoded as unconstrained matrices. Alternative: represent them on the appropriate transformation group and preserve closure and identity properties.
+
+**1770. Lie-algebra local operators.** Similarity: finite transformations may be manipulated without a local parameterization. Alternative: use algebra-valued generators for local changes, with explicit limits on when the approximation is valid.
+
+**1771. Bundle-valued state.** Similarity: every local state may be assumed to have the same type of attached information. Alternative: use a fiber bundle when each base state carries a structured space of local possibilities or auxiliary representations.
+
+**1772. Connection-dependent comparison.** Similarity: information attached to different base points may be compared without specifying how it is transported. Alternative: define a connection that determines how local state information is compared along paths.
+
+**1773. Differential forms as relational measurements.** Similarity: local measurements may be represented only as scalar or vector features. Alternative: use differential forms for quantities whose meaning depends on oriented paths, surfaces, or higher-dimensional integration.
+
+**1774. Boundary-aware geometry.** Similarity: valid states may be assumed to lie only in the interior of a smooth space. Alternative: represent boundaries and boundary conditions explicitly when states can saturate constraints or enter degenerate regions.
+
+**1775. Singular-space handling.** Similarity: every point may be assumed to have a smooth local neighborhood. Alternative: detect singularities and use stratified or piecewise-smooth representations rather than applying invalid local operations.
+
+**1776. Geometric ambiguity regions.** Similarity: a single geodesic may be assumed to connect every pair of states uniquely. Alternative: detect cut loci, multiple shortest paths, and non-unique logarithmic maps, preserving ambiguity rather than selecting an arbitrary direction.
+
+### NS. Numerical linear algebra as inference structure
+
+**1777. Rank as independent information count.** Similarity: a matrix representation may be interpreted only by its dimensions. Alternative: inspect rank and effective rank to estimate how many independent directions the represented relationships actually contain.
+
+**1778. Null-space semantics.** Similarity: transformations may be inspected only through their nonzero outputs. Alternative: examine the null space to identify distinctions erased by an operation and queries that can no longer be answered afterward.
+
+**1779. Column-space reachability.** Similarity: every target state may be assumed reachable through a linear transformation. Alternative: determine whether a desired state lies in the transformation's column space and report unreachable components.
+
+**1780. Singular-value decomposition.** Similarity: a matrix may be treated as an opaque mapping. Alternative: decompose it into input directions, scale factors, and output directions to expose which information is preserved, amplified, or suppressed.
+
+**1781. Spectral versus singular structure.** Similarity: eigenvalues may be used to characterize every operator. Alternative: use singular values for general input-output amplification and reserve eigenanalysis for properties it actually characterizes.
+
+**1782. Condition-number-aware conclusions.** Similarity: a computed answer may be accepted without regard to sensitivity. Alternative: estimate conditioning and flag conclusions that can change substantially under small input perturbations.
+
+**1783. Stable solution versus exact formula.** Similarity: an algebraically valid formula may be assumed numerically reliable. Alternative: choose a numerically stable solution method and report when finite precision can change the semantic result.
+
+**1784. Null-space-preserving compression.** Similarity: compression may minimize average reconstruction error alone. Alternative: preserve null-space distinctions relevant to declared downstream queries, even if they contribute little to average error.
+
+**1785. Pseudoinverse semantics.** Similarity: an underdetermined or overdetermined system may be forced into an ordinary inverse interpretation. Alternative: use a pseudoinverse with explicit rank tolerance and distinguish minimum-norm solutions from uniquely determined facts.
+
+**1786. Generalized eigenvalue reasoning.** Similarity: two operators may be compared only by separate spectra. Alternative: solve a generalized eigenproblem when the meaning depends on one operator relative to another metric or constraint structure.
+
+### NT. Factorizations, tensors, and operator composition
+
+**1787. CP tensor decomposition.** Similarity: multi-way relations may be flattened into pairwise tables. Alternative: represent a tensor as a sum of rank-one components, making latent cross-mode interactions explicit.
+
+**1788. Tucker decomposition.** Similarity: all tensor modes may be compressed through one shared low-rank basis. Alternative: use a core tensor with separate factor matrices so each mode can retain a distinct representational structure.
+
+**1789. Tensor-train representation.** Similarity: a high-order tensor may require explicit storage of every joint combination. Alternative: factor it into a chain of smaller cores, preserving a structured account of dependencies across modes.
+
+**1790. Tensor-network topology as semantics.** Similarity: tensor contraction layout may be treated as a storage choice only. Alternative: treat network topology as a hypothesis about which variables or relations interact locally and test whether that factorization is justified.
+
+**1791. Contraction-order equivalence.** Similarity: different contraction orders may be assumed to have identical intermediate meanings. Alternative: verify algebraic equivalence while inspecting how intermediate representations affect approximation, truncation, and interpretability.
+
+**1792. Gauge freedom in tensor networks.** Similarity: internal factor coordinates may be interpreted as uniquely meaningful. Alternative: identify gauge-equivalent parameterizations and base semantic interpretation on invariant quantities.
+
+**1793. Factorization ambiguity.** Similarity: one decomposition may be treated as the unique explanation of a relation. Alternative: detect non-uniqueness and distinguish identifiable components from arbitrary factor choices.
+
+**1794. Low-rank residual separation.** Similarity: all matrix structure may be forced into one low-rank approximation. Alternative: separate a structured low-rank component from a residual component and preserve the residual when it contains rare but important relations.
+
+**1795. Block factorization by semantic role.** Similarity: factorization may ignore the meaning of rows, columns, or modes. Alternative: constrain blocks according to entity type, relation role, modality, or temporal role when those distinctions are meaningful.
+
+**1796. Factorization with exact constraints.** Similarity: approximate decomposition may be allowed to violate known invariants. Alternative: impose exact algebraic or semantic constraints on selected factors and report any incompatible observations.
+
+### NU. Kernel embeddings and similarity operators
+
+**1797. Kernel mean embedding.** Similarity: a distribution may be summarized only by a finite list of moments or samples. Alternative: represent it through an expectation in a reproducing-kernel Hilbert space, subject to the kernel's ability to distinguish the distributions of interest.
+
+**1798. Characteristic-kernel requirement.** Similarity: any kernel embedding may be assumed to identify a distribution uniquely. Alternative: test whether the selected kernel is characteristic for the relevant domain before treating equal embeddings as distributional equivalence.
+
+**1799. Kernel choice as inductive bias.** Similarity: a kernel may be treated as a neutral similarity function. Alternative: state which invariances, smoothness assumptions, and notions of neighborhood the kernel encodes.
+
+**1800. Multiple-kernel composition.** Similarity: one similarity space may be expected to capture every relation. Alternative: combine kernels for different semantic views and preserve each component's contribution to the resulting comparison.
+
+**1801. Conditional mean embeddings.** Similarity: relationships between variables may be represented only by unconditional similarity. Alternative: represent conditional distributions through operator-valued embeddings when the task requires predicting one variable from another.
+
+**1802. Kernel operators for relation composition.** Similarity: pairwise similarity scores may be combined through ad hoc rules. Alternative: use operators in feature space to represent conditional or compositional relations and inspect their assumptions.
+
+**1803. Indefinite similarity handling.** Similarity: every similarity matrix may be assumed positive semidefinite. Alternative: detect indefinite kernels and either use a justified indefinite formulation or transform them with explicit loss of information.
+
+**1804. Local versus global kernels.** Similarity: one bandwidth or neighborhood scale may be used everywhere. Alternative: compare local and global kernels and detect regions where one scale merges distinct concepts or fragments one concept.
+
+**1805. Kernel alignment across modalities.** Similarity: different modalities may be matched by raw feature distance. Alternative: compare their induced similarity structures and test whether neighborhood relationships align across modalities.
+
+**1806. Kernel approximation fidelity.** Similarity: an approximate kernel representation may be treated as equivalent to the full kernel. Alternative: measure distortion on task-relevant pairs and preserve uncertainty where the approximation changes nearest neighbors or decisions.
+
+### NV. Numerical reasoning, approximation, and semantic reliability
+
+**1807. Residual-based solution validation.** Similarity: a numerical solver's returned vector may be accepted because the algorithm terminated. Alternative: evaluate the residual against the original equation and distinguish convergence from correctness.
+
+**1808. Backward-error interpretation.** Similarity: numerical error may be described only as distance from an ideal answer. Alternative: ask how much the input problem would need to change for the computed result to be exact, separating backward stability from forward accuracy.
+
+**1809. Interval-enclosed numerical results.** Similarity: a floating-point value may be presented as exact. Alternative: return a certified interval containing the result when reliable bounds are available.
+
+**1810. Adaptive precision as epistemic control.** Similarity: every computation may use one fixed precision. Alternative: increase precision when the result lies near a decision boundary and stop when the answer is certified or the precision budget is exhausted.
+
+**1811. Cancellation detection.** Similarity: subtraction of nearly equal quantities may be treated as an ordinary operation. Alternative: detect catastrophic cancellation and reformulate the computation or widen the uncertainty interval.
+
+**1812. Error propagation through operator chains.** Similarity: each numerical operation may be validated independently. Alternative: propagate error bounds through composed operators and identify which intermediate step dominates final uncertainty.
+
+**1813. Approximation with semantic error budgets.** Similarity: approximation tolerance may be chosen solely as a numerical threshold. Alternative: allocate error according to downstream meaning, requiring tighter bounds near categorical, safety, or identity decisions.
+
+**1814. Certified stopping conditions.** Similarity: iterative reasoning may stop after a fixed number of iterations. Alternative: stop when a residual, gap, invariant, or decision certificate meets a declared criterion, and otherwise return unresolved status.
+
+**1815. Degeneracy and near-degeneracy detection.** Similarity: a solver may assume the problem has a well-separated solution. Alternative: detect repeated or nearly repeated singular values, eigenvalues, or optima where small perturbations can change the chosen representation.
+
+**1816. Numerical result provenance.** Similarity: a computed quantity may be stored without the method that produced it. Alternative: retain operator definitions, tolerances, precision, residuals, and approximation bounds so later reasoning can assess its reliability.
+
+### NW. Additional candidate architecture combinations
+
+1. **Transport-based alignment engine:** uses explicit couplings, partial or unbalanced transport, and semantic cost decomposition to propose correspondences without automatically asserting identity.
+2. **Relational transport reasoner:** combines Gromov-Wasserstein-style structural alignment with feature matching, cycle checks, and provenance-aware acceptance.
+3. **Dynamic distribution model:** represents evolving distributions through time-indexed transport flows, displacement paths, and explicit mass creation or deletion.
+4. **Manifold-native state engine:** stores constrained representations on appropriate manifolds and uses coordinate-aware maps, geodesics, and parallel transport.
+5. **Geometric transformation reasoner:** combines Lie-group transformations, quotient representations, and invariant comparisons while detecting singular or non-unique operations.
+6. **Numerical linear-algebra reasoner:** exposes rank, null spaces, conditioning, stable solves, and residual-based validation as first-class inference operations.
+7. **Tensor-structured relation engine:** uses mode-aware factorization and tensor-network structure to represent high-order relations while preserving residual and identifiability information.
+8. **Kernel-operator concept engine:** compares distributions and relations through kernel embeddings and conditional operators, with explicit kernel assumptions.
+9. **Certified approximate inference core:** propagates numerical error bounds and uses adaptive precision and certified stopping criteria before committing conclusions.
+10. **Hybrid geometric correspondence system:** combines transport, manifold geometry, and kernel comparison while keeping each method's assumptions and outputs separately inspectable.
+
+### NX. Expanded architecture tests
+
+1. **Marginal-preservation test:** construct a small transport problem and verify that the returned coupling satisfies its declared marginals within tolerance.
+2. **Partial-matching test:** introduce unmatched objects and verify that partial transport leaves them explicitly unmatched rather than forcing false correspondences.
+3. **Unbalanced-mass test:** add and remove semantic mass and verify that penalties and residual mass are reported correctly.
+4. **Outlier-robustness test:** add an extreme outlier and verify that it does not silently remap the entire correspondence.
+5. **Dual-certificate test:** compare primal and dual objectives and verify the reported optimality gap.
+6. **Cost-sensitivity test:** perturb individual cost components and identify which correspondences are stable and which reverse.
+7. **Relational-alignment test:** create two graphs with different node features but matching relational structure and verify that structural alignment can recover the intended mapping.
+8. **Cycle-consistency test:** align three domains and measure whether composed correspondences preserve the starting representation.
+9. **Transport-ambiguity test:** create multiple near-optimal plans and verify that the system reports non-uniqueness.
+10. **Mass-semantics test:** verify that splitting, merging, creation, and deletion of content follow explicit domain rules.
+11. **Coordinate-invariance test:** represent the same manifold state in two valid charts and verify that coordinate-independent conclusions agree.
+12. **Geodesic test:** compare geodesic and Euclidean distances on a curved manifold and verify that the selected distance follows the declared geometry.
+13. **Parallel-transport test:** move tangent vectors along two paths and verify that path-dependent differences are retained where curvature requires them.
+14. **Group-closure test:** compose valid group transformations and verify closure, identity, and inverse behavior.
+15. **Singularity test:** approach a singular region and verify that invalid local operations are detected instead of returning unqualified results.
+16. **Rank-revelation test:** construct matrices with known rank and verify that rank and effective-rank estimates respect the declared tolerance.
+17. **Null-space-loss test:** pass distinct inputs through a rank-deficient operator and verify that erased distinctions are identified.
+18. **Conditioning test:** perturb inputs to ill-conditioned systems and verify that sensitivity warnings match observed output changes.
+19. **Tensor-identifiability test:** construct a tensor with non-unique decompositions and verify that the system does not present one factorization as uniquely factual.
+20. **Certified-numerics test:** compare computed answers with high-precision or exact references and verify residuals, intervals, and stopping certificates.
+
+### NY. Unknowns to investigate
+
+- Which transport costs can encode semantic correspondence without collapsing identity, causal role, or provenance into a generic distance?
+- When should the system use balanced, partial, or unbalanced transport, and how can that choice be made from the meaning of the task rather than convenience?
+- Can relational transport reliably align domains whose objects and relation types differ, while exposing non-unique mappings?
+- Which internal concepts genuinely require manifold-valued representations instead of constrained Euclidean coordinates?
+- How should the system select geometric metrics without building the desired answer into the distance function?
+- Can path-dependent geometric operations provide useful reasoning structure without making explanations inaccessible?
+- Which tensor factorizations preserve rare, high-value relations that low-rank approximations tend to suppress?
+- How can kernel embeddings be selected so that equality or similarity has a defensible interpretation for the represented domain?
+- What numerical certificates are sufficient before an approximate result can be used as a premise in later reasoning?
+- How should numerical uncertainty combine with semantic uncertainty when a small computational error can change an identity, category, or decision?
+
+These 100 comparisons, ten architecture combinations, twenty tests, and ten open questions are proposals for investigation. They do not assert that any candidate is implemented, proven superior, or selected as the final architecture.
