@@ -5298,3 +5298,121 @@ This pass explores two mathematical families for representing relationships with
 - How should a hybrid model choose between explicit tensor factorization and implicit kernel geometry when both can represent the same observed relationships but imply different generalization behavior?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AX. Forty-fifth deep-ML pass: spectral operators, graph Laplacians, and matrix-function reasoning
+
+This pass examines inference architectures that use linear operators and their spectra as explicit representations of relational structure. The central objects are eigenvalues, eigenspaces, matrix functions, resolvents, and graph operators. These mechanisms can expose global structure and support principled transformations, but their meaning depends on operator construction, boundary conditions, degeneracy, and numerical stability.
+
+### ML. Spectral structure as an internal representation
+
+**1609. Eigenvalue-eigenvector decomposition.** Similarity: a relational state may be represented only by its entries or pairwise links. Alternative: represent a suitable linear operator through its eigenvalues and eigenspaces, exposing invariant modes of its action.
+
+**1610. Eigenspace meaning rather than coordinate meaning.** Similarity: individual eigenvectors may be treated as uniquely meaningful features. Alternative: treat the invariant subspace as the meaningful object when eigenvectors are non-unique up to sign, scale, or rotations within a degenerate eigenspace.
+
+**1611. Spectral multiplicity.** Similarity: repeated eigenvalues may be collapsed into one scalar descriptor. Alternative: preserve multiplicity and the dimension of each eigenspace because they encode structural symmetry and independent modes.
+
+**1612. Spectral gaps as structural separation.** Similarity: eigenvalues may be inspected only as numerical outputs. Alternative: use gaps between spectral regions as evidence of separable operator modes, while testing whether the gap corresponds to a meaningful partition in the represented domain.
+
+**1613. Spectral projectors.** Similarity: a system may select eigenvectors individually to isolate a mode. Alternative: use projectors onto invariant subspaces so the operation is stable under changes of basis within those subspaces.
+
+**1614. Spectral measures.** Similarity: an operator may be summarized by a finite list of dominant eigenvalues. Alternative: represent how a query or state distributes across the operator's spectrum, retaining information omitted by a short eigenvalue summary.
+
+### MM. Graph Laplacians and relational signal structure
+
+**1615. Combinatorial graph Laplacian.** Similarity: graph structure may be used only through direct neighbor traversal. Alternative: construct a Laplacian operator whose quadratic form measures disagreement across connected nodes.
+
+**1616. Normalized graph Laplacians.** Similarity: node degree may distort spectral comparisons between regions of different connectivity. Alternative: use a declared degree normalization and preserve the distinction between normalized and unnormalized Laplacian semantics.
+
+**1617. Signed graph operators.** Similarity: all edges may be treated as positive similarity links. Alternative: represent agreement and opposition through signed graph structure and choose a signed Laplacian whose energy has an explicit interpretation.
+
+**1618. Directed graph spectral operators.** Similarity: asymmetric relations may be symmetrized before spectral analysis. Alternative: preserve direction through a directed operator and state which properties no longer follow from symmetric spectral theory.
+
+**1619. Graph signal smoothness.** Similarity: a value attached to a node may be evaluated independently of its neighbors. Alternative: measure graph signal variation through the Laplacian quadratic form, identifying signals that vary smoothly or sharply over a specified graph.
+
+**1620. Spectral graph partitioning.** Similarity: graph clusters may be selected only by local edge density. Alternative: use eigenvectors of an appropriate Laplacian to propose global partitions, then verify them against the original relational constraints.
+
+### MN. Matrix functions as reasoning operations
+
+**1621. Matrix powers and multi-step relation propagation.** Similarity: repeated relational steps may be enumerated manually. Alternative: use powers of an adjacency or transition operator to summarize paths of specified lengths, while distinguishing walks from simple paths.
+
+**1622. Matrix exponential of an operator.** Similarity: influence may be modeled only as a fixed number of discrete propagation steps. Alternative: use a matrix exponential to represent continuous operator evolution where its generator and interpretation are justified.
+
+**1623. Resolvent operator.** Similarity: every path length may be considered separately. Alternative: use a resolvent such as an inverse shifted operator to combine contributions across path lengths under a defined convergence domain.
+
+**1624. Polynomial matrix filters.** Similarity: a model may need a separate learned transformation for every spectral mode. Alternative: express an operator function as a polynomial in the original operator, giving a structured way to transform spectral components.
+
+**1625. Rational matrix functions.** Similarity: polynomial filters may be assumed sufficient for every operator transformation. Alternative: consider rational functions of operators when poles, stability, and domain restrictions can be handled explicitly.
+
+**1626. Functional calculus for operators.** Similarity: an operator may be modified only through ad hoc matrix operations. Alternative: define supported functions of the operator and their domains so transformations have compositional mathematical semantics.
+
+### MO. Spectral propagation and information flow
+
+**1627. Diffusion operators.** Similarity: relational information may be propagated with a fixed neighbor-averaging rule. Alternative: use a diffusion operator to model how information spreads over a graph as a function of a declared diffusion scale.
+
+**1628. Heat-kernel representation.** Similarity: a node's neighborhood may be represented by a fixed-radius set. Alternative: use heat-kernel responses to encode multiscale connectivity, with the diffusion time controlling the scale of structural influence.
+
+**1629. Personalized spectral propagation.** Similarity: every query may diffuse from every node equally. Alternative: initialize propagation from a query-specific source distribution and measure the resulting operator response.
+
+**1630. Spectral attenuation and oversmoothing.** Similarity: repeated propagation may be assumed to improve relational consistency indefinitely. Alternative: track how repeated low-pass filtering removes distinctions and stop or alter propagation before task-relevant signals collapse.
+
+**1631. High-frequency relational information.** Similarity: large differences between connected nodes may be treated only as noise. Alternative: preserve high-frequency graph components when they encode boundaries, exceptions, conflicts, or meaningful local distinctions.
+
+**1632. Multiband operator decomposition.** Similarity: a graph signal may be processed as one undifferentiated vector. Alternative: separate spectral bands and apply different inference operations to broad global structure and fine local variation.
+
+### MP. Operator conditioning, stability, and non-normal behavior
+
+**1633. Spectral conditioning.** Similarity: numerical difficulty may be judged only by matrix size. Alternative: inspect eigenvalue spread and conditioning to identify operator problems where small input changes can cause large solution changes.
+
+**1634. Non-normal operators.** Similarity: eigenvalues may be assumed to fully describe an operator's transient behavior. Alternative: inspect non-normality because operators with stable eigenvalues can still exhibit large temporary amplification.
+
+**1635. Singular-value analysis.** Similarity: an operator may be assessed only through its eigenvalues. Alternative: use singular values to characterize maximum amplification and conditioning, including for non-square or non-normal operators.
+
+**1636. Pseudospectral sensitivity.** Similarity: spectral stability may be inferred from eigenvalues alone. Alternative: examine pseudospectra to assess how much the spectrum can move under small perturbations.
+
+**1637. Defective operators and Jordan structure.** Similarity: every operator may be assumed to have a complete eigenvector basis. Alternative: handle defective cases explicitly and use appropriate generalized eigenspace or Schur-based representations.
+
+**1638. Stable spectral approximation.** Similarity: approximate eigenpairs may be accepted based only on small residuals. Alternative: report residuals together with separation, conditioning, and subspace error information before treating an approximate mode as reliable.
+
+### MQ. Iterative operator inference and decomposition boundaries
+
+**1639. Krylov-subspace inference.** Similarity: a matrix function may require constructing the full transformed matrix. Alternative: approximate its action on a query vector within a Krylov subspace when the operator and error controls permit it.
+
+**1640. Lanczos and Arnoldi subspace construction.** Similarity: all spectral modes may be computed even when only a small subspace affects the query. Alternative: use Lanczos for suitable symmetric operators or Arnoldi for general operators, preserving their distinct assumptions.
+
+**1641. Schur decomposition.** Similarity: an eigenvector decomposition may be required even for non-normal operators where it is numerically fragile. Alternative: use a Schur form as a more stable representation for supported matrix-function and spectral operations.
+
+**1642. Deflation of known modes.** Similarity: every iterative query may rediscover the same dominant spectral components. Alternative: retain validated invariant subspaces and deflate their contribution from later calculations, with versioned invalidation when the operator changes.
+
+**1643. Operator-free access.** Similarity: spectral reasoning may require storing the complete matrix explicitly. Alternative: define an operator through a verified action on vectors and use matrix-free methods when the required products can be computed exactly or with controlled error.
+
+**1644. Spectral certificate and approximation status.** Similarity: a spectral result may be returned without evidence of its numerical reliability. Alternative: attach residuals, orthogonality checks, convergence status, operator version, and approximation bounds to every result.
+
+### MR. Additional candidate architecture combinations
+
+1. **Spectral relational reasoner:** represents a relation structure through operators, invariant subspaces, spectral projectors, and query-specific spectral responses.
+2. **Graph-signal inference engine:** treats node-associated concepts or states as graph signals and uses Laplacian energies and multiband filters to distinguish smooth context from sharp relational boundaries.
+3. **Matrix-function reasoning core:** expresses multi-step propagation and transformations through powers, exponentials, resolvents, and validated operator functions.
+4. **Stable operator-analysis engine:** combines singular values, pseudospectral diagnostics, Schur representations, and explicit conditioning checks before accepting spectral conclusions.
+5. **Query-driven Krylov reasoner:** computes only the operator subspace needed for a query and attaches residual and convergence certificates to approximate results.
+6. **Versioned spectral memory:** caches validated invariant subspaces and operator decompositions, invalidating them when the underlying relation structure changes.
+
+### MS. New architecture tests
+
+1. **Invariant-subspace test:** rotate the basis within a degenerate eigenspace and verify that projector-based results remain unchanged.
+2. **Multiplicity test:** construct operators with repeated eigenvalues and verify that spectral multiplicity and eigenspace dimension are preserved.
+3. **Laplacian-energy test:** compare the computed quadratic form with direct edge-based disagreement on small weighted graphs.
+4. **Directed-operator test:** use asymmetric graphs and verify that the implementation does not silently apply symmetric-operator guarantees.
+5. **Matrix-function test:** compare supported polynomial, exponential, and resolvent operations against direct calculations on small matrices.
+6. **Oversmoothing test:** repeatedly propagate a signal and verify that loss of task-relevant high-frequency distinctions is detected.
+7. **Non-normal transient test:** construct an operator with stable eigenvalues but transient amplification and verify that eigenvalue-only diagnostics do not declare it harmless.
+8. **Pseudospectral sensitivity test:** perturb an operator by controlled small amounts and compare observed spectral movement with reported sensitivity diagnostics.
+9. **Krylov-certificate test:** compare matrix-function actions from a Krylov approximation with a high-accuracy reference and verify residual and error reporting.
+10. **Operator-version test:** alter the underlying relation operator and verify that cached spectral subspaces and decompositions are invalidated or revalidated.
+
+### MT. Unknowns to investigate
+
+- Which spectral operator families preserve useful semantic distinctions in a changing knowledge graph rather than merely exposing mathematical regularities in its connectivity?
+- Can query-specific spectral subspaces become reusable reasoning primitives without making conclusions depend excessively on unstable eigenvalue ordering or near-degenerate modes?
+- How should an inference system combine spectral summaries with exact relational checks so that global structural evidence never overrides a decisive local exception?
+
+These remain open research questions, not selected architecture decisions.
