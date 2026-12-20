@@ -3334,3 +3334,121 @@ This pass examines model architectures that represent meaning through type depen
 - What is the most reliable way to evolve concepts and inference interfaces while preserving historical truth and preventing invalid conclusions from surviving semantic changes?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AG. Twenty-eighth deep-ML pass: provenance algebra, missing-value semantics, linear resources, effects, causal abstraction, and argumentation
+
+This pass investigates less commonly separated foundations of inference: algebraic provenance, the semantics of incomplete records, one-use and consumable information, effects of reasoning operations, abstraction across causal mechanisms, and formal acceptance of competing arguments. These are model and inference questions, not training or hardware proposals.
+
+### GR. Algebraic provenance and derivation semantics
+
+**997. Provenance as an algebraic expression.** Similarity: a conclusion may carry a flat list of sources. Alternative: represent how source facts combine through explicit provenance expressions, distinguishing conclusions that require all premises from those supported by alternative derivations.
+
+**998. Alternative derivations versus joint premises.** Similarity: multiple supporting records may be counted as interchangeable evidence. Alternative: encode whether support is disjunctive (either derivation suffices) or conjunctive (all premises are required), preserving the logical structure of support.
+
+**999. Provenance under query composition.** Similarity: a derived answer may inherit source labels without reflecting the query operations that produced it. Alternative: propagate provenance through selection, join, projection, and aggregation according to each operation's semantics.
+
+**1000. Duplicate derivation sensitivity.** Similarity: repeated derivations may always increase confidence or always be discarded. Alternative: distinguish duplicate proof paths from independent evidence, so repeated use of the same source does not masquerade as corroboration.
+
+**1001. Provenance subtraction and retraction.** Similarity: removing a source may delete every conclusion that mentions it. Alternative: recompute support expressions so conclusions survive when an independent derivation remains, while retracting those whose only support was removed.
+
+**1002. Provenance query equivalence.** Similarity: two queries may be considered equivalent when they return the same answer values. Alternative: compare both returned values and their provenance expressions, identifying queries that agree extensionally but explain results differently.
+
+### GS. Incomplete records and missing-value semantics
+
+**1003. Distinct kinds of missingness.** Similarity: every absent field may be represented by one null value. Alternative: distinguish unknown, not recorded, not applicable, withheld, not yet observed, and structurally absent values because they support different inferences.
+
+**1004. Unknown versus known absence.** Similarity: failure to find a relationship may be treated as proof that it does not exist. Alternative: represent an explicit negative fact separately from an unobserved relation, and require evidence before inferring nonexistence.
+
+**1005. Partial tuples and open records.** Similarity: an incomplete entity record may be rejected or filled with guessed defaults. Alternative: permit open records whose known fields remain usable while missing fields retain explicit uncertainty and constraints.
+
+**1006. Null propagation by operator semantics.** Similarity: missing values may propagate through every operation in the same way. Alternative: define operator-specific behavior for missing inputs, including when an operation can still produce a determinate result.
+
+**1007. Incomplete aggregation bounds.** Similarity: an aggregate over partially known records may return a single point estimate. Alternative: calculate lower and upper bounds implied by known values and constraints, distinguishing exact totals from possible ranges.
+
+**1008. Missingness mechanism as evidence.** Similarity: a missing field may be ignored as if its absence were random. Alternative: represent whether missingness is caused by the collection process, a selection rule, privacy restriction, or the underlying state, and account for that mechanism when interpreting the record.
+
+### GT. Linear resources, ownership, and one-use information
+
+**1009. Consumable premises.** Similarity: every fact may be reused without limit in every derivation. Alternative: mark certain premises as consumable resources that can support only a bounded number of operations, preventing one-use evidence or permissions from being duplicated.
+
+**1010. Affine versus linear use.** Similarity: a resource may either be freely reusable or strictly required to be consumed exactly once. Alternative: distinguish affine resources, which may be used at most once, from linear resources, which must be used exactly once.
+
+**1011. Ownership transfer in reasoning.** Similarity: access to a record may be treated as permanent shared possession. Alternative: represent ownership transfer as a state change, so the previous owner cannot continue exercising exclusive authority after transfer.
+
+**1012. Shared versus exclusive resources.** Similarity: all information and capabilities may use the same access model. Alternative: distinguish shareable read-only facts from exclusive mutable resources, and make operations declare which form they require.
+
+**1013. Resource splitting and recombination.** Similarity: a complex resource may be copied into independent subproblems. Alternative: split only resources whose semantics permit partitioning, and require explicit recombination before treating the whole resource as restored.
+
+**1014. Conservation of commitments.** Similarity: a promise, token, or authorization may be copied across branches of hypothetical reasoning. Alternative: enforce conservation rules so mutually exclusive branches cannot both spend the same unique commitment as though both occurred.
+
+### GU. Effect systems for inference operations
+
+**1015. Pure inference versus state-changing inference.** Similarity: every reasoning operation may be treated as a function from input facts to output facts. Alternative: classify operations by whether they only derive information or also change persistent state, external state, permissions, or commitments.
+
+**1016. Explicit effect signatures.** Similarity: side effects may be discovered only after an operation executes. Alternative: declare possible effects in the operation signature, allowing the reasoner to reject an action when its effects exceed the current authorization.
+
+**1017. Effect isolation in hypothetical branches.** Similarity: simulated actions may accidentally modify the active world state. Alternative: run effects inside isolated hypothetical scopes and commit them only through an explicit transition from simulation to execution.
+
+**1018. Effect ordering constraints.** Similarity: operations may be reordered whenever their input and output values appear compatible. Alternative: preserve ordering when operations have interacting effects, even if their data dependencies alone would permit reordering.
+
+**1019. Effect handlers and recovery.** Similarity: an operation that encounters a special condition may terminate with a generic error. Alternative: define handlers for effects such as uncertainty, missing permission, contradiction, or resource exhaustion, while preserving the original condition for audit and recovery.
+
+**1020. Effect-aware composition.** Similarity: two individually valid operations may be composed without checking their combined effects. Alternative: compose their effect declarations and verify that the sequence remains permitted, isolated, and consistent with the caller's guarantees.
+
+### GV. Causal abstraction and mechanism-preserving models
+
+**1021. Abstraction by causal correspondence.** Similarity: a high-level concept may be mapped to low-level variables by statistical similarity alone. Alternative: require a correspondence between interventions and outcomes at both levels, so the abstraction preserves relevant causal relationships.
+
+**1022. Mechanism invariance across environments.** Similarity: a relationship may be treated as causal because it predicts well in one environment. Alternative: compare whether the proposed mechanism remains stable across environments where background conditions change.
+
+**1023. Causal granularity selection.** Similarity: one fixed level of causal detail may be used for every question. Alternative: choose a granularity that preserves the mechanisms relevant to the requested intervention, and expose when aggregation hides important causal structure.
+
+**1024. Intervention mapping between models.** Similarity: an intervention at one abstraction level may be translated by changing a correlated variable at another level. Alternative: define how interventions correspond across levels and reject translations that do not preserve the intended manipulation.
+
+**1025. Spurious causal aggregation.** Similarity: effects observed across several subgroups may be assumed to hold within each subgroup. Alternative: preserve subgroup-specific mechanisms and test whether aggregation creates reversals or hides heterogeneous causal effects.
+
+**1026. Causal abstraction failure witnesses.** Similarity: a failed high-level prediction may be attributed to noise. Alternative: produce a concrete lower-level state or intervention showing which proposed abstraction failed to preserve the causal behavior.
+
+### GW. Argumentation semantics and collective acceptance
+
+**1027. Attack relations between arguments.** Similarity: arguments may be ranked only by their individual support scores. Alternative: represent which arguments attack or undermine others, so acceptance depends on the structure of the conflict network.
+
+**1028. Defense and reinstatement.** Similarity: an attacked argument may be permanently rejected. Alternative: allow an argument to be defended by attacking its attackers, and determine whether it becomes acceptable under the declared semantics.
+
+**1029. Multiple extension semantics.** Similarity: a conflict graph may be forced into one accepted set. Alternative: preserve multiple admissible or complete sets when the argumentation structure supports several coherent positions.
+
+**1030. Stable versus preferred acceptance.** Similarity: one definition of a coherent accepted argument set may be used for every task. Alternative: distinguish stability requirements from maximal defensible acceptance, and report when no stable extension exists.
+
+**1031. Argument cycles and undecided status.** Similarity: mutually attacking arguments may be resolved by arbitrary tie-breaking. Alternative: retain an undecided status when the chosen semantics does not justify acceptance or rejection.
+
+**1032. Collective decision from argument extensions.** Similarity: the largest accepted argument set may be treated as the group's answer. Alternative: define an explicit decision rule over competing extensions, preserving disagreement and the reasons a conclusion is not accepted across all coherent positions.
+
+### GX. Additional candidate architecture combinations
+
+1. **Algebraic-provenance reasoner:** tracks conjunctive and alternative derivations, propagates provenance through queries, and supports precise retraction.
+2. **Open-record inference engine:** uses typed missingness, partial tuples, operator-specific null semantics, and bounded aggregation.
+3. **Linear-resource reasoner:** distinguishes reusable, affine, and linear premises, with ownership transfer and conservation of unique commitments.
+4. **Effect-typed inference system:** separates pure derivation from state changes and checks effects across hypothetical execution and operation composition.
+5. **Causal-abstraction engine:** selects model granularity through intervention correspondence, mechanism invariance, and explicit failure witnesses.
+6. **Structured argumentation reasoner:** models attack, defense, multiple extensions, undecided positions, and declared collective decision rules.
+
+### GY. New architecture tests
+
+1. **Provenance-algebra test:** distinguish a conclusion supported by either of two independent derivations from one requiring both premises jointly.
+2. **Retraction test:** remove one source and preserve a conclusion when a separate valid derivation still supports it.
+3. **Missingness test:** distinguish an unknown field, an explicitly absent relationship, and a value withheld by policy.
+4. **Bounded-aggregation test:** return a valid interval for an aggregate when some records are incomplete, rather than inventing exact values.
+5. **Linear-use test:** reject a derivation that spends the same one-use authorization in two mutually exclusive branches as if both were real.
+6. **Ownership-transfer test:** ensure an exclusive resource is no longer controlled by its previous owner after a completed transfer.
+7. **Effect-isolation test:** simulate a state-changing operation and verify that the active world remains unchanged until explicit commitment.
+8. **Causal-abstraction test:** reject a high-level model when its proposed intervention mapping fails to reproduce the lower-level causal outcome.
+9. **Argumentation-cycle test:** preserve an undecided status for a mutually attacking pair when the selected semantics does not justify either acceptance or rejection.
+10. **Multiple-extension test:** report distinct coherent accepted sets instead of silently choosing one based only on size.
+
+### GZ. Unknowns to investigate
+
+- Which provenance algebra best preserves meaningful derivation structure without making ordinary retrieval and explanation prohibitively complex?
+- How should an inference engine combine typed missingness with probabilistic assumptions about why information is absent, while avoiding unsupported conclusions about the collection process?
+- Which argumentation semantics should govern different tasks when several coherent extensions exist and no single collective decision rule is justified?
+
+These remain open research questions, not selected architecture decisions.
