@@ -1718,7 +1718,7 @@ ${PACE_CLIENT_JS}
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          message: wireText(userEntry) + (window.ncHarness && ncHarness.promptContext ? ncHarness.promptContext() : ''),
+          message: wireText(userEntry),
           visuals: ncVisuals.enabled(),
           buttons: true,
           sources: sourceMode !== 'off',
