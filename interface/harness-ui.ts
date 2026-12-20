@@ -587,7 +587,7 @@ export const HARNESS_CLIENT_JS = `
   function readSkillPrefs(){try{var x=JSON.parse(localStorage.getItem(SKILL_KEY)||'{}');installedSkills=Array.isArray(x.installed)?x.installed:[];activeSkills=Array.isArray(x.active)?x.active:[];}catch(e){installedSkills=[];activeSkills=[];}}
   function saveSkillPrefs(){try{localStorage.setItem(SKILL_KEY,JSON.stringify({installed:installedSkills,active:activeSkills}));}catch(e){}}
   function localDate(){return new Date();}
-  function southernHemisphere(){var z='';try{z=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){}return /^(Australia|Pacific\\/Auckland|Pacific\\/Fiji|America\\/Argentina|America\\/Sao_Paulo|America\\/Montevideo|Africa\\/Johannesburg|Africa\\/Maputo|Africa\\/Windhoek)/.test(z);}
+  function southernHemisphere(){var z='';try{z=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){}return /^(Australia|Pacific\\/(Auckland|Fiji|Tongatapu|Noumea)|America\\/(Argentina|Sao_Paulo|Montevideo|Santiago|Asuncion|La_Paz)|Africa\\/(Johannesburg|Maputo|Windhoek|Harare)|Indian\\/Mauritius)/.test(z);}
   function dateSkills(){
     var d=localDate(),m=d.getMonth()+1,day=d.getDate(),south=southernHemisphere(),season='';
     if(!south){if(m>=3&&m<=5)season='Spring';else if(m>=6&&m<=8)season='Summer';else if(m>=9&&m<=11)season='Autumn';else season='Winter';}
