@@ -14270,3 +14270,279 @@ This section expands the proposal registry with implementation-level mechanisms 
 - [NOT BUILT — PROPOSED FLAG] Add an implementation ledger linking each accepted flag to issues, commits, tests, and release evidence.
 
 **Completion rule:** A flag is complete only when its behavior is reachable through the real application, integrated with required subsystems, tested under realistic and adversarial conditions, secure within its declared permissions, measured against its resource budget, documented accurately, and verified on every platform where support is claimed.
+
+## 1BY — Additional Whole-System Flags: Deep Reasoning, Adaptive Representations, and Reliable Real-World Intelligence
+
+**Status:** These are proposed flags, not statements of existing capability. Each remains unbuilt until repository inspection, integration, realistic tests, and runtime evidence establish completion.
+
+### 1. Reasoning primitives and compositional inference
+- [NOT BUILT — PROPOSED FLAG] Define a common intermediate representation for premises, inference rules, derived claims, assumptions, and conclusions.
+- [NOT BUILT — PROPOSED FLAG] Add inference-rule typing so deduction, induction, abduction, analogy, and probabilistic inference cannot be confused.
+- [NOT BUILT — PROPOSED FLAG] Add explicit premise dependency sets for every derived conclusion.
+- [NOT BUILT — PROPOSED FLAG] Add inference replay that reconstructs a conclusion from its recorded premises and rule versions.
+- [NOT BUILT — PROPOSED FLAG] Add contradiction detection across direct facts, derived facts, and user-provided constraints.
+- [NOT BUILT — PROPOSED FLAG] Add paraconsistent reasoning so one contradiction does not make an entire knowledge base unusable.
+- [NOT BUILT — PROPOSED FLAG] Add defeasible rules with explicit exceptions, priority, and retraction behavior.
+- [NOT BUILT — PROPOSED FLAG] Add non-monotonic reasoning where new evidence can invalidate previous conclusions.
+- [NOT BUILT — PROPOSED FLAG] Add default reasoning with a visible distinction between assumed defaults and observed facts.
+- [NOT BUILT — PROPOSED FLAG] Add proof objects for supported formal inferences.
+- [NOT BUILT — PROPOSED FLAG] Add counterexample search before accepting general rules.
+- [NOT BUILT — PROPOSED FLAG] Add variable binding and unification for structured reasoning.
+- [NOT BUILT — PROPOSED FLAG] Add scope-safe substitution to prevent variable capture and invalid inference.
+- [NOT BUILT — PROPOSED FLAG] Add quantifier reasoning for universal, existential, and unique-existence claims.
+- [NOT BUILT — PROPOSED FLAG] Add modal reasoning for possibility, necessity, obligation, permission, and knowledge.
+- [NOT BUILT — PROPOSED FLAG] Add temporal logic operators for always, eventually, until, and next-state properties.
+- [NOT BUILT — PROPOSED FLAG] Add spatial logic for containment, adjacency, reachability, and relative position.
+- [NOT BUILT — PROPOSED FLAG] Add resource-aware reasoning where time, memory, energy, and action budgets are premises.
+- [NOT BUILT — PROPOSED FLAG] Add proof minimization to identify the smallest sufficient support set for a conclusion.
+- [NOT BUILT — PROPOSED FLAG] Add proof diversity measurement to identify conclusions supported by genuinely different inference paths.
+- [NOT BUILT — PROPOSED FLAG] Add tests for invalid inference, circular justification, missing premises, and unsupported generalization.
+
+### 2. Concept formation and abstraction
+- [NOT BUILT — PROPOSED FLAG] Add a mechanism for discovering recurring structures across examples without requiring a predefined class label.
+- [NOT BUILT — PROPOSED FLAG] Add abstraction formation that preserves the differences among examples rather than erasing them.
+- [NOT BUILT — PROPOSED FLAG] Add concept boundary estimation with positive, negative, and uncertain examples.
+- [NOT BUILT — PROPOSED FLAG] Add counterexample-guided concept refinement.
+- [NOT BUILT — PROPOSED FLAG] Add hierarchical concepts with multiple inheritance and explicit conflict handling.
+- [NOT BUILT — PROPOSED FLAG] Add compositional concepts assembled from smaller typed concepts.
+- [NOT BUILT — PROPOSED FLAG] Add concept splitting when a category contains incompatible subgroups.
+- [NOT BUILT — PROPOSED FLAG] Add concept merging only when equivalence tests support the merge.
+- [NOT BUILT — PROPOSED FLAG] Add prototype-based concepts with representative examples and known exceptions.
+- [NOT BUILT — PROPOSED FLAG] Add exemplar-based concepts that preserve individual cases.
+- [NOT BUILT — PROPOSED FLAG] Add feature discovery that can propose relational, temporal, causal, geometric, and behavioral features.
+- [NOT BUILT — PROPOSED FLAG] Add concept drift detection when incoming examples change the distribution or meaning of a category.
+- [NOT BUILT — PROPOSED FLAG] Add context-conditioned concept interpretation with explicit context variables.
+- [NOT BUILT — PROPOSED FLAG] Add tests for category leakage, false equivalence, overgeneralization, and excessive fragmentation.
+- [NOT BUILT — PROPOSED FLAG] Add a concept registry audit that identifies unused, duplicate, contradictory, and weakly grounded concepts.
+
+### 3. Reasoning over time, events, and processes
+- [NOT BUILT — PROPOSED FLAG] Represent events as first-class objects with participants, location, time, duration, and source.
+- [NOT BUILT — PROPOSED FLAG] Represent processes as ordered or partially ordered event structures.
+- [NOT BUILT — PROPOSED FLAG] Add Allen interval relations for before, after, overlaps, during, starts, finishes, and meets.
+- [NOT BUILT — PROPOSED FLAG] Add event identity resolution when the same real-world occurrence appears in multiple records.
+- [NOT BUILT — PROPOSED FLAG] Add event deduplication that does not merge separate but similar occurrences.
+- [NOT BUILT — PROPOSED FLAG] Add temporal normalization across time zones, calendars, relative dates, and uncertain timestamps.
+- [NOT BUILT — PROPOSED FLAG] Add support for vague time expressions such as around, recently, shortly before, and sometime during.
+- [NOT BUILT — PROPOSED FLAG] Add temporal uncertainty intervals rather than fabricating exact timestamps.
+- [NOT BUILT — PROPOSED FLAG] Add process-state tracking with legal transitions and forbidden transitions.
+- [NOT BUILT — PROPOSED FLAG] Add event-sourced memory with deterministic replay and snapshot compaction.
+- [NOT BUILT — PROPOSED FLAG] Add detection of impossible event sequences under declared domain constraints.
+- [NOT BUILT — PROPOSED FLAG] Add forecasting over event streams with calibrated uncertainty.
+- [NOT BUILT — PROPOSED FLAG] Add change-point detection for evolving processes.
+- [NOT BUILT — PROPOSED FLAG] Add temporal causal analysis that distinguishes sequence from causation.
+- [NOT BUILT — PROPOSED FLAG] Add benchmarks for long-range temporal dependencies and delayed consequences.
+
+### 4. Active learning, curiosity, and observation selection
+- [NOT BUILT — PROPOSED FLAG] Add active learning that selects the next example based on expected improvement rather than random sampling alone.
+- [NOT BUILT — PROPOSED FLAG] Add query-by-committee using genuinely different model or solver families.
+- [NOT BUILT — PROPOSED FLAG] Add expected information gain estimation for candidate questions and observations.
+- [NOT BUILT — PROPOSED FLAG] Add expected value of information for decisions where additional evidence has a measurable cost.
+- [NOT BUILT — PROPOSED FLAG] Add an exploration budget separate from the task's execution budget.
+- [NOT BUILT — PROPOSED FLAG] Add curiosity objectives that reward useful uncertainty reduction without rewarding meaningless novelty.
+- [NOT BUILT — PROPOSED FLAG] Add novelty detection that distinguishes new structure from noise and duplicates.
+- [NOT BUILT — PROPOSED FLAG] Add an observation scheduler that prioritizes missing evidence with high decision impact.
+- [NOT BUILT — PROPOSED FLAG] Add safe experiment selection that avoids irreversible or harmful real-world interventions.
+- [NOT BUILT — PROPOSED FLAG] Add simulation-first experimentation when physical observation is costly or risky.
+- [NOT BUILT — PROPOSED FLAG] Add active dataset curation for rare cases and underrepresented conditions.
+- [NOT BUILT — PROPOSED FLAG] Add a stopping policy when further observations are unlikely to change the decision.
+- [NOT BUILT — PROPOSED FLAG] Add tests that compare active selection with random, uncertainty-only, and diversity-only baselines.
+
+### 5. Multi-agent and multi-solver collaboration
+- [NOT BUILT — PROPOSED FLAG] Add a solver interface that lets independent reasoning engines exchange typed problem statements and candidate results.
+- [NOT BUILT — PROPOSED FLAG] Add role separation between proposer, critic, verifier, planner, and executor.
+- [NOT BUILT — PROPOSED FLAG] Add independent verification paths that do not merely repeat the same model's reasoning.
+- [NOT BUILT — PROPOSED FLAG] Add disagreement localization to identify the exact premise, assumption, or operation causing divergence.
+- [NOT BUILT — PROPOSED FLAG] Add evidence-weighted aggregation that accounts for shared training data and correlated failure modes.
+- [NOT BUILT — PROPOSED FLAG] Add a debate protocol with fixed rounds, bounded tokens, and explicit resolution criteria.
+- [NOT BUILT — PROPOSED FLAG] Add a mechanism for a solver to abstain and explain which prerequisite is missing.
+- [NOT BUILT — PROPOSED FLAG] Add a task partitioner that decomposes work into independent subproblems only when dependencies permit.
+- [NOT BUILT — PROPOSED FLAG] Add conflict resolution for concurrent edits to shared plans and knowledge.
+- [NOT BUILT — PROPOSED FLAG] Add a coordinator that detects duplicated work and merges compatible intermediate results.
+- [NOT BUILT — PROPOSED FLAG] Add reputation estimates based on measured performance by task type, not self-reported confidence.
+- [NOT BUILT — PROPOSED FLAG] Add adversarial tests where one solver submits plausible but false evidence.
+- [NOT BUILT — PROPOSED FLAG] Add a deterministic single-solver fallback when collaboration overhead exceeds expected benefit.
+- [NOT BUILT — PROPOSED FLAG] Add benchmarks comparing one solver, independent ensembles, debate, and verifier-assisted workflows.
+
+### 6. Adaptive computation and routing
+- [NOT BUILT — PROPOSED FLAG] Add a task classifier that selects a computational strategy based on task structure and required guarantees.
+- [NOT BUILT — PROPOSED FLAG] Add a low-cost first-pass solver with escalation only when its confidence or verification fails.
+- [NOT BUILT — PROPOSED FLAG] Add adaptive depth that allocates additional computation to unresolved subproblems.
+- [NOT BUILT — PROPOSED FLAG] Add adaptive width that explores more candidate paths when evidence is ambiguous.
+- [NOT BUILT — PROPOSED FLAG] Add early exit when a verified answer meets the required quality threshold.
+- [NOT BUILT — PROPOSED FLAG] Add compute allocation based on expected value of additional inference.
+- [NOT BUILT — PROPOSED FLAG] Add route selection based on measured per-task performance of each solver.
+- [NOT BUILT — PROPOSED FLAG] Add a fallback chain for unavailable, overloaded, or failing computational modules.
+- [NOT BUILT — PROPOSED FLAG] Add a circuit breaker for repeatedly failing components.
+- [NOT BUILT — PROPOSED FLAG] Add routing telemetry with private-data redaction.
+- [NOT BUILT — PROPOSED FLAG] Add tests that verify routing does not select a more expensive solver without measurable benefit.
+- [NOT BUILT — PROPOSED FLAG] Add a mechanism for users to set latency, accuracy, privacy, and energy priorities.
+- [NOT BUILT — PROPOSED FLAG] Add a hard maximum on inference cost for interactive tasks.
+- [NOT BUILT — PROPOSED FLAG] Add routing replay so the same request and system version can reproduce the selected path.
+
+### 7. Data quality, lineage, and dataset engineering
+- [NOT BUILT — PROPOSED FLAG] Add schema inference with confidence and explicit review for ambiguous columns.
+- [NOT BUILT — PROPOSED FLAG] Add entity resolution across files with explainable match features.
+- [NOT BUILT — PROPOSED FLAG] Add duplicate detection at byte, record, semantic, and near-duplicate levels.
+- [NOT BUILT — PROPOSED FLAG] Add anomaly detection for invalid ranges, impossible combinations, and unexpected distributions.
+- [NOT BUILT — PROPOSED FLAG] Add missing-data analysis that distinguishes absent, unknown, withheld, and not applicable.
+- [NOT BUILT — PROPOSED FLAG] Add dataset lineage from raw source through cleaning, transformation, sampling, and training.
+- [NOT BUILT — PROPOSED FLAG] Add deterministic dataset builds with pinned inputs and transformation versions.
+- [NOT BUILT — PROPOSED FLAG] Add split strategies that prevent leakage across entities, time periods, documents, and near-duplicate samples.
+- [NOT BUILT — PROPOSED FLAG] Add data quality scores that remain separate from model confidence.
+- [NOT BUILT — PROPOSED FLAG] Add label disagreement tracking and adjudication records.
+- [NOT BUILT — PROPOSED FLAG] Add synthetic-data provenance and a clear distinction between generated and observed examples.
+- [NOT BUILT — PROPOSED FLAG] Add data minimization so irrelevant or sensitive fields are excluded before processing.
+- [NOT BUILT — PROPOSED FLAG] Add dataset version comparison with counts of added, removed, changed, and relabeled examples.
+- [NOT BUILT — PROPOSED FLAG] Add data retention and deletion enforcement across derived datasets and caches.
+- [NOT BUILT — PROPOSED FLAG] Add a dataset audit report that can be regenerated from source manifests.
+
+### 8. Language understanding and communication
+- [NOT BUILT — PROPOSED FLAG] Add robust parsing of nested clauses, quotations, lists, tables, and mixed-format messages.
+- [NOT BUILT — PROPOSED FLAG] Add instruction extraction that separates requests, constraints, preferences, examples, and quoted content.
+- [NOT BUILT — PROPOSED FLAG] Add discourse tracking for topic continuity, reference, contrast, correction, and unresolved questions.
+- [NOT BUILT — PROPOSED FLAG] Add pragmatic interpretation that distinguishes literal requests from context-supported intent without inventing intent.
+- [NOT BUILT — PROPOSED FLAG] Add speech-act classification for questions, commands, promises, refusals, corrections, and hypothetical statements.
+- [NOT BUILT — PROPOSED FLAG] Add numerical expression normalization with units, precision, and uncertainty.
+- [NOT BUILT — PROPOSED FLAG] Add multilingual concept alignment while preserving language-specific distinctions.
+- [NOT BUILT — PROPOSED FLAG] Add code-switching and mixed-language evaluation.
+- [NOT BUILT — PROPOSED FLAG] Add controlled simplification that preserves technical correctness.
+- [NOT BUILT — PROPOSED FLAG] Add answer planning that prioritizes the requested result and avoids irrelevant expansion.
+- [NOT BUILT — PROPOSED FLAG] Add consistency checking between a response and the user's explicit constraints.
+- [NOT BUILT — PROPOSED FLAG] Add a correction mechanism that updates the current interpretation when the user says a previous answer misunderstood them.
+- [NOT BUILT — PROPOSED FLAG] Add uncertainty-aware clarification that asks one high-value question rather than a long questionnaire.
+- [NOT BUILT — PROPOSED FLAG] Add tests for negation, sarcasm, quoted instructions, ambiguous references, and multi-part constraints.
+
+### 9. Mathematics, numerical reasoning, and formal verification
+- [NOT BUILT — PROPOSED FLAG] Add exact rational arithmetic for calculations where floating-point rounding is unacceptable.
+- [NOT BUILT — PROPOSED FLAG] Add arbitrary-precision arithmetic with explicit resource limits.
+- [NOT BUILT — PROPOSED FLAG] Add dimensional analysis for all supported physical quantities.
+- [NOT BUILT — PROPOSED FLAG] Add symbolic algebra with expression normalization and equivalence checking.
+- [NOT BUILT — PROPOSED FLAG] Add interval arithmetic to propagate bounded numerical uncertainty.
+- [NOT BUILT — PROPOSED FLAG] Add automatic differentiation and compare numerical gradients with finite-difference checks.
+- [NOT BUILT — PROPOSED FLAG] Add a numerical stability monitor for overflow, underflow, cancellation, and ill-conditioned operations.
+- [NOT BUILT — PROPOSED FLAG] Add theorem-prover integration through a local, typed interface.
+- [NOT BUILT — PROPOSED FLAG] Add proof checking independent of the system that generated the proof.
+- [NOT BUILT — PROPOSED FLAG] Add property-based testing for mathematical and algorithmic invariants.
+- [NOT BUILT — PROPOSED FLAG] Add metamorphic tests for transformations whose output relationships are known.
+- [NOT BUILT — PROPOSED FLAG] Add randomized differential testing against independent numerical libraries.
+- [NOT BUILT — PROPOSED FLAG] Add unit-aware parsing and conversion with explicit dimensional compatibility.
+- [NOT BUILT — PROPOSED FLAG] Add a refusal or escalation path when a numerical answer cannot be verified to the requested precision.
+- [NOT BUILT — PROPOSED FLAG] Add benchmarks for arithmetic, symbolic reasoning, constraint solving, and proof verification.
+
+### 10. Planning under uncertainty and changing conditions
+- [NOT BUILT — PROPOSED FLAG] Add belief-state planning when the true environment state is only partially observable.
+- [NOT BUILT — PROPOSED FLAG] Add plan branches for explicitly represented alternative future states.
+- [NOT BUILT — PROPOSED FLAG] Add replanning triggers when observed state diverges from predicted state.
+- [NOT BUILT — PROPOSED FLAG] Add robust plans that remain acceptable across a range of plausible conditions.
+- [NOT BUILT — PROPOSED FLAG] Add contingency planning for unavailable tools, missing files, and failed dependencies.
+- [NOT BUILT — PROPOSED FLAG] Add plan risk estimates based on uncertainty, reversibility, and impact.
+- [NOT BUILT — PROPOSED FLAG] Add dependency-aware scheduling for parallelizable subtasks.
+- [NOT BUILT — PROPOSED FLAG] Add critical-path analysis for long workflows.
+- [NOT BUILT — PROPOSED FLAG] Add resource-constrained scheduling for CPU, memory, battery, and network use.
+- [NOT BUILT — PROPOSED FLAG] Add deadline feasibility checks before accepting a time-bounded task.
+- [NOT BUILT — PROPOSED FLAG] Add explicit distinction between a proposed plan, an approved plan, an executing plan, and a verified completed plan.
+- [NOT BUILT — PROPOSED FLAG] Add postcondition checks after each irreversible workflow boundary.
+- [NOT BUILT — PROPOSED FLAG] Add a plan repair mechanism that preserves completed work while replacing failed future steps.
+- [NOT BUILT — PROPOSED FLAG] Add a safe-stop state when no available plan satisfies user constraints.
+
+### 11. Personalization and preference controls
+- [NOT BUILT — PROPOSED FLAG] Add explicit user controls for what may be remembered, inferred, or used only within the current session.
+- [NOT BUILT — PROPOSED FLAG] Add separate storage for user-authored facts and system-inferred preferences.
+- [NOT BUILT — PROPOSED FLAG] Add evidence and confidence metadata for every inferred preference.
+- [NOT BUILT — PROPOSED FLAG] Add an expiration policy for temporary preferences and one-time instructions.
+- [NOT BUILT — PROPOSED FLAG] Add a conflict resolver for preferences that differ by project, device, or context.
+- [NOT BUILT — PROPOSED FLAG] Add a preview of memory changes before durable updates when user approval is required.
+- [NOT BUILT — PROPOSED FLAG] Add correction and deletion propagation across all copies and derived summaries.
+- [NOT BUILT — PROPOSED FLAG] Add a private-session mode that prevents durable personalization updates.
+- [NOT BUILT — PROPOSED FLAG] Add a test suite proving one account's preferences cannot influence another account's session.
+- [NOT BUILT — PROPOSED FLAG] Add a transparent explanation of which stored preferences influenced a response.
+
+### 12. Knowledge graphs and graph computation
+- [NOT BUILT — PROPOSED FLAG] Add graph partitioning for large knowledge networks with cross-partition edge tracking.
+- [NOT BUILT — PROPOSED FLAG] Add graph indexes for labels, relation types, properties, and temporal intervals.
+- [NOT BUILT — PROPOSED FLAG] Add graph query optimization with bounded path length and predictable cost.
+- [NOT BUILT — PROPOSED FLAG] Add path explanation that preserves the meaning and provenance of each edge.
+- [NOT BUILT — PROPOSED FLAG] Add graph schema evolution with compatibility checks.
+- [NOT BUILT — PROPOSED FLAG] Add graph merge operations with entity collision and relation conflict handling.
+- [NOT BUILT — PROPOSED FLAG] Add graph diff operations for comparing snapshots.
+- [NOT BUILT — PROPOSED FLAG] Add community and cluster discovery with stability measurement.
+- [NOT BUILT — PROPOSED FLAG] Add graph centrality measures only where their interpretation is relevant to the task.
+- [NOT BUILT — PROPOSED FLAG] Add motif detection for recurring higher-order relationship patterns.
+- [NOT BUILT — PROPOSED FLAG] Add graph completion with candidate edges clearly labeled as predictions.
+- [NOT BUILT — PROPOSED FLAG] Add negative sampling strategies that avoid treating unknown relations as known false facts.
+- [NOT BUILT — PROPOSED FLAG] Add graph corruption tests for missing edges, wrong direction, wrong type, and duplicate nodes.
+- [NOT BUILT — PROPOSED FLAG] Add benchmarks for graph reasoning with millions of edges on constrained hardware.
+
+### 13. Model inspection and interpretability
+- [NOT BUILT — PROPOSED FLAG] Add input attribution methods with known limitations and faithfulness tests.
+- [NOT BUILT — PROPOSED FLAG] Add concept activation analysis for interpretable intermediate features.
+- [NOT BUILT — PROPOSED FLAG] Add counterfactual explanation tools that show which input changes alter an output.
+- [NOT BUILT — PROPOSED FLAG] Add mechanistic inspection tools for supported model architectures.
+- [NOT BUILT — PROPOSED FLAG] Add activation and state visualization for debugging, not as proof of correctness.
+- [NOT BUILT — PROPOSED FLAG] Add representation similarity analysis across model versions.
+- [NOT BUILT — PROPOSED FLAG] Add feature ablation tests to determine whether an interpretable feature causally affects behavior.
+- [NOT BUILT — PROPOSED FLAG] Add model behavior reports for known failure clusters.
+- [NOT BUILT — PROPOSED FLAG] Add explanation consistency tests across equivalent inputs.
+- [NOT BUILT — PROPOSED FLAG] Add uncertainty disclosures when an explanation method is approximate or non-faithful.
+- [NOT BUILT — PROPOSED FLAG] Add a model debugging mode that records internal diagnostics without exposing secrets or personal data.
+- [NOT BUILT — PROPOSED FLAG] Add tests that distinguish faithful explanations from plausible post-hoc narratives.
+
+### 14. Extension, plugin, and skill ecosystem
+- [NOT BUILT — PROPOSED FLAG] Add a signed extension manifest with declared capabilities, permissions, dependencies, and entry points.
+- [NOT BUILT — PROPOSED FLAG] Add a skill contract with typed inputs, outputs, preconditions, and failure states.
+- [NOT BUILT — PROPOSED FLAG] Add dependency resolution with version pinning and conflict detection.
+- [NOT BUILT — PROPOSED FLAG] Add isolated extension execution with explicit resource quotas.
+- [NOT BUILT — PROPOSED FLAG] Add extension review states for untrusted, installed, enabled, disabled, and revoked.
+- [NOT BUILT — PROPOSED FLAG] Add capability-based permissions rather than broad unrestricted access.
+- [NOT BUILT — PROPOSED FLAG] Add extension health checks and automatic disablement after repeated crashes.
+- [NOT BUILT — PROPOSED FLAG] Add deterministic skill composition with conflict detection and ordering constraints.
+- [NOT BUILT — PROPOSED FLAG] Add tests for malicious skill instructions and data exfiltration attempts.
+- [NOT BUILT — PROPOSED FLAG] Add offline extension installation and signature verification.
+- [NOT BUILT — PROPOSED FLAG] Add extension export and reproducible environment manifests.
+- [NOT BUILT — PROPOSED FLAG] Add a plugin compatibility matrix across application releases.
+
+### 15. Reliability, observability, and operations
+- [NOT BUILT — PROPOSED FLAG] Add structured logs with correlation identifiers across UI, backend, model, memory, and tools.
+- [NOT BUILT — PROPOSED FLAG] Add distributed traces for multi-process workflows without recording sensitive payloads by default.
+- [NOT BUILT — PROPOSED FLAG] Add health endpoints and local diagnostics for each subsystem.
+- [NOT BUILT — PROPOSED FLAG] Add service-level objectives for response latency, successful task completion, and crash rate.
+- [NOT BUILT — PROPOSED FLAG] Add error budgets that guide release risk and maintenance priorities.
+- [NOT BUILT — PROPOSED FLAG] Add watchdogs for deadlocks, hung inference, and unresponsive UI operations.
+- [NOT BUILT — PROPOSED FLAG] Add process supervision with bounded restart loops.
+- [NOT BUILT — PROPOSED FLAG] Add backup verification through periodic restore tests.
+- [NOT BUILT — PROPOSED FLAG] Add database integrity checks and automatic recovery procedures.
+- [NOT BUILT — PROPOSED FLAG] Add disk-space forecasting and safe behavior when storage is nearly full.
+- [NOT BUILT — PROPOSED FLAG] Add diagnostic bundles that redact credentials, private messages, and sensitive file paths.
+- [NOT BUILT — PROPOSED FLAG] Add release canaries and staged rollout with rollback criteria.
+- [NOT BUILT — PROPOSED FLAG] Add compatibility testing across supported operating-system and runtime versions.
+- [NOT BUILT — PROPOSED FLAG] Add a reliability dashboard generated from measured production-like tests.
+
+### 16. New experimental combinations
+- [NOT BUILT — PROPOSED FLAG] Prototype a symbolic-relational engine whose learned components propose candidate operations and whose deterministic layer verifies them.
+- [NOT BUILT — PROPOSED FLAG] Prototype a local-rule dynamical system coupled to a typed knowledge graph, with measurable convergence and retrieval behavior.
+- [NOT BUILT — PROPOSED FLAG] Prototype a context compiler that converts large histories into task-specific executable constraints and provenance links.
+- [NOT BUILT — PROPOSED FLAG] Prototype a multi-solver architecture in which neural, symbolic, graph, search, and statistical systems compete under a shared task contract.
+- [NOT BUILT — PROPOSED FLAG] Prototype a reversible computation ledger that records each state transition and supports exact rollback where operations are reversible.
+- [NOT BUILT — PROPOSED FLAG] Prototype an uncertainty-directed planner that allocates compute to the premise most likely to change the decision.
+- [NOT BUILT — PROPOSED FLAG] Prototype a self-auditing knowledge base that automatically finds stale, unsupported, and contradictory derived claims.
+- [NOT BUILT — PROPOSED FLAG] Prototype an event-based world model that predicts state changes and compares them with subsequent observations.
+- [NOT BUILT — PROPOSED FLAG] Prototype a low-resource solver portfolio that chooses among rules, trees, retrieval, compact models, and search.
+- [NOT BUILT — PROPOSED FLAG] Prototype an evidence-first response generator that cannot cite claims absent from its evidence ledger.
+- [NOT BUILT — PROPOSED FLAG] Prototype a capability compiler that maps each requested feature to required primitives, tests, permissions, and resource budgets.
+- [NOT BUILT — PROPOSED FLAG] Prototype an architecture tournament where candidate designs are evaluated on shared benchmarks and rejected when they do not beat a simpler baseline.
+
+### 17. Acceptance tests and evidence discipline
+- [NOT BUILT — PROPOSED FLAG] Require a testable behavior statement for every flag.
+- [NOT BUILT — PROPOSED FLAG] Require at least one realistic end-to-end test for every user-visible capability.
+- [NOT BUILT — PROPOSED FLAG] Require negative tests for forbidden behavior and invalid inputs.
+- [NOT BUILT — PROPOSED FLAG] Require reproducible benchmarks for every claim of improved intelligence or efficiency.
+- [NOT BUILT — PROPOSED FLAG] Require independent baselines and ablations for novel architectures.
+- [NOT BUILT — PROPOSED FLAG] Require evidence that the feature operates under the declared offline and privacy configuration.
+- [NOT BUILT — PROPOSED FLAG] Require low-resource measurements where Raspberry Pi-class support is claimed.
+- [NOT BUILT — PROPOSED FLAG] Require failure injection and recovery evidence for persistent or autonomous operations.
+- [NOT BUILT — PROPOSED FLAG] Require a trace from requirement to implementation, test, and release artifact.
+- [NOT BUILT — PROPOSED FLAG] Require explicit partial status when only one platform or one sub-capability is verified.
+- [NOT BUILT — PROPOSED FLAG] Require revalidation after architecture changes, dependency updates, and major data changes.
+- [NOT BUILT — PROPOSED FLAG] Never mark a feature complete solely because documentation, a UI control, a mock, or a placeholder exists.
+
+**Completion rule:** A flag becomes complete only after the real behavior is reachable, integrated, tested under realistic and adversarial conditions, safe within its declared permissions, measured against its resource budget, documented accurately, and verified on each platform where support is claimed.
