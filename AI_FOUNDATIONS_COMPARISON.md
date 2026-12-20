@@ -2565,3 +2565,121 @@ This pass investigates how an AI can represent graded structure without losing e
 
 These remain open research questions, not selected architecture decisions.
 
+## 1Z. Twenty-first deep-ML pass: compositional scenes, semantic operators, and adaptive inference
+
+This pass focuses on how an AI can construct structured scenes from fragments, represent relations that change under context, reason about processes with branching outcomes, and adapt the organization of inference without confusing structural change with new evidence.
+
+### EK. Scene construction and relational binding
+
+**751. Scene graphs with typed participation.** Similarity: a scene may be represented as a collection of detected objects. Alternative: represent entities, events, attributes, and their participation roles in one typed scene structure, preserving which objects act, undergo, contain, support, or observe an event.
+
+**752. Relations with role cardinality.** Similarity: relations may be represented as simple pairs. Alternative: support relations with required and optional role counts, such as one agent acting on several patients or multiple agents jointly causing one event.
+
+**753. Occlusion versus disappearance.** Similarity: an entity absent from the current observation may be treated as no longer present. Alternative: represent visibility, existence, and observation status separately, allowing occlusion or sensor coverage to explain missing perception without deleting entity continuity.
+
+**754. Scene persistence across viewpoint changes.** Similarity: a new viewpoint may produce a new set of unrelated object descriptions. Alternative: map observations across viewpoints to persistent scene entities using geometry, attributes, motion, and relational constraints, retaining ambiguity when correspondence is uncertain.
+
+**755. Part-whole relation dynamics.** Similarity: an object and its components may be stored as a static hierarchy. Alternative: represent context-dependent part relations, detachable components, temporary assemblies, and changes in whole identity as explicit structural events.
+
+**756. Scene-level constraint satisfaction.** Similarity: each object may be interpreted independently. Alternative: resolve scene interpretations jointly using spatial, physical, temporal, and role constraints, rejecting combinations that cannot coexist.
+
+### EL. Semantic operators and context-sensitive meaning
+
+**757. Operators as typed transformations.** Similarity: words such as "before," "inside," "cause," or "unless" may be treated as ordinary labels. Alternative: represent them as typed operators that transform or constrain propositions, events, and relations according to explicit semantics.
+
+**758. Context-dependent operator interpretation.** Similarity: one operator may be assigned one fixed meaning across all domains. Alternative: resolve its interpretation from the types of its arguments and the active domain, while preserving which interpretation was selected.
+
+**759. Operator composition order.** Similarity: nested operators may be flattened into a bag of keywords. Alternative: preserve composition order and scope so that changing the order of negation, modality, time, or quantification changes meaning only when logically warranted.
+
+**760. Relation inversion with role semantics.** Similarity: reversing a relation may be treated as swapping two labels. Alternative: define inverse operations that preserve role meaning and argument constraints, and mark relations that are not invertible or whose inverse requires additional information.
+
+**761. Contextual relation specialization.** Similarity: a general relation may be used even when a more precise relation is supported. Alternative: specialize relations when context supplies sufficient constraints, retaining the general relation as a parent and recording the evidence for specialization.
+
+**762. Operator ambiguity as a structured choice.** Similarity: an ambiguous connective may be resolved by the most common interpretation. Alternative: preserve candidate operator structures and compare their consequences against context, constraints, and later statements.
+
+### EM. Process structure and branching outcomes
+
+**763. Process state machines with semantic states.** Similarity: a process may be represented as a sequence of event labels. Alternative: represent meaningful process states, allowed transitions, transition conditions, and terminal conditions, so the system can reason about what can happen next.
+
+**764. Branching process outcomes.** Similarity: a process may be described by one expected next event. Alternative: represent alternative transitions with their enabling conditions and consequences, keeping uncertain branches distinct from mutually exclusive possibilities.
+
+**765. Interruptible process semantics.** Similarity: interruption may be modeled as ordinary termination. Alternative: distinguish pause, cancellation, suspension, preemption, and failure, each with different continuation and recovery semantics.
+
+**766. Process conformance checking.** Similarity: observed events may be compared with a process description only by rough similarity. Alternative: check whether the observed event sequence satisfies the process's transition rules, identifying missing, reordered, forbidden, and extra events.
+
+**767. Process deviation classification.** Similarity: any unexpected process path may be called an error. Alternative: distinguish valid alternative route, recoverable deviation, violated invariant, changed process definition, and observation gap.
+
+**768. Concurrent process interaction.** Similarity: concurrent processes may be represented as independent timelines. Alternative: model shared resources, synchronization conditions, causal dependencies, and interference between processes, without assuming that temporal overlap alone implies interaction.
+
+### EN. Semantic role of uncertainty and alternatives
+
+**769. Uncertainty over structure, not only values.** Similarity: uncertainty may be attached only to a variable's value. Alternative: represent uncertainty over relation type, event segmentation, entity identity, rule choice, and model structure as separate dimensions.
+
+**770. Alternative-set completeness.** Similarity: a list of candidate explanations may be treated as exhaustive once several plausible options are found. Alternative: label candidate sets as exhaustive only when a bounded search or formal partition justifies completeness; otherwise retain an open-world remainder.
+
+**771. Conditional alternatives.** Similarity: competing hypotheses may be stored as mutually exclusive regardless of their assumptions. Alternative: represent which alternatives are incompatible, which can coexist, and which depend on different contextual conditions.
+
+**772. Uncertainty transfer through abstraction.** Similarity: abstraction may preserve a crisp category even when its underlying members are uncertain. Alternative: propagate membership uncertainty and boundary ambiguity into the abstract representation, while retaining exact facts that remain certain.
+
+**773. Decision stability under structural uncertainty.** Similarity: a decision may rely on one selected scene or model structure. Alternative: test whether the decision remains valid across plausible structural interpretations and expose the structural distinction if the choice changes.
+
+**774. Unknown alternative discovery.** Similarity: reasoning may compare only hypotheses already represented. Alternative: detect unexplained observations or constraint gaps that indicate the candidate set may be missing an entirely different structural explanation.
+
+### EO. Adaptive inference organization
+
+**775. Dynamic decomposition of reasoning tasks.** Similarity: a complex question may be divided into fixed subtasks. Alternative: revise the decomposition when intermediate results reveal shared dependencies, hidden subproblems, or an incorrect initial task boundary.
+
+**776. Granularity selection by dependency density.** Similarity: every reasoning task may use the same size of subproblem. Alternative: choose finer decomposition where dependencies are dense or errors are costly, and coarser units where internal details do not affect the answer.
+
+**777. Merge and split of reasoning modules.** Similarity: reasoning components may have permanent boundaries. Alternative: propose merging modules that repeatedly share the same dependencies and splitting modules whose internal tasks require incompatible assumptions or validation rules.
+
+**778. Structural adaptation without evidence mutation.** Similarity: reorganizing internal reasoning may inadvertently alter the facts being reasoned about. Alternative: keep evidence records immutable during structural adaptation and require every changed conclusion to identify the altered inference path.
+
+**779. Adaptive interface contracts.** Similarity: module interfaces may remain fixed even when their internal representation changes. Alternative: version interface contracts and provide explicit compatibility checks, preserving meaning across module replacement or restructuring.
+
+**780. Adaptation rollback by behavioral regression.** Similarity: a new inference organization may be retained because it appears more elegant. Alternative: compare its outputs against previously validated cases and roll back structural changes that introduce unexplained regressions.
+
+### EP. Semantic comparison and relational analogy
+
+**781. Analogy by relation roles.** Similarity: analogy may be based on object similarity or shared words. Alternative: align entities by their roles in a relational structure, allowing different objects to instantiate the same pattern.
+
+**782. Analogy with nonmatching relation types.** Similarity: analogies may require identical relation labels. Alternative: permit mappings between different relations when a higher-order correspondence explains how their roles and consequences align.
+
+**783. Structural mismatch accounting.** Similarity: analogy may ignore unmatched parts of the source or target. Alternative: record preserved, transformed, missing, and extra structure, and assess whether each mismatch is essential to the proposed transfer.
+
+**784. Analogy transfer boundary.** Similarity: a successful correspondence may license every property from one domain to another. Alternative: transfer only properties supported by the mapped relation structure and mark domain-specific properties as non-transferable unless separately justified.
+
+**785. Multi-source analogy composition.** Similarity: one source example may determine the entire analogy. Alternative: combine complementary structural correspondences from multiple examples while tracking which source supports each transferred relation.
+
+**786. Analogy falsification by role substitution.** Similarity: an analogy may be accepted after finding a plausible mapping. Alternative: substitute alternative role assignments and test whether the claimed correspondence is uniquely supported or whether a competing mapping explains the same observations.
+
+### EQ. Additional candidate architecture combinations
+
+1. **Persistent scene-structure engine:** binds entities, events, roles, parts, and viewpoints into a jointly constrained scene model.
+2. **Typed semantic-operator reasoner:** composes temporal, causal, logical, and relational operators while preserving argument types, scope, and ambiguity.
+3. **Branching process reasoner:** models process states, conditional transitions, interruptions, conformance, and concurrent interactions.
+4. **Structural uncertainty engine:** tracks uncertainty over identities, relations, segmentations, and model structures, testing decisions across alternatives.
+5. **Adaptive inference topology:** dynamically decomposes, merges, and splits reasoning modules while preserving evidence and versioned interface contracts.
+6. **Role-mapped analogy engine:** aligns relational roles across domains, accounts for structural mismatches, and limits transfer to justified correspondences.
+
+### ER. New architecture tests
+
+1. **Scene-persistence test:** recognize the same entity across viewpoint changes while retaining uncertainty when correspondence is ambiguous.
+2. **Part-whole-change test:** represent a component detaching from an assembly without incorrectly treating the component or the original assembly as unchanged.
+3. **Operator-scope test:** distinguish propositions whose meaning changes when negation, time, or quantification operators are nested in a different order.
+4. **Process-conformance test:** identify a missing required transition separately from an allowed alternative route.
+5. **Interruption-semantics test:** distinguish a paused process that can resume from a cancelled or terminated process.
+6. **Structural-uncertainty test:** preserve uncertainty over event segmentation and entity identity independently of uncertainty over their attributes.
+7. **Alternative-completeness test:** refuse to call a candidate explanation list exhaustive when the search space has not been bounded.
+8. **Adaptation-integrity test:** reorganize reasoning modules without changing source evidence or silently changing the meaning of stored facts.
+9. **Analogy-boundary test:** transfer a relational property while refusing to transfer an unrelated domain-specific attribute.
+10. **Analogy-falsification test:** detect when a competing role mapping explains the same examples as well as the proposed analogy.
+
+### ES. Unknowns to investigate
+
+- What representation best combines persistent scenes, event participation roles, and context-dependent part-whole structure without making entity identity brittle?
+- How can an AI discover missing structural hypotheses when its current candidate set does not explain observations, without generating unbounded alternatives?
+- What formal guarantees can ensure that adaptive changes to inference organization preserve the semantics of evidence and validated operations?
+
+These remain open research questions, not selected architecture decisions.
+
