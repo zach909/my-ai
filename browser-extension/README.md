@@ -38,7 +38,7 @@ Developer-mode extensions do not update themselves; install the next release the
 
 | Permission | Why |
 | --- | --- |
-| `storage` | Remember the server address. |
+| `storage` | Remember the server address, shortcuts and scheduled reminders. |\n| `activeTab` and `scripting` | Read or interact with the current page only after you invoke an action in the side panel. |\n| `tabs` and `tabGroups` | List, switch and group browser tabs. |\n| `sidePanel` | Keep the agent available beside the page. |\n| `alarms` and `notifications` | Send scheduled task reminders; they do not execute browser actions unattended. |
 | `clipboardWrite` | The *Random idea* page copies an idea before opening the chat. |
 | Access to `localhost` and `127.0.0.1` | To check that your local server is running. |
 | Optional access to one other address | Only if you type a server on another computer, and only after Chrome asks you. |
@@ -64,3 +64,26 @@ node --test test/platform/extension.test.mjs       # includes loading it in a re
 
 `ambient.css` / `ambient.js` are generated copies of the shared look (`node scripts/sync-ambient.mjs`); a test fails
 if they drift. The version comes from `package.json` (`node scripts/release/version.mjs sync`).
+
+
+## Browser Agent capabilities and boundaries
+
+| Capability | Current implementation |
+| --- | --- |
+| Read visible page text and links | Available on demand in the side panel |
+| Inspect visible controls and element details | Available by CSS selector |
+| Click and fill page elements | Explicit button press; no auto-submit |
+| Navigate current tab | Explicit button press; HTTP(S) only |
+| Capture visible screenshot | Downloads a PNG |
+| Extract page links | Downloads JSON |
+| Multi-tab view, switch and group | Available |
+| Send page context to local AI | Uses the configured NeuroClaw POST /api/chat server |
+| Reusable slash-style prompt shortcuts | Stored locally in extension storage |
+| Daily, weekly and monthly schedules | Reminder notifications only; no unattended browser execution |
+| Login and CAPTCHA | User completes them manually; the extension does not bypass them |
+| Site-level controls | Page access is scoped to the active-tab grant; no all-sites permission |
+| Approval modes | Manual approval is the only enabled mode |
+| Background autonomous browser operation | Not enabled |
+| Network request inspection, DOM debugger console, viewport/mock comparison, GIF recording, CLI/IDE bridge | Not implemented in this first browser-agent increment |
+
+The Chrome extension cannot launch a local CLI or inspect other applications by itself. A future local Native Messaging host or authenticated NeuroClaw desktop bridge is required for those capabilities. Network interception and debugger access need a separate, highly visible permission and approval design; they are intentionally not silently enabled.
