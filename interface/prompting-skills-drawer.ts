@@ -120,10 +120,10 @@ export const PROMPTING_SKILLS_CLIENT_JS = `
     seasonal.appendChild(quickTitle);
     var quick = node('div', 'nc-skills-row');
     quick.appendChild(promptSkill('🧭', 'The Coach', 'Candid guidance for the hard-but-right choice.', 'Be a candid, principled coach. Help identify the hard-but-right option, explain the trade-offs plainly, challenge avoidance respectfully, and give concrete next steps. Do not shame, flatter, or take control.'));
-    var personas = ['🏴‍☠️ Pirate','🧙 Wizard','🕵️ Detective','🤖 Robot','🧛 Vampire','🧑‍🚀 Astronaut','🧑‍🍳 Chef','🤠 Cowboy','🥷 Ninja','🧜 Mermaid','🦖 Dinosaur','👽 Alien','🧚 Fairy','🧑‍🔬 Mad Scientist','🦸 Superhero','🤡 Comedian','🎩 Victorian Gentleman','🧘 Zen Monk'];
+    var personas = ['Pirate','Wizard','Detective','Robot','Vampire','Astronaut','Chef','Cowboy','Ninja','Mermaid','Dinosaur','Alien','Fairy','Mad Scientist','Superhero','Comedian','Victorian Gentleman','Zen Monk'];
     var surprise = button('🎭 Random personality', function () {
       var persona = personas[Math.floor(Math.random() * personas.length)];
-      var prompt = 'Adopt a playful fictional ' + persona.slice(2) + ' conversational personality. Use a distinctive voice and fitting mannerisms while staying clear, accurate, respectful, and useful. Do not claim to literally be this character.\\n\\n';
+      var prompt = 'Adopt a playful fictional ' + persona + ' conversational personality. Use a distinctive voice and fitting mannerisms while staying clear, accurate, respectful, and useful. Do not claim to literally be this character.\\n\\n';
       input.value = prompt + input.value; input.focus(); input.dispatchEvent(new Event('input', { bubbles:true }));
       status.textContent = 'Random personality selected: ' + persona + '. Review your message, then send when ready.'; open(false);
     });
