@@ -3113,3 +3113,107 @@ This pass investigates structural properties that are not captured by ordinary s
 
 These remain open research questions, not selected architecture decisions.
 
+## 1AE. Twenty-sixth deep-ML pass: strategic interaction, probabilistic programs, belief geometry, and compositional protocols
+
+This pass explores inference structures for interacting decision-makers, executable probabilistic models, geometry over uncertainty distributions, and communication protocols whose meaning depends on the legal sequence of moves. The proposals are about model representation and inference, not training procedures or hardware.
+
+### GA. Strategic interaction and equilibrium reasoning
+
+**931. Strategy profiles rather than isolated actions.** Similarity: an agent may evaluate its own available actions independently. Alternative: represent a strategy profile containing the choices of all relevant participants, so an action is evaluated in relation to the others' possible responses.
+
+**932. Best-response structure.** Similarity: a preferred action may be selected from a fixed ranking. Alternative: represent each participant's best response as conditional on the strategies of others, and identify profiles in which unilateral changes no longer improve the relevant objective.
+
+**933. Equilibrium multiplicity.** Similarity: a game model may return one equilibrium as if it were uniquely implied. Alternative: preserve all supported equilibria, distinguish their assumptions, and identify what additional selection principle would be required to choose among them.
+
+**934. Correlated strategy recommendations.** Similarity: participants' strategies may be modeled as independent choices. Alternative: represent a shared signal or coordination device that induces correlated choices, and verify whether following each recommendation is rational given the information available to that participant.
+
+**935. Strategic externalities.** Similarity: an action's value may be measured only by its direct effect on the acting agent. Alternative: represent how the action changes other participants' outcomes and future incentives, including effects that feed back into the original agent's options.
+
+**936. Equilibrium robustness.** Similarity: an equilibrium may be accepted because it satisfies the model's exact assumptions. Alternative: test whether it survives small changes in beliefs, payoffs, available actions, or participant composition, and report which assumptions are structurally decisive.
+
+### GB. Knowledge and information in strategic settings
+
+**937. Information partitions per participant.** Similarity: all participants may be assumed to know the same state. Alternative: represent which states each participant can distinguish, preventing the reasoner from assigning an agent knowledge that its information does not support.
+
+**938. Higher-order beliefs.** Similarity: a model may track what each participant believes about the world. Alternative: represent beliefs about other participants' beliefs, with explicit depth limits and a distinction between known, inferred, and merely possible belief hierarchies.
+
+**939. Common knowledge as a fixed-point condition.** Similarity: a fact may be called common knowledge when everyone knows it. Alternative: require the recursively stronger condition that everyone knows everyone knows it, continuing through the defined epistemic closure rather than stopping at first-order knowledge.
+
+**940. Signaling versus information transfer.** Similarity: a message may be treated as a direct statement of private information. Alternative: model messages as strategic signals whose meaning depends on incentives, credibility, available alternatives, and the receiver's interpretation of the sender's motives.
+
+**941. Private information and incentive compatibility.** Similarity: an agent may be assumed to reveal its private type truthfully when asked. Alternative: evaluate whether truthful reporting is actually incentive-compatible under the mechanism, and preserve possible strategic misreporting when it is not.
+
+**942. Knowledge change after public events.** Similarity: a public announcement may update only the factual record. Alternative: update every participant's information partition and higher-order beliefs according to what the event makes mutually observable.
+
+### GC. Probabilistic program semantics
+
+**943. Random choice as an explicit semantic operation.** Similarity: uncertainty may be attached to a final answer after deterministic reasoning. Alternative: represent random choices inside the computation itself, so uncertainty over execution paths and outputs is part of the model's semantics.
+
+**944. Program trace distributions.** Similarity: a probabilistic computation may be summarized only by its output distribution. Alternative: retain distributions over execution traces, allowing the reasoner to distinguish different internal paths that produce the same output.
+
+**945. Conditioning as trace reweighting.** Similarity: observing evidence may be treated as an ordinary state update. Alternative: represent conditioning as changing the relative weight of compatible execution traces, preserving which assumptions and random choices explain the observation.
+
+**946. Stochastic procedure composition.** Similarity: probabilistic procedures may be combined by multiplying their output probabilities without regard to shared random variables. Alternative: compose them with explicit dependency on shared randomness, conditional inputs, and execution order to avoid false independence.
+
+**947. Marginalization with retained dependencies.** Similarity: removing an internal variable may be treated as deleting it from the model. Alternative: marginalize it while preserving the induced dependencies among remaining variables, so hidden intermediate causes are not mistaken for independence.
+
+**948. Program equivalence under probability semantics.** Similarity: two stochastic procedures may be considered equivalent when their average outputs match. Alternative: compare their full output and trace distributions under the same input conditions, distinguishing equal means from equivalent behavior.
+
+### GD. Geometry of beliefs and probability distributions
+
+**949. Belief distributions as geometric objects.** Similarity: a probability distribution may be treated as a flat table of values. Alternative: represent distributions in a space with defined notions of distance, curvature, and local change, allowing inference to reason about how beliefs differ structurally.
+
+**950. Divergence choice by inference purpose.** Similarity: one generic distance may compare every pair of distributions. Alternative: select a divergence according to the intended question, distinguishing penalties for missing support, assigning excess probability, or shifting mass between nearby outcomes.
+
+**951. Belief update path.** Similarity: only the prior and posterior distributions may be retained. Alternative: represent the update path and intermediate constraints, making visible whether a large posterior change came from strong evidence, a restrictive assumption, or a modeling discontinuity.
+
+**952. Distribution support mismatch.** Similarity: two distributions may be compared numerically even when one assigns zero probability to outcomes the other considers possible. Alternative: detect support mismatch explicitly and distinguish impossible-under-model outcomes from merely unlikely outcomes.
+
+**953. Aggregation of incompatible beliefs.** Similarity: multiple probability distributions may be averaged into one consensus. Alternative: preserve the source distributions and their assumptions, and combine them only under an explicit pooling rule whose interpretation is known.
+
+**954. Belief geometry under reparameterization.** Similarity: a change of coordinates may alter the apparent distance between beliefs. Alternative: use comparison measures with the required invariance properties, so a harmless reparameterization does not create an artificial change in uncertainty.
+
+### GE. Communication protocols and legal move structure
+
+**955. Protocol state as part of meaning.** Similarity: a message may be interpreted independently of the exchange in which it appears. Alternative: represent the current protocol state, including which messages or actions are legal next, so the same message can have different force at different stages.
+
+**956. Speech acts as state transitions.** Similarity: questions, offers, acceptances, and commitments may be stored as text labels. Alternative: model them as operations that create, discharge, or modify conversational obligations and permitted next moves.
+
+**957. Protocol violation versus semantic disagreement.** Similarity: an unexpected reply may be classified as misunderstanding. Alternative: distinguish a reply that violates the interaction protocol from one that follows the protocol but expresses a different belief or interpretation.
+
+**958. Nested interaction protocols.** Similarity: an embedded negotiation or procedure may share the outer conversation's state. Alternative: give nested interactions their own scoped protocol state, with explicit rules for which commitments and permissions cross the boundary.
+
+**959. Protocol recovery after interruption.** Similarity: a broken exchange may restart from the beginning or continue from the last text message. Alternative: recover from a protocol checkpoint that records pending offers, unresolved questions, accepted commitments, and legal next actions.
+
+**960. Protocol equivalence and refinement.** Similarity: two interaction protocols may be considered equivalent when they contain similar steps. Alternative: compare their permitted traces and observable commitments, determining whether one safely refines the behavior of the other.
+
+### GF. Additional candidate architecture combinations
+
+1. **Strategic equilibrium reasoner:** represents strategy profiles, best responses, multiple equilibria, correlated recommendations, and robustness to changed assumptions.
+2. **Epistemic interaction model:** tracks participant-specific information, higher-order beliefs, common knowledge, signaling, and incentive-compatible communication.
+3. **Probabilistic program reasoner:** models random choices, trace distributions, conditioning, stochastic composition, and equivalence of probabilistic computations.
+4. **Belief-geometry engine:** compares distributions using purpose-appropriate divergences, support analysis, update paths, and invariant representations.
+5. **Compositional protocol reasoner:** interprets messages as legal state transitions within nested interaction protocols and supports explicit recovery.
+6. **Unified interactive inference model:** combines strategic beliefs, probabilistic execution, and protocol state while keeping their semantics and assumptions separate.
+
+### GG. New architecture tests
+
+1. **Equilibrium-multiplicity test:** preserve two valid equilibria rather than silently selecting one without a declared selection rule.
+2. **Information-partition test:** prevent an agent from knowing a hidden state that its observations cannot distinguish.
+3. **Common-knowledge test:** distinguish universal first-order knowledge from recursively established common knowledge.
+4. **Signaling test:** detect when a message's evidential meaning changes because the sender has an incentive to misrepresent private information.
+5. **Probabilistic-trace test:** distinguish two computations with the same output mean but different trace or output distributions.
+6. **Shared-randomness test:** avoid treating two stochastic operations as independent when they depend on the same random choice.
+7. **Support-mismatch test:** flag a posterior assigning zero support to an outcome that the prior model allowed, rather than hiding the discontinuity in a distance score.
+8. **Reparameterization test:** preserve belief comparisons under a coordinate change when the chosen divergence should be invariant.
+9. **Protocol-state test:** reject an acceptance message when no corresponding offer is pending, while distinguishing this from a valid disagreement.
+10. **Protocol-recovery test:** resume an interrupted nested exchange without duplicating commitments or losing the legal next-move constraints.
+
+### GH. Unknowns to investigate
+
+- How can an AI reason about higher-order beliefs and common knowledge without requiring an unbounded hierarchy of nested belief representations?
+- Which probabilistic program semantics preserve enough execution-trace information for explanation while still permitting useful abstraction and composition?
+- How should belief distributions from agents with different assumptions be compared or combined without falsely implying that they share one probability model?
+
+These remain open research questions, not selected architecture decisions.
+
