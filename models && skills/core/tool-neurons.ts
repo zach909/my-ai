@@ -48,6 +48,7 @@ import type { HyperDimensionalEngine } from "./onebrain.js";
 import { DoorwayLock } from "./doorway-lock.js";
 import { MAX_MESH_NEURONS, waveForMeaning } from "./net-skill-graft.js";
 import { packZip, ZIP_FOLDERS, type ZipTree } from "./zip-halt.js";
+import { think } from "./thinking-stream.js";
 
 // ─── The plugin side, seen structurally ─────────────────────────────────
 
@@ -440,6 +441,7 @@ export class ToolNeuronLayer {
       this.latched.set(neuron.key, {
         key: neuron.key, plugin: neuron.plugin, tool: neuron.tool, neuronId: neuron.neuronId, energy, line,
       });
+      think({ kind: "neuron-fire", source: "tool-neurons", title: `command neuron #${neuron.neuronId} fired: ${neuron.plugin}.${neuron.tool} (energy ${energy.toFixed(3)} > line ${line.toFixed(3)})`, data: { neuronId: neuron.neuronId, plugin: neuron.plugin, tool: neuron.tool, energy, line } }, `fire:${neuron.key}`);
     }
   }
 
@@ -616,6 +618,7 @@ export class ToolNeuronLayer {
     const neuron = this.neurons.get(`${event.plugin}.${event.tool}`);
     const channel = this.channels.get(event.plugin);
     this.calls.push(event);
+    think({ kind: "neuron-call", source: "tool-neurons", title: `${event.origin === "network" ? "network" : event.origin} command ${event.plugin}.${event.tool}${neuron ? ` (neuron #${neuron.neuronId})` : ""}`, detail: (() => { try { return JSON.stringify({ args: event.args, ok: event.ok, result: event.result, error: event.error }); } catch { return ""; } })(), data: { plugin: event.plugin, tool: event.tool, origin: event.origin, ok: event.ok, neuronId: neuron?.neuronId } });
     if (this.calls.length > HISTORY_LIMIT) this.calls.splice(0, this.calls.length - HISTORY_LIMIT);
     if (event.origin === "network") this.stats.networkCalls++;
     else this.stats.otherCalls++;

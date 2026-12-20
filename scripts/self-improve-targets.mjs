@@ -17,6 +17,10 @@
 export const TARGETS = [
   {
     script: 'extension-builder/build-physics-chemistry-network.mjs',
+    // Trains through extension-builder/pytorch_trainer.py (python3 + torch), which was removed from the repo
+    // (torch is not allowed: AGENTS.md). Until a trainer in this repo's own code replaces it, this target cannot
+    // train here, so the loop does not pick it (availableTargets below) instead of burning a cycle on a sure 0.
+    needs: ['extension-builder/pytorch_trainer.py'],
     metric: (s) => (s.curriculumCount > 0 ? s.trainedCount / s.curriculumCount : 0),
   },
   {
@@ -31,14 +35,40 @@ export const TARGETS = [
   },
   {
     script: 'extension-builder/train-coding-skills.mjs',
+    // Trains through extension-builder/pytorch_trainer.py (python3 + torch), which was removed from the repo
+    // (torch is not allowed: AGENTS.md). Until a trainer in this repo's own code replaces it, this target cannot
+    // train here, so the loop does not pick it (availableTargets below) instead of burning a cycle on a sure 0.
+    needs: ['extension-builder/pytorch_trainer.py'],
     metric: (s) => s.finalAccuracy ?? 0,
   },
   {
     script: 'extension-builder/build-main-network.mjs',
+    // Trains through extension-builder/pytorch_trainer.py (python3 + torch), which was removed from the repo
+    // (torch is not allowed: AGENTS.md). Until a trainer in this repo's own code replaces it, this target cannot
+    // train here, so the loop does not pick it (availableTargets below) instead of burning a cycle on a sure 0.
+    needs: ['extension-builder/pytorch_trainer.py'],
     metric: (s) => (s.pronunciationCount > 0 ? s.trainedCount / s.pronunciationCount : 0),
   },
   {
     script: 'extension-builder/build-self-knowledge-network.mjs',
+    // Trains through extension-builder/pytorch_trainer.py (python3 + torch), which was removed from the repo
+    // (torch is not allowed: AGENTS.md). Until a trainer in this repo's own code replaces it, this target cannot
+    // train here, so the loop does not pick it (availableTargets below) instead of burning a cycle on a sure 0.
+    needs: ['extension-builder/pytorch_trainer.py'],
     metric: (s) => (s.wikiCount > 0 ? s.trainedCount / s.wikiCount : 0),
   },
 ]
+
+/**
+ * The targets that can actually train in `root` right now: every file a target `needs` is there. A target whose
+ * trainer is missing is left out (and reported by the harness), never scored as a fake 0 or a fake pass.
+ */
+export function availableTargets(root, exists) {
+  return TARGETS.filter((t) => (t.needs ?? []).every((rel) => exists(`${root}/${rel}`)))
+}
+
+/** Why each unavailable target is left out, for logs and the readiness doc. */
+export function unavailableTargets(root, exists) {
+  return TARGETS.filter((t) => !(t.needs ?? []).every((rel) => exists(`${root}/${rel}`)))
+    .map((t) => ({ script: t.script, missing: (t.needs ?? []).filter((rel) => !exists(`${root}/${rel}`)) }))
+}

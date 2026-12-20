@@ -76,8 +76,13 @@ const backend = spawn('node', ['dist/interface/main.js', 'web', String(PORT)], {
 const children = [backend]
 
 if (process.env.NEUROCLAW_SELF_IMPROVE !== '0') {
-  console.log('[RSI] starting autonomous self-improvement loop...')
-  const improver = spawn('node', ['scripts/self-improve.mjs'], { cwd: ROOT, stdio: 'inherit', env: childEnv })
+  // The RSI harness (scripts/rsi-harness.mjs) runs self-improve.mjs's cycle stage by stage and streams each stage to
+  // the thinking view (GET /thinking). Pushing stays on here, as before (to beta; main/master are always refused);
+  // NEUROCLAW_SELF_IMPROVE_PUSH=0 makes it a dry run. NEUROCLAW_RSI_AGENT=kimi lets Kimi propose the hyperparameters
+  // through the zip loop (scripts/rsi-kimi.mjs).
+  const dry = /^(0|off|false|no)$/i.test((process.env.NEUROCLAW_SELF_IMPROVE_PUSH ?? '').trim())
+  console.log(`[RSI] starting the RSI harness (self-improvement loop${dry ? ', dry run: nothing is pushed' : ''})... watch it at http://127.0.0.1:${PORT}/thinking`)
+  const improver = spawn('node', ['scripts/rsi-harness.mjs', ...(dry ? ['--dry-run'] : ['--push'])], { cwd: ROOT, stdio: 'inherit', env: childEnv })
   children.push(improver)
 } else {
   console.log('[RSI] self-improvement loop disabled (NEUROCLAW_SELF_IMPROVE=0)')

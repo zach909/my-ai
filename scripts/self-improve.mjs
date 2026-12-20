@@ -73,6 +73,11 @@
  *   NEUROCLAW_SELF_IMPROVE_INTERVAL_MS       ms between cycles (default 30 min)
  *   NEUROCLAW_SELF_IMPROVE_TARGET_BRANCH     branch an exam-gated reward is pushed to (default 'beta')
  *   NEUROCLAW_EXAM_PASS_THRESHOLD            minimum capability-exam score required to be rewarded (default 0.15)
+ *   NEUROCLAW_SELF_IMPROVE_PUSH=0            dry run: everything runs and is recorded locally, nothing is pushed or
+ *                                            broadcast to peers (scripts/rsi-harness.mjs --dry-run sets this)
+ *   NEUROCLAW_SMOKE_TIMEOUT_MS               how long the runner gate (test/smoke.mjs) may take (default 60 min)
+ *
+ * Never pushes to main or master: a reward goes to TARGET_BRANCH, and a TARGET_BRANCH of main/master is refused.
  *
  * Usage: node scripts/self-improve.mjs           (runs the loop forever)
  *        node scripts/self-improve.mjs --once     (runs exactly one cycle, for testing)
@@ -83,7 +88,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync } from
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { broadcastImprovement } from './peer-sync.mjs'
-import { TARGETS } from './self-improve-targets.mjs'
+import { TARGETS, availableTargets, unavailableTargets } from './self-improve-targets.mjs'
 import { withSandboxWorktree, runnerPassesSmoke, publishFilesToBranch } from './git-worktree-utils.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -231,7 +236,20 @@ function runCapabilityExamGate(worktree) {
  *  failure if git push isn't possible in this environment -- the
  *  improvement stays recorded locally and the loop tries again next
  *  cycle, so a transient failure here is never fatal to the loop. */
+/** Branches this loop never pushes to, whatever the env says: a reward lands on `beta` (or another review branch),
+ *  never straight on the branch people run. */
+export const PROTECTED_BRANCHES = ['main', 'master']
+
+/** True unless NEUROCLAW_SELF_IMPROVE_PUSH=0 (dry run). */
+export function pushEnabled(env = process.env) {
+  return !/^(0|off|false|no)$/i.test((env.NEUROCLAW_SELF_IMPROVE_PUSH ?? '').trim())
+}
+
 export function pushScoreboardToTargetBranch(board) {
+  if (PROTECTED_BRANCHES.includes(TARGET_BRANCH)) {
+    log(`refusing to push to ${TARGET_BRANCH}: the self-improvement loop never pushes to main/master (set NEUROCLAW_SELF_IMPROVE_TARGET_BRANCH to a review branch such as beta)`)
+    return { ok: false, refused: true, error: `protected branch ${TARGET_BRANCH}` }
+  }
   const result = publishFilesToBranch(
     [{ relPath: 'extension-builder/self-improvement-scoreboard.json', content: JSON.stringify(board, null, 2) + '\n' }],
     'Self-improvement: new best hyperparameters (automated)',
@@ -250,15 +268,49 @@ export const pushScoreboardToBeta = pushScoreboardToTargetBranch
 
 /** One full cycle: pick a target, mutate its best-known hyperparameters,
  *  train the candidate in a sandbox, and reward (push to TARGET_BRANCH)
- *  or punish (discard) based on whether it's a real improvement. */
-export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Math.random, push = true } = {}) {
+ *  or punish (discard) based on whether it's a real improvement.
+ *
+ *  Options (all optional; the defaults are the real thing):
+ *    onStage(stage, info)   called at each stage: select, mutate, sandbox, train, gate:runner, gate:exam, judge,
+ *                           scoreboard, publish (scripts/rsi-harness.mjs logs and streams these)
+ *    propose(ctx)           returns { hyperparams, by } to use instead of the plain ES mutation (the harness's Kimi
+ *                           agent); a null/invalid answer falls back to mutateHyperparams, and says so
+ *    deps                   { sandbox, train, runnerGate, examGate } replacements, for tests only
+ *    targets                the targets to pick from (default: availableTargets) */
+export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Math.random, push = true, onStage = () => {}, propose = null, deps = {}, targets = null } = {}) {
+  const stage = (name, info = {}) => { try { onStage(name, info) } catch { /* a logger never breaks a cycle */ } }
+  const sandbox = deps.sandbox ?? withSandboxWorktree
+  const train = deps.train ?? runTargetInSandbox
+  const runnerGate = deps.runnerGate ?? runnerPassesSmoke
+  const examGate = deps.examGate ?? runCapabilityExamGate
+  const doPush = push && pushEnabled()
+
   const board = loadScoreboard(scoreboardPath)
-  const target = TARGETS[Math.floor(rand() * TARGETS.length)]
+  const pool = targets ?? availableTargets(ROOT, existsSync)
+  if (pool.length === 0) {
+    const missing = unavailableTargets(ROOT, existsSync)
+    stage('select', { error: 'no target can train here', missing })
+    return { target: null, rewarded: false, reason: 'no trainable target', missing }
+  }
+  const target = pool[Math.floor(rand() * pool.length)]
   const key = target.script
   const entry = board.targets[key] ?? { bestHyperparams: DEFAULT_HYPERPARAMS, bestScore: 0, history: [] }
-  const candidate = mutateHyperparams(entry.bestHyperparams, rand)
+  stage('select', { target: key, bestScore: entry.bestScore, bestHyperparams: entry.bestHyperparams, pool: pool.map((t) => t.script) })
 
-  log(`cycle: target=${key} baseline_score=${entry.bestScore.toFixed(4)} candidate=${JSON.stringify(candidate)}`)
+  let candidate = null, proposedBy = 'mutateHyperparams'
+  if (propose) {
+    try {
+      const p = await propose({ target: key, entry, rand })
+      if (p && p.hyperparams && validHyperparams(p.hyperparams)) { candidate = clampHyperparams(p.hyperparams); proposedBy = p.by || 'agent' }
+      else stage('mutate', { note: `the agent's proposal was not usable (${p?.why ?? 'no hyperparameters in its answer'}); falling back to the ES mutation` })
+    } catch (err) {
+      stage('mutate', { note: `the agent failed (${err?.message ?? err}); falling back to the ES mutation` })
+    }
+  }
+  if (!candidate) candidate = mutateHyperparams(entry.bestHyperparams, rand)
+  stage('mutate', { candidate, by: proposedBy })
+
+  log(`cycle: target=${key} baseline_score=${entry.bestScore.toFixed(4)} candidate=${JSON.stringify(candidate)} (by ${proposedBy})`)
 
   // Train, run the runner gate, AND sit the candidate's own sandbox down
   // for a fresh capability exam -- all inside the SAME sandbox worktree,
@@ -267,23 +319,35 @@ export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Mat
   // this cycle's target IS the exam network itself, its own train/eval
   // already produced a genuine held-out exam score -- reuse that instead
   // of paying for a second, redundant exam run.
-  const result = await withSandboxWorktree((worktree) => {
-    const trained = runTargetInSandbox(worktree, key, candidate)
+  stage('sandbox', { note: 'creating a throwaway git worktree from HEAD and building its backend' })
+  const result = await sandbox(async (worktree) => {
+    stage('train', { worktree, target: key, candidate })
+    const t0 = Date.now()
+    const trained = train(worktree, key, candidate)
+    stage('train', { done: true, ok: trained.ok, ms: Date.now() - t0, error: trained.ok ? undefined : trained.error, summary: trained.summary })
     if (!trained.ok) return trained
-    const gate = runnerPassesSmoke(worktree)
+    stage('gate:runner', { note: 'running test/smoke.mjs against the sandbox' })
+    const t1 = Date.now()
+    const gate = runnerGate(worktree)
+    stage('gate:runner', { done: true, ...gate, ms: Date.now() - t1 })
+    stage('gate:exam', { note: key === CAPABILITY_EXAM_TARGET ? 'reusing this target\'s own held-out exam score' : 'sitting a fresh capability exam in the sandbox' })
+    const t2 = Date.now()
     const examResult = key === CAPABILITY_EXAM_TARGET
       ? { ok: true, examScore: trained.summary.examScore ?? 0 }
-      : runCapabilityExamGate(worktree)
+      : examGate(worktree)
+    stage('gate:exam', { done: true, ...examResult, threshold: EXAM_PASS_THRESHOLD, ms: Date.now() - t2 })
     return { ...trained, gate, examResult }
   })
-  const attempt = { at: new Date().toISOString(), candidate, ok: result.ok }
+  const attempt = { at: new Date().toISOString(), candidate, ok: result.ok, proposedBy }
 
   if (!result.ok) {
     log(`sandbox run failed, discarding (punished): ${result.error}`)
     attempt.error = result.error
     entry.history = [...entry.history.slice(-19), attempt]
     board.targets[key] = entry
+    stage('judge', { rewarded: false, reason: 'sandbox failure', error: result.error })
     saveScoreboard(board, scoreboardPath)
+    stage('scoreboard', { path: scoreboardPath, target: key, recorded: attempt })
     return { target: key, rewarded: false, reason: 'sandbox failure', ...attempt }
   }
 
@@ -313,21 +377,26 @@ export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Mat
         ? `runner regression: ${result.gate.reason}`
         : 'not an improvement'
     log(`candidate scored ${score.toFixed(4)} (baseline ${entry.bestScore.toFixed(4)}), exam ${attempt.examScore.toFixed(4)} -- punished (discarded): ${reason}`)
+    stage('judge', { rewarded: false, reason, score, baseline: entry.bestScore, improved, runnerOk: result.gate.ok, examScore: attempt.examScore, examPassed: attempt.examPassed })
     entry.history = [...entry.history.slice(-19), attempt]
     board.targets[key] = entry
     saveScoreboard(board, scoreboardPath)
+    stage('scoreboard', { path: scoreboardPath, target: key, recorded: attempt })
     return { target: key, rewarded: false, reason, ...attempt }
   }
 
   log(`candidate scored ${score.toFixed(4)} -- beats current best ${entry.bestScore.toFixed(4)}, the runner still passes (${result.gate.passed} smoke tests), and the exam passed (${attempt.examScore.toFixed(4)} >= ${EXAM_PASS_THRESHOLD}) -- rewarded`)
+  stage('judge', { rewarded: true, score, baseline: entry.bestScore, runnerOk: true, examScore: attempt.examScore, examPassed: true })
   entry.bestHyperparams = candidate
   entry.bestScore = score
   entry.history = [...entry.history.slice(-19), attempt]
   board.targets[key] = entry
   saveScoreboard(board, scoreboardPath)
+  stage('scoreboard', { path: scoreboardPath, target: key, recorded: attempt, newBest: true })
 
-  const pushResult = push ? pushScoreboardToTargetBranch(board) : { ok: false, skipped: true }
+  const pushResult = doPush ? pushScoreboardToTargetBranch(board) : { ok: false, skipped: true }
   if (pushResult.ok) log(`pushed new best hyperparameters for ${key} to ${TARGET_BRANCH}`)
+  stage('publish', doPush ? { branch: TARGET_BRANCH, ...pushResult } : { skipped: true, note: 'dry run: nothing pushed, nothing broadcast' })
 
   // Alongside (never instead of) the GitHub push -- "GitHub is the
   // weakness here, I want it to go directly between people": every
@@ -335,10 +404,24 @@ export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Mat
   // peers, so it propagates even if GitHub is unreachable or simply not
   // how a given deployment shares improvements. A complete no-op with no
   // peers configured (the default).
-  const peerResult = push ? await broadcastImprovement(key, candidate, score) : { sent: 0, peers: [] }
+  const peerResult = doPush ? await broadcastImprovement(key, candidate, score) : { sent: 0, peers: [] }
 
   return { target: key, rewarded: true, pushed: pushResult.ok, peersSent: peerResult.sent, score, ...attempt }
 }
+
+/** Hyperparameters an agent proposes must be three finite positive numbers. */
+export function validHyperparams(h) {
+  return !!h && [h.epochs, h.learningRate, h.tolerance].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+}
+
+/** The same bounds the ES mutation keeps to, so an agent cannot ask for a run that never ends. */
+export function clampHyperparams(h) {
+  const c = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+  return { epochs: Math.round(c(h.epochs, 50, 20000)), learningRate: c(h.learningRate, 1e-5, 5), tolerance: c(h.tolerance, 1e-6, 0.5) }
+}
+
+/** The real stage runners, for scripts/rsi-harness.mjs (which wraps each one as a Bun command). */
+export const __internals = { runTargetInSandbox, runCapabilityExamGate, runnerPassesSmoke }
 
 const DEFAULT_INTERVAL_MS = 30 * 60 * 1000
 
@@ -353,6 +436,7 @@ async function loop() {
   // kills this process on shutdown. A single cycle throwing never takes the
   // loop down -- it's logged and treated the same as a punished attempt.
   for (;;) {
+    if (process.env.NEUROCLAW_SELF_IMPROVE === '0') { log('disabled via NEUROCLAW_SELF_IMPROVE=0 -- stopping.'); return }
     try {
       await runOneCycle()
     } catch (err) {

@@ -70,11 +70,22 @@ export async function withSandboxWorktree(fn, { prefix = 'neuroclaw-sandbox-', b
  *  anything gets published: does the actual test suite still pass
  *  against it? Reused as-is by every agent so "did this break the
  *  runner" always means the exact same check. */
+export const SMOKE_TIMEOUT_MS = 60 * 60 * 1000
+
 export function runnerPassesSmoke(worktree) {
-  const res = spawnSync('node', ['test/smoke.mjs'], { cwd: worktree, encoding: 'utf8', timeout: 5 * 60 * 1000 })
+  // The whole smoke suite (5000+ lines, the web backend booted several times) takes far longer than the 5 minutes this
+  // used to allow on an ordinary machine, so the gate timed out and read as "runner broken" on every cycle. The
+  // gate itself is unchanged -- every smoke test must still pass -- it is only given the time the suite really
+  // takes (NEUROCLAW_SMOKE_TIMEOUT_MS, default 60 min). maxBuffer is raised for the same reason: the suite prints
+  // more than spawnSync's 1 MB default, and a cut-off output has no results line to read.
+  const timeout = Number(process.env.NEUROCLAW_SMOKE_TIMEOUT_MS) || SMOKE_TIMEOUT_MS
+  const res = spawnSync('node', ['test/smoke.mjs'], { cwd: worktree, encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024 })
   const output = `${res.stdout || ''}\n${res.stderr || ''}`
   const match = output.match(/(\d+)\s+passed,\s+(\d+)\s+failed/)
-  if (!match) return { ok: false, reason: 'could not read smoke test results (runner may be broken)' }
+  if (!match) {
+    const why = res.error?.code === 'ETIMEDOUT' || res.signal === 'SIGTERM' ? `timed out after ${Math.round(timeout / 1000)} s` : res.error ? res.error.message : `exit ${res.status}`
+    return { ok: false, reason: `could not read smoke test results (runner may be broken): ${why}` }
+  }
   const [, passed, failed] = match
   if (Number(failed) > 0) return { ok: false, reason: `${failed} smoke test(s) failed against the runner` }
   return { ok: true, passed: Number(passed) }

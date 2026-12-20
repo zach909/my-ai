@@ -2,6 +2,28 @@
 
 `npm run RSI` doesn't just start the web backend — it also starts an autonomous loop that improves the project's own trained skill networks, a direct peer-to-peer channel for sharing those improvements, and a couple of honest, boring performance/diagnostic pieces. This page documents all of it plainly, including exactly what it does and doesn't do, so nothing here is a surprise.
 
+## RSI readiness: the harness and the thinking view
+
+`npm run RSI` now runs the loop through **the RSI harness** (`scripts/rsi-harness.mjs`): the same cycle as below,
+stage by stage (select, mutate or ask Kimi, sandbox, train, runner gate, exam gate, judge, scoreboard, publish), with
+one log line per stage, every stage that runs something written as a Bun command, a dry-run mode
+(`npm run rsi:once`, or `NEUROCLAW_SELF_IMPROVE_PUSH=0`), the `NEUROCLAW_SELF_IMPROVE=0` kill switch, and a hard
+refusal to push to `main`/`master`. With `--agent kimi` (or `NEUROCLAW_RSI_AGENT=kimi`), Kimi proposes the
+hyperparameters, bytes in and out through the zip-loop translator (`scripts/rsi-kimi.mjs`; a local tiny stub Kimi
+when Moonlight is not on the machine).
+
+Everything it does, and everything the AI does in chat, rolls into **the thinking view**: command neurons firing and
+the commands they issue, Bun commands, zip archives and Zip I/O chunks as they are *before* compression, Kimi's bytes,
+and the harness's stages. Open `/thinking` on the server, the Thinking panel under a chat turn's thinking bubble,
+`npm run thinking` in a terminal, or `npm run chat` (shown above each reply).
+
+How to run it, what each gate checks, and today's blockers: [docs/RSI_READINESS.md](../docs/RSI_READINESS.md).
+
+**Targets that cannot train here are left out.** Four of the five targets below train through
+`extension-builder/pytorch_trainer.py` (python3 + torch), which is no longer in the repo; until a trainer written in
+this repo's own code replaces it, the loop picks only `build-capability-exam-network.mjs` and says which are left out
+and why, instead of scoring the others a fake 0.
+
 ## The self-improvement loop (`scripts/self-improve.mjs`)
 
 Every 30 minutes by default (configurable via `NEUROCLAW_SELF_IMPROVE_INTERVAL_MS`), the loop:
