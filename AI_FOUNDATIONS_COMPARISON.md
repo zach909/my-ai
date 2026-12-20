@@ -2107,3 +2107,121 @@ This pass focuses on how an AI can retrieve the right knowledge, distinguish abs
 
 These remain open research questions, not selected architecture decisions.
 
+## 1V. Seventeenth deep-ML pass: modal reasoning, semantic absence, and coordinated inference
+
+This pass examines distinctions that ordinary fact-and-relation systems often flatten: what is possible versus actual, what is absent versus unknown, how different agents' beliefs relate, how synchronized events form a coherent scene, and how a reasoning system should revise its own conceptual structure.
+
+### DB. Modality, possibility, and necessity
+
+**607. Explicit modal status.** Similarity: propositions may be stored only as true or false. Alternative: represent actual, possible, necessary, impossible, permitted, and hypothetical status as distinct operators over propositions, with the relevant world or rule system specified.
+
+**608. Possible-world dependency.** Similarity: hypothetical statements may be mixed into the same knowledge state as observed facts. Alternative: place each hypothetical branch in a separate possible-world context linked to its assumptions, preventing hypothetical consequences from leaking into the actual-world record.
+
+**609. Necessity relative to assumptions.** Similarity: a conclusion may be called necessary without stating its premises. Alternative: represent necessity as conditional on an explicit set of axioms, definitions, and assumptions, and test whether it survives when any assumption is removed.
+
+**610. Possibility witnesses.** Similarity: a system may label an event possible because it cannot find a contradiction. Alternative: require a constructive witness, model, or consistent assignment when the domain permits one; otherwise label the result as not disproven rather than demonstrated possible.
+
+**611. Modal scope preservation.** Similarity: nested phrases such as "possibly required" and "required to be possible" may be flattened during parsing. Alternative: preserve operator scope as a compositional structure and verify that transformations retain the same nesting.
+
+**612. Deontic conflict localization.** Similarity: conflicting obligations may be collapsed into one inconsistent rule set. Alternative: retain each obligation's authority, actor, situation, and priority basis, then identify the exact circumstances in which obligations cannot jointly be satisfied.
+
+### DC. Absence, negation, and incomplete knowledge
+
+**613. Closed-world versus open-world negation.** Similarity: failure to find a positive record may be interpreted as a negative fact. Alternative: mark whether a domain is complete enough for absence to imply falsity; otherwise preserve the distinction between false, unknown, and not recorded.
+
+**614. Scoped negative claims.** Similarity: "there is no evidence" may be treated as an unrestricted statement. Alternative: attach every negative claim to its search scope, sources, time range, and detection method so it cannot imply more than was checked.
+
+**615. Negation by explicit countercondition.** Similarity: negation may be represented as a simple opposite label. Alternative: represent the conditions under which a proposition would be false, including exceptions and boundary cases, and evaluate those conditions against available evidence.
+
+**616. Absence as a structured observation.** Similarity: missing data may be discarded as an empty field. Alternative: classify missingness as not measured, not applicable, inaccessible, intentionally withheld, expected-but-absent, or searched-for-and-not-found, because each has different inferential meaning.
+
+**617. Negative evidence strength.** Similarity: all failed observations may count equally against a hypothesis. Alternative: model how likely the observation process would have detected the event if the hypothesis were true; a reliable non-detection can then carry more weight than an uninformative absence.
+
+**618. Contradiction without forced binary repair.** Similarity: inconsistent records may trigger deletion or arbitrary selection. Alternative: preserve both claims with their scopes and sources, determine whether they truly overlap, and allow downstream reasoning to return a qualified result when they do.
+
+### DD. Multi-agent belief and knowledge boundaries
+
+**619. Belief indexed by agent.** Similarity: statements about what different people know may be stored as ordinary world facts. Alternative: represent each belief as an agent-relative proposition with evidence access, acquisition time, and confidence, separate from whether the proposition is actually true.
+
+**620. Knowledge versus belief.** Similarity: an agent's strongly held belief may be treated as knowledge. Alternative: reserve knowledge for claims meeting explicit truth and evidence-access conditions, while retaining belief, suspicion, and assumption as distinct states.
+
+**621. Nested belief structure.** Similarity: "A thinks B knows X" may be flattened into a statement about A or B alone. Alternative: represent nested agent-relative states compositionally, with bounded depth and explicit uncertainty about each attribution.
+
+**622. Information asymmetry tracking.** Similarity: a shared conversation may be treated as if every participant has seen every message. Alternative: maintain an access ledger identifying which agent received which information and when, so coordination does not rely on knowledge unavailable to a participant.
+
+**623. Common-knowledge approximation.** Similarity: information repeated to several agents may be assumed to be mutually known. Alternative: distinguish individually distributed information from information each participant knows that the others also received, and track when a common-knowledge assumption is justified.
+
+**624. Belief revision by source-specific evidence.** Similarity: new information may overwrite an agent's previous belief globally. Alternative: update only the beliefs whose evidence dependencies are affected, preserving other agents' states and recording why their conclusions differ.
+
+### DE. Synchronization and cross-event structure
+
+**625. Cross-modal event binding.** Similarity: audio, visual, and textual observations may be processed as separate descriptions. Alternative: bind observations to a shared event identity using time overlap, participants, location, and compatible causal structure, while preserving modality-specific evidence.
+
+**626. Synchronization uncertainty.** Similarity: timestamps from different sources may be treated as perfectly aligned. Alternative: represent clock offsets, sampling intervals, and alignment uncertainty, and avoid claiming event order when the uncertainty intervals overlap.
+
+**627. Event segmentation alternatives.** Similarity: a continuous stream may be divided into events once and treated as fixed. Alternative: preserve competing segmentations, such as one long event versus several subevents, and choose the segmentation appropriate to the question.
+
+**628. Event identity through interruption.** Similarity: an interrupted process may be treated as either ended or continuously active. Alternative: model pause, suspension, resumption, and termination as distinct transitions, with identity continuity depending on process-specific criteria.
+
+**629. Causal synchronization versus coincidence.** Similarity: events occurring together may be grouped as one causal episode. Alternative: distinguish temporal co-occurrence, shared cause, direct interaction, and independent coincidence, requiring additional evidence before asserting causal linkage.
+
+**630. Multi-rate temporal representation.** Similarity: every event may be represented on one uniform time scale. Alternative: maintain nested temporal resolutions for subsecond interactions, ordinary actions, long-running processes, and historical periods, with explicit mappings between scales.
+
+### DF. Dynamic concepts and schema evolution
+
+**631. Concept version identity.** Similarity: a concept definition may be edited in place as its meaning changes. Alternative: version concept definitions and record validity periods, preserving which meaning was used by earlier conclusions.
+
+**632. Schema migration with semantic checks.** Similarity: changing a field or relation may be treated as a mechanical rename. Alternative: define migration rules that specify how old records map to the new schema, which distinctions are lost, and which records require human or inference-based review.
+
+**633. Concept split detection.** Similarity: a broad category may continue accumulating exceptions. Alternative: detect when its members form stable subgroups with different properties or rules, then propose a category split while preserving the original parent concept.
+
+**634. Concept merge safeguards.** Similarity: similar categories may be merged to simplify the ontology. Alternative: require equivalence across defining properties, scope, and inferential behavior; retain a broader shared parent when only partial overlap exists.
+
+**635. Definition circularity detection.** Similarity: mutually dependent definitions may appear valid because each references the other. Alternative: analyze definition dependencies for cycles and require a grounded primitive, external criterion, or independently specified constraint to resolve each cycle.
+
+**636. Ontology uncertainty.** Similarity: the system may behave as if its current categories are objectively complete. Alternative: represent category boundaries and relation types as revisable hypotheses, allowing records to remain unclassified or multiply classified when evidence is insufficient.
+
+### DG. Coordinated inference and conflict containment
+
+**637. Shared intermediate-result contracts.** Similarity: reasoning components may pass informal conclusions to one another. Alternative: exchange typed results that specify inputs, assumptions, scope, provenance, uncertainty, and conditions under which the result is valid.
+
+**638. Independent-path verification.** Similarity: multiple components may agree because they reuse the same hidden premise. Alternative: compare their dependency graphs and count agreement as independent only when decisive evidence and assumptions are sufficiently separate.
+
+**639. Conflict containment by scope.** Similarity: one contradictory record may make an entire knowledge area unusable. Alternative: isolate inconsistency to the smallest overlapping set of claims and suspend only conclusions that depend on that conflict.
+
+**640. Arbitration by question relevance.** Similarity: every disagreement may trigger a global resolution process. Alternative: resolve only distinctions that can change the requested answer; preserve irrelevant unresolved disputes without allowing them to contaminate the result.
+
+**641. Result freshness and invalidation.** Similarity: cached reasoning results may remain usable after their premises change. Alternative: attach dependency identifiers and validity conditions to every derived result, invalidating only the results affected by changed premises or definitions.
+
+**642. Coordinated stopping condition.** Similarity: each component may stop independently when it has produced an answer. Alternative: stop the overall reasoning process only when required outputs are complete, unresolved conflicts are localized, and no pending dependency can materially change the answer.
+
+### DH. Additional candidate architecture combinations
+
+1. **Modal-context reasoner:** separates actual facts from hypothetical worlds and evaluates possibility, necessity, and obligation relative to explicit assumptions.
+2. **Open-world evidence engine:** treats absence, negation, and non-detection as distinct semantic states tied to search scope and observation reliability.
+3. **Agent-indexed belief graph:** tracks what each participant knows or believes, which information they accessed, and how nested beliefs depend on evidence.
+4. **Synchronized event model:** binds cross-modal observations to shared events while representing alignment uncertainty, segmentation alternatives, and multiple time scales.
+5. **Versioned ontology engine:** evolves concepts and schemas through explicit versions, migration checks, split/merge safeguards, and unresolved category boundaries.
+6. **Contract-based inference mesh:** coordinates specialized reasoners through dependency-aware result contracts, localized conflict handling, and precise invalidation.
+
+### DI. New architecture tests
+
+1. **Modal-scope test:** distinguish nested possibility and necessity statements without changing their logical scope.
+2. **Hypothetical-isolation test:** ensure conclusions derived in a hypothetical branch never become actual-world facts without new evidence.
+3. **Negative-evidence test:** distinguish an unsearched proposition from a reliable non-detection in a complete observation process.
+4. **Agent-access test:** prevent an agent from being attributed information it never received.
+5. **Nested-belief test:** correctly represent and evaluate claims about what one agent thinks another agent knows.
+6. **Clock-alignment test:** avoid asserting event order when source timestamp uncertainty makes the order indeterminate.
+7. **Event-segmentation test:** preserve competing event boundaries when the observations do not determine a unique segmentation.
+8. **Schema-migration test:** migrate records to a changed ontology while detecting lost distinctions and invalid old inferences.
+9. **Conflict-containment test:** show that one local contradiction invalidates only conclusions that depend on it.
+10. **Dependency-invalidation test:** update a changed premise and invalidate every affected derived result without discarding unrelated valid results.
+
+### DJ. Unknowns to investigate
+
+- What formal representation can express nested possibility, obligation, and agent-relative belief while remaining tractable for open-ended reasoning?
+- How can an AI estimate the evidential force of absence when the observation process itself is incomplete or poorly understood?
+- What dependency and contract system best coordinates specialized reasoning components without creating a centralized bottleneck or hiding shared assumptions?
+
+These remain open research questions, not selected architecture decisions.
+
