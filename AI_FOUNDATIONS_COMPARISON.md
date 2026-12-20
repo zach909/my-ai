@@ -5416,3 +5416,121 @@ This pass examines inference architectures that use linear operators and their s
 - How should an inference system combine spectral summaries with exact relational checks so that global structural evidence never overrides a decisive local exception?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AY. Forty-sixth deep-ML pass: sheaf representations, local-to-global reasoning, and consistency obstructions
+
+This pass examines sheaf-theoretic representations for reasoning across overlapping local contexts. A sheaf associates structured information with regions and specifies how information restricts to smaller regions and agrees on overlaps. Its central architectural question is whether locally valid descriptions can be combined into a globally coherent description, and how to detect cases where they cannot.
+
+### MU. Local contexts and restriction structure
+
+**1645. Region-indexed knowledge.** Similarity: all facts may be placed into one global store before their contextual scope is considered. Alternative: assign information to explicit regions or contexts and define which information is available within each region.
+
+**1646. Restriction maps.** Similarity: extracting a narrower context may copy facts without preserving their formal relationship to the larger context. Alternative: define restriction operations that map a section on a broad region to its corresponding information on a smaller region.
+
+**1647. Restriction composition.** Similarity: successive context narrowing may be implemented as unrelated filters. Alternative: require restrictions to compose consistently, so narrowing first to an intermediate region and then further agrees with direct restriction.
+
+**1648. Local section types.** Similarity: local descriptions may be stored as untyped text or unstructured records. Alternative: represent each local section with an explicit type describing the values and relations valid in its region.
+
+**1649. Empty-region semantics.** Similarity: missing context may be confused with an empty or contradictory description. Alternative: define the semantics of the empty region separately from absent data, unknown values, and inconsistent sections.
+
+**1650. Context overlap structure.** Similarity: two contexts may be treated as independent merely because they were created separately. Alternative: represent their actual overlap and identify which claims must agree when both describe the same region.
+
+### MV. Gluing local knowledge into global descriptions
+
+**1651. Compatibility on overlaps.** Similarity: local descriptions may be combined without checking whether they agree where their scopes intersect. Alternative: test compatibility of their restrictions on every relevant overlap before attempting to glue them.
+
+**1652. Gluing operation.** Similarity: a global answer may be assembled by concatenating locally retrieved facts. Alternative: define a gluing operation that produces a global section only when the local sections satisfy the required compatibility conditions.
+
+**1653. Uniqueness of gluing.** Similarity: the existence of one global reconstruction may be treated as evidence that it is uniquely determined. Alternative: test whether multiple global sections satisfy the same local restrictions and preserve ambiguity when reconstruction is non-unique.
+
+**1654. Partial gluing.** Similarity: one incompatible local region may cause the entire global reconstruction to be discarded. Alternative: identify maximal compatible subfamilies and return partial global sections with explicit unresolved boundaries.
+
+**1655. Gluing with weighted reliability.** Similarity: every local section may have equal authority during reconciliation. Alternative: attach provenance and reliability to local sections while keeping logical compatibility distinct from confidence weighting.
+
+**1656. Context refinement for failed gluing.** Similarity: a failed merge may be treated as a generic contradiction. Alternative: refine the region cover to locate where compatibility fails and determine whether a finer context resolves an apparent disagreement.
+
+### MW. Obstructions and global inconsistency
+
+**1657. Local consistency versus global consistency.** Similarity: if every local context is internally consistent, the complete knowledge structure may be assumed consistent. Alternative: test whether locally consistent sections admit a global section, since local consistency does not guarantee global compatibility.
+
+**1658. Minimal obstruction sets.** Similarity: a failed global merge may produce an undifferentiated list of conflicts. Alternative: identify minimal collections of local sections whose overlap constraints cannot be jointly satisfied.
+
+**1659. Čech-style compatibility structure.** Similarity: overlap disagreements may be recorded only as pairwise conflict messages. Alternative: organize restrictions across intersections and higher intersections so multi-region consistency conditions are explicit.
+
+**1660. Cohomological obstruction signals.** Similarity: the absence of a global solution may be attributed to missing facts without structural diagnosis. Alternative: investigate cohomological invariants that indicate whether local data can be globally reconciled under the chosen sheaf model.
+
+**1661. Distinguishing missing data from obstruction.** Similarity: an unavailable global section may be interpreted as insufficient evidence. Alternative: distinguish a section that is not determined because data are missing from a genuine incompatibility obstruction among available local sections.
+
+**1662. Obstruction localization.** Similarity: a global inconsistency may be reported without identifying its structural origin. Alternative: associate obstruction evidence with the regions and overlaps that generate it, enabling targeted inspection rather than global reset.
+
+### MX. Changing contexts and semantic transport
+
+**1663. Context-dependent meaning as local sections.** Similarity: a concept may be assigned one universal definition regardless of context. Alternative: represent its local interpretations in context-specific sections and define explicit restrictions between contexts.
+
+**1664. Semantic agreement under context change.** Similarity: two uses of a term may be compared by surface wording alone. Alternative: compare their restrictions to shared contextual regions and test whether the meanings agree on the common domain.
+
+**1665. Local-to-global concept formation.** Similarity: a general concept may be inferred from a few examples without checking whether local descriptions cohere. Alternative: form a global concept only when the local instances admit a compatible gluing under the chosen semantics.
+
+**1666. Context transition maps.** Similarity: moving between perspectives may replace one context with another without preserving shared structure. Alternative: define maps between context-indexed representations and record which properties remain invariant under the transition.
+
+**1667. Refinement and coarsening of covers.** Similarity: changing the granularity of context may require rewriting all stored descriptions. Alternative: define refinement and coarsening maps between covers and test which local sections remain compatible under each change.
+
+**1668. Persistent identity across local views.** Similarity: each context may create a separate entity identity for the same underlying object. Alternative: relate local identity descriptions through overlap restrictions while preserving cases where identity cannot be established globally.
+
+### MY. Multi-source and multi-perspective integration
+
+**1669. Sensor and modality sections.** Similarity: multimodal evidence may be fused immediately into one shared representation. Alternative: retain modality-specific local sections and define compatibility maps for the aspects that can legitimately be compared.
+
+**1670. Perspective-indexed descriptions.** Similarity: different agents' descriptions may be averaged into one statement. Alternative: represent each perspective as a local section, identify shared domains, and test whether apparent disagreement is contextual or genuinely incompatible.
+
+**1671. Cross-domain translation maps.** Similarity: knowledge from different domains may be merged through approximate word or feature matching. Alternative: define explicit maps between local section structures and test whether those maps preserve the relevant relations.
+
+**1672. Partial overlap without forced agreement.** Similarity: two sources may be required to agree on every field even when they observe different aspects. Alternative: compare only the shared semantic domain and retain source-specific information outside the overlap.
+
+**1673. Multiway compatibility.** Similarity: pairwise agreement may be assumed sufficient for all sources to be jointly consistent. Alternative: test higher-order compatibility across triple and larger intersections, where pairwise agreement can fail to guarantee a global joint section.
+
+**1674. Provenance-preserving gluing.** Similarity: a merged fact may lose the identity of the local sections that support it. Alternative: preserve the contributing sections, restriction paths, and overlap checks as part of the global result.
+
+### MZ. Dynamic sheaves and reasoning operations
+
+**1675. Event-driven cover updates.** Similarity: a new context or observation may require rebuilding every region relationship. Alternative: update the cover and its affected overlaps locally, then recheck only the compatibility conditions whose domains changed.
+
+**1676. Sheaf-valued state transitions.** Similarity: a state change may update local facts without checking whether the resulting sections remain compatible. Alternative: define transitions over local sections and verify that restriction and transition operations commute where required.
+
+**1677. Derived sections and dependency tracking.** Similarity: a derived global statement may be cached without retaining the local sections on which it depends. Alternative: track its section dependencies and invalidate the result when any supporting restriction or overlap changes.
+
+**1678. Approximate sheaf consistency.** Similarity: noisy observations may make exact overlap equality impossible, causing all gluing to fail. Alternative: define a task-specific discrepancy measure and distinguish approximate compatibility from exact sheaf consistency.
+
+**1679. Sheaf model selection.** Similarity: one cover and one local data structure may be imposed on every reasoning problem. Alternative: compare candidate covers and sheaf structures according to which contextual distinctions they preserve and which global questions they can answer.
+
+**1680. Local-to-global answer certificates.** Similarity: a global conclusion may be returned without showing how its local components agree. Alternative: attach a certificate listing the contributing sections, overlap restrictions, compatibility checks, and any unresolved obstruction.
+
+### NA. Additional candidate architecture combinations
+
+1. **Sheaf-based knowledge engine:** stores context-indexed sections, formal restriction maps, and overlap constraints, constructing global descriptions only when gluing conditions hold.
+2. **Local-to-global consistency reasoner:** detects local compatibility, higher-order overlap conflicts, and obstructions to global sections while preserving partial solutions.
+3. **Contextual concept engine:** represents meanings as local sections across situations and uses restriction and transition maps to distinguish stable meaning from context-specific interpretation.
+4. **Multi-perspective evidence integrator:** retains modality- and agent-specific sections, compares only shared semantic domains, and tests joint compatibility before fusion.
+5. **Dynamic sheaf memory:** updates affected covers and overlaps incrementally, tracks dependencies of derived sections, and invalidates conclusions when local structure changes.
+6. **Obstruction-guided reasoning system:** uses localized incompatibility evidence to choose which context, source, or semantic boundary to inspect next.
+
+### NB. New architecture tests
+
+1. **Restriction-composition test:** verify that successive restrictions agree with direct restriction for nested regions.
+2. **Overlap-compatibility test:** construct compatible and incompatible local sections and verify that gluing is permitted only in the compatible cases.
+3. **Uniqueness test:** create local data with zero, one, and multiple global extensions and verify that the engine distinguishes all three outcomes.
+4. **Local-global counterexample test:** construct locally consistent sections with no global section and verify that local consistency is not mistaken for global consistency.
+5. **Higher-intersection test:** create a case where pairwise checks pass but a higher-order compatibility condition fails.
+6. **Missing-versus-obstruction test:** compare an underdetermined cover with an incompatible cover and verify that the system reports different causes.
+7. **Partial-gluing test:** introduce one conflicting region and verify that compatible portions remain available with explicit unresolved boundaries.
+8. **Context-refinement test:** refine a cover around a conflict and verify whether the refined local sections resolve or preserve the obstruction.
+9. **Dynamic-update test:** change one local section and verify that only affected overlap checks and dependent global sections are recomputed.
+10. **Certificate test:** independently reconstruct a proposed global section from its local restrictions and verify every cited compatibility condition.
+
+### NC. Unknowns to investigate
+
+- Which classes of knowledge and reasoning tasks admit useful sheaf structures whose local sections and restriction maps can be defined without arbitrary context boundaries?
+- Can cohomological obstruction signals guide practical conflict resolution in learned representations, or will their formal interpretation remain too dependent on hand-designed sheaf structure?
+- How can approximate compatibility handle noisy and uncertain local descriptions without turning a genuine semantic contradiction into a harmless numerical discrepancy?
+
+These remain open research questions, not selected architecture decisions.
