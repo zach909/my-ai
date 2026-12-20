@@ -4708,3 +4708,121 @@ This pass investigates database transaction theory as a model for changing inter
 - What is the right boundary between immutable historical conclusions, invalidated current conclusions, and compensating updates when the system revises its knowledge?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AS. Fortieth deep-ML pass: term rewriting, normalization, and symbolic equivalence
+
+This pass examines term-rewriting systems as an inference mechanism: a model represents a problem as structured expressions and applies meaning-preserving rewrite rules. The central questions are whether different rewrite paths converge, whether rewriting terminates, how equivalent expressions are recognized, and how learned proposals can be constrained by formal rewrite properties.
+
+### KS. Rewrite rules and normalization
+
+**1429. Explicit rewrite relations.** Similarity: a model may transform an expression through opaque latent changes that cannot be inspected as individual steps. Alternative: represent selected transformations as rewrite rules with explicit left-hand patterns, right-hand results, and applicability conditions.
+
+**1430. Normal-form targets.** Similarity: an expression may be considered improved whenever it becomes shorter or more familiar. Alternative: define a normal-form predicate based on the task's semantics and stop rewriting only when no permitted rule applies.
+
+**1431. Canonical representation selection.** Similarity: equivalent expressions may retain different forms and therefore compare as unrelated objects. Alternative: map expressions to a canonical representative when the rewrite theory supports a unique canonical form.
+
+**1432. Rewrite-step justification.** Similarity: a sequence of transformations may be accepted because its final result looks plausible. Alternative: retain each matched rule and substitution so every transformation can be checked independently.
+
+**1433. Contextual rewriting.** Similarity: rules may be applied only to complete expressions. Alternative: define whether a rule can rewrite a subexpression inside a larger context and preserve the surrounding structure exactly.
+
+**1434. Conditional rewrite rules.** Similarity: a transformation may be applied without checking the assumptions that make it valid. Alternative: attach explicit conditions to rules and require those conditions to be established before rewriting.
+
+### KT. Termination, confluence, and rewrite strategy
+
+**1435. Termination measures.** Similarity: repeated rewriting may continue until an arbitrary iteration limit is reached. Alternative: identify a well-founded measure that decreases on every permitted rewrite, or explicitly mark termination as unproven.
+
+**1436. Rewrite-loop detection.** Similarity: a sequence may revisit a prior expression through different rule applications. Alternative: detect repeated term states and report a cycle, while distinguishing true cycles from equivalent forms represented differently.
+
+**1437. Confluence checking.** Similarity: different rule orders may produce different final expressions. Alternative: test whether divergent rewrite paths can be joined to a common result, and expose non-confluent regions when they cannot.
+
+**1438. Critical-pair analysis.** Similarity: overlapping rule patterns may conflict only after a problematic example appears. Alternative: inspect overlaps between rule left-hand sides and generate critical pairs that reveal potential divergence.
+
+**1439. Strategy-sensitive results.** Similarity: the order of applying valid rules may be treated as an implementation detail. Alternative: define a rewrite strategy—such as innermost, outermost, or parallel—and test whether the chosen strategy changes termination or results.
+
+**1440. Fair rewrite scheduling.** Similarity: a preferred rule may repeatedly execute while another applicable rule is starved. Alternative: define fairness conditions so persistent eligible rewrites are eventually considered, subject to declared resource limits.
+
+### KU. Equality, congruence, and equivalence classes
+
+**1441. Equality saturation.** Similarity: a system may commit early to one rewritten expression and discard other equivalent forms. Alternative: retain an equivalence class of expressions while exploring valid rewrites, then select a representative according to task-specific criteria.
+
+**1442. Congruence closure.** Similarity: equality between two components may not propagate to larger expressions containing them. Alternative: maintain congruence so equal subterms imply equality of corresponding compound terms under the declared operators.
+
+**1443. Equality explanation graphs.** Similarity: an equivalence engine may report that two terms are equal without explaining why. Alternative: preserve the chain of asserted equalities and rewrite justifications that connects them.
+
+**1444. Theory-aware equivalence.** Similarity: syntactic inequality may be mistaken for semantic difference. Alternative: evaluate equivalence modulo explicitly selected theories, such as associativity, commutativity, or identity laws, without silently assuming unsupported laws.
+
+**1445. Distinguishing equality from similarity.** Similarity: close semantic resemblance may be treated as exact equality. Alternative: keep symbolic equality, provable equivalence, approximate similarity, and unresolved comparison as separate outcomes.
+
+**1446. Equivalence-class growth control.** Similarity: retaining every equivalent expression may cause uncontrolled expansion. Alternative: bound exploration while preserving a record of omitted alternatives and avoid presenting a resource-limited subset as complete.
+
+### KV. Variables, substitutions, and matching
+
+**1447. Capture-avoiding substitution.** Similarity: replacing a variable may accidentally change the meaning of a nested binding. Alternative: use capture-avoiding substitution with explicit scope handling and fresh-variable generation.
+
+**1448. Unification with occurs checks.** Similarity: two expressions may be declared unifiable even when the proposed substitution creates an invalid self-containing term. Alternative: apply occurs checks where finite-tree semantics require them and declare any rational-tree alternative explicitly.
+
+**1449. Matching versus unification.** Similarity: one-way pattern matching and symmetric equation solving may be treated as the same operation. Alternative: distinguish matching a rule pattern against a term from solving for substitutions on both sides.
+
+**1450. Substitution composition.** Similarity: sequential substitutions may be applied in an order that changes or loses their intended effect. Alternative: define substitution composition formally and test that applying a composed substitution matches sequential application.
+
+**1451. Variable identity across rule applications.** Similarity: variables reused in separate rule instances may accidentally share bindings. Alternative: standardize rule variables apart for each application and retain their scope-local identities.
+
+**1452. Higher-order pattern boundaries.** Similarity: all variable positions may be treated as ordinary first-order placeholders. Alternative: identify when a rule requires variables to stand for functions or structured binding contexts, and use higher-order matching only under explicit restrictions.
+
+### KW. Graph rewriting and shared expression structure
+
+**1453. Term graphs instead of duplicated trees.** Similarity: repeated subexpressions may be copied into separate tree branches, obscuring shared identity. Alternative: represent shared subterms as graph nodes and preserve sharing during rewriting.
+
+**1454. Graph-rewrite locality.** Similarity: a local rewrite may unintentionally alter every occurrence of a shared node. Alternative: distinguish rewriting a shared node globally from copying it and rewriting only one occurrence.
+
+**1455. Cycle-aware graph terms.** Similarity: every expression may be assumed to be a finite acyclic tree. Alternative: declare whether cyclic term graphs are permitted and define equality, traversal, and rewrite behavior for cycles.
+
+**1456. Sharing-sensitive equivalence.** Similarity: two expressions may be treated as equivalent without considering whether sharing changes evaluation or resource semantics. Alternative: specify whether graph sharing is semantically invisible or observable for the relevant operation.
+
+**1457. Graph rewrite matching.** Similarity: matching a rule against a graph may ignore aliasing constraints. Alternative: include node identity and shared-reference conditions in the match so a rule cannot accidentally match incompatible graph shapes.
+
+**1458. Rewrite preservation of graph invariants.** Similarity: a rewrite may preserve the visible expression while breaking graph-specific invariants. Alternative: state and verify invariants such as reference validity, permitted cycles, and ownership of shared nodes after each rewrite.
+
+### KX. Learned rule proposals and verified rewriting
+
+**1459. Learned rewrite proposal separation.** Similarity: a learned model may both invent a transformation and certify that it is valid. Alternative: let the learned component propose candidate rules while a separate checker validates their applicability and semantic conditions.
+
+**1460. Rule induction from equivalent examples.** Similarity: repeated co-occurrence of two forms may be treated as proof that one can replace the other. Alternative: infer candidate rewrite rules from examples but keep them provisional until checked against a formal theory or explicit evidence.
+
+**1461. Counterexample-guided rule refinement.** Similarity: a failed rewrite may cause the entire rule to be discarded. Alternative: use counterexamples to identify missing conditions, overbroad patterns, or invalid substitutions and refine the rule's scope.
+
+**1462. Local proof obligations.** Similarity: every rewrite may require reconstructing a complete proof from the original problem. Alternative: attach a local proof obligation to each rule and compose those certificates along the rewrite sequence.
+
+**1463. Rewrite-rule version compatibility.** Similarity: a stored expression may be normalized under one rule set and later interpreted under another. Alternative: bind normalized results to a rule-set version and revalidate them when relevant rules change.
+
+**1464. Verified fallback from rewriting.** Similarity: failure to normalize may be treated as evidence that no solution exists. Alternative: distinguish nontermination, incomplete search, unsupported rules, and proven absence of a normal form, then fall back to another reasoning mechanism when appropriate.
+
+### KY. Additional candidate architecture combinations
+
+1. **Verified term-rewriting reasoner:** applies explicit, condition-checked rewrite rules and records a checkable justification for every transformation.
+2. **Confluent normalization engine:** analyzes termination and critical pairs, selecting rule systems with strong normalization and confluence guarantees where available.
+3. **Equality-saturation reasoner:** retains equivalent expression alternatives, maintains congruence, and extracts a representative only after task-specific evaluation.
+4. **Scope-safe unification engine:** combines capture-avoiding substitution, variable standardization, occurs checks, and explicit matching/unification semantics.
+5. **Shared term-graph processor:** performs graph-aware rewriting while preserving aliasing, sharing, cycle, and reference invariants.
+6. **Learned-proposal verified-rewrite hybrid:** uses learned systems to suggest rules and search paths while independent formal checks validate every accepted rewrite.
+
+### KZ. New architecture tests
+
+1. **Normal-form test:** apply the declared rewrite system to representative terms and verify that every reported normal form has no remaining applicable rule.
+2. **Termination test:** exercise known terminating and non-terminating rule sets and verify that the system distinguishes proof of termination from cycle detection or timeout.
+3. **Confluence test:** generate divergent rewrite paths and check whether they can be joined to a common result.
+4. **Critical-pair test:** construct overlapping rule patterns and verify that critical pairs are detected and analyzed.
+5. **Theory-equivalence test:** compare terms under explicitly enabled algebraic laws and verify that unsupported equivalences are not assumed.
+6. **Substitution-safety test:** use nested variable scopes and self-referential candidates to verify capture avoidance, variable freshness, and occurs-check behavior.
+7. **Unification-composition test:** compare sequential substitutions with their composed form and verify identical results under the declared substitution semantics.
+8. **Graph-sharing test:** rewrite one occurrence of a shared subterm and verify that local versus global effects follow the declared sharing policy.
+9. **Certificate-checking test:** mutate a rewrite step or its justification and verify that the independent checker rejects the invalid certificate.
+10. **Rule-version test:** normalize a term under one rule-set version, change a relevant rule, and verify that stale normalized results are revalidated rather than silently reused.
+
+### LA. Unknowns to investigate
+
+- Can useful portions of a learned model's latent computation be expressed as rewrite systems with enough structure to obtain termination, confluence, or local correctness guarantees?
+- How should equality saturation interact with uncertain learned equivalences when some proposed rewrites are plausible but not proven semantics-preserving?
+- Which mixture of tree rewriting, graph rewriting, and learned transformations gives the best balance between expressive reasoning and checkable correctness?
+
+These remain open research questions, not selected architecture decisions.
