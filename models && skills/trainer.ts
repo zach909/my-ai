@@ -1,5 +1,9 @@
 import { ElasticCoreBlock } from './core/elastic-core.js';
 import { ElasticSeqGrad, AdamDirection } from './core/elastic-grad.js';
+import { altOn, altParam } from './core/alt-components.js';
+import { sparsemax } from './core/alt/sparsemax.js';
+import { FeedbackMatrix } from './core/alt/feedback-alignment.js';
+import { LionDirection } from './core/alt/lion.js';
 
 export interface TrainingConfig {
   contextWindow: number;
@@ -338,6 +342,11 @@ export class NeuroclawTrainer {
 
     let totalLoss = 0;
     let count = 0;
+    // Alternative components (config/alt-components.json, docs/ALT_COMPONENTS.md); both off by default.
+    const useSparsemax = altOn('SPARSEMAX');
+    const dfa = altOn('DFA') ? new FeedbackMatrix(this.vocabSize, dim, altParam('DFA', 'seed', 7)) : null;
+    const dfaOut = new Float32Array(dim);
+    const spBuf = new Float32Array(this.vocabSize);
 
     for (let epoch = 0; epoch < this.config.epochs; epoch++) {
       const lr = this.config.learningRate / (1 + epoch * 0.5);
@@ -378,12 +387,15 @@ export class NeuroclawTrainer {
         }
 
         const probs = stableSoftmax(logits);
+        // The reported loss is always softmax cross-entropy, so runs with and without SPARSEMAX compare on one scale.
         totalLoss += crossEntropyLoss(probs, targetId);
         count++;
+        // SPARSEMAX: the sparsemax loss's gradient is sparsemax(z) - onehot, the same shape as softmax + cross-entropy.
+        const outP = useSparsemax ? sparsemax(logits, spBuf) : probs;
 
         const gradOutput = new Float32Array(this.vocabSize);
         for (let v = 0; v < this.vocabSize; v++) {
-          gradOutput[v] = isFinite(probs[v]!) ? probs[v]! : 0;
+          gradOutput[v] = isFinite(outP[v]!) ? outP[v]! : 0;
         }
         gradOutput[targetId] = gradOutput[targetId]! - 1;
 
@@ -402,10 +414,13 @@ export class NeuroclawTrainer {
         }
 
         const gradHidden = new Float32Array(dim);
+        // DFA: the error reaches the hidden layer through a fixed random matrix, not back through the output weights.
+        if (dfa) dfa.project(gradOutput, dfaOut);
         for (let d = 0; d < dim; d++) {
           if (hidden[d]! <= 0) continue;
           let grad = 0;
-          for (let v = 0; v < this.vocabSize; v++) {
+          if (dfa) grad = dfaOut[d]!;
+          else for (let v = 0; v < this.vocabSize; v++) {
             const ow = this.weights.outputWeights[v];
             if (ow) grad += gradOutput[v]! * ow[d]!;
           }
@@ -544,12 +559,17 @@ export class NeuroclawTrainer {
     const vale = new Map<number, number>();
     for (let n = 0; n < this.config.elasticNeurons; n++) vale.set(n, n === 1 ? 0.9 : 0.1);
     const P = core.getParameters();
+    // LION (alt-components): Lion instead of Adam, same next(g, scale) interface; off by default.
+    const lion = altOn('LION');
+    const dir = (n: number): { next(g: ArrayLike<number>, scale?: number): Float32Array } => lion
+      ? new LionDirection(n, altParam('LION', 'beta1', 0.9), altParam('LION', 'beta2', 0.99), altParam('LION', 'lrScale', 0.1))
+      : new AdamDirection(n);
     const adam = {
-      weights: new AdamDirection(P.weights.length), biases: new AdamDirection(P.biases.length),
-      inputProjection: new AdamDirection(P.inputProjection.length), outputProjection: new AdamDirection(P.outputProjection.length),
-      head: new AdamDirection(V * dim), headBias: new AdamDirection(V),
+      weights: dir(P.weights.length), biases: dir(P.biases.length),
+      inputProjection: dir(P.inputProjection.length), outputProjection: dir(P.outputProjection.length),
+      head: dir(V * dim), headBias: dir(V),
     };
-    const embAdam = new Map<number, AdamDirection>();
+    const embAdam = new Map<number, { next(g: ArrayLike<number>, scale?: number): Float32Array }>();
     const windows = Math.max(1, Math.ceil((text.length - 1 - ctx) / Wn));
     const totalSteps = windows * this.config.epochs;
     let step = 0, totalLoss = 0, count = 0;
@@ -604,7 +624,7 @@ export class NeuroclawTrainer {
           this.weights.biases[v] -= lr * db[v]!;
         }
         for (const [id, ge] of gEmb) {
-          let ad = embAdam.get(id); if (!ad) { ad = new AdamDirection(dim); embAdam.set(id, ad); }
+          let ad = embAdam.get(id); if (!ad) { ad = dir(dim); embAdam.set(id, ad); }
           const de = ad.next(ge, clip), emb = this.weights.embeddings.get(id)!;
           for (let d = 0; d < dim; d++) emb[d] -= lr * de[d]!;
         }
@@ -703,6 +723,32 @@ export class NeuroclawTrainer {
     }
 
     return probs;
+  }
+
+  /**
+   * Mean next-character cross-entropy (nats) of the hidden-layer path on `text` (for measuring, e.g. held-out text);
+   * NaN when that path is not trained.
+   */
+  hiddenLayerLoss(text: string): number {
+    const dim = this.config.hiddenDim, ctx = this.config.contextWindow;
+    if (this.weights.hiddenWeights.length !== ctx || this.weights.outputWeights.length !== this.vocabSize) return NaN;
+    let total = 0, n = 0;
+    const logits = new Float32Array(this.vocabSize), hidden = new Float32Array(dim);
+    for (let i = ctx; i < text.length - 1; i++) {
+      hidden.fill(0);
+      for (let c = 0; c < ctx; c++) {
+        const emb = this.weights.embeddings.get(this.charToId.get(text[i - ctx + c] ?? '') ?? 3), w = this.weights.hiddenWeights[c];
+        if (emb && w) for (let d = 0; d < dim; d++) hidden[d] += emb[d]! * w[d]!;
+      }
+      for (let d = 0; d < dim; d++) hidden[d] = Math.max(0, hidden[d]!);
+      for (let v = 0; v < this.vocabSize; v++) {
+        let dot = this.weights.biases[v]!; const ow = this.weights.outputWeights[v]!;
+        for (let d = 0; d < dim; d++) dot += hidden[d]! * ow[d]!;
+        logits[v] = dot;
+      }
+      total += crossEntropyLoss(stableSoftmax(logits), this.charToId.get(text[i] ?? '') ?? 3); n++;
+    }
+    return n ? total / n : NaN;
   }
 
   getEmbedding(tokenId: number): Float32Array | null {
