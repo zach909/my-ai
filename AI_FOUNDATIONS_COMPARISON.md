@@ -1559,3 +1559,107 @@ This pass explores further alternatives for inference-time model architecture. I
 
 These remain unresolved research questions, not selected architecture decisions.
 
+## 1Q. Twelfth deep-ML pass: attention alternatives, compositional perception, and knowledge integrity
+
+This pass adds new inference-architecture comparisons, emphasizing how a model can allocate focus, combine perceptual evidence, and preserve the integrity of what it knows. It excludes training, datasets, optimizers, hardware, and deployment.
+
+### BL. Focus and relevance without a single attention map
+
+**445. Query decomposition into independent demands.** Similarity: a query may be represented as one vector or one undifferentiated intent. Alternative: decompose it into distinct information demands, constraints, and requested operations. Retrieve and resolve each demand separately before combining results.
+
+**446. Relevance by expected answer contribution.** Similarity: relevance may be estimated by semantic similarity to the query. Alternative: rank information by whether it can change, support, qualify, or invalidate a required answer component. Topical similarity alone does not establish usefulness.
+
+**447. Competitive evidence routing.** Similarity: all candidate evidence may be passed to the same reasoning stage. Alternative: route each evidence item to the specific claim, operation, or contradiction it can address. Preserve cross-links for evidence that affects multiple claims.
+
+**448. Focus as a temporary query plan.** Similarity: attention weights may be treated as the model's persistent focus. Alternative: build an explicit temporary plan of what to inspect, why, and in what order. Recompute the plan when evidence changes the unresolved demands.
+
+**449. Focus interruption by critical evidence.** Similarity: a system may continue its current retrieval sequence despite discovering a decisive contradiction. Alternative: allow high-impact evidence to interrupt the plan, reopen affected claims, and reprioritize the remaining work.
+
+**450. Relevance saturation and diminishing returns.** Similarity: retrieval may continue collecting near-duplicate evidence. Alternative: estimate marginal contribution and stop retrieving a source family when new items add no material support, qualification, or independent lineage.
+
+### BM. Perceptual composition and cross-modal structure
+
+**451. Shared event anchors across modalities.** Similarity: each modality may form a separate interpretation without a common occurrence reference. Alternative: create candidate event anchors that link visual, auditory, textual, and other observations while retaining each modality's own evidence and timing.
+
+**452. Cross-modal alignment by temporal and relational constraints.** Similarity: modality alignment may rely mainly on embedding similarity. Alternative: align observations through overlapping time intervals, shared participants, spatial relations, and event structure. Keep multiple alignments when the evidence is ambiguous.
+
+**453. Missing-modality reasoning.** Similarity: a system may assume every modality is available or infer missing details from the remaining signal. Alternative: declare which observations are absent and compute only conclusions supported by the available channels. Missing input is not a negative observation.
+
+**454. Modality-specific contradiction preservation.** Similarity: conflicting modality outputs may be averaged into one representation. Alternative: preserve the visual, auditory, textual, or sensor claims separately and locate the exact disagreement before attempting reconciliation.
+
+**455. Cross-modal identity versus co-occurrence.** Similarity: observations that occur together may be assumed to describe the same entity. Alternative: distinguish temporal co-occurrence, shared event membership, and identity. Require identity evidence beyond simultaneous appearance.
+
+**456. Perceptual binding with uncertainty.** Similarity: features may be bound to an object with a single fixed assignment. Alternative: represent candidate feature-to-entity bindings and their evidence, allowing unresolved assignments to remain explicit until a discriminating observation appears.
+
+### BN. Knowledge consistency and update semantics
+
+**457. Claim identity independent of wording.** Similarity: differently phrased claims may be stored as unrelated statements. Alternative: normalize their proposition structure and link equivalent formulations while retaining their original wording and sources.
+
+**458. Contradiction classes.** Similarity: all disagreements may be represented as a generic conflict. Alternative: classify conflicts as logical negation, different time, different scope, different definition, measurement disagreement, perspective difference, or unresolved factual dispute. Each class has a distinct resolution procedure.
+
+**459. Update preconditions for knowledge.** Similarity: new information may replace old information whenever it appears more recent. Alternative: define update rules by claim type, source authority, validity interval, and contradiction status. Recency alone is not sufficient to overwrite a claim.
+
+**460. Knowledge transaction boundaries.** Similarity: a multi-step update may leave a partially changed knowledge state. Alternative: stage related changes as a transaction, validate their dependencies and invariants, then commit them together or retain the prior consistent state.
+
+**461. Derived fact versus stored source fact.** Similarity: conclusions may be written back as if they were direct observations. Alternative: maintain separate source and derivation records, with explicit links and recalculation rules. A derived result never loses its derivation status.
+
+**462. Consistency repair without evidence erasure.** Similarity: a knowledge system may remove one side of a contradiction to restore consistency. Alternative: preserve both claims, isolate the conflict, and apply a declared resolution rule only when adequate evidence or scope distinctions justify it.
+
+### BO. Conceptual structure and abstraction discovery
+
+**463. Concepts as constraint bundles.** Similarity: a concept may be represented by a label and a feature vector. Alternative: define it through a bundle of required, optional, typical, and disqualifying constraints, with links to examples and counterexamples.
+
+**464. Role-based concept identity.** Similarity: concepts may be defined only by intrinsic properties. Alternative: represent a concept's role in a larger system, including inputs, outputs, interactions, and dependencies. Two objects can share properties but serve different roles.
+
+**465. Emergent category proposals.** Similarity: a model may be restricted to predefined categories. Alternative: propose a new category when a recurring relational structure is not adequately explained by existing ones. Keep the category provisional until its boundaries and utility are tested.
+
+**466. Concept overlap without forced exclusivity.** Similarity: classification may require one exclusive label. Alternative: represent multiple valid memberships and the relations among them, such as subtype, role, intersection, or contextual applicability.
+
+**467. Abstraction by preserved operations.** Similarity: abstraction may be based on shared surface attributes. Alternative: group cases when the same operations, constraints, and outcome relations remain valid. Record which operations cease to transfer.
+
+**468. Concept dissolution and splitting.** Similarity: an established category may be retained despite accumulating internal contradictions. Alternative: allow a category to split into more coherent subcategories or dissolve when its defining criteria no longer support useful distinctions, preserving historical links.
+
+### BP. Decision and answer commitment
+
+**469. Answer commitment thresholds by consequence.** Similarity: one confidence threshold may control every answer. Alternative: require stronger evidence for consequential claims or actions than for low-impact explanations, and declare the threshold basis.
+
+**470. Separate answer selection from wording selection.** Similarity: candidate wording may influence which answer the system chooses. Alternative: determine the supported proposition first, then choose wording that faithfully expresses its scope, certainty, and unresolved parts.
+
+**471. Claim-level answer assembly.** Similarity: a response may be generated as one fluent passage. Alternative: assemble it from individually checked claims, each with scope, evidence, and certainty status. Check that the combined response introduces no unsupported implication.
+
+**472. Contradiction-aware response ordering.** Similarity: conflicting information may be presented in arbitrary order. Alternative: order claims by relevance, evidence status, scope, and decision impact, while making unresolved conflicts visible rather than burying them.
+
+**473. Stop conditions for answer generation.** Similarity: generation may continue until a length or token limit. Alternative: stop when all requested components are covered, required qualifications are included, and no unresolved dependency is being silently assumed. A separate length policy can then compress the response.
+
+**474. User-correction targeting.** Similarity: feedback may trigger a broad rewrite of the whole answer or knowledge store. Alternative: identify which claim, interpretation, preference, or scope the correction targets, update that component, and preserve unaffected material.
+
+### BQ. Additional candidate architecture combinations
+
+1. **Query-plan focus engine:** decomposes requests into information demands and routes evidence by expected contribution, with interruption and saturation controls.
+2. **Event-anchored multimodal reasoner:** aligns modality-specific observations through time, space, participants, and event structure while preserving uncertain bindings.
+3. **Transactional knowledge engine:** maintains proposition identity, conflict classes, update preconditions, and atomic consistency-preserving updates.
+4. **Constraint-bundle concept engine:** discovers and revises categories through roles, constraints, overlapping memberships, and preserved operations.
+5. **Claim-committed answer engine:** selects propositions before wording, assembles checked claims, and adapts commitment thresholds to consequence.
+6. **Evidence-routing relational architecture:** connects retrieval, specialist operations, and answer claims through typed contribution links instead of one global relevance score.
+
+### BR. New architecture tests
+
+1. **Query-decomposition test:** ensure a multi-part question produces independently tracked information demands.
+2. **Relevance-contribution test:** rank evidence that changes the answer above merely topical but irrelevant material.
+3. **Focus-interruption test:** detect decisive contradictory evidence and reopen affected claims.
+4. **Missing-modality test:** avoid inventing observations from a modality that was not supplied.
+5. **Cross-modal-identity test:** distinguish two entities appearing together from one entity observed in multiple modalities.
+6. **Conflict-classification test:** distinguish temporal, definitional, scope, and genuine factual contradictions.
+7. **Knowledge-transaction test:** reject a multi-claim update if it violates a required invariant, without leaving partial changes.
+8. **Concept-splitting test:** detect when one category should be divided because its members no longer share the defining constraints.
+9. **Claim-assembly test:** ensure the final wording does not imply more than the checked propositions support.
+10. **Correction-locality test:** update only the intended claim or interpretation after a user correction.
+
+### BS. Unknowns to investigate
+
+- What is the best formal relevance measure when evidence can support, qualify, invalidate, or change the interpretation of an answer rather than merely match its topic?
+- How can cross-modal event anchors remain stable when timing is imprecise and entity identity is uncertain?
+- What transaction model can preserve useful partial knowledge while guaranteeing that dependent updates do not leave the knowledge state internally inconsistent?
+
+These remain open research questions, not selected architecture decisions.
+
