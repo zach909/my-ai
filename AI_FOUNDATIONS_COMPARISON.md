@@ -4354,3 +4354,121 @@ This pass examines the intrinsic computational structure of reasoning problems: 
 - Can proof-size, decomposition-width, and approximation guarantees be combined into one method-selection framework without reducing fundamentally different guarantees to a misleading scalar score?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AP. Thirty-seventh deep-ML pass: information-flow semantics, noninterference, controlled disclosure, and influence tracking
+
+This pass examines how an AI should reason about which internal information can influence which outputs and decisions. It focuses on formal information-flow properties, controlled disclosure, hidden influence paths, and compositional guarantees across reasoning components. These are model and inference semantics proposals, not application permissions or deployment mechanisms.
+
+### JR. Information-flow labels and influence relations
+
+**1321. Semantic information-flow labels.** Similarity: information may be labeled only by topic or source. Alternative: attach labels describing permitted influence, sensitivity, and destination constraints, then propagate them through reasoning operations.
+
+**1322. Label lattices for combined information.** Similarity: combining two pieces of information may inherit one arbitrary label. Alternative: define a partial order and join operation for labels so that combined results reflect the constraints of every contributing input.
+
+**1323. Influence tracking beyond direct inputs.** Similarity: an output may be considered dependent only on facts explicitly quoted in its final explanation. Alternative: track indirect influence through intermediate state, candidate selection, ranking, and discarded alternatives.
+
+**1324. Implicit-flow detection.** Similarity: information flow may be tracked only when a value is copied directly. Alternative: detect when a control decision or branch choice depends on a protected fact, even if that fact never appears in the output data.
+
+**1325. Noninterference between contexts.** Similarity: context separation may be assumed because separate conversations or workspaces have different identifiers. Alternative: define noninterference conditions under which changes to one protected context cannot alter another context's observable outputs.
+
+**1326. Declassification as an explicit semantic operation.** Similarity: protected information may be released whenever an answer seems useful. Alternative: model permitted disclosure as a typed, scoped operation with an explicit rule describing which information may cross which boundary.
+
+### JS. Controlled disclosure and information release
+
+**1327. Release predicates.** Similarity: disclosure may be governed by a broad allow-or-deny decision. Alternative: specify predicates over the information, recipient, purpose, and context that must all hold before a release is valid.
+
+**1328. Partial declassification.** Similarity: releasing one permitted fact may expose an entire record or representation. Alternative: define the smallest semantic projection that satisfies the authorized purpose while retaining restrictions on the remaining information.
+
+**1329. Aggregation leakage.** Similarity: aggregated or summarized outputs may be assumed harmless because individual records are omitted. Alternative: analyze whether combinations of summaries can reveal protected facts through differencing, correlation, or repeated queries.
+
+**1330. Query-history influence.** Similarity: each request may be evaluated independently for disclosure risk. Alternative: track the cumulative information released across a sequence of queries and detect when individually permitted answers jointly reveal restricted information.
+
+**1331. Purpose-bound information use.** Similarity: information access may be treated as permission for any later reasoning use. Alternative: attach purpose constraints to information and verify that downstream use remains within the declared purpose.
+
+**1332. Disclosure precision versus utility.** Similarity: a release may be judged only by whether it answers the request. Alternative: evaluate the trade-off between answer utility and amount of information exposed, choosing the least revealing output that satisfies the task.
+
+### JT. Causal influence and counterfactual information flow
+
+**1333. Causal influence graph.** Similarity: a final answer may retain only a list of supporting facts. Alternative: preserve a graph of which internal variables and decisions causally influenced the answer, including indirect paths.
+
+**1334. Counterfactual influence test.** Similarity: a feature may be called influential because it correlates with the output. Alternative: compare the output under controlled changes to that feature while holding other relevant state fixed, and distinguish causal influence from correlation.
+
+**1335. Influence cancellation.** Similarity: two opposing influences may disappear from the final score and be treated as if neither mattered. Alternative: retain the separate paths and record when their effects cancel, since later context changes may break the cancellation.
+
+**1336. Redundant causal pathways.** Similarity: one observed influence path may be treated as the sole reason for an output. Alternative: identify multiple independent paths that can produce the same effect and test whether removing one leaves the output unchanged.
+
+**1337. Influence through candidate omission.** Similarity: only selected candidates may be included in an explanation of a decision. Alternative: track whether information influenced which alternatives were never generated or were pruned before comparison.
+
+**1338. Influence attribution under interaction.** Similarity: each input's contribution may be assigned independently. Alternative: represent interaction effects where a feature changes the influence of another feature, avoiding misleading additive attribution.
+
+### JU. Declassification, inference, and derived information
+
+**1339. Derived-sensitive information.** Similarity: newly inferred facts may be treated as unrestricted because they were not directly supplied. Alternative: propagate relevant restrictions to derived information when its meaning reveals or reconstructs protected source content.
+
+**1340. Inference closure of disclosure rules.** Similarity: a disclosure rule may check only the literal output field. Alternative: analyze what a recipient can infer from the output together with available background information and prior releases.
+
+**1341. Safe transformation contracts.** Similarity: summarization, abstraction, or encoding may be assumed to remove restrictions. Alternative: require a transformation contract that states which protected distinctions remain inferable and what disclosure guarantees actually hold.
+
+**1342. Privacy-preserving sufficient statistics.** Similarity: a task may require access to full source records even when only a summary statistic is needed. Alternative: identify a sufficient representation for the requested inference and test whether it avoids exposing unnecessary individual-level detail.
+
+**1343. Declassification provenance.** Similarity: a released result may lose the information about why its disclosure was permitted. Alternative: attach a verifiable release record containing the rule, scope, purpose, and source lineage without exposing the protected content itself.
+
+**1344. Unknown leakage boundaries.** Similarity: the system may treat a transformation as safe when no leakage has yet been observed. Alternative: represent the guarantee as unknown until relevant inference channels and adversary knowledge assumptions have been analyzed.
+
+### JV. Compositional security semantics for reasoning operations
+
+**1345. Information-flow contracts for operators.** Similarity: an operator may specify only its input and output types. Alternative: specify which input labels may influence each output and which labels must remain isolated.
+
+**1346. Composition of flow contracts.** Similarity: individually acceptable operations may be chained without checking their combined influence. Alternative: compose their flow contracts and reject a pipeline when an indirect path violates the required boundary.
+
+**1347. Control-flow-sensitive contracts.** Similarity: an operator may declare safe output values while ignoring branch behavior. Alternative: include control dependencies in the contract and test whether protected inputs affect observable execution choices.
+
+**1348. Declassification authority separation.** Similarity: the component that computes a result may also decide that its disclosure is permitted. Alternative: separate result construction from release authorization and require an independently checkable declassification condition.
+
+**1349. Noninterference-preserving abstraction.** Similarity: a compressed or abstract state may be considered safe because it contains fewer fields. Alternative: prove or test that abstraction preserves the required noninterference relation rather than relying on representation size.
+
+**1350. Compositional leakage bounds.** Similarity: each reasoning step may be evaluated in isolation. Alternative: compose quantitative leakage bounds across operations and account for repeated use, correlation, and shared source information.
+
+### JW. Adversarial influence and semantic isolation
+
+**1351. Taint propagation through latent state.** Similarity: influence markers may be attached only to explicit symbolic fields. Alternative: maintain traceable influence metadata for distributed or latent state so protected inputs cannot silently affect downstream conclusions.
+
+**1352. Prompt-induced control influence.** Similarity: instructions may be treated as ordinary content without distinguishing their control effect. Alternative: represent which inputs can alter interpretation rules, operation selection, or policy state, and isolate untrusted content from privileged control semantics.
+
+**1353. Cross-context influence testing.** Similarity: isolation may be tested by checking that one context's text is absent from another context's answer. Alternative: perturb one context and test whether any observable decision, ranking, retrieval, or response in the other context changes.
+
+**1354. Hidden-state reset semantics.** Similarity: clearing visible context may be assumed to remove all prior influence. Alternative: define reset over every state component that can affect future behavior and verify the post-reset noninterference condition.
+
+**1355. Adversarial reconstruction of protected facts.** Similarity: disclosure review may check only direct quotations or exact field values. Alternative: test whether an adversary can reconstruct protected facts through multiple transformed outputs and background knowledge.
+
+**1356. Influence-boundary failure localization.** Similarity: a detected leak may trigger a broad review of the entire model. Alternative: retain compositional influence traces that identify the earliest operator or boundary where prohibited influence became observable.
+
+### JX. Additional candidate architecture combinations
+
+1. **Information-flow-labeled reasoner:** propagates semantic labels through direct and implicit dependencies and enforces noninterference between protected contexts.
+2. **Controlled-disclosure engine:** evaluates release predicates, minimal projections, query-history leakage, and purpose-bound use.
+3. **Causal-influence tracker:** preserves direct, indirect, interacting, canceling, and candidate-pruning influence paths.
+4. **Derived-information analyzer:** detects sensitive inferences, evaluates background-knowledge leakage, and maintains declassification provenance.
+5. **Compositional flow-contract architecture:** assigns information-flow contracts to operators and verifies their composition across complete reasoning pipelines.
+6. **Adversarial isolation verifier:** tests latent influence, prompt-induced control changes, reset completeness, and reconstruction of protected facts.
+
+### JY. New architecture tests
+
+1. **Label-join test:** combine information with different sensitivity labels and verify that the output inherits all applicable restrictions.
+2. **Implicit-flow test:** make a protected fact control a branch without copying its value and verify that the influence is detected.
+3. **Noninterference test:** alter one isolated context and verify that another context's observable outputs remain unchanged.
+4. **Minimal-release test:** answer a query using the smallest permitted projection rather than returning the full source record.
+5. **Query-composition leakage test:** issue several individually permitted queries and verify that cumulative disclosure is detected when their combination reveals a restricted fact.
+6. **Counterfactual-influence test:** change one candidate input while holding other relevant state fixed and distinguish causal output changes from correlation.
+7. **Candidate-pruning test:** vary protected information and detect whether it changes which alternatives are generated or discarded.
+8. **Flow-contract composition test:** chain individually valid operators and verify that their composed information-flow contract preserves the boundary.
+9. **Reset-completeness test:** clear declared context state and verify that no prohibited influence survives through hidden persistent state.
+10. **Adversarial-reconstruction test:** combine released summaries with specified background knowledge and determine whether protected facts can be reconstructed.
+
+### JZ. Unknowns to investigate
+
+- How can noninterference be meaningfully specified for a probabilistic model whose outputs vary even when protected inputs are unchanged?
+- Which forms of causal influence tracing remain faithful when representations are distributed across many latent variables and interactions are strongly nonlinear?
+- How should cumulative disclosure be measured when outputs reveal overlapping information and an adversary's background knowledge is incomplete or changing?
+
+These remain open research questions, not selected architecture decisions.
