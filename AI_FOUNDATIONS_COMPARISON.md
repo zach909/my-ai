@@ -2683,3 +2683,121 @@ This pass focuses on how an AI can construct structured scenes from fragments, r
 
 These remain open research questions, not selected architecture decisions.
 
+## 1AA. Twenty-second deep-ML pass: set semantics, dependency structure, formal process invariants, and inference validity
+
+This pass examines representation choices that are easy to blur in ordinary language: collection types, conditional dependency, causal identifiability, temporal invariants, and the validity of reusing prior inference results. The proposals concern internal model and inference architecture, not training or hardware.
+
+### ET. Collection semantics and algebra
+
+**787. Set versus sequence identity.** Similarity: collections may be stored as lists regardless of whether order matters. Alternative: encode whether a collection is ordered, unordered, or partially ordered, and make operations respect that distinction.
+
+**788. Multiset multiplicity.** Similarity: repeated members may be collapsed as duplicates. Alternative: represent multiplicity explicitly so that two occurrences of the same item remain distinguishable from one occurrence when counting or aggregating.
+
+**789. Bag semantics versus set semantics.** Similarity: query results may always eliminate duplicate records. Alternative: make duplicate-preserving and duplicate-eliminating result semantics explicit, preventing accidental changes in counts and joins.
+
+**790. Collection membership provenance.** Similarity: membership may be stored as a bare yes/no fact. Alternative: attach source, scope, validity conditions, and derivation to each membership assertion, allowing two collections to disagree without overwriting evidence.
+
+**791. Partial ordering.** Similarity: every collection may be forced into one total order. Alternative: represent only required precedence constraints, preserving incomparable elements when no justified order exists.
+
+**792. Collection transformation laws.** Similarity: collection operations may be applied as generic functions. Alternative: define algebraic laws for union, intersection, difference, mapping, filtering, grouping, and aggregation according to the collection's declared semantics.
+
+### EU. Conditional dependency structure
+
+**793. Dependency graphs with conditional independence.** Similarity: a graph edge may mean only that two variables are related. Alternative: distinguish direct dependency from conditional independence, enabling the model to avoid treating every connected variable as relevant under every context.
+
+**794. Context-specific independence.** Similarity: independence may be assumed globally or nowhere. Alternative: encode independence that holds only under a particular condition, such as a relation becoming irrelevant when a gating event is false.
+
+**795. Dependency factorization.** Similarity: a joint state may be represented as one indivisible probability table. Alternative: factor the joint representation into local conditional components when the dependency structure justifies it, while preserving the assumptions required by that factorization.
+
+**796. Explaining-away structure.** Similarity: multiple possible causes may remain equally relevant after one cause is confirmed. Alternative: represent how evidence for one sufficient cause changes the relevance of alternative causes for the same observation.
+
+**797. Dependency intervention boundary.** Similarity: observing a variable and setting a variable may be treated as equivalent updates. Alternative: distinguish passive evidence from an intervention that replaces a variable's generating condition, and propagate the change through the dependency structure.
+
+**798. Independence audit.** Similarity: a compact dependency model may be trusted once it produces plausible predictions. Alternative: track each independence assumption as an explicit claim with scope and consequences, so a violated assumption can invalidate only the affected factorization.
+
+### EV. Causal identifiability and inference limits
+
+**799. Identifiability status of causal effects.** Similarity: a causal query may always return a numerical estimate. Alternative: classify the effect as identifiable, partially identifiable, or not identifiable from the available structure and assumptions before returning a value.
+
+**800. Observational equivalence classes.** Similarity: one causal graph may be selected from observed correlations. Alternative: preserve the set of causal structures compatible with the observations when the data cannot distinguish their directions or hidden causes.
+
+**801. Assumption-dependent causal conclusions.** Similarity: a causal conclusion may be stored without its assumptions. Alternative: bind each conclusion to the exact assumptions that make it identifiable, and withdraw or qualify it when those assumptions fail.
+
+**802. Confounding sensitivity representation.** Similarity: hidden confounding may be treated as a generic caveat. Alternative: represent which unobserved dependencies could alter the result and how strong or structured they would need to be to change the conclusion.
+
+**803. Transportability conditions.** Similarity: a causal result may be transferred between populations because the variables share names. Alternative: compare causal mechanisms, selection conditions, and population-specific dependencies before deciding which parts of the result transport.
+
+**804. Causal query refusal with useful bounds.** Similarity: a non-identifiable query may receive either a guessed answer or a bare refusal. Alternative: return the precise source of non-identifiability and any valid bounds or conditional answers supported by the available assumptions.
+
+### EW. Temporal logic and persistent invariants
+
+**805. State invariants over process execution.** Similarity: process rules may describe only which transition comes next. Alternative: define properties that must remain true across every reachable state, and check transitions against those invariants.
+
+**806. Eventually and always operators.** Similarity: temporal statements may be reduced to timestamps. Alternative: represent temporal claims such as always, eventually, until, and next as operators over state sequences, preserving their distinct logical meanings.
+
+**807. Bounded temporal obligations.** Similarity: a requirement may say that an event must happen eventually without a deadline. Alternative: represent bounded and unbounded temporal obligations separately, including the interval in which compliance is valid.
+
+**808. Fairness assumptions.** Similarity: an enabled action may be assumed to happen eventually. Alternative: record whether the inference depends on a fairness condition about repeated opportunities, and do not infer eventual completion when that condition is unsupported.
+
+**809. Temporal property violation witnesses.** Similarity: a failed process check may return only a general error. Alternative: produce the shortest relevant state/event trace demonstrating the violated temporal property, with the exact condition that failed.
+
+**810. Runtime monitor versus process model.** Similarity: the model of an allowed process may also be used as the only monitor of actual execution. Alternative: separate the normative process specification from the monitor that evaluates observations, so a flawed specification does not silently rewrite what happened.
+
+### EX. Inference result reuse and semantic caching
+
+**811. Proof-carrying inference cache.** Similarity: a previous answer may be reused when the query text looks similar. Alternative: cache the result together with its derivation, assumptions, evidence versions, scope, and validity conditions; reuse only when those dependencies still hold.
+
+**812. Semantic cache keys.** Similarity: cache identity may be based on surface wording. Alternative: key reusable results by normalized meaning, variable bindings, scope, relevant context, and requested precision, while preserving distinctions that change the answer.
+
+**813. Negative cache validity.** Similarity: a previous failed search may be remembered as proof that no result exists. Alternative: scope negative results to the searched domain, time, permissions, and completeness guarantee, and expire them when those conditions change.
+
+**814. Cache invalidation by dependency impact.** Similarity: any knowledge update may clear every cached result. Alternative: maintain dependency links from cached conclusions to their premises and invalidate only results whose supporting dependencies changed.
+
+**815. Approximate match versus exact reuse.** Similarity: a close semantic match may be treated as sufficient to reuse a prior conclusion. Alternative: distinguish approximate retrieval for candidate discovery from exact semantic equivalence required for conclusion reuse.
+
+**816. Reuse of partial derivations.** Similarity: cached reasoning may be reused only as a complete answer. Alternative: preserve independently valid intermediate derivations and recompute only the portions whose assumptions or evidence have changed.
+
+### EY. Model comparison and structural selection
+
+**817. Complexity measured by explanatory structure.** Similarity: a model may be preferred because it has fewer parameters or shorter description length alone. Alternative: compare the number and complexity of assumptions, exceptions, unsupported dependencies, and special-case rules required to explain the observations.
+
+**818. Predictive fit versus structural adequacy.** Similarity: a model that predicts observed cases well may be treated as structurally correct. Alternative: score predictive adequacy separately from whether the model captures the relevant entities, mechanisms, and dependency boundaries.
+
+**819. Minimum-description preference with exception cost.** Similarity: the shortest rule set may be preferred even if it requires many exceptions. Alternative: include the representation and maintenance cost of exceptions when comparing explanations.
+
+**820. Model selection under observational equivalence.** Similarity: a tie between models may be broken by arbitrary preference. Alternative: retain an equivalence class when evidence cannot distinguish candidates, and state which additional observation or intervention would separate them.
+
+**821. Local model replacement.** Similarity: a failed model may require rebuilding the entire representation. Alternative: identify the smallest structural component responsible for the failure and replace it while checking dependent conclusions for invalidation.
+
+**822. Model-selection audit trail.** Similarity: the chosen internal model may be stored without recording rejected alternatives. Alternative: retain the candidate set, comparison criteria, decisive evidence, unresolved ties, and conditions that would trigger reconsideration.
+
+### EZ. Additional candidate architecture combinations
+
+1. **Typed collection algebra engine:** represents sets, multisets, sequences, partial orders, and collection operations with explicit semantics and provenance.
+2. **Conditional-dependency reasoner:** represents direct dependencies, context-specific independence, factorization assumptions, and explaining-away effects.
+3. **Causal-identifiability engine:** distinguishes identifiable effects from observationally equivalent possibilities and returns valid bounds when point identification is unavailable.
+4. **Temporal-invariant verifier:** evaluates ongoing processes against state invariants, temporal operators, fairness assumptions, and traceable violation witnesses.
+5. **Proof-carrying semantic cache:** reuses prior derivations only when meaning, scope, evidence versions, and assumptions remain valid.
+6. **Auditable model-selection system:** compares explanatory structure, exceptions, predictive fit, and unresolved equivalence classes, supporting local replacement.
+
+### FA. New architecture tests
+
+1. **Collection-type test:** apply the same operation to a set, multiset, and sequence and verify that duplicate and ordering behavior differs correctly.
+2. **Partial-order test:** preserve incomparable elements rather than inventing a total order.
+3. **Conditional-independence test:** verify that a dependency is ignored only under the condition that makes it irrelevant.
+4. **Explaining-away test:** confirm that evidence for one sufficient cause changes the support for an alternative cause without erasing either hypothesis.
+5. **Identifiability test:** return an explicit non-identifiable status when distinct causal structures fit the observations but imply different effects.
+6. **Assumption-change test:** invalidate a causal conclusion when the assumption required for its identification is removed.
+7. **Temporal-invariant test:** reject a transition that violates a persistent invariant even when the next-step transition rule otherwise permits it.
+8. **Proof-cache test:** refuse to reuse a result after one of its supporting evidence versions or scope assumptions changes.
+9. **Negative-cache test:** avoid treating an incomplete or outdated search as proof of global absence.
+10. **Model-equivalence test:** preserve multiple candidate models when available evidence cannot distinguish them, and identify what would resolve the tie.
+
+### FB. Unknowns to investigate
+
+- How should a single inference architecture combine exact collection algebra with uncertain membership and probabilistic dependency without allowing uncertainty to alter the collection's formal semantics?
+- What is the most useful representation for causal equivalence classes when multiple hidden-variable structures remain compatible with all available observations?
+- How can proof-carrying result reuse remain efficient while guaranteeing that changes in scope, evidence, or assumptions cannot silently preserve an invalid conclusion?
+
+These remain open research questions, not selected architecture decisions.
+
