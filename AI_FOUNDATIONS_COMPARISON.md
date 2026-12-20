@@ -810,3 +810,101 @@ This pass examines additional inference architecture choices. It focuses on how 
 **Fourth-pass leading hypothesis:** A typed proposition and program engine can provide explicit logical and procedural reasoning, while structured perception and compositional discourse modules translate observations and language into records the engine can inspect. Proof objects, isolated execution, and temporal constraints provide independent checks on the resulting conclusions.
 
 **Still undecided:** Whether a single general proposition format can cover everyday language and formal logic without becoming unwieldy; how to choose between competing perceptual segmentations when evidence remains incomplete; and how to represent implied meaning without turning plausible conversational guesses into asserted facts. These remain open architecture questions, not selected flags.
+
+
+## 1J. Fifth deep-ML pass: representation change, active information gathering, and model self-checking
+
+This pass investigates how an inference engine can change the form of a problem, decide what information to request next, and detect when its own internal representation is inadequate. It remains focused on model architecture and inference, excluding training, datasets, optimizers, hardware, and deployment.
+
+### AG. Representation transformation and problem reformulation
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 205 | Convert a problem into a form that is easier to solve | Learned latent transformation | **Explicit reformulation operators** | Apply named transformations such as normalize, decompose, reorder, abstract, or substitute; retain a link to the original problem and a correctness condition for each transformation. |
+| 206 | Determine whether two differently written problems are equivalent | Embedding similarity or learned matching | **Equivalence certificate** | Compare normalized structures and produce a certificate showing which transformations preserve the problem's meaning. |
+| 207 | Switch between different representations of the same information | Shared latent space | **Representation family with conversion contracts** | Keep multiple typed views and define validated conversions between them, including what information each conversion loses. |
+| 208 | Choose the most useful representation for a task | Implicit representation selection | **Task-to-representation selector** | Match task requirements to representation capabilities, such as exact arithmetic, temporal intervals, spatial relations, or free-form language. |
+| 209 | Decompose a difficult problem into smaller problems | Hierarchical latent decomposition | **Subproblem interface graph** | Split a task into subproblems with explicit inputs, outputs, shared assumptions, and dependency links; recombine only compatible results. |
+| 210 | Recognize when decomposition has changed the original task | Implicit consistency | **Recomposition equivalence check** | Reconstruct the original task from the subproblem outputs and verify that no required condition was dropped or altered. |
+| 211 | Simplify a problem without losing answer-relevant information | Learned compression | **Task-preserving reduction** | Remove details only when a declared equivalence or sufficiency check shows they cannot affect the requested result. |
+| 212 | Recover detail after reasoning at a higher level | Decoder or latent expansion | **Abstraction-to-source links** | Every abstract element retains references to its underlying records so the engine can restore details when they become relevant. |
+
+### AH. Active information gathering and question selection
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 213 | Decide what missing information to request | Learned question generation | **Missing-field question planner** | Compare the current task state with required fields and ask only for the missing field that blocks the next valid operation. |
+| 214 | Choose which observation would reduce uncertainty most | Active-learning or information-gain policy | **Discriminating-observation selector** | Identify which possible observation would distinguish the remaining hypotheses, then request or inspect that observation. |
+| 215 | Avoid asking questions whose answers cannot change the result | General conversational policy | **Answer-impact test** | Temporarily evaluate the plausible answers to a proposed question; skip it if all lead to the same decision or conclusion. |
+| 216 | Choose between asking the user and inspecting available evidence | Learned tool-use policy | **Evidence-access decision table** | Check available sources, permissions, cost, and expected relevance before asking the user to provide information already accessible. |
+| 217 | Handle answers that only partially resolve ambiguity | Contextual update | **Incremental ambiguity narrowing** | Update the candidate set with each answer while retaining unresolved alternatives and recording which ambiguity remains. |
+| 218 | Avoid leading or biased clarification questions | Generated question wording | **Neutral-question constraints** | Require questions to present the unresolved distinction without presupposing one candidate answer. |
+| 219 | Decide when enough information has been gathered | Learned stopping score | **Sufficiency threshold by task type** | Define the evidence and field requirements for each operation; stop gathering when those requirements are met, not when confidence merely feels high. |
+| 220 | Track the cost of further information gathering | Implicit search budget | **Information-value ledger** | Compare the expected decision impact of another observation with its cost and delay; retain the reason for stopping or continuing. |
+
+### AI. Self-checking and representation diagnostics
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 221 | Detect when the current representation cannot express the problem | Latent uncertainty or failure behavior | **Representation adequacy test** | Check whether the required entities, relations, operators, and distinctions can be represented before attempting a conclusion. |
+| 222 | Detect when a reasoning step uses an unsupported operation | Implicit learned plausibility | **Operation-validity monitor** | Require every operation to declare its input types and preconditions; flag steps that use an operation outside its contract. |
+| 223 | Detect internal inconsistency across separate modules | Shared contextual generation | **Cross-module consistency audit** | Compare module outputs against shared constraints and evidence references; preserve disagreements for resolution rather than silently averaging them. |
+| 224 | Detect a result that depends on an arbitrary representation choice | Hidden representation dependence | **Representation perturbation check** | Re-express the same problem through valid alternative representations and test whether the conclusion remains stable. |
+| 225 | Distinguish a failed search from evidence that something does not exist | Search completion treated as absence | **Search-coverage status** | Report whether the search was exhaustive over a declared domain, partial, interrupted, or blocked; only a complete search can support a bounded absence claim. |
+| 226 | Detect when a conclusion changes after irrelevant details are added | Context-sensitive output variation | **Irrelevant-detail invariance test** | Add or remove details declared irrelevant and check whether the answer changes; investigate any change that lacks a valid dependency. |
+| 227 | Identify the earliest unsupported step in a long derivation | End-result confidence | **Backward failure localization** | Trace a failed conclusion through its dependencies and locate the first premise or operation without adequate support. |
+| 228 | Know when the model should refuse to produce a definitive result | Learned refusal behavior | **Proof-obligation gate** | Require the relevant evidence, operation, and consistency obligations to be satisfied before emitting a definitive claim. |
+
+### AJ. Structural search and graph transformation
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 229 | Search through possible structured solutions | Beam search or latent-space exploration | **Constraint-pruned structure search** | Generate candidate structures and eliminate them as soon as they violate a known type, relation, or task constraint. |
+| 230 | Transform one relational structure into another | Graph neural message passing | **Rule-based graph rewriting** | Apply declared rewrite rules to nodes and edges, recording the matched pattern, changed structure, and rule conditions. |
+| 231 | Find a common structure across several examples | Learned feature abstraction | **Common-subgraph extraction** | Identify shared relational substructures while retaining the differing nodes and edges as explicit exceptions. |
+| 232 | Compare structures with different sizes or layouts | Vector similarity | **Role-preserving structural comparison** | Match entities by their roles and relations rather than by position or node count; expose unmatched structure. |
+| 233 | Avoid exploring equivalent candidate structures repeatedly | Search-state hashing | **Canonical structure keys** | Normalize candidate structures into stable keys so equivalent states can be recognized and skipped. |
+| 234 | Find a minimal explanation or solution structure | Attention or saliency ranking | **Minimal-support subgraph** | Find the smallest evidence-and-operation subgraph that satisfies the answer's proof obligations, without removing necessary assumptions. |
+| 235 | Detect whether a relationship is transitive, symmetric, or directional | Learned relational patterns | **Declared relation algebra** | Give each relation explicit properties and valid composition rules; do not assume all relations obey the same algebra. |
+| 236 | Combine local relationships into a global conclusion | Distributed aggregation | **Constraint propagation over a relation graph** | Propagate implications through connected records while tracking which constraints caused each deduction. |
+
+### AK. Confidence, calibration, and answer commitment
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 237 | Express uncertainty about an individual claim | Token probabilities or verbal hedging | **Claim-level confidence record** | Attach uncertainty to each claim separately, with its basis, evidence coverage, and unresolved alternatives. |
+| 238 | Distinguish confidence from evidence strength | One model confidence score | **Evidence/confidence separation** | Store the evidence assessment and the system's confidence judgment in separate fields; confidence cannot substitute for missing evidence. |
+| 239 | Decide how strongly to phrase a conclusion | Generated wording | **Commitment-level renderer** | Map claim status to wording levels such as confirmed, supported, plausible, disputed, or unknown, without changing the underlying claim. |
+| 240 | Avoid false precision in estimates | Point predictions | **Resolution-aware estimate** | Match numerical precision to the evidence resolution and preserve intervals when the available information does not justify a point value. |
+| 241 | Detect when a confidence estimate is unsupported | Self-reported certainty | **Confidence justification requirement** | Require confidence to cite evidence coverage, ambiguity, and independent checks; otherwise label confidence as uncalibrated. |
+| 242 | Keep uncertainty localized instead of weakening an entire answer | Global confidence score | **Uncertainty propagation map** | Propagate uncertainty only through claims that depend on the uncertain premise; independent verified parts remain separately stated. |
+| 243 | Decide whether to answer partially or wait for more information | All-or-nothing response policy | **Partial-answer contract** | Identify which subclaims are already supported and which are blocked; provide the supported portion while marking the unresolved portion. |
+| 244 | Revisit a prior answer when its support changes | Regenerate from updated context | **Answer dependency invalidation** | Link each answer claim to its supporting records and operations; revise only claims whose dependencies have changed. |
+
+### AL. Candidate architectures from the fifth pass
+
+| Candidate | Internal design | What makes it different |
+|---|---|---|
+| Representation-transform engine | Multiple typed representations, conversion contracts, and task-preserving reformulation | The system can deliberately change how a problem is expressed while checking that its meaning survives. |
+| Active-question reasoner | Missing-field planner, discriminating-observation selector, and sufficiency rules | It chooses what to ask or inspect based on whether the information can change the result. |
+| Self-auditing operation engine | Adequacy tests, operation contracts, consistency audits, and proof-obligation gates | It diagnoses failures in its own reasoning structure instead of relying only on a final confidence score. |
+| Graph-rewrite reasoner | Constraint-pruned search, rewrite rules, canonical structures, and relation algebra | Its central computation is the transformation and comparison of explicit relational structures. |
+| Claim-calibrated answer engine | Claim-level confidence, evidence separation, uncertainty propagation, and dependency invalidation | It can provide partial answers while keeping uncertainty attached only to affected claims. |
+| Hybrid reformulation/audit engine | File-backed records, task-specific representations, active information gathering, and independent checks | It combines flexible problem reformulation with explicit evidence and operation validation. |
+
+### Fifth-pass architecture tests
+
+1. Reformulate one problem in two valid representations; verify that both preserve the same answer and that any information loss is declared.
+2. Decompose a task into subproblems, solve them, and recompose the result; verify that the original constraints remain intact.
+3. Give the engine several possible clarification questions; verify that it selects the question that can actually distinguish the remaining outcomes.
+4. Provide an answer that cannot affect the result; verify that the engine does not waste a clarification turn on it.
+5. Remove a required representation type or operator; verify that the adequacy test detects the limitation before reasoning proceeds.
+6. Add irrelevant details to a problem; verify that the answer remains invariant unless a real dependency is introduced.
+7. Construct equivalent graphs in different node orders; verify that canonicalization recognizes them as equivalent.
+8. Create a long derivation with one unsupported operation; verify that backward failure localization identifies the earliest unsupported step.
+9. Give one uncertain premise used by only one answer claim; verify that uncertainty does not spread to unrelated claims.
+10. Change the evidence supporting one prior answer; verify that dependency invalidation revises only affected claims.
+
+**Fifth-pass leading hypothesis:** A representation-transform engine with active information gathering and a self-auditing operation core is a promising alternative architecture. It would treat reasoning as controlled transformations between explicit problem structures, choose additional information only when it can change a result, and require each definitive claim to satisfy evidence and operation checks.
+
+**Still undecided:** How to measure the value of a question when outcomes are qualitative; how to choose a canonical form for very large or recursive structures; and how to make confidence estimates meaningfully calibrated without allowing the confidence mechanism to become its own evidence. These remain open architecture questions, not selected flags.
