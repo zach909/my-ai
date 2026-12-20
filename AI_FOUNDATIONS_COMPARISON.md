@@ -8483,3 +8483,247 @@ Every new comparison entry must contain:
 - Keep the existing historical comparison sections intact. Add new work as new sections rather than rewriting or renumbering prior records.
 
 This framework broadens the ongoing comparison from agent-facing features alone to the entire AI-agent stack, from internal intelligence and model architecture through prompts, harnesses, tools, networks, learning, and the deployed user experience.
+
+## 1BK — Whole-System Unbuilt Flag Registry and Comparison Rules
+
+### The document's actual purpose
+
+This document is a **whole-system comparison and unbuilt-flag registry** for OneBrain. It is not merely a feature wishlist, a competitor catalogue, a research outline, or a description of architecture.
+
+Every proposed capability, comparison result, similarity, gap, and new design idea must be represented as a flag that has not yet been built and verified. A flag is a proposed unit of implementation or investigation—not a claim that the feature already exists.
+
+The scope is the entire system. It includes the intelligence and model, but it is not limited to them. It includes the agent, harness, orchestration, tools, plugins, interpreter, tokenizer, encoders and decoders, representations, context pipeline, quantization, compression, inference engine, execution runtime, schedulers, memory, data, training and adaptation, networking, interfaces, security, installation, deployment, and all supporting infrastructure.
+
+### Mandatory flag status
+
+All new flags in this comparison registry begin with:
+
+**[NOT BUILT — PROPOSED FLAG]**
+
+Do not mark a flag built because it has been discussed, designed, documented, partially coded, or given a placeholder. A flag can change to **[BUILT — VERIFIED]** only after the implementation exists in the repository and its acceptance tests pass. Use **[PARTIALLY BUILT — NOT VERIFIED]**, **[INVESTIGATING]**, or **[BLOCKED]** when those descriptions are more accurate. Preserve the original proposed flag and its history when its status changes.
+
+A similarity is also a flag: it means OneBrain and another system appear to share a capability or design principle, and that similarity needs to be documented and verified. A competitor-only capability is a flag. A new architecture idea is a flag. An implementation alternative is a flag. Do not leave any of these as an untracked prose suggestion.
+
+### Required structure of every flag
+
+Use this record for every flag, including flags added to older comparison areas when they are next revised:
+
+- **Flag ID and name:** stable, unique identifier and concise name.
+- **Status:** default to [NOT BUILT — PROPOSED FLAG].
+- **System layer:** identify every affected layer, not just the most obvious one.
+- **OneBrain existing capability:** what the repository demonstrably contains today; cite exact paths, symbols, commits, or tests. If unknown, say unknown.
+- **Other-AI similarity:** named systems and the capability they share with OneBrain; include evidence and source date.
+- **Other-AI additional capability:** what those systems demonstrate that OneBrain does not yet demonstrate; do not assume all competitors have it.
+- **New idea:** a distinct capability or design that emerged from the comparison.
+- **OneBrain implementation proposal:** a concrete design that may differ from every competitor's implementation.
+- **Dependencies and interfaces:** what components must connect for the flag to work end to end.
+- **Permission and privacy boundary:** required access, side effects, external connectivity, and approval rules.
+- **Acceptance tests:** observable success criteria, negative cases, recovery cases, and regression tests.
+- **Evidence and decision:** test results, implementation links, and whether to implement, investigate, defer, or reject.
+
+A flag may cover a tightly coupled set of small capabilities, but do not combine unrelated work into a vague mega-flag. Split independent behavior into separate flags and connect them with dependency references.
+
+### Whole-system flag families
+
+The following are proposed, unbuilt flag families. Each family must be expanded into individually testable flags. These are not declarations that OneBrain currently lacks every item; repository inspection and tests must establish the exact existing state.
+
+#### A. Agent identity, behavior, and autonomy flags
+
+- **[NOT BUILT — PROPOSED FLAG] Agent lifecycle controller:** explicit states for receiving, understanding, planning, acting, waiting, verifying, pausing, resuming, and completing tasks.
+- **[NOT BUILT — PROPOSED FLAG] Goal and constraint manager:** represent user goals, priorities, constraints, deadlines, and completion conditions.
+- **[NOT BUILT — PROPOSED FLAG] Autonomy governor:** choose the lowest autonomy level and authority needed for each task.
+- **[NOT BUILT — PROPOSED FLAG] Task decomposition engine:** split requests into dependency-aware, testable subtasks.
+- **[NOT BUILT — PROPOSED FLAG] Replanning engine:** revise a plan when observations, constraints, or tool results change.
+- **[NOT BUILT — PROPOSED FLAG] Persistent task execution:** resume work after interruption or restart without losing task state.
+- **[NOT BUILT — PROPOSED FLAG] Agent self-monitor:** detect stalled loops, repeated actions, contradictions, and lack of progress.
+- **[NOT BUILT — PROPOSED FLAG] Completion verifier:** require evidence that the requested outcome occurred before reporting completion.
+- **[NOT BUILT — PROPOSED FLAG] User handoff controller:** pause, ask for approval, accept corrections, and return control cleanly.
+- **[NOT BUILT — PROPOSED FLAG] Proactive event agent:** monitor approved events and notify or act only within granted authority.
+
+#### B. Model and intelligence flags
+
+- **[NOT BUILT — PROPOSED FLAG] Model-independent reasoning interface:** separate agent behavior from any one inference model.
+- **[NOT BUILT — PROPOSED FLAG] Multi-model routing:** select among local models or reasoning engines using measured task suitability.
+- **[NOT BUILT — PROPOSED FLAG] Model fallback and recovery:** handle unavailable, incompatible, or failed models.
+- **[NOT BUILT — PROPOSED FLAG] Structured reasoning state:** represent intermediate claims, evidence, dependencies, and uncertainty explicitly.
+- **[NOT BUILT — PROPOSED FLAG] Alternative reasoning engine:** test non-transformer, symbolic, graph, tree, retrieval, recurrent, or hybrid approaches as distinct implementation flags.
+- **[NOT BUILT — PROPOSED FLAG] Evidence-based confidence:** distinguish confidence supported by verification from confidence expressed by a model.
+- **[NOT BUILT — PROPOSED FLAG] Contradiction and ambiguity resolver:** identify incompatible facts, instructions, and assumptions.
+- **[NOT BUILT — PROPOSED FLAG] Independent answer verifier:** evaluate results through a separate process or method.
+- **[NOT BUILT — PROPOSED FLAG] Reasoning budget controller:** allocate computation according to uncertainty, importance, and available resources.
+- **[NOT BUILT — PROPOSED FLAG] Cross-engine result comparison:** compare outputs from distinct reasoning engines and resolve disagreement using evidence.
+
+#### C. Interpreter, language, and execution flags
+
+- **[NOT BUILT — PROPOSED FLAG] Instruction interpreter:** parse instructions into typed operations, constraints, references, and expected outcomes.
+- **[NOT BUILT — PROPOSED FLAG] Intermediate representation:** create a stable internal form that can be consumed by different models, tools, and runtimes.
+- **[NOT BUILT — PROPOSED FLAG] Typed operation system:** define valid operations, argument types, return types, and failure modes.
+- **[NOT BUILT — PROPOSED FLAG] Execution planner/compiler:** convert validated plans into executable steps.
+- **[NOT BUILT — PROPOSED FLAG] Sandboxed execution interpreter:** execute approved operations in a constrained environment.
+- **[NOT BUILT — PROPOSED FLAG] Interpreter safety checker:** reject invalid, unauthorized, malformed, or unsafe operations before execution.
+- **[NOT BUILT — PROPOSED FLAG] Runtime trace and replay:** record interpreted operations and reproduce runs for debugging.
+- **[NOT BUILT — PROPOSED FLAG] Versioned instruction language:** define compatibility, migrations, and tests for changes to the internal language.
+- **[NOT BUILT — PROPOSED FLAG] Human-readable operation explanations:** expose what an interpreted plan will do before consequential execution.
+
+#### D. Tokenizer, encoding, and representation flags
+
+- **[NOT BUILT — PROPOSED FLAG] Tokenizer comparison:** compare tokenization approaches and their effects on meaning, cost, speed, and reversibility.
+- **[NOT BUILT — PROPOSED FLAG] Domain-adaptive tokenizer:** investigate efficient representation of code, documents, commands, structured data, and multimodal inputs.
+- **[NOT BUILT — PROPOSED FLAG] Loss-aware encoder:** preserve task-relevant meaning when converting source information into internal representations.
+- **[NOT BUILT — PROPOSED FLAG] Reversible encoding path:** preserve enough source information to reconstruct exact content when exactness is required.
+- **[NOT BUILT — PROPOSED FLAG] Semantic representation layer:** represent entities, relations, events, constraints, and provenance independently of surface wording.
+- **[NOT BUILT — PROPOSED FLAG] Representation interoperability:** translate between internal representations without silently dropping required information.
+- **[NOT BUILT — PROPOSED FLAG] Compression equivalence evaluator:** test whether compressed and full inputs preserve the same task-relevant decisions.
+- **[NOT BUILT — PROPOSED FLAG] Representation uncertainty tracker:** record information lost, inferred, or left ambiguous during encoding.
+
+#### E. Quantization, compression, and resource flags
+
+- **[NOT BUILT — PROPOSED FLAG] Quantization framework:** support controlled precision reduction with measurable quality and resource trade-offs.
+- **[NOT BUILT — PROPOSED FLAG] Quantization-aware execution:** ensure inference operations correctly use quantized representations.
+- **[NOT BUILT — PROPOSED FLAG] Quantization-aware training interface:** investigate training methods that account for deployment precision.
+- **[NOT BUILT — PROPOSED FLAG] Mixed-precision controller:** select precision by component and workload.
+- **[NOT BUILT — PROPOSED FLAG] Adaptive compression controller:** select compression based on information importance and available memory.
+- **[NOT BUILT — PROPOSED FLAG] Decompression and reconstruction verifier:** detect when reconstruction changes required meaning or exact content.
+- **[NOT BUILT — PROPOSED FLAG] Memory and compute budget manager:** allocate RAM, storage, CPU, accelerator, and time budgets.
+- **[NOT BUILT — PROPOSED FLAG] Quality-versus-resource evaluator:** compare capability, latency, memory, energy, and reliability at different compression levels.
+- **[NOT BUILT — PROPOSED FLAG] Quantized model compatibility tests:** verify model, kernel, tokenizer, and runtime compatibility together.
+
+#### F. Inference and model-runtime flags
+
+- **[NOT BUILT — PROPOSED FLAG] Inference engine abstraction:** allow different inference implementations behind a consistent interface.
+- **[NOT BUILT — PROPOSED FLAG] Streaming inference controller:** manage incremental output, cancellation, and partial-result validation.
+- **[NOT BUILT — PROPOSED FLAG] Batch and concurrency scheduler:** schedule simultaneous requests without corrupting state or exceeding resource limits.
+- **[NOT BUILT — PROPOSED FLAG] KV/cache policy manager:** evaluate cache allocation, reuse, eviction, and privacy boundaries.
+- **[NOT BUILT — PROPOSED FLAG] Inference observability:** expose latency, memory, throughput, failures, and model/runtime versions.
+- **[NOT BUILT — PROPOSED FLAG] Deterministic inference test mode:** enable repeatable comparisons where the backend supports it.
+- **[NOT BUILT — PROPOSED FLAG] Inference interruption recovery:** safely handle cancellation, process failure, and resource exhaustion.
+- **[NOT BUILT — PROPOSED FLAG] Hardware-aware backend selection:** select supported local execution backends without making the agent dependent on one device.
+
+#### G. Harness and orchestration flags
+
+- **[NOT BUILT — PROPOSED FLAG] Agent harness contract:** define the interface between model, context, planning, tools, policy, and runtime.
+- **[NOT BUILT — PROPOSED FLAG] Event-driven orchestration:** represent work as explicit events and state transitions.
+- **[NOT BUILT — PROPOSED FLAG] Durable workflow checkpoints:** persist safe resumable state between steps.
+- **[NOT BUILT — PROPOSED FLAG] Retry and idempotency controller:** prevent duplicate side effects during retries.
+- **[NOT BUILT — PROPOSED FLAG] Timeout and cancellation propagation:** enforce deadlines across nested operations.
+- **[NOT BUILT — PROPOSED FLAG] Parallel task scheduler:** run independent subtasks concurrently and reconcile their outputs.
+- **[NOT BUILT — PROPOSED FLAG] Workflow transaction manager:** manage partial success, rollback, and compensating actions.
+- **[NOT BUILT — PROPOSED FLAG] Harness simulation mode:** test plans and tool behavior without performing real external side effects.
+- **[NOT BUILT — PROPOSED FLAG] Harness compatibility suite:** verify that models and tools conform to the shared agent contract.
+
+#### H. Tools, plugins, and skill flags
+
+- **[NOT BUILT — PROPOSED FLAG] Tool registry and discovery:** identify available tools, capabilities, versions, and permissions.
+- **[NOT BUILT — PROPOSED FLAG] Typed tool schema validator:** validate arguments and results against declared contracts.
+- **[NOT BUILT — PROPOSED FLAG] Tool selection policy:** select tools based on task fit, trust, permissions, and measured reliability.
+- **[NOT BUILT — PROPOSED FLAG] Tool execution verifier:** confirm that the intended side effect occurred.
+- **[NOT BUILT — PROPOSED FLAG] Plugin isolation and lifecycle:** install, enable, disable, update, and remove integrations safely.
+- **[NOT BUILT — PROPOSED FLAG] Skill package format:** package instructions, tools, dependencies, tests, and permissions as versioned skills.
+- **[NOT BUILT — PROPOSED FLAG] Skill compatibility resolver:** detect incompatible skill versions and dependencies.
+- **[NOT BUILT — PROPOSED FLAG] Tool failure classifier:** distinguish invalid input, permission denial, unavailable service, timeout, and partial completion.
+- **[NOT BUILT — PROPOSED FLAG] Local tool-first policy:** prefer local capabilities and make external connectors optional and explicit.
+
+#### I. Network, browsing, and communication flags
+
+- **[NOT BUILT — PROPOSED FLAG] Network access broker:** centralize and authorize outbound and inbound connections.
+- **[NOT BUILT — PROPOSED FLAG] Browser research agent:** search, inspect, extract, cite, and verify information from permitted sources.
+- **[NOT BUILT — PROPOSED FLAG] Browser action agent:** interact with websites and verify resulting state.
+- **[NOT BUILT — PROPOSED FLAG] API connector framework:** define optional, auditable service adapters without making them core dependencies.
+- **[NOT BUILT — PROPOSED FLAG] Offline operation queue:** preserve eligible work while disconnected and resume safely.
+- **[NOT BUILT — PROPOSED FLAG] Network provenance ledger:** record sources, destinations, timestamps, and data transferred.
+- **[NOT BUILT — PROPOSED FLAG] Agent communication protocol:** exchange typed messages and task results with other agents.
+- **[NOT BUILT — PROPOSED FLAG] Rate-limit and connection recovery:** handle service limits and transient failures without unsafe repetition.
+
+#### J. Memory, context, and knowledge flags
+
+- **[NOT BUILT — PROPOSED FLAG] Context assembly engine:** select relevant instructions, memory, files, and observations for each step.
+- **[NOT BUILT — PROPOSED FLAG] Context provenance ledger:** trace each included fact to its source.
+- **[NOT BUILT — PROPOSED FLAG] Context compression and expansion:** compress for operation and recover source details when needed.
+- **[NOT BUILT — PROPOSED FLAG] Working memory manager:** maintain task-local state and discard it according to policy.
+- **[NOT BUILT — PROPOSED FLAG] Episodic memory manager:** store meaningful past events and task histories.
+- **[NOT BUILT — PROPOSED FLAG] Semantic memory manager:** store structured facts and relationships with provenance.
+- **[NOT BUILT — PROPOSED FLAG] Procedural memory manager:** store verified workflows and reusable procedures.
+- **[NOT BUILT — PROPOSED FLAG] Memory consolidation and correction:** merge, revise, qualify, and resolve conflicting memories.
+- **[NOT BUILT — PROPOSED FLAG] Permission-aware retrieval:** prevent retrieval across user, project, or privacy boundaries.
+- **[NOT BUILT — PROPOSED FLAG] Memory retention and deletion policy:** enforce expiry, correction, export, and deletion rules.
+
+#### K. Data and multimodal flags
+
+- **[NOT BUILT — PROPOSED FLAG] File ingestion pipeline:** safely parse and index supported file types.
+- **[NOT BUILT — PROPOSED FLAG] Incremental data indexer:** update changed content without unnecessary full reprocessing.
+- **[NOT BUILT — PROPOSED FLAG] Knowledge graph engine:** represent entities, relationships, time, and evidence.
+- **[NOT BUILT — PROPOSED FLAG] Structured retrieval engine:** combine exact, semantic, graph, and metadata retrieval.
+- **[NOT BUILT — PROPOSED FLAG] Image perception adapter:** convert visual input into grounded, source-linked observations.
+- **[NOT BUILT — PROPOSED FLAG] Audio perception and speech adapter:** process speech and non-speech audio with timing and confidence.
+- **[NOT BUILT — PROPOSED FLAG] Video temporal understanding:** track events and state changes across frames.
+- **[NOT BUILT — PROPOSED FLAG] Cross-modal grounding:** connect text, image, audio, video, and structured observations.
+- **[NOT BUILT — PROPOSED FLAG] Multimodal uncertainty tracking:** preserve modality-specific confidence and ambiguity.
+
+#### L. Multi-agent and collaboration flags
+
+- **[NOT BUILT — PROPOSED FLAG] Subagent delegation protocol:** issue scoped tasks with clear expected deliverables.
+- **[NOT BUILT — PROPOSED FLAG] Agent capability directory:** identify available agents and their verified capabilities.
+- **[NOT BUILT — PROPOSED FLAG] Shared task state:** coordinate progress without mixing private memories.
+- **[NOT BUILT — PROPOSED FLAG] Agent result verifier:** inspect delegated work before accepting it.
+- **[NOT BUILT — PROPOSED FLAG] Disagreement resolution:** compare conflicting agent results using evidence and tests.
+- **[NOT BUILT — PROPOSED FLAG] Delegation permission inheritance:** prevent subagents from gaining authority the parent does not possess.
+- **[NOT BUILT — PROPOSED FLAG] Multi-agent cost and resource governor:** constrain parallel work and prevent runaway delegation.
+
+#### M. Security and trust flags
+
+- **[NOT BUILT — PROPOSED FLAG] Capability-based permission system:** grant narrowly scoped authority to each agent and tool.
+- **[NOT BUILT — PROPOSED FLAG] Secret and credential vault:** store and expose credentials only to authorized operations.
+- **[NOT BUILT — PROPOSED FLAG] Prompt-injection boundary:** treat retrieved pages, files, and tool outputs as untrusted data unless explicitly trusted.
+- **[NOT BUILT — PROPOSED FLAG] Sandboxed tool runtime:** isolate code and tool execution from private system state.
+- **[NOT BUILT — PROPOSED FLAG] Human approval gate:** require confirmation for irreversible, destructive, financial, or externally consequential actions.
+- **[NOT BUILT — PROPOSED FLAG] Audit and authority log:** record which user grant or policy authorized every consequential action.
+- **[NOT BUILT — PROPOSED FLAG] Data isolation:** separate users, projects, credentials, memory, and private files.
+- **[NOT BUILT — PROPOSED FLAG] Secure update verification:** verify packages and updates before installation.
+
+#### N. Evaluation and improvement flags
+
+- **[NOT BUILT — PROPOSED FLAG] Whole-agent benchmark suite:** test complete tasks rather than isolated model answers.
+- **[NOT BUILT — PROPOSED FLAG] Competitor capability evidence database:** store sources and observed behaviors for comparison.
+- **[NOT BUILT — PROPOSED FLAG] Similarity detector and registry:** identify shared capabilities and architectures across systems.
+- **[NOT BUILT — PROPOSED FLAG] Novel capability gap detector:** identify competitor capabilities not yet demonstrated by OneBrain.
+- **[NOT BUILT — PROPOSED FLAG] Alternative design generator:** propose distinct implementations for useful capabilities.
+- **[NOT BUILT — PROPOSED FLAG] Regression and ablation evaluator:** measure whether a new flag improves the system and what it costs.
+- **[NOT BUILT — PROPOSED FLAG] Failure reproduction harness:** reproduce failures from recorded inputs and environment state.
+- **[NOT BUILT — PROPOSED FLAG] Evidence-based promotion gate:** prevent experimental flags from becoming approved system behavior without passing tests.
+- **[NOT BUILT — PROPOSED FLAG] Version comparison dashboard:** compare capability and reliability across OneBrain versions.
+
+#### O. Interface, runtime, and deployment flags
+
+- **[NOT BUILT — PROPOSED FLAG] Cross-platform agent interface:** provide consistent capabilities across supported desktop and mobile platforms.
+- **[NOT BUILT — PROPOSED FLAG] Voice interaction pipeline:** support speech input, speech output, interruption, and turn management.
+- **[NOT BUILT — PROPOSED FLAG] Live task progress interface:** show current state, actions, blockers, and cancellation controls.
+- **[NOT BUILT — PROPOSED FLAG] Approval and handoff interface:** present understandable action previews and collect explicit authorization.
+- **[NOT BUILT — PROPOSED FLAG] Background service supervisor:** keep permitted agent services running and recover safely.
+- **[NOT BUILT — PROPOSED FLAG] Resource-aware runtime scheduler:** schedule work based on device limits and user priorities.
+- **[NOT BUILT — PROPOSED FLAG] Installation and migration manager:** install, configure, upgrade, migrate, and roll back safely.
+- **[NOT BUILT — PROPOSED FLAG] Backup and portability manager:** export and restore user-controlled data and configuration.
+- **[NOT BUILT — PROPOSED FLAG] Extension lifecycle manager:** validate, enable, disable, update, and remove extensions safely.
+
+### Comparison categories that must appear throughout the file
+
+Every research pass must deliberately produce and label all applicable categories:
+
+1. **Similarity flag:** another AI has a capability or design principle OneBrain also has or is developing. Record the shared behavior, implementation differences, and verification needed.
+2. **Competitor capability flag:** another AI demonstrates a capability OneBrain has not demonstrated. Record the missing behavior and a concrete build proposal.
+3. **New idea flag:** comparison reveals a useful capability or design not already represented. Record it as a proposed unbuilt flag.
+4. **Alternative implementation flag:** a capability exists elsewhere, but OneBrain could implement it differently. Record the competing approach and the alternative design.
+5. **Integration flag:** a capability requires multiple layers to work together. Record all dependencies and an end-to-end test.
+6. **Optimization flag:** a capability exists but could be made faster, smaller, more reliable, more private, or more resource-efficient. Record baseline and measurable target.
+7. **Verification flag:** a capability may already exist, but evidence is insufficient. Record the exact repository inspection or test needed to establish its status.
+
+### Rules for treating the repository
+
+- The comparison file is a registry of proposed flags, not a declaration that every listed feature is already implemented.
+- Every proposed item in the new registry starts unbuilt. Do not silently promote it to built.
+- Existing OneBrain code must be inspected before asserting that a capability is absent. If it exists, create a similarity or verification flag rather than falsely describing it as missing.
+- Historical comparison material remains intact. Its entries must not be retroactively described as unbuilt if they record completed work or established facts; instead, use the mandatory flag format for new proposals and when converting historical proposals.
+- Do not limit comparisons to chatbot models or agent-facing features. Compare the complete software and ML stack, including interpreters, tokenizers, encoders, decoders, quantization, compression, inference, training, schedulers, harnesses, tools, plugins, memory, network, security, runtime, and deployment.
+- A competitor's cloud-only feature is still a comparison target, but the OneBrain proposal must identify the external dependency and consider a local-first alternative.
+- No flag is complete until its code, integration, tests, and observable behavior demonstrate the capability.
+- Keep flags individually trackable, dependency-linked, testable, and suitable for implementation in the actual OneBrain repository.
+
