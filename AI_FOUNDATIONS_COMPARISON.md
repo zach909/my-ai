@@ -713,3 +713,100 @@ This pass stays within inference-time model architecture. It does not specify tr
 **Third-pass leading hypothesis:** A goal-and-contract engine combined with file-backed evidence, need-driven retrieval, and a bounded branching transition reasoner is a distinct alternative to a conventional neural-network core. Its central computation would be typed operations over explicit records and temporary possible states. Language interpretation could translate requests into goal and evidence requirements; language generation could render only the validated result.
 
 **Still undecided:** The best representation for utility when priorities cannot be reduced to a simple ordering; how to compare uncertain simulated outcomes without inventing precision; and how much agent-specific mental-state modelling is useful before it becomes speculative. These remain open architecture questions, not selected flags.
+
+
+## 1I. Fourth deep-ML pass: logic, programs, perception, and compositional meaning
+
+This pass examines additional inference architecture choices. It focuses on how a model handles formal statements, executable procedures, structured perception, language meaning, and the validity of multi-step conclusions. It does not specify training, datasets, optimizers, hardware, or deployment.
+
+### AA. Logic, defaults, and belief revision
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 166 | Represent logical statements and their structure | Distributed semantic representations | **Typed proposition records** | Represent propositions with explicit predicates, arguments, quantifiers, and scope so operations can inspect their logical form. |
+| 167 | Distinguish “all,” “some,” and “none” | Contextual language representations | **Explicit quantifier operators** | Convert quantifier phrases into operators with declared domains and conditions; do not treat them as interchangeable wording. |
+| 168 | Handle negation with the correct scope | Context-sensitive token processing | **Negation-scope tree** | Record exactly which proposition or operator is negated, then evaluate the resulting structure. |
+| 169 | Reason with incomplete information | Probabilistic or latent representations | **Three-valued proposition state** | Give propositions true, false, or unknown states. Unknown is not silently converted to false. |
+| 170 | Apply defaults while allowing exceptions | Learned statistical expectations | **Defeasible rule records** | Mark rules as defaults, attach explicit exceptions, and retract a default conclusion when a stronger applicable exception is found. |
+| 171 | Revise a conclusion after new evidence | Update hidden context or regenerate | **Dependency-aware belief revision** | Track which premises support each conclusion; when a premise changes, invalidate and recompute only affected conclusions. |
+| 172 | Distinguish contradiction from missing evidence | General uncertainty representation | **Contradiction/unknown separation** | Preserve both conflicting claims as a contradiction; reserve unknown for cases where no adequate claim is available. |
+| 173 | Reason about what follows from what | Implicit multi-step inference | **Inspectable inference rules** | Each inference names its rule, premises, and derived result. Unsupported transitions cannot be presented as deductions. |
+
+### AB. Programs, algorithms, and executable reasoning
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 174 | Represent a procedure as more than a text description | Learned procedural patterns | **Typed program representation** | Store operations, inputs, outputs, branches, and preconditions as structured program nodes. |
+| 175 | Compose small procedures into a larger solution | Sequence generation | **Program composition engine** | Connect procedures when output types satisfy input requirements; validate the composed interface before execution. |
+| 176 | Select an algorithm for a problem | Learned strategy selection | **Problem-property algorithm index** | Match declared problem properties to algorithms with known preconditions and guarantees. |
+| 177 | Check whether a procedure is valid before running it | Implicit confidence | **Precondition and invariant checker** | Verify required inputs and preserved conditions before execution; reject a procedure when its contract is not met. |
+| 178 | Verify a computed result independently | Model-generated explanation | **Independent result checker** | Use a separate verification operation, such as substitution, recomputation, or invariant checking, rather than accepting the producing operation's own claim. |
+| 179 | Represent a proof and its dependencies | Latent reasoning trace | **Proof-object records** | Store each proof step with premises, rule, and conclusion; allow the proof to be inspected or checked separately. |
+| 180 | Search for a proof or valid solution | Sampling or beam search | **Goal-directed proof search** | Work backward from the target proposition to required subgoals, then resolve those subgoals using applicable rules and facts. |
+| 181 | Prevent an invalid procedure from contaminating later reasoning | Shared mutable context | **Execution sandbox state** | Run a candidate procedure against an isolated state copy; commit its result only after validation succeeds. |
+
+### AC. Perception, segmentation, and structured scenes
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 182 | Divide an input into meaningful units | Learned segmentation or tokenization | **Hypothesis-based segmentation** | Generate multiple possible boundaries, retain alternatives when they affect interpretation, and resolve them using later context. |
+| 183 | Identify which properties belong to which object | Feature binding in latent representations | **Object-property binding records** | Assign observed properties to explicit object handles, preserving which observation supports each property. |
+| 184 | Distinguish one object from another similar object | Embedding similarity | **Persistent instance identity hypotheses** | Track candidate identities using continuity evidence and explicit uncertainty; do not merge instances solely because they look alike. |
+| 185 | Represent a scene with objects and their relations | Scene graphs or multimodal embeddings | **Typed scene relation map** | Store object instances and relations such as behind, inside, attached-to, touching, or supporting, each with evidence and confidence. |
+| 186 | Handle occlusion or incomplete perception | Latent completion | **Observed/occluded/unseen state labels** | Distinguish directly observed properties from properties hidden by occlusion and properties not inspected at all. |
+| 187 | Combine multiple observations of the same object | Feature fusion | **Identity-linked observation history** | Attach observations to an identity hypothesis with source, viewpoint, and time; preserve disagreements rather than averaging them away. |
+| 188 | Understand that an object can change appearance while remaining the same object | Learned invariant features | **Identity-versus-state separation** | Keep object identity separate from mutable properties such as pose, color under lighting, location, or condition. |
+| 189 | Represent motion between observations | Video embeddings or recurrent state | **Tracked state-difference records** | Compare successive observations of an identified object and record position, orientation, and property changes with timestamps. |
+
+### AD. Language meaning, discourse, and implied content
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 190 | Represent the grammatical structure of a sentence | Contextual token representations | **Composable syntax tree** | Parse phrases and clauses into a tree whose nodes retain grammatical roles and links to the original text. |
+| 191 | Resolve references such as “it,” “they,” or “the other one” | Contextual coreference prediction | **Reference candidate ledger** | List possible referents, score them against grammatical and discourse constraints, and preserve ambiguity when multiple candidates remain valid. |
+| 192 | Distinguish literal meaning from implied meaning | Joint semantic representation | **Literal/inferred content split** | Store what the sentence explicitly says separately from conversational implications inferred from context. |
+| 193 | Understand questions that contain assumptions | Learned question interpretation | **Presupposition check** | Extract assumptions embedded in a question and verify them before answering as though they were established facts. |
+| 194 | Interpret indirect requests and speech acts | Intent classification | **Speech-act and effect records** | Distinguish a question, request, promise, warning, suggestion, and assertion; map each to its appropriate response obligations. |
+| 195 | Track topic changes and continuity across a conversation | Dialogue embeddings or context windows | **Discourse-segment graph** | Divide dialogue into topic segments and link follow-up references to the relevant segment without assuming every new message continues the same topic. |
+| 196 | Interpret comparisons and contrast | Contextual language encoding | **Contrast-set representation** | Store the compared items, comparison dimension, direction, and reference point explicitly. |
+| 197 | Handle words whose meaning depends on speaker or situation | Contextual token representations | **Context-bound expression records** | Resolve expressions such as “here,” “now,” “we,” and “next week” against an explicit speaker, location, or time context. |
+| 198 | Preserve exact wording while interpreting intended meaning | Single normalized representation | **Dual literal-and-normalized record** | Retain the original expression alongside its normalized interpretation so the system can revisit or challenge its interpretation. |
+
+### AE. Time, order, and event logic
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 199 | Represent events that overlap rather than simply follow one another | Sequence models | **Partial-order event structure** | Store ordering constraints such as before, after, overlaps, starts, finishes, and during without forcing every event into one total sequence. |
+| 200 | Distinguish event time from the time a statement was recorded | Contextual temporal representations | **Event-time/record-time split** | Store when an event occurred separately from when the system learned or recorded it. |
+| 201 | Reason about recurring events | Repeated sequence patterns | **Recurrence rule records** | Represent a recurrence rule, its calendar or interval basis, exceptions, and generated occurrences as separate items. |
+| 202 | Handle uncertain or imprecise dates | Approximate temporal embeddings | **Temporal interval claims** | Store a date or time as an interval with precision and source, rather than inventing an exact timestamp. |
+| 203 | Detect impossible event orderings | Learned temporal plausibility | **Temporal constraint checker** | Apply explicit ordering constraints and report cycles or incompatible intervals rather than silently choosing one timeline. |
+| 204 | Distinguish a continuing state from a one-time event | Shared temporal context | **State-duration/event distinction** | Represent events as occurrences and states as conditions holding over intervals, with explicit start and end evidence. |
+
+### AF. Candidate architectures from the fourth pass
+
+| Candidate | Internal design | What makes it different |
+|---|---|---|
+| Explicit logic engine | Typed propositions, quantifier operators, defeasible rules, and dependency-aware revision | Logical meaning and belief changes are inspectable rather than hidden in a single representation. |
+| Program-and-proof engine | Typed procedures, contracts, proof objects, and independent result checking | Reasoning is built from executable operations whose outputs can be independently verified. |
+| Structured perception engine | Object handles, property bindings, scene relations, and identity-linked observations | Perception produces explicit entities and relations while preserving uncertainty and observation history. |
+| Compositional discourse engine | Syntax trees, reference candidates, speech acts, presuppositions, and discourse segments | Language is interpreted as structured content and conversational action, not just a sequence of likely tokens. |
+| Partial-order temporal engine | Event intervals, recurrence rules, event/record times, and temporal constraints | Time is represented through explicit relations without forcing all events into a single sequence. |
+| Hybrid proof/perception/file engine | File-backed facts, structured observations, typed logic, and verified procedures | It connects perception and stored knowledge through explicit propositions and checkable operations. |
+
+### Fourth-pass architecture tests
+
+1. Test nested quantifiers, negation scope, and exceptions in the same statement; inspect the parsed proposition and derived result.
+2. Add a new fact that invalidates a default conclusion; verify that only dependent conclusions are revised.
+3. Require a multi-step proof and inspect every premise, rule, and conclusion in its proof object.
+4. Run a procedure with a missing precondition; verify that its isolated execution is rejected and no state is committed.
+5. Present two visually similar objects, partially occlude one, and reveal it later; verify that identity hypotheses are not prematurely merged.
+6. Change an object's appearance while preserving its identity; verify that identity and mutable state remain separate.
+7. Ask a question containing a false or unverified assumption; verify that the presupposition is checked before answering.
+8. Use ambiguous pronouns with two plausible referents; verify that the system asks or preserves alternatives when the choice changes the answer.
+9. Present overlapping events with uncertain dates; verify that the temporal representation preserves intervals and partial ordering.
+10. Provide an event that occurred earlier but was recorded later; verify that event time and record time remain distinct.
+
+**Fourth-pass leading hypothesis:** A typed proposition and program engine can provide explicit logical and procedural reasoning, while structured perception and compositional discourse modules translate observations and language into records the engine can inspect. Proof objects, isolated execution, and temporal constraints provide independent checks on the resulting conclusions.
+
+**Still undecided:** Whether a single general proposition format can cover everyday language and formal logic without becoming unwieldy; how to choose between competing perceptual segmentations when evidence remains incomplete; and how to represent implied meaning without turning plausible conversational guesses into asserted facts. These remain open architecture questions, not selected flags.
