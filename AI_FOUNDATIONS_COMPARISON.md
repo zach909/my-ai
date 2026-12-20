@@ -3009,3 +3009,107 @@ This pass examines how an inference system should revise beliefs when premises c
 
 These remain open research questions, not selected architecture decisions.
 
+## 1AD. Twenty-fifth deep-ML pass: topological representations, vagueness, measurement semantics, and branching identity
+
+This pass investigates structural properties that are not captured by ordinary similarity scores or flat symbolic records: connectedness and holes in conceptual spaces, gradual category boundaries, the meaning of measurements, identity through branching histories, and the conditions under which a statement is truth-apt.
+
+### FS. Topological structure in representations
+
+**895. Connectedness as semantic structure.** Similarity: concepts may be organized only by pairwise similarity. Alternative: represent connected regions and disconnected components in a conceptual space, distinguishing a continuous family of related states from separate clusters that happen to share local features.
+
+**896. Holes and excluded regions.** Similarity: a representation may describe only which states are nearby. Alternative: preserve holes and forbidden regions in the space, allowing the reasoner to distinguish a continuous path around an exclusion from a direct path through an impossible state.
+
+**897. Topological continuity under transformation.** Similarity: a transformed representation may be considered equivalent when individual values remain close. Alternative: test whether connectedness, boundaries, and component structure are preserved, identifying transformations that collapse distinctions or introduce false connections.
+
+**898. Local neighborhoods versus global structure.** Similarity: local similarity may be assumed to describe the whole conceptual organization. Alternative: represent local neighborhoods separately from global connectivity, detecting cases where every local region appears ordinary but the overall structure has a meaningful global property.
+
+**899. Boundary topology for category membership.** Similarity: category membership may be a hard label or a scalar similarity. Alternative: represent interior, exterior, and boundary regions, allowing boundary cases to remain explicitly unresolved when the category definition does not settle them.
+
+**900. Topological mismatch detection.** Similarity: two representations may be aligned by matching their elements. Alternative: compare their connected components, cycles, and boundary structure, detecting when an apparent element-by-element mapping destroys important relationships.
+
+### FT. Vagueness and graded predicates
+
+**901. Predicate vagueness versus uncertainty.** Similarity: an unclear category boundary may be represented as low confidence. Alternative: distinguish uncertainty about the facts from vagueness in the predicate itself, since more evidence may resolve the former without resolving the latter.
+
+**902. Context-sensitive thresholds.** Similarity: a graded predicate may use one universal cutoff. Alternative: represent the comparison class and context that determine its threshold, such as what counts as tall relative to a population or task.
+
+**903. Borderline truth values.** Similarity: every proposition may be forced into true or false. Alternative: permit a designated borderline status when the predicate's application is genuinely unsettled, without confusing borderline status with missing evidence.
+
+**904. Sorites-resistant category reasoning.** Similarity: repeated tiny changes may be treated as preserving category membership indefinitely. Alternative: track cumulative changes and explicit category criteria, preventing a chain of individually small steps from silently overriding the category's defining boundary.
+
+**905. Predicate precisification.** Similarity: a vague term may be assigned one arbitrary precise definition. Alternative: preserve a family of admissible precise interpretations and determine which conclusions hold across all of them.
+
+**906. Graded relation composition.** Similarity: graded relations may be combined using one generic multiplication or averaging rule. Alternative: choose composition semantics appropriate to the relation, distinguishing degrees of similarity, compatibility, preference, and evidential support.
+
+### FU. Measurement and quantity meaning
+
+**907. Measurand identity.** Similarity: a numerical value may be stored with a unit and assumed to identify what was measured. Alternative: represent the target property, measurement procedure, reference conditions, and operational definition, so numerically equal readings are not mistaken for the same quantity.
+
+**908. Measurement model versus measured value.** Similarity: the recorded number may be treated as the property itself. Alternative: distinguish the latent quantity from the instrument or procedure that estimates it, including calibration, resolution, and known measurement limitations.
+
+**909. Measurement uncertainty decomposition.** Similarity: all uncertainty may be compressed into one error margin. Alternative: distinguish random variation, systematic bias, calibration uncertainty, resolution limits, and model uncertainty, preserving which components can be reduced or corrected.
+
+**910. Comparability of measurements.** Similarity: values with the same unit may be compared directly. Alternative: require compatible measurands, reference conditions, and measurement definitions before treating values as comparable.
+
+**911. Derived quantity provenance.** Similarity: a calculated quantity may be stored without its measurement dependencies. Alternative: retain the formula, source measurements, unit transformations, and uncertainty propagation so later corrections can update dependent quantities.
+
+**912. Qualitative versus quantitative evidence.** Similarity: qualitative observations may be forced into numeric scores. Alternative: preserve ordinal, categorical, interval, and ratio information as distinct measurement scales, and permit only operations valid for each scale.
+
+### FV. Identity across branching and alternative histories
+
+**913. Branch-relative entity identity.** Similarity: an entity may be assigned one identity across every hypothetical continuation. Alternative: represent identity relative to a history branch when alternatives describe mutually exclusive continuations, preventing incompatible future states from being merged.
+
+**914. Shared past and divergent futures.** Similarity: two hypothetical histories may be represented as unrelated timelines. Alternative: share the common prefix and explicitly branch only where their events differ, preserving which facts are common to all continuations.
+
+**915. Branch merge conditions.** Similarity: alternative histories may be merged when they later reach similar states. Alternative: define merge conditions over relevant state variables, causal history, and identity commitments, and preserve distinctions that remain consequential.
+
+**916. Counterfactual entity correspondence.** Similarity: an entity in a hypothetical world may be assumed identical to a real-world entity because it has the same label. Alternative: represent counterpart correspondence with explicit preserved properties and altered properties, without asserting literal identity across incompatible worlds.
+
+**917. History-relative truth.** Similarity: a proposition may be assigned one truth value across all possible continuations. Alternative: index propositions by history and time, distinguishing what is true on every branch from what is true only on selected branches.
+
+**918. Branch uncertainty versus event uncertainty.** Similarity: uncertainty about which future occurs may be combined with uncertainty about what happened. Alternative: represent uncertainty over alternative histories separately from uncertainty about observations within each history.
+
+### FW. Truth conditions and semantic well-formedness
+
+**919. Truth-aptness checking.** Similarity: every grammatical sentence may be treated as a proposition that can be true or false. Alternative: check whether its terms are defined, its arguments are correctly typed, and its presuppositions are satisfied before assigning a truth status.
+
+**920. Partial predicates.** Similarity: a predicate may be assumed to apply to every possible input. Alternative: represent its domain of definition explicitly and distinguish false application from undefined application.
+
+**921. Presupposition failure as a separate status.** Similarity: a statement with an unsatisfied presupposition may be treated as false. Alternative: represent presupposition failure independently from falsity, preserving the difference between a false claim and a claim whose required context is absent.
+
+**922. Truth conditions under incomplete interpretation.** Similarity: an ambiguous expression may be assigned one truth value before its interpretation is resolved. Alternative: evaluate the proposition under each admissible interpretation and report whether it is true under all, false under all, or interpretation-dependent.
+
+**923. Semantic composition with type constraints.** Similarity: grammatical composition may be accepted whenever phrases can be concatenated. Alternative: require semantic argument types to match during composition, detecting category errors before generating a proposition.
+
+**924. Undefined reference versus unknown referent.** Similarity: a name that cannot be resolved may be stored as an unknown entity. Alternative: distinguish a referent that exists but is not identified from a malformed or contextually unavailable reference that denotes nothing in the current interpretation.
+
+### FX. Additional candidate architecture combinations
+
+1. **Topological concept-space engine:** represents connected regions, holes, boundaries, and global structure, and checks whether transformations preserve them.
+2. **Vagueness-aware semantic reasoner:** separates predicate vagueness from factual uncertainty and evaluates conclusions across admissible precisifications.
+3. **Measurement-semantics engine:** models measurands, measurement procedures, uncertainty components, valid comparison conditions, and derivation provenance.
+4. **Branching-history reasoner:** shares common history prefixes, tracks branch-relative identity, and evaluates propositions across alternative continuations.
+5. **Truth-condition validator:** checks definedness, presuppositions, type correctness, reference status, and interpretation-dependent truth before committing to an answer.
+6. **Unified semantic status architecture:** distinguishes true, false, borderline, unknown, undefined, presupposition-failed, and interpretation-dependent results with explicit rules for composition.
+
+### FY. New architecture tests
+
+1. **Topological-hole test:** distinguish two conceptual regions separated by an excluded state even when local similarity is high.
+2. **Topology-preservation test:** detect a transformation that merges disconnected components or collapses a meaningful hole.
+3. **Vagueness test:** distinguish a borderline predicate application from a low-confidence factual observation.
+4. **Precisiﬁcation test:** identify conclusions that hold under every admissible precise interpretation versus conclusions that depend on the chosen boundary.
+5. **Measurement-comparability test:** refuse direct comparison of equal-unit values when their measurands or reference conditions differ.
+6. **Uncertainty-decomposition test:** update a derived measurement when systematic calibration bias changes without erasing independent random uncertainty.
+7. **Branch-identity test:** preserve common past facts while keeping mutually exclusive future identities distinct.
+8. **History-truth test:** distinguish a proposition true on every possible continuation from one true only on a subset of branches.
+9. **Truth-aptness test:** classify a statement with an undefined predicate application separately from a false statement.
+10. **Presupposition test:** return presupposition failure rather than falsehood when the required referent or context does not exist.
+
+### FZ. Unknowns to investigate
+
+- Which topological properties of a learned conceptual space correspond to stable semantic distinctions, rather than artifacts of the chosen representation?
+- How can a reasoner choose useful precisifications for vague concepts without hiding genuine disagreement about category boundaries?
+- What is the right identity semantics for entities across hypothetical branches when some properties are shared, others diverge, and later histories may reconverge?
+
+These remain open research questions, not selected architecture decisions.
+
