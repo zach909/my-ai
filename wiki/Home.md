@@ -53,6 +53,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 - [[Supported Languages|Languages]] - 500+ programming languages supported
 - [[Pipeline Flow|Pipeline]] - Data flow through the system
 - [[Chrome Apps|Chrome-Apps]] - Service connections via Chrome applications
+- [[Browser AI Extension|Browser-AI-Extension]] - Browser page reading, interaction, multi-tab automation, extraction, shortcuts, scheduled tasks, developer tools, and permission controls
 
 ### Development & Repo Operations
 - [[Automated Bots|Bots]] - The Bolt/Sentinel/Palette/Jules PR bots that work on this repo, and the concurrent-corruption failure mode their overlapping PRs have caused more than once
