@@ -1989,3 +1989,121 @@ This pass investigates how an AI can represent its own capabilities and limitati
 
 These remain open research questions, not selected architecture decisions.
 
+## 1U. Sixteenth deep-ML pass: compositional memory, semantic search, and robust inference
+
+This pass focuses on how an AI can retrieve the right knowledge, distinguish absence from failure, preserve the structure of complex explanations, and reason reliably when information is incomplete or changes over time.
+
+### CS. Memory organization and retrieval semantics
+
+**571. Memory by proposition and dependency.** Similarity: memory may be stored as documents, chunks, or isolated facts. Alternative: represent each remembered proposition with its supporting evidence, dependencies, scope, and links to related propositions, while retaining source documents as originals.
+
+**572. Retrieval by required operation.** Similarity: memory retrieval may rank passages by semantic similarity alone. Alternative: identify the operation needed to answer the query and retrieve records that provide its required inputs, constraints, or proof obligations.
+
+**573. Memory address independent of wording.** Similarity: a remembered fact may be difficult to retrieve when the user's wording changes. Alternative: assign stable semantic addresses based on entities, relations, time, scope, and proposition identity, with multiple language expressions linked to the same address.
+
+**574. Retrieval completeness certificates.** Similarity: a system may return the first plausible set of records without knowing what is missing. Alternative: maintain a list of required evidence slots and mark each as satisfied, unavailable, conflicting, or not searched. Report completeness relative to the query plan.
+
+**575. Retrieval negative-result semantics.** Similarity: an empty search result may be treated as proof that no relevant record exists. Alternative: distinguish no match in the searched index, inaccessible source, unsupported query form, incomplete search, and evidence that the proposition is false.
+
+**576. Memory consolidation by semantic equivalence.** Similarity: repeated statements may be merged because their wording is similar. Alternative: consolidate only when proposition identity, scope, time, and conditions are equivalent. Keep statements separate when one is broader, weaker, or context-specific.
+
+### CT. Explanations and compositional argument structure
+
+**577. Argument graphs instead of answer paragraphs.** Similarity: an explanation may be represented as a sequence of sentences. Alternative: represent claims, premises, inferences, objections, qualifications, and conclusions as a typed argument graph, then render it into prose.
+
+**578. Premise role and necessity.** Similarity: all supporting facts may be presented as if they contribute equally. Alternative: distinguish necessary premises, sufficient evidence, background assumptions, examples, and optional context. Show which conclusion fails if a premise is removed.
+
+**579. Minimal sufficient explanation.** Similarity: explanations may be made longer by adding every retrieved detail. Alternative: find the smallest evidence-backed argument that answers the question while retaining necessary qualifications and decisive counterevidence.
+
+**580. Alternative proof paths.** Similarity: one derivation may be treated as the only justification for a conclusion. Alternative: preserve independent derivation paths and identify whether they rely on distinct premises or share a common dependency.
+
+**581. Explanation counterexample search.** Similarity: a coherent explanation may be accepted after checking only its supporting examples. Alternative: actively search for cases that violate its premises, mechanism, or conclusion, and revise its scope when counterexamples survive.
+
+**582. Explanation granularity by audience task.** Similarity: one fixed explanation depth may be used for every request. Alternative: represent the argument once in structured form and render different levels of detail without changing its claims or certainty.
+
+### CU. Uncertainty propagation and calibrated composition
+
+**583. Uncertainty propagation through dependencies.** Similarity: confidence may be assigned independently to each intermediate result. Alternative: propagate uncertainty through the dependency graph, accounting for shared premises and correlated errors instead of treating every step as independent.
+
+**584. Confidence decomposition by failure source.** Similarity: one probability may summarize all uncertainty. Alternative: distinguish uncertainty from ambiguous input, missing evidence, noisy observation, model mismatch, and uncertain inference rules.
+
+**585. Robust conclusion under plausible alternatives.** Similarity: the system may select one best interpretation and reason only from it. Alternative: test whether the conclusion remains valid across all plausible interpretations. If it does, answer robustly; otherwise expose the dependency on interpretation.
+
+**586. Sensitivity of conclusions to assumptions.** Similarity: assumptions may be listed without showing their influence. Alternative: vary one assumption at a time and record which conclusions change, identifying fragile claims and decisive assumptions.
+
+**587. Uncertainty bounds for derived quantities.** Similarity: a derived value may be reported as a precise point estimate. Alternative: propagate input bounds and approximation errors to produce an interval or set of possible results, retaining exactness where possible.
+
+**588. Abstention by unresolved dependency.** Similarity: a system may abstain only when its overall confidence is low. Alternative: identify whether a required conclusion depends on a specific unresolved premise, missing field, or invalid operation, and abstain only from the affected claim while answering independent parts.
+
+### CV. Change-aware knowledge and temporal validity
+
+**589. Bitemporal knowledge records.** Similarity: a fact may have only one timestamp. Alternative: separately record when the fact was valid in the modeled world and when the system learned or recorded it, allowing late reports and historical corrections to be represented accurately.
+
+**590. Retroactive correction without historical erasure.** Similarity: corrected information may overwrite the earlier record. Alternative: append a correction with its effective interval, reason, and affected conclusions, preserving what was previously known and when.
+
+**591. Temporal conflict resolution.** Similarity: different values for a property may be treated as contradictions. Alternative: compare their validity intervals, measurement times, and reference periods before declaring conflict. Overlapping incompatible claims remain explicit disputes.
+
+**592. Knowledge freshness by volatility.** Similarity: all stored facts may expire according to one global age rule. Alternative: estimate freshness requirements by fact type and change process. Stable definitions and rapidly changing states should have different revalidation policies.
+
+**593. Temporal query snapshots.** Similarity: a question about the past may be answered using the current knowledge state. Alternative: reconstruct the knowledge state appropriate to the requested time, distinguishing what was true then from what the system learned later.
+
+**594. Eventual consistency with visible pending updates.** Similarity: distributed or concurrent knowledge changes may appear as one immediate global state. Alternative: represent pending, accepted, conflicting, and reconciled updates explicitly, so reasoning does not mistake an incomplete merge for a settled fact.
+
+### CW. Search robustness and information discrimination
+
+**595. Search decomposition across retrieval modes.** Similarity: a query may be sent through one retrieval method. Alternative: decompose it into exact identifier lookup, relational traversal, semantic matching, temporal filtering, and constraint checking, selecting the appropriate modes for each component.
+
+**596. Candidate identity verification after semantic retrieval.** Similarity: the nearest semantic match may be accepted as the intended entity. Alternative: use semantic search to generate candidates, then verify identity using discriminating attributes and contextual relations.
+
+**597. Retrieval diversity by evidence lineage.** Similarity: top-ranked results may all originate from one source family. Alternative: diversify retrieval by independent provenance and evidence type, while keeping relevance and source competence as separate dimensions.
+
+**598. Query reformulation with preserved intent.** Similarity: a failed search may be retried with loosely related synonyms. Alternative: generate controlled reformulations that preserve required entities, relations, time, and constraints, and record which semantic element each reformulation changes.
+
+**599. Search stopping by unresolved slots.** Similarity: search may stop after a fixed number of results. Alternative: stop when required evidence slots are filled, when additional search has low expected value, or when remaining slots are explicitly unavailable or unresolved.
+
+**600. Adversarial candidate separation.** Similarity: a misleading near-match may dominate because it shares many surface attributes. Alternative: identify the attributes that distinguish the intended target from plausible decoys and score candidates against those discriminators before using them.
+
+### CX. Internal representation interoperability
+
+**601. Canonical proposition interface.** Similarity: each reasoning subsystem may use its own incompatible fact format. Alternative: define a shared proposition interface containing entities, relation, polarity, scope, time, provenance, and uncertainty, while allowing specialized internal representations behind it.
+
+**602. Typed conversion adapters.** Similarity: subsystems may translate information through informal text. Alternative: use explicit adapters that declare supported source and target types, preserved fields, lossy conversions, and validation rules.
+
+**603. Semantic capability negotiation.** Similarity: components may exchange data without checking whether the receiving component understands its distinctions. Alternative: negotiate required semantic features and reject or qualify exchanges when the receiver cannot represent essential information.
+
+**604. Representation disagreement as a diagnostic.** Similarity: different internal representations may be forced into one result. Alternative: compare their outputs and locate whether disagreement arises from different assumptions, lost distinctions, incompatible scopes, or genuinely different inference rules.
+
+**605. Stable identifiers across representation changes.** Similarity: converting a graph into a table or symbolic expression may create new identities for the same underlying objects. Alternative: preserve stable object and proposition identifiers across representations, with explicit mappings for splits and merges.
+
+**606. Interoperability without representational uniformity.** Similarity: integration may require every subsystem to adopt one universal internal representation. Alternative: preserve specialized structures and require only typed interfaces, semantic contracts, and traceable conversions at boundaries.
+
+### CY. Additional candidate architecture combinations
+
+1. **Dependency-indexed memory engine:** organizes propositions by semantic identity, scope, evidence dependencies, and retrieval requirements.
+2. **Argument-graph explanation engine:** builds typed claims and derivations, tests counterexamples, and renders explanations at different levels of detail.
+3. **Uncertainty-propagating reasoner:** tracks uncertainty sources and dependencies, tests robustness across interpretations, and localizes abstention.
+4. **Bitemporal knowledge engine:** separates world-valid time from record time and supports historical reconstruction and retroactive correction.
+5. **Provenance-diverse retrieval engine:** combines exact, relational, semantic, and temporal search while verifying candidate identity and lineage.
+6. **Heterogeneous representation mesh:** connects specialized reasoning systems through canonical proposition interfaces, typed adapters, and semantic capability negotiation.
+
+### CZ. New architecture tests
+
+1. **Semantic-address test:** retrieve the same proposition when asked through substantially different wording.
+2. **Retrieval-completeness test:** identify required evidence slots that remain unfilled rather than presenting a partial search as complete.
+3. **Argument-removal test:** remove a premise and determine which conclusions no longer follow.
+4. **Counterexample test:** actively search for a case that invalidates a proposed explanation or reveals a narrower scope.
+5. **Uncertainty-dependency test:** detect shared premises so correlated reasoning paths are not counted as independent confirmation.
+6. **Robustness-across-interpretations test:** verify whether a conclusion holds under all plausible readings of an ambiguous query.
+7. **Bitemporal-reconstruction test:** answer what was known at an earlier date without importing later discoveries into that historical state.
+8. **Freshness-policy test:** revalidate rapidly changing facts more often than stable facts.
+9. **Candidate-discrimination test:** reject a semantically similar but identity-incompatible retrieval result.
+10. **Representation-interoperability test:** exchange a proposition between specialized subsystems without losing its scope, polarity, time, or provenance.
+
+### DA. Unknowns to investigate
+
+- What semantic address scheme can support reliable retrieval across different languages, paraphrases, and representation formats without merging distinct propositions?
+- How should uncertainty propagate through a dependency graph when evidence sources and inference paths are correlated in complex ways?
+- What is the smallest shared semantic interface that lets specialized reasoning systems interoperate without forcing them into one internal representation?
+
+These remain open research questions, not selected architecture decisions.
+
