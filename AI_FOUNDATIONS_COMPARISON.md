@@ -1455,3 +1455,107 @@ This pass adds further inference-architecture comparisons. It remains limited to
 
 These remain open research questions, not selected architecture decisions.
 
+## 1P. Eleventh deep-ML pass: event semantics, distributed cognition, and adaptive representation
+
+This pass explores further alternatives for inference-time model architecture. It focuses on event interpretation, distributed computation, representation adaptation, and decision integrity. Training, datasets, optimizers, hardware, and deployment are excluded.
+
+### BD. Event semantics and state reconstruction
+
+**415. Event-sourced world state.** Similarity: a system may store only the latest known state of an entity. Alternative: store state-changing events as the primary record and reconstruct the state at a requested time by applying the relevant events in order. Keep the reconstructed state traceable to its events.
+
+**416. Event correction versus event deletion.** Similarity: a corrected observation may overwrite the earlier record. Alternative: preserve the original event and append a correction or retraction event with provenance. Historical queries can distinguish what was first reported from what is currently accepted.
+
+**417. Event identity versus event description.** Similarity: two descriptions of one occurrence may be treated as two separate events. Alternative: maintain event identity hypotheses separately from descriptions, with evidence-backed links between reports that may refer to the same occurrence.
+
+**418. Event granularity reconciliation.** Similarity: a broad event and its component events may be stored as unrelated occurrences. Alternative: represent event-part relations and allow one report to describe a whole process while another describes one phase or component.
+
+**419. State reconstruction under incomplete history.** Similarity: the latest available event may be treated as sufficient to determine current state. Alternative: track missing intervals, unknown transitions, and assumptions used during reconstruction. Return a partial state when history does not determine a unique result.
+
+**420. Event causation versus temporal succession.** Similarity: events occurring close together may be linked as cause and effect. Alternative: represent temporal order and causal support as distinct relation types. Temporal succession alone never establishes causation.
+
+### BE. Distributed reasoning and computation topology
+
+**421. Shared blackboard with typed contributions.** Similarity: specialist modules may pass messages directly or exchange unstructured text. Alternative: coordinate through a shared workspace containing typed claims, questions, partial results, and dependency links. Each contribution retains its authoring module and evidence lineage.
+
+**422. Peer-to-peer negotiation.** Similarity: a central controller may decide every disagreement. Alternative: allow modules to exchange structured objections and revisions directly, with a coordinator enforcing deadlines, evidence standards, and unresolved-conflict reporting.
+
+**423. Hierarchical versus flat coordination.** Similarity: one fixed coordination topology may be used for all tasks. Alternative: choose flat collaboration for independent subtasks and hierarchical delegation for tasks with clear dependency layers. The topology is selected from the problem graph.
+
+**424. Local autonomy with global invariants.** Similarity: modules may either be tightly controlled or allowed to act independently without shared constraints. Alternative: let specialists operate locally while enforcing global invariants for identity, provenance, permissions, and state consistency.
+
+**425. Parallel result reconciliation.** Similarity: parallel outputs may be merged by voting or concatenation. Alternative: reconcile outputs by claim identity, dependency overlap, scope, and evidence compatibility. Preserve incompatible results as unresolved alternatives.
+
+**426. Coordination deadlock detection.** Similarity: modules waiting on one another may continue without progress. Alternative: track wait-for dependencies and detect cycles. Resolve deadlocks by identifying the smallest blocked dependency set and requesting a new decomposition or explicit decision.
+
+### BF. Adaptive representation and abstraction control
+
+**427. Representation switching by task phase.** Similarity: one representation may be used from parsing through final answer generation. Alternative: use a sequence of task-specific representations, such as linguistic parse, relational structure, executable operations, and answer plan, with explicit mappings between phases.
+
+**428. Abstraction-level negotiation.** Similarity: a system may commit to either detailed or high-level reasoning too early. Alternative: maintain linked abstraction levels and move between them when a detail changes the conclusion or a high-level rule lacks support.
+
+**429. Detail restoration on demand.** Similarity: a summary may permanently replace the detailed source. Alternative: keep a compact index linked to the original detail and restore only the portions needed to verify a claim or resolve a distinction.
+
+**430. Abstraction mismatch detection.** Similarity: conclusions from different levels may be combined directly. Alternative: mark the abstraction level of every claim and require an explicit mapping or refinement before combining claims at incompatible levels.
+
+**431. Task-relative equivalence classes.** Similarity: two inputs may be treated as equivalent globally because they are interchangeable for one task. Alternative: define equivalence relative to a specific operation and its required properties. Inputs equivalent for classification may not be equivalent for causal explanation.
+
+**432. Abstraction boundary alarms.** Similarity: a model may continue applying a summary rule after exceptions become relevant. Alternative: attach validity conditions and known counterexamples to each abstraction. Trigger detail retrieval when a query approaches the boundary.
+
+### BG. Decisions under uncertainty and changing objectives
+
+**433. Lexicographic decision criteria.** Similarity: hard constraints and soft preferences may be combined into one weighted score. Alternative: compare candidates in ordered priority tiers, such as validity first, safety and authorization next, then goal satisfaction and preference. Lower tiers cannot compensate for failure at a higher tier.
+
+**434. Objective-change detection.** Similarity: a planner may continue optimizing an old goal after the user changes direction. Alternative: represent goal versions and detect explicit replacement, refinement, suspension, or addition. Preserve prior goals as history without treating them as active.
+
+**435. Value-of-information decisions.** Similarity: information gathering may be triggered by uncertainty alone. Alternative: estimate whether a specific observation could change the selected action or answer, and gather it when its expected decision value justifies the cost and risk.
+
+**436. Robust choice across plausible states.** Similarity: a decision may optimize for one most-likely state. Alternative: compare candidate actions across a declared set of plausible states and expose worst-case failures, trade-offs, and assumptions rather than hiding them in one average.
+
+**437. Decision deferral as an explicit action.** Similarity: the system may treat not choosing as failure. Alternative: include defer, ask, gather evidence, and return a partial answer as explicit candidates with conditions for when each is preferable.
+
+**438. Preference uncertainty separation.** Similarity: uncertainty about what the user wants may be mixed with uncertainty about what will happen. Alternative: maintain separate models for outcome uncertainty and preference uncertainty. Ask a preference question only when it materially changes the decision.
+
+### BH. Identity, reference, and continuity across contexts
+
+**439. Entity resolution with competing hypotheses.** Similarity: matching names or descriptions may produce one immediate identity decision. Alternative: preserve multiple candidate identities with supporting and conflicting evidence until a discriminating fact is available.
+
+**440. Context-bounded aliases.** Similarity: an alias may be treated as globally interchangeable with an entity name. Alternative: scope aliases by speaker, domain, time, and context, and resolve them only when those conditions match.
+
+**441. Referential continuity through role changes.** Similarity: an entity may be treated as different when its role changes. Alternative: maintain stable identity while recording role membership as time-scoped relations, unless evidence indicates a genuinely different entity.
+
+**442. Deictic reference frames.** Similarity: words such as here, there, now, and then may be resolved using one global context. Alternative: bind them to the speaker, utterance time, location frame, and conversational viewpoint that supplied them.
+
+**443. Cross-context identity safeguards.** Similarity: a match in one context may be reused in another without checking. Alternative: require context compatibility and evidence before carrying identity links across conversations, domains, or hypothetical scenarios.
+
+**444. Continuity confidence decay.** Similarity: identity assumptions may persist indefinitely after their evidence becomes stale. Alternative: let continuity confidence depend on time, intervening events, and expected persistence, while preserving the original evidence and avoiding automatic identity replacement.
+
+### BI. Additional candidate architecture combinations
+
+1. **Event-reconstruction engine:** event-primary storage, correction histories, event identity hypotheses, partial state reconstruction, and separate causal relations.
+2. **Blackboard negotiation architecture:** typed shared workspace, peer objections, adaptive hierarchy, global invariants, and deadlock detection.
+3. **Multi-level adaptive reasoner:** linked task-specific representations, abstraction negotiation, detail restoration, and boundary alarms.
+4. **Lexicographic decision engine:** ordered decision priorities, objective versioning, value-of-information checks, robust state comparison, and explicit deferral.
+5. **Contextual identity engine:** competing entity hypotheses, scoped aliases, role continuity, deictic frames, and cross-context safeguards.
+6. **Hybrid distributed event reasoner:** event-sourced state combined with specialist modules that contribute independently traceable interpretations.
+
+### BJ. New architecture tests
+
+1. **Incomplete-event-history test:** return a partial reconstructed state rather than inventing missing transitions.
+2. **Event-correction test:** preserve the original report and distinguish it from a later correction.
+3. **Temporal-versus-causal test:** avoid inferring causation from event order alone.
+4. **Coordination-deadlock test:** detect cyclic waits between specialist modules and identify the blocked dependency set.
+5. **Abstraction-mismatch test:** prevent direct composition of claims whose abstraction levels are incompatible.
+6. **Task-relative-equivalence test:** verify that equivalence for one operation is not incorrectly reused for another.
+7. **Objective-revision test:** stop optimizing a superseded goal while retaining its history.
+8. **Value-of-information test:** request an observation only when it can materially change the decision under the declared criteria.
+9. **Deictic-reference test:** resolve here, now, and that from the correct speaker and utterance context.
+10. **Identity-ambiguity test:** preserve competing entity matches when available evidence cannot distinguish them.
+
+### BK. Unknowns to investigate
+
+- What event identity model can reconcile multiple partial reports without merging distinct occurrences or splitting one occurrence into duplicates?
+- How can distributed specialists negotiate revisions while guaranteeing termination and preserving unresolved disagreement?
+- What formal measure best identifies when moving to a more detailed representation can change a conclusion?
+
+These remain unresolved research questions, not selected architecture decisions.
+
