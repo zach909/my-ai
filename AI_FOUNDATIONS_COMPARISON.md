@@ -1663,3 +1663,107 @@ This pass adds new inference-architecture comparisons, emphasizing how a model c
 
 These remain open research questions, not selected architecture decisions.
 
+## 1R. Thirteenth deep-ML pass: epistemic structure, dialogue state, and adaptive inference
+
+This pass explores additional internal model mechanisms: how an AI represents what an agent knows, repairs misunderstandings, manages concurrent reasoning, detects meaningful change, and handles absence and exceptions. These are inference-architecture proposals, not implementation claims.
+
+### BT. Knowledge, belief, and perspective structure
+
+**475. Agent-indexed knowledge claims.** Similarity: facts may be stored without identifying whose knowledge they describe. Alternative: attach an explicit knower or observer to each epistemic claim, separating what is true from what a particular agent knows, believes, suspects, or has not observed.
+
+**476. Nested belief representations.** Similarity: a model may represent only its own current interpretation. Alternative: support structured claims such as agent A believes that agent B expects proposition P, with explicit nesting depth and uncertainty at each level.
+
+**477. Knowledge versus belief versus assumption.** Similarity: all internally represented propositions may be treated as equally established. Alternative: assign distinct epistemic types: observed, verified, inferred, believed, assumed for a task, hypothetical, and unknown. Operations must respect these types.
+
+**478. Perspective-dependent truth conditions.** Similarity: disagreement may be treated as one person being wrong. Alternative: test whether claims differ because of viewpoint, access, time, role, or definition before classifying them as factual contradictions.
+
+**479. Information-access boundaries.** Similarity: a reasoner may accidentally use information unavailable to the agent being modeled. Alternative: attach access conditions to evidence and enforce them when simulating another agent's beliefs, choices, or statements.
+
+**480. Belief revision by explanatory impact.** Similarity: new evidence may update beliefs only by recency or similarity. Alternative: identify which beliefs depend on the new evidence, revise those dependencies, and preserve unrelated beliefs. Keep the previous belief state available for comparison.
+
+### BU. Dialogue state and cooperative repair
+
+**481. Dialogue acts as typed operations.** Similarity: utterances may be processed only as text with semantic content. Alternative: identify whether a turn asks, answers, corrects, rejects, clarifies, proposes, commits, or changes topic, and apply the corresponding state operation.
+
+**482. Shared-reference negotiation.** Similarity: ambiguous pronouns and names may be resolved by choosing the most likely referent once. Alternative: maintain candidate referents and use dialogue context or a targeted clarification to establish which object both participants mean.
+
+**483. Repair at the smallest failed unit.** Similarity: a misunderstanding may cause the entire conversation interpretation to be rebuilt. Alternative: localize the failure to a word sense, entity, relation, time, constraint, or intention, then repair only that component and its dependents.
+
+**484. Clarification value estimation.** Similarity: a system may ask for clarification whenever uncertainty exists, or never ask. Alternative: estimate whether the answer could materially change the next operation or outcome. Ask only when the expected benefit exceeds the interruption cost.
+
+**485. Conversation commitments and obligations.** Similarity: dialogue history may be treated as a transcript rather than a state of commitments. Alternative: represent promises, accepted tasks, pending questions, rejected proposals, and completion conditions as explicit records with owners and status.
+
+**486. Topic continuity versus topic return.** Similarity: returning to a prior topic may be confused with continuing the current one. Alternative: maintain linked topic threads with their own unresolved questions and state, allowing explicit resumption without merging unrelated context.
+
+### BV. Concurrent inference and shared reasoning
+
+**487. Independent task workspaces.** Similarity: multiple reasoning tasks may share one mutable context. Alternative: give each task a bounded workspace with explicit inputs, outputs, assumptions, and dependencies, reducing accidental cross-contamination.
+
+**488. Shared facts with isolated hypotheses.** Similarity: concurrent tasks may duplicate all information or share every intermediate conclusion. Alternative: share verified source facts while keeping provisional hypotheses task-local until a declared merge condition is met.
+
+**489. Dependency-aware scheduling of reasoning operations.** Similarity: internal operations may run in a fixed sequence or compete for attention without dependency awareness. Alternative: represent operations as a dependency graph and prioritize those that unlock the largest number of blocked downstream steps.
+
+**490. Result merging with provenance.** Similarity: independent reasoning outputs may be combined by voting or concatenation. Alternative: merge claim-level results while preserving each derivation, assumptions, scope, and disagreement. Do not treat repeated copies of one source as independent agreement.
+
+**491. Cancellation and invalidation propagation.** Similarity: when a premise is withdrawn, downstream conclusions may remain active. Alternative: propagate invalidation through the dependency graph, mark affected results stale, and recompute only the necessary branches.
+
+**492. Shared intermediate result contracts.** Similarity: one reasoning component may pass informal text to another. Alternative: define typed result contracts containing the proposition, scope, evidence, uncertainty, dependencies, and permitted uses. Reject malformed or incompatible results.
+
+### BW. Change, anomaly, and exception semantics
+
+**493. Change-point hypotheses.** Similarity: a sequence of observations may be summarized by an average or latest value. Alternative: detect candidate boundaries where the underlying process appears to change, and represent competing explanations for the transition.
+
+**494. Persistent change versus temporary deviation.** Similarity: any unusual observation may be treated as a new normal state. Alternative: distinguish isolated deviation, recurring cycle, temporary regime, and persistent transition using duration, recurrence, and contextual evidence.
+
+**495. Expected absence versus unobserved absence.** Similarity: missing information may be interpreted as evidence that something does not exist. Alternative: distinguish explicitly observed absence, expected-but-unobserved information, unavailable measurement, and information never checked.
+
+**496. Negative evidence with detection conditions.** Similarity: failure to find evidence may automatically count against a claim. Alternative: model whether the search method would likely have detected the evidence if the claim were true. Negative evidence is meaningful only relative to detection capability.
+
+**497. Exception scope and inheritance.** Similarity: exceptions may be stored as isolated corrections or applied too broadly. Alternative: bind each exception to the exact rule, entities, conditions, and validity interval it overrides, with explicit precedence and inheritance behavior.
+
+**498. Rare-case protection.** Similarity: unusual cases may be discarded as noise because they differ from common patterns. Alternative: retain rare cases when they expose a boundary condition, safety-relevant exception, or distinct causal mechanism. Frequency alone does not determine importance.
+
+### BX. Adaptive inference control and introspection
+
+**499. Operation selection by failure signature.** Similarity: the same reasoning procedure may be reused regardless of how a prior attempt failed. Alternative: classify failure as missing evidence, invalid premise, wrong representation, conflicting constraints, faulty operation, or unresolved ambiguity, then select a targeted recovery operation.
+
+**500. Representation adequacy checks.** Similarity: the current internal representation may be assumed suitable for every task. Alternative: test whether it can express the required distinctions, relations, uncertainty, and transformations. If not, convert to a more suitable representation while preserving links to the original.
+
+**501. Inference trace as an inspectable dependency object.** Similarity: an explanation may be generated after the answer without reflecting the actual reasoning. Alternative: maintain a structured record of operations, inputs, outputs, and dependencies during inference, then derive explanations from that record.
+
+**502. Localized confidence rather than global confidence.** Similarity: one confidence value may be attached to an entire answer. Alternative: estimate uncertainty separately for interpretation, evidence, individual claims, transformations, and final implications. Avoid allowing a strong component to conceal a weak one.
+
+**503. Recovery without silent premise invention.** Similarity: a stalled reasoner may fill missing information with a plausible assumption. Alternative: attempt alternate operations, request missing information, or return a bounded partial result. Any assumption must be explicit and removable.
+
+**504. Inference-policy switching with preserved state.** Similarity: a model may be locked into one reasoning style for a whole task. Alternative: switch between symbolic, relational, causal, spatial, temporal, or approximate operations when task requirements change, preserving shared evidence and recording each representation conversion.
+
+### BY. Additional candidate architecture combinations
+
+1. **Epistemic-perspective engine:** represents agent-indexed knowledge, nested beliefs, information-access boundaries, and belief revision with dependency tracking.
+2. **Dialogue-state machine with semantic repair:** treats turns as typed state operations, maintains shared references and commitments, and repairs the smallest failed interpretation unit.
+3. **Concurrent workspace reasoner:** isolates task hypotheses, shares verified facts, schedules operations by dependencies, and merges results with provenance.
+4. **Change-and-exception model:** represents change points, temporary regimes, observed absence, detection limits, and scoped rule exceptions.
+5. **Inspectable adaptive reasoner:** selects recovery operations from failure signatures, checks representation adequacy, and records inference dependencies as they occur.
+6. **Typed multi-strategy inference mesh:** switches among specialized reasoning operations while preserving evidence, uncertainty, scope, and conversion history.
+
+### BZ. New architecture tests
+
+1. **Nested-belief test:** distinguish what the system knows from what one agent believes another agent knows.
+2. **Access-boundary test:** prevent a simulated agent from using evidence that was unavailable to that agent.
+3. **Dialogue-repair test:** correct an ambiguous referent without unnecessarily rewriting unrelated conversation state.
+4. **Clarification-value test:** ask a question when its answer changes the decision, and avoid interruption when it does not.
+5. **Concurrent-isolation test:** ensure provisional hypotheses in one task do not leak into another task's conclusions.
+6. **Invalidation-propagation test:** withdraw a premise and identify every dependent conclusion that must be reconsidered.
+7. **Negative-evidence test:** distinguish a meaningful failed search from a search method incapable of detecting the target.
+8. **Exception-scope test:** apply an exception only to the rule, entity, condition, and interval it actually governs.
+9. **Failure-recovery test:** choose a different operation after a representation or premise failure rather than repeating the same failed procedure.
+10. **Trace-faithfulness test:** verify that an explanation is supported by the actual recorded inference dependencies.
+
+### CA. Unknowns to investigate
+
+- How should nested beliefs be bounded so that an AI can model other agents' perspectives without uncontrolled recursive expansion?
+- What is the most reliable way to estimate whether missing evidence is genuinely negative evidence, given an imperfect detection process?
+- How can concurrent reasoning share useful intermediate results without allowing correlated assumptions or shared errors to masquerade as independent confirmation?
+
+These remain open research questions, not selected architecture decisions.
+
