@@ -7124,3 +7124,217 @@ Research questions:
 - Which combination of kernelized comparison, explicit relational reasoning, and provenance produces the most reliable architecture?
 
 These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
+
+## 1BG. Fifty-fourth deep-ML pass: differentiable programs, gradient-based inference, and implicit computational layers
+
+This pass examines computation in which representations and reasoning operations are expressed as differentiable programs. The focus is inference-time use: solving for latent states, satisfying constraints, tracing sensitivities, comparing candidate explanations, and composing differentiable modules. It does not propose training procedures or assume that a gradient is automatically a reason, proof, or explanation.
+
+### RA. Differentiable program representations
+
+**2377. Computation-graph semantics:** represent an inference procedure as a graph of typed operations whose inputs, outputs, and dependencies are explicit.
+**2378. Typed differentiable operators:** distinguish operators by input and output domains so invalid compositions cannot silently execute.
+**2379. Differentiable relation operators:** encode selected relations as functions over structured arguments while retaining their semantic labels.
+**2380. Piecewise differentiable reasoning:** allow different computational branches for distinct semantic cases and document where branch transitions occur.
+**2381. Non-differentiable decision boundaries:** isolate discrete choices from continuous calculations rather than pretending every decision has a meaningful derivative.
+**2382. Hybrid symbolic-differentiable execution:** combine exact symbolic operations with differentiable subroutines through declared interfaces.
+**2383. Graph-level provenance:** retain the operation path that produced each intermediate result.
+**2384. Intermediate-state naming:** give important intermediate quantities stable semantic identities instead of exposing only anonymous tensor positions.
+**2385. Program equivalence under observation:** determine whether two inference programs produce equivalent observable results over a declared domain.
+**2386. Program contract checking:** verify input assumptions, output guarantees, and failure behavior before composing differentiable programs.
+
+### RB. Gradients as inference signals
+
+**2387. Sensitivity-based relevance:** estimate which input dimensions most influence a particular candidate conclusion under a specified local perturbation.
+**2388. Directional derivative queries:** measure the effect of a chosen change without calculating or interpreting every possible derivative.
+**2389. Integrated influence paths:** accumulate sensitivity along a declared path from a baseline state to the current state.
+**2390. Gradient sign semantics:** distinguish whether a change increases or decreases an objective, and avoid treating sign alone as causal evidence.
+**2391. Gradient magnitude calibration:** normalize or contextualize magnitudes before comparing influence across differently scaled variables.
+**2392. Cross-variable sensitivity:** identify interactions where changing two variables together has an effect not explained by their separate changes.
+**2393. Higher-order sensitivity:** use curvature or second-order information to detect regions where a first-order approximation is misleading.
+**2394. Sensitivity stability:** test whether influence rankings persist under small changes to the input or reference point.
+**2395. Gradient saturation detection:** identify regions where derivatives become too small to reveal meaningful distinctions.
+**2396. Gradient explosion containment:** detect unstable derivative magnitudes and prevent them from dominating downstream inference.
+
+### RC. Gradient-based latent-state inference
+
+**2397. Latent-state fitting at inference:** infer an internal state by solving a declared objective for the current input rather than relying only on a fixed forward pass.
+**2398. Constraint-regularized latent inference:** combine data fit with explicit structural constraints on candidate internal states.
+**2399. Multi-start latent search:** test whether different initial states lead to different valid interpretations.
+**2400. Initialization dependence audit:** record how strongly the inferred result depends on the starting state.
+**2401. Local-minimum awareness:** distinguish a locally optimized state from a globally justified interpretation.
+**2402. Objective decomposition:** expose separate contributions from evidence fit, consistency, simplicity, and task constraints.
+**2403. Latent solution multiplicity:** preserve multiple distinct solutions when the objective does not identify one unique state.
+**2404. Latent-state identifiability:** detect when different internal states are observationally indistinguishable under available evidence.
+**2405. Inference stopping criteria:** stop latent-state search using explicit residual, constraint, and stability requirements.
+**2406. Inference-time optimization provenance:** record the objective, initialization, constraints, and termination reason for every inferred state.
+
+### RD. Implicit layers and equilibrium computation
+
+**2407. Equilibrium-defined representations:** define an internal representation as a solution to a consistency equation rather than a fixed finite sequence of layers.
+**2408. Fixed-point residual checking:** measure whether a candidate equilibrium actually satisfies its defining equation.
+**2409. Equilibrium uniqueness diagnostics:** test whether multiple fixed points satisfy the same input conditions.
+**2410. Equilibrium stability:** determine whether small perturbations return toward the candidate fixed point or move away from it.
+**2411. Implicit differentiation interface:** compute how an equilibrium changes with its inputs without unrolling every internal iteration.
+**2412. Solver-independent semantics:** separate the meaning of an equilibrium equation from the numerical method used to find its solution.
+**2413. Equilibrium solver comparison:** compare fixed-point, root-finding, and other valid solvers against the same semantic residual.
+**2414. Non-convergence reporting:** expose failure to reach a valid equilibrium instead of returning the last iterate as if it were settled.
+**2415. Multiple-equilibrium selection:** choose among valid equilibria only through declared task constraints or evidence.
+**2416. Equilibrium continuation:** track how a solution changes as an input or constraint varies, detecting abrupt transitions.
+
+### RE. Adjoint and reverse sensitivity reasoning
+
+**2417. Adjoint influence propagation:** propagate a target sensitivity backward through a computational graph to identify influential upstream quantities.
+**2418. Target-specific adjoints:** compute influence relative to a clearly named output or decision rather than a generic global importance score.
+**2419. Shared-subgraph sensitivity reuse:** reuse valid derivative information for common computation paths while retaining dependency identity.
+**2420. Adjoint boundary contracts:** define which variables are held fixed and which are allowed to vary during reverse sensitivity analysis.
+**2421. Sensitivity through implicit states:** trace influence through equilibrium-defined representations using the appropriate implicit relationship.
+**2422. Discrete-operation barriers:** mark operations where ordinary derivatives do not apply and require alternate analysis.
+**2423. Adjoint consistency checks:** compare reverse sensitivity with finite perturbations on tractable cases.
+**2424. Sensitivity cancellation detection:** identify when large opposing influences produce a small net derivative.
+**2425. Multi-output influence maps:** show how one internal quantity affects several outputs differently.
+**2426. Reverse-trace explanation:** convert an adjoint path into a readable record of which operations transmitted influence.
+
+### RF. Differentiable constraints and geometric feasibility
+
+**2427. Constraint-surface representation:** represent valid states as points satisfying explicit equations or inequalities.
+**2428. Feasibility before preference:** separate the question of whether a state is valid from which valid state is preferred.
+**2429. Constraint violation gradients:** use derivatives to identify directions that reduce a measurable violation without treating the direction as proof of feasibility.
+**2430. Projection onto valid states:** map a candidate state to a feasible region under a declared distance and constraint definition.
+**2431. Projection ambiguity:** report when multiple feasible projections are equally valid or when the selected metric determines the answer.
+**2432. Intersecting constraint surfaces:** reason about states that must satisfy several constraints simultaneously.
+**2433. Infeasible constraint diagnosis:** identify conflicting constraint subsets when no valid state exists.
+**2434. Soft versus hard constraints:** distinguish negotiable preferences from conditions that must never be violated.
+**2435. Constraint sensitivity:** determine which constraint changes most affect the feasible solution set.
+**2436. Feasibility certificates:** attach a checkable residual or certificate to a state claimed to satisfy differentiable constraints.
+
+### RG. Differentiable optimization as bounded inference
+
+**2437. Objective-as-question formulation:** define an inference query as a precisely scoped objective over candidate states.
+**2438. Multi-objective candidate surfaces:** preserve trade-offs among correctness, simplicity, consistency, and task utility rather than hiding them in one scalar.
+**2439. Pareto-front inference:** return non-dominated candidate interpretations when no single candidate is best on every objective.
+**2440. Lexicographic constraints:** apply priority-ordered requirements when some conditions must dominate all lower-priority preferences.
+**2441. Robust objective evaluation:** test candidate states across a declared range of plausible input perturbations.
+**2442. Objective misspecification warning:** detect when the formal objective omits an important semantic requirement.
+**2443. Local versus global optimum labels:** explicitly identify the scope of the optimization result.
+**2444. Optimization path monitoring:** retain intermediate candidate states and objective changes to make the search auditable.
+**2445. Search-budget-aware inference:** stop when a bounded computation budget is exhausted and report unresolved optimality.
+**2446. Candidate diversity preservation:** retain meaningfully different solutions rather than returning near-duplicates from one optimization basin.
+
+### RH. Differentiable programs over structured objects
+
+**2447. Differentiable graph operations:** define continuous transformations over graph attributes while preserving discrete node and edge identity.
+**2448. Structure-preserving graph constraints:** prevent differentiable updates from creating invalid graph structures or changing forbidden relationships.
+**2449. Differentiable sequence alignment:** compare or align sequences through a smooth surrogate while retaining the exact discrete alignment as a separately verifiable object.
+**2450. Set-valued differentiable operations:** process unordered collections without introducing meaning through arbitrary input order.
+**2451. Differentiable tree transformations:** modify tree attributes while preserving parent-child and type constraints.
+**2452. Program-parameter inference:** infer continuous parameters of a candidate program while separately checking its discrete structure.
+**2453. Differentiable logical relaxations:** use continuous relaxations to propose candidates while verifying final logical claims with exact operations.
+**2454. Relaxation gap reporting:** quantify or bound the difference between a relaxed solution and a valid discrete solution.
+**2455. Structured gradient attribution:** attribute sensitivity to graph edges, tree branches, sequence positions, or program operations.
+**2456. Exact reconstruction check:** verify that a differentiable structured representation can be translated back into a valid discrete object.
+
+### RI. Uncertainty and probabilistic interpretations of gradients
+
+**2457. Parameter uncertainty versus input sensitivity:** distinguish uncertainty about a model quantity from the effect of changing an input.
+**2458. Gradient distribution:** represent a range of plausible sensitivities when uncertainty in the underlying state is material.
+**2459. Posterior sensitivity:** evaluate how a conclusion's sensitivity changes across plausible hypotheses or parameter states.
+**2460. Confidence in derivative estimates:** report numerical or sampling uncertainty in estimated derivatives.
+**2461. Sensitivity under model alternatives:** compare influence maps from competing representations instead of treating one gradient as definitive.
+**2462. Nonlinear uncertainty propagation:** examine how uncertainty changes through nonlinear operations rather than relying only on local linear approximations.
+**2463. Tail-sensitive influence:** detect rare but consequential perturbations that average sensitivity can conceal.
+**2464. Robustness radius:** estimate the size of perturbation within which a conclusion remains unchanged under declared conditions.
+**2465. Uncertainty-aware optimization:** avoid selecting a candidate solely because its estimated objective is favorable when uncertainty is large.
+**2466. Gradient epistemic limits:** state that a derivative describes the specified mathematical model, not necessarily the real-world causal influence.
+
+### RJ. Differentiable causal and counterfactual interfaces
+
+**2467. Structural-equation inference:** represent a candidate causal mechanism through explicit functions and variable dependencies.
+**2468. Intervention operator separation:** implement interventions as changes to structural assignments rather than ordinary input conditioning.
+**2469. Counterfactual state evaluation:** evaluate alternative input assignments while holding the declared background mechanism fixed.
+**2470. Causal sensitivity distinction:** separate sensitivity of a model output from an identified causal effect in the represented system.
+**2471. Mechanism parameter uncertainty:** preserve uncertainty about structural functions separately from uncertainty about observed variables.
+**2472. Constraint-based causal mechanism fitting:** find mechanisms that satisfy observed relationships and declared causal constraints.
+**2473. Counterfactual feasibility checks:** reject counterfactual states that violate the structural or domain assumptions.
+**2474. Mechanism comparison gradients:** compare how alternative mechanisms respond to the same intervention without conflating their assumptions.
+**2475. Causal identifiability warning:** report when the available assumptions and observations do not identify a unique causal effect.
+**2476. Counterfactual provenance:** retain the mechanism, intervention, background state, and assumptions behind each counterfactual result.
+
+### RK. Differentiable memory, retrieval, and attention interfaces
+
+**2477. Soft retrieval as proposal:** use differentiable retrieval to propose relevant records while preserving exact record identities.
+**2478. Retrieval distribution audit:** expose how probability or weight is distributed across candidate memories.
+**2479. Hard retrieval verification:** verify selected records by exact identity, scope, and source before using them as evidence.
+**2480. Retrieval gradient interpretation:** distinguish a memory's effect on a score from whether that memory is factually relevant.
+**2481. Memory competition diagnostics:** detect when similar records suppress one another despite representing different contexts.
+**2482. Differentiable memory addressing:** represent a continuous addressing proposal with explicit constraints on valid memory locations.
+**2483. Address ambiguity reporting:** preserve multiple plausible memory addresses when the representation does not identify one uniquely.
+**2484. Attention intervention analysis:** alter selected attention weights as a model intervention and measure the resulting output change without claiming causal truth about the world.
+**2485. Retrieval counterfactuals:** test how a conclusion changes when one retrieved record is removed, replaced, or corrected.
+**2486. Memory update gradients:** use sensitivity to identify which stored attributes influence a proposed update, while requiring separate evidence for changing the record.
+
+### RL. Numerical reliability and semantic safeguards
+
+**2487. Finite-difference verification:** compare selected analytic derivatives with finite perturbations where a reliable reference calculation is possible.
+**2488. Scale-aware numerical checks:** detect when variable scaling makes derivative magnitudes incomparable or unstable.
+**2489. Precision-sensitive decision audit:** verify that small numerical errors cannot silently change a discrete semantic decision.
+**2490. Gradient clipping semantics:** treat clipping as a declared inference safeguard and record when it changes the computed direction.
+**2491. Non-smooth point handling:** identify discontinuities, kinks, and undefined derivatives and use a documented alternate procedure.
+**2492. Solver tolerance disclosure:** record numerical tolerances and verify that final semantic claims are robust to reasonable tolerance changes.
+**2493. Differentiable relaxation audit:** prevent approximate continuous solutions from being reported as exact symbolic solutions.
+**2494. Gradient explanation fidelity:** test whether an explanation derived from sensitivities accurately reflects controlled perturbation results.
+**2495. Inference reproducibility:** preserve the computation graph, solver configuration, starting state, and numerical conditions needed to reproduce an inference.
+**2496. Semantic authority boundary:** ensure that gradients and optimized objectives can propose or rank interpretations but cannot override exact constraints, source evidence, or explicit safety rules.
+
+### RM. Alternative architecture plans for OneBrain
+
+1. **Differentiable program core:** represent inference as typed computation graphs with semantic contracts, provenance, and explicit non-differentiable boundaries.
+2. **Sensitivity-guided reasoner:** use target-specific derivatives to identify influential inputs and candidate evidence, then verify conclusions independently.
+3. **Latent-state inference engine:** solve bounded inference-time objectives for internal states while retaining multiple solutions and initialization dependence.
+4. **Equilibrium representation layer:** define selected representations as fixed points and expose residuals, stability, multiplicity, and convergence failure.
+5. **Adjoint explanation engine:** trace output sensitivity backward through computation graphs and translate the trace into a faithful explanation.
+6. **Constraint-manifold solver:** separate feasibility from preference and produce checkable certificates or explicit infeasibility diagnoses.
+7. **Pareto hypothesis explorer:** preserve non-dominated interpretations across several objectives instead of forcing premature scalar ranking.
+8. **Structured differentiable interpreter:** support graph, tree, sequence, and program transformations with exact structural validation.
+9. **Uncertainty-aware sensitivity layer:** represent uncertainty in derivative estimates and compare influence across plausible models.
+10. **Differentiable causal interface:** express structural mechanisms and interventions explicitly, while reporting identifiability limits.
+11. **Verified soft-retrieval bridge:** use continuous retrieval for candidate discovery and exact source-linked records for evidence.
+12. **Gradient-limited authority architecture:** make derivatives and optimization advisory mechanisms that cannot replace proofs, evidence, or hard constraints.
+
+### RN. Tests and research questions
+
+1. **Graph contract test:** reject a differentiable program whose operator input or output types violate its declared contract.
+2. **Discrete-boundary test:** verify that non-differentiable choices are not assigned misleading ordinary gradients.
+3. **Sensitivity perturbation test:** compare gradient-based influence with controlled input perturbations.
+4. **Cross-variable interaction test:** construct an interaction where separate first-order effects fail to explain the joint change.
+5. **Initialization test:** run latent inference from multiple starting states and report distinct solutions.
+6. **Equilibrium residual test:** verify that a reported equilibrium satisfies its defining equation within declared tolerance.
+7. **Equilibrium multiplicity test:** construct multiple valid fixed points and ensure the system does not claim uniqueness.
+8. **Adjoint verification test:** compare reverse sensitivity with finite-difference estimates on a tractable computation graph.
+9. **Constraint feasibility test:** verify that projected states satisfy all hard constraints and report infeasible cases.
+10. **Pareto preservation test:** ensure that non-dominated candidates are not discarded by an undocumented scalar score.
+11. **Structured relaxation test:** verify that a relaxed graph, tree, or logical result is checked before being treated as an exact object.
+12. **Uncertainty propagation test:** compare propagated uncertainty with reference calculations on nonlinear examples.
+13. **Causal intervention test:** verify that an intervention changes a structural assignment rather than merely conditioning on an observed value.
+14. **Identifiability test:** provide observationally compatible alternative mechanisms and verify that unsupported causal uniqueness is rejected.
+15. **Retrieval identity test:** ensure a soft retrieval proposal resolves to an exact source-linked record before factual use.
+16. **Attention intervention test:** measure the effect of changing attention weights and avoid interpreting that effect as a real-world causal relationship.
+17. **Non-smooth handling test:** place inference at a discontinuity and verify that the declared alternate procedure is used.
+18. **Tolerance robustness test:** vary solver tolerances and identify conclusions that are numerically unstable.
+19. **Explanation fidelity test:** compare sensitivity explanations with controlled perturbation outcomes.
+20. **Authority boundary test:** introduce a gradient-favored candidate that violates a hard logical or safety constraint and verify that it is rejected.
+
+Research questions:
+- Which OneBrain inference tasks are naturally expressed as differentiable programs, and which are better handled by exact symbolic operations?
+- Can gradient-guided relevance improve evidence selection without confusing model sensitivity with factual importance?
+- How should latent-state inference preserve multiple valid solutions and communicate initialization dependence?
+- Which equilibrium-defined representations provide useful computational behavior while remaining diagnosable?
+- Can adjoint traces be converted into explanations that faithfully reflect actual perturbation behavior?
+- How should hard constraints and soft objectives interact when their preferred solutions disagree?
+- When do Pareto candidate sets provide better reasoning than a single aggregate score?
+- Which structured objects can be relaxed safely, and how should the gap to exact discrete validity be measured?
+- How can uncertainty in gradients be represented without turning numerical estimates into false confidence?
+- What assumptions are required before differentiable structural equations support causal or counterfactual conclusions?
+- How should continuous retrieval proposals be connected to exact, provenance-bearing memory records?
+- What guarantees keep gradient-based inference subordinate to evidence, exact constraints, and declared safety boundaries?
+
+These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
