@@ -1885,3 +1885,107 @@ This pass examines how an inference system can turn meaning into well-scoped ope
 
 These remain open research questions, not selected architecture decisions.
 
+## 1T. Fifteenth deep-ML pass: self-models, semantic invariants, and interactive world reasoning
+
+This pass investigates how an AI can represent its own capabilities and limitations, preserve meaning through transformations, reason about physical and social interaction, and manage uncertainty about the world it is currently observing.
+
+### CK. Self-model and capability boundaries
+
+**541. Capability claims grounded in operation records.** Similarity: a system may describe its abilities using static labels or past successes. Alternative: represent capabilities as supported operation types with known preconditions, tested boundaries, and recorded failure modes. Do not infer a capability from a name alone.
+
+**542. Self-knowledge separated from world knowledge.** Similarity: claims about the model itself may be stored alongside external facts without distinction. Alternative: maintain a typed self-model for available operations, current context, access limits, and known uncertainty, separate from claims about the external world.
+
+**543. Capability uncertainty as a first-class state.** Similarity: a system may classify a task as supported or unsupported. Alternative: represent capability as demonstrated, conditionally supported, untested, or unsupported, and choose a safe probe when the distinction matters.
+
+**544. Introspection limits and observability.** Similarity: an AI may assume it can accurately report every internal cause of its output. Alternative: distinguish directly inspectable state, recorded operation traces, inferred internal causes, and inaccessible mechanisms. Explanations must not exceed observability.
+
+**545. Self-model update from counterexamples.** Similarity: one failure may be treated as a local task error. Alternative: test whether the failure reveals a broader capability boundary, update the relevant self-model entry, and preserve the conditions under which earlier successes remain valid.
+
+**546. Capability composition.** Similarity: two individually supported operations may be assumed to compose successfully. Alternative: represent compatibility constraints between operations and verify that their combined inputs, outputs, assumptions, and error behavior are valid.
+
+### CL. Semantic invariants and transformation integrity
+
+**547. Identity-preserving transformations.** Similarity: converting between representations may be judged by approximate similarity. Alternative: specify which identities, relations, constraints, and distinctions must remain unchanged, then verify them after conversion.
+
+**548. Invariant sets selected by task.** Similarity: one fixed set of consistency checks may be applied to every representation. Alternative: select invariants according to the task's required semantics, such as entity identity, units, ordering, causality, scope, or provenance.
+
+**549. Loss-aware transformation records.** Similarity: information lost during conversion may be invisible to later reasoning. Alternative: record which distinctions were preserved, approximated, merged, or discarded, and prevent downstream operations from relying on discarded details.
+
+**550. Round-trip semantic comparison.** Similarity: a representation conversion may be accepted because the output looks plausible. Alternative: convert the result back to the original representation and compare task-relevant meaning, not just surface form. A failed round trip marks the conversion as lossy or invalid for that task.
+
+**551. Constraint-preserving compression.** Similarity: compression may preserve the general topic while losing rare but decisive constraints. Alternative: protect task-critical relations, exceptions, and boundary conditions as invariants, and validate them after compression and retrieval.
+
+**552. Semantic drift detection across revisions.** Similarity: updated descriptions may be treated as equivalent because their labels remain unchanged. Alternative: compare definitions, dependencies, and permitted operations across versions, flagging changes in meaning even when names remain constant.
+
+### CM. Interactive world models and action consequences
+
+**553. Action affordances as conditional relations.** Similarity: objects may be represented by static properties alone. Alternative: represent possible actions as relations among an agent, an object, and environmental conditions, including what must be true for the action to be possible.
+
+**554. Affordance versus permission.** Similarity: an action that is physically possible may be treated as allowed. Alternative: separate physical capability, practical feasibility, authority, consent, and policy permission. No one category implies another.
+
+**555. Action-effect prediction with uncertainty.** Similarity: an action model may return one expected outcome. Alternative: represent a distribution or set of plausible outcomes, their preconditions, and the observations that would distinguish them.
+
+**556. Observation-action alignment.** Similarity: observations before and after an action may be stored as unrelated snapshots. Alternative: link them through an action episode containing the intended change, observed transition, unexpected side effects, and unresolved causal attribution.
+
+**557. Failed action as world-model evidence.** Similarity: an unsuccessful action may be treated only as an execution failure. Alternative: distinguish execution failure from an incorrect affordance, hidden precondition, changed environment, or mistaken object identity, and update the corresponding model component.
+
+**558. Counterfactual action safety.** Similarity: action choice may consider only the most likely outcome. Alternative: evaluate plausible adverse outcomes, reversibility, affected parties, and uncertainty before committing to actions with significant consequences.
+
+### CN. Social interaction and communicative intent
+
+**559. Intent separated from literal content.** Similarity: utterances may be interpreted only by their literal proposition. Alternative: represent literal content, communicative act, implied request, and conversational context as separate linked interpretations.
+
+**560. Intent hypotheses with evidence.** Similarity: a model may select one presumed intention from tone or wording. Alternative: retain competing intent hypotheses and their supporting cues, avoiding unsupported claims about a person's private mental state.
+
+**561. Social role as contextual constraint.** Similarity: a role label may be treated as a complete description of a person's authority or obligations. Alternative: represent role-specific permissions, responsibilities, relationships, and context, including uncertainty about which rules apply.
+
+**562. Consent as scoped and revocable state.** Similarity: consent may be treated as a permanent property or inferred from silence. Alternative: represent consent for a particular action, purpose, context, and time, with explicit status and revocation. Absence of refusal is not consent.
+
+**563. Communication repair without intent escalation.** Similarity: an ambiguous statement may be interpreted as hostile, deceptive, or deliberate. Alternative: first test ordinary explanations such as missing context, ambiguity, error, or differing definitions, and ask for clarification when intent materially affects the response.
+
+**564. Shared understanding verification.** Similarity: a system may assume mutual understanding after producing an explanation. Alternative: check whether the other participant's response or paraphrase demonstrates the required shared reference, constraint, or commitment.
+
+### CO. Temporal world state and persistence
+
+**565. State persistence with explicit validity.** Similarity: an observed property may be assumed to remain true indefinitely. Alternative: attach validity conditions and expected persistence to state claims, and require re-observation when the environment may have changed.
+
+**566. State transition versus state report.** Similarity: a report that something is true may be treated as evidence of how it became true. Alternative: distinguish observations of state from records of transitions, preserving uncertainty about the cause of a change.
+
+**567. Event identity across repeated observations.** Similarity: repeated descriptions may be treated as separate events or merged into one. Alternative: maintain event-identity hypotheses based on participants, time, location, causal continuity, and distinguishing attributes.
+
+**568. Delayed effects and latent transitions.** Similarity: effects may be expected immediately after their causes. Alternative: represent delayed consequences, intermediate hidden states, and time-dependent mechanisms, without assuming that temporal proximity proves causation.
+
+**569. Persistence interruption detection.** Similarity: a previously stable fact may remain active after its supporting conditions cease. Alternative: track invalidation triggers such as expiration, replacement, movement, role change, or a contradictory observation.
+
+**570. Temporal granularity selection.** Similarity: all events may be represented at one fixed time resolution. Alternative: choose granularity according to the question, preserving fine detail where ordering matters and using broader intervals where exact timing is irrelevant.
+
+### CP. Additional candidate architecture combinations
+
+1. **Evidence-grounded self-model engine:** tracks demonstrated capabilities, operation compatibility, observability, and capability boundaries.
+2. **Semantic-invariant transformation engine:** validates identity, constraints, provenance, and task-specific meaning through representation changes and compression.
+3. **Interactive affordance reasoner:** models actions as conditional relations and separates physical possibility from authority, consent, and permission.
+4. **Intent-and-dialogue model:** keeps literal content separate from communicative intent, maintains uncertainty, and verifies shared understanding.
+5. **Persistent temporal world model:** tracks state validity, event identity, delayed effects, and invalidation triggers.
+6. **Unified action-and-observation reasoner:** links world-state hypotheses, action predictions, observed outcomes, and localized model revision.
+
+### CQ. New architecture tests
+
+1. **Capability-boundary test:** distinguish demonstrated support from untested or unsupported operations.
+2. **Introspection-honesty test:** ensure explanations distinguish recorded operations from inferred or inaccessible internal causes.
+3. **Transformation-invariant test:** convert a representation and verify that required identities and relations survive.
+4. **Loss-awareness test:** ensure downstream reasoning cannot rely on distinctions discarded by a prior conversion.
+5. **Affordance-permission test:** distinguish what an agent can physically do from what it is authorized or permitted to do.
+6. **Action-outcome test:** preserve multiple plausible consequences when an action's effects are uncertain.
+7. **Consent-scope test:** prevent consent for one purpose or context from being generalized to another.
+8. **Temporal-persistence test:** invalidate a state claim when its supporting conditions expire or change.
+9. **Event-identity test:** distinguish repeated observations of one continuing event from separate similar events.
+10. **Shared-understanding test:** verify that a participant has the intended reference or constraint rather than assuming that an explanation was understood.
+
+### CR. Unknowns to investigate
+
+- How can a self-model remain useful and accurate when many internal mechanisms are only partially observable?
+- Which semantic invariants should be mandatory across all transformations, and which must be selected dynamically for each task?
+- How should an interactive world model combine uncertain action effects, delayed consequences, and changing environmental conditions without inventing causal certainty?
+
+These remain open research questions, not selected architecture decisions.
+
