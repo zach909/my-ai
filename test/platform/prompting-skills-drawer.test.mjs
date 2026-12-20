@@ -14,6 +14,7 @@ test('chat header provides the searchable prompting skills store and date-aware 
   assert.match(page.text, /Search the Skill Store/, 'the drawer has a store search field');
   assert.match(page.text, /nc-seasonal-skills/, 'date-aware icons are placed in the header');
   assert.match(page.text, /Random personality/, 'a random personality action is available');
+  assert.match(page.text, /Year in Review/, 'a year-aware prompt appears around New Year');
   assert.match(page.text, /promptContext/, 'activated skill instructions are added to chat context');
   assert.match(page.text, /scheduleDateRefresh/, 'date-aware icons refresh after local midnight');
 });
