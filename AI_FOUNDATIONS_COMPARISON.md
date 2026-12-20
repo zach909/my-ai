@@ -3217,3 +3217,120 @@ This pass explores inference structures for interacting decision-makers, executa
 
 These remain open research questions, not selected architecture decisions.
 
+## 1AF. Twenty-seventh deep-ML pass: dependent meaning, order structures, recursion, and semantic change
+
+This pass examines model architectures that represent meaning through type dependencies, ordered information states, recursive definitions, and explicit changes to the concepts used by inference. The focus remains on internal representation and inference-time operations, not training, datasets, hardware, or deployment.
+
+### GI. Dependent types and proof-relevant meaning
+
+**961. Values indexed by their guarantees.** Similarity: a value may be stored separately from statements about what is known to hold for it. Alternative: represent a value together with a type indexed by verified properties, so operations can require the guarantees they actually depend on.
+
+**962. Proof-relevant distinctions.** Similarity: two claims with the same conclusion may be collapsed as duplicates. Alternative: retain the distinct evidence or derivation objects that establish the conclusion when their provenance affects what later operations are allowed to do.
+
+**963. Refinement types for inferred entities.** Similarity: an entity may receive a broad type even after enough evidence supports narrower constraints. Alternative: refine its type as constraints are established, while retaining the conditions under which each refinement is valid.
+
+**964. Dependent operation signatures.** Similarity: an operation may accept any object of a broad category and validate details afterward. Alternative: define its input and output types in terms of the actual input properties, making invalid combinations unrepresentable within the operation's declared semantics.
+
+**965. Existential information hiding.** Similarity: an object may expose every internal detail to every reasoning component. Alternative: expose an abstract interface that guarantees certain properties while hiding the representation details that are irrelevant or unavailable to the caller.
+
+**966. Proof erasure versus proof retention.** Similarity: verification evidence may always be retained or always discarded after a result is accepted. Alternative: erase derivations when only the result matters, but retain proof objects when future reasoning must inspect assumptions, trust boundaries, or derivation structure.
+
+### GJ. Order structures and information refinement
+
+**967. Information states as a partial order.** Similarity: knowledge states may be compared by a single confidence score. Alternative: order states by information refinement, allowing two states to be incomparable when each contains distinctions or facts absent from the other.
+
+**968. Monotone inference operators.** Similarity: an inference step may arbitrarily replace its input state. Alternative: characterize operators by whether adding compatible information preserves or strengthens their conclusions, and isolate operations that intentionally retract or revise beliefs.
+
+**969. Least and greatest fixed-point meanings.** Similarity: recursive definitions may be resolved by stopping when a repeated value appears. Alternative: define recursive semantics through least or greatest fixed points, distinguishing properties established by finite evidence from properties sustained by potentially infinite behavior.
+
+**970. Lattice joins with conflict preservation.** Similarity: combining two knowledge states may overwrite one with the other or force a single consensus. Alternative: use a join operation that preserves both contributions and records conflict when the information order does not justify choosing one.
+
+**971. Widening versus lossless refinement.** Similarity: an inference engine may keep expanding detail until it becomes intractable, or simplify without recording what was lost. Alternative: use explicit widening operations that guarantee a tractable over-approximation and label the distinctions that were sacrificed.
+
+**972. Abstract interpretation with concrete witnesses.** Similarity: an abstract conclusion may be treated as if it described one exact real state. Alternative: attach the set or conditions of concrete states represented by the abstraction, and retrieve witnesses when a decision requires more precision.
+
+### GK. Recursive definitions and infinite structures
+
+**973. Inductive versus coinductive meaning.** Similarity: all recursively defined structures may be interpreted by the same termination-based rule. Alternative: use inductive semantics for objects justified by finite construction and coinductive semantics for behaviors justified by ongoing observation or productive continuation.
+
+**974. Productive recursion.** Similarity: a recursive process may be accepted because it eventually returns a result in tested cases. Alternative: require each recursive step to produce observable structure or make measurable progress, preventing an apparently valid definition from hiding an unproductive loop.
+
+**975. Guarded self-reference.** Similarity: every self-reference may be rejected as circular. Alternative: distinguish guarded recursion, where each reference is protected by a meaningful constructor or delay, from unguarded circular definitions that provide no independent semantic content.
+
+**976. Recursive queries over cyclic knowledge.** Similarity: graph traversal may stop at any previously visited node. Alternative: interpret cyclic recursive queries using explicit semantics for reachability, repeated paths, and fixed-point accumulation, so cycle detection does not accidentally discard valid results.
+
+**977. Infinite behavior through finite observations.** Similarity: an ongoing process may be summarized from one finite snapshot. Alternative: represent observable prefixes and continuation constraints, distinguishing what has already happened from what the process is guaranteed or merely able to do next.
+
+**978. Termination, divergence, and partial results.** Similarity: an operation may return either an answer or an error. Alternative: represent successful completion, divergence, and meaningful partial progress as distinct outcomes, allowing downstream reasoning to use partial results without mistaking them for completion.
+
+### GL. Multi-valued semantics and controlled inconsistency
+
+**979. Truth status beyond true and false.** Similarity: every proposition may be forced into a binary truth value. Alternative: represent states such as unknown, inconsistent, or not applicable separately, with explicit rules for how each status affects inference.
+
+**980. Local paraconsistent reasoning.** Similarity: one contradiction may invalidate an entire knowledge base or be silently resolved. Alternative: contain inconsistent premises locally so unrelated conclusions remain usable while dependent conclusions carry the conflict.
+
+**981. Evidence for both polarities.** Similarity: positive and negative evidence may compete for one confidence score. Alternative: track support for a proposition and support for its negation independently, preserving the difference between lack of evidence and evidence on both sides.
+
+**982. Designated truth for task-specific logic.** Similarity: every reasoning task may use one universal definition of an acceptable conclusion. Alternative: declare which truth statuses count as designated for a particular operation, while keeping the underlying status distinctions intact.
+
+**983. Undefinedness versus contradiction.** Similarity: a failed predicate evaluation may be treated as false or inconsistent. Alternative: distinguish missing domain, undefined operation, contradictory evidence, and ordinary falsity so each can trigger the appropriate repair.
+
+**984. Logic boundaries between components.** Similarity: specialist components may exchange conclusions without declaring their logical assumptions. Alternative: label the logic and truth-status semantics of each component, requiring explicit translation rules when conclusions cross between them.
+
+### GM. Semantic evolution and compatibility
+
+**985. Concept versions with explicit lineage.** Similarity: a changed definition may overwrite the old concept. Alternative: create a new semantic version linked to its predecessor, preserving which historical conclusions depended on the earlier definition.
+
+**986. Meaning migration as a checked transformation.** Similarity: stored facts may be relabeled when a schema or concept changes. Alternative: define a migration that transforms, rejects, or quarantines each affected fact according to whether its original meaning is preserved.
+
+**987. Backward compatibility of inference rules.** Similarity: a new rule may be assumed compatible because it accepts the same input format. Alternative: compare its conclusions and side effects against the prior rule over the old rule's valid domain, identifying semantic incompatibilities.
+
+**988. Concept splits with partition evidence.** Similarity: a broad category may be divided by assigning examples to new labels. Alternative: represent the partition criterion, ambiguous boundary cases, and evidence for each assignment, retaining the parent category as a historical or broader concept.
+
+**989. Concept merges with preserved distinctions.** Similarity: two related concepts may be merged into one identifier. Alternative: create a shared superconcept while retaining the original distinctions as refinements, preventing a convenient merge from erasing operational differences.
+
+**990. Dependent fact invalidation.** Similarity: changing a definition may leave all previously derived facts active. Alternative: track which conclusions depend on the changed semantic component and selectively re-evaluate only those whose justification may no longer hold.
+
+### GN. Semantic interfaces and compositional guarantees
+
+**991. Contracts for inference components.** Similarity: a component may be judged by whether it returns a plausible output. Alternative: specify preconditions, postconditions, preserved invariants, and declared uncertainty so its outputs can be composed safely with other components.
+
+**992. Composition by guarantee intersection.** Similarity: combined components may inherit the strongest guarantee claimed by any one component. Alternative: derive the combined guarantee only from properties that all relevant interfaces jointly establish.
+
+**993. Failure semantics as part of an interface.** Similarity: components may return generic failure values that callers interpret inconsistently. Alternative: expose typed failure conditions, including violated preconditions, insufficient evidence, unsupported inputs, and internal non-completion.
+
+**994. Semantic adapters with explicit loss.** Similarity: incompatible representations may be translated as if conversion were exact. Alternative: make adapters declare which distinctions they preserve, approximate, or discard, and prevent downstream components from relying on erased distinctions.
+
+**995. Capability-specific interfaces.** Similarity: every component may expose one broad interface regardless of its actual reasoning capability. Alternative: expose narrow interfaces for distinct operations, allowing callers to determine whether a component can prove, estimate, compare, explain, or merely retrieve a result.
+
+**996. Compositional verification boundaries.** Similarity: a final answer may be checked only after the entire reasoning chain completes. Alternative: verify local component contracts at each composition boundary and retain a compact chain of guarantees supporting the final result.
+
+### GO. Additional candidate architecture combinations
+
+1. **Dependent-semantic engine:** represents values with proof-relevant refinements, dependent operation signatures, and controlled abstraction boundaries.
+2. **Ordered-information reasoner:** models partial orders, monotone inference, lattice joins, fixed points, and explicit widening.
+3. **Coinductive process model:** distinguishes finite construction from ongoing behavior and represents guarded recursion, productive observations, and partial outcomes.
+4. **Paraconsistent evidence engine:** tracks positive and negative support independently and contains contradictions within their actual dependency scope.
+5. **Versioned semantic knowledge system:** evolves concepts through explicit lineage, checked migrations, compatibility tests, and dependent-fact revalidation.
+6. **Contract-composed inference architecture:** connects specialist reasoners through typed guarantees, explicit failure semantics, and loss-aware adapters.
+
+### GP. New architecture tests
+
+1. **Dependent-type test:** reject an operation when its required input property has not been established, even if the broad input category matches.
+2. **Proof-relevance test:** preserve two distinct derivations of the same conclusion when their assumptions differ and later trust decisions depend on those assumptions.
+3. **Partial-order test:** retain two incomparable information states instead of forcing them into a misleading scalar ranking.
+4. **Fixed-point test:** distinguish a least-fixed-point result from a greatest-fixed-point result for the same recursive relation.
+5. **Productivity test:** detect a recursive definition that repeats without producing observable structure.
+6. **Cyclic-query test:** correctly compute a recursive reachability result in a graph containing cycles without losing valid reachable nodes.
+7. **Contradiction-containment test:** preserve an unrelated valid conclusion when a separate region of the knowledge base contains conflicting evidence.
+8. **Polarity-evidence test:** distinguish no evidence for either polarity from simultaneous evidence supporting a proposition and its negation.
+9. **Semantic-migration test:** change a concept definition and revalidate dependent facts without silently rewriting historical claims.
+10. **Interface-composition test:** refuse to claim a guarantee in the final result when one component's adapter discarded a distinction required by that guarantee.
+
+### GQ. Unknowns to investigate
+
+- Which dependent-type and proof-relevance mechanisms provide useful guarantees without making ordinary inference representations excessively rigid?
+- How can a practical reasoner combine partial orders, fixed-point semantics, and controlled widening while keeping the meaning of approximations inspectable?
+- What is the most reliable way to evolve concepts and inference interfaces while preserving historical truth and preventing invalid conclusions from surviving semantic changes?
+
+These remain open research questions, not selected architecture decisions.
