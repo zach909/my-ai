@@ -5,10 +5,14 @@
 //! Built by `node scripts/build-native.mjs --addon`.
 //!
 //! Exports:
-//!   kind() -> "native-avx2" | "native"
+//!   kind() -> "native-avx2" | "native-neon-dot" | "native"
 //!   matmul(mem: Uint8Array, w, s, xq, xs, y, rows, cols, ntok, ystride)
 //!     the q8 matmul over `mem` (a view of the model's WebAssembly memory),
 //!     every pointer a byte offset into it, exactly as kernel.ts takes them.
+//!   swigluQ8(mem, w, s, xq, xs, ffn, cols, ntok, aq, as, i0, i1)
+//!     the fused island half (native/fused.rs): gate and up rows i0..i1 dotted
+//!     with the input, silu(gate)*up, quantized to 8 bits into aq/as; offsets
+//!     into `mem` like matmul. i0, i1 multiples of 32 (a thread's slice).
 //!   hyperRows(...), numericUpdate(...), ojaLearn(...)
 //!     the two hot loops of HyperDimensionalEngine.settle() (native/hyper.rs);
 //!     arguments as in native-kernels.ts, every array checked for type and size.
@@ -17,6 +21,8 @@
 mod q8;
 #[path = "../hyper.rs"]
 mod hyper;
+#[path = "../fused.rs"]
+mod fused;
 
 use std::ffi::{c_char, c_void};
 use std::ptr;
@@ -96,6 +102,7 @@ unsafe extern "C" fn js_matmul(env: Env, info: CallbackInfo) -> Value {
 
 // ---- typed-array arguments ------------------------------------------------
 
+const UINT8: i32 = 1;
 const INT32: i32 = 5;
 const FLOAT32: i32 = 7;
 const FLOAT64: i32 = 8;
@@ -288,6 +295,32 @@ unsafe extern "C" fn js_wave_hear(env: Env, info: CallbackInfo) -> Value {
     ptr::null_mut()
 }
 
+
+unsafe extern "C" fn js_swiglu_q8(env: Env, info: CallbackInfo) -> Value {
+    // (mem, w, s, xq, xs, ffn, cols, ntok, aq, as, i0, i1)
+    let mut a = Args::new(env, info, 12);
+    let mem: &mut [u8] = a.array(0, UINT8, 0);
+    let v: Vec<usize> = (1..12).map(|i| a.size(i)).collect();
+    if let Some(e) = a.done() {
+        return e;
+    }
+    let (w, s, xq, xs, ffn, cols, ntok, aq, as_, i0, i1) = (v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
+    let g = q8::GROUP;
+    let len = mem.len();
+    let fits = |off: usize, bytes: usize| off.checked_add(bytes).map_or(false, |end| end <= len);
+    let ok = cols % g == 0 && ffn % g == 0 && i0 % g == 0 && i1 % g == 0 && i0 <= i1 && i1 <= ffn
+        && s % 4 == 0 && xs % 4 == 0 && as_ % 4 == 0
+        && (ntok == 0 || i1 == i0 || (fits(w, 2 * ffn * cols) && fits(s, 2 * ffn * cols / g * 4) && fits(xq, ntok * cols)
+            && fits(xs, ntok * cols / g * 4) && fits(aq, ntok * ffn) && fits(as_, ntok * ffn / g * 4)));
+    if !ok {
+        return throw(env, "swigluQ8: a range falls outside the memory, is misaligned, or is not in groups of 32");
+    }
+    let b = mem.as_mut_ptr();
+    fused::swiglu_q8_slice(b.add(w) as *const i8, b.add(s) as *const f32, b.add(xq) as *const i8, b.add(xs) as *const f32,
+                           ffn, cols, ntok, b.add(aq) as *mut i8, b.add(as_) as *mut f32, i0, i1);
+    ptr::null_mut()
+}
+
 unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
     let mut f = ptr::null_mut();
     let mut n = name.as_bytes().to_vec();
@@ -301,6 +334,7 @@ unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
 pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Value {
     export(env, exports, "kind", js_kind);
     export(env, exports, "matmul", js_matmul);
+    export(env, exports, "swigluQ8", js_swiglu_q8);
     export(env, exports, "hyperRows", js_hyper_rows);
     export(env, exports, "numericUpdate", js_numeric_update);
     export(env, exports, "ojaLearn", js_oja_learn);

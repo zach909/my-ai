@@ -39,13 +39,35 @@ if (!existsSync(path.join(dir, 'CONVERTED.txt'))) {
 }
 const kimi = new KimiLinearModel(dir, {});
 const zip = zt.openZipKimi(kimi, dir);
+// It always ends: each step's reply stops at Kimi's end of turn, 1600 bytes or the time left, and no step starts
+// after NEUROCLAW_DOC_TIMEOUT_MS (default 20 minutes; 0 = none). Before this one run could take all night.
+const envNum = (name, d) => { const v = process.env[name]; const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) && n >= 0 ? n : d; };
+const totalMs = envNum('NEUROCLAW_DOC_TIMEOUT_MS', 20 * 60_000);
+const t0 = Date.now();
+const deadline = totalMs > 0 ? t0 + totalMs : Infinity;
+const secs = () => `${((Date.now() - t0) / 1000).toFixed(0)} s`;
 const writer = {
-  reply: (system, user) => Buffer.from(zip.reply(zt.chatBytes([{ role: 'system', content: system }, { role: 'user', content: user }]), { maxBytes: 1600 })).toString('utf8'),
+  reply: (system, user) => {
+    const ts = Date.now();
+    let first = null, n = 0, lastNote = ts;
+    const b = zip.reply(zt.chatBytes([{ role: 'system', content: system }, { role: 'user', content: user }]), {
+      maxBytes: 1600,
+      stop: [zt.CHAT_END],
+      shouldStop: () => Date.now() > deadline,
+      onBytes: (x) => {
+        n += x.length;
+        if (first === null) { first = Date.now() - ts; say(`first word after ${(first / 1000).toFixed(1)} s`); }
+        if (Date.now() - lastNote > 15_000) { lastNote = Date.now(); say(`${n} bytes written (${secs()} in all)`); }
+      },
+    });
+    return Buffer.from(b).toString('utf8');
+  },
 };
 const out = path.resolve(file);
 const r = writeDocument(writer, out, task, {
+  deadline,
   maxSteps: Number(process.env.NEUROCLAW_DOC_STEPS) || 8,
   onStep: (step, rep, doc) => say(`step ${step}: ${rep.applied.length} done${rep.errors.length ? `, ${rep.errors.length} refused (${rep.errors.join('; ')})` : ''}; ${doc.lines.length} lines, cursor at ${doc.cursor + 1}`),
 });
-say(`${r.done ? 'finished' : 'stopped'} after ${r.steps} step(s). Open it: ${out}`);
+say(`${r.done ? 'finished' : r.timedOut || Date.now() > deadline ? 'stopped at the time limit (NEUROCLAW_DOC_TIMEOUT_MS)' : 'stopped'} after ${r.steps} step(s) in ${secs()}. Open it: ${out}`);
 kimi.close();

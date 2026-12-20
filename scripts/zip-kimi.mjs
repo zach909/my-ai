@@ -16,6 +16,10 @@
  *   bun scripts/zip-kimi.mjs install    adds "Kimi (zip loop)" to the Linux app menu (opens in a terminal window)
  *   bun scripts/zip-kimi.mjs remove     takes it off the menu again
  *
+ * Every reply ends: at Kimi's end of turn, after NEUROCLAW_ZIP_MAX_BYTES (default 1200) bytes, or after
+ * NEUROCLAW_REPLY_TIMEOUT_MS (default 5 minutes; 0 = no limit). Time to the first word and the whole reply's
+ * time are printed after each reply, and a line every 10 s while a prompt is still being read.
+ *
  * Runs on Bun (or Node after node scripts/build-backend.mjs). This repo's own code only.
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -79,11 +83,25 @@ const show = (task, text) => {
   if (task !== lastShown) { process.stdout.write(`\n[${task}] `); lastShown = task; }
   process.stdout.write(text);
 };
+// Progress while Kimi reads a prompt (before its first word), so a slow machine never looks hung.
+const waiting = new Map(); // task -> interval
+const startWait = (task) => {
+  const since = Date.now();
+  const timer = setInterval(() => process.stderr.write(`  [${task}] reading the prompt... ${Math.round((Date.now() - since) / 1000)} s\n`), 10_000);
+  timer.unref?.();
+  waiting.set(task, timer);
+};
+const stopWait = (task) => { const t = waiting.get(task); if (t) { clearInterval(t); waiting.delete(task); } };
 for (const w of workers) {
   w.on('message', (m) => {
-    if (m.bytes) show(m.task, Buffer.from(m.bytes).toString('utf8'));
+    if (m.bytes) { stopWait(m.task); show(m.task, Buffer.from(m.bytes).toString('utf8')); }
+    if (m.stats) {
+      stopWait(m.task);
+      const s = m.stats, sec = (x) => (x / 1000).toFixed(1);
+      process.stderr.write(`\n  [${m.task}] ${s.firstMs === null ? 'no words' : `first word ${sec(s.firstMs)} s`}, done in ${sec(s.ms)} s, ${s.bytes} bytes${s.timedOut ? ' (cut off at the time limit: NEUROCLAW_REPLY_TIMEOUT_MS)' : ''}`);
+    }
     if (m.done) { w.busy--; show(m.task, '\n'); lastShown = ''; rl.prompt(true); }
-    if (m.error) { w.busy--; show(m.task, `\n(failed: ${m.error})\n`); lastShown = ''; }
+    if (m.error) { stopWait(m.task); w.busy--; show(m.task, `\n(failed: ${m.error})\n`); lastShown = ''; }
   });
   w.on('error', (e) => console.error(`a Kimi thread stopped: ${e.message}`));
 }
@@ -99,6 +117,7 @@ for await (const line of rl) {
   let w = homeOf.get(task);
   if (!w) { w = workers.reduce((a, b) => (b.busy < a.busy ? b : a)); homeOf.set(task, w); }
   w.busy++;
+  startWait(task);
   w.postMessage({ task, text: said });
   rl.prompt();
 }

@@ -176,19 +176,28 @@ export async function download(url: string, dest: string, expectBytes: number, o
   const part = `${dest}.download`;
   let have = existsSync(part) ? statSync(part).size : 0;
   if (have >= expectBytes) have = 0;
-  const res = await fetch(url, { headers: have > 0 ? { Range: `bytes=${have}-` } : {}, redirect: "follow" });
-  if (!res.ok || !res.body) throw new Error(`download failed: HTTP ${res.status}`);
+  // A connection that stops sending without closing is dropped after NEUROCLAW_DOWNLOAD_STALL_MS (default 60 s) with no
+  // data; what arrived is kept, so the next try carries on from there. It used to wait for ever.
+  const stallMs = Number(process.env.NEUROCLAW_DOWNLOAD_STALL_MS) >= 1000 ? Number(process.env.NEUROCLAW_DOWNLOAD_STALL_MS) : 60_000;
+  const ac = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const poke = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => ac.abort(new Error(`download stalled: no data for ${Math.round(stallMs / 1000)} s`)), stallMs); (timer as { unref?: () => void }).unref?.(); };
+  poke();
+  const res = await fetch(url, { headers: have > 0 ? { Range: `bytes=${have}-` } : {}, redirect: "follow", signal: ac.signal });
+  if (!res.ok || !res.body) { if (timer) clearTimeout(timer); throw new Error(`download failed: HTTP ${res.status}`); }
   if (have > 0 && res.status !== 206) have = 0; // server ignored the range: start over
   const out = createWriteStream(part, { flags: have > 0 ? "a" : "w" });
   let got = have;
   let lastReport = 0;
   try {
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      poke();
       if (!out.write(chunk)) await new Promise((r) => out.once("drain", r));
       got += chunk.length;
       if (got - lastReport > 8 << 20) { lastReport = got; onProgress(got / expectBytes); }
     }
   } finally {
+    if (timer) clearTimeout(timer);
     await new Promise<void>((r) => out.end(() => r()));
   }
   const size = statSync(part).size;
@@ -215,6 +224,22 @@ function gatherMs(): number {
   const v = Number(process.env.NEUROCLAW_PARALLEL_AI_WAIT_MS);
   return Number.isFinite(v) && v >= 0 ? v : 40;
 }
+
+/**
+ * The longest one reply may take, in ms, when the caller gives no deadline of its own: NEUROCLAW_REPLY_TIMEOUT_MS,
+ * default 5 minutes, 0 = no limit. A reply cut off here keeps what it wrote (stoppedBy "stopped"). Before this a
+ * reply had only its piece limit, and on a slow CPU that could be hours.
+ */
+export function replyTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.NEUROCLAW_REPLY_TIMEOUT_MS;
+  const n = Number(raw);
+  if (raw !== undefined && raw !== "" && Number.isFinite(n) && n >= 0) return n;
+  return 5 * 60_000;
+}
+const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => {
+  const ms = typeof deadlineMs === "number" ? deadlineMs : replyTimeoutMs();
+  return ms > 0 ? { deadline: Date.now() + ms } : {};
+};
 
 type ChatOptions = { paceMs?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
 
@@ -391,7 +416,8 @@ export class OpenBrain {
       return this.call<ChatResult>({
         type: "chat",
         turns,
-        options: { ...rest, ...(typeof deadlineMs === "number" ? { deadline: Date.now() + deadlineMs } : {}) },
+        // the clock starts when the reply starts, not while it waits its turn behind another
+        options: { ...rest, ...withDeadline(deadlineMs) },
       }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => this.writing.delete(id));
     };
     const p = this.queue.then(run, run);
@@ -432,7 +458,7 @@ export class OpenBrain {
         reject: (e: Error) => { this.writing.delete(id); t.reject(e); },
         onText: (text: string) => { const a = this.writing.get(id); if (a) a.pieces++; onText?.(text); },
       });
-      return { id, turns: t.turns, options: { ...rest, ...(typeof deadlineMs === "number" ? { deadline: Date.now() + deadlineMs } : {}) } };
+      return { id, turns: t.turns, options: { ...rest, ...withDeadline(deadlineMs) } };
     });
     const batchId = this.nextId++;
     await new Promise<void>((resolve) => {
