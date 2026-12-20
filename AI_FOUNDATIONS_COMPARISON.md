@@ -8105,3 +8105,170 @@ The full-stack checklist reflects the distinct compute, memory, networking, powe
 - https://hai.stanford.edu/assets/files/ai_index_report_2026_chapter_1_research_development.pdf
 
 This pass adds 120 new inference-architecture comparisons and 150 additional full-stack capability-gap audit items. The register remains open-ended and must continue to grow as concrete competitors and capabilities are discovered.
+
+## Agent-only capability gap register: capabilities other agent systems offer that OneBrain does not yet demonstrate
+
+**Scope correction — this is the intended scope going forward.** The comparison target is AI AGENTS and complete agent systems: assistants that understand goals, plan, use tools, operate browsers and applications, research, remember, delegate, execute workflows, monitor tasks, and interact with people and external systems. Do not broaden this project comparison into a general audit of semiconductor manufacturing, data-center hardware, or every possible physical AI product unless a particular hardware capability directly enables an agent capability being compared.
+
+**Standing requirement:** Continue discovering capabilities demonstrated by other agent systems that OneBrain has not yet demonstrated. Add each as a concrete capability gap, propose a OneBrain flag or implementation direction, and define an end-to-end test. Keep the list open-ended.
+
+**Status caution:** These are audit candidates, not claims that every competing agent has every capability or that a complete repository audit has proven every item absent. Treat each as **not demonstrated / requires verification** until the exact OneBrain implementation and reproducible test are checked. For competitor comparisons, name the specific agent product and attach current evidence rather than making universal claims.
+
+### Agent capability gaps to add and investigate
+
+#### Task intake and understanding
+
+**1. Convert vague requests into explicit goals, constraints, and success conditions.**
+**2. Ask targeted clarification questions only when missing information blocks safe progress.**
+**3. Detect conflicting instructions and resolve them according to an explicit authority hierarchy.**
+**4. Recognize when a user changes one constraint while intending earlier constraints to remain.**
+**5. Turn natural-language requests into structured task specifications.**
+**6. Identify hidden prerequisites and dependencies before acting.**
+**7. Distinguish requests for information from requests to take external actions.**
+**8. Recognize task completion and requests for continued work.**
+**9. Maintain task ledgers across long conversations and interruptions.**
+**10. Explain missing information or permissions before attempting blocked actions.**
+
+#### Planning and execution
+
+**11. Create multi-step plans with dependencies and verifiable completion conditions.**
+**12. Break large goals into independently testable subtasks.**
+**13. Choose between advance planning and incremental planning during execution.**
+**14. Replan when tools fail, evidence changes, or constraints change.**
+**15. Track completed, pending, blocked, skipped, and failed steps separately.**
+**16. Resume interrupted tasks from verified checkpoints.**
+**17. Detect circular plans and repeated unproductive actions.**
+**18. Estimate tool cost, time, risk, and information gain before execution.**
+**19. Run independent subtasks concurrently when safe and useful.**
+**20. Compare alternative plans and explain the selected approach.**
+
+#### Tool and API operation
+
+**21. Discover available tools dynamically from schemas and descriptions.**
+**22. Select tools based on task intent rather than guessed tool names.**
+**23. Validate arguments against schemas before invoking tools.**
+**24. Handle authentication expiry and request renewed authorization.**
+**25. Recover from rate limits, timeouts, malformed responses, and transient failures.**
+**26. Distinguish tool acceptance from actual completion of the requested action.**
+**27. Verify postconditions by reading back changed external state.**
+**28. Use idempotency safeguards to prevent duplicate actions after uncertain failures.**
+**29. Chain tools across services while preserving data provenance.**
+**30. Maintain records of tool inputs, outputs, errors, and resulting decisions.**
+
+#### Browser and computer-use agents
+
+**31. Navigate websites using visual page state and semantic structure.**
+**32. Operate graphical desktop applications through mouse and keyboard actions.**
+**33. Recover when page layouts, dialogs, or application states differ from expectations.**
+**34. Work across multiple tabs and windows without confusing task context.**
+**35. Download, inspect, transform, and upload files in verified workflows.**
+**36. Complete multi-page forms while validating fields and submission results.**
+**37. Handle pop-ups, authentication flows, and session expiry safely.**
+**38. Use screenshots and visual state to verify interface actions.**
+**39. Recognize destructive or irreversible UI actions and require approval.**
+**40. Stop safely when a page or application presents an unexpected state.**
+
+#### Research and information agents
+
+**41. Search multiple sources and synthesize evidence without conflating claims.**
+**42. Track source URLs, publication dates, and claims supported by each source.**
+**43. Compare conflicting sources and preserve unresolved disagreement.**
+**44. Detect stale information and seek newer evidence when freshness matters.**
+**45. Separate primary sources, secondary reporting, opinion, and unsupported assertions.**
+**46. Extract structured facts from PDFs, tables, images, and long documents.**
+**47. Maintain research questions and identify unanswered subquestions.**
+**48. Check whether cited sources support the claims attached to them.**
+**49. Generate reproducible research logs with queries, sources, and retrieval dates.**
+**50. Distinguish completed research from suggested future research.**
+
+#### Memory and continuity
+
+**51. Maintain durable task state across separate sessions.**
+**52. Store user-approved preferences separately from temporary task context.**
+**53. Recall relevant past decisions without requiring repetition.**
+**54. Track provenance and timestamps for remembered facts.**
+**55. Resolve corrections by superseding outdated memories while preserving necessary history.**
+**56. Support user inspection, correction, export, and deletion of agent memory.**
+**57. Prevent one user's private memory from leaking into another user's context.**
+**58. Retrieve only memory relevant to the active task.**
+**59. Summarize long-running work into resumable checkpoints.**
+**60. Distinguish remembered facts from current observations and guesses.**
+
+#### Autonomy and scheduled work
+
+**61. Run user-approved tasks on a schedule.**
+**62. Perform recurring monitoring and report meaningful changes.**
+**63. Watch for specified conditions and trigger approved actions.**
+**64. Pause autonomous work when permissions expire or risk increases.**
+**65. Provide activity logs for work performed between conversations.**
+**66. Support user-defined quiet hours and notification preferences.**
+**67. Resume scheduled tasks after restart without duplicating completed actions.**
+**68. Escalate blocked tasks rather than silently abandoning them.**
+**69. Let users pause, edit, or cancel ongoing agent jobs.**
+**70. Limit background work by time, resource, and action budgets.**
+
+#### Multi-agent coordination
+
+**71. Delegate subtasks to specialist agents with explicit scopes.**
+**72. Give each subagent only the tools and data required for its assignment.**
+**73. Track delegated task ownership, status, and deadlines.**
+**74. Detect duplicate work across agents.**
+**75. Merge agent outputs while preserving sources and disagreements.**
+**76. Require independent verification for high-impact delegated results.**
+**77. Prevent subagents from expanding their authority through delegation.**
+**78. Resolve resource conflicts between agents.**
+**79. Allow agents to request help or return work with a clear reason.**
+**80. Produce coherent user-facing results from specialist contributions.**
+
+#### Safety, permissions, and control
+
+**81. Use least-privilege permissions for every tool and connected account.**
+**82. Separate read-only actions from actions that modify external state.**
+**83. Preview consequential actions before execution.**
+**84. Require explicit approval for irreversible or high-impact actions.**
+**85. Enforce spending, communication, file, and system-command limits.**
+**86. Treat retrieved webpages, documents, and tool outputs as untrusted data.**
+**87. Defend against prompt injection across browser, file, email, and tool content.**
+**88. Maintain an emergency stop for active workflows.**
+**89. Support revocable per-tool and per-task permissions.**
+**90. Verify actions remain within the user's original intent.**
+
+#### Reliability and observability
+
+**91. Expose current task state and the next planned action.**
+**92. Record replayable execution traces for debugging.**
+**93. Measure task success rather than counting tool calls.**
+**94. Detect loops, stalled tasks, and repeated failures.**
+**95. Run preflight checks before long workflows.**
+**96. Use checkpoints and compensating actions when partial workflows fail.**
+**97. Test agent behavior against adversarial and ambiguous tasks.**
+**98. Track regressions across agent versions and tool changes.**
+**99. Report uncertainty and partial completion honestly.**
+**100. Explain why the agent stopped or escalated.**
+
+#### User experience and collaboration
+
+**101. Let users hand off tasks and return to completed results.**
+**102. Show progress without overwhelming users with low-value updates.**
+**103. Allow users to interrupt, redirect, or revise active tasks.**
+**104. Deliver finished artifacts such as reports, spreadsheets, code changes, and organized files.**
+**105. Support approval queues for actions needing human review.**
+**106. Keep conversations and task workspaces connected.**
+**107. Offer transparent controls for autonomy level and permitted actions.**
+**108. Notify users when a task needs input or is complete.**
+**109. Support collaboration with shared task state and clear ownership.**
+**110. Make agent limitations, unavailable tools, and required permissions discoverable.**
+
+### Agent comparison rules from this point forward
+
+- Compare agent systems, not just base language models. A capability counts only when the agent can complete the end-to-end task.
+- Include hosted agents, local agents, coding agents, research agents, browser agents, desktop/computer-use agents, personal assistants, workflow agents, and multi-agent platforms.
+- For each gap, record: capability, concrete competitor example, evidence URL and date, OneBrain status, proposed flag, dependencies, permission model, acceptance test, result, and commit.
+- Distinguish an agent that can describe an action from one that can actually execute and verify it.
+- Distinguish a tool integration from a reliable multi-step workflow using that tool.
+- Test recovery, interruption, partial failure, changed instructions, and duplicate-action prevention—not only the happy path.
+- Preserve local-first operation and no-unapproved-external-API constraints. If a competitor relies on a cloud service, record that dependency instead of silently making it a OneBrain requirement.
+- Keep hardware only when directly relevant to agent operation, such as local inference, sensors, robot control, or edge execution.
+- Future comparison passes should prioritize new agent architecture similarities and new agent capability gaps. Do not continue adding generic hardware inventory entries.
+
+This section adds 110 agent-specific capability gaps as candidates for verification. It supersedes the previous broad hardware-centric scope for future comparisons; it does not erase the historical hardware audit already recorded above.
