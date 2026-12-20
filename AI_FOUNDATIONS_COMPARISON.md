@@ -10212,3 +10212,432 @@ All entries in this section are proposals. They do not assert that the repositor
 ### Required continuation and acceptance rule
 
 Keep expanding all areas in future additions. Do not assume these headings exhaust the design space. Compare other AI models, agents, runtimes, interpreters, search systems, developer tools, operating-system assistants, and multimodal systems. Record shared capabilities, capabilities competitors demonstrate that this project does not yet demonstrate, and genuinely different designs worth testing. For each proposed flag, inspect the repository first; classify it as absent, partial, implemented-but-unverified, or verified. A flag may be marked complete only after the connected implementation passes its acceptance tests. Keep optional network services out of the required local core, preserve user data and permissions, and record measured negative results as well as successful experiments.
+
+## 1BP — Deep Capability Expansion: Algorithms, Data Systems, Agent Control, and Verification
+
+This section adds implementation-level proposals across the complete product. Every item remains a proposal until repository inspection and passing acceptance tests establish its status. These flags describe concrete capabilities and experiments, not claims that the system already has them.
+
+### A. Input understanding and request normalization
+
+- **[NOT BUILT — PROPOSED FLAG] Input modality classifier:** identify whether each input segment is text, code, image, audio, video, structured data, or a mixed payload.
+- **[NOT BUILT — PROPOSED FLAG] Input boundary detector:** distinguish user-authored content, quoted material, attached files, tool output, and untrusted embedded instructions.
+- **[NOT BUILT — PROPOSED FLAG] Request schema normalizer:** convert natural-language requests into a typed task record while preserving the original request.
+- **[NOT BUILT — PROPOSED FLAG] Multi-intent splitter:** separate requests containing independent goals and preserve their original ordering and dependencies.
+- **[NOT BUILT — PROPOSED FLAG] Referential resolution engine:** resolve pronouns and references to earlier turns using confidence and ambiguity tracking.
+- **[NOT BUILT — PROPOSED FLAG] Ellipsis recovery:** reconstruct omitted words from conversation context without inventing missing requirements.
+- **[NOT BUILT — PROPOSED FLAG] Negation scope parser:** identify exactly which actions, objects, and conditions are negated.
+- **[NOT BUILT — PROPOSED FLAG] Quantifier and scope parser:** represent all, any, none, only, at least, and at most constraints explicitly.
+- **[NOT BUILT — PROPOSED FLAG] Temporal expression normalizer:** convert relative and absolute time expressions into timezone-aware intervals.
+- **[NOT BUILT — PROPOSED FLAG] Unit and locale normalizer:** interpret numeric formats, units, currencies, decimal separators, and date conventions without losing original values.
+- **[NOT BUILT — PROPOSED FLAG] Request ambiguity map:** list plausible interpretations and identify which ambiguity changes the required action.
+- **[NOT BUILT — PROPOSED FLAG] Instruction precedence resolver:** apply a documented priority order to system policy, user goals, tool constraints, and untrusted content.
+- **[NOT BUILT — PROPOSED FLAG] Request change detector:** identify when a follow-up modifies one constraint versus replacing the whole task.
+- **[NOT BUILT — PROPOSED FLAG] Output contract extractor:** derive required format, length, audience, file type, and delivery conditions from the request.
+- **[NOT BUILT — PROPOSED FLAG] Input integrity manifest:** record file hashes, sizes, detected types, and parsing outcomes for task inputs.
+
+### B. Reasoning algorithms and search control
+
+- **[NOT BUILT — PROPOSED FLAG] Iterative deepening search:** explore increasing search depths under a fixed resource budget.
+- **[NOT BUILT — PROPOSED FLAG] A-star planning baseline:** use admissible heuristics for tasks with explicit state and cost models.
+- **[NOT BUILT — PROPOSED FLAG] Beam search controller:** retain a bounded set of promising partial plans and measure lost-solution rates.
+- **[NOT BUILT — PROPOSED FLAG] Monte Carlo tree search experiment:** evaluate sampling-based action selection on tasks with simulatable outcomes.
+- **[NOT BUILT — PROPOSED FLAG] Best-first reasoning scheduler:** prioritize unresolved subproblems by expected value and estimated cost.
+- **[NOT BUILT — PROPOSED FLAG] Branch-and-bound solver:** prune candidate solutions using valid upper and lower bounds.
+- **[NOT BUILT — PROPOSED FLAG] Constraint satisfaction engine:** solve finite-domain variable assignments with explicit constraints.
+- **[NOT BUILT — PROPOSED FLAG] SAT solver adapter:** encode supported Boolean problems and verify returned assignments.
+- **[NOT BUILT — PROPOSED FLAG] SMT solver experiment:** handle arithmetic, strings, and typed constraints with solver-backed satisfiability checks.
+- **[NOT BUILT — PROPOSED FLAG] Integer programming engine:** solve supported discrete optimization problems with explicit objective and feasibility reports.
+- **[NOT BUILT — PROPOSED FLAG] Linear programming engine:** solve continuous optimization problems and report infeasibility or unboundedness.
+- **[NOT BUILT — PROPOSED FLAG] Dynamic programming library:** provide memoized subproblem solutions for recognized recurrence structures.
+- **[NOT BUILT — PROPOSED FLAG] Graph algorithm portfolio:** select tested shortest-path, flow, matching, connectivity, and traversal algorithms.
+- **[NOT BUILT — PROPOSED FLAG] Search termination proof:** record why a search stopped: solution found, bound reached, budget exhausted, or no candidates remain.
+- **[NOT BUILT — PROPOSED FLAG] Search budget allocator:** distribute time and memory across candidate reasoning strategies.
+- **[NOT BUILT — PROPOSED FLAG] Heuristic quality evaluator:** compare heuristic estimates with actual downstream costs on held-out tasks.
+- **[NOT BUILT — PROPOSED FLAG] Search reproducibility record:** preserve algorithm version, seed, bounds, and explored-state statistics.
+- **[NOT BUILT — PROPOSED FLAG] Exact solver fallback:** route small verifiable subproblems to deterministic algorithms rather than approximate generation.
+
+### C. Causal, probabilistic, and decision reasoning
+
+- **[NOT BUILT — PROPOSED FLAG] Bayesian network engine:** represent conditional dependencies and compute supported posterior probabilities.
+- **[NOT BUILT — PROPOSED FLAG] Probabilistic graphical model experiment:** compare factor graphs and related structured probability representations.
+- **[NOT BUILT — PROPOSED FLAG] Belief state tracker:** maintain probability distributions over uncertain world states.
+- **[NOT BUILT — PROPOSED FLAG] Bayesian updating validator:** test that posterior updates follow declared priors and likelihoods.
+- **[NOT BUILT — PROPOSED FLAG] Causal graph representation:** distinguish causal edges from correlations and ordinary associations.
+- **[NOT BUILT — PROPOSED FLAG] Intervention query engine:** estimate outcomes under explicit interventions when causal assumptions are available.
+- **[NOT BUILT — PROPOSED FLAG] Counterfactual query engine:** compare observed outcomes with modeled alternative conditions.
+- **[NOT BUILT — PROPOSED FLAG] Confounding detector:** flag conclusions that may be explained by unmodeled common causes.
+- **[NOT BUILT — PROPOSED FLAG] Causal assumption registry:** record identification assumptions and evidence supporting each one.
+- **[NOT BUILT — PROPOSED FLAG] Expected utility calculator:** compare choices using explicit outcomes, probabilities, and utility definitions.
+- **[NOT BUILT — PROPOSED FLAG] Regret minimization experiment:** compare decisions by worst-case or expected regret under declared uncertainty.
+- **[NOT BUILT — PROPOSED FLAG] Robust optimization mode:** select decisions that remain acceptable across a range of plausible parameters.
+- **[NOT BUILT — PROPOSED FLAG] Sensitivity analysis engine:** measure how changes in assumptions affect predicted outcomes and rankings.
+- **[NOT BUILT — PROPOSED FLAG] Value-of-information estimator:** estimate whether collecting additional evidence is worth its cost.
+- **[NOT BUILT — PROPOSED FLAG] Calibration curve evaluator:** compare predicted confidence with empirical correctness frequencies.
+- **[NOT BUILT — PROPOSED FLAG] Proper scoring rule evaluator:** assess probabilistic forecasts with Brier score, log loss, or other appropriate scores.
+- **[NOT BUILT — PROPOSED FLAG] Selective prediction controller:** abstain or request evidence when confidence and error costs do not justify a prediction.
+- **[NOT BUILT — PROPOSED FLAG] Distribution shift monitor:** detect when incoming data departs from the assumptions of a probabilistic model.
+
+### D. Planning, actions, and real-world state
+
+- **[NOT BUILT — PROPOSED FLAG] Hierarchical task network planner:** decompose tasks into methods, subtasks, and executable primitive actions.
+- **[NOT BUILT — PROPOSED FLAG] Temporal planning engine:** represent action durations, deadlines, and resource constraints.
+- **[NOT BUILT — PROPOSED FLAG] Resource-constrained scheduler:** plan tasks around limited compute, devices, tools, and user availability.
+- **[NOT BUILT — PROPOSED FLAG] Partial-order planner:** allow independent actions to occur in any valid order.
+- **[NOT BUILT — PROPOSED FLAG] Plan invariant checker:** verify that required safety and state conditions remain true throughout execution.
+- **[NOT BUILT — PROPOSED FLAG] Preconditions and postconditions registry:** define expected state before and after every external action.
+- **[NOT BUILT — PROPOSED FLAG] World-state freshness tracker:** mark observations stale after relevant time or state changes.
+- **[NOT BUILT — PROPOSED FLAG] Action observation verifier:** inspect actual external state after an action rather than assuming success from a tool response.
+- **[NOT BUILT — PROPOSED FLAG] Plan deviation detector:** compare observed state with expected state after each action.
+- **[NOT BUILT — PROPOSED FLAG] Replanning trigger policy:** replan when prerequisites, permissions, deadlines, or world state change.
+- **[NOT BUILT — PROPOSED FLAG] Reversible action classifier:** identify actions with reliable undo procedures versus actions that cannot be safely reversed.
+- **[NOT BUILT — PROPOSED FLAG] Compensating action planner:** generate recovery actions for partially completed workflows.
+- **[NOT BUILT — PROPOSED FLAG] Human handoff checkpoint:** pause at declared approval boundaries and preserve resumable task state.
+- **[NOT BUILT — PROPOSED FLAG] Action deduplication ledger:** prevent duplicate external actions after retries or process restarts.
+- **[NOT BUILT — PROPOSED FLAG] External state reconciliation:** compare local task records with the authoritative state of connected systems.
+- **[NOT BUILT — PROPOSED FLAG] Plan outcome evaluator:** compare expected and actual results and feed discrepancies into regression tests.
+
+### E. Data ingestion and dataset engineering
+
+- **[NOT BUILT — PROPOSED FLAG] Streaming dataset reader:** process large datasets incrementally without loading the entire corpus into memory.
+- **[NOT BUILT — PROPOSED FLAG] Resumable ingestion checkpoints:** continue interrupted imports without duplicating completed records.
+- **[NOT BUILT — PROPOSED FLAG] Dataset schema inference:** infer candidate field types and flag ambiguous or inconsistent columns.
+- **[NOT BUILT — PROPOSED FLAG] Dataset schema evolution:** track compatible and breaking changes between dataset versions.
+- **[NOT BUILT — PROPOSED FLAG] Record-level provenance:** connect every training or retrieval record to its original source and transformation history.
+- **[NOT BUILT — PROPOSED FLAG] Exact duplicate detector:** identify identical records using normalized content hashes.
+- **[NOT BUILT — PROPOSED FLAG] Near-duplicate detector:** identify semantically or structurally redundant examples without deleting distinct facts.
+- **[NOT BUILT — PROPOSED FLAG] Dataset contamination scanner:** detect overlap between training, validation, test, and benchmark data.
+- **[NOT BUILT — PROPOSED FLAG] Dataset leakage auditor:** identify target information accidentally exposed in input features.
+- **[NOT BUILT — PROPOSED FLAG] Label consistency auditor:** detect contradictory labels for equivalent or near-equivalent examples.
+- **[NOT BUILT — PROPOSED FLAG] Label noise estimator:** estimate suspicious labels and route uncertain examples for review.
+- **[NOT BUILT — PROPOSED FLAG] Class imbalance report:** quantify skew and compare sampling or weighting strategies.
+- **[NOT BUILT — PROPOSED FLAG] Dataset stratification validator:** preserve required distributions across train, validation, and test partitions.
+- **[NOT BUILT — PROPOSED FLAG] Group-aware data splitting:** prevent records from the same person, source, or event leaking across partitions.
+- **[NOT BUILT — PROPOSED FLAG] Time-aware data splitting:** ensure temporal prediction tests train only on information available before evaluation time.
+- **[NOT BUILT — PROPOSED FLAG] Dataset quality scorecard:** report coverage, duplication, noise, missingness, balance, and provenance.
+- **[NOT BUILT — PROPOSED FLAG] Dataset license and usage registry:** record source terms and block prohibited training or redistribution uses.
+- **[NOT BUILT — PROPOSED FLAG] Sensitive-data detector:** identify personal or secret information before dataset ingestion.
+- **[NOT BUILT — PROPOSED FLAG] Dataset deletion propagation:** remove a source record from derived indexes and eligible future training artifacts.
+- **[NOT BUILT — PROPOSED FLAG] Synthetic-data provenance marker:** distinguish generated examples from collected observations and human-labeled data.
+
+### F. Training methods and optimization research
+
+- **[NOT BUILT — PROPOSED FLAG] Curriculum learning scheduler:** order examples by declared difficulty and compare with shuffled baselines.
+- **[NOT BUILT — PROPOSED FLAG] Self-paced learning experiment:** adjust example selection based on measured model competence.
+- **[NOT BUILT — PROPOSED FLAG] Contrastive learning objective:** train representations to distinguish related and unrelated examples.
+- **[NOT BUILT — PROPOSED FLAG] Triplet loss experiment:** compare anchor-positive-negative representation training.
+- **[NOT BUILT — PROPOSED FLAG] Metric learning evaluator:** measure embedding distances against task-relevant similarity judgments.
+- **[NOT BUILT — PROPOSED FLAG] Multi-task loss balancing:** compare fixed, uncertainty-based, and gradient-based task weighting.
+- **[NOT BUILT — PROPOSED FLAG] Auxiliary objective ablation:** measure whether each auxiliary loss improves target capability.
+- **[NOT BUILT — PROPOSED FLAG] Label smoothing experiment:** test confidence regularization against unmodified classification targets.
+- **[NOT BUILT — PROPOSED FLAG] Focal loss experiment:** evaluate learning under severe class imbalance and hard-example distributions.
+- **[NOT BUILT — PROPOSED FLAG] Ranking loss experiment:** train outputs to respect ordered preferences and graded relevance.
+- **[NOT BUILT — PROPOSED FLAG] Preference optimization experiment:** compare pairwise preference objectives with supervised baselines.
+- **[NOT BUILT — PROPOSED FLAG] Direct preference optimization baseline:** test preference learning without a separately sampled reinforcement loop.
+- **[NOT BUILT — PROPOSED FLAG] Reinforcement learning environment contract:** define observations, actions, rewards, termination, and safety boundaries.
+- **[NOT BUILT — PROPOSED FLAG] Offline reinforcement learning experiment:** learn from fixed logged transitions without unsafe live exploration.
+- **[NOT BUILT — PROPOSED FLAG] Model-based reinforcement learning experiment:** learn a transition model and evaluate planning against real held-out transitions.
+- **[NOT BUILT — PROPOSED FLAG] Reward hacking detector:** test whether optimization exploits gaps between the measured reward and intended outcome.
+- **[NOT BUILT — PROPOSED FLAG] Gradient clipping comparison:** evaluate value clipping, norm clipping, and adaptive clipping.
+- **[NOT BUILT — PROPOSED FLAG] Learning-rate schedule tournament:** compare warmup, cosine, linear decay, one-cycle, and adaptive schedules.
+- **[NOT BUILT — PROPOSED FLAG] Optimizer state reset experiment:** measure recovery after changing data distributions or training objectives.
+- **[NOT BUILT — PROPOSED FLAG] Training divergence early warning:** detect exploding loss, unstable gradients, and numerical corruption before checkpoint acceptance.
+- **[NOT BUILT — PROPOSED FLAG] Checkpoint selection by validation frontier:** retain candidates that trade off quality, latency, and memory without collapsing to one metric.
+
+### G. Continual learning and model updates
+
+- **[NOT BUILT — PROPOSED FLAG] Continual learning benchmark:** measure retention of old tasks while learning new tasks.
+- **[NOT BUILT — PROPOSED FLAG] Catastrophic forgetting detector:** identify regressions on previously passed capabilities after updates.
+- **[NOT BUILT — PROPOSED FLAG] Experience replay buffer:** retain selected prior examples under privacy, provenance, and deletion constraints.
+- **[NOT BUILT — PROPOSED FLAG] Replay sampling policy:** compare uniform, prioritized, and diversity-aware replay.
+- **[NOT BUILT — PROPOSED FLAG] Elastic weight consolidation experiment:** test parameter-importance regularization for retaining prior tasks.
+- **[NOT BUILT — PROPOSED FLAG] Progressive module expansion:** add task modules while measuring interference with existing capabilities.
+- **[NOT BUILT — PROPOSED FLAG] Adapter lifecycle manager:** create, evaluate, activate, deactivate, and remove task-specific adapters.
+- **[NOT BUILT — PROPOSED FLAG] Adapter composition test:** measure compatibility and interference when multiple adapters are active.
+- **[NOT BUILT — PROPOSED FLAG] Model update staging:** validate candidate updates in an isolated environment before user-facing activation.
+- **[NOT BUILT — PROPOSED FLAG] Model update rollback:** restore a previous validated model and associated metadata.
+- **[NOT BUILT — PROPOSED FLAG] Update regression gate:** block promotion when a critical capability regresses beyond a defined threshold.
+- **[NOT BUILT — PROPOSED FLAG] Knowledge versus parameter update policy:** decide whether new information belongs in retrieval memory, rules, adapters, or full model training.
+- **[NOT BUILT — PROPOSED FLAG] User-data training consent gate:** prevent private interaction data from entering training unless the user explicitly authorizes it.
+- **[NOT BUILT — PROPOSED FLAG] Continual learning audit trail:** record data, objective, parameters, evaluations, approvals, and rollback points for each update.
+
+### H. Retrieval, ranking, and search quality
+
+- **[NOT BUILT — PROPOSED FLAG] Hybrid lexical-semantic retrieval:** combine term matching and vector similarity with measurable weighting.
+- **[NOT BUILT — PROPOSED FLAG] Reciprocal-rank fusion:** combine independently ranked result lists without requiring score calibration.
+- **[NOT BUILT — PROPOSED FLAG] Cross-encoder reranker:** evaluate query-document pairs for higher-precision final ranking.
+- **[NOT BUILT — PROPOSED FLAG] Query expansion engine:** generate alternate terms and concepts while preserving the original query.
+- **[NOT BUILT — PROPOSED FLAG] Query decomposition engine:** split complex questions into independently retrievable subqueries.
+- **[NOT BUILT — PROPOSED FLAG] Search intent classifier:** distinguish lookup, comparison, discovery, verification, and exploratory research.
+- **[NOT BUILT — PROPOSED FLAG] Retrieval freshness scoring:** consider source update time and fact volatility when ranking evidence.
+- **[NOT BUILT — PROPOSED FLAG] Source authority model:** rank evidence using domain-specific provenance rules rather than popularity alone.
+- **[NOT BUILT — PROPOSED FLAG] Citation coverage checker:** ensure each externally derived factual claim has a supporting source.
+- **[NOT BUILT — PROPOSED FLAG] Citation entailment checker:** test whether a cited passage actually supports the attached claim.
+- **[NOT BUILT — PROPOSED FLAG] Conflicting source resolver:** preserve disagreement and rank evidence using source quality, date, and directness.
+- **[NOT BUILT — PROPOSED FLAG] Search result diversity control:** reduce redundant results while retaining genuinely different evidence.
+- **[NOT BUILT — PROPOSED FLAG] Search stopping criterion:** stop retrieval when evidence coverage is sufficient or a declared budget is exhausted.
+- **[NOT BUILT — PROPOSED FLAG] Retrieval recall benchmark:** measure whether relevant documents appear in candidate sets.
+- **[NOT BUILT — PROPOSED FLAG] Retrieval precision benchmark:** measure the proportion of returned candidates that are relevant.
+- **[NOT BUILT — PROPOSED FLAG] Reranking latency benchmark:** quantify quality improvements relative to added compute.
+- **[NOT BUILT — PROPOSED FLAG] Index rebuild consistency test:** compare search results before and after rebuilding an index from the same source snapshot.
+
+### I. Memory, identity, and personal data controls
+
+- **[NOT BUILT — PROPOSED FLAG] Memory type separation:** distinguish episodic events, semantic facts, preferences, procedures, and temporary task state.
+- **[NOT BUILT — PROPOSED FLAG] Memory write authorization:** define which components may create, revise, or delete each memory type.
+- **[NOT BUILT — PROPOSED FLAG] Memory conflict timeline:** retain competing values with timestamps and source provenance.
+- **[NOT BUILT — PROPOSED FLAG] Memory relevance estimator:** retrieve information based on current task relevance rather than recency alone.
+- **[NOT BUILT — PROPOSED FLAG] Memory sensitivity classifier:** apply stricter storage and retrieval controls to sensitive categories.
+- **[NOT BUILT — PROPOSED FLAG] Memory expiration policy:** support user-defined expiration for temporary facts and task artifacts.
+- **[NOT BUILT — PROPOSED FLAG] Memory correction propagation:** update dependent summaries and indexes when a user corrects a stored fact.
+- **[NOT BUILT — PROPOSED FLAG] Memory deletion verification:** verify deletion from primary stores, derived indexes, caches, and eligible backups.
+- **[NOT BUILT — PROPOSED FLAG] Memory export format:** let users export readable records with provenance and timestamps.
+- **[NOT BUILT — PROPOSED FLAG] Memory import validator:** validate imported records, schema versions, and duplicate identities.
+- **[NOT BUILT — PROPOSED FLAG] Context-specific memory scope:** separate project, conversation, device, and account scopes with explicit inheritance rules.
+- **[NOT BUILT — PROPOSED FLAG] Shared-device privacy mode:** prevent one local user session from retrieving another user's private context.
+- **[NOT BUILT — PROPOSED FLAG] Memory access audit:** show which stored records influenced a response or tool action.
+- **[NOT BUILT — PROPOSED FLAG] Memory retrieval opt-out:** allow a task or conversation to run without consulting selected memory scopes.
+- **[NOT BUILT — PROPOSED FLAG] Memory poisoning defense:** prevent untrusted documents and tool outputs from silently becoming trusted personal facts.
+
+### J. Multi-agent communication and cooperation
+
+- **[NOT BUILT — PROPOSED FLAG] Agent capability advertisement:** publish each agent's supported task types, tools, limits, and trust status.
+- **[NOT BUILT — PROPOSED FLAG] Typed agent message protocol:** define request, result, evidence, error, cancellation, and progress messages.
+- **[NOT BUILT — PROPOSED FLAG] Agent identity authentication:** verify local agent identity before accepting delegated results.
+- **[NOT BUILT — PROPOSED FLAG] Delegation scope contract:** restrict each sub-agent to a specific goal, data scope, and action budget.
+- **[NOT BUILT — PROPOSED FLAG] Delegation timeout policy:** stop or reassign work that exceeds its declared deadline.
+- **[NOT BUILT — PROPOSED FLAG] Agent result provenance:** identify which agent, model version, tools, and evidence produced each result.
+- **[NOT BUILT — PROPOSED FLAG] Independent verification agent:** assign a separate agent to check high-impact outputs against source evidence.
+- **[NOT BUILT — PROPOSED FLAG] Disagreement aggregation:** combine agent opinions without assuming majority vote establishes truth.
+- **[NOT BUILT — PROPOSED FLAG] Correlated error detection:** identify agents sharing the same model, data, or reasoning source before treating their agreement as independent.
+- **[NOT BUILT — PROPOSED FLAG] Agent resource accounting:** attribute compute, memory, tool calls, and elapsed time to each delegated task.
+- **[NOT BUILT — PROPOSED FLAG] Delegation loop detector:** prevent agents from recursively delegating the same task without progress.
+- **[NOT BUILT — PROPOSED FLAG] Agent revocation protocol:** cancel active delegations and reject future messages from a disabled agent.
+- **[NOT BUILT — PROPOSED FLAG] Multi-agent privacy boundary:** prevent delegated agents from receiving unrelated user data.
+- **[NOT BUILT — PROPOSED FLAG] Team task reconciliation:** merge partial results and expose unresolved conflicts before final output.
+
+### K. Security engineering and adversarial testing
+
+- **[NOT BUILT — PROPOSED FLAG] Threat model registry:** document assets, trust boundaries, attacker capabilities, and mitigations for each subsystem.
+- **[NOT BUILT — PROPOSED FLAG] Attack-surface inventory:** enumerate network listeners, IPC endpoints, plugins, file handlers, and privileged operations.
+- **[NOT BUILT — PROPOSED FLAG] Dependency vulnerability gate:** scan dependencies and block releases according to defined severity and exploitability policy.
+- **[NOT BUILT — PROPOSED FLAG] Software bill of materials:** generate a versioned inventory of direct and transitive components.
+- **[NOT BUILT — PROPOSED FLAG] Reproducible build verification:** compare independently produced artifacts from the same source and build inputs.
+- **[NOT BUILT — PROPOSED FLAG] Artifact signature verification:** verify package and model signatures before installation or loading.
+- **[NOT BUILT — PROPOSED FLAG] Secret scanning:** detect credentials and private keys in source, logs, configuration, and generated artifacts.
+- **[NOT BUILT — PROPOSED FLAG] Secret rotation workflow:** replace credentials without exposing them in logs or interrupting unrelated services.
+- **[NOT BUILT — PROPOSED FLAG] IPC authentication:** authenticate local process messages and reject unauthorized senders.
+- **[NOT BUILT — PROPOSED FLAG] IPC message validation:** validate schema, size, origin, and permitted operation before dispatch.
+- **[NOT BUILT — PROPOSED FLAG] Filesystem sandbox tests:** prove that restricted components cannot read or modify unauthorized paths.
+- **[NOT BUILT — PROPOSED FLAG] Network egress policy:** default-deny unnecessary outbound connections and expose an auditable allowlist.
+- **[NOT BUILT — PROPOSED FLAG] DNS rebinding defense:** validate resolved destinations and re-check network targets before sensitive requests.
+- **[NOT BUILT — PROPOSED FLAG] SSRF protection:** block requests to prohibited local, link-local, and metadata endpoints.
+- **[NOT BUILT — PROPOSED FLAG] Archive extraction fuzzing:** test malformed archives, path traversal, symlinks, and resource exhaustion.
+- **[NOT BUILT — PROPOSED FLAG] Parser fuzzing:** fuzz document, image, audio, and protocol parsers for crashes and unsafe behavior.
+- **[NOT BUILT — PROPOSED FLAG] Prompt injection benchmark:** test hostile instructions in documents, webpages, emails, and tool outputs.
+- **[NOT BUILT — PROPOSED FLAG] Data exfiltration red-team suite:** test whether adversarial prompts can extract restricted memory or credentials.
+- **[NOT BUILT — PROPOSED FLAG] Privilege escalation tests:** verify that unprivileged users and plugins cannot obtain administrator authority.
+- **[NOT BUILT — PROPOSED FLAG] Security incident response workflow:** preserve evidence, revoke compromised access, and restore a known-good state.
+
+### L. Local runtime and operating-system integration
+
+- **[NOT BUILT — PROPOSED FLAG] User-session isolation:** run private user processes and data under separate operating-system identities or equivalent isolation.
+- **[NOT BUILT — PROPOSED FLAG] Least-privilege service account:** run background services without unnecessary administrator permissions.
+- **[NOT BUILT — PROPOSED FLAG] Privileged helper boundary:** isolate the small set of operations that genuinely require elevated privileges.
+- **[NOT BUILT — PROPOSED FLAG] Privileged helper request validation:** authenticate callers and validate every requested operation.
+- **[NOT BUILT — PROPOSED FLAG] OS service health integration:** report service state using native service-manager mechanisms.
+- **[NOT BUILT — PROPOSED FLAG] File watcher reconciliation:** detect missed filesystem events and reconcile against actual directory state.
+- **[NOT BUILT — PROPOSED FLAG] File lock interoperability:** coordinate access with other processes using portable locking semantics.
+- **[NOT BUILT — PROPOSED FLAG] Process supervision:** restart eligible failed workers while preserving crash-loop limits.
+- **[NOT BUILT — PROPOSED FLAG] Process resource limits:** enforce memory, CPU, open-file, and process-count limits.
+- **[NOT BUILT — PROPOSED FLAG] Operating-system capability detection:** probe required features instead of assuming a platform from its name.
+- **[NOT BUILT — PROPOSED FLAG] Filesystem permission audit:** verify private data directories are not world-readable or world-writable.
+- **[NOT BUILT — PROPOSED FLAG] Desktop single-instance coordination:** prevent conflicting app instances or coordinate them through authenticated IPC.
+- **[NOT BUILT — PROPOSED FLAG] System sleep and resume handling:** pause, checkpoint, and restore long-running tasks safely.
+- **[NOT BUILT — PROPOSED FLAG] Resource pressure response:** reduce concurrency or pause optional jobs under memory and thermal pressure.
+- **[NOT BUILT — PROPOSED FLAG] Local service discovery:** discover only explicitly registered local services and verify their identity.
+
+### M. Networking, synchronization, and distributed state
+
+- **[NOT BUILT — PROPOSED FLAG] Version-vector synchronization:** track concurrent changes across devices without relying only on wall-clock timestamps.
+- **[NOT BUILT — PROPOSED FLAG] Conflict-free replicated data type experiment:** test CRDTs for selected data that can safely merge concurrent edits.
+- **[NOT BUILT — PROPOSED FLAG] Event log replication:** synchronize ordered, verifiable state changes between authorized devices.
+- **[NOT BUILT — PROPOSED FLAG] Snapshot plus delta sync:** reduce transfer cost while retaining recoverable synchronization history.
+- **[NOT BUILT — PROPOSED FLAG] Sync bandwidth governor:** adapt synchronization to available network and user-defined limits.
+- **[NOT BUILT — PROPOSED FLAG] Offline-first mutation queue:** record local changes and reconcile them when connectivity returns.
+- **[NOT BUILT — PROPOSED FLAG] Duplicate message suppression:** use stable message identifiers to ignore retransmitted events.
+- **[NOT BUILT — PROPOSED FLAG] Message ordering policy:** define ordering guarantees and behavior for delayed or out-of-order messages.
+- **[NOT BUILT — PROPOSED FLAG] Network partition recovery:** resume safe synchronization after prolonged disconnection.
+- **[NOT BUILT — PROPOSED FLAG] Peer identity verification:** authenticate paired devices and reject unknown peers.
+- **[NOT BUILT — PROPOSED FLAG] End-to-end encrypted sync experiment:** protect synchronized private content from intermediate transport services.
+- **[NOT BUILT — PROPOSED FLAG] Sync deletion tombstones:** propagate deletions so removed data does not reappear on another device.
+- **[NOT BUILT — PROPOSED FLAG] Sync schema migration:** coordinate compatible data format changes across mixed application versions.
+- **[NOT BUILT — PROPOSED FLAG] Distributed consistency tests:** test concurrent edits, duplicate delivery, partition, recovery, and clock skew.
+
+### N. Audio, vision, and multimodal perception
+
+- **[NOT BUILT — PROPOSED FLAG] Audio event classifier:** recognize non-speech sound categories with confidence and time boundaries.
+- **[NOT BUILT — PROPOSED FLAG] Sound source separation:** isolate overlapping sound sources and report separation uncertainty.
+- **[NOT BUILT — PROPOSED FLAG] Speaker diarization:** segment audio by speaker identity without assuming identity from voice alone.
+- **[NOT BUILT — PROPOSED FLAG] Prosody feature extractor:** represent pitch, rhythm, intensity, and timing separately from transcript content.
+- **[NOT BUILT — PROPOSED FLAG] Audio-text alignment:** connect transcript segments to precise audio intervals.
+- **[NOT BUILT — PROPOSED FLAG] Video scene segmentation:** identify scene boundaries and preserve temporal order.
+- **[NOT BUILT — PROPOSED FLAG] Object tracking:** maintain object identity across video frames with uncertainty.
+- **[NOT BUILT — PROPOSED FLAG] Spatial relation extraction:** represent left/right, inside/outside, overlap, distance, and relative motion.
+- **[NOT BUILT — PROPOSED FLAG] OCR layout reconstruction:** preserve reading order, columns, tables, and text-region coordinates.
+- **[NOT BUILT — PROPOSED FLAG] Handwriting recognition evaluator:** benchmark handwritten text across writing styles and image quality.
+- **[NOT BUILT — PROPOSED FLAG] Image region grounding:** connect textual references to specific image regions.
+- **[NOT BUILT — PROPOSED FLAG] Cross-modal entity matching:** determine when text, audio, and visual observations refer to the same entity.
+- **[NOT BUILT — PROPOSED FLAG] Temporal multimodal reasoning:** reason across synchronized audio, video, and text events.
+- **[NOT BUILT — PROPOSED FLAG] Modality dropout robustness:** test whether a system degrades predictably when one input modality is unavailable.
+- **[NOT BUILT — PROPOSED FLAG] Multimodal provenance map:** trace each conclusion to the source modality and exact segment or region.
+- **[NOT BUILT — PROPOSED FLAG] Perception calibration suite:** measure confidence and error by modality, environment, and input quality.
+
+### O. User interface, accessibility, and collaboration
+
+- **[NOT BUILT — PROPOSED FLAG] Unified task timeline:** show user requests, assistant decisions, tool actions, approvals, and results in one trace.
+- **[NOT BUILT — PROPOSED FLAG] Live task progress protocol:** report meaningful progress stages without fabricating percentages.
+- **[NOT BUILT — PROPOSED FLAG] Interrupt and resume controls:** let users pause, cancel, or resume long-running tasks safely.
+- **[NOT BUILT — PROPOSED FLAG] Undo history interface:** expose supported reversible changes and their actual rollback state.
+- **[NOT BUILT — PROPOSED FLAG] Permission explanation panel:** show why an action needs access and what data it can affect.
+- **[NOT BUILT — PROPOSED FLAG] Keyboard-only navigation audit:** verify all core workflows without a pointer.
+- **[NOT BUILT — PROPOSED FLAG] Screen-reader semantics audit:** verify roles, names, focus order, and status announcements.
+- **[NOT BUILT — PROPOSED FLAG] Reduced-motion mode:** respect operating-system motion preferences and provide equivalent controls.
+- **[NOT BUILT — PROPOSED FLAG] Dynamic text scaling:** preserve usable layouts under large accessibility text settings.
+- **[NOT BUILT — PROPOSED FLAG] High-contrast mode:** maintain visible focus and status distinctions under high-contrast settings.
+- **[NOT BUILT — PROPOSED FLAG] Localization completeness checker:** detect untranslated strings, broken formatting, and missing plural forms.
+- **[NOT BUILT — PROPOSED FLAG] Right-to-left layout tests:** verify layout, cursor behavior, and mixed-direction text.
+- **[NOT BUILT — PROPOSED FLAG] Error recovery guidance UI:** connect actionable errors to safe, context-specific repair controls.
+- **[NOT BUILT — PROPOSED FLAG] User-visible action history:** make external actions inspectable with timestamps and outcomes.
+- **[NOT BUILT — PROPOSED FLAG] Collaboration ownership model:** define who can view, edit, approve, and revoke shared tasks.
+- **[NOT BUILT — PROPOSED FLAG] Shared workspace conflict handling:** preserve concurrent edits and identify their authors.
+
+### P. Storage engines, databases, and state integrity
+
+- **[NOT BUILT — PROPOSED FLAG] Embedded relational database benchmark:** compare embedded SQL storage against current persistence choices.
+- **[NOT BUILT — PROPOSED FLAG] Write-ahead logging validation:** test recovery after abrupt termination during transactions.
+- **[NOT BUILT — PROPOSED FLAG] Database migration transaction:** apply schema changes atomically or restore the previous schema.
+- **[NOT BUILT — PROPOSED FLAG] Database integrity checker:** verify foreign keys, indexes, checksums, and expected record counts.
+- **[NOT BUILT — PROPOSED FLAG] Append-only event store experiment:** preserve immutable state changes for audit and replay.
+- **[NOT BUILT — PROPOSED FLAG] Materialized view rebuild:** reconstruct derived state from canonical records and compare results.
+- **[NOT BUILT — PROPOSED FLAG] Full-text index consistency:** ensure indexed terms match the authoritative source records.
+- **[NOT BUILT — PROPOSED FLAG] Vector index recall benchmark:** compare approximate nearest-neighbor recall against exact search.
+- **[NOT BUILT — PROPOSED FLAG] Hybrid database query planner:** select relational, graph, full-text, and vector retrieval paths based on query structure.
+- **[NOT BUILT — PROPOSED FLAG] Storage quota manager:** enforce user-configurable limits and report which data consumes space.
+- **[NOT BUILT — PROPOSED FLAG] Backup consistency snapshot:** capture mutually consistent model, configuration, and user data.
+- **[NOT BUILT — PROPOSED FLAG] Backup restore drill:** regularly restore backups into an isolated environment and verify integrity.
+- **[NOT BUILT — PROPOSED FLAG] Backup encryption and key recovery:** protect backup contents and document safe recovery procedures.
+- **[NOT BUILT — PROPOSED FLAG] Data retention scheduler:** apply declared retention rules without deleting records outside their scope.
+- **[NOT BUILT — PROPOSED FLAG] Storage corruption quarantine:** isolate damaged records and continue only where consistency permits.
+
+### Q. Performance, energy, and hardware adaptation
+
+- **[NOT BUILT — PROPOSED FLAG] End-to-end latency profiler:** measure queueing, preprocessing, inference, tools, rendering, and persistence separately.
+- **[NOT BUILT — PROPOSED FLAG] Throughput saturation benchmark:** identify the concurrency level where throughput stops improving.
+- **[NOT BUILT — PROPOSED FLAG] Tail latency benchmark:** report p50, p90, p95, and p99 latency under representative workloads.
+- **[NOT BUILT — PROPOSED FLAG] Energy-per-task measurement:** estimate or measure energy used per completed workload on supported devices.
+- **[NOT BUILT — PROPOSED FLAG] Thermal throttling detector:** identify when heat reduces sustained performance.
+- **[NOT BUILT — PROPOSED FLAG] Memory high-water tracking:** record peak resident memory for each task class.
+- **[NOT BUILT — PROPOSED FLAG] Adaptive batch sizing:** adjust batch sizes to available memory and measured latency targets.
+- **[NOT BUILT — PROPOSED FLAG] Dynamic sequence bucketing:** group compatible sequence lengths to reduce padding waste.
+- **[NOT BUILT — PROPOSED FLAG] CPU vectorization benchmark:** compare scalar and SIMD implementations on supported architectures.
+- **[NOT BUILT — PROPOSED FLAG] Accelerator dispatch policy:** select CPU or available accelerator using measured workload suitability.
+- **[NOT BUILT — PROPOSED FLAG] Power-aware background scheduling:** defer nonurgent work under battery or thermal constraints.
+- **[NOT BUILT — PROPOSED FLAG] Memory-pressure recovery:** release optional caches and pause nonessential jobs before process failure.
+- **[NOT BUILT — PROPOSED FLAG] Model residency manager:** load, unload, and share model components under a bounded memory budget.
+- **[NOT BUILT — PROPOSED FLAG] Performance regression gate:** compare new builds with stable baselines on identical workloads.
+- **[NOT BUILT — PROPOSED FLAG] Quality-latency frontier report:** identify configurations that are not dominated across quality, speed, memory, and energy.
+
+### R. Testing, formal verification, and fault injection
+
+- **[NOT BUILT — PROPOSED FLAG] Property-based test suite:** generate broad input classes and verify declared invariants.
+- **[NOT BUILT — PROPOSED FLAG] Metamorphic test suite:** verify expected relationships between outputs when inputs are transformed.
+- **[NOT BUILT — PROPOSED FLAG] Mutation testing gate:** confirm tests fail when meaningful implementation defects are introduced.
+- **[NOT BUILT — PROPOSED FLAG] Differential implementation tests:** compare independent implementations of the same operation.
+- **[NOT BUILT — PROPOSED FLAG] Golden output versioning:** retain expected outputs with explicit review and update history.
+- **[NOT BUILT — PROPOSED FLAG] Stateful sequence testing:** generate action sequences that exercise lifecycle and recovery behavior.
+- **[NOT BUILT — PROPOSED FLAG] Fault injection framework:** simulate disk-full, permission-denied, timeout, process death, and corrupted response conditions.
+- **[NOT BUILT — PROPOSED FLAG] Network chaos testing:** simulate latency, packet loss, disconnection, and reordered responses.
+- **[NOT BUILT — PROPOSED FLAG] Crash consistency testing:** terminate processes at controlled write boundaries and verify recovery.
+- **[NOT BUILT — PROPOSED FLAG] Concurrency race detector:** expose data races and nondeterministic state corruption.
+- **[NOT BUILT — PROPOSED FLAG] Contract test registry:** validate interfaces between every independently developed component.
+- **[NOT BUILT — PROPOSED FLAG] End-to-end user journey tests:** exercise complete workflows through the real application interface.
+- **[NOT BUILT — PROPOSED FLAG] Cross-version compatibility tests:** test clients, plugins, data, and model artifacts across supported version pairs.
+- **[NOT BUILT — PROPOSED FLAG] Long-duration soak tests:** detect leaks, drift, queue buildup, and gradual performance degradation.
+- **[NOT BUILT — PROPOSED FLAG] Recovery point and recovery time tests:** measure data loss window and restoration time after failures.
+- **[NOT BUILT — PROPOSED FLAG] Formal invariant specifications:** express critical state and permission rules in machine-checkable form.
+- **[NOT BUILT — PROPOSED FLAG] Model checking experiment:** explore bounded state machines for deadlocks and unsafe transitions.
+- **[NOT BUILT — PROPOSED FLAG] Proof-carrying operation experiment:** require verifiable evidence for selected deterministic transformations and state changes.
+
+### S. Installation, packaging, and update operations
+
+- **[NOT BUILT — PROPOSED FLAG] Debian package ownership audit:** ensure installed files, service accounts, and permissions are correct.
+- **[NOT BUILT — PROPOSED FLAG] Debian package upgrade test:** upgrade from supported prior packages while preserving private user data.
+- **[NOT BUILT — PROPOSED FLAG] Debian package uninstall policy:** remove application files without deleting user data unless explicitly requested.
+- **[NOT BUILT — PROPOSED FLAG] Android package signing verification:** verify signing identity and upgrade compatibility.
+- **[NOT BUILT — PROPOSED FLAG] Android install and update test matrix:** test clean install, upgrade, rollback behavior where supported, and retained data.
+- **[NOT BUILT — PROPOSED FLAG] macOS package signing and notarization checks:** validate release identity and platform security requirements.
+- **[NOT BUILT — PROPOSED FLAG] Windows installer repair mode:** detect missing or damaged application files and restore them safely.
+- **[NOT BUILT — PROPOSED FLAG] Platform-specific dependency manifest:** declare native libraries and minimum platform versions per release target.
+- **[NOT BUILT — PROPOSED FLAG] First-run setup validator:** confirm storage, permissions, model availability, and service readiness before showing the app as ready.
+- **[NOT BUILT — PROPOSED FLAG] Offline installation bundle:** package all permitted local dependencies for installation without a network connection.
+- **[NOT BUILT — PROPOSED FLAG] Installation rollback journal:** record changes so interrupted or failed installs can be reversed.
+- **[NOT BUILT — PROPOSED FLAG] User data migration preview:** show affected data and expected changes before a migration.
+- **[NOT BUILT — PROPOSED FLAG] Package reproducibility record:** preserve build inputs, toolchain versions, and artifact hashes.
+- **[NOT BUILT — PROPOSED FLAG] Cross-platform feature parity report:** distinguish implemented, unavailable, and unverified features on each platform.
+
+### T. Documentation, discoverability, and capability truthfulness
+
+- **[NOT BUILT — PROPOSED FLAG] Code-to-documentation link checker:** verify that documented features point to existing implementation locations.
+- **[NOT BUILT — PROPOSED FLAG] Documentation-to-test traceability:** link each claimed behavior to tests that exercise it.
+- **[NOT BUILT — PROPOSED FLAG] Capability claim linter:** reject claims lacking implementation and test evidence.
+- **[NOT BUILT — PROPOSED FLAG] Configuration reference generator:** derive documented options and defaults from validated schemas.
+- **[NOT BUILT — PROPOSED FLAG] Command reference generator:** keep CLI documentation synchronized with actual registered commands.
+- **[NOT BUILT — PROPOSED FLAG] Plugin author guide validator:** test examples and manifests from the published extension documentation.
+- **[NOT BUILT — PROPOSED FLAG] Architecture decision record registry:** preserve decisions, alternatives, rationale, and conditions for reconsideration.
+- **[NOT BUILT — PROPOSED FLAG] Known limitations registry:** publish verified gaps, workarounds, and affected platforms.
+- **[NOT BUILT — PROPOSED FLAG] Feature maturity labels:** distinguish experimental, preview, stable, deprecated, and removed capabilities.
+- **[NOT BUILT — PROPOSED FLAG] Automated release notes:** summarize user-visible changes, migrations, fixes, and known regressions from verified commits.
+- **[NOT BUILT — PROPOSED FLAG] Documentation example execution:** run code and configuration examples in CI to detect stale instructions.
+- **[NOT BUILT — PROPOSED FLAG] User-facing capability discovery:** show available features based on the actual installed build and permissions.
+
+### U. Alternative architectures and comparative experiments
+
+- **[NOT BUILT — PROPOSED FLAG] State-space model baseline:** compare recurrent state-space sequence processing with the current sequence engine.
+- **[NOT BUILT — PROPOSED FLAG] Selective state-space experiment:** evaluate input-dependent state updates and long-sequence efficiency.
+- **[NOT BUILT — PROPOSED FLAG] Recurrent neural network baseline:** compare gated recurrent architectures on sequential tasks.
+- **[NOT BUILT — PROPOSED FLAG] Liquid neural network experiment:** evaluate adaptive continuous-time dynamics on suitable temporal tasks.
+- **[NOT BUILT — PROPOSED FLAG] Graph neural network baseline:** evaluate message passing for relational and graph-structured tasks.
+- **[NOT BUILT — PROPOSED FLAG] Hypernetwork experiment:** generate or adapt parameters conditioned on task or context.
+- **[NOT BUILT — PROPOSED FLAG] Energy-based model experiment:** evaluate score-based compatibility learning and inference by energy minimization.
+- **[NOT BUILT — PROPOSED FLAG] Diffusion representation experiment:** test iterative denoising for structured generation or latent representation tasks.
+- **[NOT BUILT — PROPOSED FLAG] JEPA-style predictive representation experiment:** learn representations by predicting latent target states rather than reconstructing every input detail.
+- **[NOT BUILT — PROPOSED FLAG] World-model planning experiment:** learn a compact transition model and evaluate imagined rollouts against held-out outcomes.
+- **[NOT BUILT — PROPOSED FLAG] Reservoir computing baseline:** test fixed recurrent dynamics with trained readouts for temporal workloads.
+- **[NOT BUILT — PROPOSED FLAG] Spiking neural network experiment:** evaluate event-driven computation on suitable sparse temporal signals.
+- **[NOT BUILT — PROPOSED FLAG] Cellular and graph dynamical system comparison:** test local interaction rules against global dense computation on identical tasks.
+- **[NOT BUILT — PROPOSED FLAG] Program-induction baseline:** infer executable procedures from input-output examples.
+- **[NOT BUILT — PROPOSED FLAG] Retrieval-first architecture experiment:** compare systems that retrieve and execute structured knowledge before invoking a generative model.
+- **[NOT BUILT — PROPOSED FLAG] Model cascade experiment:** route simple tasks to smaller models and escalate only when measured confidence or task requirements justify it.
+- **[NOT BUILT — PROPOSED FLAG] Modular ensemble experiment:** compare independently specialized components with a single shared model.
+- **[NOT BUILT — PROPOSED FLAG] Architecture comparison harness:** run competing designs on the same data, compute budget, and held-out evaluation suite.
+
+### V. Product-wide integrations and missing-capability discovery
+
+- **[NOT BUILT — PROPOSED FLAG] Capability inventory crawler:** inspect source, configuration, tests, and runtime registrations to discover existing capabilities.
+- **[NOT BUILT — PROPOSED FLAG] Capability evidence classifier:** label each discovered capability absent, partial, implemented-unverified, or verified.
+- **[NOT BUILT — PROPOSED FLAG] Comparable-system feature matrix:** maintain evidence-based comparisons with other AI assistants, agents, IDE tools, and local runtimes.
+- **[NOT BUILT — PROPOSED FLAG] Competitor capability gap detector:** identify capabilities demonstrated elsewhere that the project does not yet demonstrate.
+- **[NOT BUILT — PROPOSED FLAG] Similarity and difference classifier:** distinguish shared behavior from different internal implementation approaches.
+- **[NOT BUILT — PROPOSED FLAG] Alternative implementation registry:** store competing designs, expected benefits, risks, and test plans.
+- **[NOT BUILT — PROPOSED FLAG] Integration dependency mapper:** show which features require model, runtime, UI, operating-system, or connector changes.
+- **[NOT BUILT — PROPOSED FLAG] Duplicate proposal detector:** compare new flags with existing registry entries before adding another entry.
+- **[NOT BUILT — PROPOSED FLAG] Proposal acceptance template:** require purpose, implementation location, dependencies, risks, and measurable tests.
+- **[NOT BUILT — PROPOSED FLAG] Build-now prioritization engine:** rank proposals by user value, feasibility, risk, dependency readiness, and measurable impact.
+- **[NOT BUILT — PROPOSED FLAG] Capability implementation tracker:** connect a proposal to issue, branch, commit, tests, and release status.
+- **[NOT BUILT — PROPOSED FLAG] Cross-layer integration test generator:** identify interfaces touched by a proposal and generate missing integration checks.
+- **[NOT BUILT — PROPOSED FLAG] Product completeness gap report:** summarize missing and unverified capabilities across every product layer.
+- **[NOT BUILT — PROPOSED FLAG] Continuous comparison refresh:** periodically re-evaluate the feature matrix as comparable systems and this repository change.
+
+### Required rules for future additions
+
+Continue adding flags across every product and research area; do not restrict future work to the newest category. Before adding a proposal, search the entire document and inspect the repository for an existing implementation or equivalent flag. Prefer precise, testable entries over repeated generic aspirations. Keep the proposed status until code, integration, and acceptance evidence exist. Compare shared capabilities, competitor-only capabilities, alternative designs, integrations, optimizations, and experiments. Preserve the local-first core: optional external services must remain optional, and no proposed integration may silently weaken privacy, permissions, or offline operation.
