@@ -4826,3 +4826,121 @@ This pass examines term-rewriting systems as an inference mechanism: a model rep
 - Which mixture of tree rewriting, graph rewriting, and learned transformations gives the best balance between expressive reasoning and checkable correctness?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AT. Forty-first deep-ML pass: satisfiability engines, conflict learning, and theory solving
+
+This pass examines solver architectures as internal reasoning components. It focuses on how a system represents a question as a formal set of constraints, searches for a satisfying assignment, learns from conflicts, explains impossibility, and combines distinct mathematical theories. The subject is solver behavior at inference time, not training or hardware.
+
+### LB. Boolean satisfiability and search state
+
+**1465. Explicit satisfiability queries.** Similarity: a model may blend requirements into a general plausibility score and return a candidate that violates one hard requirement. Alternative: encode mandatory conditions as a satisfiability problem and require a candidate assignment to satisfy every hard clause.
+
+**1466. Partial-assignment semantics.** Similarity: an incomplete candidate may be treated as either valid or invalid before enough variables are assigned. Alternative: represent each variable as true, false, or unassigned and distinguish a still-viable partial assignment from a complete satisfying assignment.
+
+**1467. Unit propagation as forced inference.** Similarity: a system may repeatedly reconsider all requirements even when one remaining literal is logically forced. Alternative: propagate unit clauses until no further forced assignments exist, recording the clause responsible for each implication.
+
+**1468. Watched-literal dependency tracking.** Similarity: every clause may be rescanned after every assignment. Alternative: maintain watched literals so only clauses whose watched conditions are affected need immediate inspection, while preserving exact propagation semantics.
+
+**1469. Decision heuristics separated from validity.** Similarity: the search preference for a variable or value may be confused with evidence that the choice is correct. Alternative: let heuristics order decisions while logical propagation and conflict analysis determine validity independently.
+
+**1470. Complete versus incomplete search outcomes.** Similarity: a search that stops without finding a solution may be reported as proof that none exists. Alternative: distinguish satisfiable with witness, unsatisfiable with proof, and unknown because the search was incomplete or interrupted.
+
+### LC. Conflict analysis and learned constraints
+
+**1471. Conflict-directed backtracking.** Similarity: after a contradiction, a search may undo only the most recent choice. Alternative: analyze the causes of the conflict and backtrack directly to the earliest decision level needed to restore consistency.
+
+**1472. Learned conflict clauses.** Similarity: a discovered contradiction may be discarded after the search retreats. Alternative: derive a clause that excludes the conflicting combination and retain it so the same failure is not repeated.
+
+**1473. First unique implication point analysis.** Similarity: conflict explanations may include many assignments that are not necessary to explain the current contradiction. Alternative: identify a first unique implication point and derive a compact asserting clause that enables a targeted backjump.
+
+**1474. Learned-clause validity checking.** Similarity: a learned restriction may be trusted because it came from an internal solver. Alternative: preserve a derivation showing that the learned clause follows from the original constraints and prior valid clauses.
+
+**1475. Conflict minimization.** Similarity: every literal in a learned clause may be retained even when some are redundant. Alternative: minimize the conflict explanation while preserving logical consequence, and compare smaller clauses for future propagation value.
+
+**1476. Conflict learning versus heuristic memory.** Similarity: a failed branch may be remembered only as a statistical penalty. Alternative: distinguish a logically entailed learned clause from a heuristic preference against a similar branch; only the former may rule out assignments.
+
+### LD. Search organization and solver memory
+
+**1477. Decision-level structure.** Similarity: all assignments may be stored in one flat sequence without recording which choices caused them. Alternative: group assignments by decision level and retain implication reasons so backtracking can restore a valid partial state.
+
+**1478. Restarts with retained knowledge.** Similarity: a restart may erase useful search progress along with temporary assignments. Alternative: restart the decision trail while retaining valid learned clauses, and evaluate whether the retained knowledge improves later search.
+
+**1479. Learned-clause deletion policy.** Similarity: every learned clause may be retained indefinitely or deleted solely by age. Alternative: estimate clause utility through activity, size, propagation history, and proof dependencies while never deleting original constraints.
+
+**1480. Branching-variable activity.** Similarity: variables may be selected only by a fixed order or their surface frequency. Alternative: use conflict participation to guide branching, while keeping activity scores as search heuristics rather than logical facts.
+
+**1481. Phase selection as a search hint.** Similarity: a preferred truth value may be treated as a semantic commitment. Alternative: store phase preferences as reversible search hints and allow conflicts to overturn them without changing the constraint theory.
+
+**1482. Proof-preserving solver restart.** Similarity: restarting may make it difficult to explain why the final result follows from the original problem. Alternative: retain a proof trace or independently checkable derivation across restarts and clause maintenance.
+
+### LE. Unsatisfiable cores and explanations
+
+**1483. Unsatisfiable-core extraction.** Similarity: an impossible problem may produce only a generic failure message. Alternative: identify a subset of input constraints that is itself unsatisfiable and use it as a concrete explanation of the conflict.
+
+**1484. Minimal versus irreducible cores.** Similarity: a core may be called minimal merely because no obvious constraint can be removed. Alternative: distinguish an inclusion-minimal core from a minimum-cardinality core and state which guarantee was achieved.
+
+**1485. Assumption-labeled constraints.** Similarity: optional requirements may be mixed with permanent rules. Alternative: label assumptions explicitly so the solver can report which temporary conditions make the problem inconsistent.
+
+**1486. Correction-set generation.** Similarity: an unsatisfiable result may identify conflicting requirements without showing how consistency could be restored. Alternative: compute candidate sets of constraints whose removal would make the remaining problem satisfiable.
+
+**1487. Explanation projection.** Similarity: a formal core may be too technical to explain the actual user-facing contradiction. Alternative: map core elements back to source statements and preserve the distinction between the exact formal explanation and its natural-language rendering.
+
+**1488. Independent proof checking.** Similarity: the component that searches for a solution may also be the only component judging its own proof. Alternative: emit a proof certificate that a smaller independent checker can validate without repeating the original search.
+
+### LF. Optimization and weighted satisfiability
+
+**1489. Hard constraints versus soft preferences.** Similarity: mandatory requirements and desirable properties may be combined in one weighted score. Alternative: preserve hard constraints as inviolable and optimize soft preferences only among satisfying assignments.
+
+**1490. Weighted MaxSAT semantics.** Similarity: a candidate may be selected by informal preference aggregation. Alternative: represent soft clauses with explicit weights and find an assignment maximizing satisfied weight while respecting every hard clause.
+
+**1491. Lexicographic optimization.** Similarity: priorities may be collapsed into one score whose trade-offs are difficult to interpret. Alternative: optimize objectives in declared priority order so lower-priority gains cannot override a higher-priority optimum.
+
+**1492. Pareto solution enumeration.** Similarity: a single weighted optimum may hide valid alternatives that trade off different objectives. Alternative: identify nondominated satisfying assignments and preserve their trade-offs for a later decision process.
+
+**1493. Optimality-gap reporting.** Similarity: the best candidate found so far may be presented as the proven optimum. Alternative: distinguish a feasible incumbent from a certified optimum and report a valid bound or gap when optimality remains unresolved.
+
+**1494. Preference revision without constraint corruption.** Similarity: changing a preference may inadvertently alter what the system considers mandatory. Alternative: revise only soft objective terms and verify that the hard feasible region remains unchanged.
+
+### LG. SMT and combination of mathematical theories
+
+**1495. Theory-specific reasoning.** Similarity: all symbolic constraints may be handled by one generic Boolean mechanism. Alternative: combine Boolean search with specialized solvers for arithmetic, equality, arrays, bit-vectors, or other declared theories.
+
+**1496. Theory-lemma exchange.** Similarity: a theory solver may discover an inconsistency that the Boolean search component cannot use. Alternative: return a theory lemma expressed over shared propositions so the Boolean solver can avoid the invalid combination.
+
+**1497. Shared-term consistency.** Similarity: separate theory solvers may assign incompatible meanings to a shared expression. Alternative: coordinate equalities and disequalities over shared terms and verify that the combined interpretation is consistent.
+
+**1498. Arithmetic boundary semantics.** Similarity: strict and non-strict inequalities may be treated as interchangeable near a boundary. Alternative: preserve exact relation types and test boundary cases, including equality, infeasibility, and unbounded regions.
+
+**1499. Nonlinear theory limits.** Similarity: a solver may return a numerical candidate for nonlinear constraints without proving it satisfies the exact problem. Alternative: distinguish exact theory results from numerical approximations and report the conditions under which a result is certified.
+
+**1500. Theory-combination completeness boundaries.** Similarity: combining individually capable solvers may be assumed to yield a complete combined solver. Alternative: state the combination method's assumptions and identify cases where interaction between theories can defeat completeness or decidability.
+
+### LH. Additional candidate architecture combinations
+
+1. **CDCL inference core:** combines Boolean constraint representation, unit propagation, conflict analysis, learned clauses, and non-chronological backtracking.
+2. **Proof-producing satisfiability engine:** returns witnesses or checkable unsatisfiability certificates, keeping incomplete search distinct from proof.
+3. **Core-and-repair reasoner:** extracts unsatisfiable cores, identifies assumption conflicts, and generates candidate correction sets without silently weakening mandatory rules.
+4. **Lexicographic constraint optimizer:** separates hard requirements from prioritized preferences and reports whether the returned solution is feasible, optimal, or bounded.
+5. **Theory-combination reasoner:** couples Boolean search with specialized arithmetic, equality, and data-structure theories through shared-term coordination and theory lemmas.
+6. **Learned-guidance formal solver:** uses a learned component to suggest branching order and candidate phases while a formal solver retains exclusive authority over satisfiability and proof.
+
+### LI. New architecture tests
+
+1. **Partial-assignment test:** verify that unassigned variables remain unknown and that only complete satisfying assignments are reported as solutions.
+2. **Propagation-reason test:** create forced assignments and verify that each propagated literal retains a valid clause-level explanation.
+3. **Conflict-backjump test:** construct a conflict whose cause is not the most recent decision and verify non-chronological backtracking reaches the correct level.
+4. **Learned-clause soundness test:** independently check every learned clause against the original constraint set and its recorded derivation.
+5. **Restart-retention test:** restart search and verify that valid learned clauses remain active while temporary assignments are cleared.
+6. **Unsatisfiable-core test:** generate a contradictory constraint set and verify that the returned core is itself unsatisfiable and correctly mapped to source constraints.
+7. **Hard-soft separation test:** vary soft preferences and verify that no optimization result violates a hard constraint.
+8. **Optimality-status test:** interrupt optimization before proof and verify that the incumbent is not mislabeled as optimal.
+9. **Theory-boundary test:** combine Boolean and arithmetic constraints at strict and non-strict boundaries and verify exact consistency handling.
+10. **Proof-checker independence test:** alter a witness or unsatisfiability certificate and verify that an independent checker rejects the corrupted result.
+
+### LJ. Unknowns to investigate
+
+- Which parts of a general learned reasoner's internal decision process can be translated into satisfiability constraints without losing important uncertainty or context?
+- How should a solver combine probabilistic candidate generation with exact hard constraints when the learned component proposes variables, clauses, or theories that are incomplete?
+- Can conflict clauses and unsatisfiable cores become reusable semantic knowledge across related tasks without incorrectly transferring assumptions from one problem context to another?
+
+These remain open research questions, not selected architecture decisions.
