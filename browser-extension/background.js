@@ -46,6 +46,6 @@ async function openOnce() {
   return created.id
 }
 
-chrome.action.onClicked.addListener(openLauncher)
+chrome.action.onClicked.addListener(async () => {\n  if (chrome.sidePanel?.open) {\n    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })\n    if (tab?.windowId) await chrome.sidePanel.open({ windowId: tab.windowId })\n  } else {\n    await openLauncher()\n  }\n})
 // Reachable from the DevTools console of the service worker, and from the extension test, without a real toolbar click.
 globalThis.openLauncher = openLauncher
