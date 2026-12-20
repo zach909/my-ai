@@ -1119,3 +1119,115 @@ This pass adds new inference-architecture comparisons. It focuses on how a model
 
 These are unresolved design questions, not selected architecture decisions.
 
+## 1M. Eighth deep-ML pass: compositional perception, spatial structure, and adaptive control
+
+This pass adds further inference-architecture comparisons without revisiting training methods, datasets, optimizers, hardware, or deployment.
+
+### AC. Perceptual grouping and entity continuity
+
+**316. Grouping by shared constraints.** Similarity: perceptual elements are often grouped mainly by feature similarity. Alternative: group elements when they jointly satisfy constraints such as common motion, shared boundary, causal interaction, or coordinated change. Keep the grouping evidence explicit.
+
+**317. Object continuity across interruptions.** Similarity: an entity may be treated as new whenever its signal disappears. Alternative: maintain a temporary identity hypothesis across occlusion or missing observations, with confidence and evidence links. Re-identify only when the continuity conditions support it.
+
+**318. Part-whole structure.** Similarity: entities may be represented as flat collections of attributes. Alternative: represent components, subcomponents, assemblies, and their roles. Support both part-to-whole and whole-to-part queries without confusing a component with the complete object.
+
+**319. Boundary uncertainty.** Similarity: a detected object or event is often assigned a single crisp boundary. Alternative: represent competing boundary hypotheses and the evidence for each. Preserve uncertain edges when downstream conclusions depend on them.
+
+**320. Relational grouping before labeling.** Similarity: systems may assign labels before understanding how elements relate. Alternative: first identify candidate entities and relations, then use the relational structure to constrain labels. A label should not determine the structure that is supposed to justify it.
+
+**321. Identity versus state change.** Similarity: a changed appearance can be mistaken for a changed identity. Alternative: store persistent identity separately from time-varying state, and represent transformations as state transitions attached to the same entity unless evidence supports replacement.
+
+### AD. Spatial and geometric reasoning
+
+**322. Coordinate-frame declarations.** Similarity: spatial values may be combined without tracking their reference frame. Alternative: attach coordinate frame, origin, orientation, units, and transform to every spatial quantity. Reject operations between incompatible frames until a valid transform is supplied.
+
+**323. Topology before metric distance.** Similarity: spatial relations are often reduced to distances or coordinates. Alternative: represent connectivity, containment, adjacency, separation, and ordering independently of exact measurements. Use metric geometry only when the question requires it.
+
+**324. Qualitative geometry.** Similarity: reasoning may depend on precise numeric coordinates even when only rough relations are known. Alternative: use qualitative relations such as left-of, inside, touching, between, aligned-with, and overlapping, each with defined composition rules and uncertainty.
+
+**325. Spatial transform chains.** Similarity: a transformed object's location may be computed without preserving the transform history. Alternative: represent each translation, rotation, scale, or frame conversion as a composable operation with explicit order and provenance.
+
+**326. Geometry with tolerances.** Similarity: approximate measurements may be treated as exact. Alternative: represent values as intervals or regions and propagate tolerances through geometric operations. Return a range or relation when a unique exact answer is unsupported.
+
+**327. Map layers with independent validity.** Similarity: all spatial facts may be stored in one map representation. Alternative: keep separate layers for observed geometry, inferred structure, planned routes, and hypothetical layouts, linked by shared entity references but never silently merged.
+
+### AE. Action policies and feedback structure
+
+**328. Policy as an inspectable rule system.** Similarity: action selection may be hidden inside a single opaque policy. Alternative: represent candidate actions, preconditions, expected effects, constraints, and selection rationale as inspectable records. Learned preferences can rank valid candidates without overriding hard constraints.
+
+**329. Receding-horizon decision loop.** Similarity: a plan may be treated as fixed after initial selection. Alternative: plan a bounded number of steps, execute or simulate the next step, update the state from new evidence, and replan. Keep the original goal and constraints stable unless explicitly revised.
+
+**330. Feedback-channel separation.** Similarity: all feedback may be collapsed into one reward or correction signal. Alternative: distinguish factual correction, preference change, action success, safety constraint, and environmental response. Each channel updates only the corresponding part of the decision state.
+
+**331. Action precondition monitor.** Similarity: a plan may proceed because its initial assumptions were once true. Alternative: recheck critical preconditions immediately before each consequential step. If a precondition fails, pause and recompute rather than executing a stale plan.
+
+**332. Reversibility-aware planning.** Similarity: actions may be ranked only by expected benefit and cost. Alternative: represent reversibility, rollback availability, and irreversible side effects as explicit action properties. Prefer reversible information-gathering steps when they can reduce uncertainty before commitment.
+
+**333. Observation-action attribution.** Similarity: a changed state after an action may automatically be attributed to that action. Alternative: record the before-state, action, time window, other possible causes, and after-state. Label causal attribution as confirmed, supported, or unresolved.
+
+### AF. Relational time and process structure
+
+**334. Process phases as typed states.** Similarity: a process may be represented as a flat sequence of events. Alternative: represent phases, entry conditions, exit conditions, and allowed transitions. Distinguish a phase being active from an event merely occurring during it.
+
+**335. Concurrent process representation.** Similarity: simultaneous processes may be forced into one total sequence. Alternative: use a partial order with explicit concurrency and dependency relations. Do not invent an ordering when the evidence establishes only that events overlap.
+
+**336. Recurrence rules versus repeated instances.** Similarity: recurring behavior may be stored as repeated copies or one vague periodic label. Alternative: separate the recurrence rule from observed instances, and track missed, irregular, or exceptional occurrences independently.
+
+**337. Process interruption and resumption.** Similarity: interrupted tasks may be restarted as if nothing happened or treated as permanently ended. Alternative: model paused, blocked, cancelled, resumed, and completed as distinct states, with preserved progress and changed preconditions.
+
+**338. Temporal granularity conversion.** Similarity: time values at different resolutions may be compared directly. Alternative: attach precision and granularity to every temporal value, and make conversion explicit. A date-only fact must not be silently upgraded to an exact timestamp.
+
+### AG. Information bottlenecks and semantic access
+
+**339. Query-dependent information channels.** Similarity: a fixed compressed representation may discard information needed by a later question. Alternative: preserve source records and construct a query-specific channel that exposes the properties and relations needed for the current operation.
+
+**340. Compression with recoverability declarations.** Similarity: compression may be described only by its size reduction. Alternative: declare which facts, distinctions, and operations remain recoverable, and test those claims before using the compressed form as a substitute.
+
+**341. Semantic address resolution.** Similarity: retrieval may depend on matching the same words. Alternative: resolve references through typed identifiers, aliases, roles, and relation paths, while retaining lexical search as one candidate-generation mechanism.
+
+**342. Information bottleneck by task contract.** Similarity: a compact context may be chosen by generic relevance. Alternative: derive required information from the operations and output contract, then retain every dependency needed to satisfy them. Unneeded details can be omitted without losing task sufficiency.
+
+**343. Distinguish source absence from channel loss.** Similarity: missing information may be interpreted as absent from the source. Alternative: track whether it was absent in the original, omitted by filtering, lost during compression, or unavailable because retrieval failed. These states must produce different conclusions.
+
+### AH. Self-consistency and modular coordination
+
+**344. Shared identity registry with local models.** Similarity: specialist modules may create incompatible identifiers for the same entity. Alternative: use a shared identity registry while allowing each module to maintain its own specialized representation. Identity links require evidence and can remain unresolved.
+
+**345. Module boundary assertions.** Similarity: modules may exchange results without checking assumptions. Alternative: each module declares what it assumes, what it guarantees, and which uncertainty remains. The receiver validates those assertions before using the result.
+
+**346. Disagreement localization.** Similarity: specialist disagreement may be settled by majority vote. Alternative: compare the exact claims, evidence, assumptions, and transformations that differ. Escalate only the disputed dependency rather than averaging incompatible conclusions.
+
+**347. Independent derivation paths.** Similarity: repeated agreement may be mistaken for independent confirmation even when paths share the same source. Alternative: record shared dependencies and measure independence by source and reasoning lineage, not by the number of modules that repeat the claim.
+
+**348. Specialist abstention contracts.** Similarity: every module may be expected to return an answer. Alternative: allow typed abstention with a reason such as missing input, unsupported operation, conflicting evidence, or out-of-scope request. The coordinator must not convert abstention into a positive result.
+
+### AI. Additional candidate architecture combinations
+
+1. **Constraint-grouped perception engine:** identifies entities and groups through shared motion, boundaries, parts, and relational constraints before committing to labels.
+2. **Frame-aware spatial reasoner:** combines coordinate transforms, qualitative topology, geometric tolerances, and independently valid map layers.
+3. **Inspectable feedback-control reasoner:** selects actions from explicit policies, rechecks preconditions, and replans from observed outcomes.
+4. **Partial-order process engine:** represents concurrency, recurrence, interruption, and temporal precision without inventing event order.
+5. **Task-contract information engine:** builds query-specific information channels while preserving source records and declaring what compression can recover.
+6. **Lineage-aware specialist system:** coordinates local expert representations through shared identity references, explicit contracts, and dependency-aware disagreement resolution.
+
+### AJ. New architecture tests
+
+1. **Occlusion continuity test:** determine whether an entity remains the same across a temporary loss of observation without treating identity as certain.
+2. **Part-whole test:** answer component and assembly questions without conflating their properties.
+3. **Coordinate-frame test:** reject an invalid spatial calculation when reference frames or units are incompatible.
+4. **Qualitative-topology test:** solve containment and adjacency questions without requiring precise coordinates.
+5. **Concurrent-events test:** preserve concurrency when evidence does not establish a total event order.
+6. **Precondition-change test:** stop or replan when a critical action assumption becomes false.
+7. **Reversibility test:** distinguish reversible information gathering from irreversible commitment in candidate selection.
+8. **Compression-recovery test:** verify that a compressed representation retains every distinction required by a declared query contract.
+9. **Shared-lineage test:** detect when multiple specialists agree only because they depend on the same original source.
+10. **Abstention test:** preserve a specialist's explicit inability to answer instead of turning it into an unsupported claim.
+
+### AK. Unknowns to investigate
+
+- What is the smallest useful formalism for representing uncertain object identity, part-whole structure, and relational grouping across different modalities?
+- How should a general action policy combine hard constraints, uncertain predictions, reversibility, and changing observations without collapsing them into one score?
+- Which dependency and lineage model can measure genuine independence between specialist conclusions?
+
+These remain open research questions, not selected architecture decisions.
+
