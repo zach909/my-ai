@@ -2225,3 +2225,121 @@ This pass examines distinctions that ordinary fact-and-relation systems often fl
 
 These remain open research questions, not selected architecture decisions.
 
+## 1W. Eighteenth deep-ML pass: semantic types, information actions, and compositional agency
+
+This pass explores how an inference system can reason about the kinds of things its symbols denote, distinguish operations that change knowledge from operations that change the world, compose actions safely, and preserve meaning across abstraction boundaries.
+
+### DK. Semantic types and well-formed reasoning
+
+**643. Meaning-bearing types.** Similarity: symbols may be manipulated based only on their surface form. Alternative: assign semantic types that specify what an object, event, quantity, relation, or proposition denotes and which operations are valid for it.
+
+**644. Type refinement from evidence.** Similarity: an entity may retain a broad type even after its properties become known. Alternative: refine its type when evidence establishes additional constraints, while preserving the original broader classification and the evidence supporting refinement.
+
+**645. Dependent constraints.** Similarity: type validity may be checked without considering the values attached to an object. Alternative: allow a type to include constraints dependent on particular values, such as a range length matching its declared dimension or an event end following its start.
+
+**646. Type errors as reasoning signals.** Similarity: incompatible operations may be silently coerced or fail without explanation. Alternative: treat a type mismatch as a diagnostic that identifies the incompatible assumptions and suggests a valid conversion or a reformulation.
+
+**647. Partial and unknown values.** Similarity: every variable may be assumed to contain a complete value. Alternative: represent complete, partial, unknown, undefined, and inapplicable values separately, and define which operations can safely consume each state.
+
+**648. Semantic units and dimensions.** Similarity: numeric values may be compared without regard to what they measure. Alternative: attach units, dimensions, coordinate frames, and conversion rules to quantities so invalid comparisons and operations are rejected before inference.
+
+### DL. Information actions versus world-changing actions
+
+**649. Epistemic action representation.** Similarity: asking, observing, searching, and physically acting may be represented as one generic action. Alternative: distinguish actions that change an agent's information state from actions that change external state, with separate preconditions and effects.
+
+**650. Observation outcome branching.** Similarity: an observation action may be treated as returning one expected value. Alternative: represent its possible outcomes and the belief-state update associated with each, including inconclusive and unavailable observations.
+
+**651. Information value by decision impact.** Similarity: the system may seek more information simply because uncertainty exists. Alternative: estimate whether resolving that uncertainty could change the decision, and prioritize observations that can alter a consequential choice.
+
+**652. Safe sensing boundaries.** Similarity: information gathering may be treated as harmless by default. Alternative: represent privacy, access, consent, and intrusion constraints as preconditions on sensing actions, independently of the expected informational benefit.
+
+**653. Knowledge-gathering plans.** Similarity: a plan may contain only actions that directly achieve an external goal. Alternative: allow intermediate actions whose purpose is to reduce uncertainty, verify a precondition, or distinguish competing hypotheses before committing to world-changing actions.
+
+**654. Observation staleness during action.** Similarity: a previously observed state may be assumed unchanged until an action finishes. Alternative: track the validity interval of observations and require re-observation when intervening events could have changed a decision-critical condition.
+
+### DM. Compositional action semantics
+
+**655. Action contracts.** Similarity: an action may be described only by its name and intended result. Alternative: specify preconditions, effects, invariants, failure outcomes, reversibility, and required authorization as a compositional contract.
+
+**656. Sequential action composition.** Similarity: actions may be concatenated without checking whether one establishes the next action's preconditions. Alternative: compose actions only when postconditions and invariants establish the requirements of subsequent steps.
+
+**657. Parallel action compatibility.** Similarity: independent-looking actions may be run together without checking shared state. Alternative: analyze read/write sets, resource ownership, and mutual constraints to detect interference before composing parallel actions.
+
+**658. Compensating actions versus reversal.** Similarity: a failed multi-step process may be assumed reversible by undoing earlier steps. Alternative: distinguish true inverse operations from compensating actions that create a new state intended to repair the consequences.
+
+**659. Action idempotence.** Similarity: repeating an action may be assumed to have the same effect as performing it once. Alternative: declare whether each action is idempotent, detect duplicate execution, and represent safe retry conditions explicitly.
+
+**660. Partial execution state.** Similarity: a multi-step action may be represented as simply completed or failed. Alternative: preserve which substeps occurred, which effects remain, and which cleanup or recovery obligations are pending.
+
+### DN. Goal decomposition and achievement semantics
+
+**661. Goal satisfaction conditions.** Similarity: a goal may be treated as a descriptive phrase. Alternative: compile it into explicit satisfaction conditions, constraints, acceptable alternatives, and evidence needed to verify completion.
+
+**662. Goal conflict diagnosis.** Similarity: incompatible goals may be balanced by an opaque priority score. Alternative: identify the exact constraints that make goals jointly unsatisfiable and expose the smallest conflicting subset for revision.
+
+**663. Conditional goal activation.** Similarity: all goals may remain active throughout a task. Alternative: represent activation conditions, expiration conditions, and dependencies so a subgoal becomes relevant only in the appropriate state.
+
+**664. Goal achievement versus evidence of achievement.** Similarity: executing an intended action may be taken as proof that the goal was achieved. Alternative: separate action completion from observed goal satisfaction and require outcome evidence appropriate to the goal.
+
+**665. Persistent goal commitments.** Similarity: goals may disappear when the immediate reasoning context changes. Alternative: represent commitments with owners, scope, deadlines or termination conditions, and explicit states for suspended, revised, completed, and abandoned.
+
+**666. Goal substitution safeguards.** Similarity: a proxy objective may replace the original goal because it is easier to measure. Alternative: retain the original satisfaction conditions and test whether each proxy remains a valid indicator rather than allowing proxy success to redefine the goal.
+
+### DO. Semantic transformations and abstraction boundaries
+
+**667. Transformation proof obligations.** Similarity: a representation may be simplified because it appears equivalent. Alternative: require each transformation to declare which properties and inferences it preserves, and validate those properties before using the transformed representation.
+
+**668. Abstraction with retained witnesses.** Similarity: abstraction may discard all details that are not included in the summary. Alternative: retain pointers to concrete witnesses and counterexamples so a high-level claim can be checked against the underlying cases.
+
+**669. Loss-aware representation conversion.** Similarity: conversion between symbolic, relational, geometric, and linguistic forms may be treated as lossless. Alternative: attach a conversion-loss record identifying omitted distinctions and restrict downstream conclusions that require them.
+
+**670. Abstraction refinement on contradiction.** Similarity: a contradiction may be handled only at the current abstraction level. Alternative: trace it to the abstract assumptions and selectively restore finer-grained distinctions until the conflict is explained or localized.
+
+**671. Semantic equivalence by observable consequences.** Similarity: two representations may be considered equivalent because they look structurally similar. Alternative: compare their consequences across a declared set of operations, queries, and boundary cases, stating the limits of the equivalence claim.
+
+**672. Invariant-preserving composition.** Similarity: individually valid transformations may be composed without checking their combined effect. Alternative: track invariants through the entire transformation chain and verify that intermediate steps do not destroy conditions required by later steps.
+
+### DP. Negotiation, commitments, and shared plans
+
+**673. Proposal versus commitment.** Similarity: a suggested plan may be interpreted as an agreed plan. Alternative: distinguish proposal, consideration, acceptance, commitment, execution, and completion as separate interaction states.
+
+**674. Negotiated constraint sets.** Similarity: participants may exchange preferred outcomes without recording hard constraints. Alternative: represent each participant's non-negotiable constraints, flexible preferences, and acceptable trade-offs separately before searching for a mutually valid agreement.
+
+**675. Commitment ownership and scope.** Similarity: a shared plan may leave unclear who is responsible for each obligation. Alternative: assign each commitment an owner, beneficiary, scope, dependency, and release condition, and prevent ownership from being inferred merely from participation.
+
+**676. Agreement under asymmetric information.** Similarity: apparent agreement may be treated as informed agreement. Alternative: track which material facts each participant has received and distinguish informed acceptance from acceptance made under unresolved information gaps.
+
+**677. Plan renegotiation after state change.** Similarity: an accepted plan may continue unchanged after a critical precondition becomes false. Alternative: identify commitments invalidated by the change, preserve unaffected commitments, and request renegotiation only for the affected portion.
+
+**678. Shared-plan consistency.** Similarity: independently valid participant plans may be assumed jointly executable. Alternative: compose their action contracts and commitments, detecting collisions, incompatible timing, and unmet cross-participant dependencies before treating the plan as shared.
+
+### DQ. Additional candidate architecture combinations
+
+1. **Typed semantic inference engine:** reasons over meaning-bearing types, partial values, dependent constraints, and dimensionally valid operations.
+2. **Epistemic action planner:** chooses observations and information-gathering actions based on their ability to change decisions, while enforcing sensing boundaries.
+3. **Contract-composition action engine:** composes sequential and parallel actions through explicit preconditions, effects, invariants, retry semantics, and recovery states.
+4. **Goal semantics reasoner:** compiles goals into verifiable satisfaction conditions, diagnoses conflicts, and protects original goals from invalid proxy substitution.
+5. **Proof-carrying abstraction engine:** transforms representations while retaining witnesses, conversion-loss records, and invariant checks.
+6. **Negotiated commitment planner:** coordinates participants through explicit proposals, informed acceptance, owned commitments, and shared-plan consistency checks.
+
+### DR. New architecture tests
+
+1. **Semantic-type test:** reject an operation that combines incompatible quantities or entity types and identify the violated constraint.
+2. **Partial-value test:** distinguish unknown, undefined, inapplicable, and incomplete values throughout a multi-step inference.
+3. **Epistemic-action test:** choose an information-gathering action when its outcome can change a decision, but not when it cannot affect the result.
+4. **Observation-staleness test:** require refreshed evidence when an intervening event invalidates a decision-critical observation.
+5. **Action-composition test:** reject a sequence whose earlier action does not establish the next action's preconditions.
+6. **Retry-safety test:** detect a non-idempotent action and prevent an unsafe duplicate execution after an ambiguous result.
+7. **Goal-verification test:** distinguish performing an intended action from obtaining evidence that the goal condition is satisfied.
+8. **Abstraction-witness test:** recover a concrete supporting case or counterexample from an abstract conclusion.
+9. **Commitment-state test:** distinguish a proposal from an accepted obligation and preserve ownership when the dialogue context changes.
+10. **Shared-plan test:** detect conflicts between individually valid action plans before representing them as jointly executable.
+
+### DS. Unknowns to investigate
+
+- What type system can express real-world entities, uncertain observations, temporal constraints, and compositional actions without making ordinary reasoning prohibitively rigid?
+- How should an inference system compare the value of an information-gathering action against its privacy, consent, and intervention costs?
+- What minimal action-contract language can support reliable composition, recovery, and multi-agent coordination across very different kinds of tasks?
+
+These remain open research questions, not selected architecture decisions.
+
