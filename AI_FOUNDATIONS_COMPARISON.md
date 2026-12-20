@@ -4118,3 +4118,121 @@ This pass examines how an AI can preserve meaning when internal representations 
 - What is the smallest independent validation layer capable of detecting errors introduced by complex representation transformations without duplicating the full reasoning system?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AN. Thirty-fifth deep-ML pass: nonlinear state dynamics, observability, controllability, stability, and path dependence
+
+This pass examines inference architectures that treat internal reasoning as a dynamical system. It focuses on whether hidden state can be inferred from observable behavior, whether a system can reach desired states through permitted operations, and how stability, nonlinear transitions, and path dependence affect reasoning. These proposals concern inference-time model dynamics, not training procedures or hardware.
+
+### IZ. Nonlinear state dynamics and attractors
+
+**1249. Nonlinear state-transition operators.** Similarity: every reasoning update may be modeled as a linear combination of existing state. Alternative: represent nonlinear transition functions whose effects depend on interactions among state variables, while defining their domains and update semantics explicitly.
+
+**1250. Attractor-based state organization.** Similarity: a stable concept or reasoning state may be represented only as a stored label. Alternative: represent it as a region toward which a range of nearby internal states converge under specified update dynamics.
+
+**1251. Basin-of-attraction boundaries.** Similarity: nearby starting states may be assumed to lead to the same interpretation. Alternative: identify regions of initial state that converge to different stable interpretations and represent boundaries where small changes can switch the result.
+
+**1252. Metastable reasoning states.** Similarity: a state that has not yet changed may be treated as permanently stable. Alternative: distinguish true attractors from metastable states that persist temporarily before transitioning under accumulated evidence or perturbation.
+
+**1253. Limit cycles in recurring inference.** Similarity: repeated oscillation between interpretations may be mistaken for progress. Alternative: detect cyclic state trajectories, distinguish meaningful periodic behavior from unresolved oscillation, and define criteria for exiting or reporting the cycle.
+
+**1254. Chaotic sensitivity in inference dynamics.** Similarity: small changes in initial context may be assumed to produce proportionally small changes in conclusions. Alternative: detect sensitive dependence on initial conditions and flag conclusions whose trajectories are unstable under small perturbations.
+
+### JA. Stability and robustness of internal state
+
+**1255. Lyapunov-style stability conditions.** Similarity: stability may be judged by whether a state appears unchanged in a few steps. Alternative: define a measure that should decrease or remain bounded across updates, providing a principled condition for local stability.
+
+**1256. Local versus global stability.** Similarity: stability observed near one starting point may be generalized to the entire state space. Alternative: distinguish local convergence, regional stability, and global stability, and state the region for which each claim holds.
+
+**1257. Perturbation margins.** Similarity: a conclusion may be labeled stable without specifying how much input variation it tolerates. Alternative: estimate the smallest perturbation capable of changing the conclusion and report the margin separately from confidence.
+
+**1258. Stability under update ordering.** Similarity: sequential state updates may be assumed to converge to the same result regardless of order. Alternative: test whether update operators commute or whether their order changes the trajectory and final state.
+
+**1259. Robust invariant regions.** Similarity: constraints may be checked only at the current state. Alternative: identify regions that remain invariant under all permitted updates, so that reasoning cannot leave declared valid state boundaries.
+
+**1260. Stability versus correctness.** Similarity: a converged internal state may be treated as a correct conclusion. Alternative: evaluate dynamical stability separately from evidence validity, because an incorrect state can be a highly stable attractor.
+
+### JB. Observability and hidden-state reconstruction
+
+**1261. State observability.** Similarity: hidden internal state may be assumed recoverable from a single output. Alternative: determine whether distinct internal states can produce identical observable behavior and whether a sequence of observations can distinguish them.
+
+**1262. Observability windows.** Similarity: any observation interval may be assumed sufficient to infer internal state. Alternative: identify the length and conditions of an observation window needed to distinguish candidate states.
+
+**1263. State ambiguity classes.** Similarity: an uncertain hidden state may be represented by one best guess. Alternative: preserve equivalence classes of internal states that remain observationally indistinguishable under available evidence.
+
+**1264. Minimal observable realization.** Similarity: every internal variable may be retained even when it has no distinguishable effect on behavior. Alternative: identify a smaller state representation that preserves all relevant observable behavior without claiming inaccessible internal distinctions.
+
+**1265. Observability under partial access.** Similarity: missing output channels may be treated as ordinary missing values. Alternative: model which state dimensions each observation channel can reveal and distinguish unobserved state from observed absence.
+
+**1266. Active observability queries.** Similarity: the system may passively wait for evidence to distinguish hidden states. Alternative: select an information-gathering query or safe probe specifically because candidate states predict different observable outcomes.
+
+### JC. Controllability and reachable state regions
+
+**1267. Reachability of internal states.** Similarity: a desired reasoning state may be specified without checking whether available operations can produce it. Alternative: represent the set of states reachable from the current state under permitted transitions.
+
+**1268. Controllability of state dimensions.** Similarity: every internal variable may be assumed directly adjustable. Alternative: distinguish directly controllable dimensions from dimensions that can change only through coupled transitions or external observations.
+
+**1269. Reachability constraints.** Similarity: a target state may be treated as feasible because it satisfies static constraints. Alternative: verify that a valid sequence of transitions can reach it without crossing forbidden or undefined states.
+
+**1270. Minimum-intervention state change.** Similarity: any path to a target may be accepted once it succeeds. Alternative: compare paths by the number, magnitude, and reversibility of state interventions, while preserving hard constraints.
+
+**1271. Controllability under uncertainty.** Similarity: a transition may be considered reliable based on its nominal effect. Alternative: determine whether the target remains reachable across a declared set of uncertain transition dynamics.
+
+**1272. Uncontrollable-state detection.** Similarity: failure to reach a target may trigger repeated attempts using the same operations. Alternative: identify state dimensions or constraints that make the target unreachable under current capabilities and report the obstruction.
+
+### JD. Bifurcations, thresholds, and qualitative transitions
+
+**1273. Bifurcation detection.** Similarity: a gradual change in input may be expected to cause a gradual change in interpretation. Alternative: detect parameter regions where the number or stability of possible reasoning states changes qualitatively.
+
+**1274. Threshold versus smooth response.** Similarity: all internal response changes may be modeled as continuous scaling. Alternative: distinguish smooth sensitivity from genuine threshold behavior where a small additional input triggers a qualitative state transition.
+
+**1275. Hysteresis and path dependence.** Similarity: the current interpretation may be assumed to depend only on current input values. Alternative: represent hysteresis where the same present input yields different states depending on the path by which the system arrived there.
+
+**1276. Critical slowing near transitions.** Similarity: slower convergence may be treated as ordinary computational delay. Alternative: detect when state recovery or settling becomes unusually slow near a stability transition and use it as a warning of impending qualitative change.
+
+**1277. Multi-stability and competing attractors.** Similarity: competing interpretations may be forced into one averaged state. Alternative: preserve multiple stable state regions and represent what evidence or transition would move the system between them.
+
+**1278. Transition-trigger provenance.** Similarity: a sudden interpretation change may be explained only by the final input. Alternative: retain the sequence of state changes and identify which evidence or parameter crossed the transition boundary.
+
+### JE. State-space reduction and dynamical equivalence
+
+**1279. Dynamical equivalence of representations.** Similarity: two internal representations may be considered equivalent because they encode the same current facts. Alternative: test whether they also produce equivalent future trajectories under the same permitted updates.
+
+**1280. Bisimulation of reasoning states.** Similarity: state equivalence may be based on matching current outputs alone. Alternative: require related states to match observable outputs and simulate each other's permitted transitions, preserving behavioral equivalence over time.
+
+**1281. State aggregation with transition preservation.** Similarity: similar states may be merged based on proximity in representation space. Alternative: aggregate states only when the merged abstraction preserves relevant transition behavior and observable distinctions.
+
+**1282. Slow and fast state variables.** Similarity: all internal state dimensions may be updated at one conceptual rate. Alternative: separate rapidly changing transient variables from slowly changing persistent variables and define how they exchange information.
+
+**1283. Singular perturbation reasoning.** Similarity: removing fast-changing variables may be treated as harmless simplification. Alternative: approximate fast dynamics only when their effects on slow state can be bounded and the approximation's validity conditions are explicit.
+
+**1284. Dynamical abstraction error bounds.** Similarity: a reduced state model may be judged by whether it resembles observed trajectories. Alternative: bound how much its transition predictions and stable-state conclusions can differ from the original dynamics over a stated region and horizon.
+
+### JF. Additional candidate architecture combinations
+
+1. **Attractor-based inference engine:** represents stable concepts as attractor regions, detects basins, metastability, limit cycles, and chaotic sensitivity.
+2. **Stability-certified state model:** tracks Lyapunov-style measures, local and global stability regions, perturbation margins, and robust invariants.
+3. **Observable-state reasoner:** reconstructs hidden state from observation sequences, preserves indistinguishable state classes, and selects active queries.
+4. **Reachability-aware reasoning engine:** computes feasible state regions, controllable dimensions, constrained transition paths, and minimum-intervention changes.
+5. **Bifurcation-sensitive model:** detects thresholds, hysteresis, multi-stability, critical slowing, and evidence-triggered qualitative transitions.
+6. **Dynamical-abstraction architecture:** merges states only under transition-preserving equivalence and tracks approximation error across fast and slow state variables.
+
+### JG. New architecture tests
+
+1. **Attractor test:** initialize nearby states and verify whether they converge to the same or different stable regions as predicted.
+2. **Limit-cycle test:** create a repeated oscillation between interpretations and verify that the system detects a cycle instead of reporting false progress.
+3. **Perturbation-margin test:** vary an input slightly and measure the smallest change that flips a conclusion.
+4. **Observability test:** construct distinct hidden states with identical single-step outputs and verify that the system does not claim they are distinguishable without additional observations.
+5. **Active-query test:** provide candidate states that predict different results for a safe probe and verify that the system selects a discriminating query.
+6. **Reachability test:** specify a statically valid target that cannot be reached through permitted transitions and verify that the obstruction is identified.
+7. **Hysteresis test:** approach the same current input from two different histories and verify that path-dependent states are represented explicitly.
+8. **Bifurcation test:** vary a control parameter across a transition boundary and verify that a qualitative change in stable states is detected.
+9. **Bisimulation test:** merge two states only when their observable behavior and transition possibilities remain equivalent.
+10. **Abstraction-bound test:** compare a reduced dynamical model with its original on a bounded test region and verify that stated trajectory and stability error bounds hold.
+
+### JH. Unknowns to investigate
+
+- Which dynamical interpretation of internal reasoning provides useful attractor and stability concepts without confusing mathematical convergence with semantic understanding?
+- How can an AI select safe, minimally disruptive probes that make hidden state observable while respecting the boundaries of its permitted actions?
+- What equivalence conditions are strong enough to permit state-space reduction while preserving the future reasoning behavior that matters to answers?
+
+These remain open research questions, not selected architecture decisions.
