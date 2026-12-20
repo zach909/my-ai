@@ -908,3 +908,97 @@ This pass investigates how an inference engine can change the form of a problem,
 **Fifth-pass leading hypothesis:** A representation-transform engine with active information gathering and a self-auditing operation core is a promising alternative architecture. It would treat reasoning as controlled transformations between explicit problem structures, choose additional information only when it can change a result, and require each definitive claim to satisfy evidence and operation checks.
 
 **Still undecided:** How to measure the value of a question when outcomes are qualitative; how to choose a canonical form for very large or recursive structures; and how to make confidence estimates meaningfully calibrated without allowing the confidence mechanism to become its own evidence. These remain open architecture questions, not selected flags.
+
+
+## 1K. Sixth deep-ML pass: interactive grounding, adaptive concepts, and multi-agent reasoning
+
+This pass explores inference architectures for learning what actions mean through observed outcomes, adapting concept boundaries, reasoning under partial observability, and coordinating specialist processes. It remains limited to model and inference architecture; it does not specify training, datasets, optimizers, hardware, or deployment.
+
+### AM. Interactive grounding and action-observation loops
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 245 | Connect a command or description to an observable effect | Learned action representations | **Action-effect contracts** | Represent each action with preconditions, expected observable changes, and failure conditions; compare the contract with the resulting observation. |
+| 246 | Determine whether an action actually achieved its intended effect | Predicted action success | **Post-action state verification** | Inspect the relevant state after an action and test the goal predicate; distinguish attempted, executed, and verified states. |
+| 247 | Ground a word in repeated observations and interactions | Multimodal latent alignment | **Evidence-linked meaning records** | Link a word or phrase to observed examples, contrasts, and action outcomes; retain uncertainty when several meanings fit. |
+| 248 | Understand affordances such as whether an object can be opened or moved | Learned affordance features | **Affordance relation records** | Represent an affordance as a relation between an object, an agent capability, and conditions under which an action is possible. |
+| 249 | Detect that an action changed the situation unexpectedly | Prediction error | **Unexpected-effect ledger** | Compare all observed changes with the action's expected effects and record unanticipated changes without assuming they were intended. |
+| 250 | Learn the meaning of a control from its response | End-to-end control mapping | **Control-response mapping** | Associate a control input with observed state transitions, context, and confidence; avoid assuming the same control has the same effect in every state. |
+| 251 | Separate correlation from the effect of an intervention | Learned association | **Intervention-result record** | Record the pre-intervention state, the deliberate change, and the observed result; distinguish direct observations from causal interpretations. |
+| 252 | Handle actions whose outcomes are delayed | Recurrent action-state representations | **Pending-effect state** | Keep an action pending until its expected observation window closes or a completion signal arrives; do not mark it failed or successful prematurely. |
+
+### AN. Partial observability and belief-state reasoning
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 253 | Reason when only part of the relevant state is visible | Latent state estimation | **Observed/hidden state partition** | Separate directly observed fields from hidden or inaccessible fields and attach evidence to each state estimate. |
+| 254 | Maintain several explanations for an unseen state | Probabilistic belief state | **Explicit possible-state set** | Retain a set of states compatible with current evidence and remove candidates only when observations or rules contradict them. |
+| 255 | Update beliefs after a new observation | Bayesian or recurrent update | **Observation-conditioned state filter** | Apply declared update rules to each possible state, preserving which observation eliminated or modified each candidate. |
+| 256 | Know whether an observation is sufficient to identify the state | Confidence threshold | **State-identifiability test** | Check whether all remaining possible states agree on the decision-relevant properties; if not, identify the unresolved distinction. |
+| 257 | Plan when the same action can have different outcomes in different hidden states | Policy over latent states | **Conditional action plan** | Define action branches by observable conditions and expected results; avoid assuming one hidden state is certain. |
+| 258 | Distinguish absence of observation from observation of absence | Shared context representation | **Visibility-qualified claims** | Mark whether a property was inspected, visible but not found, or not observable; only the inspected case supports a bounded negative claim. |
+| 259 | Decide whether to observe, wait, or act | Learned policy | **Observe/wait/act operator choice** | Compare whether more observation can resolve a decision, whether an event is pending, or whether an action is already justified. |
+| 260 | Preserve uncertainty about the state without losing useful conclusions | Single estimated state | **Decision-invariant belief summary** | Extract properties shared by all plausible states and use those stable properties for decisions while retaining the unresolved state alternatives. |
+
+### AO. Concept formation, category change, and ontology adaptation
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 261 | Create a new concept when existing categories do not fit | Learned clustering or new latent features | **Explicit concept proposal** | Propose a new category from recurring shared properties and relations, but keep it provisional until its membership conditions are defined. |
+| 262 | Split a category that contains incompatible cases | Cluster refinement | **Counterexample-driven category split** | Identify which property separates conflicting members, create candidate subcategories, and preserve the parent category relationship. |
+| 263 | Merge categories that turn out to be equivalent | Embedding similarity or taxonomy updates | **Equivalence-tested concept merge** | Merge only after checking definitions, membership conditions, and consequences; retain aliases and source histories. |
+| 264 | Change a concept definition without corrupting prior uses | Mutable embeddings or revised definitions | **Versioned concept definitions** | Give each definition a version and validity scope; link older claims to the definition they used. |
+| 265 | Represent concepts that overlap without being identical | Single-label classification | **Multi-membership concept graph** | Allow an instance to belong to several categories with explicit reasons and without forcing one exclusive label. |
+| 266 | Distinguish necessary from typical properties of a category | Statistical feature weighting | **Essential/typical property split** | Mark defining conditions separately from common but non-required features; use only essential conditions for strict membership. |
+| 267 | Detect that a concept is context-dependent | Contextual embeddings | **Context-scoped concept rules** | Attach category boundaries to a declared domain or context and specify when a different definition applies. |
+| 268 | Combine concepts into a new meaning without erasing their sources | Latent concept blending | **Composable concept construction** | Build a temporary or persistent composite concept from source concepts, explicit role mappings, and newly introduced constraints. |
+
+### AP. Analogy, transfer, and relational correspondence
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 269 | Map the roles in one situation onto another | Embedding similarity | **Role-correspondence mapping** | Match entities by their structural roles and relations, then list unmatched roles and incompatible relationships. |
+| 270 | Determine which parts of an analogy are transferable | Similarity-based generalization | **Transferable-relation contract** | Mark which relations and procedures may transfer and which surface properties are irrelevant or misleading. |
+| 271 | Detect a misleading analogy | Learned semantic similarity | **Analogy counterexample test** | Search for a relevant difference that breaks the proposed correspondence or changes the conclusion. |
+| 272 | Combine useful structure from multiple analogies | Blended latent representation | **Multi-source structure merge** | Merge only compatible role mappings, preserve each source lineage, and flag conflicting imported relations. |
+| 273 | Reuse a solution when the new problem has different surface details | Example retrieval | **Structure-preserving procedure adaptation** | Bind the old procedure's roles to new entities, check preconditions, and explicitly adapt only permitted parameters. |
+| 274 | Know when analogy is insufficient for a conclusion | Similarity score threshold | **Analogy proof boundary** | Treat analogy as a source of candidate hypotheses, not proof; require direct evidence or a valid rule for definitive claims. |
+
+### AQ. Coordination, disagreement, and specialist integration
+
+| # | Shared ML problem or capability | Common model approach | Alternative flag for OneBrain | How the alternative could work |
+|---:|---|---|---|---|
+| 275 | Divide a complex task among specialist reasoning processes | Mixture-of-experts routing | **Contract-based specialist delegation** | Assign a subtask only when a specialist declares the required capability and accepts a typed input/output contract. |
+| 276 | Combine specialist results without losing disagreements | Weighted expert aggregation | **Disagreement-preserving result merger** | Keep each specialist's conclusion, evidence, and assumptions separate; merge only claims that satisfy shared consistency checks. |
+| 277 | Detect when specialists rely on the same underlying source | Expert voting | **Shared-lineage independence check** | Trace evidence lineage so repeated use of one source is not mistaken for independent confirmation. |
+| 278 | Resolve different specialist answers | Learned arbitration | **Issue-specific adjudication** | Identify the exact disputed claim, compare evidence and method validity for that claim, and leave unrelated agreements intact. |
+| 279 | Prevent one specialist from expanding beyond its assigned role | Soft routing | **Scoped specialist authority** | Restrict each specialist's output to its declared task scope and require explicit handoff for claims outside that scope. |
+| 280 | Decide when collaboration adds value | Always-on ensemble or fixed routing | **Delegation value test** | Delegate only when another process provides a distinct capability, independent evidence, or a useful verification path. |
+
+### AR. Candidate architectures from the sixth pass
+
+| Candidate | Internal design | What makes it different |
+|---|---|---|
+| Interactive grounding engine | Action-effect contracts, affordance relations, and post-action verification | Meaning is connected to observable consequences and checked action outcomes. |
+| Explicit belief-state reasoner | Possible-state sets, observation filters, and decision-invariant summaries | It reasons over what could be true without prematurely choosing one hidden state. |
+| Adaptive concept system | Versioned definitions, category splits and merges, and context-scoped membership | Its concept structure can evolve explicitly while preserving historical meaning and provenance. |
+| Relational analogy engine | Role correspondence, transfer contracts, and counterexample tests | It transfers structure only when the mapping and applicability conditions hold. |
+| Contract-based specialist system | Scoped delegation, lineage checks, and disagreement-preserving adjudication | Multiple reasoning processes collaborate without hiding correlated evidence or unresolved disagreement. |
+| Hybrid interactive belief/concept engine | File-backed records, explicit possible states, adaptive concepts, and verified action loops | It joins grounded interaction with an inspectable knowledge and uncertainty structure. |
+
+### Sixth-pass architecture tests
+
+1. Execute an action whose result is delayed; verify that the action remains pending until the result is observed or its observation window expires.
+2. Provide an unexpected side effect; verify that it is recorded separately from the intended effect.
+3. Hide a decision-relevant property; verify that the engine keeps multiple possible states rather than inventing the hidden value.
+4. Give the engine several possible states that all support the same safe conclusion; verify that it can use the shared conclusion without pretending the full state is known.
+5. Present examples that require a new category; verify that the category remains provisional until its membership conditions are explicit.
+6. Add a counterexample to an existing category; verify that the system proposes a scoped split rather than silently changing all prior claims.
+7. Present two analogous situations with one relation reversed; verify that the analogy counterexample test catches the invalid transfer.
+8. Give two specialists the same source under different summaries; verify that their agreement is not counted as independent evidence.
+9. Give specialists overlapping but distinct scopes; verify that each stays within its authority and that conflicts are localized.
+10. Change a concept definition; verify that prior claims retain links to the definition version they originally used.
+
+**Sixth-pass leading hypothesis:** An explicit belief-state engine combined with interactive action-effect contracts and adaptive concept records offers a useful alternative to a fixed latent world representation. It can preserve several possible states, learn the practical meaning of actions from observed outcomes, and evolve categories through explicit, versioned changes. Contract-based specialist processes can extend its capabilities without hiding disagreements.
+
+**Still undecided:** How to keep possible-state sets tractable without discarding decision-relevant alternatives; how to decide when a new concept deserves permanent status; and how to distinguish genuinely independent specialist reasoning from correlated reasoning with different wording. These remain open architecture questions, not selected flags.
