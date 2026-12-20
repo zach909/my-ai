@@ -1767,3 +1767,121 @@ This pass explores additional internal model mechanisms: how an AI represents wh
 
 These remain open research questions, not selected architecture decisions.
 
+## 1S. Fourteenth deep-ML pass: semantic execution, causal discovery, and compositional control
+
+This pass examines how an inference system can turn meaning into well-scoped operations, discover when its causal model is incomplete, and coordinate complex reasoning without collapsing distinct structures into one representation.
+
+### CB. Semantic execution and query compilation
+
+**505. Meaning-to-operation compilation.** Similarity: language understanding may end with a semantic representation that another component must interpret informally. Alternative: compile the interpreted request into typed operations with explicit inputs, outputs, constraints, and completion conditions. Preserve a link to the original utterance.
+
+**506. Compile-time scope checking.** Similarity: scope errors may be discovered only after an answer is produced. Alternative: check quantifier scope, negation, temporal scope, entity scope, and conditional scope before executing the reasoning plan. Reject or branch on interpretations that remain ambiguous.
+
+**507. Type-directed operation selection.** Similarity: operations may be selected mainly by textual similarity. Alternative: select them using the types of the objects and relations involved. An operation requiring an interval should not silently accept a point in time.
+
+**508. Semantic preconditions and postconditions.** Similarity: a reasoning operation may be considered successful when it returns an output. Alternative: specify what must be true before it runs and what must be true of its result. Validate both conditions and retain failure details.
+
+**509. Compositional execution with intermediate contracts.** Similarity: multi-step reasoning may pass loosely formatted intermediate text between steps. Alternative: each operation emits a typed result contract that the next operation must accept, including scope, assumptions, evidence, and unresolved fields.
+
+**510. Meaning-preserving execution plans.** Similarity: a plan may optimize operation order while accidentally changing the meaning of the request. Alternative: attach semantic invariants to the plan and verify that every transformation preserves the requested entities, constraints, and intended outcome.
+
+### CC. Causal discovery and model incompleteness
+
+**511. Competing causal graph hypotheses.** Similarity: a reasoner may settle on one causal graph after finding a plausible explanation. Alternative: maintain several candidate causal structures when the observations do not uniquely identify one, and track which evidence distinguishes them.
+
+**512. Confounding as an explicit unknown relation.** Similarity: observed association may be treated as a direct causal link. Alternative: represent possible common causes and selection effects as unresolved structural alternatives. Do not infer a direct edge solely from correlation.
+
+**513. Intervention selection by discrimination.** Similarity: an AI may choose an experiment because it is easy or likely to produce a result. Alternative: choose a hypothetical or permitted intervention by how strongly its possible outcomes separate competing causal models.
+
+**514. Mechanism continuity across contexts.** Similarity: a causal rule may be transferred to a new context because surface features match. Alternative: test whether the mechanism's enabling conditions and structural dependencies remain present before reusing the causal rule.
+
+**515. Causal explanation with missing links.** Similarity: an explanation may be presented as complete despite gaps between cause and outcome. Alternative: represent each intermediate mechanism step and mark unsupported links explicitly. A plausible chain is not a verified chain.
+
+**516. Causal model revision after failed prediction.** Similarity: a failed prediction may be patched with a local exception. Alternative: compare the failure against the model's assumptions, omitted variables, mechanism structure, and context conditions. Revise the smallest causal structure that explains the failure.
+
+### CD. Compositional mathematics and mixed symbolic meaning
+
+**517. Expression trees with semantic annotations.** Similarity: mathematical expressions may be treated as token sequences or untyped syntax trees. Alternative: attach units, domains, variable roles, constraints, and interpretation to each node so that mathematically invalid combinations can be detected.
+
+**518. Natural-language and symbolic co-reference.** Similarity: a phrase such as "that amount" may be resolved separately from a nearby formula. Alternative: bind language references and symbolic variables to the same typed object, preserving identity across prose and equations.
+
+**519. Dimensional reasoning as a first-class operation.** Similarity: units may be checked as a final formatting step. Alternative: propagate dimensions through operations and reject equations whose dimensions do not match, unless an explicit conversion is applied.
+
+**520. Exactness and approximation boundaries.** Similarity: approximate and exact values may be mixed without marking the transition. Alternative: track exact values, bounds, estimates, and rounded displays as distinct semantic types, with explicit conversion operations.
+
+**521. Proof obligations for transformations.** Similarity: algebraic or logical rewrites may be accepted because they look equivalent. Alternative: each transformation carries preconditions and a proof obligation, including domain restrictions and exceptional cases.
+
+**522. Symbolic result interpretation.** Similarity: a computed expression may be returned without explaining what its variables and conditions mean. Alternative: bind every result to the original question's entities, units, scope, and assumptions before generating a natural-language conclusion.
+
+### CE. Dynamic schemas and evolving knowledge structures
+
+**523. Versioned concept schemas.** Similarity: a concept's properties may be overwritten when its definition changes. Alternative: version schemas and preserve the conditions under which each version applies, allowing old claims to remain interpretable.
+
+**524. Schema migration as a semantic mapping.** Similarity: changing a data structure may be treated as renaming fields. Alternative: define mappings between old and new concepts, including split, merge, narrowing, broadening, and non-equivalent transformations.
+
+**525. Backward compatibility of knowledge.** Similarity: new definitions may silently change the meaning of old records. Alternative: retain the original interpretation or explicitly migrate it with a recorded semantic transformation. Unmigrated records remain attached to their prior schema.
+
+**526. Ontology disagreement without forced merge.** Similarity: two knowledge systems may be combined by mapping similarly named concepts together. Alternative: preserve distinct ontologies and record exact correspondences, partial overlaps, incompatible assumptions, and unresolved mappings.
+
+**527. Context-dependent schema selection.** Similarity: one global concept definition may be applied across every domain. Alternative: select a schema by task, domain, jurisdiction, or time, and make the selection visible in the reasoning state.
+
+**528. Concept lifecycle and deprecation.** Similarity: obsolete concepts may remain active or be deleted entirely. Alternative: mark concepts as active, deprecated, superseded, split, or retired, preserving references and rules for interpreting historical uses.
+
+### CF. Adversarial ambiguity and evidence discrimination
+
+**529. Near-match retrieval rejection.** Similarity: a highly similar record may be accepted as the requested entity or fact. Alternative: require identity-critical attributes to match and distinguish candidate similarity from verified identity.
+
+**530. Decoy evidence detection.** Similarity: irrelevant but persuasive details may influence a conclusion. Alternative: test whether each evidence item actually bears on the claim and whether its apparent relevance depends on an unsupported intermediate assumption.
+
+**531. Source lineage independence.** Similarity: repeated reports may be counted as independent confirmation. Alternative: trace quotation, copying, shared databases, and common origin so that one underlying source is not mistaken for many independent sources.
+
+**532. Claim-specific source competence.** Similarity: a source may receive one global reliability score. Alternative: assess competence for the particular claim type, time period, method, and context. A source can be strong for one question and weak for another.
+
+**533. Adversarial framing invariance.** Similarity: a conclusion may change when the same evidence is framed with emotionally or rhetorically different wording. Alternative: separate proposition content from persuasive framing and test whether the evidence-supported result remains stable.
+
+**534. Ambiguity-preserving retrieval.** Similarity: retrieval may collapse several plausible meanings into the top-ranked result. Alternative: retain distinct interpretation branches when the query could refer to different entities, relations, or senses, and resolve them using discriminating evidence.
+
+### CG. Multi-objective reasoning and compositional control
+
+**535. Pareto representation of competing goals.** Similarity: multiple objectives may be combined into one weighted score. Alternative: preserve non-dominated alternatives when no justified trade-off weights exist, and expose which objectives each option improves or sacrifices.
+
+**536. Constraint priority separate from preference.** Similarity: hard requirements and soft preferences may be blended into one ranking. Alternative: represent feasibility constraints separately from preferences. An option that violates a mandatory constraint cannot win through high scores elsewhere.
+
+**537. Goal decomposition with shared subgoals.** Similarity: each goal may be planned independently, duplicating work or creating conflicts. Alternative: identify reusable subgoals and shared dependencies while retaining the distinct success conditions of each parent goal.
+
+**538. Conflict localization between plans.** Similarity: incompatible plans may be discarded as a whole. Alternative: locate the smallest conflicting actions, resources, assumptions, or timing constraints, then search for a compatible recombination.
+
+**539. Reversible versus irreversible decision branches.** Similarity: all actions may be treated as equivalent plan steps. Alternative: mark actions by reversibility and consequence, prefer reversible information-gathering steps when uncertainty is high, and require stronger authorization for irreversible transitions.
+
+**540. Goal completion with residual obligations.** Similarity: a task may be marked complete when its primary output exists. Alternative: track side conditions, promised follow-ups, unresolved risks, and required confirmations. Completion is a structured state, not a single success flag.
+
+### CH. Additional candidate architecture combinations
+
+1. **Typed semantic execution engine:** compiles interpreted requests into operations with scope checks, semantic invariants, and precondition/postcondition validation.
+2. **Multi-hypothesis causal reasoner:** retains competing causal structures, selects discriminating interventions, and revises mechanisms when predictions fail.
+3. **Annotated symbolic-language engine:** binds natural language and mathematical symbols to shared typed objects, with units, exactness, and proof obligations.
+4. **Versioned ontology reasoner:** evolves concepts through explicit schema mappings, preserves historical meanings, and supports context-dependent ontologies.
+5. **Adversarial evidence discriminator:** detects near-match identities, decoy evidence, copied-source dependence, and framing-sensitive conclusions.
+6. **Constraint-first multi-goal planner:** preserves Pareto alternatives, separates mandatory constraints from preferences, and tracks reversibility and residual obligations.
+
+### CI. New architecture tests
+
+1. **Semantic-compilation test:** verify that a natural-language request becomes typed operations without losing its scope or constraints.
+2. **Precondition test:** reject an operation when its required input types or assumptions are not satisfied.
+3. **Causal-identifiability test:** preserve multiple causal explanations when the available observations cannot distinguish them.
+4. **Mechanism-transfer test:** prevent a causal rule from transferring to a context where its enabling conditions are absent.
+5. **Mixed-symbol binding test:** ensure prose references and formula variables resolve to the same underlying entities.
+6. **Schema-migration test:** change a concept definition without silently changing the meaning of historical records.
+7. **Source-lineage test:** identify several reports that derive from one original source and avoid counting them as independent confirmation.
+8. **Framing-invariance test:** present equivalent evidence in different rhetorical forms and check that the supported conclusion remains stable.
+9. **Pareto-planning test:** preserve non-dominated plans when no justified objective weighting exists.
+10. **Residual-obligation test:** prevent a task from being marked complete while required follow-ups or conditions remain unresolved.
+
+### CJ. Unknowns to investigate
+
+- What internal representation best supports compilation from ambiguous language into typed executable reasoning while retaining the original intent?
+- How can an inference system determine when causal structure is identifiable from observations and when multiple models must remain open?
+- How should a model compare multi-objective plans when the user has not supplied defensible trade-off weights?
+
+These remain open research questions, not selected architecture decisions.
+
