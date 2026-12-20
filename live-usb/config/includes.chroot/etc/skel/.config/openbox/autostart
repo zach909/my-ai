@@ -14,12 +14,10 @@ xset s off
 xset -dpms
 xset s noblank
 
-# `npm run dev` runs a cold `tsc` build on every boot (the build output under
-# /opt/neuroclaw does not persist between boots on a plain live session), which
-# can take a while on slow hardware -- see neuroclaw-dev.service's own doc
-# comment. No fixed upper bound: an old/slow machine just waits longer rather
-# than giving up and showing nothing. /api/status answers 200 only once the
-# engine is really up.
+# neuroclaw.service runs the backend that was built into the image, with no
+# build on boot, so this is normally a few seconds. No fixed upper bound
+# anyway: an old/slow machine just waits longer rather than giving up and
+# showing nothing. /api/status answers 200 only once the engine is really up.
 until curl -sf -o /dev/null "http://127.0.0.1:7861/api/status"; do
   sleep 1
 done

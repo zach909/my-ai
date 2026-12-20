@@ -7,8 +7,10 @@
  * So no file in the checkout or the home folder ends up owned by root, and the
  * AI never runs as root. Root is not kept around in a helper either: a
  * command that needs it goes through Settings > Access > Administrator
- * commands, which asks for the password through the OS every time
- * (models && skills/core/linux-privilege-broker.ts).
+ * commands (models && skills/core/linux-privilege-broker.ts), which asks for
+ * the password through the OS every time -- or, with passwordless on, runs
+ * only the exact lines an administrator granted in /etc/sudoers.d/neuroclaw
+ * (scripts/sync-sudoers.mjs).
  *
  * Started as root without sudo (a root login, a container), there is nobody
  * to drop to: it keeps running and warns, once, what that means.

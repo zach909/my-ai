@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "passwordless": true,
+  "allowedServices": [],
+  "allowedCommands": [
+    "/usr/bin/apt-get update",
+    "/usr/bin/apt-get install -y *",
+    "/usr/bin/systemctl restart NetworkManager",
+    "/usr/bin/calamares"
+  ]
+}

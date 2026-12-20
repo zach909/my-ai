@@ -573,12 +573,13 @@ Hand-written `.js` + `.d.ts` pairs are compiled or authored JavaScript with matc
 |---|---|
 | `live-usb/README.md` | How to build and use the NeuroClaw live USB, including the "install to disk" option with LUKS encryption. |
 | `live-usb/build.sh` | Builds the `.iso` with Debian live-build. It must run as root on a real Debian/Ubuntu machine. |
-| `live-usb/config/hooks/live/0100-neuroclaw-setup.hook.chroot` | Build-time hook that runs `npm install` and builds the backend inside the image. |
+| `live-usb/config/hooks/live/0100-neuroclaw-setup.hook.chroot` | Build-time hook that builds the backend and window program once (failing the image build if either is missing), writes `/etc/sudoers.d/neuroclaw`, and prunes the build tools. |
 | `live-usb/config/includes.chroot/etc/skel/.bash_profile` | Auto-runs `startx` on tty1, so the kiosk starts at login. |
 | `live-usb/config/includes.chroot/etc/skel/.xinitrc` | Starts an `openbox-session`. |
 | `live-usb/config/includes.chroot/etc/skel/.config/openbox/autostart` | Waits for port 3000, then opens Chromium fullscreen on the app. |
-| `live-usb/config/includes.chroot/etc/systemd/system/neuroclaw-dev.service` | systemd unit that runs `npm run dev` from `/opt/neuroclaw`. |
-| `live-usb/config/includes.chroot/etc/systemd/system/multi-user.target.wants/neuroclaw-dev.service` | Symlink that enables that unit at boot. |
+| `live-usb/config/includes.chroot/etc/systemd/system/neuroclaw.service` | systemd unit that runs the prebuilt backend (`dist/interface/main.js web 7861`) from `/opt/neuroclaw` as the live user, with no rebuild. |
+| `live-usb/config/includes.chroot/etc/skel/.neuroclaw/config/linux-privilege-broker.json` | The live user's default administrator-command allowlist, with passwordless on; the build hook turns it into `/etc/sudoers.d/neuroclaw`. |
+| `live-usb/config/includes.chroot/etc/systemd/system/multi-user.target.wants/neuroclaw.service` | Symlink that enables that unit at boot. |
 | `live-usb/config/package-lists/neuroclaw.list.chroot` | Debian packages baked into the image (Xorg, openbox, Chromium, Node, installer, …). |
 
 #### `model && skills manager/` — Legacy files

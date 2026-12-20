@@ -14,8 +14,9 @@ xterm
 # NeuroClaw's own window (native/host, run by scripts/desktop-launcher.mjs),
 # never a browser (AGENTS.md, "NO BROWSER"). The window program loads GTK 3
 # and WebKitGTK at run time, so those two system libraries are all it needs;
-# rustc (Debian's own Rust compiler) builds it once in the chroot hook. No
-# crates, nothing downloaded.
+# rustc (Debian's own Rust compiler) builds it once in the chroot hook, which
+# then removes rustc again: the image only needs the built program. No crates,
+# nothing downloaded.
 libgtk-3-0
 libwebkit2gtk-4.1-0
 rustc
@@ -23,6 +24,15 @@ rustc
 # Used by the openbox autostart script's own wait-for-the-engine loop
 # before it opens the window the first time.
 curl
+
+# Administrator commands without a password, for an approved list only: the
+# hook writes /etc/sudoers.d/neuroclaw (scripts/sync-sudoers.mjs, checked with
+# visudo) granting the live user NOPASSWD for exactly the lines in
+# /etc/skel/.neuroclaw/config/linux-privilege-broker.json. build.sh boots the
+# image with live-config's `noroot`, so live-config does NOT add its usual
+# blanket "user ALL=(ALL) NOPASSWD: ALL" or its allow-everything polkit rule
+# -- see live-usb/README.md, "Administrator commands".
+sudo
 
 # Node.js runtime NeuroClaw itself runs on. Debian stable's nodejs package
 # is often older than this project targets -- see live-usb/README.md's

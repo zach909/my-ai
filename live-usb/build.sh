@@ -17,10 +17,11 @@
 #   3. `lb build` -- actually builds it. This downloads a base Debian
 #      system, installs live-usb/config/package-lists/neuroclaw.list.chroot's
 #      packages into it, runs config/hooks/live/0100-neuroclaw-setup.hook.chroot
-#      (npm install + a first build) inside that chroot, then assembles the
-#      squashfs + ISO. Expect this to take a while (a real network fetch of
-#      a base system plus `npm install` and a `tsc` build) and a genuinely large
-#      amount of free disk (see README.md).
+#      (npm install, the one and only backend + window build, the
+#      /etc/sudoers.d/neuroclaw allowlist, then pruning the build tools) inside
+#      that chroot, then assembles the squashfs + ISO. Expect this to take a
+#      while (a real network fetch of a base system plus `npm install` and a
+#      `tsc` build) and a genuinely large amount of free disk (see README.md).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -66,11 +67,19 @@ echo "[build.sh] staged $(du -sh "$STAGE_DIR" | cut -f1)."
 cd "$HERE"
 
 echo "[build.sh] lb config..."
+# --bootappend-live: live-build's default line plus `noroot`. Without it,
+# live-config gives the live user blanket "NOPASSWD: ALL" sudo
+# (/etc/sudoers.d/live) and a polkit rule that approves every action with no
+# prompt -- the AI, which runs as that user, would effectively be root and the
+# administrator-command allowlist would mean nothing. With it, the only root
+# the live user has is /etc/sudoers.d/neuroclaw: the exact approved lines.
+# (To debug as root, edit the boot entry and delete "noroot" for that boot.)
 lb config \
   --architectures amd64 \
   --binary-images iso-hybrid \
   --debian-installer live \
-  --archive-areas "main contrib non-free non-free-firmware"
+  --archive-areas "main contrib non-free non-free-firmware" \
+  --bootappend-live "boot=live components quiet splash noroot"
 
 echo "[build.sh] lb build (this takes a while)..."
 lb build

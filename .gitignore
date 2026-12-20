@@ -9,6 +9,8 @@ bun.lockb
 dist/
 release-artifacts/
 .neuroclaw/
+# The live USB image ships the live user's default Settings > Access file (passwordless admin allowlist).
+!live-usb/config/includes.chroot/etc/skel/.neuroclaw/
 # Runtime state the engine writes into its working directory when run from a checkout.
 store/
 

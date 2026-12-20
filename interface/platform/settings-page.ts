@@ -334,10 +334,17 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       function allow() { var v = line.value.trim(); if (v) save(b.allowedCommands.concat([v]), 'Allowed: ' + v); }
       add.addEventListener('click', allow);
       line.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); allow(); } });
-      var how = b.pkexecAvailable ? 'Each run shows the system password dialog (pkexec).' : b.sudoAskpassAvailable ? 'Each run asks for your password through sudo and your askpass program.' : 'Neither pkexec nor sudo with an askpass program is available, so nothing can run as root yet. Install polkit.';
+      var how = b.passwordless
+        ? (b.sudoAvailable ? 'They run without a password, through sudo, but only the lines an administrator also granted in /etc/sudoers.d/neuroclaw (run "sudo node scripts/sync-sudoers.mjs" after changing this list); any other line is refused by sudo and nothing runs.' : 'Passwordless is on, but sudo is not installed, so nothing can run as root yet.')
+        : b.pkexecAvailable ? 'Each run shows the system password dialog (pkexec).' : b.sudoAskpassAvailable ? 'Each run asks for your password through sudo and your askpass program.' : 'Neither pkexec nor sudo with an askpass program is available, so nothing can run as root yet. Install polkit.';
+      var pwl = toggle('admin-passwordless', b.passwordless, async function (v) {
+        var r = await api('/api/linux-privilege-broker', { method: 'POST', body: { passwordless: v } }); r.audit = b.audit; draw(r);
+        say(v ? 'Passwordless on. Grant the list once with: sudo node scripts/sync-sudoers.mjs' : 'Passwordless off: each run asks for a password again. Run sudo node scripts/sync-sudoers.mjs to remove the old grants.', 'ok');
+      }, 'Run allowed commands without a password');
       box.replaceChildren(
         h('h3', { text: 'Administrator (sudo) commands' }),
-        h('p', { class: 'nc-dim', text: 'Exact commands the AI may ask to run as root. ' + how + ' NeuroClaw never sees your password, and every request is logged. End a line with " *" to allow any arguments after it.' }),
+        h('p', { class: 'nc-dim', text: 'Exact commands the AI may ask to run as root. ' + how + ' NeuroClaw never sees your password, nothing off this list ever runs, and every request is logged. End a line with " *" to allow plain extra arguments after it, such as package names (no options starting with "-", no paths).' }),
+        setting('Run allowed commands without a password', 'Only for this list. Shells and interpreters always ask. Off: every run asks for your password.', pwl, 'admin-passwordless'),
         h('div', { class: 'row' }, h('div', { class: 'txt' }, line), add),
         b.allowedCommands.length ? h('div', { id: 'admin-list' }, b.allowedCommands.map(function (c) {
           return h('div', { class: 'row' }, h('div', { class: 'txt' }, h('code', { class: 'label', text: c })),

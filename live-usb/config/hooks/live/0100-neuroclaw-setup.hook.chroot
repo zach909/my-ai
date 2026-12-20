@@ -1,31 +1,73 @@
 #!/bin/sh
 # Runs INSIDE the chroot during `lb build`, after packages from
 # package-lists/ are installed. build.sh has already rsync'd a pruned copy
-# of the repo to /opt/neuroclaw (via includes.chroot) before this fires --
-# this only installs its dependencies and builds the backend, the same two
-# steps `npm run server` itself would otherwise do lazily on first request.
-# Doing it here (build time) instead of leaving it to first boot means the
-# live session's systemd unit starts against an already-built dist/,
-# instead of every fresh boot re-running a build no disk write from a live
-# session can even persist to the next boot anyway.
+# of the repo to /opt/neuroclaw (via includes.chroot) before this fires.
+#
+# This is where the whole baseline gets built, once: the backend (dist/) and
+# the window program (native/target/neuroclaw-window). The live session then
+# just runs them -- neuroclaw.service starts dist/interface/main.js directly,
+# with no update check and no tsc on boot -- so a missing piece fails the
+# IMAGE BUILD here, loudly, instead of a boot that sits on a black screen.
 set -e
 cd /opt/neuroclaw
 
 # Install the build tools named in package.json (typescript, vitest; nothing
 # else) -- the same command CI runs. `npm ci` cannot be used: no lockfile is
-# committed, and `npm ci` refuses to run without one. They stay installed
-# because what runs at boot is `npm run dev` (scripts/dev.mjs), which rebuilds
-# the backend with typescript every time before starting it on :7861 -- see
-# live-usb/README.md. The backend itself uses Node built-ins only.
+# committed, and `npm ci` refuses to run without one.
 echo "[neuroclaw-setup] installing the build tools..."
 npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
 
-echo "[neuroclaw-setup] building the backend once now, so first boot isn't the first compile..."
+echo "[neuroclaw-setup] building the backend..."
 node scripts/build-backend.mjs
 
 # The window the live session shows (native/target/neuroclaw-window). It is
 # NeuroClaw's own window around the system's WebKitGTK, not a browser.
 echo "[neuroclaw-setup] building the window program..."
 node scripts/build-window-host.mjs
+
+for f in dist/interface/main.js native/target/neuroclaw-window; do
+  if [ ! -s "$f" ]; then
+    echo "[neuroclaw-setup] FAILED: /opt/neuroclaw/$f was not built; the image would not start. Stopping the image build." >&2
+    exit 1
+  fi
+done
+if [ ! -x native/target/neuroclaw-window ]; then
+  echo "[neuroclaw-setup] FAILED: native/target/neuroclaw-window is not executable." >&2
+  exit 1
+fi
+
+# Passwordless administrator commands, for the approved list only. The list is
+# the live user's default Settings > Access file (copied from /etc/skel into
+# /home/user at boot); sync-sudoers.mjs turns exactly those lines into
+# NOPASSWD rules for "user", checks the file with visudo, and installs it 0440.
+# Shells and interpreters are never granted. build.sh boots with `noroot`, so
+# live-config does not also add its blanket NOPASSWD: ALL.
+echo "[neuroclaw-setup] writing /etc/sudoers.d/neuroclaw..."
+node scripts/sync-sudoers.mjs --user user \
+  --from /etc/skel/.neuroclaw/config/linux-privilege-broker.json \
+  --out /etc/sudoers.d/neuroclaw
+if [ ! -f /etc/sudoers.d/neuroclaw ]; then
+  echo "[neuroclaw-setup] FAILED: /etc/sudoers.d/neuroclaw was not written." >&2
+  exit 1
+fi
+chown root:root /etc/sudoers.d/neuroclaw
+chmod 0440 /etc/sudoers.d/neuroclaw
+visudo -c
+
+# Nothing at run time needs the build tools: package.json has no runtime
+# dependencies (the backend uses Node built-ins only), and nothing the
+# backend loads imports typescript (the workbench's optional type check just
+# reports nothing when tsc is absent). Drop them to shrink the image, along
+# with rustc, which only the window program's build above needed.
+echo "[neuroclaw-setup] removing build-only tools from the image..."
+npm prune --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+rm -rf /root/.npm
+apt-get purge -y --auto-remove rustc || echo "[neuroclaw-setup] (could not remove rustc; the image is just larger)"
+
+# The live user (uid/gid 1000, created by live-config at boot) runs the app and
+# owns its folder: some stores still write next to the code (for example
+# extension-builder/*.jsonl). Owning it gives the app nothing beyond the user's
+# own rights -- it never runs as root.
+chown -R 1000:1000 /opt/neuroclaw
 
 echo "[neuroclaw-setup] done."

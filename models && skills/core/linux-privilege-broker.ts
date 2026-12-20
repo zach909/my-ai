@@ -17,6 +17,19 @@
  * else in the tool's own operation enum (package install, firewall rules,
  * local accounts, mounting, security policy) is honestly reported as not
  * implemented rather than faked.
+ *
+ * Administrator (sudo) commands -- runAdminCommand -- have two modes:
+ *
+ *  - Asking (the default, `passwordless: false`): every run shows the OS's
+ *    own password dialog (pkexec, or `sudo -A` with the person's askpass).
+ *  - Passwordless (`passwordless: true`): an allowlisted command runs through
+ *    `sudo -n --`, with no prompt. That only works for command lines an
+ *    administrator also wrote into /etc/sudoers.d/neuroclaw with
+ *    `sudo node scripts/sync-sudoers.mjs` (sudoersFor() below), so sudoers --
+ *    root-owned, outside anything the AI can edit -- is the real boundary:
+ *    adding a line in Settings, or flipping this switch, can never widen what
+ *    runs as root by itself. A command that is not allowlisted is still
+ *    refused, and every request, run or refused, is still audited.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -40,10 +53,17 @@ export interface BrokerSettings {
    * the person's askpass program), so the person approves each one.
    */
   allowedCommands: string[];
+  /**
+   * Run allowlisted administrator commands without a password prompt, via
+   * `sudo -n`. Off by default. Only commands an administrator also granted in
+   * /etc/sudoers.d/neuroclaw (scripts/sync-sudoers.mjs) actually run; the
+   * rest fail with an explanation, and nothing outside the allowlist ever runs.
+   */
+  passwordless?: boolean;
 }
 
 function defaultSettings(): BrokerSettings {
-  return { enabled: true, allowedServices: [], allowedCommands: [] };
+  return { enabled: true, allowedServices: [], allowedCommands: [], passwordless: false };
 }
 
 function brokerFile(): string {
@@ -61,7 +81,8 @@ export function loadBrokerSettings(file = brokerReadFile()): BrokerSettings {
     const allowed = Array.isArray(parsed?.allowedServices) ? parsed.allowedServices.filter((s: unknown) => typeof s === "string") : [];
     const enabled = typeof parsed?.enabled === "boolean" ? parsed.enabled : true;
     const commands = Array.isArray(parsed?.allowedCommands) ? parsed.allowedCommands.filter((s: unknown) => typeof s === "string" && validCommandEntry(s) === null) : [];
-    return { enabled, allowedServices: allowed, allowedCommands: commands };
+    const passwordless = parsed?.passwordless === true;
+    return { enabled, allowedServices: allowed, allowedCommands: commands, passwordless };
   } catch {
     return defaultSettings();
   }
@@ -151,6 +172,10 @@ export interface HelperStatus {
   pkexecAvailable: boolean;
   /** sudo with the person's own askpass program ($SUDO_ASKPASS), used when there is no pkexec. */
   sudoAskpassAvailable: boolean;
+  /** sudo itself is installed: what passwordless mode runs commands through. */
+  sudoAvailable: boolean;
+  /** Passwordless mode is on (allowlisted commands run through `sudo -n`, no prompt). */
+  passwordless: boolean;
   allowedServiceCount: number;
   allowedCommandCount: number;
 }
@@ -159,6 +184,8 @@ export async function helperStatus(settings: BrokerSettings = loadBrokerSettings
   return {
     pkexecAvailable: (await pkexecPath()) !== null,
     sudoAskpassAvailable: sudoAskpass() !== null,
+    sudoAvailable: sudoBinary() !== null,
+    passwordless: settings.passwordless === true,
     allowedServiceCount: settings.allowedServices.length,
     allowedCommandCount: settings.allowedCommands?.length ?? 0,
   };
@@ -188,6 +215,20 @@ export function validCommandEntry(entry: string): string | null {
   return null;
 }
 
+/**
+ * What a " *" entry lets follow its fixed prefix: plain operands only (a
+ * package name, a unit name). Nothing starting with "-" (an option such as
+ * apt-get's `-o APT::...::=/bin/sh` would turn "install a package" into "run
+ * anything as root") and nothing containing "/" (a path such as a local .deb
+ * or another file). sudoersFor() writes the same rule into sudoers as a
+ * regular expression (SUDOERS_OPERAND), so sudo enforces it too.
+ */
+const OPERAND = /^[^-/\s][^/\s]*$/;
+
+export function plainOperand(arg: string): boolean {
+  return OPERAND.test(arg);
+}
+
 /** Does one allowlist entry permit this exact argument list? */
 export function commandAllowed(argv: string[], allowed: string[]): string | null {
   for (const entry of allowed) {
@@ -195,7 +236,7 @@ export function commandAllowed(argv: string[], allowed: string[]): string | null
     const t = entry.trim();
     if (t.endsWith(" *")) {
       const prefix = splitCommand(t.slice(0, -2));
-      if (argv.length >= prefix.length && prefix.every((a, i) => a === argv[i])) return entry;
+      if (argv.length >= prefix.length && prefix.every((a, i) => a === argv[i]) && argv.slice(prefix.length).every(plainOperand)) return entry;
     } else {
       const exact = splitCommand(t);
       if (exact.length === argv.length && exact.every((a, i) => a === argv[i])) return entry;
@@ -204,11 +245,107 @@ export function commandAllowed(argv: string[], allowed: string[]): string | null
   return null;
 }
 
+function sudoBinary(): string | null {
+  for (const dir of ["/usr/bin", "/bin"]) if (existsSync(path.join(dir, "sudo"))) return path.join(dir, "sudo");
+  return null;
+}
+
 function sudoAskpass(): string | null {
   const ask = process.env.SUDO_ASKPASS;
   if (!ask || !path.isAbsolute(ask) || !existsSync(ask)) return null;
-  for (const dir of ["/usr/bin", "/bin"]) if (existsSync(path.join(dir, "sudo"))) return path.join(dir, "sudo");
+  return sudoBinary();
+}
+
+// ── sudoers drop-in (passwordless mode) ────────────────────────────────
+
+/**
+ * Programs that are a root shell, or can start one / overwrite any file, with
+ * almost any arguments: never written into sudoers, even as an exact line.
+ * They stay available in asking mode, where the person approves each run.
+ * (Not exhaustive -- check gtfobins.github.io before allowing anything else
+ * that edits files, pages output, or runs other programs.)
+ */
+const NEVER_PASSWORDLESS = /(^|\/)(sh|bash|dash|zsh|ksh|csh|tcsh|fish|su|sudo|sudoedit|visudo|pkexec|doas|runuser|setpriv|chroot|nsenter|unshare|env|nohup|timeout|xargs|find|awk|gawk|mawk|sed|perl|python[0-9.]*|ruby|node|nodejs|bun|deno|php|lua[0-9.]*|tclsh|expect|vi|vim|nvim|nano|ed|emacs|less|more|man|tee|dd|cp|mv|install|chmod|chown|ln|rsync|tar|zip|unzip|crontab|systemd-run|dpkg|gdb|strace|ssh|scp|git|make|docker|podman)$/;
+
+/** Plain path of a program: absolute, no "..", no characters sudoers would read specially. */
+const SUDOERS_PATH = /^\/[A-Za-z0-9_.+-]+(\/[A-Za-z0-9_.+-]+)*$/;
+/** A fixed argument in an exact line. ",", ":" and "=" are escaped with a backslash when written out. */
+const SUDOERS_EXACT_ARG = /^[A-Za-z0-9_.+@%=:,/-]+$/;
+/** A fixed argument before a " *": it becomes part of a regular expression, so only literal-safe characters. */
+const SUDOERS_REGEX_ARG = /^[A-Za-z0-9_.+@%-]+$/;
+/** The regular expression for one plain operand after a " *": the same rule as plainOperand(). */
+export const SUDOERS_OPERAND = "[^-/ ][^/ ]*";
+
+/** Why an allowlist entry cannot go into sudoers (so it keeps asking for a password), or null. */
+export function sudoersRefusal(entry: string): string | null {
+  const why = validCommandEntry(entry);
+  if (why) return why;
+  const t = entry.trim();
+  const wildcard = t.endsWith(" *");
+  const argv = splitCommand(wildcard ? t.slice(0, -2) : t);
+  if (!SUDOERS_PATH.test(argv[0]) || argv[0].split("/").includes("..")) return `${argv[0]} is not a plain program path`;
+  if (NEVER_PASSWORDLESS.test(argv[0])) return `${argv[0]} can start a root shell or overwrite any file, so it never runs without a password`;
+  for (const a of argv.slice(1)) {
+    if (!(wildcard ? SUDOERS_REGEX_ARG : SUDOERS_EXACT_ARG).test(a)) return `"${a}" has a character sudoers would read specially`;
+  }
   return null;
+}
+
+function regexLiteral(arg: string): string {
+  // "." and "+" are the only regular-expression characters SUDOERS_REGEX_ARG lets through.
+  return arg.replace(/[.+]/g, (c) => `[${c}]`);
+}
+
+/** One sudoers command spec for an allowlist entry that passed sudoersRefusal(). */
+export function sudoersCommand(entry: string): string {
+  const t = entry.trim();
+  if (t.endsWith(" *")) {
+    const [cmd, ...fixed] = splitCommand(t.slice(0, -2));
+    const ops = `${SUDOERS_OPERAND}( ${SUDOERS_OPERAND})*`;
+    // sudo (1.9.10+) matches a "^...$" argument pattern as a POSIX extended regular expression.
+    const pattern = fixed.length ? `^${fixed.map(regexLiteral).join(" ")}( ${ops})?$` : `^(${ops})?$`;
+    return `${cmd} ${pattern}`;
+  }
+  const [cmd, ...args] = splitCommand(t);
+  // A bare path in sudoers allows ANY arguments; "" means "no arguments at all".
+  if (args.length === 0) return `${cmd} ""`;
+  return `${cmd} ${args.map((a) => a.replace(/[,:=]/g, (c) => `\\${c}`)).join(" ")}`;
+}
+
+const SUDOERS_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
+
+export interface SudoersPlan {
+  /** The file's full text, or null when nothing should be granted (the file should not exist). */
+  content: string | null;
+  granted: string[];
+  skipped: Array<{ entry: string; why: string }>;
+}
+
+/**
+ * The /etc/sudoers.d/neuroclaw drop-in for these settings: NOPASSWD for
+ * `user`, for exactly the allowlisted command lines that are safe to grant,
+ * and nothing else. Passwordless off, the broker off, or nothing grantable
+ * means no file at all.
+ */
+export function sudoersFor(settings: BrokerSettings, user: string): SudoersPlan {
+  if (!SUDOERS_USER.test(user) || user === "root") throw new Error(`"${user}" is not a user name this can grant to`);
+  const granted: string[] = [];
+  const skipped: Array<{ entry: string; why: string }> = [];
+  for (const entry of [...new Set((settings.allowedCommands ?? []).map((e) => e.trim()).filter(Boolean))]) {
+    const why = sudoersRefusal(entry);
+    if (why) skipped.push({ entry, why });
+    else granted.push(entry);
+  }
+  if (!settings.enabled || settings.passwordless !== true || granted.length === 0) return { content: null, granted: [], skipped };
+  const lines = [
+    "# Written by NeuroClaw's scripts/sync-sudoers.mjs from Settings > Access > Administrator commands.",
+    "# Do not edit by hand: change the list, then run `sudo node scripts/sync-sudoers.mjs` again.",
+    `# Lets ${user} run exactly these command lines as root with no password, and nothing else.`,
+    "# A trailing ( ...)* pattern allows plain operands only: no options (-x), no paths (/).",
+    ...granted.map((e) => `${user} ALL=(root) NOPASSWD: ${sudoersCommand(e)}`),
+    "",
+  ];
+  return { content: lines.join("\n"), granted, skipped };
 }
 
 export function auditFile(): string {
@@ -234,16 +371,23 @@ export function readAudit(limit = 20, file = auditFile()): AuditEntry[] {
 }
 
 /**
- * Run one administrator command the person allowed, as root, after the OS
- * asks them for their password: pkexec (the polkit dialog), or, with no
- * pkexec, sudo -A with the person's own askpass program. NeuroClaw never
- * sees, stores or forwards a password, never uses `sudo -n` (which would run
- * without asking), and never goes through a shell.
+ * Run one administrator command the person allowed, as root. NeuroClaw never
+ * sees, stores or forwards a password, and never goes through a shell.
+ *
+ * Asking mode (default): the OS asks for the password on every run --
+ * pkexec (the polkit dialog), or, with no pkexec, sudo -A with the person's
+ * own askpass program.
+ *
+ * Passwordless mode (`settings.passwordless`): `sudo -n -- <command>`, no
+ * prompt. sudo itself only lets through the lines an administrator granted in
+ * /etc/sudoers.d/neuroclaw (scripts/sync-sudoers.mjs); anything else fails
+ * there, with an explanation, rather than falling back to a prompt. Entries
+ * sudoers never carries (shells, interpreters: sudoersRefusal) keep asking.
  */
 export async function runAdminCommand(
   line: string,
   settings: BrokerSettings = loadBrokerSettings(),
-  deps: { pkexec?: () => Promise<string | null>; sudo?: () => string | null; exec?: typeof execFileAsync; auditTo?: string } = {},
+  deps: { pkexec?: () => Promise<string | null>; sudo?: () => string | null; sudoBin?: () => string | null; exec?: typeof execFileAsync; auditTo?: string } = {},
 ): Promise<BrokerResult & { exitCode?: number }> {
   const argv = splitCommand(typeof line === "string" ? line : "");
   const record = (r: Partial<AuditEntry> & { ok: boolean }) => audit({ at: new Date().toISOString(), command: argv.join(" "), allowedBy: null, via: null, ...r }, deps.auditTo);
@@ -253,6 +397,32 @@ export async function runAdminCommand(
   if (!allowedBy) {
     record({ ok: false, error: "not allowed" });
     return { ok: false, error: `"${argv.join(" ")}" is not an allowed administrator command. The person can add it in Settings > Access > Administrator commands.` };
+  }
+  if (settings.passwordless === true && sudoersRefusal(allowedBy) === null) {
+    const sudoN = (deps.sudoBin ?? sudoBinary)();
+    if (!sudoN) {
+      record({ ok: false, allowedBy, via: "sudo -n", error: "no sudo" });
+      return { ok: false, error: "Passwordless administrator commands need sudo, which is not installed." };
+    }
+    try {
+      const { stdout } = await (deps.exec ?? execFileAsync)(sudoN, ["-n", "--", ...argv], { timeout: 10 * 60_000, maxBuffer: 4 << 20 });
+      record({ ok: true, allowedBy, via: "sudo -n", exitCode: 0 });
+      return { ok: true, stdout: String(stdout).slice(-8000), exitCode: 0 };
+    } catch (err) {
+      const e = err as { code?: number; stderr?: string; message?: string };
+      const exitCode = typeof e.code === "number" ? e.code : undefined;
+      const text = String(e.stderr || e.message || err);
+      // sudo -n says this when sudoers has no NOPASSWD rule for the line: it was not granted, so nothing ran.
+      const notGranted = /password is required|not allowed to execute|may not run sudo/i.test(text);
+      record({ ok: false, allowedBy, via: "sudo -n", exitCode, error: notGranted ? "not in sudoers" : "failed" });
+      return {
+        ok: false,
+        exitCode,
+        error: notGranted
+          ? `"${argv.join(" ")}" is allowed in Settings but not in /etc/sudoers.d/neuroclaw, so it cannot run without a password; nothing ran. An administrator runs \`sudo node scripts/sync-sudoers.mjs\` once to grant the current list.`
+          : text.slice(0, 2000),
+      };
+    }
   }
   const pk = await (deps.pkexec ?? pkexecPath)();
   const sudo = pk ? null : (deps.sudo ?? sudoAskpass)();

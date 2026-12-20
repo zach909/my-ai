@@ -4764,7 +4764,7 @@ export class WebServer {
     // ── Linux root/system access: pkexec-backed, deny-by-default ───────
     // See models && skills/core/linux-privilege-broker.ts. Reading status
     // (including the allowlist) is available to any authenticated session;
-    // changing the allowlist or the master switch is owner/admin only,
+    // changing the allowlist, the passwordless switch or the master switch is owner/admin only,
     // because it decides what the agent's pkexec calls are allowed to touch.
     if (pathname === '/api/linux-privilege-broker' && method === 'GET') {
       try {
@@ -4783,7 +4783,7 @@ export class WebServer {
         return;
       }
       try {
-        const body = await this.parseBody(req) as { enabled?: boolean; allowedServices?: string[]; allowedCommands?: string[] } | null;
+        const body = await this.parseBody(req) as { enabled?: boolean; passwordless?: boolean; allowedServices?: string[]; allowedCommands?: string[] } | null;
         const { loadBrokerSettings, saveBrokerSettings, helperStatus, validCommandEntry } = await import('../models && skills/core/linux-privilege-broker.js');
         const current = loadBrokerSettings();
         const commands = Array.isArray(body?.allowedCommands) ? body.allowedCommands.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean) : current.allowedCommands;
@@ -4793,6 +4793,10 @@ export class WebServer {
           enabled: typeof body?.enabled === 'boolean' ? body.enabled : current.enabled,
           allowedServices: Array.isArray(body?.allowedServices) ? body.allowedServices.filter((s): s is string => typeof s === 'string') : current.allowedServices,
           allowedCommands: [...new Set(commands)],
+          // Passwordless only changes HOW an allowed command runs (sudo -n instead of a password
+          // dialog). What can run as root without a password is still only what an administrator
+          // wrote into /etc/sudoers.d/neuroclaw (scripts/sync-sudoers.mjs), never this file.
+          passwordless: typeof body?.passwordless === 'boolean' ? body.passwordless : current.passwordless === true,
         };
         const status = saveBrokerSettings(next);
         if (!status.ok) {
@@ -5337,9 +5341,22 @@ export class WebServer {
         return;
       }
       try {
-        const child = spawn('calamares', [], { detached: true, stdio: 'ignore' });
+        // The live image runs the app as its live user, never root, and
+        // Calamares needs root to partition and install. So it starts through
+        // `sudo -n`, which works only because the image's
+        // /etc/sudoers.d/neuroclaw grants exactly "/usr/bin/calamares" (no
+        // arguments) with no password -- see live-usb/README.md. sudo keeps
+        // DISPLAY and XAUTHORITY by default, so it opens on the kiosk's screen.
+        // Run as root (an older image), it starts directly as before.
+        const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+        const [cmd, args] = asRoot ? ['calamares', [] as string[]] : ['sudo', ['-n', '--', '/usr/bin/calamares']];
+        const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
         child.on('error', () => {});
         child.unref();
+        try {
+          const { audit } = await import('../models && skills/core/linux-privilege-broker.js');
+          audit({ at: new Date().toISOString(), command: '/usr/bin/calamares', allowedBy: asRoot ? null : '/usr/bin/calamares', via: asRoot ? null : 'sudo -n', ok: true });
+        } catch { /* the launch still happened */ }
         this.sendJson(res, { launched: true });
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 500);

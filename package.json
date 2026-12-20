@@ -10,6 +10,8 @@
     "chat": "node scripts/build-backend.mjs && node dist/interface/main.js chat",
     "workbench": "node scripts/build-backend.mjs && node dist/interface/main.js tui",
     "dev": "node scripts/dev.mjs",
+    "start": "node scripts/start.mjs",
+    "sudoers:sync": "node scripts/sync-sudoers.mjs",
     "RSI": "node scripts/server.mjs",
     "rsi": "node scripts/server.mjs",
     "server": "node scripts/server.mjs",
