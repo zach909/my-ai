@@ -247,3 +247,57 @@ These flags capture the additional architectural directions discussed for OneBra
 - The internal wiki must show sources, dates, confidence, contradictions, and verification status. “Trusted” means governed by a transparent verification process, not immune to correction.
 - Self-editing must preserve an audit trail. The system may revise its answer or prediction, but it must not silently rewrite the historical record of what it previously said or did.
 - Every flag needs a baseline, an isolated experiment, explicit success criteria, and regression tests before promotion.
+
+
+## 1C. Additional flags and refinements from the next similarity round
+
+These proposals extend Section 1B. They record the user's intended mechanisms without implying that they are already implemented.
+
+### Attention, context, and compression
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Always-running context optimizer | **Add a dedicated net skill: a continuously running sub-network that monitors incoming context and signals the main AI when it should wake up and process something.** It is part of the AI and learns alongside it, but is not connected as an ordinary member of the main network or routed through the normal mixture-of-experts pool. | Define its input stream, wake/sleep signal, resource budget, false-wakeup and missed-wakeup costs, and learning interface. Compare it with always-on main-network processing and a conventional router. |
+| Meaning-preserving compression | **Compress information by passing it through the network and reconstructing it through the prompt/output path, aiming for the same effective input behavior without retaining the full original representation.** | Compare outputs and downstream task performance using original versus compressed context. Measure information loss, reconstruction fidelity, size reduction, latency, and cases where a small lost detail changes the answer. |
+| Round-trip wave compression | **Explore the hypothesis that sending a complete input through the network and back through its output path produces a shorter representation because the returned wave is weaker.** | Treat this as a testable hypothesis, not a guaranteed property. Specify the wave amplitude and decoding rules; test whether compression is real, repeatable, and meaning-preserving. Check whether information is lost rather than merely represented at lower amplitude. |
+
+### Cross-modal learning and causal understanding
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Paired-input cross-prediction | **Train on paired inputs so that, when given one input, the network predicts or projects the other; train in the reverse direction as well.** | Use aligned pairs such as image/sound, sound/source, and observation/action. Hold out pairings and test whether each modality predicts useful information about the other without simply memorizing labels. |
+| Causal explanation examples | **Develop explicit examples showing when one event or condition causes another, and when two events merely occur together.** | Build a controlled benchmark with interventions, confounders, and counterexamples. The exact preferred mechanism remains to be specified; do not equate correlation with causation. |
+| Temporal pulse representation | **Use the previously proposed pulsing/temporal neuron mechanism to represent change and cause-and-effect relationships over time.** | Test event order, delays, duration, and intervention outcomes against timestamped and non-temporal baselines. |
+
+### Planning, exploration, and learning from outcomes
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Bounded exhaustive path exploration | **For a goal, explore and attempt all feasible solution paths rather than prematurely committing to one predicted path.** | Enumerate paths within explicit time, energy, memory, and safety limits. Compare coverage and success with heuristic search; record unexplored paths when resource limits stop the search. |
+| Goal-based reward | **Use goal achievement as the main reward signal for planning and action.** | Reward verified completion, with smaller secondary rewards for efficient action. Prevent reward hacking by checking the actual outcome independently. |
+| Speed-with-correctness reward | **Give a small additional reward for taking action quickly, but give substantially more reward for being correct.** Let the system predict its own accuracy and certainty, then compare those predictions with verified outcomes. | Measure time-to-action, correctness, calibration, premature actions, and abstentions. Make urgency depend on available resources and deadlines; for example, a critically low battery can make preserving or completing essential work urgent. Never let speed outweigh correctness or safety. |
+| Goal hierarchy | **Resolve competing goals through an explicit hierarchy of priorities.** | Define priority, dependencies, deadlines, and resource constraints. Test whether lower-priority goals yield appropriately and whether high-priority goals remain achievable. |
+| Outcome journal and retry | **When pursuing multiple goals, record what worked and what failed, then use that record to plan the next attempt.** | Store per-goal actions, observed outcomes, failed assumptions, and revisions. Test whether retries improve success without repeating the same failed strategy indefinitely. |
+| Confidence-based novelty detection | **Use predicted confidence to help recognize unfamiliar or poorly understood situations.** | Calibrate confidence on known and novel tasks; test whether low confidence triggers investigation, a fresh-context review, or a request for evidence rather than an unsupported answer. |
+| Curiosity from surprising interaction | **Reward exploration when a response from the user produces an outcome the AI did not expect.** | Predict likely user responses, compare them with actual responses, and use informative surprises to select follow-up experiments. Separate curiosity reward from assuming that an unexpected response is automatically true or good. |
+
+### Knowledge transfer and specialist verification
+
+| Flag | Proposed direction | What to prototype and measure |
+|---|---|---|
+| Wiki-and-tool skill transfer | **Use the internal wiki, reusable tools, and a skill store to preserve solutions so they can be applied to new tasks.** | Record the original task, conditions, reusable procedure, limits, and evidence. Test transfer on new tasks and detect when a stored solution does not apply. |
+| Specialist task verification | **Test a new skill by assigning a real task to a subordinate AI or specialist sub-network and checking its result.** | Give the specialist a bounded task with observable success criteria. Independently verify the output and compare it with a baseline before accepting the skill. |
+| Hierarchical certainty review | **When certainty searching indicates that a belief or answer needs review, delegate it down the AI hierarchy to another AI with a clean context and controlled access to the relevant information. The reviewer returns its assessment to the original AI.** | Preserve the original evidence and question, isolate the reviewer's context, log what information it received, and compare independent assessments. Test for shared blind spots, context contamination, and correlated errors. |
+
+### Open item
+
+- **Internal contradiction resolution remains unsolved.** OneBrain needs a defined mechanism for detecting conflicts between existing beliefs and new evidence, deciding what to revise, and preserving the history and sources of both claims. Do not silently overwrite either claim until this mechanism is designed and tested.
+
+### Additional design constraints
+
+- The always-running context optimizer is a separate net skill, not an ordinary mixture-of-experts member. Its resource use and wake-up decisions must be measurable.
+- Compression must be evaluated by downstream behavior and information preservation, not by a claim that a weaker wave necessarily contains the same information.
+- Resource-aware exploration must be bounded. “Try every path” means every feasible path within declared budgets and safety constraints, not unbounded execution.
+- Reward speed only as a secondary consideration. Verified correctness, goal completion, and safety take priority.
+- Confidence is a prediction to calibrate against outcomes, not proof that a claim is true.
+- Specialist review and agent voting are independent evidence-gathering or decision mechanisms; neither majority agreement nor a clean context guarantees correctness.
