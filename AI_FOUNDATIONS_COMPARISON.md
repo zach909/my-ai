@@ -2343,3 +2343,107 @@ This pass explores how an inference system can reason about the kinds of things 
 
 These remain open research questions, not selected architecture decisions.
 
+## 1X. Nineteenth deep-ML pass: semantic computation, constraint propagation, and reversible reasoning
+
+This pass examines the internal mechanics of inference as computation: how operations are represented and composed, how constraints narrow possible states, how explanations can be reversed into questions, and how a system detects when its own reasoning procedure is invalid.
+
+### DT. Computation as explicit semantic operations
+
+**679. First-class inference operations.** Similarity: reasoning may be represented as implicit activations or informal steps. Alternative: represent each inference as an explicit operation with typed inputs, output claims, preconditions, assumptions, and evidence dependencies.
+
+**680. Operation selection by semantic signature.** Similarity: a reasoning component may be selected by topic similarity. Alternative: select operations by the types and relations they accept, the result they produce, and the guarantees they provide.
+
+**681. Higher-order operations.** Similarity: operations may act only on ordinary values. Alternative: allow operations to accept, transform, compare, or compose other operations, enabling reasoning about procedures and derivations as structured objects.
+
+**682. Partial operation application.** Similarity: an operation may require every argument before it can be represented. Alternative: preserve a partially specified operation with named unfilled arguments, constraints on those arguments, and a clear distinction between incomplete and invalid.
+
+**683. Operation equivalence by behavior.** Similarity: two procedures may be treated as equivalent because their descriptions look alike. Alternative: compare their outputs and side conditions over declared input domains, recording the limits of tested equivalence.
+
+**684. Operation provenance and derivation identity.** Similarity: repeated use of the same inference may create indistinguishable result records. Alternative: give each derivation a stable identity linking its operation, inputs, assumptions, and outputs, so results can be traced and selectively invalidated.
+
+### DU. Constraint propagation and solution spaces
+
+**685. Constraint networks instead of isolated checks.** Similarity: each condition may be checked independently. Alternative: represent variables and constraints as a connected network, propagating restrictions until the solution space stabilizes or a conflict is found.
+
+**686. Domain narrowing with retained alternatives.** Similarity: a variable may be assigned its most likely value early. Alternative: retain all values consistent with current constraints, narrowing the domain only when evidence or valid inference excludes alternatives.
+
+**687. Constraint explanation sets.** Similarity: an unsatisfiable result may be returned without identifying its cause. Alternative: produce a minimal or near-minimal set of mutually incompatible constraints that explains why no solution exists.
+
+**688. Constraint relaxation hierarchy.** Similarity: conflicting constraints may be dropped arbitrarily. Alternative: classify hard requirements, defeasible rules, preferences, and approximations, then search for the least damaging relaxation while reporting what was relaxed.
+
+**689. Incremental constraint repair.** Similarity: a new fact may require solving the entire problem again. Alternative: identify affected variables and constraints, update the local connected region, and preserve unaffected solution structure.
+
+**690. Constraint entailment versus compatibility.** Similarity: a candidate value that does not violate constraints may be treated as established. Alternative: distinguish values that are merely possible from values forced by every valid solution.
+
+### DV. Reverse reasoning and question generation
+
+**691. Backward derivation from a target claim.** Similarity: reasoning may proceed only from available facts toward conclusions. Alternative: begin with a target proposition, derive the premises and operations that would establish it, and search for those requirements.
+
+**692. Missing-premise question generation.** Similarity: missing information may produce a generic request for clarification. Alternative: identify the exact unbound variable or unverified premise and generate the smallest question that could resolve it.
+
+**693. Explanation-to-test conversion.** Similarity: an explanation may remain a passive account of why a result was produced. Alternative: convert each decisive premise and inference into a test that could confirm, weaken, or falsify the explanation.
+
+**694. Goal regression through action effects.** Similarity: action planning may search forward from the current state only. Alternative: regress the goal through candidate action effects to derive the predecessor conditions that must hold before each action.
+
+**695. Counterexample-directed refinement.** Similarity: a failed prediction may cause broad changes to a model. Alternative: identify the exact inference rule or assumption violated by the counterexample and refine only the affected scope.
+
+**696. Question value by branch separation.** Similarity: clarification questions may be ranked by general information gain. Alternative: prioritize questions that separate competing solution branches leading to different decisions or conclusions.
+
+### DW. Inference validity and proof boundaries
+
+**697. Rule applicability proof.** Similarity: a matching rule may be applied once its surface pattern is recognized. Alternative: verify all applicability conditions, exceptions, scope restrictions, and required evidence before firing the rule.
+
+**698. Proof object separate from conclusion.** Similarity: a conclusion may be stored without its derivation. Alternative: preserve a structured proof object containing premises, inference steps, rule versions, and unresolved obligations alongside the conclusion.
+
+**699. Local proof checking.** Similarity: the system may trust the component that produced a derivation. Alternative: use a smaller independent checker to validate each step against declared rules and types without repeating the entire search.
+
+**700. Proof incompleteness semantics.** Similarity: failure to construct a proof may be treated as proof of falsity. Alternative: distinguish proven, disproven, unknown, and not yet derivable under the current rule set.
+
+**701. Rule-set-relative conclusions.** Similarity: a derived result may be presented without identifying the rules that support it. Alternative: attach the active rule-set version and assumptions, allowing the system to explain how a different formalization could change the result.
+
+**702. Contradiction between proof paths.** Similarity: conflicting derivations may be resolved by choosing one output. Alternative: compare their premises and rule versions, locate the earliest divergence, and preserve both derivations until the conflict is explained.
+
+### DX. State-space and search representation
+
+**703. Search state as a semantic object.** Similarity: search may be represented as a queue of unexplained candidates. Alternative: define each state by its unresolved variables, constraints, established facts, remaining operations, and path-dependent assumptions.
+
+**704. State equivalence and safe merging.** Similarity: search states may be merged because their visible summaries match. Alternative: merge only when all future-relevant constraints, commitments, and dependencies are equivalent, preserving distinct histories when they affect later outcomes.
+
+**705. Dominance between partial solutions.** Similarity: partial solutions may be ranked by one score. Alternative: define dominance across satisfied constraints, remaining obligations, cost dimensions, and preserved options, removing a state only when another is no worse on every relevant dimension.
+
+**706. Search frontier diversity.** Similarity: search may keep only the currently highest-ranked branch. Alternative: preserve structurally distinct branches so early scoring errors or one misleading heuristic do not eliminate the only valid solution.
+
+**707. Search dead-end diagnosis.** Similarity: a branch may simply terminate when no next operation is available. Alternative: classify dead ends as contradiction, missing information, unsupported operation, exhausted options, or invalid state transition, and expose the recovery path where one exists.
+
+**708. Search result stability.** Similarity: the first complete solution may be treated as final. Alternative: test whether the solution remains valid under remaining plausible branches, relevant constraint changes, and alternative operation orderings before committing.
+
+### DY. Additional candidate architecture combinations
+
+1. **Semantic operation engine:** represents inference procedures as typed, composable objects with explicit preconditions, derivations, and provenance.
+2. **Constraint-propagation reasoner:** maintains domains and connected constraints, explains inconsistency, and distinguishes possible values from entailed values.
+3. **Backward question-and-planning engine:** regresses from target conclusions or goals to missing premises, decisive questions, and required predecessor states.
+4. **Proof-carrying inference system:** stores conclusions with structured derivations and validates steps through a smaller independent checker.
+5. **Semantic state-space searcher:** represents future-relevant state explicitly, merges only equivalent states, and preserves diverse branches.
+6. **Counterexample-guided refinement engine:** turns failed predictions and invalid proofs into localized corrections to assumptions, rules, and model scope.
+
+### DZ. New architecture tests
+
+1. **Operation-signature test:** select a valid inference operation from typed inputs and reject a superficially related but incompatible operation.
+2. **Partial-application test:** preserve an operation with one missing argument and generate the precise requirement needed to complete it.
+3. **Constraint-entailment test:** distinguish a value allowed by all current constraints from a value forced by those constraints.
+4. **Unsatisfiable-core test:** identify the small set of constraints responsible for an impossible solution.
+5. **Backward-question test:** derive the smallest useful clarification question from a target conclusion with one unresolved premise.
+6. **Rule-applicability test:** reject a rule whose main pattern matches but whose exception or scope condition fails.
+7. **Independent-proof-check test:** detect an invalid inference step in a derivation produced by another component.
+8. **Safe-state-merge test:** refuse to merge two search states whose summaries match but whose future-relevant commitments differ.
+9. **Branch-diversity test:** retain a lower-ranked but structurally distinct branch that contains the only valid solution.
+10. **Counterexample-refinement test:** use a counterexample to revise the specific invalid rule without damaging unrelated valid inferences.
+
+### EA. Unknowns to investigate
+
+- What operation language can represent ordinary semantic reasoning, mathematical procedures, and action effects while remaining compositional and independently checkable?
+- How can constraint propagation preserve useful alternatives in open-ended domains where variables and constraints may themselves be discovered during inference?
+- What conditions are sufficient to merge two reasoning states without losing any distinction that could affect future conclusions or actions?
+
+These remain open research questions, not selected architecture decisions.
+
