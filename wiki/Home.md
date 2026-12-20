@@ -70,7 +70,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 
 ## Quick Links
 
-- [Main Repository](https://github.com/zach909/.my-ai)
+- [Main Repository](https://github.com/zach909/my-ai)
 - [Skills Repository](https://github.com/zach909/.my-ai/tree/skills)
 - [Architecture Documentation](../ARCHITECTURE.md)
 - [README](../README.md)
