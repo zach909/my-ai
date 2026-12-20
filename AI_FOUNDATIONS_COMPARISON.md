@@ -6708,3 +6708,205 @@ This pass identifies further shared architectural problems and alternative ways 
 - Which combinations of local consistency, persistent topology, and logical verification provide useful guarantees without unnecessary complexity?
 
 These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
+
+## 1BE. Fifty-second deep-ML pass: local-rule computation, cellular dynamics, stigmergic coordination, and morphogenetic representations
+
+This pass examines another family of alternatives for OneBrain: computation that emerges from many simple local state transitions rather than from one centralized sequence of operations. It compares cellular automata, lattice-based state propagation, excitable media, indirect coordination through shared traces, and morphogenetic organization. These are inference-architecture proposals: the question is whether local interactions can represent, transform, and coordinate meaning in useful ways. They are not claims that biological metaphors automatically create intelligence.
+
+### PM. Cellular automata as an inference substrate
+
+**2147. Local transition rules:** replace a globally orchestrated update with explicit rules that transform each local state using a defined neighborhood.
+**2148. Neighborhood semantics:** make the information visible to a local update explicit instead of allowing unrestricted access to the entire model state.
+**2149. State alphabets:** define a finite or structured set of local states with distinct semantic roles, rather than treating every state as an undifferentiated activation.
+**2150. Multi-state cells:** allow a cell to represent several categorical and quantitative attributes in one structured state.
+**2151. Synchronous update:** compare a globally synchronized transition step with architectures whose components update independently.
+**2152. Asynchronous update:** allow local state changes at different times while testing whether update order changes the final interpretation.
+**2153. Update-order invariance:** identify conditions under which different valid local update orders converge to the same result.
+**2154. Boundary conditions:** make edge behavior explicit so missing neighbors are not silently treated as ordinary zero-valued inputs.
+**2155. Rule composition:** compose small local transition rules into larger reasoning procedures while retaining their input and output contracts.
+**2156. Local-rule provenance:** record which local rule and neighborhood state caused each change in the global interpretation.
+
+### PN. Cellular patterns and computational expressivity
+
+**2157. Pattern-based state encoding:** represent a concept through a spatial pattern distributed across cells rather than one designated cell or vector.
+**2158. Glider-like information carriers:** test whether stable moving patterns can carry structured information between regions.
+**2159. Collision-based operations:** investigate whether interactions between moving patterns can implement reusable inference operations.
+**2160. Localized computational motifs:** define repeatable cell configurations that perform recognizable transformations.
+**2161. Pattern identity under translation:** recognize the same computational motif when it appears in a different region of the lattice.
+**2162. Pattern composition:** combine local motifs into larger computations while preserving their interfaces.
+**2163. Rule universality versus practical usefulness:** distinguish theoretical computational universality from the ability to solve the intended reasoning tasks clearly and efficiently.
+**2164. State-space partitioning:** separate independent local computations while preserving explicit boundaries where information can pass.
+**2165. Pattern interference:** test when overlapping patterns combine, cancel, or corrupt one another under the selected local rules.
+**2166. Stable pattern decoding:** decode a distributed pattern into a semantic result with a verifiable mapping back to its contributing cells.
+
+### PO. Lattice fields and distributed state propagation
+
+**2167. Lattice-valued concepts:** represent a concept as a field over a discrete space, allowing local structure and neighborhood relations to carry meaning.
+**2168. Field update operators:** define local operators that change field values while preserving declared invariants.
+**2169. Diffusion-like propagation:** allow relevance or activation to spread locally, with explicit limits preventing every concept from becoming globally connected in practice.
+**2170. Anisotropic propagation:** make propagation direction-dependent when the represented relation has a meaningful orientation.
+**2171. Reaction-diffusion computation:** combine local transformation and propagation to test whether stable spatial patterns can represent useful semantic distinctions.
+**2172. Conservation-aware field updates:** preserve selected quantities during propagation and distinguish conserved values from intentionally created or removed information.
+**2173. Source and sink semantics:** represent where information enters, accumulates, or is consumed instead of hiding those changes inside a global update.
+**2174. Field boundaries and leakage:** test whether information crosses a region boundary only through permitted interfaces.
+**2175. Multi-field coupling:** let distinct semantic fields interact through explicit coupling functions rather than merging them into one scalar state.
+**2176. Field-to-symbol decoding:** convert a field pattern into symbolic claims only when a defined decoder and evidence threshold support that interpretation.
+
+### PP. Excitable media and event propagation
+
+**2177. Excitable-state representation:** give local units resting, activated, and recovery states so an event can propagate without permanent activation.
+**2178. Refractory periods:** prevent immediate repeated activation and test whether this reduces runaway propagation or duplicate reasoning.
+**2179. Traveling activation fronts:** represent a spreading event as a moving boundary through a state field.
+**2180. Wavefront collision:** use collision locations as candidate indicators of competing signals or interacting constraints.
+**2181. Local inhibition:** allow nearby states to suppress an activation when explicit incompatibility conditions are met.
+**2182. Excitation-inhibition balance:** separate evidence that proposes a candidate from constraints that reject or limit it.
+**2183. Threshold-triggered transitions:** define explicit conditions for a local state to become active, uncertain, or inactive.
+**2184. Event propagation provenance:** retain the causal chain of local transitions that produced a distant activation.
+**2185. Propagation containment:** limit activation to a declared region or relation path so one event cannot contaminate unrelated contexts.
+**2186. Recovery-state semantics:** distinguish a unit that has processed an event from one that has never received it.
+
+### PQ. Indirect coordination and stigmergic memory
+
+**2187. Shared-trace coordination:** let reasoning components coordinate by reading and modifying persistent traces in a shared workspace rather than exchanging every decision directly.
+**2188. Trace deposition:** record a local contribution in a form that later components can inspect without assuming they share the original agent's private state.
+**2189. Trace decay:** give temporary coordination traces explicit lifetimes so obsolete signals do not dominate future reasoning.
+**2190. Trace reinforcement:** strengthen a trace when independently verified outcomes support it, while preventing repeated copies of one source from counting as independent confirmation.
+**2191. Trace evaporation:** reduce the influence of traces that are no longer relevant or whose supporting conditions have expired.
+**2192. Trace competition:** allow incompatible candidate paths to leave distinguishable traces rather than merging them into one ambiguous mark.
+**2193. Stigmergic routing:** let components select promising next regions by inspecting the structure of previous traces.
+**2194. Indirect task allocation:** allow work to emerge from unmet trace patterns, while keeping ownership and completion status explicit.
+**2195. Trace provenance:** attach origin, context, and evidence links to every shared trace.
+**2196. Trace poisoning resistance:** prevent an unverified or adversarial trace from acquiring authority merely through repeated propagation.
+
+### PR. Collective search and decentralized problem solving
+
+**2197. Independent local explorers:** let multiple inference processes explore different parts of a problem while sharing only validated discoveries.
+**2198. Search-trail branching:** represent competing search directions as separate trails with explicit parentage and termination conditions.
+**2199. Trail convergence:** identify when independently explored paths reach an equivalent state and can share downstream work.
+**2200. Trail divergence:** preserve distinct paths when they share an initial state but rely on different assumptions or evidence.
+**2201. Collective candidate ranking:** aggregate candidate quality using source independence, verification, and task relevance rather than raw trail frequency.
+**2202. Role emergence constraints:** allow specialized behavior to arise from local task conditions but require an explicit capability contract before assigning responsibility.
+**2203. Distributed dead-end detection:** identify regions where no useful continuation exists without assuming every local explorer has complete global knowledge.
+**2204. Search coverage maps:** represent which regions have been explored, which remain unexplored, and which were rejected with reasons.
+**2205. Local exploration budgets:** allocate bounded effort to each region and permit reassignment when evidence changes task priority.
+**2206. Collective stopping conditions:** stop when declared coverage and verification conditions are met, not merely when activity becomes quiet.
+
+### PS. Morphogenesis and self-organizing representations
+
+**2207. Morphogen-like semantic gradients:** use graded local signals to establish positional or relational roles within a structured representation.
+**2208. Positional identity from relations:** derive a unit's role from its relations to surrounding units rather than assigning every role as a fixed global label.
+**2209. Differentiation rules:** let initially similar units specialize according to local input, neighborhood, and task constraints.
+**2210. Pattern stabilization:** define when a self-organized arrangement is stable enough to be used as an inference representation.
+**2211. Boundary formation:** allow local rules to form explicit regions with distinct representational responsibilities.
+**2212. Region identity:** maintain a region's identity across local changes when its defining relational invariants remain intact.
+**2213. Region splitting:** split a representation when one region begins to contain incompatible functional or semantic roles.
+**2214. Region merging:** merge regions only when their behavior and interfaces are compatible under explicit tests.
+**2215. Growth without semantic drift:** expand a representation while preserving the meaning and provenance of established regions.
+**2216. Morphogenetic rollback:** reverse a structural change when it damages validated behavior or violates a preserved invariant.
+
+### PT. Developmental computation and structural adaptation at inference time
+
+**2217. On-demand local unit creation:** create a new representational unit when existing local structures cannot express a required distinction.
+**2218. Unit retirement with archival identity:** deactivate a unit without erasing its historical contributions or references.
+**2219. Structural differentiation triggers:** require evidence of a persistent unresolved distinction before creating a specialized region.
+**2220. Growth budgets:** bound structural expansion and report which unresolved tasks were deferred because the budget was reached.
+**2221. Local repair before global reorganization:** attempt a scoped structural change before rebuilding an entire representation.
+**2222. Developmental lineage:** record the parent structure and reason for each newly differentiated region.
+**2223. Structural compatibility checks:** verify that new regions preserve the interfaces expected by existing reasoning components.
+**2224. Specialization reversibility:** permit a specialized region to merge back when the distinction no longer improves task behavior.
+**2225. Stable developmental states:** identify when further local differentiation no longer improves declared reasoning objectives.
+**2226. Structural adaptation audit:** retain before-and-after behavior, evidence, and rollback information for every inference-time structural change.
+
+### PU. Local-rule logic and conflict resolution
+
+**2227. Local constraint propagation:** enforce a constraint near the variables it governs rather than requiring every update to consult one global solver.
+**2228. Constraint-message semantics:** define exactly what a local message asserts, what it assumes, and which variables it can change.
+**2229. Contradiction containment:** prevent a local contradiction from spreading beyond the variables and contexts it actually constrains.
+**2230. Competing local rules:** preserve rule conflicts as explicit alternatives when neither rule has sufficient authority to override the other.
+**2231. Priority by evidence:** resolve a conflict only when evidence quality, scope, and authority justify the priority.
+**2232. Fixed-point detection:** identify when repeated local updates reach a stable state under the declared transition relation.
+**2233. Oscillation detection:** distinguish a stable fixed point from a repeating cycle of local updates.
+**2234. Cycle interpretation:** treat an oscillation as a diagnostic signal about incompatible rules or unstable update ordering, not as a valid settled answer by default.
+**2235. Local consistency certificates:** attach a checkable certificate showing that a region satisfies its local constraints.
+**2236. Global consistency boundary:** do not infer global consistency merely because every checked local region appears consistent.
+
+### PV. Hybrid local dynamics and explicit symbolic interfaces
+
+**2237. Local dynamics with symbolic labels:** combine distributed state transitions with explicit concept and relation labels so patterns remain interpretable.
+**2238. Symbol-to-field projection:** map a symbolic fact into a localized field pattern using a declared encoding.
+**2239. Field-to-symbol verification:** require a decoder and source trace before converting a distributed state into a factual statement.
+**2240. Symbolic override boundaries:** define when a verified symbolic constraint can block a local dynamic update.
+**2241. Dynamic proposal, symbolic verification:** let local fields propose candidates while explicit relational checks decide whether they are supported.
+**2242. Multi-resolution local computation:** run local rules at several neighborhood scales and compare the resulting structures.
+**2243. Cross-scale message translation:** define how a coarse region communicates with its finer constituent regions without losing scope.
+**2244. Local rule versioning:** attach a version and semantics to each transition rule so an update cannot silently change earlier interpretations.
+**2245. Mixed discrete-continuous state:** combine categorical local modes with continuous values while defining valid transitions between them.
+**2246. Interpretable dynamic traces:** translate a chain of local updates into a compact explanation that links each change to its triggering conditions.
+
+### PW. Failure modes and safeguards for decentralized inference
+
+**2247. Runaway activation detection:** identify propagation that grows without adding new supported information.
+**2248. Dead-region detection:** identify regions that cannot receive relevant information under the current neighborhood and routing rules.
+**2249. Stale-trace isolation:** prevent expired coordination traces from being treated as current evidence.
+**2250. Duplicate-evidence control:** ensure many copies of one originating observation do not become artificial consensus.
+**2251. Update-order sensitivity audit:** rerun selected cases under different legal schedules and report divergent outcomes.
+**2252. Boundary leakage test:** verify that information cannot cross a declared region boundary without an authorized interface.
+**2253. Oscillation containment:** detect repeated state cycles and preserve the triggering rule set for diagnosis.
+**2254. Local false-positive containment:** prevent one mistaken activation from becoming a global claim without independent checks.
+**2255. Recovery from partial activity:** continue with unaffected regions when one local process is stuck, while marking missing coverage.
+**2256. Safe settling criterion:** require stable state, satisfied constraints, and sufficient evidence before treating a distributed computation as complete.
+
+### PX. Alternative architecture plans for OneBrain
+
+1. **Cellular inference mesh:** represent local concepts and operations as structured cells whose neighborhood rules perform bounded inference steps.
+2. **Pattern-computation engine:** encode reusable operations as stable distributed motifs and verify their composition and decoding.
+3. **Lattice-field reasoner:** propagate relevance and candidate meaning through coupled local fields with explicit boundaries and conservation rules.
+4. **Excitable event processor:** represent candidate activation, inhibition, refractory recovery, and event provenance as local state transitions.
+5. **Stigmergic workspace:** coordinate independent reasoning processes through source-linked shared traces with explicit decay, reinforcement, and poisoning safeguards.
+6. **Collective search architecture:** explore alternative reasoning paths independently and merge only verified equivalent states.
+7. **Morphogenetic concept map:** allow relational roles and region boundaries to differentiate through local constraints while preserving lineage and rollback.
+8. **Developmental inference structure:** create, specialize, merge, and retire local representational units only when task evidence justifies structural change.
+9. **Local-constraint network:** enforce scoped constraints near the variables they govern and produce local consistency certificates.
+10. **Hybrid field-symbol engine:** use dynamic fields for candidate generation and explicit symbolic interfaces for verification and explanation.
+11. **Multi-scale cellular reasoner:** combine fine local updates with coarse region summaries through scope-preserving translation.
+12. **Fault-contained decentralized model:** detect runaway propagation, oscillation, stale traces, and local failures without corrupting unaffected regions.
+
+### PY. Tests for the alternative flags
+
+1. **Neighborhood isolation:** change a distant cell and verify that a local update changes only when an allowed information path connects the two regions.
+2. **Schedule invariance:** execute independent local updates in different legal orders and compare the resulting states.
+3. **Boundary semantics:** verify that edge cells follow the declared boundary rule rather than silently receiving ordinary zero inputs.
+4. **Pattern identity:** translate a known motif to another lattice position and verify that its identity is preserved.
+5. **Pattern collision:** combine two computational motifs and verify the documented output or detect unsupported interference.
+6. **Field conservation:** run a propagation-only update and verify every declared conserved quantity.
+7. **Field leakage:** attempt to propagate across a blocked region boundary and verify that the operation is rejected.
+8. **Excitable recovery:** activate a unit, test its refractory interval, and verify that it returns to the correct resting state.
+9. **Propagation provenance:** trace a distant activation back through every local transition that caused it.
+10. **Trace decay:** allow a coordination trace to expire and verify that it no longer controls routing or ranking.
+11. **Duplicate-source consensus:** copy one source trace many times and verify that it still counts as one originating evidence source.
+12. **Trace poisoning:** inject an unverified high-frequency trace and verify that repetition alone cannot make it authoritative.
+13. **Collective convergence:** let independent explorers reach equivalent states and verify that downstream work can be shared safely.
+14. **Search coverage:** compare explored, unexplored, and rejected regions against a known finite search space.
+15. **Morphogenetic differentiation:** provide persistent conflicting roles and verify that specialization occurs only when the trigger conditions are met.
+16. **Region merge safety:** merge two regions and verify that their interfaces, invariants, and task behavior remain compatible.
+17. **Growth rollback:** introduce a new local unit that damages a validated result and verify restoration of the prior representation.
+18. **Oscillation detection:** construct alternating local rules and verify that the system reports a cycle rather than claiming convergence.
+19. **Local/global consistency:** make every checked neighborhood locally consistent while the global system remains incompatible and verify that no global certificate is issued.
+20. **Safe settling:** stop local activity while constraints remain unsatisfied and verify that the system does not report a completed inference.
+
+### PZ. Unknowns and research decisions
+
+- Which reasoning tasks can be represented naturally by local transition rules, and which require explicit global operations?
+- What neighborhood structure preserves the information needed for inference without allowing uncontrolled global coupling?
+- Can pattern-based computation produce representations that are both expressive and reliably decodable?
+- Which quantities should be conserved during field propagation, and which should change as new evidence arrives?
+- Can excitable-state dynamics distinguish a new piece of evidence from repeated activation caused by the same source?
+- How should shared traces decay when their relevance changes but their historical value remains?
+- What guarantees prevent stigmergic coordination from becoming a popularity contest or a trace-poisoning vulnerability?
+- Can self-organized specialization create useful representations without uncontrolled growth or semantic drift?
+- Which structural changes should be reversible, and what minimum history is needed to reconstruct the previous state?
+- Under what conditions do asynchronous local updates converge to a stable and meaningful interpretation?
+- How can a system distinguish a useful oscillation that explores alternatives from an unstable cycle that prevents a decision?
+- What combination of local dynamics, explicit symbolic verification, and source provenance provides the best balance of flexibility and reliability?
+
+These 120 comparisons, twelve alternative architecture plans, twenty tests, and twelve research questions are proposals for investigation. They do not claim implementation, empirical superiority, or final selection.
