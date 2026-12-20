@@ -21,6 +21,36 @@ This is an engineering comparison, not a claim that every AI system uses every t
 | Safety constraints | Capable systems need limits on actions, data access, and unsafe outputs. | Preserve local permissions, approval gates, audit logs, and reversible experiments. |
 | Data quality | Model behavior depends heavily on the accuracy, coverage, balance, and provenance of its data. | Track source, license, date, quality, and transformations for every training dataset. |
 
+
+## 1A. Flags: a different option for every similarity
+
+A **similarity** identifies a problem or capability that modern AI systems share. A **flag** deliberately chooses a different way to solve it in OneBrain. An **idea** turns that alternative into a concrete design or experiment. A flag is a proposal until it is implemented and passes its tests.
+
+| Similarity | Flag: a different option for OneBrain | Idea to develop and test |
+|---|---|---|
+| 1. Numerical representation | **Represent meaning as relationships and state, not only as token or byte sequences.** | Build a concept-and-relation representation that links byte patterns to learned concepts, context, and source evidence. Compare it with the current byte-only path on unseen language tasks. |
+| 2. Learned parameters | **Use a living, structured knowledge state instead of relying only on a fixed mass of weights.** | Combine mesh weights with explicit concept, relationship, and memory records. Measure whether updates are easier to inspect, reverse, and retain without damaging prior skills. |
+| 3. Training from examples | **Learn through active experiments and questions, not only passive exposure to large datasets.** | Let OneBrain identify uncertain concepts, request or select informative examples, run controlled learning trials, and record what changed. Compare data efficiency against random example selection. |
+| 4. Distributed computation | **Use event-driven, sparse activity over a connected architecture rather than activating every computation equally.** | Keep the conceptual mesh connected while scheduling only relevant regions and messages. Benchmark energy, latency, and task quality; do not silently replace the intended topology with an unrelated sparse network. |
+| 5. Context processing | **Maintain a continuously updated state with explicit context boundaries instead of depending on a single fixed context window.** | Prototype a Zip Loop working context with timestamped input/output events, expiration rules, and links to durable memory. Test long tasks, interruptions, and context recovery. |
+| 6. Generalization | **Build reusable causal and relational models rather than relying mainly on statistical pattern completion.** | Train on relationships and action/outcome examples, then test on new combinations and counterfactual cases that were not present in training. |
+| 7. Optimization | **Use value-conserving, stability-aware plasticity instead of making every update solely a global loss-minimization step.** | Formalize Vale updates with bounded local changes, conservation checks, and rollback. Compare learning speed, stability, and forgetting against a gradient-based baseline. |
+| 8. Feedback | **Separate user preference, factual evidence, and real-world outcome signals instead of blending them into one reward.** | Maintain distinct feedback channels with provenance and confidence. Test whether the system can accept a style correction without changing factual beliefs. |
+| 9. Inference | **Use iterative settling and adaptive computation rather than always generating a fixed sequence of tokens.** | Let mesh activity continue until a measurable stop condition is reached, with strict tick and resource limits. Compare answer quality and latency against fixed-step inference. |
+| 10. Evaluation | **Use external, task-grounded verification rather than trusting the model's own confidence or self-judgment.** | Create independent evaluators for code, arithmetic, source support, and tool outcomes. Track false acceptance and false rejection rates. |
+| 11. Safety constraints | **Make permissions and reversible actions part of the execution architecture, not merely a final response filter.** | Require every tool to declare permissions and impact; add approval gates, audit trails, sandboxing, and rollback tests for consequential actions. |
+| 12. Data quality | **Treat knowledge as sourced, versioned claims rather than absorbing every training statement as unquestioned truth.** | Store source, date, license, confidence, and conflicting evidence with each claim. Add freshness checks and tests for misinformation and stale facts. |
+
+### How to read the flags
+
+- **Similarity** = the shared requirement both kinds of AI must address.
+- **Flag** = OneBrain's intentionally different architectural choice.
+- **Idea** = a buildable mechanism or experiment that makes the flag real.
+- **Test** = evidence required before claiming the alternative works.
+
+The goal is not to make OneBrain different for the sake of difference. Each flag should offer a measurable advantage such as better local efficiency, inspectability, continual learning, memory reliability, compositional reasoning, or safer tool use. If it does not beat a simple baseline on its stated goal, revise or reject it.
+
+
 ## 2. Major architectural differences
 
 ### Transformer-based language models
