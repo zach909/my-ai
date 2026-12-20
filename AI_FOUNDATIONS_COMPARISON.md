@@ -3452,3 +3452,107 @@ This pass investigates less commonly separated foundations of inference: algebra
 - Which argumentation semantics should govern different tasks when several coherent extensions exist and no single collective decision rule is justified?
 
 These remain open research questions, not selected architecture decisions.
+
+## 1AH. Twenty-ninth deep-ML pass: information theory of explanations, semantic locality, compositional uncertainty, and reversible inference
+
+This pass focuses on how a reasoner identifies the information that actually supports an answer, localizes the scope of conclusions, composes uncertainty without losing its meaning, and revises conclusions when assumptions change. The proposals concern internal model structure and inference-time behavior only.
+
+### HA. Explanatory information and minimal sufficient reasons
+
+**1033. Minimal sufficient explanation sets.** Similarity: an explanation may include every fact encountered during reasoning. Alternative: identify a minimal subset of premises sufficient for the conclusion under the declared inference rules, while retaining the larger derivation separately.
+
+**1034. Explanation sensitivity.** Similarity: an explanation may be accepted because it sounds coherent. Alternative: test whether removing each cited premise changes the conclusion, distinguishing causally or logically necessary support from decorative context.
+
+**1035. Contrastive explanations.** Similarity: a reasoner may explain only why the selected answer holds. Alternative: explain why the selected answer holds instead of a specified alternative, isolating the facts or constraints that distinguish them.
+
+**1036. Explanation invariance under irrelevant context.** Similarity: adding unrelated context may alter the explanation because it changes retrieval order or representation. Alternative: require explanations to remain stable when irrelevant premises are added, except where the system explicitly identifies a changed dependency.
+
+**1037. Explanation granularity by question.** Similarity: one fixed explanation depth may be used for every request. Alternative: represent explanations at multiple linked granularities, from a compact decisive reason to a detailed derivation, without changing the underlying conclusion.
+
+**1038. Explanation completeness certificates.** Similarity: a list of supporting facts may be presented as a complete explanation. Alternative: attach a certificate describing the inference rules and premises covered, and identify omitted assumptions or unresolved branches that prevent completeness.
+
+### HB. Semantic locality and context boundaries
+
+**1039. Local validity domains.** Similarity: a proposition may be treated as globally valid once established in one context. Alternative: attach a validity domain specifying the entities, time, assumptions, and situation in which the proposition applies.
+
+**1040. Contextual non-interference.** Similarity: changes in one context may inadvertently affect conclusions in another through shared representations. Alternative: enforce non-interference boundaries so updates cannot alter conclusions outside their declared dependency scope.
+
+**1041. Context composition rules.** Similarity: two contexts may be merged by concatenating their facts. Alternative: compose contexts only through explicit compatibility rules, preserving namespace, time, perspective, and assumption boundaries.
+
+**1042. Context projection.** Similarity: a context may be copied wholesale into every subproblem. Alternative: project only the facts and constraints visible to a subproblem, retaining a reference to the source context and the projection rule.
+
+**1043. Context shadowing and restoration.** Similarity: a temporary assumption may overwrite a persistent fact. Alternative: represent scoped assumptions as shadow layers that can be entered and exited without mutating the underlying knowledge state.
+
+**1044. Cross-context entailment checks.** Similarity: a conclusion derived under one set of assumptions may be reused in another because its wording matches. Alternative: verify that the receiving context satisfies the source conclusion's validity conditions before importing it.
+
+### HC. Uncertainty composition and dependence structure
+
+**1045. Uncertainty type preservation.** Similarity: uncertainty from measurement, model ambiguity, missing information, and subjective belief may be compressed into one confidence value. Alternative: preserve uncertainty types through each operation and combine only components with a defined relationship.
+
+**1046. Dependence-aware uncertainty composition.** Similarity: uncertainties may be combined as though their sources were independent. Alternative: retain shared causes and dependency structure so repeated or correlated uncertainty is not counted as independent support.
+
+**1047. Interval-valued and set-valued conclusions.** Similarity: uncertain inference may be forced into one probability distribution. Alternative: permit ranges or sets of admissible values when the available assumptions do not justify a unique probability model.
+
+**1048. Robustness across admissible models.** Similarity: a conclusion may be reported from one selected model despite unresolved model choice. Alternative: evaluate whether it holds across the full set of admissible models and distinguish invariant conclusions from model-sensitive ones.
+
+**1049. Uncertainty transformation contracts.** Similarity: an operation may output a confidence score without specifying how input uncertainty affects it. Alternative: declare a transformation contract describing which uncertainty components are preserved, amplified, reduced, or rendered unquantifiable.
+
+**1050. Decision thresholds under uncertainty ambiguity.** Similarity: one fixed confidence threshold may govern every action. Alternative: distinguish the uncertainty about probabilities themselves from uncertainty about outcomes, and set action thresholds according to the consequences of error.
+
+### HD. Reversible inference and assumption management
+
+**1051. Assumption-scoped conclusions.** Similarity: conclusions may be stored without the assumptions that enabled them. Alternative: attach assumptions as explicit dependencies, allowing the reasoner to retract or revise only conclusions affected by a changed assumption.
+
+**1052. Reversible inference steps.** Similarity: reasoning may preserve only the final state after a sequence of deductions. Alternative: retain sufficient operation records to reverse a deduction when a premise is withdrawn, without deleting independently supported results.
+
+**1053. Truth maintenance by dependency graph.** Similarity: a changed fact may trigger a full knowledge-base recomputation or no recomputation. Alternative: track dependency links and invalidate the affected subgraph, then restore conclusions with surviving support.
+
+**1054. Assumption alternatives as separate worlds.** Similarity: competing assumptions may be blended into one inconsistent context. Alternative: maintain separate assumption worlds with explicit shared premises and compare their consequences without confusing them.
+
+**1055. Minimal change revision.** Similarity: resolving a contradiction may discard large amounts of previously accepted information. Alternative: revise the smallest set of beliefs required by the new evidence under a declared priority policy, while reporting which commitments were changed.
+
+**1056. Revision provenance.** Similarity: a revised conclusion may replace its predecessor without a record of why. Alternative: preserve a revision chain linking old and new conclusions to the evidence, assumptions, and policy responsible for the change.
+
+### HE. Semantic compression and reconstruction fidelity
+
+**1057. Task-relative sufficient representations.** Similarity: compression may be judged by how much source text or data remains. Alternative: judge a representation by whether it preserves the distinctions needed for a declared family of inference tasks.
+
+**1058. Reconstruction ambiguity accounting.** Similarity: a compressed representation may be expanded into one plausible original. Alternative: represent the set of source states compatible with the compressed form and avoid claiming details that cannot be uniquely reconstructed.
+
+**1059. Semantic collision detection.** Similarity: two distinct inputs may share a compact representation and be treated as equivalent. Alternative: detect when compression merges inputs that differ on a task-relevant property, and retain a disambiguating residual.
+
+**1060. Progressive refinement on demand.** Similarity: the system may always retrieve the full source or rely permanently on a summary. Alternative: begin with a compact representation and request finer detail only when the current question distinguishes states that the summary merged.
+
+**1061. Compression provenance.** Similarity: a summary may be treated as a primary fact after its source is unavailable in working context. Alternative: retain the transformation lineage and identify which details were omitted, normalized, inferred, or preserved verbatim.
+
+**1062. Equivalence classes with explicit boundaries.** Similarity: similar inputs may be grouped without stating what differences are ignored. Alternative: define equivalence classes relative to specified tasks and list the properties that must remain invariant within each class.
+
+### HF. Additional candidate architecture combinations
+
+1. **Minimal-explanation reasoner:** computes sufficient premise sets, contrastive explanations, sensitivity checks, and completeness certificates.
+2. **Context-local inference engine:** scopes validity domains, isolates updates, projects subproblem contexts, and checks cross-context entailment.
+3. **Uncertainty-contract engine:** preserves uncertainty types and dependencies, supports set-valued conclusions, and tests robustness across admissible models.
+4. **Reversible truth-maintenance model:** records assumption dependencies, reverses affected deductions, and performs minimal-change belief revision.
+5. **Progressive semantic representation system:** uses task-relative summaries, detects semantic collisions, and retrieves finer detail only when required.
+6. **Unified accountable inference architecture:** combines scoped context, reversible dependencies, uncertainty contracts, and verifiable explanations without collapsing their distinct semantics.
+
+### HG. New architecture tests
+
+1. **Minimal-support test:** produce a sufficient premise set and show that removing a necessary premise invalidates the conclusion under the same rules.
+2. **Irrelevant-context test:** add unrelated facts and verify that the conclusion and its decisive explanation remain unchanged.
+3. **Context-isolation test:** revise a fact in one scoped context and verify that unrelated contexts retain their conclusions.
+4. **Assumption-import test:** reject reuse of a conclusion when the receiving context does not satisfy its declared assumptions.
+5. **Dependence test:** combine two uncertainty sources with a shared cause and avoid treating them as independent.
+6. **Model-robustness test:** distinguish a conclusion true across all admissible models from one true only under a selected model.
+7. **Retraction test:** withdraw one premise and retract only conclusions whose remaining support is insufficient.
+8. **Minimal-revision test:** incorporate conflicting evidence while changing the smallest permitted set of prior commitments and recording the revision policy.
+9. **Semantic-collision test:** compress two inputs that differ on a requested property and preserve a residual that prevents their false equivalence.
+10. **Progressive-refinement test:** answer a question from a summary when possible, but retrieve the underlying detail when the summary merges answer-relevant alternatives.
+
+### HH. Unknowns to investigate
+
+- How can minimal explanations be computed when multiple incomparable sufficient premise sets exist, without presenting one arbitrary set as uniquely necessary?
+- Which uncertainty representations allow useful composition across probability, intervals, ambiguity sets, and unknown dependence without inventing a common scale?
+- How should a system choose the smallest reversible revision when its prior commitments have different kinds of authority, reliability, and logical dependency?
+
+These remain open research questions, not selected architecture decisions.
