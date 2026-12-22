@@ -81,7 +81,7 @@ export const HARNESS_CSS = `
   .nc-skill-card .nc-skill-desc { font-size:12px; opacity:.7; }
   #nc-seasonal-skills { display:flex; gap:4px; align-items:center; }
   #nc-seasonal-skills button { min-width:38px; min-height:38px; padding:4px; font-size:18px; }
-  @media(max-width:520px) { #nc-skills-drawer { top:58px; right:8px; width:calc(100vw - 16px); max-height:82vh; } #nc-seasonal-skills button { min-width:44px; min-height:44px; } }
+  @media(max-width:520px) { #nc-skills-drawer { top:58px; right:8px; width:calc(100vw - 16px); max-height:82vh; } #nc-seasonal-skills button { min-width:44px; min-height:44px; } #nc-skills-open { min-height:44px; } }
 \n  @media (prefers-reduced-motion: reduce) { .nc-pill, #nc-dot { transition: none; } }
   /* Phones: every control is at least 44px tall so it can be tapped (test/platform/mobile-ui.test.mjs).
      The dot keeps its 12px look; only the area you can tap around it grows. */
