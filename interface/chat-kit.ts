@@ -506,9 +506,15 @@ function ncRunTimer(since, opts) {
 function ncThinkCommands(since, opts) {
   opts = opts || {};
   var MAX = opts.max || 5;
+  var outer = document.createElement('div');
+  outer.className = 'nc-cmds' + (opts.cursor === false ? '' : ' has-cursor');
+  outer.setAttribute('aria-live', 'polite');
   var box = document.createElement('div');
-  box.className = 'nc-cmds';
-  box.setAttribute('aria-live', 'polite');
+  box.className = 'nc-cmds-list';
+  outer.appendChild(box);
+  // The thinking icon rolls down the lines: it bobs on the next line, shoots along each new command's line as the
+  // line is drawn, then bobs again and moves on (ncRollCursor). Command by command, never letter by letter.
+  var cursor = opts.cursor === false ? null : ncRollCursor(outer, { level: opts.level });
   var rows = {}, stopped = false, timer = 0, inFlight = false;
   function short(t, n) { t = String(t || ''); if (t === '{}' || t === '""') return ''; return t.length > n ? t.slice(0, n - 1) + '\u2026' : t; }
   // What the command was given, as a person would say it: {"path":"a.ts"} -> a.ts, {"command":"npm test"} -> npm test.
@@ -547,7 +553,7 @@ function ncThinkCommands(since, opts) {
   }
   function look() {
     if (stopped || inFlight) return;
-    if (!box.isConnected && box.dataset.seen) { box.stop(); return; }
+    if (!outer.isConnected && outer.dataset.seen) { outer.stop(); return; }
     inFlight = true;
     var ctl = typeof AbortController === 'function' ? new AbortController() : null;
     var cut = setTimeout(function () { if (ctl) ctl.abort(); }, 2500);
@@ -555,10 +561,11 @@ function ncThinkCommands(since, opts) {
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (stopped || !d) return;
-        if (box.isConnected) box.dataset.seen = '1';
+        if (outer.isConnected) outer.dataset.seen = '1';
         var list = [];
-        (d.commands || []).forEach(function (c, i) { list.push({ key: 'd' + c.at + ':' + c.command + ':' + i, c: c, running: false, at: c.at - (c.ms || 0) }); });
-        (d.running || []).forEach(function (c) { list.push({ key: 'r' + c.id, c: c, running: true, at: c.at }); });
+        // One line per command, kept by its number from start to finish, so the line is drawn once (command by command).
+        (d.commands || []).forEach(function (c, i) { list.push({ key: typeof c.id === 'number' ? 'c' + c.id : 'd' + c.at + ':' + c.command + ':' + i, c: c, running: false, at: c.at - (c.ms || 0) }); });
+        (d.running || []).forEach(function (c) { list.push({ key: 'c' + c.id, c: c, running: true, at: c.at }); });
         list.sort(function (a, b) { return a.at - b.at; });
         // Rows already shown stay put (so they do not slide in again); a running row that has just finished is
         // swapped for its done row in the same place.
@@ -569,19 +576,90 @@ function ncThinkCommands(since, opts) {
         keep.forEach(function (x) { want[x.key] = 1; });
         Object.keys(rows).forEach(function (k) { if (!want[k]) { if (rows[k].parentNode === box) box.removeChild(rows[k]); delete rows[k]; } });
         keep.forEach(function (x, i) {
+          var fresh = !rows[x.key];
           var el = row(x.key, x.c, x.running);
           el.classList.toggle('is-old', !x.running && i < keep.length - 2);
           if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+          if (fresh && cursor) cursor.play(el);
         });
+        if (cursor) cursor.settle();
+        outer.classList.toggle('is-empty', !keep.length);
         if (opts.onChange) opts.onChange(keep.length);
       })
       .catch(function () { /* the next look tries again */ })
       .then(function () { clearTimeout(cut); inFlight = false; });
   }
-  box.stop = function () { stopped = true; clearInterval(timer); };
+  outer.stop = function () { stopped = true; clearInterval(timer); if (cursor) cursor.stop(); };
   timer = setInterval(look, 800);
   setTimeout(look, 150);
-  return box;
+  return outer;
+}
+// The rolling thinking icon (owner, Dec 19: "the thinking icon rolls along for each command... it would bob at a line,
+// shoot out, do the line for the command, and then bob, and then move to the next one. No texting word by word,
+// letter by letter, just command by command"). ncRollCursor(host, { level }) puts a small thinking solid in host
+// (which holds the lines): cursor.play(lineEl) queues a line, which stays hidden until its turn; then the icon goes to
+// that line, shoots along it while the whole line is drawn in behind it, comes back and moves on. With nothing to
+// draw it bobs on the next empty line. Lines are drawn one at a time; a long backlog is drawn at once but for the
+// last few, so the icon never falls behind. cursor.settle() re-parks it after the lines move; cursor.stop() ends it.
+function ncRollCursor(host, opts) {
+  opts = opts || {};
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var cur = document.createElement('span');
+  cur.className = 'nc-roll-cursor is-bob';
+  cur.setAttribute('aria-hidden', 'true');
+  cur.appendChild(ncThinkSolid(typeof opts.level === 'number' ? opts.level : 9, opts.size || 14));
+  host.appendChild(cur);
+  var queue = [], busy = false, stopped = false, timers = [];
+  function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }
+  function show(line) { line.classList.remove('nc-line-wait'); }
+  // Where a line's first text row is, inside host (lines can sit in a scrolled box inside host).
+  function spot(line) {
+    var h = host.getBoundingClientRect(), r = line.getBoundingClientRect();
+    return { top: r.top - h.top + host.scrollTop + Math.min(r.height / 2, 9), left: r.left - h.left + host.scrollLeft, width: r.width };
+  }
+  function lastLine() {
+    var all = host.querySelectorAll('.nc-line');
+    for (var i = all.length - 1; i >= 0; i--) if (!all[i].classList.contains('nc-line-wait') && all[i].isConnected) return all[i];
+    return null;
+  }
+  function park() {
+    if (stopped) return;
+    var last = lastLine();
+    var top = 9;
+    if (last) { var r = last.getBoundingClientRect(), h = host.getBoundingClientRect(); top = r.bottom - h.top + host.scrollTop + 9; }
+    cur.classList.add('is-bob'); cur.classList.remove('is-shoot');
+    cur.style.top = top + 'px'; cur.style.left = '0px';
+  }
+  function next() {
+    if (stopped) return;
+    if (busy) return;
+    while (queue.length > 4) show(queue.shift()); // a backlog: draw all but the last few at once
+    var line = queue.shift();
+    if (!line) { park(); return; }
+    if (!line.isConnected || still || !host.offsetParent) { show(line); next(); return; }
+    busy = true;
+    var s = spot(line);
+    cur.classList.remove('is-bob');
+    cur.style.top = s.top + 'px'; cur.style.left = '0px';
+    later(function () {
+      show(line);
+      line.classList.add('nc-line-draw');
+      cur.classList.add('is-shoot');
+      cur.style.left = Math.max(0, s.left + s.width - 14) + 'px';
+      later(function () {
+        line.classList.remove('nc-line-draw');
+        cur.classList.remove('is-shoot');
+        busy = false;
+        next();
+      }, 430);
+    }, 200);
+  }
+  return {
+    element: cur,
+    play: function (line) { line.classList.add('nc-line', 'nc-line-wait'); queue.push(line); next(); },
+    settle: function () { if (!busy && !queue.length) park(); },
+    stop: function () { stopped = true; timers.forEach(clearTimeout); queue.forEach(show); queue = []; if (cur.parentNode) cur.parentNode.removeChild(cur); },
+  };
 }
 // The rolling thinking view: ncThinkingRoll(opts) -> a <details> element that rolls in what the AI is doing as it does
 // it (GET /api/thinking/stream, Server-Sent Events from core/thinking-stream.ts): command neurons firing and the
@@ -600,6 +678,9 @@ function ncThinkingRoll(opts) {
   body.className = 'nc-roll-body';
   body.setAttribute('aria-live', 'polite');
   box.appendChild(sum); box.appendChild(body);
+  // The thinking icon rolls down the lines as they come in, one command at a time (ncRollCursor).
+  var cursor = opts.cursor === false ? null : ncRollCursor(body, { level: opts.level });
+  if (cursor) body.classList.add('has-cursor');
   var pinned = true;
   body.addEventListener('scroll', function () { pinned = body.scrollTop + body.clientHeight >= body.scrollHeight - 24; });
   function two(n) { return (n < 10 ? '0' : '') + n; }
@@ -615,7 +696,8 @@ function ncThinkingRoll(opts) {
     row.appendChild(t); row.appendChild(k); row.appendChild(x);
     if (e.detail) { var pre = document.createElement('pre'); pre.textContent = e.detail; row.appendChild(pre); }
     body.appendChild(row);
-    while (body.children.length > MAX) body.removeChild(body.firstChild);
+    if (cursor) cursor.play(row);
+    while (body.querySelectorAll('.nc-roll-ev').length > MAX) body.removeChild(body.querySelector('.nc-roll-ev'));
     sum.textContent = 'Thinking \u00b7 ' + count + ' step' + (count === 1 ? '' : 's') + ' \u00b7 ' + e.title.slice(0, 60);
     if (pinned) body.scrollTop = body.scrollHeight;
   }
@@ -633,7 +715,7 @@ function ncThinkingRoll(opts) {
     es.onmessage = function (m) { try { take(JSON.parse(m.data)); } catch (err) { /* skip a torn event */ } };
     es.onerror = function () { if (es && es.readyState === 2) { es = null; startPoll(); } };
   } else startPoll();
-  box.stop = function () { stopped = true; if (es) es.close(); es = null; clearInterval(poll); box.open = false; };
+  box.stop = function () { stopped = true; if (es) es.close(); es = null; clearInterval(poll); if (cursor) cursor.stop(); box.open = false; };
   return box;
 }
 var ncChat = (function () {

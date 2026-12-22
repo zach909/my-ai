@@ -1637,12 +1637,12 @@ ${PACE_CLIENT_JS}
     said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
     // The commands it runs while it thinks (agent tools, plugins), played in under the word as they happen.
-    const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
+    const cmds = ncThinkCommands(started, { level, onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
     div.appendChild(cmds);
     thinkCmds = cmds;
     // The rolling thinking view (ncThinkingRoll, chat-kit.ts): command neurons, Bun commands, zip content before
     // compression and Kimi's bytes, rolling in as they happen. Collapsible; it stops with the bubble.
-    const roll = ncThinkingRoll({ since: started, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
+    const roll = ncThinkingRoll({ since: started, level, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
     roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
     div.appendChild(roll);
     thinkRoll = roll;
