@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, dist, ensureBuilt, tempDir, removeDir, startServer } from './helpers.mjs';
@@ -64,7 +65,7 @@ function runLauncher(out, dir, env, args = []) {
   let log = '';
   child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const exited = new Promise((resolve) => { child.on('exit', (code) => resolve(code)); setTimeout(() => { child.kill(); resolve('timeout'); }, 120_000).unref(); });
-  return { exited, log: () => log };
+  return { exited, log: () => log, kill: () => child.kill() };
 }
 
 test('the window program is found next to the runtime, and an explicit path wins', () => {
@@ -136,6 +137,23 @@ test('launcher (npm run app): with no web view it falls back to the terminal int
     assert.match(l.log(), /terminal interface needs a terminal/i, l.log());
     assert.ok(!/xdg-open|app window|default browser/i.test(l.log()), 'no browser involved: ' + l.log());
   } finally { removeDir(dir); }
+});
+
+test('launcher: a window that closes while the launcher is still starting is noticed, it does not hang', { skip: !posix }, async () => {
+  const out = stage(); const dir = tempDir('nc-lw7-');
+  // Something slow on the port keeps the launcher busy long after the window program has already gone.
+  const slow = http.createServer((_req, res) => { setTimeout(() => { res.writeHead(404); res.end(); }, 700); });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    const w = fakeWindow(dir, { asks: [], exitCode: 3 });
+    const l = runLauncher(out, dir, { NEUROCLAW_WINDOW_HOST: w.exe, NEUROCLAW_TERMINAL_FALLBACK: '1' }, ['--port', String(slow.address().port)]);
+    let timer;
+    const first = await Promise.race([l.exited, new Promise((r) => { timer = setTimeout(() => r('hung'), 30_000); })]);
+    clearTimeout(timer);
+    if (first === 'hung') l.kill();
+    assert.notEqual(first, 'hung', l.log());
+    assert.match(l.log(), /using the terminal interface instead/i, l.log());
+  } finally { slow.closeAllConnections(); slow.close(); removeDir(dir); }
 });
 
 test('launcher (npm run app): with no window program it falls back to the terminal interface', { skip: !posix }, async () => {
