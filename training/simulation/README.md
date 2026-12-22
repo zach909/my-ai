@@ -10,9 +10,9 @@ Everything here is plain `.mjs` using only Node built-ins. No packages, no downl
 number generator and the terrain noise were written for this folder.
 
 ```bash
-npm run train:sim                                  # 8 scripted agents, 3000 ticks
-npm run train:sim -- --res 2 --agents 12 --ticks 9000 --law automatic --map
-npm run test:training                              # 47 checks, about 3 seconds
+bun run train:sim                                  # 8 scripted agents, 3000 ticks
+bun run train:sim --res 2 --agents 12 --ticks 9000 --law automatic --map
+bun run test:training                              # 47 checks, about 3 seconds
 ```
 
 `--res` 0.5 (very blocky) to 4 (smooth), `--law` reported | automatic | none, `--size` metres, `--map`

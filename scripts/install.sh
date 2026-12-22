@@ -41,7 +41,7 @@ echo -e "${BLUE}Detected OS: ${OS}${NC}"
 
 # Check required tools are installed and new enough. Side-effect-free (no
 # installs), so it can be exercised directly in tests without triggering a
-# real npm/pip install. Exits the whole script on failure, same as before
+# real pip install. Exits the whole script on failure, same as before
 # this was split out of install_dependencies().
 check_prerequisites() {
     # Check if Node.js is installed
@@ -52,7 +52,7 @@ check_prerequisites() {
     fi
 
     # Check Node.js is new enough -- an old version passes the check above
-    # but fails confusingly later, deep inside npm/pnpm install or vite build
+    # but fails confusingly later, deep inside the build
     NODE_MAJOR="$(node -v | sed 's/^v//' | cut -d. -f1)"
     if [ "$NODE_MAJOR" -lt 18 ]; then
         echo -e "    ${RED}✗ Node.js 18+ required (found $(node -v)). Please upgrade.${NC}"
@@ -80,7 +80,7 @@ is_wsl() {
 # explanation -- bash prints nothing when a `set -e`-tracked command fails,
 # so a quiet failing install looks identical to a quiet successful one until
 # later steps start breaking for reasons that look unrelated (e.g. desktop
-# integration never running, or `npm run lint` failing on missing tools).
+# integration never running, or a later step failing on missing tools).
 # Wrapping the command in this `if` also stops `set -e` from firing on it at
 # all, which is what lets us print a real diagnostic before exiting ourselves.
 run_step() {
@@ -103,14 +103,11 @@ install_dependencies() {
 
     check_prerequisites
 
-    # Install Node.js dependencies
-    echo -e "    ${GRAY}→ Installing Node.js dependencies...${NC}"
-    if command -v pnpm &> /dev/null; then
-        run_step "pnpm install failed" pnpm install --silent
-    elif command -v npm &> /dev/null; then
-        run_step "npm install failed" npm install --silent
-    else
-        echo -e "    ${RED}✗ Neither pnpm nor npm found. Please install a package manager.${NC}"
+    # Bun compiles the backend (scripts/build-backend.mjs), so there are no
+    # packages to install and npm is not used.
+    if ! command -v bun &> /dev/null && [ ! -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ]; then
+        echo -e "    ${RED}✗ Bun is not installed. Please install it first.${NC}"
+        echo "    Visit: https://bun.sh/"
         exit 1
     fi
 
@@ -495,7 +492,7 @@ show_completion() {
 #
 # This used to be a bare `git clone` on line 5 of this file: outside any
 # function, above `set -e`, and unconditional. That meant it ran merely
-# because the file was SOURCED -- so `npm test`, which sources this script to
+# because the file was SOURCED -- so `bun run test`, which sources this script to
 # test its functions, printed a clone failure on every run -- it cloned into
 # whatever the current directory happened to be, it re-cloned for anyone
 # running the installer from inside the repository, and because it sat above
@@ -701,7 +698,7 @@ main() {
 
 # Run installer (skipped when sourced rather than executed directly, e.g.
 # by test/install-sh.test.sh, so its functions/variables can be exercised
-# without triggering a real npm install/build/desktop-shortcut run)
+# without triggering a real install/build/desktop-shortcut run)
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     main
 fi

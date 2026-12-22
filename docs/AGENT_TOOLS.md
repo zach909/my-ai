@@ -9,7 +9,7 @@ It is **off by default** (AGENTS.md: anything that might make the AI worse waits
 to help). Turn it on with:
 
 ```
-NEUROCLAW_AGENT_TOOLS=1 npm run app
+NEUROCLAW_AGENT_TOOLS=1 bun run app
 ```
 
 With it on, and once the open model is loaded:

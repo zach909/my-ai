@@ -4,11 +4,11 @@ It trains the mesh by itself, working on whatever the mesh is worst at. It keeps
 the mesh has never seen.
 
 ```bash
-npm run train:auto -- --minutes 60                     # train for an hour (Ctrl+C is safe: every round is saved)
-npm run train:auto -- --size large --minutes 720       # the PC run: a bigger mesh for 12 hours
-npm run train:auto -- status                           # sealed-test report, nothing trained
-npm run train:auto -- tracks                           # what it can learn and the level of each skill
-npm run train:auto -- add notes/rivers.txt             # hand it a topic to learn (see "The inbox")
+bun run train:auto --minutes 60                     # train for an hour (Ctrl+C is safe: every round is saved)
+bun run train:auto --size large --minutes 720       # the PC run: a bigger mesh for 12 hours
+bun run train:auto status                           # sealed-test report, nothing trained
+bun run train:auto tracks                           # what it can learn and the level of each skill
+bun run train:auto add notes/rivers.txt             # hand it a topic to learn (see "The inbox")
 node training/trainer/speed.mjs --batch 32             # how fast this machine trains
 ```
 

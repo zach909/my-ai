@@ -17,10 +17,10 @@ network or process input or output (a test checks this): it is a pure in-memory 
 does in it can reach the machine.
 
 ```bash
-npm run train:lab                                   # every scripted agent on the same lab, side by side
-npm run train:lab -- --agent scientist --detail --notebook
-npm run train:lab -- --stdio --seed 5               # let any process work in the lab, one JSON line at a time
-npm run train:lab -- --designs --detail             # the same, plus a design job per bench
+bun run train:lab                                   # every scripted agent on the same lab, side by side
+bun run train:lab --agent scientist --detail --notebook
+bun run train:lab --stdio --seed 5               # let any process work in the lab, one JSON line at a time
+bun run train:lab --designs --detail             # the same, plus a design job per bench
 node --test test/training/lab.test.mjs              # 26 checks, about 2 seconds
 node --test test/training/lab-designs.test.mjs      # 11 checks on the making side
 node --test test/platform/lab-routes.test.mjs       # 7 checks on the HTTP routes
@@ -114,7 +114,7 @@ score 0 for creation. These are the baselines a trained model has to beat or mat
 
 - **Same process:** hand it `lab.door()` and call `lab.act` with its tool calls. `TOOLS` in `lab.mjs`
   is the tool list in a shape an agent runtime can pass to a model. Do not give it the `Lab` object itself.
-- **Another process (the safe way):** `npm run train:lab -- --stdio`. The first line is the datasheet as JSON;
+- **Another process (the safe way):** `bun run train:lab --stdio`. The first line is the datasheet as JSON;
   after that each JSON line in gets one JSON line out. The session ends at `{"tool":"submit"}`. Nothing
   hidden crosses the pipe.
 

@@ -38,7 +38,7 @@ No APK, no Xcode. The web app is installable and opens offline-capable from your
 2. On the phone, open `http://<PC address>:3000` in Chrome (Android) or Safari (iPhone).
 3. Android: menu → **Install app**. iPhone: Share → **Add to Home Screen**.
 
-Notes: browsers only offer install over HTTPS or `localhost`, so over plain LAN HTTP use Android's **Add to Home screen** shortcut, or put the PC behind an HTTPS tunnel. The service worker (`public/sw.js`) is registered in production builds only (`npm run build`). It never caches `/api/*`. The PWA does not run the on-phone brain or the floating bubble; use the native apps below for those.
+Notes: browsers only offer install over HTTPS or `localhost`, so over plain LAN HTTP use Android's **Add to Home screen** shortcut, or put the PC behind an HTTPS tunnel. The service worker (`public/sw.js`) is registered in production builds only (`bun run build`). It never caches `/api/*`. The PWA does not run the on-phone brain or the floating bubble; use the native apps below for those.
 
 ## No SDK or Mac? Let GitHub build it
 
@@ -87,7 +87,7 @@ Nothing waits on sync. Without the PC, everything stays on the phone until the n
 
 ## 1. Set up the PC (only for syncing)
 
-1. Run NeuroClaw as usual (`npm run dev`). The phone connects to the backend's port, **7861**, which serves the dashboard at `/app`.
+1. Run NeuroClaw as usual (`bun run dev`). The phone connects to the backend's port, **7861**, which serves the dashboard at `/app`.
 2. In NeuroClaw, set a **Remote Access password**. The phone uses it to sign in.
 3. Find the PC's address on your Wi-Fi (for example `192.168.1.20`). On the phone you will enter `http://192.168.1.20:7861`.
 
@@ -158,7 +158,7 @@ Siri here is authorization only (`INPreferences.requestSiriAuthorization`); dona
 After changing the engine, rebuild the bundle before building the apps:
 
 ```sh
-npm run build:phone-brain     # -> mobile/brain/bundle/neuroclaw-brain.js
+bun run build:phone-brain     # -> mobile/brain/bundle/neuroclaw-brain.js
 ```
 
 `test/core/phone-brain.test.ts` runs the bundle in a bare JavaScript context, with no Node and no browser features, the way a phone might.

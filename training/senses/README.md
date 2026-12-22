@@ -5,7 +5,7 @@ interpreter that reads the mesh's own activity, and sleep cues. **Everything her
 existing run.
 
 ```bash
-npm run train:auto -- --senses --tracks 'senses*' --size large --steps 600 --no-stop --minutes 120 --dir runs/senses
+bun run train:auto --senses --tracks 'senses*' --size large --steps 600 --no-stop --minutes 120 --dir runs/senses
 node training/senses/curriculum.mjs --level 0-6 --n 4          # look at examples of every level
 node training/senses/eeg.mjs --dir runs/senses                  # what each neuron of the trained mesh does -> eeg.json
 node training/senses/eeg.mjs --size large --fresh --dir runs/senses   # the same on an untrained mesh (eeg-fresh.json)

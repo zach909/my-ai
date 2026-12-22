@@ -9,7 +9,7 @@ Where it shows:
 
 - the chat page's thinking bubble, and the agent commands under it (a command running for hours rolls up too)
 - the Ctrl+Alt+Space quick-ask popup
-- the terminal chat (`npm run app -- --terminal`)
+- the terminal chat (`bun run app --terminal`)
 - the autonomy panel (the dot): the task the AI is working on by itself
 
 How the guess works (`models && skills/core/run-clock.ts`):

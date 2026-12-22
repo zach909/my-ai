@@ -62,7 +62,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 - [[Sharing|Sharing]] - Apps that call Corona's API, lending and borrowing compute time, and the (off-by-default) data donor
 
 ### Self-Improvement & Legal
-- [[Self-Improvement|Self-Improvement]] - `npm run RSI`'s autonomous training loop, direct peer-to-peer sync, and startup diagnostics — read this before running it
+- [[Self-Improvement|Self-Improvement]] - `bun run RSI`'s autonomous training loop, direct peer-to-peer sync, and startup diagnostics — read this before running it
 - [[Privacy Policy|Privacy-Policy]] - Exactly what data leaves your machine, and when
 - [[Terms|Terms]] - Terms of use, including the autonomous behavior above
 
