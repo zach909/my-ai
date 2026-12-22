@@ -75,6 +75,10 @@ test('parts the person spelled out are used as they are, and nothing asked for i
 test('the AI\'s plan is read forgivingly and can never wait on itself', () => {
   const plan = S.parsePlan('Here is the plan:\n**1. researcher: find three facts**\n2. writer - write it up (after 1, 3)\n3. checker: check the text (after 2)\n3. checker: check the text');
   assert.deepEqual(plan.map(p => [p.name, p.after]), [['Researcher', []], ['Writer', [1]], ['Checker', [2]]]);
+  // Two agents asked for, three parts planned: nothing is dropped and the order still holds.
+  assert.deepEqual(S.fitParts(plan, 2).map(p => [p.role, p.task, p.after]), [['researcher', 'find three facts; and write it up', []], ['checker', 'check the text', [1]]]);
+  // What the real small Kimi wrote: no "(after 1)", and a coder for a packing list.
+  assert.deepEqual(S.parsePlan('1. researcher: Research sights in Boston.\n2. writer: Create an itinerary based on the research.\n3. coder: Develop a packing checklist.').map(p => [p.role, p.after]), [['researcher', []], ['writer', [1]], ['helper', []]]);
   assert.equal(S.parsePlan('ONE'), 'one');
   assert.equal(S.parsePlan('Sure! Paris is lovely.'), null);
   assert.equal(S.tidyParts(Array.from({ length: 20 }, (_, i) => ({ task: `thing number ${i}` }))).length, S.MAX_PARTS);
@@ -93,6 +97,8 @@ test('two separate jobs: two agents, both results word for word, no extra model 
   let same = 0; while (a[same] === b[same]) same++;
   assert.ok(same > base.system.length + 80, `shared start ${same}`);
   assert.equal(calls[0].turns[1].content, 'hello', 'each agent sees the conversation');
+  assert.doesNotMatch(calls[0].ask, /ASK|NOTE/, 'separate jobs get the short brief');
+  assert.equal(S.readReply('Rain falls.\nASK Writer: write a poem', ['Researcher']).text, 'Rain falls.', 'a question to itself is dropped');
 });
 
 test('later agents read the notes and results of earlier ones, and the last part is the answer', async () => {
@@ -144,6 +150,8 @@ test('agents go together when there is room, one after another when not, and the
     assert.equal(r.parts.length, 3);
     assert.ok(times[0] <= 60_000 / (concurrency === 1 ? 3 : 1), String(times[0]));
   }
+  const slow = await S.runParts(parts.slice(0, 2), { ...base, totalMs: 2400, model: async (_t, o) => { await new Promise(x => setTimeout(x, o.deadlineMs)); return 'half a sen'; }, concurrency: 2 });
+  assert.match(slow.text, /The time ran out before these were finished:\n- job number one\n- job number two$/);
   const late = await S.runParts(parts, { ...base, totalMs: 1500, model: async () => { await new Promise(x => setTimeout(x, 1400)); return 'ok'; }, concurrency: 2 });
   assert.match(late.text, /Not done:\n- job number three \(the time for this ran out\)/);
 });

@@ -40,7 +40,7 @@ const ROLE_LINE: Record<Role, string> = {
 };
 
 export interface Part { id: number; role: Role; name: string; task: string; after: number[] }
-export interface PartResult extends Part { status: "done" | "failed" | "skipped"; text: string; why?: string; ms: number; tries: number; tools?: string[] }
+export interface PartResult extends Part { status: "done" | "failed" | "skipped"; text: string; why?: string; ms: number; tries: number; tools?: string[]; /** The time ran out while it was writing. */ cut?: boolean }
 export interface BoardNote { from: string; to: string; text: string }
 export interface SplitResult {
   text: string;
@@ -161,6 +161,17 @@ function group(tasks: string[], n: number): string[] {
   return out;
 }
 
+/** A plan with more parts than the agents asked for: neighbouring parts go to one agent, and it waits for whatever any of them needs. */
+export function fitParts(parts: Part[], n: number): Part[] {
+  if (parts.length <= n) return parts;
+  const of = (i: number) => Math.min(n - 1, Math.floor((i * n) / parts.length));
+  const groups = Array.from({ length: n }, (_, g) => parts.filter((_p, i) => of(i) === g));
+  return tidyParts(groups.map((ps, g) => ({
+    role: ps[0].role, task: ps.map((p) => p.task.replace(/\.$/, "")).join("; and "),
+    after: ps.flatMap((p) => p.after).map((id) => of(id - 1) + 1).filter((id) => id <= g),
+  })));
+}
+
 const EACH = new RegExp(`(?:^|[\\s,;:])(?:and\\s+|then\\s+)?(?:have\\s+|let\\s+|send\\s+|get\\s+)?(?:the\\s+)?(?:one|first|second|third|fourth|another|other|last|agent\\s+\\d)(?:\\s+(?:sub-?agent|agent|ai|helper|one))?\\s+(?:(?:to|should|can|will|could|does|must|who|that)\\s+|(?=${VERB}\\s))`, "gi");
 
 /** The parts the person spelled out: "one agent to X and another to Y", or a list. Empty when they did not. */
@@ -197,6 +208,8 @@ export function planPrompt(prompt: string, wish: SplitWish): string {
   ].join("\n");
 }
 
+const USES_EARLIER = /\b(?:based on|using|from|with) (?:the|its|this|that|these|those) (?:\w+ )?(?:research|results?|findings|facts|information|outline|draft|code|function|list)\b/i;
+
 /** The AI's plan. "one": it would rather not split. Null: not a plan. */
 export function parsePlan(reply: string): Part[] | "one" | null {
   const lines = String(reply ?? "").split("\n").map((l) => l.replace(/[*_`]/g, "").trim()).filter(Boolean);
@@ -207,6 +220,10 @@ export function parsePlan(reply: string): Part[] | "one" | null {
     if (!m || (!m[1] && !m[2])) continue;
     const after: number[] = [];
     const task = m[3].replace(/\(\s*after\s+([^)]*)\)/gi, (_x, list: string) => { for (const n of list.match(/\d+/g) ?? []) after.push(Number(n)); return ""; }).trim();
+    // "write it up based on the research" waits for the part before it, said or not.
+    if (!after.length && raw.length && USES_EARLIER.test(task)) after.push(raw[raw.length - 1].id ?? raw.length);
+    // A small model calls a packing list a coder's job; a coder is only for code.
+    if (/^coder$/i.test(m[2] ?? "") && roleFor(task) !== "coder") m[2] = "helper";
     raw.push({ ...(m[1] ? { id: Number(m[1]) } : {}), role: m[2], task, after });
   }
   const parts = tidyParts(raw);
@@ -233,7 +250,9 @@ export function readReply(reply: string, names: string[]): { text: string; notes
     if (note) { notes.push(note[1].trim()); return false; }
     const ask = /^\s*\**ASK\s+([A-Za-z]+(?: \d)?)\**\s*:\s*(\S.*)$/.exec(line);
     const to = ask && names.find((n) => n.toLowerCase() === ask[1].toLowerCase());
-    if (ask && to) { asks.push({ to, question: ask[2].trim() }); return false; }
+    if (ask && to) asks.push({ to, question: ask[2].trim() });
+    // A question to itself or to nobody is dropped: a small model copies the form of the line without needing it.
+    if (ask) return false;
     return true;
   });
   return { text: kept.join("\n").trim(), notes, asks };
@@ -308,6 +327,13 @@ export async function runParts(parts: Part[], o: SplitOptions, plannedBy: "perso
   const brief = (p: Part): string => {
     const needs = p.after.map((id) => results.get(id)!).filter((r) => r?.status === "done");
     const notes = board.for(p.name);
+    // Separate jobs need nothing from each other: a short brief is quicker to read and leaves a small model less to misread.
+    if (!parts.some((q) => q.after.length)) {
+      return [
+        notes.length ? `Notes from the other agents:\n${notes.map((n) => `- ${n.from}: ${n.text}`).join("\n")}\n` : "",
+        `Another agent does the rest of this message. ${ROLE_LINE[p.role]} Do only this part and give just its result:\n${p.task}`,
+      ].filter(Boolean).join("\n");
+    }
     return [
       `You are ${p.name}, one of ${parts.length} agents splitting this message between them. ${ROLE_LINE[p.role]}`,
       `The other agents:\n${others(p)}`,
@@ -348,6 +374,7 @@ export async function runParts(parts: Part[], o: SplitOptions, plannedBy: "perso
       const ms = share();
       if (over()) { why = "the time for this ran out"; break; }
       tries++;
+      const began = Date.now();
       const opts = { maxTokens, ...(ms !== undefined ? { deadlineMs: ms } : {}) };
       try {
         const first = turnsFor(brief(p));
@@ -365,7 +392,8 @@ export async function runParts(parts: Part[], o: SplitOptions, plannedBy: "perso
           f.notes.forEach((n) => board.add(p.name, "*", n));
           if (f.text) r = f;
         }
-        if (r.text) done = { ...p, status: "done", text: r.text, ms: 0, tries, ...(out.tools?.length ? { tools: out.tools } : {}) };
+        const ranOut = ms !== undefined && Date.now() - began >= ms;
+        if (r.text) done = { ...p, status: "done", text: r.text, ms: 0, tries, ...(ranOut ? { cut: true } : {}), ...(out.tools?.length ? { tools: out.tools } : {}) };
         else why = "it gave no answer";
       } catch (e) { why = (e as Error).message.slice(0, 200); }
     }
@@ -403,6 +431,8 @@ export async function runParts(parts: Part[], o: SplitOptions, plannedBy: "perso
     ), { maxTokens: Math.max(maxTokens, 1024), ...(ms !== undefined ? { deadlineMs: ms } : {}) })).catch(() => "");
     if (reply.trim()) { text = reply.trim(); joined = "ai"; }
   }
+  const short = ok.filter((r) => r.cut);
+  if (short.length) text += `\n\nThe time ran out before these were finished:\n${short.map((r) => `- ${head(r.task)}`).join("\n")}`;
   const missed = all.filter((r) => r.status !== "done");
   if (missed.length) text += `\n\nNot done:\n${missed.map((r) => `- ${head(r.task)} (${r.why})`).join("\n")}`;
   return { text, parts: all, notes: board.notes, plannedBy, joined, ms: Date.now() - started };
@@ -418,8 +448,8 @@ export async function splitChat(wish: SplitWish, o: SplitOptions): Promise<Split
   if (parts.length < 2) {
     by = "ai";
     const plan = parsePlan(await o.model([{ role: "system", content: o.system }, ...(o.history ?? []), { role: "user", content: planPrompt(o.prompt, wish) }],
-      { maxTokens: 256, ...(totalMs > 0 ? { deadlineMs: Math.floor(totalMs / 4) } : {}) }).catch(() => ""));
-    if (Array.isArray(plan)) parts = plan;
+      { maxTokens: Math.min(256, 48 * (wish.count ?? 4)), ...(totalMs > 0 ? { deadlineMs: Math.floor(totalMs / 4) } : {}) }).catch(() => ""));
+    if (Array.isArray(plan)) parts = wish.count ? fitParts(plan, Math.max(2, wish.count)) : plan;
     else if (wish.kind === "maybe") return null;
     else parts = fallbackParts(o.prompt);
   }

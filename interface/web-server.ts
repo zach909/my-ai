@@ -1012,7 +1012,7 @@ ${PACE_CLIENT_JS}
       const item = document.createElement('details');
       const sum = document.createElement('summary');
       const took = p.ms >= 10000 ? Math.round(p.ms / 1000) + ' s' : (p.ms / 1000).toFixed(1) + ' s';
-      sum.textContent = p.name + ': ' + p.task + ' (' + (p.status === 'done' ? took : p.status === 'failed' ? 'failed' : 'not started') + ')';
+      sum.textContent = p.name + ': ' + p.task + ' (' + (p.status === 'done' ? took + (p.cut ? ', cut short' : '') : p.status === 'failed' ? 'failed' : 'not started') + ')';
       item.appendChild(sum);
       const body = document.createElement('div');
       body.className = 'split-out';
