@@ -555,15 +555,20 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
         for (const p of parts) { p.set(kept.subarray(at, at + p.length)); at += p.length; }
         this.islandStats.fromRam++;
         this.prof.islandRamMs += performance.now() - tRead;
-      } else if (readSlotCache(dir, parts)) {
-        this.islandStats.fromCache++;
-        this.prof.islandCacheMs += performance.now() - tRead;
       } else {
-        const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(buf, m.w + row * c, rows * c), new Float32Array(buf, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
-        readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
-        readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
-        readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
-        writeSlotCache(dir, parts);
+        if (readSlotCache(dir, parts)) {
+          this.islandStats.fromCache++;
+          this.prof.islandCacheMs += performance.now() - tRead;
+        } else {
+          const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(buf, m.w + row * c, rows * c), new Float32Array(buf, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
+          readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
+          readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
+          readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
+          writeSlotCache(dir, parts);
+          this.prof.islandDiskMs += performance.now() - tRead;
+        }
+        // Kept in the RAM tier however it was read, so an island read from the slot cache is a copy next time too
+        // (it used to be kept only after a text read, so once the cache existed the RAM tier stayed empty).
         const size = parts.reduce((a, p) => a + p.length, 0);
         // The RAM tier stops growing when the machine runs short, whatever it was given at the start: it was sized
         // once from the free memory then, and other programs (or this one) taking memory later ended in an
@@ -576,7 +581,6 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
           this.ram.set(key, copy);
           this.ramLeft -= size;
         }
-        this.prof.islandDiskMs += performance.now() - tRead;
       }
       slot.key = key;
       this.islandStats.loads++;

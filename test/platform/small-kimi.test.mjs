@@ -892,6 +892,8 @@ test('the Neurons dial shrinks the running Kimi by time: fewer islands a piece, 
     assert.equal(again.text, whole.text);
     assert.equal(again.pace.islandsAvg, 2);
   } finally { model.close(); }
+});
+
 const { buildKimiNet, netToText, netFromText } = await import(dist('models && skills/core/open-model/kimi-net.js'));
 
 /** A model with the reply path run as a network (net.txt) or as the fixed program (NEUROCLAW_KIMI_NET=off). */
