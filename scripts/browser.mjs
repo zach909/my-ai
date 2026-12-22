@@ -3,14 +3,14 @@
  * Your browser, from the command line, an editor or a coding agent: through the NeuroClaw server and its browser
  * extension (browser-extension/, interface/workbench/browser-bridge.ts). Node built-ins only.
  *
- *   npm run browser -- status                      is the extension connected, is the AI ready
- *   npm run browser -- tools                       what the browser tools are
- *   npm run browser -- call read_page              one tool on the tab you are on (or {"tab_id":..} etc. as JSON)
- *   npm run browser -- call click '{"ref":"r12"}'
- *   npm run browser -- run "find the cheapest flight on this page" [--speed fast|normal|deep]
+ *   bun run browser status                      is the extension connected, is the AI ready
+ *   bun run browser tools                       what the browser tools are
+ *   bun run browser call read_page              one tool on the tab you are on (or {"tab_id":..} etc. as JSON)
+ *   bun run browser call click '{"ref":"r12"}'
+ *   bun run browser run "find the cheapest flight on this page" [--speed fast|normal|deep]
  *                                                  your AI does a whole job in the browser; its steps print as they go
- *   npm run browser -- jobs | stop JOB
- *   npm run browser -- mcp                         a tool server (MCP, over stdin/stdout) so editors and coding agents
+ *   bun run browser jobs | stop JOB
+ *   bun run browser mcp                         a tool server (MCP, over stdin/stdout) so editors and coding agents
  *                                                  can use the browser: add it to them as the command
  *                                                  `node /path/to/my-ai/scripts/browser.mjs mcp`
  *

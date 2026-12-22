@@ -81,7 +81,7 @@ harness). The extension carries out its steps and is where every step is approve
 (Fast: fewer steps and short replies; Normal; Deep: it thinks first) and *Approval* (below). Tabs: Shortcuts,
 Schedules, Sites, Activity (every action taken or refused), Settings (server address, stay connected, notifications).
 
-**What it can do** (the tools; `npm run browser -- tools` lists them):
+**What it can do** (the tools; `bun run browser tools` lists them):
 
 | Area | Tools |
 | --- | --- |
@@ -115,10 +115,10 @@ browser is open. Approvals still apply: a step that would ask waits for you (wit
 the browser through the server, and every action still passes your approval mode:
 
 ```
-npm run browser -- status
-npm run browser -- call read_page
-npm run browser -- run "pull the order history into a spreadsheet" --speed fast
-npm run browser -- mcp          # an MCP tool server over stdin/stdout, for any editor or coding agent that takes one
+bun run browser status
+bun run browser call read_page
+bun run browser run "pull the order history into a spreadsheet" --speed fast
+bun run browser mcp          # an MCP tool server over stdin/stdout, for any editor or coding agent that takes one
 ```
 
 The NeuroClaw workbench and chat get the browser tools too while the extension is connected
