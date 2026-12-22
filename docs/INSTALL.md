@@ -22,7 +22,7 @@ This will:
 
 1. **Desktop Icon** — Click the Neuroclaw icon in your applications menu
 2. **Terminal** — Run `./start.sh` from the Neuroclaw directory
-3. **npm** — Run `npm run dev` (development) or `npm run preview` (production)
+3. **Bun** — Run `bun run app` (its own window) or `bun run dev` (the server only)
 
 The app will open automatically at: **http://localhost:3000**
 
@@ -34,16 +34,16 @@ If you prefer to install manually:
 
 ### Prerequisites
 
-- **Node.js 18+** — [Download](https://nodejs.org/)
+- **Bun** — [Download](https://bun.sh/). npm is not used.
+- **Node.js 22+** — [Download](https://nodejs.org/)
 - **Python 3.11+** — [Download](https://python.org/)
 - **Git** — For cloning the repository
 
 ### Step 1: Install Dependencies
 
-```bash
-# Install Node.js packages
-npm install
+There are no JavaScript packages to install: Bun compiles the app itself.
 
+```bash
 # Install Python packages
 cd "model && skills manager"
 pip install -r requirements.txt
@@ -53,17 +53,17 @@ cd ..
 ### Step 2: Build the App
 
 ```bash
-npm run build
+node scripts/build-backend.mjs   # optional: every run command below does this first
 ```
 
 ### Step 3: Run the App
 
 ```bash
-# Development mode (with hot reload)
-npm run dev
+# The app in its own window
+bun run app
 
-# Production mode (serves the build created in Step 2)
-npm run preview
+# The server only, on http://localhost:7861
+bun run dev
 ```
 
 ---
@@ -108,9 +108,8 @@ lsof -ti:3000 | xargs kill -9  # macOS/Linux
 ### Missing Dependencies
 
 ```bash
-# Reinstall everything
-rm -rf node_modules
-npm install
+# Only for the tests and the type check; the app needs no packages
+bun run setup
 ```
 
 ### Python Issues

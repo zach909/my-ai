@@ -242,7 +242,7 @@ async function startChat(): Promise<number> {
   // `npm run app` with no window and no terminal either (a desktop entry on a machine with no display): there is no one
   // to chat with, so say so instead of starting the engine to read an empty stdin. Piped input started by hand still works.
   if (!process.stdin.isTTY && process.env.NEUROCLAW_TERMINAL_FALLBACK === '1') {
-    process.stderr.write('The terminal interface needs a terminal: run `npm run chat` in one.\n');
+    process.stderr.write('The terminal interface needs a terminal: run `bun run chat` in one.\n');
     return 1;
   }
   // Starting the engine prints a lot; in a terminal it goes to the chat's log file, not over the chat.
@@ -346,7 +346,7 @@ if (isEntryPoint()) {
           console.error(
             `Failed to start web backend: port ${port} is already in use.\n` +
             `This usually means another Neuroclaw backend is already running -- ` +
-            `check for an existing 'npm run dev' or 'npm run RSI' in another ` +
+            `check for an existing 'bun run dev' or 'bun run RSI' in another ` +
             `terminal, or pass a different port: node dist/interface/main.js web <port>.`
           );
         } else {

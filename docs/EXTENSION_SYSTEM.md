@@ -471,7 +471,7 @@ id may be active at a time).
 ## 18. Testing
 
 `test/core/extension-system.test.ts` (16 cases, run via the existing
-`vitest.config.ts` — `npm run test:integration` / `npx vitest run`),
+`vitest.config.ts` — `bun run test:integration` / `npx vitest run`),
 covering:
 
 - **semver**: comparison, `^`/`~`/`*` range satisfaction, best-version

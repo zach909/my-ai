@@ -19,7 +19,7 @@ conformance anywhere else.
 
 In rough priority order:
 
-1. **Keyboard access** — the terminal UI (`npm run chat`, `npm run workbench`)
+1. **Keyboard access** — the terminal UI (`bun run chat`, `bun run workbench`)
    and the desktop app must be fully operable without a mouse, with a visible
    focus indicator.
 2. **Screen reader support** — labels, roles, and reading order for the web UI
@@ -48,7 +48,7 @@ Accessibility guardrails that apply to contributions:
   what you checked and how — e.g., "tabbed through the dialog in Firefox +
   NVDA" or "verified 200% zoom in Chrome." A short recording is welcome but not
   required.
-- **Tests and checks still pass.** `npm run lint` and `npm run test` must pass;
+- **Tests and checks still pass.** `bun run lint` and `bun run test` must pass;
   if a change touches UI structure, add or update a smoke test where practical.
 
 Name specific assistive tools in your report only when you actually used them —
