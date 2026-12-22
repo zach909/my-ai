@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { currentAi } from "./core/ai-lane.js";
 import { neuronsText } from "./core/neurons.js";
 import { effortText } from "./core/effort.js";
 import { questionsText } from "./core/questions.js";
@@ -118,6 +119,14 @@ export class NeuroclawLLM {
     toolLoop = null;
     setToolLoop(fn) {
         this.toolLoop = typeof fn === "function" ? fn : null;
+    }
+    /**
+     * Several agents on one message (core/split-chat.ts; interface/workbench/split-turn.ts sets it). Called only for a
+     * turn the brain.split plugin marked; null from it means the ordinary reply answers.
+     */
+    splitLoop = null;
+    setSplitLoop(fn) {
+        this.splitLoop = typeof fn === "function" ? fn : null;
     }
     /** The researcher for the research skill (set by the system: NeuroclawSystem.investigate), or null. */
     researchHook = null;
@@ -536,6 +545,19 @@ export class NeuroclawLLM {
         // Things the person says about themselves are kept; enough of them and the model grows a net skill from them.
         brain.noticeMessage(String(prompt));
         this.lastToolRun = null;
+        // Split between several agents (brain.split marked this turn). Anything wrong: one AI answers as usual.
+        if (options.splitNow && this.splitLoop) {
+            try {
+                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
+                if (split && split.text.trim()) {
+                    if (typeof options.onSplit === "function")
+                        options.onSplit(split);
+                    brain.noticeTurn?.(String(prompt), split.text.trim());
+                    return split.text.trim();
+                }
+            }
+            catch { /* the ordinary reply answers */ }
+        }
         // With NEUROCLAW_AGENT_TOOLS=1 the reply comes from the agent tool loop: the same model, able to use tools.
         // The hook answers null when the harness is off, and anything wrong falls through to the plain reply below.
         if (this.toolLoop) {
@@ -974,6 +996,16 @@ function addBrainPlugins(chain, llm) {
             run(turn) {
                 if (turn.state.stateVec)
                     turn.state.rlmDecision = llm.rlmTrainer.selectAction(turn.state.stateVec);
+            },
+        },
+        {
+            id: "brain.split", name: "Split between agents", order: 45,
+            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). Off: one AI answers everything.",
+            run(turn) {
+                // Only a turn typed by a person carries `split`; an agent's or the hive's own thinking never splits again.
+                const s = turn.state;
+                if (s.options.split && currentAi() === null)
+                    s.options = { ...s.options, splitNow: s.options.split };
             },
         },
         {

@@ -33,7 +33,11 @@ import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { sharedToolZip } from "../models && skills/core/tool-zip.js";
 import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
+import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
 import { configFile } from "./platform/app-paths.js";
+
+/** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
+const forAgents = (s: RunnerTurnState): boolean => s.opts?.split?.kind === "asked" && openBrain().ready;
 
 /** What one runner turn carries between its plugins. */
 export interface RunnerTurnState {
@@ -49,7 +53,7 @@ export interface RunnerTurnState {
   effort?: number | null;
   questions?: number | null;
   autoCall?: { request: AutoRouteRequest; onPlan?: (s: RouteSummary) => void; context?: AutoRouteContext } | null;
-  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number };
+  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; split?: SplitWish | null; onSplit?: (r: SplitResult) => void };
   /** What goes to the brain; auto routing may rewrite it. */
   sendPrompt: string;
   sendEffort?: number | null;
@@ -109,7 +113,7 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       description: "An active tool plugin may answer the message itself. Skipped when the agent tool harness and the open model are on: then the model picks tools.",
       async run(turn) {
         const s = turn.state;
-        if (agentToolsOn() && openBrain().ready) return;
+        if ((agentToolsOn() && openBrain().ready) || forAgents(s)) return;
         const intent = s.thorns?.intent.intent ?? "";
         const result = await host.pluginRegistry.dispatch(s.request, intent);
         if (result == null) return;
@@ -128,7 +132,7 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       async run(turn) {
         const s = turn.state;
         const call = s.autoCall;
-        if (!call || !(call.request.auto || autoRouteForced())) return;
+        if (!call || !(call.request.auto || autoRouteForced()) || forAgents(s)) return;
         const auto = await runAutoRoute(s.sendPrompt, s.memoryContext ?? [], { ...call.request, auto: true }, call.context).catch(() => null);
         if (!auto) return;
         s.auto = auto;
@@ -146,7 +150,7 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       description: "NEUROCLAW_CHOOSER=1 and no auto route: may hand a big job to a bigger computer this device may borrow.",
       async run(turn) {
         const s = turn.state;
-        if (s.auto || !chooserEnabled()) return;
+        if (s.auto || !chooserEnabled() || forAgents(s)) return;
         const route = await routeMessage(s.sendPrompt, s.memoryContext).catch(() => null);
         host.setLastRoute(route);
         if (route && route.answer !== null) {
@@ -179,6 +183,8 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
             // Questions (how often to ask when unsure) is the third, on Port 9.
             ...(typeof s.sendQuestions === "number" ? { questions: s.sendQuestions } : {}),
             ...(s.opts?.onText ? { onText: s.opts.onText } : {}),
+            ...(s.opts?.split ? { split: s.opts.split } : {}),
+            ...(s.opts?.onSplit ? { onSplit: s.opts.onSplit } : {}),
             // A caller with a time budget (the hive's internal thinking): the Zip Loop stops reading at it.
             ...(typeof s.opts?.deadlineMs === "number" ? { deadlineMs: s.opts.deadlineMs } : {}),
           } as Parameters<NeuroclawLLM["generate"]>[1]);

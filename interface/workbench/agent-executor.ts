@@ -267,6 +267,8 @@ export interface HarnessDeps {
   /** The model; the open model by default. Null while it is not ready (the fallback answers). */
   model?(): LoopModel | null;
   on?(): boolean;
+  /** More tools for a chat reply, made for that reply (the runner adds split_chat, split-turn.ts). */
+  chatTools?(req: { system: string; history: ChatTurn[]; prompt: string; maxTokens: number }): AgentTool[];
 }
 
 /** The workbench's executor with the harness in front: the tool loop when switched on and the model is ready, the old engine otherwise. */
@@ -328,7 +330,7 @@ export async function chatToolTurn(
     runTool: ((r, fn) => wb.runTool({ ...r, agent: r.agent ?? agent.name }, fn)) as EngineCall['runTool'],
     subagents: (jobs: Array<{ agent: string; prompt: string }>) => wb.subagents(jobs, 0),
   };
-  const tools = [...await toolsFor(agent, wb, plugins), ...CHAT_TOOLS];
+  const tools = [...await toolsFor(agent, wb, plugins), ...(deps.chatTools?.(req) ?? []), ...CHAT_TOOLS];
   useLearnModel(() => model);
   const system = [withLearnedGuide(req.system, req.prompt), TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
   const chat = newChatActions();
