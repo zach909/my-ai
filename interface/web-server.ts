@@ -109,6 +109,7 @@ import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config
 import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice, WAKE_KINDS, type WakeHook } from './workbench/wake-hooks.js';
+import { runForPerson } from '../models && skills/core/ai-lane.js';
 import { openBrain, parallelAiOn, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
@@ -1637,12 +1638,12 @@ ${PACE_CLIENT_JS}
     said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
     // The commands it runs while it thinks (agent tools, plugins), played in under the word as they happen.
-    const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
+    const cmds = ncThinkCommands(started, { level, onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
     div.appendChild(cmds);
     thinkCmds = cmds;
     // The rolling thinking view (ncThinkingRoll, chat-kit.ts): command neurons, Bun commands, zip content before
     // compression and Kimi's bytes, rolling in as they happen. Collapsible; it stops with the bubble.
-    const roll = ncThinkingRoll({ since: started, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
+    const roll = ncThinkingRoll({ since: started, level, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
     roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
     div.appendChild(roll);
     thinkRoll = roll;
@@ -1977,6 +1978,9 @@ export function isWikiPublicRoute(pathname: string, method: string): boolean {
  */
 export function isStorePublicRoute(pathname: string, method: string): boolean {
   if (method === 'GET') {
+    // What THIS device has applied, not something published. It has the shape of an item called "applied", and
+    // it can name mods from the private library, so it stays behind the gate.
+    if (pathname === '/api/store/mods/applied') return false;
     // /api/store, /api/store/:kind/:name, /api/store/:kind/:name/file/:filename
     return (
       pathname === '/api/store' ||
@@ -3584,10 +3588,10 @@ export class WebServer {
       fromThisMachine: r => this.isFromThisMachine(r),
       setupCodeOk: code => this.remoteAccess.checkSetupCode(code),
       onSetup: () => { this.setupOnly = false; },
-      chat: message => this.runner.generate(message),
+      chat: message => runForPerson(() => this.runner.generate(message)),
       // Text only, never a tool: see NeuroclawRunner.generateText().
       text: message => this.whileAgentLives(() => this.runner.generateText(message)),
-      act: (message, turn) => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn)),
+      act: (message, turn) => runForPerson(() => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn))),
       running: () => this.runner.getStatus().running,
       uptime: () => this.runner.getStatus().uptime,
       // A getter, not a value: the store throws for a visitor who is not logged in,
@@ -4235,56 +4239,12 @@ export class WebServer {
           this.sendJson(res, { error: 'Expected { kind, name }.' }, 400);
           return;
         }
-        const { installItem, planActivation } = await import('../models && skills/core/store-install.js');
+        const { installItem } = await import('../models && skills/core/store-install.js');
         const installed = await installItem(body.kind, body.name);
-
-        // Installing used to stop at copying files -- nothing ever read them
-        // back, so an installed skill was inert. Whatever the item carries that
-        // this system understands is loaded now, pinned like every other piece
-        // of installed knowledge. This is not automatic installation: someone
-        // asked for this specific item, and loading what they installed is the
-        // point of installing it.
-        const plan = planActivation(body.kind, body.name);
-        let remembered = 0;
-        let joinedMesh = 0;
-
-        // A net skill joins the shared all-to-all mesh, which is what makes it
-        // part of the network rather than a note about one. A prompting skill
-        // carries no neurons and simply does not reach this.
-        if (plan.neurons.length > 0) {
-          try {
-            const { getNeuroclawSystem } = await import('../src/index.js');
-            const system = await getNeuroclawSystem();
-            const ids = system.pluginRegistry.joinMesh(
-              `installed:${body.kind}/${body.name}`,
-              body.name,
-              plan.neurons.length,
-            );
-            joinedMesh = ids.length;
-          } catch (err) {
-            // Failing to wire the mesh must not lose the install: the files are
-            // on disk and the memories still load.
-            console.warn('[store] could not wire the installed skill into the mesh:', err instanceof Error ? err.message : err);
-          }
-        }
-        if (plan.memories.length > 0) {
-          const { getNeuroclawSystem } = await import('../src/index.js');
-          const system = await getNeuroclawSystem();
-          for (const memory of plan.memories) {
-            system.memory.remember(memory.content, {
-              importance: 0.7,
-              tags: memory.tags,
-              payload: memory.payload,
-              pinned: true,
-            });
-            remembered++;
-          }
-        }
-        this.sendJson(
-          res,
-          { ...installed, activated: { remembered, joinedMesh, from: plan.from, note: plan.nothingLoadable } },
-          201,
-        );
+        // Not automatic installation: someone asked for this item, and loading what they installed is the point
+        // of installing it. See store-activation.ts.
+        const { activateInstalled } = await import('./store-activation.js');
+        this.sendJson(res, { ...installed, activated: await activateInstalled(body.kind, body.name) }, 201);
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
       }
@@ -5652,7 +5612,7 @@ export class WebServer {
             const turns = Array.isArray(body?.history)
               ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
               : [];
-            const response = await this.runner.generateIncognito(message, turns);
+            const response = await runForPerson(() => this.runner.generateIncognito(message, turns));
             this.sendJson(res, { response, incognito: true, timestamp: Date.now() });
           } catch (err) {
             const status = (err as { status?: number }).status === 503 ? 503 : 500;
@@ -5691,12 +5651,12 @@ export class WebServer {
           if (typeof message === 'string') {
             try {
               const { getNeuroclawSystem } = await import('../src/index.js');
-              taskTurn = await (await getNeuroclawSystem()).taskTurn(message);
+              taskTurn = await runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message));
             } catch { taskTurn = null; /* never fail the chat for it */ }
           }
           // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-          response = taskTurn ? taskTurn.text : await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
-            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } });
+          response = taskTurn ? taskTurn.text : await runForPerson(() => this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } }));
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
           throw err;
@@ -6204,7 +6164,7 @@ export class WebServer {
         const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
         let response: Awaited<ReturnType<typeof bot.processMessage>>;
         try {
-          response = await bot.processMessage(message);
+          response = await runForPerson(() => bot.processMessage(message));
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
           throw err;

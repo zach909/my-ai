@@ -14,7 +14,7 @@ import { loopLearner } from "./workbench/learnables.js";
 import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
-import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
 import { setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
@@ -206,6 +206,7 @@ export class NeuroclawRunner extends EventEmitter {
     const run = await brain.chat([{ role: 'system', content: system }, ...turns, { role: 'user', content: message }], {
       maxTokens: 768,
       incognito: true,
+      deadlineMs: personTimeLeft(),
       ...(opts.onText ? { onText: opts.onText } : {}),
     });
     return run.text.trim() || '(no reply)';

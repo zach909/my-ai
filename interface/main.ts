@@ -12,6 +12,7 @@ import { SystemAccess } from "./system-access.js";
 import { CapabilitiesRegistry } from "./capabilities.js";
 import { CLI } from "./cli.js";
 import { NeuroclawRunner } from "./runner.js";
+import { runForPerson } from "../models && skills/core/ai-lane.js";
 import { WebServer } from "./web-server.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 
@@ -198,7 +199,7 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
   if (needsEngine) {
     const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
     const runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
-    engine = { act: (m, turn) => runner.generate(m, undefined, undefined, undefined, undefined, undefined, undefined, turn), text: (m) => runner.generateText(m) };
+    engine = { act: (m, turn) => runForPerson(() => runner.generate(m, undefined, undefined, undefined, undefined, undefined, undefined, turn)), text: (m) => runner.generateText(m) };
     plugins = pluginAccessFrom(pluginRegistry);
     // The open model writes the replies, here exactly as in the window. This path never loaded it unless the agent tool
     // harness was on, so the terminal interface (what `npm run app` falls back to with no window) always answered from
@@ -302,7 +303,7 @@ async function startChat(): Promise<number> {
         const task = await (await getNeuroclawSystem()).taskTurn(message);
         if (task) return { text: task.text };
       } catch { /* never fail the chat for it */ }
-      const text = await runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText });
+      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText }));
       const run = runner.lastToolRun();
       const chat = run?.chat;
       return { text, texting: chat && (chat.reactions.length || chat.replyTo !== null || chat.messages.length || chat.ideas.length) ? chat : null };

@@ -44,6 +44,7 @@
     "test:platform": "node scripts/build-backend.mjs && node --test --test-concurrency=2 \"test/platform/*.test.mjs\"",
     "test": "node scripts/check-no-third-party.mjs && node scripts/build-backend.mjs && node test/smoke.mjs && node --test --test-concurrency=2 \"test/platform/*.test.mjs\" && node --test \"test/training/*.test.mjs\" && node scripts/model-change-test.mjs && vitest run && bash test/install-sh.test.sh",
     "package": "node scripts/release/package-app.mjs",
+    "browser": "node scripts/browser.mjs",
     "release:version": "node scripts/release/version.mjs",
     "release:extension": "node scripts/release/build-extension.mjs",
     "build:phone-brain": "node scripts/release/build-mobile-brain.mjs",

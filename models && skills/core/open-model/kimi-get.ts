@@ -89,7 +89,9 @@ export async function packWeights(modelDir: string, outDir: string, opts: { id?:
   const tag = opts.tag ?? "";
   mkdirSync(outDir, { recursive: true });
   // CONVERTED.txt goes last, so a folder is only marked done once everything is in.
-  const files = listFiles(modelDir).filter((f) => !opts.only || opts.only(f)).sort((a, b) => (a === "CONVERTED.txt" ? 1 : b === "CONVERTED.txt" ? -1 : 0));
+  // Left out: what this computer made for itself (unpacked islands, states kept after reading someone's instructions).
+  const own = (f: string) => path.basename(f) === "slot.bin" || f.split(/[\\/]/)[0] === "openings";
+  const files = listFiles(modelDir).filter((f) => !own(f) && (!opts.only || opts.only(f))).sort((a, b) => (a === "CONVERTED.txt" ? 1 : b === "CONVERTED.txt" ? -1 : 0));
   const parts: PartInfo[] = [];
   let fd = -1, size = 0, hash = createHash("sha256"), inPart: string[] = [];
   const zip = opts.gzip !== false;
@@ -352,8 +354,21 @@ async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: s
  * small Kimi) is got whatever happens, shrunk if it must be.
  * `root` is the folder the models live in (one folder per model).
  */
-export async function getBestKimi(root: string, opts: Omit<GetOptions, "out" | "model"> = {}): Promise<{ model: KimiModelId; how: string; format: string; dir: string }> {
+export async function getBestKimi(root: string, opts: Omit<GetOptions, "out" | "model"> & { /** A models folder in memory, used when the disk has no room for any Kimi. */ ramRoot?: string } = {}): Promise<{ model: KimiModelId; how: string; format: string; dir: string }> {
   const log = opts.log ?? (() => {});
+  if (opts.ramRoot) {
+    const { ramRoot, ...rest } = opts;
+    const small = GET_MODELS[GET_MODELS.length - 1];
+    const here = GET_MODELS.some((id) => existsSync(path.join(root, id, "CONVERTED.txt")));
+    if (!here && !chooseExpertFormat(path.join(root, small), KIMI_MODELS[small].textBytes).format) {
+      const mem = chooseExpertFormat(path.join(ramRoot, small), KIMI_MODELS[small].textBytes);
+      if (mem.format || existsSync(path.join(ramRoot, small, "CONVERTED.txt"))) {
+        log("no room on the disk: downloading Kimi into memory for this run only");
+        return getBestKimi(ramRoot, rest);
+      }
+      log(`no room on the disk, and in memory: ${mem.why}`);
+    }
+  }
   for (const id of GET_MODELS) {
     const dir = path.join(root, id);
     const last = id === GET_MODELS[GET_MODELS.length - 1];
