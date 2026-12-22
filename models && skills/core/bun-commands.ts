@@ -28,6 +28,8 @@ export interface BunCommand {
   /** Milliseconds it took, when known. */
   ms: number | null;
   at: number;
+  /** The same number it had while it ran (begin's id), so a pop-up keeps the one line for it. */
+  id?: number;
 }
 
 export const MAX_COMMANDS = 64;
@@ -89,6 +91,7 @@ export class BunCommandLog {
       ok: c.ok !== false,
       ms: typeof c.ms === "number" && Number.isFinite(c.ms) ? Math.max(0, Math.round(c.ms)) : null,
       at: c.at ?? Date.now(),
+      id: typeof c.id === "number" ? c.id : this.nextId++,
     };
     this.items.push(entry);
     if (this === shared) think({ kind: "command", source: "bun-commands", title: `${entry.plugin}/${entry.command} -> ${entry.ok ? "ok" : "failed"}${entry.ms !== null ? ` (${entry.ms} ms)` : ""}`, detail: entry.output ? `in: ${entry.input}\nout: ${entry.output}` : entry.input, data: { state: entry.ok ? "ok" : "failed", ms: entry.ms } });
