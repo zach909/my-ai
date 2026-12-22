@@ -25,7 +25,7 @@ test('manifest: MV3, one clear icon set, one-click action, and the smallest perm
   assert.equal(manifest.version, authority().replace(/-.*/, ''));
   assert.ok(manifest.action.default_title.includes('Open NeuroClaw'));
   assert.equal(manifest.action.default_popup, undefined, 'no popup in the way: one click goes straight to the app');
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'clipboardWrite', 'notifications', 'sidePanel', 'scripting', 'storage', 'tabGroups', 'tabs'].sort());
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'clipboardWrite', 'debugger', 'notifications', 'sidePanel', 'scripting', 'storage', 'tabGroups', 'tabs'].sort());
   assert.deepEqual(manifest.host_permissions, ['http://localhost/*', 'http://127.0.0.1/*'], 'only this computer by default');
   assert.deepEqual([...manifest.optional_host_permissions].sort(), ['http://*/*', 'https://*/*'], 'other servers only after the person agrees, per address');
   assert.equal(manifest.content_security_policy, undefined, 'the strict MV3 default stays: no remote code, no eval');
@@ -42,7 +42,7 @@ test('a keyboard shortcut opens NeuroClaw through the same click handler, and co
   assert.match(cmd.suggested_key.default, /^(Ctrl|Alt)\+/, 'Chrome only accepts a shortcut with Ctrl or Alt');
   assert.match(cmd.description, /NeuroClaw/);
   assert.match(readFileSync(path.join(EXT, 'background.js'), 'utf8'), /chrome\.action\.onClicked\.addListener\(openLauncher\)/, 'and that click handler is the one that opens the launcher');
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'clipboardWrite', 'notifications', 'sidePanel', 'scripting', 'storage', 'tabGroups', 'tabs'].sort(), 'browser-agent permissions are explicit');
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'clipboardWrite', 'debugger', 'notifications', 'sidePanel', 'scripting', 'storage', 'tabGroups', 'tabs'].sort(), 'browser-agent permissions are explicit');
 });
 
 test('every file the manifest and pages reference exists and is packaged; icons are real PNGs at their sizes and match the renderer', async () => {

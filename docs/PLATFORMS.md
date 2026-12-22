@@ -92,6 +92,7 @@ and the permissions each OS prompts for.
 | App update status | yes | yes | yes | yes | yes | yes |
 | Installable web app | yes | yes | yes | yes | yes | yes |
 | Chrome extension launcher | no | no | no | yes | no | no |
+| Browser AI (extension side panel) | yes | yes | yes | yes | yes | yes |
 | Versioning, release manifest, change-driven builds | yes | yes | yes | yes | yes | yes |
 | Root / system access | no | yes | no | no | no | no |
 | Flatpak-style Linux permissions | no | yes | no | no | no | no |
