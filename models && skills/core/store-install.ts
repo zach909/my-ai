@@ -28,7 +28,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { assertKind, assertSafeName, readItem, readItemFile, STORE_KINDS, type StoreItem, type StoreKind } from "./store.js";
+import { assertKind, assertSafeName, readItem, readItemFile, type StoreItem, type StoreKind } from "./store.js";
+import { LIBRARY_KINDS, privateShelf } from "./private-shelf.js";
 import { fetchItemFile } from "./store-fetch.js";
 import { writeFileAtomic, writeJsonAtomic } from "./atomic-write.js";
 import { isAgentSkillFile, parseAgentSkill } from "./agent-skill.js";
@@ -60,6 +61,8 @@ export interface InstalledRecord {
    * installItem() writes a record without it.
    */
   offloadedAt?: number;
+  /** Set when it came from this person's private library rather than the public store. */
+  private?: true;
 }
 
 const RECORD = "installed.json";
@@ -96,7 +99,7 @@ function itemInstallDir(kind: string, name: string): string {
   // rm -rf'd every installed item on the machine. It was reachable from the
   // uninstall route and from "store uninstall skills .." in chat, since the
   // command's own name pattern allows dots.
-  assertKind(kind);
+  assertKind(kind, LIBRARY_KINDS);
   assertSafeName(name);
 
   const root = path.resolve(installedRoot());
@@ -130,10 +133,14 @@ export interface InstallResult {
  * A file that cannot be obtained does not abort the install -- it is reported.
  * An install that refuses entirely because one optional README was unreachable
  * would be worse than one that says which piece is absent.
+ *
+ * With `private`, the item comes from the private library instead. All of its
+ * files are on this machine by definition, so nothing is ever fetched for it.
  */
-export async function installItem(kind: string, name: string): Promise<InstallResult> {
-  const item = readItem(kind, name);
-  if (!item) throw new StoreInstallError(`There is no published "${kind}/${name}" to install.`);
+export async function installItem(kind: string, name: string, opts: { private?: boolean } = {}): Promise<InstallResult> {
+  const shelf = opts.private ? privateShelf() : undefined;
+  const item = readItem(kind, name, shelf);
+  if (!item) throw new StoreInstallError(`There is no ${shelf ? "private" : "published"} "${kind}/${name}" to install.`);
   if (item.files.length === 0) throw new StoreInstallError(`"${kind}/${name}" has no files to install.`);
 
   const dir = itemInstallDir(item.kind, item.name);
@@ -142,7 +149,11 @@ export async function installItem(kind: string, name: string): Promise<InstallRe
   const written: InstalledRecord["files"] = [];
 
   const fetchOne = async (entry: (typeof item.files)[number]): Promise<void> => {
-    let buf = readItemFile(item.kind, item.name, entry.filename);
+    let buf = readItemFile(item.kind, item.name, entry.filename, shelf);
+    if (!buf && shelf) {
+      missing.push({ filename: entry.filename, reason: "it is not in the private library any more" });
+      return;
+    }
     if (!buf) {
       try {
         buf = (await fetchItemFile(item.kind, item.name, entry.filename)).buf;
@@ -188,6 +199,7 @@ export async function installItem(kind: string, name: string): Promise<InstallRe
     installedVersion: item.updatedAt,
     installedAt: Date.now(),
     files: written,
+    ...(shelf ? { private: true as const } : {}),
   };
   mkdirSync(dir, { recursive: true });
   writeJsonAtomic(path.join(dir, RECORD), record);
@@ -207,7 +219,7 @@ export async function rehydrateInstalled(kind: string, name: string): Promise<In
   const dir = itemInstallDir(kind, name);
   const allHere = record.files.every(f => existsSync(path.join(dir, f.filename)));
   if (allHere && !record.offloadedAt) return null;
-  return installItem(kind, name);
+  return installItem(kind, name, { private: record.private });
 }
 
 /**
@@ -249,7 +261,7 @@ export function listInstalledItems(): InstalledRecord[] {
     // Only store kinds hold installed items. The root also holds mods-backup/
     // (mod-apply.ts) and the usage log, and asking readInstalled() about those
     // threw, which broke listing as soon as any mod had been applied.
-    if (!(STORE_KINDS as readonly string[]).includes(kind)) continue;
+    if (!(LIBRARY_KINDS as readonly string[]).includes(kind)) continue;
     const kindDir = path.join(root, kind);
     if (!statSync(kindDir).isDirectory()) continue;
     for (const name of readdirSync(kindDir)) {
@@ -289,7 +301,7 @@ export function changedFiles(record: InstalledRecord, published: StoreItem): str
 export function outdatedInstalls(): Array<{ record: InstalledRecord; published: StoreItem; changed: string[] }> {
   const out: Array<{ record: InstalledRecord; published: StoreItem; changed: string[] }> = [];
   for (const record of listInstalledItems()) {
-    const published = readItem(record.kind, record.name);
+    const published = readItem(record.kind, record.name, record.private ? privateShelf() : undefined);
     if (!published) continue;
     const changed = changedFiles(record, published);
     if (changed.length > 0) out.push({ record, published, changed });
@@ -306,7 +318,7 @@ export async function updateInstalls(): Promise<{
   const failed: Array<{ kind: string; name: string; reason: string }> = [];
   for (const { record } of outdatedInstalls()) {
     try {
-      updated.push((await installItem(record.kind, record.name)).record);
+      updated.push((await installItem(record.kind, record.name, { private: record.private })).record);
     } catch (err) {
       failed.push({ kind: record.kind, name: record.name, reason: err instanceof Error ? err.message : String(err) });
     }
