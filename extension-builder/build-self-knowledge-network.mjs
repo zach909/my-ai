@@ -91,25 +91,26 @@ function addWikiNeurons(builder, projectId, pages) {
 
 function trainWikiBatch(pages) {
   return new Promise((resolve) => {
-    const scriptPath = path.join(ROOT, 'extension-builder', 'pytorch_trainer.py');
+    // The readout trainer in this repo's own code (pytorch_trainer.py and torch are gone: AGENTS.md, no third-party code).
+    const scriptPath = path.join(ROOT, 'extension-builder', 'readout_trainer.mjs');
     let child;
     try {
-      child = spawn('python3', [scriptPath], { stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn(process.execPath, [scriptPath], { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (err) {
-      resolve({ ok: false, error: `could not launch python3: ${err.message}` });
+      resolve({ ok: false, error: `could not launch the readout trainer: ${err.message}` });
       return;
     }
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
-    child.on('error', (err) => resolve({ ok: false, error: `python3 not available: ${err.message}` }));
+    child.on('error', (err) => resolve({ ok: false, error: `readout trainer not available: ${err.message}` }));
     child.on('close', () => {
       const line = stdout.trim().split('\n').pop() ?? '';
       try {
         resolve(JSON.parse(line));
       } catch {
-        resolve({ ok: false, error: stderr.trim() || 'no output from pytorch_trainer.py' });
+        resolve({ ok: false, error: stderr.trim() || 'no output from readout_trainer.mjs' });
       }
     });
 
@@ -143,7 +144,7 @@ const SESSION_FILES = [
   'extension-builder/build-final-network.mjs',
   'extension-builder/merge-networks.mjs',
   'extension-builder/train-coding-skills.mjs',
-  'extension-builder/pytorch_trainer.py',
+  'extension-builder/readout_trainer.mjs',
   'extension-builder/build-self-knowledge-network.mjs', // this file itself
   'plugins/research.ts',
 ];
@@ -183,12 +184,12 @@ async function main() {
   const readoutNames = addWikiNeurons(builder, project.id, pages);
   log(`Added ${readoutNames.length} wiki neurons with real @definishon-style targets (full page content)`);
 
-  log('Training the wiki batch via genuine torch.autograd gradient descent...');
+  log('Training the wiki batch via real gradient descent (readout_trainer.mjs: exact gradients, Adam)...');
   const result = await trainWikiBatch(pages);
 
   let trainedCount = 0;
   if (result.ok) {
-    log(`PyTorch training converged=${result.converged} after ${result.epochsRun} epoch(s) (torch ${result.torchVersion})`);
+    log(`Readout training converged=${result.converged} after ${result.epochsRun} epoch(s) (${result.backend})`);
     for (let i = 0; i < readoutNames.length; i++) {
       const neuron = Array.from(project.neurons.values()).find((n) => n.name === readoutNames[i]);
       if (!neuron) continue;
@@ -197,8 +198,8 @@ async function main() {
     }
     log(`${trainedCount}/${readoutNames.length} wiki neurons genuinely converged and are marked trained`);
   } else {
-    log(`PyTorch training unavailable (${result.error}) -- wiki neurons kept as untrained definitions.`);
-    log('This is the expected optional-dependency degradation, not a build failure: rerun with a working python3+torch to actually train them.');
+    log(`Readout training unavailable (${result.error}) -- wiki neurons kept as untrained definitions.`);
+    log('This is the expected optional-dependency degradation, not a build failure: check extension-builder/readout_trainer.mjs.');
   }
 
   log("Importing this session's own scripts through the engine's real Code-to-Net converter...");

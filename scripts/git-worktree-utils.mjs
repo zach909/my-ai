@@ -91,6 +91,20 @@ export function runnerPassesSmoke(worktree) {
   return { ok: true, passed: Number(passed) }
 }
 
+/** Branches no autonomous agent pushes to, whatever the env says (self-improve.mjs, skill-agent.mjs,
+ *  skill-drill-agent.mjs): their work lands on a review branch (`beta` by default), never on the branch people run. */
+export const PROTECTED_BRANCHES = ['main', 'master']
+
+/** True for main/master (also written as refs/heads/main). */
+export function isProtectedBranch(branch) {
+  return PROTECTED_BRANCHES.includes(String(branch ?? '').trim().replace(/^refs\/heads\//, ''))
+}
+
+/** True unless NEUROCLAW_SELF_IMPROVE_PUSH is 0/off/false/no: the dry-run switch every RSI agent honours. */
+export function autonomousPushEnabled(env = process.env) {
+  return !/^(0|off|false|no)$/i.test((env.NEUROCLAW_SELF_IMPROVE_PUSH ?? '').trim())
+}
+
 /**
  * Publishes a set of files straight to TARGET_BRANCH (main by default),
  * via its OWN isolated worktree -- never the live server's checked-out

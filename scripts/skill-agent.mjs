@@ -57,7 +57,8 @@
  * Env vars:
  *   NEUROCLAW_SKILL_AGENT=0                disable the loop entirely
  *   NEUROCLAW_SKILL_AGENT_INTERVAL_MS      ms between cycles (default 45 min)
- *   NEUROCLAW_SELF_IMPROVE_BRANCH          branch a new skill is pushed to (default 'main')
+ *   NEUROCLAW_SELF_IMPROVE_BRANCH          branch a new skill is pushed to (default 'beta'; main/master are refused)
+ *   NEUROCLAW_SELF_IMPROVE_PUSH=0          dry run: nothing is pushed (also turns off the store publish and peer broadcast)
  *
  * Usage: node scripts/skill-agent.mjs                 (runs the loop forever)
  *        node scripts/skill-agent.mjs --once [topic]  (one cycle, optional explicit topic)
@@ -67,16 +68,27 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { withSandboxWorktree, runnerPassesSmoke, publishFilesToBranch, ROOT } from './git-worktree-utils.mjs'
+import { withSandboxWorktree, runnerPassesSmoke, publishFilesToBranch, ROOT, isProtectedBranch, autonomousPushEnabled } from './git-worktree-utils.mjs'
 import { broadcastNewSkill } from './peer-sync.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REGISTRY_PATH = path.join(ROOT, 'extension-builder', 'skill-agent-registry.json')
-const TARGET_BRANCH = process.env.NEUROCLAW_SELF_IMPROVE_BRANCH || 'main'
+// Never main/master (isProtectedBranch, refused below even when the env names them), the same rule
+// self-improve.mjs has: an unreviewed autonomous change lands on a review branch, not on the branch people run.
+export const TARGET_BRANCH = process.env.NEUROCLAW_SELF_IMPROVE_BRANCH || 'beta'
 const DIMS = 16
 
 function log(...args) {
   console.log('[skill-agent]', ...args)
+}
+
+/** `push`, unless the target branch is main/master: then the push is refused (logged) and the cycle runs as a dry run. */
+export function refuseProtectedPush(push, branch = TARGET_BRANCH) {
+  if (push && isProtectedBranch(branch)) {
+    log(`refusing to push to ${branch}: autonomous agents never push to main/master (set NEUROCLAW_SELF_IMPROVE_BRANCH to a review branch such as beta); this cycle runs as a dry run`)
+    return false
+  }
+  return push
 }
 
 // Same scope this session already committed to for the physics/chemistry
@@ -318,7 +330,8 @@ function trainWikiPage(worktree, pageContent) {
  *  shape -- research that finds nothing corroborated, or a page that
  *  doesn't converge, or a change that breaks the runner, is all
  *  "punished" the same way: discarded, logged, nothing published. */
-export async function runOneCycle({ registryPath = REGISTRY_PATH, topic, rand = Math.random, push = true } = {}) {
+export async function runOneCycle({ registryPath = REGISTRY_PATH, topic, rand = Math.random, push = autonomousPushEnabled() } = {}) {
+  push = refuseProtectedPush(push)
   const registry = loadRegistry(registryPath)
   const chosenTopic = topic || pickTopic(registry, TOPIC_POOL, rand)
   const slug = slugifyTopic(chosenTopic)
@@ -421,7 +434,8 @@ export async function runOneCycle({ registryPath = REGISTRY_PATH, topic, rand = 
   // skips entirely when nothing changed, so a timer-driven agent does not fill
   // the history with identical republishes.
   let storeResult = { skipped: 'not-attempted' }
-  if (push && attempt.ok) {
+  // The store branch (NEUROCLAW_STORE_BRANCH, default 'store') gets the same main/master refusal as TARGET_BRANCH.
+  if (push && attempt.ok && !isProtectedBranch(process.env.NEUROCLAW_STORE_BRANCH?.trim() || 'store')) {
     try {
       const { publishSkillToStore, describeAutonomousSkill } = await import(
         '../dist/models && skills/core/store-autonomy.js'

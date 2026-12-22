@@ -1,4 +1,5 @@
 import { realpathSync, readFileSync, mkdirSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { writeFile, readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -345,6 +346,11 @@ export class NeuroclawSystem {
   private initialized = false;
   private contextCapacityGB: number;
   private chatGroup: ChatGroup | null = null;
+  /**
+   * The time budget the hive's thinking runs under, when a caller set one (collaborate()). Every hive agent's mind
+   * that writes through the runner reads it in hiveGenerate(); outside a budget they run unbounded, as before.
+   */
+  private readonly hiveThinkBudget = new AsyncLocalStorage<{ deadline: number; perThinkMs: number }>();
   /** Bias per reasoning strategy derived from discovered outcome regularities (§5/§12). */
   private approachBiasMap = new Map<string, number>();
   /** Real per-component call/error counts feeding `trackCall()`'s live throughput and error-rate measurements. */
@@ -456,7 +462,7 @@ export class NeuroclawSystem {
     this.runner = new NeuroclawRunner(this.llm, this.pipeline, this.pluginRegistry);
     // Hive Mind (Section 13): each agent's mind is the real neural runner, so
     // multi-agent collaboration runs through the same pipeline as a single query.
-    this.hive = new HiveMind({ defaultThink: (prompt) => this.runner.generate(prompt) });
+    this.hive = new HiveMind({ defaultThink: (prompt) => this.hiveGenerate(prompt) });
     // Long-term memory (Section 7): a persistent, relevance-retrievable store,
     // complementary to the ZipIO working-context buffer.
     this.memory = new LongTermMemory();
@@ -2314,12 +2320,30 @@ export class NeuroclawSystem {
    * team discusses the task, then reaches a trust-weighted group decision, and
    * the hive synchronizes any shared-memory conflicts before returning.
    */
-  async collaborate(task: string): Promise<{ discussion: string[]; decision: string; complete: boolean }> {
+  async collaborate(task: string): Promise<{ discussion: string[]; decision: string; complete: boolean; timedOut?: boolean }> {
     if (!this.initialized) await this.initialize();
     return this.trackCall("collaborate", async () => this.collaborateImpl(task));
   }
 
-  private async collaborateImpl(task: string): Promise<{ discussion: string[]; decision: string; complete: boolean }> {
+  /**
+   * A hive agent's mind writing through the runner. Inside a time budget (collaborate()), each thought gets at most
+   * `perThinkMs`, and never more than what is left of the whole budget: the Zip Loop stops reading at that point and
+   * the thought reads as silent (llm.ts ONE_BRAIN_SILENT_REPLY), the same cut-off askOneBrain() has always used.
+   *
+   * Why: every output byte of a Zip Loop reply is a full settle of the mesh. Measured on a 2-core machine, one
+   * agent's unbounded thought took ~57 s, and collaborate() asks every member twice (discuss() then decide()), 16
+   * thoughts with the default team of eight, so one collaborate() call took ~15 minutes and the smoke suite's
+   * "Chat group completion tracking" (two calls) ran for half an hour and read as a hang. Nothing was stuck; the cost
+   * simply had no bound.
+   */
+  private hiveGenerate(prompt: string): Promise<string> {
+    const budget = this.hiveThinkBudget.getStore();
+    if (!budget) return this.runner.generate(prompt);
+    const deadlineMs = Math.max(0, Math.min(budget.perThinkMs, budget.deadline - Date.now()));
+    return this.runner.generate(prompt, undefined, undefined, undefined, undefined, undefined, undefined, { deadlineMs });
+  }
+
+  private async collaborateImpl(task: string): Promise<{ discussion: string[]; decision: string; complete: boolean; timedOut?: boolean }> {
     this.ensureDefaultTeam();
     // ASI §3/§10/§13/§23: gate collaborate()'s real multi-agent processing
     // through the same AlignmentVeto safety layer solve()/processQuery()/
@@ -2345,8 +2369,28 @@ export class NeuroclawSystem {
       this.chatGroup = new ChatGroup("default", "Default Team", this.hive);
       for (const a of this.hive.list()) this.chatGroup.addMember(a.id);
     }
-    const msgs = await this.chatGroup.discuss(task);
-    const decision = await this.chatGroup.decide(`How should we handle: ${task}`, ["proceed", "revise", "reject"]);
+    // Bounded: each member's thought gets NEUROCLAW_HIVE_THINK_MS (default 6 s, askOneBrain()'s own default) and the
+    // whole discussion plus vote NEUROCLAW_COLLABORATE_TIMEOUT_MS (default 3 min). See hiveGenerate() for why.
+    const perThinkMs = positiveMs(process.env.NEUROCLAW_HIVE_THINK_MS, 6000);
+    const totalMs = positiveMs(process.env.NEUROCLAW_COLLABORATE_TIMEOUT_MS, 180_000);
+    const deadline = Date.now() + totalMs;
+    const group = this.chatGroup;
+    const { msgs, decision } = await this.hiveThinkBudget.run({ deadline, perThinkMs }, async () => {
+      const msgs = await group.discuss(task);
+      const decision = await group.decide(`How should we handle: ${task}`, ["proceed", "revise", "reject"]);
+      return { msgs, decision };
+    });
+    if (Date.now() >= deadline) {
+      // A clear failure, not a quiet one: the time ran out before every member had thought, so the vote was cast on
+      // a partial discussion. Nothing is marked complete and nothing is committed to memory as a decision.
+      this.hive.synchronize();
+      return {
+        discussion: msgs.map(m => `${m.from}: ${m.content}`),
+        decision: `[Timed out] the group did not finish within ${totalMs} ms (NEUROCLAW_COLLABORATE_TIMEOUT_MS); no decision was reached`,
+        complete: false,
+        timedOut: true,
+      };
+    }
     this.hive.synchronize();
     // ASI §8: "monitor progress... re-evaluate the complete solution" needs a
     // real completion marker, not just a returned value nobody records. The
@@ -2591,7 +2635,7 @@ export class NeuroclawSystem {
     const result = await draftDocument(
       topic,
       {
-        think: (prompt) => this.runner.generate(prompt),
+        think: (prompt) => this.hiveGenerate(prompt),
         fill: async (section, hive, ctx) => {
           const agent = writerFor(hive.name, hive.team);
           const prompt =
@@ -3310,7 +3354,7 @@ export class NeuroclawSystem {
         // arithmetic expression, compute it for real instead of guessing.
         const exact = tryExactArithmetic(prompt);
         if (exact) return exact;
-        return this.runner.generate(prompt);
+        return this.hiveGenerate(prompt);
       },
     });
     this.hive.spawn({
@@ -3325,7 +3369,7 @@ export class NeuroclawSystem {
         const grounded = relevant
           ? `${prompt}\n(Tested hypothesis: "${relevant.cause}" -> "${relevant.effect}", confidence ${relevant.confidence.toFixed(2)})`
           : prompt;
-        return this.runner.generate(grounded);
+        return this.hiveGenerate(grounded);
       },
     });
     this.hive.spawn({
@@ -3343,7 +3387,7 @@ export class NeuroclawSystem {
         // literal chat reply instead of an actual answer. combine() stays
         // available for training/extension-builder callers that invoke it
         // directly; live delegation always generates a real response.
-        return this.runner.generate(prompt);
+        return this.hiveGenerate(prompt);
       },
     });
     this.hive.spawn({
@@ -3355,7 +3399,7 @@ export class NeuroclawSystem {
         const recalled = this.memory.retrieve(prompt, { topK: 3 }).map(h => h.item.content);
         const evidence = Array.from(new Set([...known, ...recalled])).filter(Boolean);
         const grounded = evidence.length ? `${prompt}\n(Known: ${evidence.join("; ")})` : prompt;
-        return this.runner.generate(grounded);
+        return this.hiveGenerate(grounded);
       },
     });
     this.hive.spawn({
@@ -3879,3 +3923,9 @@ if (isEntryPoint()) main().catch((err) => {
   console.error("Fatal startup error in Neuroclaw launcher:", err);
   process.exit(1);
 });
+
+/** A positive number of milliseconds from an environment value, or the fallback when it is unset or not one. */
+function positiveMs(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}

@@ -49,7 +49,7 @@ export interface RunnerTurnState {
   effort?: number | null;
   questions?: number | null;
   autoCall?: { request: AutoRouteRequest; onPlan?: (s: RouteSummary) => void; context?: AutoRouteContext } | null;
-  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void };
+  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number };
   /** What goes to the brain; auto routing may rewrite it. */
   sendPrompt: string;
   sendEffort?: number | null;
@@ -179,6 +179,8 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
             // Questions (how often to ask when unsure) is the third, on Port 9.
             ...(typeof s.sendQuestions === "number" ? { questions: s.sendQuestions } : {}),
             ...(s.opts?.onText ? { onText: s.opts.onText } : {}),
+            // A caller with a time budget (the hive's internal thinking): the Zip Loop stops reading at it.
+            ...(typeof s.opts?.deadlineMs === "number" ? { deadlineMs: s.opts.deadlineMs } : {}),
           } as Parameters<NeuroclawLLM["generate"]>[1]);
         } catch (err) {
           finish(false);
