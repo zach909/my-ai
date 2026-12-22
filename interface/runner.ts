@@ -39,6 +39,12 @@ export interface EngineTurn {
   history?: Array<{ role: string; content: string }>;
   /** Each piece of the open model's reply as it is written (the terminal chat shows it live). */
   onText?: (text: string) => void;
+  /**
+   * Give up on the Zip Loop's answer after this many milliseconds (llm.generate's own `deadlineMs`). A run cut off
+   * reads as silent rather than hanging the caller. The hive's internal thinking passes it (src/index.ts
+   * hiveGenerate) so a multi-agent discussion has a bounded cost.
+   */
+  deadlineMs?: number;
 }
 
 export class NeuroclawRunner extends EventEmitter {

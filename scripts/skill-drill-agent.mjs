@@ -74,7 +74,8 @@
  * Env vars:
  *   NEUROCLAW_SKILL_DRILLS=0              disable the loop entirely
  *   NEUROCLAW_SKILL_DRILLS_INTERVAL_MS    ms between cycles (default 10 min)
- *   NEUROCLAW_SELF_IMPROVE_BRANCH         branch a real improvement is pushed to (default 'main')
+ *   NEUROCLAW_SELF_IMPROVE_BRANCH         branch a real improvement is pushed to (default 'beta'; main/master are refused)
+ *   NEUROCLAW_SELF_IMPROVE_PUSH=0         dry run: nothing is pushed
  *
  * Usage: node scripts/skill-drill-agent.mjs             (runs the loop forever)
  *        node scripts/skill-drill-agent.mjs --once       (one cycle, for testing)
@@ -84,20 +85,31 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ROOT, publishFilesToBranch } from './git-worktree-utils.mjs'
+import { ROOT, publishFilesToBranch, isProtectedBranch, autonomousPushEnabled } from './git-worktree-utils.mjs'
 import { classifyDrillCategory, generateForCategory } from './drill-generators/index.mjs'
 export { classifyDrillCategory }
 
 const REGISTRY_PATH = path.join(ROOT, 'extension-builder', 'skill-agent-registry.json')
 const WEIGHTS_DIR = path.join(ROOT, 'extension-builder', 'drill-weights')
 export const HISTORY_PATH = path.join(ROOT, 'extension-builder', 'skill-quality-history.json')
-const TARGET_BRANCH = process.env.NEUROCLAW_SELF_IMPROVE_BRANCH || 'main'
+// Never main/master (isProtectedBranch, refused below even when the env names them), the same rule
+// self-improve.mjs has: an unreviewed autonomous change lands on a review branch, not on the branch people run.
+export const TARGET_BRANCH = process.env.NEUROCLAW_SELF_IMPROVE_BRANCH || 'beta'
 const DIMS = 16
 const DRILL_SAMPLE_COUNT = 8
 const DRILL_EPOCHS = 400
 
 function log(...args) {
   console.log('[skill-drill-agent]', ...args)
+}
+
+/** `push`, unless the target branch is main/master: then the push is refused (logged) and the cycle runs as a dry run. */
+export function refuseProtectedPush(push, branch = TARGET_BRANCH) {
+  if (push && isProtectedBranch(branch)) {
+    log(`refusing to push to ${branch}: autonomous agents never push to main/master (set NEUROCLAW_SELF_IMPROVE_BRANCH to a review branch such as beta); this cycle runs as a dry run`)
+    return false
+  }
+  return push
 }
 
 /** Right now exactly one concrete drill category is implemented,
@@ -258,7 +270,8 @@ export async function drillOneSkill({ slug, topic, wikiContent, embedText, rand 
 /** One full cycle: pick a skill, drill it, judge the result, persist +
  *  push a genuine improvement, log everything (win or not) for the
  *  graph. */
-export async function runOneCycle({ registryPath = REGISTRY_PATH, historyPath = HISTORY_PATH, rand = Math.random, push = true } = {}) {
+export async function runOneCycle({ registryPath = REGISTRY_PATH, historyPath = HISTORY_PATH, rand = Math.random, push = autonomousPushEnabled() } = {}) {
+  push = refuseProtectedPush(push)
   const registry = loadRegistry(registryPath)
   const history = loadHistory(historyPath)
   const pick = pickSkillToDrill(registry, history)

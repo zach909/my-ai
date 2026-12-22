@@ -38,6 +38,13 @@
  * genuine forward-pass accuracy on a second, disjoint, freshly-generated
  * exam, never re-reporting training-set convergence.
  *
+ * Answers are read the way the exam grades them (scripts/exam-answer-codec.mjs): each readout spells its answer one
+ * character per dimension, the readout is decoded back to text, and the text is graded by capability-exam.mjs's own
+ * gradeAnswer(). Until 2026-12-21 the readout was compared to embedText(answer) within MSE SELF_IMPROVE_TOLERANCE
+ * instead, which made 93.7% of correct answers unreachable, let different answers share one target ("33" = "51" =
+ * "3"), and let the loop's own mutated tolerance decide the grade. See the codec's doc comment for the measurements.
+ * SELF_IMPROVE_TOLERANCE now only decides when TRAINING stops; it no longer touches the held-out grade.
+ *
  * Usage: node extension-builder/build-capability-exam-network.mjs
  * (requires a fresh `node scripts/build-backend.mjs` first)
  */
@@ -64,7 +71,8 @@ function log(...args) { console.log('[build-capability-exam-network]', ...args) 
 async function main() {
   const { embedText } = await import(path.join(ROOT, 'dist', 'models && skills', 'core', 'neuro-lang.js'))
   const { HyperDimensionalEngine } = await import(path.join(ROOT, 'dist', 'models && skills', 'core', 'onebrain.js'))
-  const { EXAM_DOMAINS, generateExam } = await import(path.join(ROOT, 'scripts', 'capability-exam.mjs'))
+  const { EXAM_DOMAINS, generateExam, gradeAnswer } = await import(path.join(ROOT, 'scripts', 'capability-exam.mjs'))
+  const { encodeAnswer, decodeAnswer } = await import(path.join(ROOT, 'scripts', 'exam-answer-codec.mjs'))
 
   const domains = Object.keys(EXAM_DOMAINS)
   // One dedicated drive neuron AND one dedicated readout neuron per
@@ -81,16 +89,21 @@ async function main() {
 
   const engine = new HyperDimensionalEngine({ neuronCount, dimensions: DIMS, propagationSteps: 4 })
 
+  // The target is the answer spelled one character per readout dimension (exam-answer-codec.mjs). An answer that
+  // does not fit (longer than DIMS) has no target: it is left out of training and graded wrong on the held-out exam.
   const toDefinitions = (exam) => exam.questions.map(({ domain, problem, answer }) => ({
     driveNeuronId: driveOf[domain],
     input: embedText(problem, DIMS),
     readoutNeuronId: readoutOf[domain],
-    target: embedText(answer, DIMS),
+    target: encodeAnswer(answer, DIMS),
+    domain,
+    answer,
   }))
 
   log(`generating a fresh ${QUESTIONS_PER_DOMAIN}-question-per-domain training exam...`)
   const trainExam = generateExam({ questionsPerDomain: QUESTIONS_PER_DOMAIN })
-  const trainResult = engine.trainDefinitions(toDefinitions(trainExam), {
+  const trainDefs = toDefinitions(trainExam).filter((def) => def.target !== null)
+  const trainResult = engine.trainDefinitions(trainDefs, {
     epochs: EPOCHS, learningRate: LEARNING_RATE, tolerance: TOLERANCE,
   })
   log(`training: converged=${trainResult.converged} after ${trainResult.epochs} epoch(s), ${trainResult.satisfied.length}/${trainExam.questions.length} contracts satisfied, ${trainResult.conflicts.length} conflict(s) detected`)
@@ -103,19 +116,22 @@ async function main() {
   // on its own; only trainDefinitions()'s own delta-rule step after it
   // does. So calling it here, without that step, is a genuine held-out
   // eval: the mesh answers a question it was never trained on.
+  //
+  // Graded the way the exam defines it: the readout is decoded back to text and checked by gradeAnswer() (exact, or
+  // a number within 1%). Every held-out question counts, including one whose answer the readout cannot spell.
   let correct = 0
+  const answered = []
   for (const def of evalDefs) {
     engine.settle(def.input, new Set([def.driveNeuronId]))
     const readout = engine.neurons.find((n) => n.id === def.readoutNeuronId)
-    let sse = 0
-    for (let d = 0; d < DIMS; d++) {
-      const err = (def.target[d] ?? 0) - (readout ? readout.state[d + 1] : 0)
-      sse += err * err
-    }
-    if (sse / DIMS < TOLERANCE) correct++
+    const given = readout ? decodeAnswer(Array.from(readout.state.slice(1, DIMS + 1))) : ''
+    const ok = def.target !== null && gradeAnswer(def.answer, given)
+    if (ok) correct++
+    if (answered.length < 6) answered.push({ domain: def.domain, expected: def.answer, given, correct: ok })
   }
   const examScore = evalDefs.length > 0 ? correct / evalDefs.length : 0
-  log(`held-out accuracy: ${examScore.toFixed(4)} (${correct}/${evalDefs.length})`)
+  log(`held-out accuracy: ${examScore.toFixed(4)} (${correct}/${evalDefs.length}), graded by capability-exam.mjs gradeAnswer() on the decoded readout`)
+  for (const a of answered) log(`  ${a.correct ? 'ok  ' : 'miss'} [${a.domain}] expected ${JSON.stringify(a.expected)}, read ${JSON.stringify(a.given)}`)
 
   const outDir = path.join(ROOT, 'extension-builder', 'extensions')
   mkdirSync(outDir, { recursive: true })
@@ -131,6 +147,9 @@ async function main() {
   const summary = {
     curriculumCount: trainExam.questions.length,
     trainedCount: trainResult.satisfied.length,
+    examCorrect: correct,
+    examTotal: evalDefs.length,
+    examGrading: 'decoded readout, capability-exam.mjs gradeAnswer()',
     finalAccuracy: examScore,
     examScore,
     weightsPath,

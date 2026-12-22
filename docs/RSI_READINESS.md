@@ -21,6 +21,8 @@ Other switches: `--cycles N`, `--interval MS`, `--scoreboard FILE` (default
 `extension-builder/self-improvement-scoreboard.json`), `--target SCRIPT`, `--json`, `--push`.
 `NEUROCLAW_SMOKE_TIMEOUT_MS` (default 60 min) is how long the runner gate may take;
 `NEUROCLAW_EXAM_PASS_THRESHOLD` (default 0.15) is the exam bar. `NEUROCLAW_RSI_AGENT=kimi` makes `npm run RSI` use Kimi.
+`NEUROCLAW_HIVE_THINK_MS` (default 6 s) and `NEUROCLAW_COLLABORATE_TIMEOUT_MS` (default 3 min) bound `collaborate()`:
+each hive member's thought, and the whole discussion plus vote (see "Smoke gate" below).
 
 ## One cycle, stage by stage
 
@@ -94,9 +96,10 @@ the answer comes back as bytes. The proposal is the Bun command `rsi/kimi_propos
 - [x] All three gates unchanged in strength: strict improvement, every smoke test passes, exam >= 0.15.
 - [x] Kimi is local only: no download, no network, no API. Its proposals are clamped and still face every gate.
 - [x] No third-party code added (`npm run check:third-party`: no new findings; `npm run check:no-browser` passes).
-- [ ] `skill-agent.mjs` and `skill-drill-agent.mjs` (also started by `npm run RSI`) still push to `main` by the owner's
-      earlier choice (`NEUROCLAW_SELF_IMPROVE_BRANCH`). Not changed here; turn them off with
-      `NEUROCLAW_SKILL_AGENT=0 NEUROCLAW_SKILL_DRILLS=0` if nothing should reach `main`.
+- [x] `skill-agent.mjs` and `skill-drill-agent.mjs` (also started by `npm run RSI`) refuse `main`/`master` the same way
+      (`isProtectedBranch` in `scripts/git-worktree-utils.mjs`, tested in `test/platform/rsi-push-guard.test.mjs`):
+      `NEUROCLAW_SELF_IMPROVE_BRANCH` defaults to `beta`, a protected branch turns the cycle into a dry run, the skill
+      agent's store publish gets the same check, and both honour `NEUROCLAW_SELF_IMPROVE_PUSH=0`.
 
 ## Status (2026-12-20)
 
