@@ -210,6 +210,8 @@ test('in the chat page: "make app" shows the exact file first, writes nothing un
   try {
     await pg.emulate({ width: 1000, height: 900 });
     await pg.goto(srv.url + '/');
+    // The page opens its chat once the chat list has loaded, and that redraws the transcript: a message put in before then is wiped.
+    await pg.waitFor('window.ncChats && ncChats.current()');
     await pg.eval(`addMessage('ai', 'Try this\\n' + String.fromCharCode(96,96,96) + 'visual\\n<button>Hit</button>\\n' + String.fromCharCode(96,96,96), '12:00')`);
     await pg.waitFor(`document.querySelector('.nc-visual-bar button[title^="Keep this"]')`);
 
@@ -295,6 +297,7 @@ test('in the browser: the grant card lists what an app may be given, and an inst
   try {
     await pg.emulate({ width: 1000, height: 900 });
     await pg.goto(srv.url + '/');
+    await pg.waitFor('window.ncChats && ncChats.current()');
     await pg.eval(`addMessage('ai', String.fromCharCode(96,96,96) + 'visual\\n<p>hi</p>\\n' + String.fromCharCode(96,96,96), '12:00')`);
     await pg.waitFor(`document.querySelector('.nc-visual-bar button[title^="Keep this"]')`);
     await openCard(pg);

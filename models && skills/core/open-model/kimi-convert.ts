@@ -25,11 +25,12 @@
  * mm_projector) are left out: chat is text.
  */
 import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from "node:fs";
-import { totalmem } from "node:os";
+import { freemem, totalmem } from "node:os";
 import path from "node:path";
 import { decodeFloats, dequantMxfp4, elementCountOf, fileSource, httpSource, readSafetensorsHeader, type ByteSource, type StTensor } from "./safetensors.js";
 import { islandDir, writeIsland, writeMatrixAsync, writeMx4Matrix, writeQ2Matrix, writeQ4Matrix, writeVectorFile } from "./text-weights.js";
 import { GROUP } from "./kernel.js";
+import { inRam } from "./island-loader.js";
 
 export const KIMI_SOURCE = "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/resolve/main/";
 
@@ -82,6 +83,9 @@ export interface KimiConvertOptions {
 /** Text bytes the whole of Kimi K3.1 Pro takes with its experts kept each way (about 2.72 trillion expert weights plus about 60 billion others at 8 bits). */
 export const KIMI_TEXT_BYTES = { mx4: 2.02e12, q2: 1.22e12 } as const;
 
+/** Memory a running Kimi needs besides its files: its own (up to 4 GB) and some for everything else. */
+export const RUNNING_BYTES = 5e9;
+
 /**
  * Pick how to keep Kimi's experts from this machine's resources: Kimi's own
  * 4-bit (nothing lost) when the disk holds it with 5% to spare, else 2-bit,
@@ -92,9 +96,11 @@ export function chooseExpertFormat(out: string, sizes: Partial<Record<ExpertForm
   let dir = path.resolve(out);
   while (!existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
   const fs = statfsSync(dir);
-  const freeBytes = Number(fs.bavail) * Number(fs.bsize);
+  // In memory (open-brain.ts modelStore) the files share the RAM with the running model, which needs its own.
+  const ram = inRam(out);
+  const freeBytes = Math.min(Number(fs.bavail) * Number(fs.bsize), ram ? Math.max(0, freemem() - RUNNING_BYTES) : Infinity);
   const memoryBytes = totalmem();
-  const tb = (b: number) => `${(b / 1e12).toFixed(2)} TB`;
+  const tb = (b: number) => (b < 0.5e12 ? `${(b / 1e9).toFixed(1)} GB${ram ? " of memory" : ""}` : `${(b / 1e12).toFixed(2)} TB`);
   const fits = (b: number) => freeBytes >= b * 1.05;
   // Best quality first: the first format whose text fits.
   const order = (["mx4", "q8", "q4", "q2"] as ExpertFormat[]).filter((f) => sizes[f]);

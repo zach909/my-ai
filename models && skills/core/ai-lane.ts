@@ -19,3 +19,26 @@ export function runAsAi<T>(name: string, fn: () => T): T {
 export function currentAi(): string | null {
   return lane.getStore() ?? null;
 }
+
+/** When the person asked, in ms since 1970. */
+const waiting = new AsyncLocalStorage<number>();
+
+/**
+ * Run `fn` as an answer a person is sitting and waiting for (the chat page, the terminal chat, the pop-up).
+ * open-brain.ts puts what it asks of the open model ahead of background work (hives, experts, the scheduler,
+ * net skills being made), which steps aside and starts again afterwards.
+ */
+export function runForPerson<T>(fn: () => T): T {
+  return waiting.run(waiting.getStore() ?? Date.now(), fn);
+}
+
+/** True while a person is waiting for this work. */
+export function personWaiting(): boolean {
+  return waiting.getStore() !== undefined;
+}
+
+/** How long the person has been waiting so far, in ms (0 when nobody is). */
+export function personWaitedMs(): number {
+  const since = waiting.getStore();
+  return since === undefined ? 0 : Date.now() - since;
+}

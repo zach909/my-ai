@@ -205,6 +205,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/store-install.test.ts')], needsNetwork: true,
   },
   {
+    id: 'private-library', title: 'Private library', description: 'Keep anything the Store can hold to yourself, use it here, and publish it when you choose.',
+    implementation: ['models && skills/core/private-library.ts', 'models && skills/core/private-shelf.ts', 'interface/private-library-routes.ts', 'interface/platform/store-page.ts'],
+    routes: ['GET /api/private-library', 'POST /api/private-library', 'POST /api/private-library/copy'],
+    needs: ENGINE, tests: [n('test/platform/private-library.test.mjs')],
+  },
+  {
     id: 'wiki', title: 'Wiki', description: 'Shared knowledge pages anyone can read and add to.',
     implementation: ['models && skills/core/wiki-store.ts', 'plugins/wiki.ts'],
     routes: ['GET /api/wiki', 'POST /api/wiki'],
@@ -336,6 +342,12 @@ export const FEATURES: Feature[] = [
     implementation: ['browser-extension/manifest.json', 'browser-extension/app.html', 'browser-extension/app.js'],
     routes: [],
     needs: [['remoteEngine']], tests: [n('test/platform/extension.test.mjs')], onlyOn: ['chromeos'],
+  },
+  {
+    id: 'browser-agent', title: 'Browser AI (extension side panel)', description: 'Your AI works in your own browser through the extension: reads pages (outline with refs, text, screenshots), clicks, types, fills forms, uploads, works across tabs in a NeuroClaw tab group and in the background, pauses at sign-in pages and CAPTCHAs, pulls tables into spreadsheets, runs saved shortcuts and schedules, and reads the console, network and DOM, resizes the viewport, compares against design mocks and records GIFs. Every action passes the approval mode (ask each action / auto with safety checks / read only) and the site list in the side panel. Also reachable from the command line and as an MCP tool server (bun run browser).',
+    implementation: ['interface/workbench/browser-bridge.ts', 'interface/browser-routes.ts', 'browser-extension/background.js', 'browser-extension/tools.js', 'browser-extension/page.js', 'browser-extension/safety.js', 'browser-extension/sidepanel.js', 'scripts/browser.mjs'],
+    routes: ['GET /api/browser/status', 'POST /api/browser/bridge/poll', 'POST /api/browser/bridge/result', 'POST /api/browser/run', 'GET /api/browser/jobs', 'POST /api/browser/tool'],
+    needs: [['localEngine'], ['remoteEngine']], tests: [n('test/platform/browser-agent.test.mjs')],
   },
   {
     id: 'release-pipeline', title: 'Versioning, release manifest, change-driven builds', description: 'One version, one manifest of checksummed artifacts per release, and a build plan that rebuilds only what a change affects.',
@@ -509,7 +521,8 @@ export interface ContractProblem { feature: string; problem: string }
 /** Everything the file system can confirm. Empty list means the contract matches the tree. */
 export function verifyContract(root: string, features: Feature[] = FEATURES): ContractProblem[] {
   const problems: ContractProblem[] = [];
-  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/browser-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/private-library-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
     .map((f) => path.join(root, f))
     .filter(existsSync)
     .map((f) => readFileSync(f, 'utf8'))

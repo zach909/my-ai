@@ -54,7 +54,10 @@ test('a Chrome extension is not claimed to contain an engine, and the extension 
   assert.equal(chromeos.capabilities.remoteEngine.status, 'supported');
   const m = JSON.parse(text('browser-extension/manifest.json'));
   assert.ok(!(m.permissions ?? []).includes('nativeMessaging'), 'no native messaging: nothing outside the browser can be started');
-  assert.ok(!(m.permissions ?? []).includes('debugger'));
+  // The browser AI uses Chrome's debugging connection only on web page tabs (real clicks, screenshots, console, network,
+  // viewport), never on the browser itself or other extensions, and Chrome shows a bar while it is attached.
+  const attaches = [...text('browser-extension/tools.js').matchAll(/debugger\.attach\(([^)]*)\)/g)].map(x => x[1]);
+  assert.deepEqual(attaches, ['{ tabId }, \'1.3\''], 'debugger attaches to a tab only');
 });
 
 test('iOS claims match what iOS allows and what the app contains', () => {

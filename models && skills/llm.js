@@ -20,7 +20,7 @@ import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
-import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -71,6 +71,8 @@ const GENERATE_MAX_TICKS = 256;
  * something else when the brain is silent can recognise it exactly.
  */
 export const ONE_BRAIN_SILENT_REPLY = 'one brain has nothing trained to say here yet.';
+/** What the person is told when the reply's time ran out before its first word: a fixed sentence, not an answer. */
+export const OUT_OF_TIME_REPLY = 'I ran out of time before I could write anything. This computer is still reading my weights in: ask again, the next reply is faster. A lower Neurons dial also helps.';
 // The INPUT side of a zip-loop run has no ceiling of its own (see the
 // comment where this is used) -- every character sent through the
 // doorway costs 8 real sendBit() calls, so this is what actually keeps
@@ -473,7 +475,9 @@ export class NeuroclawLLM {
      */
     async openModelReply(prompt, options = {}) {
         const brain = openBrain();
-        if (!brain.ready)
+        // A person who asks while the weights are still being read waits for them, instead of getting the mesh's words.
+        const wait = personTimeLeft();
+        if (!brain.ready && !(wait !== undefined && await brain.whenLoaded(wait / 2)))
             return null;
         const memory = Array.isArray(options.memoryContext) ? options.memoryContext.map(String) : [];
         const history = turnsFromHistory(memory.filter((m) => /^(user|human|you|assistant|ai|bot|neuroclaw)\s*:/i.test(m)));
@@ -561,13 +565,15 @@ export class NeuroclawLLM {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
                 // The Neurons dial below 50, or Instant, is a time to keep to: the AI shrinks as much as that needs (pace.ts).
                 paceMs: paceTarget(typeof options.neurons === "number" ? options.neurons : null, options.instant === true),
-                ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}),
+                deadlineMs: typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
                 // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });
             this.lastOpenModelRun = { model: brain.getStatus().model, ...run };
             // Every turn may end up in a snapshot: memory grown into the weights, not kept in the context.
             if (run.text.trim()) brain.noticeTurn?.(String(prompt), run.text.trim());
+            if (!run.text.trim() && run.stoppedBy === "stopped")
+                return OUT_OF_TIME_REPLY;
             return run.text.trim() ? run.text.trim() : null;
         }
         catch {
