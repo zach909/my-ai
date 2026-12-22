@@ -3,11 +3,14 @@
  *
  * The rebuild of the old React dashboard's Store page (src/routes/app/store.tsx,
  * removed with React on 2026-10-23), without React: the owner asked for its wiki
- * and the rest of what it did back, at the same quality. Seven tabs, all on the
- * backend routes that never went away:
+ * and the rest of what it did back, at the same quality. Seven tabs on the
+ * backend routes that never went away, plus the private library:
  *
  *  - Store: the catalogue by kind, an item's own page (install / uninstall /
  *    update, or apply / revert for a mod), its files with downloads, and editing.
+ *  - Private library: the same things, kept on this computer (/api/private-library).
+ *    Every publish form also has "Keep private"; an item is used here, edited, and
+ *    published from this tab only when the person says so.
  *  - Prompting Skills: the agent's perceive / think / act skills, what each one
  *    asks for, editing, removing, installing others' and publishing new ones.
  *  - Planning: break a goal into steps with the AI (/api/chat), copy the plan.
@@ -19,7 +22,7 @@
  *    extra files), install and run, link to a Bot Wiki page.
  *  - Chat: named rooms everyone with this app shares; "Ask the bot" replies in it.
  *
- * Deep links: ?tab=wiki|store|prompting|planning|mods|uploads|chat and ?page=<wiki page>.
+ * Deep links: ?tab=wiki|store|library|prompting|planning|mods|uploads|chat and ?page=<wiki page>.
  *
  * Wears the house look (AGENTS.md, VISUAL STYLE): the server adds the ring and
  * background; this page uses the shared nc-glass / nc-btn / nc-input classes.
@@ -167,7 +170,7 @@ const STORE_BODY = String.raw`
     <div class="row"><h1>Store</h1></div>
     <a class="nc-btn" href="/">Back to chat</a>
   </header>
-  <p class="intro">Skills, plugins and tools, binary skills, mods, source and files, the wiki pages documenting them, and a shared chat to discuss any of it. Published into the repository itself, so anyone who clones or pulls gets the whole catalogue. Nothing installs, and no mod is applied, on its own.</p>
+  <p class="intro">Skills, plugins and tools, binary skills, mods, source and files, the wiki pages documenting them, and a shared chat to discuss any of it. Published into the repository itself, so anyone who clones or pulls gets the whole catalogue. Nothing installs, and no mod is applied, on its own. Not ready to share something? Keep it in your private library first.</p>
   <nav role="tablist" aria-label="Store sections" id="tabs"></nav>
   <section id="view" aria-live="polite"></section>
 </main>
@@ -230,7 +233,7 @@ const STORE_SCRIPT = String.raw`
     if (opts.body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
     var res = await fetch(path, init);
     var data = await res.json().catch(function () { return {}; });
-    if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+    if (!res.ok) { var fail = new Error((data && data.error) || ('HTTP ' + res.status)); fail.code = data && data.code; throw fail; }
     return data;
   }
   function post(path, body) { return api(path, { method: 'POST', body: body === undefined ? {} : body }); }
@@ -401,7 +404,7 @@ const STORE_SCRIPT = String.raw`
 
   /* ---------- tabs ---------- */
   var TABS = [
-    ['store', 'Store'], ['prompting', 'Prompting Skills'], ['planning', 'Planning'], ['mods', 'Mods'],
+    ['store', 'Store'], ['library', 'Private library'], ['prompting', 'Prompting Skills'], ['planning', 'Planning'], ['mods', 'Mods'],
     ['wiki', 'Wiki'], ['uploads', 'Uploads'], ['chat', 'Chat']
   ];
   var view = document.getElementById('view');
@@ -420,7 +423,7 @@ const STORE_SCRIPT = String.raw`
     if (key !== 'wiki' || !(opts && opts.keepPage)) url.searchParams.delete('page');
     history.replaceState(null, '', url.pathname + url.search);
     put(view, []);
-    var fn = { store: storeTab, prompting: promptingTab, planning: planningTab, mods: modsTab, wiki: wikiTab, uploads: uploadsTab, chat: chatTab }[key];
+    var fn = { store: storeTab, library: libraryTab, prompting: promptingTab, planning: planningTab, mods: modsTab, wiki: wikiTab, uploads: uploadsTab, chat: chatTab }[key];
     fn(view, opts || {});
   }
   TABS.forEach(function (t) {
@@ -489,6 +492,7 @@ const STORE_SCRIPT = String.raw`
         item.kind === 'mods' ? modControl(item) : installControl(item),
         item.description ? h('div', { class: 'card', style: 'white-space:pre-wrap', text: item.description }) : null,
         h('div', { class: 'row' }, [btn(editing ? 'Done editing' : 'Edit this item', function () { editing = !editing; paint(); }, 'sm'),
+          copyButton(item.kind, item.name),
           h('span', { class: 'tiny dim', text: 'Anyone can edit what is published here, the same rule as publishing.' })]),
         editing ? editItem(item, refreshItem) : null,
         h('h2', { text: 'Files' }),
@@ -627,6 +631,284 @@ const STORE_SCRIPT = String.raw`
     ]);
   }
 
+  /* ======================= PRIVATE LIBRARY ======================= */
+  var LIB = '/api/private-library';
+  var KEEP_HINT = 'Keeps it in your private library on this computer. Nothing is published until you publish it from there.';
+  var MAX_LIBRARY_FILE = 8 * 1024 * 1024;
+
+  // Saves into the library and says so; false when it did not happen. "create" asks before replacing.
+  async function keepPrivate(item) {
+    try { await post(LIB, item); }
+    catch (e) {
+      if (e.code !== 'exists') { toast('Could not keep it', 'error', msgOf(e)); return false; }
+      if (!(await ask(msgOf(e) + ' Replace it with this one?', 'Replace'))) return false;
+      try { await post(LIB, Object.assign({}, item, { create: false })); }
+      catch (again) { toast('Could not keep it', 'error', msgOf(again)); return false; }
+    }
+    toast('Kept "' + (item.title || item.name) + '" in your private library', 'success', 'Only on this computer. Publish it from there when you are ready.');
+    return true;
+  }
+  function copyButton(kind, name) {
+    var b = btn('Keep a private copy', async function () {
+      b.disabled = true;
+      try { await post(LIB + '/copy', { kind: kind, name: name }); toast('Copied to your private library', 'success', 'Change it there without touching the published one.'); }
+      catch (e) { toast('Could not copy it', 'error', msgOf(e)); }
+      b.disabled = false;
+    }, 'sm', { title: KEEP_HINT });
+    return b;
+  }
+  async function fileForLibrary(file, prefix) {
+    if (file.size > MAX_LIBRARY_FILE) throw new Error('"' + file.name + '" is over the 8 MB limit for one file.');
+    var bytes = new Uint8Array(await file.arrayBuffer()), parts = [];
+    for (var i = 0; i < bytes.length; i += 32768) parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)));
+    // Names the library accepts: letters, digits, dot, dash and underscore.
+    var clean = file.name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+/, '') || 'file';
+    return { filename: (prefix || '') + clean, content: btoa(parts.join('')), encoding: 'base64' };
+  }
+
+  function libraryTab(box) {
+    var shelf = null, section = 'all', creating = false;
+    function urlOf(item) { return LIB + '/' + enc(item.kind) + '/' + enc(item.name); }
+    function labelOf(kind) { return (shelf.labels && shelf.labels[kind]) || kind; }
+    async function load() {
+      put(box, h('div', { class: 'panel nc-glass' }, loading('Opening your private library...')));
+      try { shelf = await api(LIB); paint(); }
+      catch (e) { put(box, errorCard('Could not open the private library: ' + msgOf(e))); }
+    }
+    function pills(item) {
+      var p = item.published, out = [];
+      if (!p) out.push(h('span', { class: 'pill', text: 'private' }));
+      else {
+        out.push(h('span', { class: 'pill green', title: 'Published ' + new Date(p.at).toLocaleString(), text: p.pushed ? 'published' : 'published on this computer only' }));
+        if (p.changedSince) out.push(h('span', { class: 'pill coral', text: 'changed since' }));
+      }
+      if (item.use && item.use.active) out.push(h('span', { class: 'pill coral', text: item.use.outdated ? 'in use, older version' : 'in use' }));
+      return h('span', { class: 'row', style: 'gap:4px' }, out);
+    }
+    function paint() {
+      var items = shelf.items || [];
+      var chip = function (key, label) { return h('button', { type: 'button', class: 'chip', 'aria-pressed': String(section === key), onclick: function () { section = key; paint(); } }, label); };
+      var chips = [chip('all', 'Everything (' + items.length + ')')].concat(shelf.kinds.map(function (k) {
+        var n = items.filter(function (i) { return i.kind === k; }).length;
+        return n ? chip(k, labelOf(k) + ' (' + n + ')') : null;
+      }));
+      var body = [
+        h('p', { class: 'intro' }, ['Your own version of the Store. Anything it can hold can be kept here first: only you see it, you can use it on this computer, and it becomes public only when you press Publish. Kept in ', h('span', { class: 'mono small', text: shelf.dir }), ', outside the repository.']),
+        h('div', { class: 'row between' }, [h('div', { class: 'row' }, chips), h('div', { class: 'row' }, [btn('Refresh', load, 'sm'), btn(creating ? 'Close' : '+ New private item', function () { creating = !creating; paint(); }, 'primary sm', { 'aria-expanded': String(creating) })])]),
+        creating ? newItem() : null
+      ];
+      if (!items.length && !creating) body.push(h('div', { class: 'card dim', style: 'text-align:center;padding:32px', text: 'Nothing here yet. Make a new item, or press "Keep private" where you would normally publish.' }));
+      shelf.kinds.filter(function (k) { return section === 'all' || section === k; }).forEach(function (kind) {
+        var list = items.filter(function (i) { return i.kind === kind; });
+        if (!list.length) return;
+        body.push(h('h2', { text: labelOf(kind) }));
+        body.push(h('div', { class: 'grid three' }, list.map(function (item) {
+          return h('button', { type: 'button', class: 'card click', onclick: function () { detail(item); } }, [mark(item.name, 52), h('div', { style: 'min-width:0;flex:1' }, [
+            h('div', { class: 'trunc', style: 'font-weight:600', text: item.title || item.publicName }),
+            h('div', { class: 'small dim clamp', style: 'margin:4px 0 6px', text: item.description || 'No description.' }), pills(item)])]);
+        })));
+      });
+      put(box, h('div', { class: 'panel nc-glass stack' }, body));
+    }
+
+    var KIND_HELP = {
+      'net-skills': 'Files for neurons that join the network, usually a .skill.json.', mods: 'Each file is named by the path it should replace, like interface/platform/store-page.ts.',
+      plugins: 'Plugin or tool source files.', apps: 'A program for this app, with its app.json.', binaries: 'Compiled or quantized skills.', source: 'Source code.', files: 'Any files at all.',
+      packages: 'Each file goes in a slot, like plugin/main.ts, sourceSkill/…, binarySkill/…, algorithm/…, rsiTest/… or extra-files/….'
+    };
+    function newItem() {
+      var wrap = h('div', { class: 'card stack' });
+      var kind = section === 'all' ? 'files' : section;
+      var name = input({ placeholder: 'my-new-thing' }), title = input({ placeholder: 'Title' }), desc = area({ rows: 2, placeholder: 'What is this, and what is it for?' });
+      var page = area({ class: 'nc-input mono', rows: 14, placeholder: 'Write the page in Markdown.' });
+      var fname = input({ class: 'nc-input mono', placeholder: 'notes.md' }), ftext = area({ class: 'nc-input mono', rows: 8, placeholder: 'File contents' });
+      var picker = h('input', { type: 'file', multiple: true });
+      var slot = h('select', { class: 'nc-input' }, SLOTS.map(function (s) { return h('option', { value: s.key, text: s.label }); }).concat(h('option', { value: 'extra-files', text: 'Extra files' })));
+      async function save() {
+        var n = name.value.trim();
+        if (!n) { toast('Give it a name.', 'error'); return; }
+        var files = [], prefix = kind === 'packages' ? slot.value + '/' : '';
+        try {
+          if (kind === 'wiki') { if (page.value.trim()) files.push({ filename: 'page.md', content: page.value }); }
+          else {
+            for (var i = 0; i < picker.files.length; i++) files.push(await fileForLibrary(picker.files[i], prefix));
+            if (fname.value.trim()) files.push({ filename: prefix + fname.value.trim(), content: ftext.value });
+          }
+        } catch (e) { toast('Could not read the files', 'error', msgOf(e)); return; }
+        if (!files.length) { toast(kind === 'wiki' ? 'Write the page first.' : 'Choose or write at least one file.', 'error'); return; }
+        if (kind === 'packages' && slot.value !== 'extra-files' && files.length > 1) { toast('That slot holds one file. Use "Extra files" for several.', 'error'); return; }
+        if (await keepPrivate({ kind: kind, name: n, title: title.value.trim() || n, description: desc.value.trim(), files: files, create: true })) { creating = false; load(); }
+      }
+      function paintForm() {
+        var chips = h('div', { class: 'row' }, shelf.kinds.map(function (k) { return h('button', { type: 'button', class: 'chip', 'aria-pressed': String(kind === k), onclick: function () { kind = k; paintForm(); } }, labelOf(k)); }));
+        if (kind === 'prompting') { put(wrap, [chips, promptingForm(null, function () { creating = false; load(); }, function () { creating = false; paint(); }, { library: true })]); return; }
+        put(wrap, [chips, KIND_HELP[kind] ? h('p', { class: 'small dim', style: 'margin:0', text: KIND_HELP[kind] }) : null,
+          h('div', { class: 'grid two' }, [field('Name', name, 'lib-name'), field('Title', title, 'lib-title')]),
+          kind === 'wiki' ? field('Page (Markdown)', page, 'lib-page') : [
+            field('Description', desc, 'lib-desc'),
+            kind === 'packages' ? field('Slot', slot, 'lib-slot') : null,
+            field('Choose files', picker, 'lib-files'),
+            field(kind === 'mods' ? 'Or write one: its path' : 'Or write one: file name', fname, 'lib-fname'), field('Contents', ftext, 'lib-ftext')],
+          h('div', { class: 'row' }, [btn('Keep private', save, 'primary sm'), btn('Cancel', function () { creating = false; paint(); }, 'sm')])]);
+      }
+      paintForm();
+      return wrap;
+    }
+
+    function detail(item) {
+      var editing = false, busy = '';
+      async function run(label, fn) {
+        if (busy) return;
+        busy = label; paintItem();
+        try { await fn(); } catch (e) { toast('Could not do that', 'error', msgOf(e)); }
+        busy = ''; paintItem();
+      }
+      function use() {
+        var isMod = item.kind === 'mods';
+        run('use', async function () {
+          if (isMod && !(await ask('Apply "' + item.title + '" here? This overwrites ' + plural(item.files.length, 'file') + ' in your own working copy. What is there now is backed up, so it can be put back.', 'Apply'))) return;
+          var r = await post(urlOf(item) + '/use'); item = r.item;
+          toast('Using "' + item.title + '" on this computer', 'success', r.missing && r.missing.length ? 'Missing: ' + r.missing.join(', ') : 'Still private.');
+        });
+      }
+      function stop() {
+        run('use', async function () {
+          var r = await post(urlOf(item) + '/stop'); item = r.item;
+          toast('Stopped using it', 'success', r.skipped && r.skipped.length ? 'Left as is (changed since): ' + r.skipped.join(', ') : 'It is still in your private library.');
+        });
+      }
+      function publish() {
+        run('publish', async function () {
+          var again = !!item.published;
+          var what = item.kind === 'wiki' ? 'the page' : 'its ' + plural(item.files.length, 'file');
+          if (!(await ask((again ? 'Publish the changes to "' : 'Publish "') + (item.title || item.publicName) + '"? ' + (again ? 'The published version is updated for everyone.' : 'This puts ' + what + ' in the Store for everyone. Copies people take cannot be taken back.'), 'Publish'))) return;
+          var send = function (overwrite) { return post(urlOf(item) + '/publish', { confirm: true, overwrite: overwrite }); }, r;
+          try { r = await send(false); }
+          catch (e) {
+            if (e.code !== 'exists') throw e;
+            if (!(await ask(msgOf(e) + ' Publishing would change that one. Go ahead?', 'Publish over it'))) return;
+            r = await send(true);
+          }
+          item = r.item;
+          reportSync(r.sync, '"' + (item.title || item.publicName) + '" published');
+          if (r.stillPublished && r.stillPublished.length) toast('Some removed files are still published', 'warning', r.stillPublished.join(', '));
+        });
+      }
+      function remove() {
+        run('delete', async function () {
+          if (!(await ask('Delete "' + (item.title || item.publicName) + '" from your private library? This cannot be undone.' + (item.use && item.use.active ? ' It also stops being used here.' : '') + (item.published ? ' The published version stays in the Store.' : ''), 'Delete'))) return;
+          await api(urlOf(item), { method: 'DELETE' });
+          toast('Deleted it from your private library', 'success');
+          load(); item = null;
+        });
+      }
+      function useCard() {
+        if (!item.use) return null;
+        var on = item.use.active, mod = item.kind === 'mods';
+        return h('div', { class: 'card row' }, [h('div', { style: 'min-width:0;flex:1' }, [h('div', { style: 'font-weight:600', text: on ? 'In use on this computer' : 'Not in use' }),
+          h('div', { class: 'small dim', text: on ? (item.use.outdated ? 'You changed it since. Update to use the new version.' : 'Using it does not publish it.') : mod ? 'Applying it changes real files in your working copy. It can be put back.' : 'Use it here without publishing it.' })]),
+          on && item.use.outdated ? btn('Update', use, 'primary sm', { disabled: !!busy || editing }) : null,
+          btn(busy === 'use' ? 'Working...' : on ? (mod ? 'Revert' : 'Stop using') : (mod ? 'Apply here' : 'Use here'), on ? stop : use, 'sm', { disabled: !!busy || editing })]);
+      }
+      function publishCard() {
+        var p = item.published;
+        var head = !p ? 'Private' : !p.pushed ? 'Published on this computer only' : p.changedSince ? 'Published, with changes you have not published' : 'Published';
+        var note = !p ? 'Only you can see this.' : !p.pushed ? (p.reason || 'It has not reached anyone else yet.') : 'Last published ' + new Date(p.at).toLocaleString() + '.';
+        return h('div', { class: 'card row' }, [h('div', { style: 'min-width:0;flex:1' }, [h('div', { style: 'font-weight:600', text: head }), h('div', { class: 'small dim', text: note })]),
+          !p || p.changedSince || !p.pushed ? btn(busy === 'publish' ? 'Publishing...' : !p ? 'Publish' : p.changedSince ? 'Publish changes' : 'Try again', publish, 'primary sm', { disabled: !!busy || editing, title: editing ? 'Finish editing first' : null }) : null]);
+      }
+      function paintItem() {
+        if (!item) return;
+        put(box, h('div', { class: 'panel nc-glass stack', style: 'max-width:860px' }, [
+          h('div', null, btn('← Back', load, 'sm')),
+          h('div', { class: 'row', style: 'gap:16px;align-items:flex-start' }, [mark(item.name, 72), h('div', { style: 'min-width:0' }, [
+            h('h1', { style: 'font-size:22px', text: item.title || item.publicName }),
+            h('div', { class: 'small dim', text: labelOf(item.kind) + ' · ' + item.publicName }),
+            h('div', { class: 'tiny dim', text: 'changed ' + new Date(item.updatedAt).toLocaleString() })])]),
+          publishCard(), useCard(),
+          item.description ? h('div', { class: 'card', style: 'white-space:pre-wrap', text: item.description }) : null,
+          h('div', { class: 'row' }, [btn(editing ? 'Done editing' : 'Edit', function () { editing = !editing; paintItem(); }, 'sm', { disabled: !!busy }), btn('Delete', remove, 'sm danger', { disabled: !!busy })]),
+          editing ? editor() : null,
+          item.kind === 'wiki' && !editing ? pageView() : null,
+          h('h2', { text: 'Files' }),
+          h('div', { class: 'stack' }, item.files.map(function (f) {
+            return h('div', { class: 'card row', style: 'flex-wrap:nowrap' }, [
+              h('div', { style: 'min-width:0;flex:1' }, [h('div', { class: 'trunc', style: 'font-weight:600', text: f.filename }), h('div', { class: 'tiny dim', text: formatBytes(f.bytes) })]),
+              h('a', { class: 'nc-btn sm', href: urlOf(item) + '/file/' + encPath(f.filename), download: f.filename.split('/').pop() }, 'Save'),
+              item.files.length > 1 && !editing ? iconBtn('✕', 'Remove ' + f.filename, function () {
+                run('file', async function () {
+                  if (!(await ask('Remove "' + f.filename + '"? This cannot be undone.', 'Remove'))) return;
+                  item = await post(LIB, { kind: item.kind, name: item.name, files: [], remove: [f.filename] });
+                });
+              }, 'danger') : null]);
+          }))
+        ]));
+      }
+      async function readText(filename) {
+        var res = await fetch(urlOf(item) + '/file/' + encPath(filename));
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        // fatal: a binary file must not be opened as text and saved back broken.
+        return new TextDecoder('utf-8', { fatal: true }).decode(await res.arrayBuffer());
+      }
+      function pageView() {
+        var wrap = h('div', { class: 'card' }, loading('Reading the page...'));
+        readText('page.md').then(function (text) { put(wrap, renderMarkdown(text, function (t) { openWikiPage(t); })); }).catch(function (e) { put(wrap, errorCard('Could not read the page: ' + msgOf(e))); });
+        return wrap;
+      }
+      function editor() {
+        var wrap = h('div', { class: 'card stack' }, loading('Reading...'));
+        if (item.kind === 'prompting') {
+          readText('skill.json').then(function (text) {
+            put(wrap, promptingForm(JSON.parse(text), async function () { item = await api(urlOf(item)); editing = false; paintItem(); }, function () { editing = false; paintItem(); }, { library: true }));
+          }).catch(function (e) { put(wrap, errorCard('Could not read the skill: ' + msgOf(e))); });
+          return wrap;
+        }
+        var wiki = item.kind === 'wiki';
+        var title = input({ value: item.title || '', 'aria-label': 'Title' }), desc = area({ rows: 3, 'aria-label': 'Description', placeholder: 'What is this, and what is it for?' });
+        desc.value = item.description || '';
+        var fname = input({ class: 'nc-input mono', 'aria-label': 'File name', placeholder: 'filename (a new one adds a file)' });
+        var content = area({ class: 'nc-input mono', rows: 14, 'aria-label': 'File contents' });
+        var picker = h('input', { type: 'file', multiple: true });
+        var chips = h('div', { class: 'row' }), readable = true;
+        var saveBtn = btn('Save file', function () { save([{ filename: fname.value.trim(), content: content.value }]); }, 'primary sm');
+        function gate() { saveBtn.disabled = !readable || !fname.value.trim(); content.disabled = !readable; }
+        async function open(filename) {
+          fname.value = filename; content.value = ''; readable = false; gate(); paintChips();
+          content.placeholder = 'Reading...';
+          try { var text = await readText(filename); if (fname.value !== filename) return; content.value = text; readable = true; content.placeholder = ''; }
+          catch (e) { content.placeholder = 'This file is not text, so it cannot be edited here. Replace it with "Add files".'; }
+          gate();
+        }
+        function paintChips() {
+          put(chips, item.files.map(function (f) { return h('button', { type: 'button', class: 'chip mono', 'aria-pressed': String(fname.value === f.filename), onclick: function () { open(f.filename); } }, f.filename); }));
+        }
+        fname.addEventListener('input', function () { readable = true; gate(); paintChips(); });
+        async function save(files) {
+          try {
+            item = await post(LIB, { kind: item.kind, name: item.name, title: title.value.trim() || item.publicName, description: desc.value, files: files });
+            toast('Saved privately', 'success');
+            if (wiki) { editing = false; paintItem(); } else paintChips();
+          } catch (e) { toast('Could not save it', 'error', msgOf(e)); }
+        }
+        async function addFiles() {
+          var prefix = item.kind === 'packages' ? 'extra-files/' : '', files = [];
+          try { for (var i = 0; i < picker.files.length; i++) files.push(await fileForLibrary(picker.files[i], prefix)); }
+          catch (e) { toast('Could not read the files', 'error', msgOf(e)); return; }
+          if (files.length) { await save(files); picker.value = ''; }
+        }
+        if (item.files[0]) open(item.files[0].filename);
+        put(wrap, wiki ? [title, content, h('div', null, saveBtn)] : [
+          h('h3', { text: 'Title and description' }), title, desc, h('div', null, btn('Save description', function () { save([]); }, 'sm')),
+          h('h3', { text: 'Files' }), chips, fname, content, h('div', null, saveBtn),
+          field(item.kind === 'packages' ? 'Add extra files' : 'Add files', picker, 'lib-add'), h('div', null, btn('Add files', addFiles, 'sm'))]);
+        if (wiki) saveBtn.textContent = 'Save';
+        return wrap;
+      }
+      paintItem();
+    }
+    load();
+  }
+
   /* ======================= PROMPTING SKILLS ======================= */
   var CATEGORY_BLURB = {
     perception: 'What information to collect: the input to a loop iteration.',
@@ -699,8 +981,9 @@ const STORE_SCRIPT = String.raw`
     }).catch(function () { /* the published list is a convenience; never take the tab down */ });
     return wrap;
   }
-  function promptingForm(initial, onPublished, onCancel) {
-    var editing = !!initial, open = editing;
+  function promptingForm(initial, onPublished, onCancel, opts) {
+    var library = !!(opts && opts.library);
+    var editing = !!initial, open = editing || library;
     var wrap = h('div');
     var cat = (initial && initial.category) || 'perception';
     var target = (initial && (initial.source || initial.strategy || initial.plugin)) || 'memory';
@@ -717,14 +1000,24 @@ const STORE_SCRIPT = String.raw`
     f.query.value = (initial && initial.query) || '';
     f.inp.value = (initial && initial.input) || '';
     function targets() { return cat === 'perception' ? ['memory', 'wiki', 'store', 'chats', 'web'] : cat === 'cognitive' ? ['decompose', 'recall-lessons', 'compare-options', 'plan-next-step'] : ['tools', 'terminal', 'file-system', 'research']; }
-    async function publish(alsoInstall) {
+    function build() {
       var name = f.name.value.trim();
-      if (!name) { toast('Give the skill a name.', 'error'); return; }
+      if (!name) { toast('Give the skill a name.', 'error'); return null; }
       var skill = { name: name, category: cat, title: f.title.value.trim() || name, description: f.desc.value.trim(), author: f.author.value.trim() || 'anonymous',
         when: f.when.value.split(',').map(function (w) { return w.trim(); }).filter(Boolean), priority: (initial && initial.priority) || 50 };
       if (cat === 'perception') { skill.source = target; if (f.query.value.trim()) skill.query = f.query.value.trim(); }
       else if (cat === 'cognitive') skill.strategy = target;
       else { skill.plugin = target; if (f.inp.value.trim()) skill.input = f.inp.value.trim(); if (f.expect.value.trim()) skill.expect = f.expect.value.trim(); }
+      return skill;
+    }
+    async function keep() {
+      var skill = build(); if (!skill) return;
+      var ok = await keepPrivate({ kind: 'prompting', name: skill.name, files: [{ filename: 'skill.json', content: JSON.stringify(skill) }], create: !(opts && opts.library && editing) });
+      if (ok) onPublished();
+    }
+    async function publish(alsoInstall) {
+      var skill = build(); if (!skill) return;
+      var name = skill.name;
       try {
         var b = await post('/api/prompting-skills/publish', skill);
         reportSync(b.sync, editing ? 'Prompting skill "' + name + '" updated' : 'Prompting skill "' + name + '" published');
@@ -744,7 +1037,7 @@ const STORE_SCRIPT = String.raw`
       var tChips = targets().map(function (t) { return h('button', { type: 'button', class: 'chip mono', 'aria-pressed': String(target === t), onclick: function () { target = t; paint(); } }, t); });
       put(wrap, h('div', { class: 'card stack' }, [
         h('div', { class: 'row between' }, [h('h3', { text: editing ? 'Editing "' + (initial.title || initial.name) + '"' : 'New prompting skill' }),
-          iconBtn('✕', 'Close', function () { open = false; if (onCancel && editing) onCancel(); else paint(); })]),
+          iconBtn('✕', 'Close', function () { open = false; if (onCancel && (editing || library)) onCancel(); else paint(); })]),
         h('div', { class: 'row' }, catChips),
         h('div', { class: 'grid two' }, [field('Name', f.name), field('Author', f.author)]),
         field('Title', f.title), field('What it does', f.desc),
@@ -753,10 +1046,11 @@ const STORE_SCRIPT = String.raw`
         cat === 'action' ? field('Input: what to send the plugin. {goal} and {observation} are filled in.', f.inp) : null,
         cat === 'action' ? field('Expect: what the plugin should produce, so the observe step can compare.', f.expect) : null,
         field('Trigger words, comma separated (blank = every message)', f.when),
-        h('div', { class: 'row' }, [btn(editing ? 'Save and install here' : 'Publish and install here', function () { publish(true); }, 'primary sm'),
+        library ? h('div', { class: 'row' }, [btn(editing ? 'Save' : 'Keep private', keep, 'primary sm'), btn('Cancel', function () { onCancel && onCancel(); }, 'sm')]) : h('div', { class: 'row' }, [btn(editing ? 'Save and install here' : 'Publish and install here', function () { publish(true); }, 'primary sm'),
           btn(editing ? 'Save (publish only)' : 'Publish only', function () { publish(false); }, 'sm'),
+          btn('Keep private', keep, 'sm', { title: KEEP_HINT }),
           editing ? btn('Cancel', function () { onCancel && onCancel(); }, 'sm') : null]),
-        h('p', { class: 'tiny dim', text: editing ? 'Saving republishes under the same name: everyone who pulls gets the update, and installing here changes how this machine\'s agent behaves right away.' : 'Publishing shares it with everyone who pulls the repository. Installing changes how this machine\'s agent behaves. They are deliberately separate.' })
+        h('p', { class: 'tiny dim', text: library ? KEEP_HINT : editing ? 'Saving republishes under the same name: everyone who pulls gets the update, and installing here changes how this machine\'s agent behaves right away.' : 'Publishing shares it with everyone who pulls the repository. Installing changes how this machine\'s agent behaves. They are deliberately separate.' })
       ]));
     }
     paint();
@@ -850,12 +1144,17 @@ const STORE_SCRIPT = String.raw`
     var wrap = h('div'), open = false;
     var f = { name: input({ placeholder: 'fix-store-typo' }), author: input({ placeholder: 'you' }), title: input({ placeholder: 'Fix a typo in the store page' }), desc: input({ placeholder: 'Why someone would apply this' }) };
     var rows = [{ filename: '', content: '' }];
-    async function publish() {
+    function build() {
       var files = rows.map(function (r) { return { filename: r.filename.trim(), content: r.content }; }).filter(function (r) { return r.filename; });
-      if (!f.name.value.trim()) { toast('Give the mod a name.', 'error'); return; }
-      if (!files.length) { toast('Give at least one file a path.', 'error'); return; }
+      if (!f.name.value.trim()) { toast('Give the mod a name.', 'error'); return null; }
+      if (!files.length) { toast('Give at least one file a path.', 'error'); return null; }
+      return { kind: 'mods', name: f.name.value.trim(), title: f.title.value.trim() || f.name.value.trim(), description: f.desc.value.trim(), author: f.author.value.trim() || 'anonymous', files: files };
+    }
+    async function keep() { var mod = build(); if (mod && await keepPrivate(Object.assign({ create: true }, mod))) onPublished(); }
+    async function publish() {
+      var mod = build(); if (!mod) return;
       try {
-        var b = await post('/api/store', { kind: 'mods', name: f.name.value.trim(), title: f.title.value.trim() || f.name.value.trim(), description: f.desc.value.trim(), author: f.author.value.trim() || 'anonymous', files: files });
+        var b = await post('/api/store', mod);
         reportSync(b.sync, 'Mod "' + f.name.value.trim() + '" published');
         onPublished();
       } catch (e) { toast('Could not publish it', 'error', msgOf(e)); }
@@ -874,7 +1173,7 @@ const STORE_SCRIPT = String.raw`
           return h('div', { class: 'card stack', style: 'border-radius:20px' }, [h('div', { class: 'row', style: 'flex-wrap:nowrap' }, [p, rows.length > 1 ? iconBtn('✕', 'Remove this file', function () { rows.splice(i, 1); paint(); }, 'danger') : null]), c]);
         }),
         h('div', null, btn('+ Add another file', function () { rows.push({ filename: '', content: '' }); paint(); }, 'sm')),
-        h('div', null, btn('Publish', publish, 'primary sm')),
+        h('div', { class: 'row' }, [btn('Publish', publish, 'primary sm'), btn('Keep private', keep, 'sm', { title: KEEP_HINT })]),
         h('p', { class: 'tiny dim', text: 'Publishing shares it with everyone who pulls the repository. It changes nobody\'s files until they choose to apply it.' })
       ]));
     }
@@ -1039,13 +1338,18 @@ const STORE_SCRIPT = String.raw`
           open(d.name);
         } catch (e) { err.textContent = msgOf(e); publishBtn.disabled = false; publishBtn.textContent = form.editing ? 'Save changes' : 'Publish'; }
       }
+      async function keep() {
+        var n = name.value.trim(), t = title.value.trim(), c = content.value.trim();
+        if (!n || !t || !c) { err.textContent = 'Name, title, and content are all required.'; return; }
+        if (await keepPrivate({ kind: 'wiki', name: n, title: t, files: [{ filename: 'page.md', content: c }], create: true })) { form = null; paintSide(); paintMain(); }
+      }
       paintPreview();
       return h('div', { class: 'stack' }, [
         h('div', { class: 'row between' }, [h('h3', { text: form.editing ? 'Editing "' + form.editing + '"' : 'New bot-published page' }), iconBtn('✕', 'Cancel', function () { form = null; paintSide(); paintMain(); })]),
         h('div', { class: 'grid two' }, [field('Page name (file stem)', name, 'wiki-new-name'), field('Title', title, 'wiki-new-title')]),
         field('Content (Markdown) · Ctrl+S saves', content, 'wiki-new-content'),
         err,
-        h('div', { class: 'row' }, [publishBtn, previewBtn, btn('Cancel', function () { form = null; paintSide(); paintMain(); }, 'sm')]),
+        h('div', { class: 'row' }, [publishBtn, btn('Keep private', keep, 'sm', { title: KEEP_HINT }), previewBtn, btn('Cancel', function () { form = null; paintSide(); paintMain(); }, 'sm')]),
         preview
       ]);
     }
@@ -1080,6 +1384,7 @@ const STORE_SCRIPT = String.raw`
           var fromOther = page.location === 'store-branch';
           kids.push(h('div', { class: 'banner bot' }, [fromOther ? 'Bot-published on another device (read from the store branch)' : 'Bot-published: not part of the curated wiki', chatBtn,
             btn('✎ Edit', function () { startEdit(activeName); }, 'sm', { 'aria-label': 'Edit ' + title }),
+            copyButton('wiki', activeName),
             fromOther ? null : btn('History', function () { showHistory = !showHistory; paintMain(); }, 'sm', { 'aria-expanded': String(showHistory) }),
             fromOther ? null : btn('🗑 Delete', function () { remove(activeName, title); }, 'sm danger', { 'aria-label': 'Delete ' + title })]));
           if (showHistory) kids.push(history_(activeName));
@@ -1231,6 +1536,21 @@ const STORE_SCRIPT = String.raw`
       } catch (e) { err = msgOf(e); }
       busy = false; load();
     }
+    async function keep() {
+      var n = name.value.trim();
+      var keys = Object.keys(chosen).filter(function (k) { return chosen[k]; });
+      if (!n) { err = 'Give this skill package a name.'; paint(); return; }
+      if (!keys.length && !extras.length) { err = 'Choose at least one file to keep.'; paint(); return; }
+      busy = true; err = ''; paint();
+      try {
+        var files = [];
+        for (var i = 0; i < keys.length; i++) files.push(await fileForLibrary(chosen[keys[i]], keys[i] + '/'));
+        for (var j = 0; j < extras.length; j++) files.push(await fileForLibrary(extras[j], 'extra-files/'));
+        // Not create: like an upload, adding files to a package you already keep is the normal case.
+        if (await keepPrivate({ kind: 'packages', name: n, files: files })) { chosen = {}; extras = []; }
+      } catch (e) { err = msgOf(e); }
+      busy = false; paint();
+    }
     function pkgCard(pkg) {
       var slots = pkg.slots || {};
       var linkBox;
@@ -1271,7 +1591,8 @@ const STORE_SCRIPT = String.raw`
             }, 'danger')])]);
         })) : null,
         h('div', { style: 'border-top:1px solid var(--line);padding-top:6px' }, linkBox),
-        packageActions(pkg.name, pkg, load)
+        packageActions(pkg.name, pkg, load),
+        h('div', null, copyButton('packages', pkg.name))
       ]);
     }
     function paint() {
@@ -1286,7 +1607,7 @@ const STORE_SCRIPT = String.raw`
           h('div', { style: 'max-width:380px' }, [field('Skill package name', name, 'skill-package-name'), h('p', { class: 'tiny dim', text: 'Reuse an existing package\'s name to add or replace files in it; files not chosen here are left untouched.' })]),
           packageEditor(null, {}, [], chosen, extras, function (k, file) { if (k === '*') extras = file; else chosen[k] = file; paint(); }, load, busy),
           err ? h('p', { class: 'small err', role: 'alert', text: err }) : null,
-          h('div', null, btn(busy ? 'Uploading...' : 'Upload' + (count ? ' (' + count + ')' : ''), upload, 'primary', { disabled: busy }))
+          h('div', { class: 'row' }, [btn(busy ? 'Working...' : 'Upload' + (count ? ' (' + count + ')' : ''), upload, 'primary', { disabled: busy, title: 'Uploading publishes the package' }), btn('Keep private', keep, '', { disabled: busy, title: KEEP_HINT })])
         ]),
         h('h2', { text: 'Existing packages' }), listPart
       ]));

@@ -8,19 +8,19 @@ The design is in [wiki/Self-Improvement.md](../wiki/Self-Improvement.md) and
 
 | What | Command |
 |---|---|
-| One cycle, dry run (nothing pushed), the ES mutation proposes | `npm run rsi:once` (`node scripts/rsi-harness.mjs --once`) |
+| One cycle, dry run (nothing pushed), the ES mutation proposes | `bun run rsi:once` (`node scripts/rsi-harness.mjs --once`) |
 | One cycle, Kimi proposes through the zip loop | `node scripts/rsi-harness.mjs --once --agent kimi` |
 | The same on Bun (core modules from the TypeScript source) | `bun scripts/rsi-harness.mjs --once --agent kimi` |
-| The loop forever, dry run | `npm run rsi:harness` |
-| Everything (backend, RSI harness with pushing to `beta`, the other agents) | `npm run RSI` |
-| `npm run RSI` without pushing anything | `NEUROCLAW_SELF_IMPROVE_PUSH=0 npm run RSI` |
+| The loop forever, dry run | `bun run rsi:harness` |
+| Everything (backend, RSI harness with pushing to `beta`, the other agents) | `bun run RSI` |
+| `bun run RSI` without pushing anything | `NEUROCLAW_SELF_IMPROVE_PUSH=0 bun run RSI` |
 | Short interval while testing | `NEUROCLAW_SELF_IMPROVE_INTERVAL_MS=60000` |
 | Kill switch | `NEUROCLAW_SELF_IMPROVE=0` (the harness exits; a running loop stops before its next cycle) |
 
 Other switches: `--cycles N`, `--interval MS`, `--scoreboard FILE` (default
 `extension-builder/self-improvement-scoreboard.json`), `--target SCRIPT`, `--json`, `--push`.
 `NEUROCLAW_SMOKE_TIMEOUT_MS` (default 60 min) is how long the runner gate may take;
-`NEUROCLAW_EXAM_PASS_THRESHOLD` (default 0.15) is the exam bar. `NEUROCLAW_RSI_AGENT=kimi` makes `npm run RSI` use Kimi.
+`NEUROCLAW_EXAM_PASS_THRESHOLD` (default 0.15) is the exam bar. `NEUROCLAW_RSI_AGENT=kimi` makes `bun run RSI` use Kimi.
 `NEUROCLAW_HIVE_THINK_MS` (default 6 s) and `NEUROCLAW_COLLABORATE_TIMEOUT_MS` (default 3 min) bound `collaborate()`:
 each hive member's thought, and the whole discussion plus vote (see "Smoke gate" below).
 
@@ -65,9 +65,9 @@ Where to see it:
   Click its header to fold it; it remembers.
 - **Full page**: `http://127.0.0.1:7861/thinking` (owner or admin). The RSI harness writes its events to
   `<data folder>/thinking/rsi.jsonl` and the server follows that file, so harness cycles show there live.
-- **Terminal chat**: `npm run chat` prints the steps dimmed above each reply (`/thinking on|off`, or
+- **Terminal chat**: `bun run chat` prints the steps dimmed above each reply (`/thinking on|off`, or
   `NEUROCLAW_THINKING_VIEW=off`).
-- **Terminal, anything**: `npm run thinking` follows the harness's file; `npm run thinking -- --server` follows a
+- **Terminal, anything**: `bun run thinking` follows the harness's file; `bun run thinking --server` follows a
   running server's stream; `--full` prints whole contents.
 - **API**: `GET /api/thinking/events?since=<seq>` (JSON) and `GET /api/thinking/stream` (Server-Sent Events).
   (`GET /api/thinking` is unchanged: the top bar's "is it thinking" check.)
@@ -92,11 +92,11 @@ the answer comes back as bytes. The proposal is the Bun command `rsi/kimi_propos
       (except the scoreboard file, which is the record).
 - [x] `NEUROCLAW_SELF_IMPROVE=0` kill switch: harness exits at start and stops a loop before the next cycle.
 - [x] Never pushes to `main`/`master` (`PROTECTED_BRANCHES` in `scripts/self-improve.mjs`); rewards go to `beta`.
-- [x] Dry run by default for `rsi-harness.mjs`; `NEUROCLAW_SELF_IMPROVE_PUSH=0` for `npm run RSI`.
+- [x] Dry run by default for `rsi-harness.mjs`; `NEUROCLAW_SELF_IMPROVE_PUSH=0` for `bun run RSI`.
 - [x] All three gates unchanged in strength: strict improvement, every smoke test passes, exam >= 0.15.
 - [x] Kimi is local only: no download, no network, no API. Its proposals are clamped and still face every gate.
-- [x] No third-party code added (`npm run check:third-party`: no new findings; `npm run check:no-browser` passes).
-- [x] `skill-agent.mjs` and `skill-drill-agent.mjs` (also started by `npm run RSI`) refuse `main`/`master` the same way
+- [x] No third-party code added (`bun run check:third-party`: no new findings; `bun run check:no-browser` passes).
+- [x] `skill-agent.mjs` and `skill-drill-agent.mjs` (also started by `bun run RSI`) refuse `main`/`master` the same way
       (`isProtectedBranch` in `scripts/git-worktree-utils.mjs`, tested in `test/platform/rsi-push-guard.test.mjs`):
       `NEUROCLAW_SELF_IMPROVE_BRANCH` defaults to `beta`, a protected branch turns the cycle into a dry run, the skill
       agent's store publish gets the same check, and both honour `NEUROCLAW_SELF_IMPROVE_PUSH=0`.
@@ -105,7 +105,7 @@ the answer comes back as bytes. The proposal is the Bun command `rsi/kimi_propos
 
 See the pull request that added this page for the measured run. In short:
 
-- `npm install`, the backend build and `npm run RSI` start cleanly.
+- `npm install`, the backend build and `bun run RSI` start cleanly.
 - A full cycle completes end to end (select, mutate/Kimi, sandbox, train, both gates, judge, scoreboard, publish
   skipped in a dry run).
 - **Blocker: the capability exam.** `build-capability-exam-network.mjs` (v2) still scores 0 on the held-out exam, so

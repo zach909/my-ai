@@ -274,7 +274,7 @@ const downloads = [
   ['macOS', 'Apple silicon. Unsigned: right-click the app and choose Open the first time', [['.dmg', `${LATEST}/neuroclaw-macos-arm64.dmg`], ['.zip', `${LATEST}/neuroclaw-macos-arm64.zip`]]],
   ['Android', 'Sideload the .apk', [['.apk', `${LATEST}/neuroclaw-android-any.apk`], ['older build .apk', `${REL}/neuroclaw-android-old.apk/old.apk`], ['website wrapper .apk', `${REL}/neuroclaw-android-website.apk/website.apk`]]],
   ['Chrome', 'Load it unpacked from chrome://extensions', [['.zip', `${LATEST}/neuroclaw-chrome-extension.zip`]]],
-  ['Source code', 'Run it with npm run app', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
+  ['Source code', 'Run it with bun run app', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
 ];
 const features = [
   ['mesh', 'Neural mesh', 'Neurons linked through hubs that relay each signal, which you can watch travel.'],
@@ -355,7 +355,7 @@ ${featHtml}
 </section>
 
 <section class="card note">
-<p><strong>Run it from source:</strong> <code>npm run app</code> opens it in its own window. <code>npm run package</code> builds the installer for your system.</p>
+<p><strong>Run it from source:</strong> <code>bun run app</code> opens it in its own window. <code>bun run package</code> builds the installer for your system.</p>
 <p class="dim">This is an educational project and it is in beta. We are not responsible for your actions or what the code does. By continuing you agree with this statement and the <a href="../PRIVACY.md">privacy policy</a> and <a href="../TERMS.md">terms and conditions</a>. Please spread the word.</p>
 </section>
 

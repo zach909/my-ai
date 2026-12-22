@@ -21,7 +21,7 @@ One app for every platform, built from this one codebase. Each button downloads 
 
 <sub>Other files: <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-linux-x64.tar.gz">Linux .tar.gz</a> · <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-windows-x64.zip">Windows .zip</a> · <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-macos-arm64.zip">macOS .zip</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older Android build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">Android website wrapper (.apk)</a>. The macOS build is for Apple silicon and is unsigned: right-click the app and choose Open the first time. The Chrome extension loads unpacked from <code>chrome://extensions</code>.</sub>
 
-<p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>npm run app</code>)</p>
+<p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>bun run app</code>)</p>
 
 iPhone and iPad: not available yet. All platforms and what each can do: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
@@ -134,20 +134,22 @@ Every page in the [wiki](wiki/Home.md) has its own animation. Click one to open 
 <!-- wiki-animations:end -->
 ## Run it from source
 
+You need [Bun](https://bun.sh). There is no npm and no install step: Bun compiles the app when it starts.
+
 ```bash
-npm run app          # build and open it in its own window (no browser; falls back to the terminal if no window can open)
-npm run app:terminal # build and use it right in the terminal: no window, no browser
-npm run app --quiet  # the same in the background: nothing in the terminal, close it; Quit from the top bar icon
-npm run chat         # the chat in this terminal (works over SSH); /help inside lists the commands
-npm run workbench    # the coding workbench in the terminal (agents, shell, undo)
-npm run package    # build the installer for your system into release-artifacts/
+bun run app          # build and open it in its own window (no browser; falls back to the terminal if no window can open)
+bun run app:terminal # build and use it right in the terminal: no window, no browser
+bun run app --quiet  # the same in the background: nothing in the terminal, close it; Quit from the top bar icon
+bun run chat         # the chat in this terminal (works over SSH); /help inside lists the commands
+bun run workbench    # the coding workbench in the terminal (agents, shell, undo)
+bun run package    # build the installer for your system into release-artifacts/
 ```
 
-`--quiet` works on every run command (`app`, `RSI`, `dev`, `launch`, the `train:*` runs, `bench:math`, `rate`, `watch:model`): it starts in the background, prints one line and frees the terminal, which you can then close. Output goes to `~/.neuroclaw/logs/<command>.log`. `npm run background` lists what is running that way, `npm run <command> --stop` stops one (with everything it started), and `npm run stop` stops them all. The app can also be quit from its top bar icon.
+`--quiet` works on every run command (`app`, `RSI`, `dev`, `launch`, the `train:*` runs, `bench:math`, `rate`, `watch:model`): it starts in the background, prints one line and frees the terminal, which you can then close. Output goes to `~/.neuroclaw/logs/<command>.log`. `bun run background` lists what is running that way, `bun run <command> --stop` stops one (with everything it started), and `bun run stop` stops them all. The app can also be quit from its top bar icon.
 
-The terminal chat talks to the same AI as the window and saves into the same Chat History. Replies show as they are written; `/chats`, `/open N`, `/search`, `/retry`, `/fix`, `/ideas` and `/save` do what they say. `echo "hi" | npm run chat --silent` answers once, in plain text.
+The terminal chat talks to the same AI as the window and saves into the same Chat History. Replies show as they are written; `/chats`, `/open N`, `/search`, `/retry`, `/fix`, `/ideas` and `/save` do what they say. `echo "hi" | bun run --silent chat` answers once, in plain text.
 
-`sudo npm run app` works too: NeuroClaw switches back to you (your home, files and display) before it builds anything, so the AI never runs as root and nothing in your folder becomes root's. Commands that really need root go in Settings > Computer access > Administrator commands, and the system asks for your password each time one runs.
+`sudo bun run app` works too: NeuroClaw switches back to you (your home, files and display) before it builds anything, so the AI never runs as root and nothing in your folder becomes root's. Commands that really need root go in Settings > Computer access > Administrator commands, and the system asks for your password each time one runs.
 
 ## Project Structure
 

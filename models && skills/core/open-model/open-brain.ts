@@ -26,10 +26,14 @@
  *   NEUROCLAW_OPEN_MODEL           off | kimi-best (default: the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
  *   NEUROCLAW_OPEN_MODEL_DOWNLOAD  0 = never download by itself (use the fetch command)
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
+ *   NEUROCLAW_REPLY_TIMEOUT_MS     longest a reply may take, counted from when the person asked (default 5 minutes)
+ *   NEUROCLAW_MODEL_STORE          auto | ssd | ram: where the model is downloaded to (Settings > AI model)
  *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
  */
-import { currentAi } from "../ai-lane.js";
+import { currentAi, personWaitedMs, personWaiting } from "../ai-lane.js";
+import { configFile } from "../../../interface/platform/app-paths.js";
 import { MAX_BATCH } from "./batch-decode.js";
+import { RAM_DISK, inRam } from "./island-loader.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, createWriteStream, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -81,8 +85,39 @@ function dataRoot(): string {
   return process.env.CORONA_DATA_DIR ? path.resolve(process.env.CORONA_DATA_DIR) : path.join(homedir(), ".neuroclaw");
 }
 
-export function modelsRoot(): string {
+/** The folder on the SSD where models live unless the person chose memory. */
+function diskRoot(): string {
   return path.join(dataRoot(), "open-models");
+}
+
+/**
+ * Where the open model is downloaded to (Zach, Dec 22: "I want an option to [download] into RAM, no SSD", "if you don't have
+ * a big space, you just download it from the cloud and then run it and then next time" again). Settings > AI model,
+ * or NEUROCLAW_MODEL_STORE:
+ *   auto (default)  the SSD; when it has no room for the model, memory
+ *   ssd             the SSD only
+ *   ram             memory only: nothing of the model is written to the SSD
+ * A model in memory is thrown away when the app closes and downloaded again next time. It has to fit beside the
+ * running model; when it does not, the download is refused with the reason (kimi-get.ts).
+ */
+export type ModelStore = "auto" | "ssd" | "ram";
+export function modelStore(env: NodeJS.ProcessEnv = process.env): ModelStore {
+  const known = (v: unknown): v is ModelStore => v === "ram" || v === "ssd" || v === "auto";
+  const v = (env.NEUROCLAW_MODEL_STORE ?? "").trim().toLowerCase();
+  if (known(v)) return v;
+  try {
+    const s = JSON.parse(readFileSync(configFile("settings.json").read, "utf8")) as { model?: { store?: unknown } };
+    return known(s.model?.store) ? s.model.store : "auto";
+  } catch { return "auto"; }
+}
+
+/** The models folder in memory (one per user). */
+export function ramRoot(): string {
+  return path.join(RAM_DISK, `neuroclaw-${process.getuid?.() ?? 0}`, "open-models");
+}
+
+export function modelsRoot(): string {
+  return modelStore() === "ram" ? ramRoot() : diskRoot();
 }
 
 /** Kimi K3.1 Pro, written by `bun scripts/open-model.mjs kimi` (kimi-convert.ts). */
@@ -236,12 +271,31 @@ export function replyTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   if (raw !== undefined && raw !== "" && Number.isFinite(n) && n >= 0) return n;
   return 5 * 60_000;
 }
+/** What the rest of a turn (the mesh before the reply, saving after it) is given out of the reply's time. */
+const TURN_REST_MS = 15_000;
+/**
+ * The time left for the reply a person is waiting for: the limit counts from when they sent the message, so waiting
+ * for the model to load and for other work is part of it. Undefined when nobody is waiting or there is no limit.
+ */
+export function personTimeLeft(): number | undefined {
+  const all = replyTimeoutMs();
+  if (!personWaiting() || !all) return undefined;
+  return Math.max(1000, all - Math.min(TURN_REST_MS, all / 10) - personWaitedMs());
+}
 const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => {
   const ms = typeof deadlineMs === "number" ? deadlineMs : replyTimeoutMs();
   return ms > 0 ? { deadline: Date.now() + ms } : {};
 };
 
 type ChatOptions = { paceMs?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+
+/** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
+interface Job {
+  person: boolean; stops: boolean; restarts: number; id: number; aside: boolean;
+  start: (id: number) => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: Error) => void;
+}
+/** How many times background work steps aside for a person before it is left to finish. */
+const MAX_RESTARTS = 5;
 
 /** One AI writing right now, for one thinking shape per AI. */
 export interface AiActivity { ai: string; pieces: number; ms: number; together: number }
@@ -262,7 +316,48 @@ export class OpenBrain {
   private status: BrainStatus;
   private preparing: Promise<boolean> | null = null;
   /** One reply at a time: the model has one cache and one set of threads. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly jobs: Job[] = [];
+  private running: Job | null = null;
+
+  /**
+   * Work for the model's thread, one at a time. A person waiting for an answer goes first: ahead of everything
+   * queued, and background work already running steps aside (it is told to stop, then starts again from its
+   * beginning once no person is waiting, at most MAX_RESTARTS times so it does finish in the end).
+   */
+  private enqueue<T>(start: (id: number) => Promise<T>, o: { stops?: boolean; background?: boolean } = {}): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const job: Job = { person: !o.background && personWaiting(), stops: o.stops === true, restarts: 0, id: 0, aside: false, start: start as Job["start"], resolve: resolve as Job["resolve"], reject };
+      this.jobs.push(job);
+      const now = this.running;
+      if (job.person && now && !now.person && now.stops && !now.aside && now.restarts < MAX_RESTARTS) {
+        now.aside = true;
+        Atomics.store(this.cancel, 0, now.id);
+      }
+      this.next();
+    });
+  }
+
+  private next(): void {
+    if (this.running || !this.jobs.length) return;
+    const first = this.jobs.findIndex((j) => j.person);
+    const job = this.jobs.splice(Math.max(0, first), 1)[0];
+    this.running = job;
+    job.aside = false;
+    job.id = this.nextId;
+    const again = (): boolean => {
+      if (!job.aside) return false;
+      job.restarts++;
+      this.jobs.unshift(job);
+      return true;
+    };
+    let p: Promise<unknown>;
+    try { p = job.start(job.id); } catch (err) { p = Promise.reject(err as Error); }
+    p.then(
+      // one that finished before it noticed it was told to stop is simply done
+      (v) => { if ((v as { stoppedBy?: string } | null)?.stoppedBy !== "stopped" || !again()) job.resolve(v); },
+      (err) => { if (!again()) job.reject(err as Error); },
+    ).finally(() => { this.running = null; this.next(); });
+  }
 
   private choice: ReturnType<typeof chosenModel>;
   /** Why the model answering is not the one chosen (Kimi chosen, but its layers do not run yet). */
@@ -343,7 +438,7 @@ export class OpenBrain {
           if (!allow) throw new Error("Kimi is not here yet (run: bun scripts/open-model.mjs get)");
           this.status = { state: "downloading", model: choice.id, detail: "getting Kimi from GitHub" };
           const { getBestKimi } = await import("./kimi-get.js");
-          const got = await getBestKimi(modelsRoot(), { log: (s) => { this.status.detail = s; log(s); } });
+          const got = await getBestKimi(modelsRoot(), { ramRoot: modelStore() === "auto" ? ramRoot() : undefined, log: (s) => { this.status.detail = s; log(s); } });
           this.choice = choice = { id: got.model, dir: got.dir, entry: null };
         } else if (choice.id === SMALL_KIMI && !smallKimiReady()) {
           const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
@@ -374,6 +469,11 @@ export class OpenBrain {
           await this.call({ type: "convert", gguf, dir: choice.dir, source }, log);
           rmSync(gguf, { force: true });
         }
+        if (inRam(choice.dir)) {
+          // In memory only for this run: the memory is given back when the app closes.
+          const dir = choice.dir;
+          process.once("exit", () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* the restart clears it */ } });
+        }
         this.status = { state: "loading", model: choice.id, detail: "loading the weights" };
         log(this.status.detail);
         const threads = Number(process.env.NEUROCLAW_OPEN_MODEL_THREADS) || undefined;
@@ -399,6 +499,15 @@ export class OpenBrain {
     return this.preparing;
   }
 
+  /** Wait while the model's weights are being read (not while it downloads), at most `ms`. True when it is ready. */
+  async whenLoaded(ms: number): Promise<boolean> {
+    if (this.ready || this.status.state !== "loading" || !this.preparing) return this.ready;
+    let t: NodeJS.Timeout | undefined;
+    await Promise.race([this.preparing, new Promise((r) => { t = setTimeout(r, ms); })]);
+    clearTimeout(t);
+    return this.ready;
+  }
+
   /** A reply to the conversation. Throws if the model is not ready. */
   chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
@@ -410,19 +519,19 @@ export class OpenBrain {
       });
     }
     const { onText, deadlineMs, ...rest } = options;
-    const run = () => {
-      const id = this.nextId;
+    // The time a person's reply may take includes waiting its turn; background work is timed from when it starts.
+    const due = personWaiting() ? withDeadline(deadlineMs) : null;
+    const run = (id: number) => {
       this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
       return this.call<ChatResult>({
         type: "chat",
         turns,
         // the clock starts when the reply starts, not while it waits its turn behind another
-        options: { ...rest, ...withDeadline(deadlineMs) },
+        options: { ...rest, ...(due ?? withDeadline(deadlineMs)) },
       }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => this.writing.delete(id));
     };
-    const p = this.queue.then(run, run);
-    this.queue = p.catch(() => undefined);
-    return p;
+    // A reply whose words are already being shown is not started again.
+    return this.enqueue(run, { stops: !onText });
   }
 
   /** Who is writing right now: one entry per AI (hive agent, or "chat" for an ordinary turn). */
@@ -435,9 +544,7 @@ export class OpenBrain {
     if (this.drainSet) return;
     this.drainSet = true;
     const go = () => {
-      const run = () => this.drain();
-      const p = this.queue.then(run, run);
-      this.queue = p.catch(() => undefined);
+      void this.enqueue(() => this.drain()).catch(() => undefined);
     };
     if (wait > 0) { const t = setTimeout(go, wait); t.unref?.(); } else go();
   }
@@ -479,9 +586,8 @@ export class OpenBrain {
   makeNetSkill(name: string, notes: string[], about = "", onLog?: (t: string) => void): Promise<NetSkillResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const run = () => this.call<NetSkillResult>({ type: "netskill-make", name, about, notes }, onLog);
-    const p = this.queue.then(run, run);
-    this.queue = p.catch(() => undefined);
-    return p;
+    // Never the person's own work, even when their message is what set it off.
+    return this.enqueue(run, { stops: true, background: true });
   }
 
   /**
@@ -492,9 +598,7 @@ export class OpenBrain {
   researchCheck(question: string): Promise<{ p: number; fire: boolean } | null> {
     if (!this.ready || !researchSkillOn()) return Promise.resolve(null);
     const run = () => this.call<{ p: number; fire: boolean } | null>({ type: "research-check", question });
-    const p = this.queue.then(run, run);
-    this.queue = p.catch(() => undefined);
-    return p;
+    return this.enqueue(run);
   }
 
   /**
@@ -504,9 +608,7 @@ export class OpenBrain {
   featureTools(text: string, names: string[]): Promise<{ woke: string[]; tools: string[] } | null> {
     if (!this.ready) return Promise.resolve(null);
     const run = () => this.call<{ woke: string[]; tools: string[] } | null>({ type: "feature-tools", text, names });
-    const p = this.queue.then(run, run);
-    this.queue = p.catch(() => undefined);
-    return p;
+    return this.enqueue(run);
   }
 
   /** A tool the AI made grows a feature skill of its own. */

@@ -13,7 +13,7 @@ AI assistant is helping you).
 
 1. **Read the ground rules.** This project has a strict **no-third-party-runtime-
    dependency** policy: the shipped code must not pull in third-party runtime
-   libraries. `npm run check:third-party` enforces it, and changes to
+   libraries. `bun run check:third-party` enforces it, and changes to
    `.third-party-allowlist.json` are owner-only (see `.github/CODEOWNERS`). If
    your idea seems to need a new dependency, open an issue to discuss it first.
 2. **Respect the code of conduct.** We expect everyone to follow
@@ -44,15 +44,14 @@ If your idea overlaps, comment on the existing one instead of opening a duplicat
    (e.g., `fix/chat-scroll`, `feat/skill-loader`).
 2. Set up the project:
    ```bash
-   npm install        # dev tooling only (TypeScript, vitest) — no runtime deps
-   npm run setup
+   bun run setup      # dev tooling only (TypeScript, vitest) and the AI, Kimi — no runtime deps, no npm
    ```
 3. Make your change. Keep commits focused; write messages that explain *why*,
    not just *what*.
 4. Verify before pushing:
    ```bash
-   npm run lint       # third-party check + no-browser check + type check
-   npm run test       # smoke, platform, training, model-change, integration, installer tests
+   bun run lint       # third-party check + no-browser check + type check
+   bun run test       # smoke, platform, training, model-change, integration, installer tests
    ```
 5. Open a pull request against `main`. Fill in the template, link any related
    issues (`Fixes #123`), and describe how you tested user-facing changes.
@@ -66,9 +65,9 @@ about you. Small, reviewable PRs merge faster than big ones.
 
 - **Node ≥ 20**, ES modules throughout (`"type": "module"`). Python is used for
   training (`requirements.txt`) and lives under `training/` and `tests/`.
-- The dev server is `npm run dev`; the app entry points are listed in
+- The dev server is `bun run dev`; the app entry points are listed in
   `package.json` scripts (`app`, `chat`, `workbench`, `server`, …).
-- Git hooks are installed by `npm run prepare` (from `.githooks/`); they run the
+- Git hooks are installed by `bun run prepare` (from `.githooks/`); they run the
   third-party guard automatically. Don't disable them to get a commit through —
   fix the cause or open an issue.
 - Generated artifacts (`generated/`, `dist/`) should not be committed by hand.

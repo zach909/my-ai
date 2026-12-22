@@ -114,7 +114,7 @@ If a step cannot be undone (a file you cannot delete), it says which one and doe
 
 ## If you develop NeuroClaw from a checkout
 
-While it is on, the service holds port 7861, so `npm run dev` will fail with "address in use". Run `node scripts/ai-os.mjs disable` first.
+While it is on, the service holds port 7861, so `bun run dev` will fail with "address in use". Run `node scripts/ai-os.mjs disable` first.
 
 ## What has and has not been verified
 

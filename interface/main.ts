@@ -12,6 +12,7 @@ import { SystemAccess } from "./system-access.js";
 import { CapabilitiesRegistry } from "./capabilities.js";
 import { CLI } from "./cli.js";
 import { NeuroclawRunner } from "./runner.js";
+import { runForPerson } from "../models && skills/core/ai-lane.js";
 import { WebServer } from "./web-server.js";
 import { splitWish } from "../models && skills/core/split-chat.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
@@ -199,7 +200,7 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
   if (needsEngine) {
     const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
     const runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
-    engine = { act: (m, turn) => runner.generate(m, undefined, undefined, undefined, undefined, undefined, undefined, turn), text: (m) => runner.generateText(m) };
+    engine = { act: (m, turn) => runForPerson(() => runner.generate(m, undefined, undefined, undefined, undefined, undefined, undefined, turn)), text: (m) => runner.generateText(m) };
     plugins = pluginAccessFrom(pluginRegistry);
     // The open model writes the replies, here exactly as in the window. This path never loaded it unless the agent tool
     // harness was on, so the terminal interface (what `npm run app` falls back to with no window) always answered from
@@ -243,7 +244,7 @@ async function startChat(): Promise<number> {
   // `npm run app` with no window and no terminal either (a desktop entry on a machine with no display): there is no one
   // to chat with, so say so instead of starting the engine to read an empty stdin. Piped input started by hand still works.
   if (!process.stdin.isTTY && process.env.NEUROCLAW_TERMINAL_FALLBACK === '1') {
-    process.stderr.write('The terminal interface needs a terminal: run `npm run chat` in one.\n');
+    process.stderr.write('The terminal interface needs a terminal: run `bun run chat` in one.\n');
     return 1;
   }
   // Starting the engine prints a lot; in a terminal it goes to the chat's log file, not over the chat.
@@ -304,6 +305,7 @@ async function startChat(): Promise<number> {
         if (task) return { text: task.text };
       } catch { /* never fail the chat for it */ }
       const text = await runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: splitWish(message) });
+      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText }));
       const run = runner.lastToolRun();
       const chat = run?.chat;
       return { text, texting: chat && (chat.reactions.length || chat.replyTo !== null || chat.messages.length || chat.ideas.length) ? chat : null };
@@ -347,7 +349,7 @@ if (isEntryPoint()) {
           console.error(
             `Failed to start web backend: port ${port} is already in use.\n` +
             `This usually means another Neuroclaw backend is already running -- ` +
-            `check for an existing 'npm run dev' or 'npm run RSI' in another ` +
+            `check for an existing 'bun run dev' or 'bun run RSI' in another ` +
             `terminal, or pass a different port: node dist/interface/main.js web <port>.`
           );
         } else {

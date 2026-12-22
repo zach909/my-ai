@@ -19,7 +19,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const SRC = path.join(ROOT, 'browser-extension');
 
 export const EXTENSION_FILES = [
-  'manifest.json', 'background.js', 'connection.js', 'app.html', 'app.js', 'options.html', 'options.js', 'sidepanel.html', 'sidepanel.js',
+  'manifest.json', 'background.js', 'connection.js', 'app.html', 'app.js', 'options.html', 'options.js', 'sidepanel.html', 'sidepanel.js', 'sidepanel.css',
+  'page.js', 'tools.js', 'safety.js', 'schedule.js', 'gif.js', 'csv.js',
   'popup.html', 'popup.js', 'ideas.json', 'ambient.css', 'ambient.js',
   'icons/icon-16.png', 'icons/icon-32.png', 'icons/icon-48.png', 'icons/icon-128.png',
 ];

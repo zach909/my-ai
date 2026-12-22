@@ -9,7 +9,7 @@ It is **off by default** (AGENTS.md: anything that might make the AI worse waits
 to help). Turn it on with:
 
 ```
-NEUROCLAW_AGENT_TOOLS=1 npm run app
+NEUROCLAW_AGENT_TOOLS=1 bun run app
 ```
 
 With it on, and once the open model is loaded:
@@ -288,3 +288,16 @@ optional step of the runner and brain loop chains (`plugin_manager/loop.ts`) lea
 turns with a verdict count (a turn that threw or wrote nothing, or a reply the owner rated with a 👍, ❤️ or 👎 reaction
 on the newest reply), so a step is never dropped just for being slow. Steps the owner switched off stay off, and the
 step that writes the reply always runs.
+
+## The browser (NeuroClaw's browser extension)
+
+While the extension is connected (its side panel, *Stay connected* on), the harness also gets the browser tools:
+`read_page`, `page_text`, `find`, `click`, `type`, `press_key`, `scroll`, `select_option`, `fill_form`, `upload_file`,
+`navigate`, `wait`, `wait_for_person`, `screenshot`, `list_tabs`, `open_tab`, `switch_tab`, `close_tab`,
+`extract_table`, `extract_links`, `inspect_dom`, `console_logs`, `network_requests`, `set_viewport`, `compare_design`,
+`record_gif`, and `save_data`. Their permission is `browse`, allowed by the built-in rules because the extension asks
+the person itself (their approval mode and site list in the side panel); a `deny` rule here still wins. Page text
+reaches the model inside `<page_content>` marked as data. `NEUROCLAW_BROWSER_TOOLS=0` keeps them out of chat and the
+workbench. Browser jobs from the side panel (`POST /api/browser/run`) run the same loop with only these tools and the
+task list and memory. Code: `interface/workbench/browser-bridge.ts`, `interface/browser-routes.ts`; the extension's
+side in `browser-extension/` (README there).
