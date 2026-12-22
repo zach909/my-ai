@@ -83,50 +83,6 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       return;
     }
     if (msg.type === "chat") {
-      const id = msg.id!;
-      const o = (msg.options ?? {}) as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
-      // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
-      const remember = o.incognito !== true;
-      delete o.incognito;
-      // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
-      // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
-      // below (the same answers); the thinking skill still takes this path, where its two passes are written.
-      if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn())) {
-        const t0 = Date.now(), dec = new TextDecoder();
-        let chunks = 0;
-        const zk = openZipKimi(model, modelDir);
-        const prompt = chatBytes(flattenToolTurns(withEditRules(msg.turns as ChatTurn[])));
-        const ro = {
-          maxBytes: (o.maxTokens ?? 300) * 4,
-          temperature: o.temperature,
-          stop: [CHAT_END],
-          onBytes: (b: Uint8Array) => { chunks++; parentPort!.postMessage({ type: "text", id, text: dec.decode(b, { stream: true }) }); },
-          shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
-          // The loop skill (loop-skill.ts, NEUROCLAW_LOOP_SKILL=on): a learned neuron on Kimi's state says when the reply is done.
-          loop: loopFor(modelDir),
-        };
-        // The thinking skill (kimi-thinking.ts, NEUROCLAW_KIMI_THINK=on): a hidden thinking pass, then the answer.
-        let thoughts: string | undefined;
-        const loop = ro.loop;
-        let out: Uint8Array;
-        if (thinkingOn()) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
-        else out = zk.reply(prompt, ro);
-        const text = new TextDecoder().decode(out);
-        parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
-        if (remember) rememberAfterChat(msg.turns as ChatTurn[], finish(text));
-        return;
-      }
-      const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
-      const turns = withEditRules(msg.turns as ChatTurn[]);
-      const ids = own ? own.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think });
-      const result = model.generate(ids, {
-        ...o,
-        loop: loopFor(modelDir),
-        onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
-        shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
-      });
-      parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
-      if (remember) rememberAfterChat(msg.turns as ChatTurn[], finish(result.text));
       chatOne(msg.id!, msg.turns as ChatTurn[], (msg.options ?? {}) as Record<string, unknown>);
       return;
     }
@@ -184,9 +140,19 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     }
     if (msg.type === "netskill-make") {
       const lines: string[] = [];
-      const r = makeSkillFromNotes(model, modelDir, { name: msg.name as string, about: msg.about as string | undefined, notes: msg.notes as string[] }, {
+      // It can take an hour on a slow computer: it steps aside when a person writes (open-brain.ts enqueue).
+      const kimi = (model as unknown) instanceof KimiLinearModel ? (model as unknown as KimiLinearModel) : null;
+      if (kimi) kimi.stopAsked = () => Atomics.load(cancel, 0) === msg.id;
+      let r: ReturnType<typeof makeSkillFromNotes>;
+      try {
+      r = makeSkillFromNotes(model, modelDir, { name: msg.name as string, about: msg.about as string | undefined, notes: msg.notes as string[] }, {
         log: (line) => { lines.push(line); parentPort!.postMessage({ type: "text", id: msg.id, text: line + "\n" }); },
       });
+      } catch (err) {
+        attachNetSkills(model, modelDir); // the unfinished skill goes, the ones on disk stay
+        model.resetCache();
+        throw err;
+      } finally { if (kimi) kimi.stopAsked = null; }
       parentPort!.postMessage({ type: "done", id: msg.id, result: { installed: r.kept, baseLoss: r.baseLoss, finalLoss: r.finalLoss, rounds: r.rounds, questions: r.questions, log: lines, skills: listNetSkills(modelDir).map((s) => s.info) } });
       return;
     }
@@ -203,8 +169,10 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
   delete o.incognito;
-  // Kimi hears bytes and answers in bytes through its translator (zip-translator.ts), part of Kimi.
-  if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
+  // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
+  // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
+  // below (the same answers); the thinking skill still takes this path, where its two passes are written.
+  if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn())) {
     const t0 = Date.now(), dec = new TextDecoder();
     let chunks = 0;
     const zk = openZipKimi(model, modelDir);

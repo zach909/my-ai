@@ -109,6 +109,7 @@ import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config
 import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice, WAKE_KINDS, type WakeHook } from './workbench/wake-hooks.js';
+import { runForPerson } from '../models && skills/core/ai-lane.js';
 import { openBrain, parallelAiOn, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
@@ -3584,10 +3585,10 @@ export class WebServer {
       fromThisMachine: r => this.isFromThisMachine(r),
       setupCodeOk: code => this.remoteAccess.checkSetupCode(code),
       onSetup: () => { this.setupOnly = false; },
-      chat: message => this.runner.generate(message),
+      chat: message => runForPerson(() => this.runner.generate(message)),
       // Text only, never a tool: see NeuroclawRunner.generateText().
       text: message => this.whileAgentLives(() => this.runner.generateText(message)),
-      act: (message, turn) => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn)),
+      act: (message, turn) => runForPerson(() => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn))),
       running: () => this.runner.getStatus().running,
       uptime: () => this.runner.getStatus().uptime,
       // A getter, not a value: the store throws for a visitor who is not logged in,
@@ -5652,7 +5653,7 @@ export class WebServer {
             const turns = Array.isArray(body?.history)
               ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
               : [];
-            const response = await this.runner.generateIncognito(message, turns);
+            const response = await runForPerson(() => this.runner.generateIncognito(message, turns));
             this.sendJson(res, { response, incognito: true, timestamp: Date.now() });
           } catch (err) {
             const status = (err as { status?: number }).status === 503 ? 503 : 500;
@@ -5691,12 +5692,12 @@ export class WebServer {
           if (typeof message === 'string') {
             try {
               const { getNeuroclawSystem } = await import('../src/index.js');
-              taskTurn = await (await getNeuroclawSystem()).taskTurn(message);
+              taskTurn = await runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message));
             } catch { taskTurn = null; /* never fail the chat for it */ }
           }
           // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-          response = taskTurn ? taskTurn.text : await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
-            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } });
+          response = taskTurn ? taskTurn.text : await runForPerson(() => this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } }));
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
           throw err;
@@ -6204,7 +6205,7 @@ export class WebServer {
         const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
         let response: Awaited<ReturnType<typeof bot.processMessage>>;
         try {
-          response = await bot.processMessage(message);
+          response = await runForPerson(() => bot.processMessage(message));
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
           throw err;
