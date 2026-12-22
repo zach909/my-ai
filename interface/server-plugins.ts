@@ -33,6 +33,7 @@ import { handleCommonsRoutes, type CommonsContext } from './commons-routes.js';
 import { handleWorkbenchRoutes, isSharePath, isWorkbenchRoute } from './workbench/routes.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { handleEditorRoutes, isEditorRoute } from './editor-routes.js';
+import { handleBrowserRoutes, isBrowserRoute } from './browser-routes.js';
 import { handleLabRoutes, isLabRoute } from './lab-routes.js';
 import { handlePrivateLibraryRoutes, isPrivateLibraryRoute } from './private-library-routes.js';
 import { getAccounts, USER_COOKIE } from '../models && skills/core/accounts.js';
@@ -312,6 +313,18 @@ const workbench: Plugin = {
   stop: () => { workbenchService.close(); },
 };
 
+/** The browser extension's AI: jobs in the person's browser, and the bridge the extension polls (browser-routes.ts). */
+const browser: Plugin = {
+  id: 'browser-routes',
+  description: 'The browser extension: your AI reads and works in your browser, with approvals in the extension\'s side panel.',
+  order: 95,
+  routes: [{
+    match: (p) => isBrowserRoute(p),
+    handle: (c) => handleBrowserRoutes({ ...base(c), url: c.url, workbench: () => workbenchService.get() }),
+  }],
+  start: () => undefined,
+};
+
 const editor: Plugin = {
   id: 'editor-routes',
   description: 'The editor: open, change and double-check the text files the agent can edit, with a diff and a read-back after every save.',
@@ -409,6 +422,8 @@ export function fileEnabledStore(override?: string): PluginEnabledStore {
 /** The server's plugin host, with every route plugin registered and not yet started. */
 export function createServerHost(store: PluginEnabledStore = fileEnabledStore(), log?: (m: string) => void): PluginHost<ServerRouteContext> {
   const host = new PluginHost<ServerRouteContext>(store, log);
+  for (const p of [listPlugin(host), platform, accounts, hosted, corona, memoryTopics, promptMemory, safety, weights, selfDebug, agent, commons, workbench, editor, lab]) host.register(p);
+  host.register(browser);
   for (const p of [listPlugin(host), platform, accounts, hosted, corona, memoryTopics, promptMemory, safety, weights, selfDebug, agent, privateLibrary, commons, workbench, editor, lab]) host.register(p);
   return host;
 }
