@@ -37,6 +37,9 @@ async function press(pg, key, modifiers = 0) {
 async function typeKeys(pg, text) { for (const ch of text) await press(pg, ch); }
 
 async function centre(pg, selector) {
+  // The chat scrolls smoothly, so the spot is read once the page has stopped moving: a person taps what they see, not
+  // where it was when the scroll began. Matters as soon as a reply is tall enough for the chat to scroll.
+  await pg.eval(`(async () => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return; e.scrollIntoView({block:'center'}); let last = NaN, still = 0; for (let i = 0; i < 120 && still < 5; i++) { await new Promise((r) => requestAnimationFrame(r)); const y = e.getBoundingClientRect().y; still = Math.abs(y - last) < 0.5 ? still + 1 : 0; last = y; } })()`);
   const box = await pg.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2, w:r.width, h:r.height}; })()`);
   if (!box) throw new Error(`no element for ${selector}`);
   return box;

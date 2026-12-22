@@ -940,13 +940,17 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   }
 
   private prefill(prompt: number[]): { logits: Float32Array; reused: number } {
-    // KDA keeps a running state, so a changed history means starting again
+    // KDA keeps a running state, so there a changed history means starting again
     // (from the memory snapshot, when there is one); the same history plus
     // more pieces carries on.
     const base = this.memory?.ids ?? [];
     const ids = base.length ? [...base, ...prompt] : prompt;
     let same = 0;
     while (same < this.cached.length && same < ids.length - 1 && this.cached[same] === ids[same]) same++;
+    // MLA layers keep one row per piece, so a model of only those (Moonlight) keeps the pieces that still match, and
+    // only what differs is read again: agents splitting one chat share the start of their conversations.
+    const rowsOnly = this.layers.every((L) => L.attn.kind === "mla");
+    if ((same < this.cached.length && !rowsOnly) || same < base.length) { this.restoreMemory(); same = base.length; }
     const open = this.openingLength(ids);
     if (same < this.cached.length || same < base.length) {
       if (open && open > base.length && this.restoreOpening(ids.slice(0, open))) same = open;

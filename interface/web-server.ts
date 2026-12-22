@@ -72,6 +72,7 @@ import { SHARING_PAGE } from './sharing-page.js';
 import { HIVE_PAGE } from './hive-page.js';
 import { LEARN_TASK_PAGE } from './learn-task-page.js';
 import { hiveAgentsOverview } from '../models && skills/core/project-hive.js';
+import { splitAgentsNow, splitWish, type SplitResult } from '../models && skills/core/split-chat.js';
 import { COMMONS_PAGE } from './commons-page.js';
 import { EDITOR_PAGE } from './editor-page.js';
 import { WEIGHTS_PAGE } from './weights-page.js';
@@ -684,6 +685,8 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
   @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
   /* Auto routing: Auto picks effort, where to answer and how much of the network runs; Instant answers fast; Optimize tidies the prompt. */
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
+  .split-agents summary { cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
+  .split-agents .split-out { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 8px; padding: 10px 14px; border-radius: 18px; background: rgba(244,244,244,.07); }
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
@@ -870,6 +873,7 @@ ${HARNESS_BAR_HTML}
     <label class="route-opt" for="route-auto" title="Auto: for each message it picks how hard to try, whether to answer on this device or a bigger computer, and how much of its network to run."><input type="checkbox" id="route-auto" checked><span>Auto</span></label>
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
     <label class="route-opt" for="route-optimize" title="Optimize prompt: tidy the message before it is sent (filler and repeats out, nothing added). Not used with Instant."><input type="checkbox" id="route-optimize"><span>Optimize prompt</span></label>
+    <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
   </span>
   <button id="send-btn">Send</button>
 </div>
@@ -932,6 +936,7 @@ ${PACE_CLIENT_JS}
   const routeAutoEl = document.getElementById('route-auto');
   const routeInstantEl = document.getElementById('route-instant');
   const routeOptimizeEl = document.getElementById('route-optimize');
+  const routeSplitEl = document.getElementById('route-split');
   function loadRoute(el, key, fallback) {
     let v = fallback;
     try { const saved = localStorage.getItem(key); if (saved === '1' || saved === '0') v = saved === '1'; } catch (e) { /* storage may be blocked */ }
@@ -943,6 +948,7 @@ ${PACE_CLIENT_JS}
     if (routeInstantEl.checked) routeAutoEl.checked = true;
     routeAutoEl.disabled = routeInstantEl.checked;
     routeOptimizeEl.disabled = routeInstantEl.checked;
+    routeSplitEl.disabled = routeInstantEl.checked;
     // With Auto on the AI picks how often to ask, so the slider is not used.
     questionsEl.disabled = routeAutoEl.checked;
     document.getElementById('questions-wrap').style.opacity = routeAutoEl.checked ? '0.4' : '';
@@ -959,6 +965,7 @@ ${PACE_CLIENT_JS}
   loadRoute(routeAutoEl, 'nc-route-auto', true);
   loadRoute(routeInstantEl, 'nc-route-instant', false);
   loadRoute(routeOptimizeEl, 'nc-route-optimize', false);
+  loadRoute(routeSplitEl, 'nc-route-split', false);
   showRoute();
   const clearBtn = document.getElementById('clear-btn');
   const statusDot = document.getElementById('status-dot');
@@ -993,6 +1000,39 @@ ${PACE_CLIENT_JS}
     dd.textContent = String(value);
     dl.appendChild(dt);
     dl.appendChild(dd);
+  }
+
+  /** Which agents a reply was split between: each one's part, how it went, and what it wrote (closed until opened). */
+  function splitPanel(s) {
+    const wrap = document.createElement('div');
+    wrap.className = 'split-agents';
+    const h = document.createElement('h4');
+    h.textContent = 'Split between ' + s.parts.length + ' agents';
+    wrap.appendChild(h);
+    s.parts.forEach((p) => {
+      const item = document.createElement('details');
+      const sum = document.createElement('summary');
+      const took = p.ms >= 10000 ? Math.round(p.ms / 1000) + ' s' : (p.ms / 1000).toFixed(1) + ' s';
+      sum.textContent = p.name + ': ' + p.task + ' (' + (p.status === 'done' ? took + (p.cut ? ', cut short' : '') : p.status === 'failed' ? 'failed' : 'not started') + ')';
+      item.appendChild(sum);
+      const body = document.createElement('div');
+      body.className = 'split-out';
+      body.textContent = p.status === 'done' ? p.text : (p.why || '');
+      item.appendChild(body);
+      if (p.tools && p.tools.length) { const t = document.createElement('div'); t.className = 'none'; t.textContent = 'Tools: ' + p.tools.join(', '); item.appendChild(t); }
+      wrap.appendChild(item);
+    });
+    if (s.notes && s.notes.length) {
+      const item = document.createElement('details');
+      const sum = document.createElement('summary');
+      sum.textContent = 'What they told each other (' + s.notes.length + ')';
+      item.appendChild(sum);
+      const ul = document.createElement('ul');
+      s.notes.forEach((n) => { const li = document.createElement('li'); li.textContent = n.from + (n.to === '*' ? '' : ' to ' + n.to) + ': ' + n.text; ul.appendChild(li); });
+      item.appendChild(ul);
+      wrap.appendChild(item);
+    }
+    return wrap;
   }
 
   /**
@@ -1040,6 +1080,7 @@ ${PACE_CLIENT_JS}
       row(dl, 'AI size', p.canShrink ? p.islandsAvg + ' of ' + p.islandsFull + ' islands a piece' : 'whole (this model has no islands to leave out)');
     }
     if (dl.children.length) box.appendChild(dl);
+    if (d.split && d.split.parts) box.appendChild(splitPanel(d.split));
 
     const skills = document.createElement('div');
     const sh = document.createElement('h4');
@@ -1444,6 +1485,8 @@ ${PACE_CLIENT_JS}
     } else if (hasButtons) ncButtons.render(content, proseWithButtons, (prompt) => sendMessage(prompt));
     else if (!hasVisual && type === 'user') { content.className = 'nc-body'; ncChat.linkify(content, text); }
     else if (!hasVisual && type === 'ai' && ncChat.hasLink(text)) ncChat.linkify(content, text);
+    // The reply's own line breaks are kept: without them code, lists and the parts of a split run into one line.
+    if (type === 'ai') content.style.whiteSpace = 'pre-wrap';
     div.appendChild(content);
     if (hasVisual) ncVisuals.attach(div, text);
     div.ncText = () => current;
@@ -1731,6 +1774,7 @@ ${PACE_CLIENT_JS}
           auto: routeAutoEl.checked,
           instant: routeInstantEl.checked,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
+          split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
           attachments,
           history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})),
@@ -5329,7 +5373,8 @@ export class WebServer {
     // GET /api/hive-agents — one entry per agent on a hive team, for the background:
     // each gets its own sphere and shoggoth. Names and whether the hive is working, nothing more.
     if (pathname === '/api/hive-agents' && method === 'GET') {
-      this.sendJson(res, { agents: hiveAgentsOverview() });
+      // Agents a chat is split between right now (core/split-chat.ts) are drawn the same way while they work.
+      this.sendJson(res, { agents: [...hiveAgentsOverview(), ...splitAgentsNow().map(a => ({ ...a, projectId: 'chat', working: true }))] });
       return;
     }
 
@@ -5571,7 +5616,7 @@ export class WebServer {
       let clockRun: number | undefined; let clockOk = false;
       try {
         const body = await this.parseBody(req) as
-          { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+          { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
         // A visual panel on the page reports something: the turn is built here from the validated event, not
         // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
         // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
@@ -5585,6 +5630,10 @@ export class WebServer {
         let message = visualEvent
           ? visualEventMessage(visualEvent)
           : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
+        // Several agents on this message (core/split-chat.ts): asked for in words, or the Split switch is on and it holds
+        // several asks. Read from the typed words only, so an attached file cannot ask for it.
+        const split = !visualEvent && typeof message === 'string' ? splitWish(message, body?.split === true) : null;
+        let splitRun: SplitResult | undefined;
         // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
         // their names and sizes, ride in this turn.
         if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
@@ -5655,6 +5704,9 @@ export class WebServer {
             } catch { taskTurn = null; /* never fail the chat for it */ }
           }
           // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
+          response = taskTurn ? taskTurn.text : await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
+            split ? { split, onSplit: (r) => { splitRun = r; } } : undefined);
           response = taskTurn ? taskTurn.text : await runForPerson(() => this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
             { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } }));
         } catch (err) {
@@ -5674,6 +5726,8 @@ export class WebServer {
         } catch { /* the details are not the answer; never fail the reply for them */ }
         // The routing decision rides in the same panel as the rest of "how this answer was built".
         if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
+        // Which agents did what, for the same panel.
+        if (splitRun) details = { ...(details && typeof details === 'object' ? details as object : {}), split: { ...splitRun, text: undefined, parts: splitRun.parts.map(p => ({ ...p, text: p.text.slice(0, 4000) })) } };
         // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
         const paceNow = this.runner.lastPace();
         const pace = paceNow && paceNow !== paceBefore ? paceNow : null;

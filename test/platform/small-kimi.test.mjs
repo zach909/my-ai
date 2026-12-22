@@ -226,6 +226,13 @@ test("the small Kimi's runner gives the same scores as Moonshot's float forward 
     const ids2 = [...ids];
     for (let i = 0; i < g.newTokens; i++) { const l = model.logitsAfter(ids2); ids2.push(argmax(l)); }
     assert.equal(g.text, model.pieces.decode(ids2.slice(ids.length).filter((id) => id < 290)).slice(0, g.text.length));
+    // another conversation with the same start keeps that start and writes what it writes from blank
+    const other = [...ids.slice(0, ids.length - 2), ids[0], ids[1], ids[2]];
+    model.generate(ids, { maxTokens: 4, temperature: 0 });
+    const second = model.generate(other, { maxTokens: 6, temperature: 0 });
+    assert.ok(second.reusedTokens >= ids.length - 2, `reused ${second.reusedTokens}`);
+    const blank = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    try { const f = blank.generate(other, { maxTokens: 6, temperature: 0 }); assert.equal(f.reusedTokens, 0); assert.equal(second.text, f.text); } finally { blank.close(); }
   } finally { model.close(); }
 });
 

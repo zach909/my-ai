@@ -73,6 +73,10 @@ export interface GenerateOptions {
      * answers. The returned string is the reply; the pieces are only a preview.
      */
     onText: (text: string) => void;
+    /** A person's message that may be split between several agents (core/split-chat.ts splitWish). Left out: never split. */
+    split: import("./core/split-chat.js").SplitWish;
+    /** Called when the reply came from several agents, with each one's part. */
+    onSplit: (r: import("./core/split-chat.js").SplitResult) => void;
 }
 /** What generate() says when OneBrain wrote nothing. */
 export declare const ONE_BRAIN_SILENT_REPLY = "one brain has nothing trained to say here yet.";
@@ -183,6 +187,9 @@ export declare class NeuroclawLLM {
     lastToolRun: import("../interface/workbench/tool-loop.js").LoopResult | null;
     toolLoop: ((req: { system: string; history: import("./core/open-model/chat-format.js").ChatTurn[]; prompt: string; maxTokens: number; effort?: number | null; questions?: number | null }) => Promise<{ text: string; result: import("../interface/workbench/tool-loop.js").LoopResult } | null>) | null;
     setToolLoop(fn: NeuroclawLLM["toolLoop"]): void;
+    /** Several agents on one message (core/split-chat.ts). Null from it: the ordinary reply answers. */
+    splitLoop: ((req: { wish: import("./core/split-chat.js").SplitWish; system: string; history: import("./core/open-model/chat-format.js").ChatTurn[]; prompt: string; maxTokens: number; deadlineMs?: number }) => Promise<import("./core/split-chat.js").SplitResult | null>) | null;
+    setSplitLoop(fn: NeuroclawLLM["splitLoop"]): void;
     researchHook: ((question: string) => Promise<import("./core/research-chain.js").ChainResult | null>) | null;
     lastResearch: { p: number; opened: boolean; did?: import("./core/research-chain.js").ChainResult["did"]; report?: { id: string; status: string; skill: string | null; published: boolean }; investigation: { id: string; question: string; conclusion: string; sources: string[] } | null } | null;
     setResearchHook(fn: NeuroclawLLM["researchHook"]): void;

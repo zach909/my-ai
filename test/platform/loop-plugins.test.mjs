@@ -55,10 +55,10 @@ test('switches: off skips a step, a required step cannot be turned off or remove
   assert.deepEqual(loopOffFromEnv('runner.chooser, brain.review'), ['runner.chooser', 'brain.review']);
 });
 
-test('the brain is a chain of 13 plugins, and a reply goes through all of them', async () => {
+test('the brain is a chain of 14 plugins, and a reply goes through all of them', async () => {
   const llm = mkLLM();
   const ids = llm.brainPlugins.describe().map(p => p.id);
-  assert.deepEqual(ids, ['brain.thorns', 'brain.embed', 'brain.think', 'brain.rlm-pick', 'brain.open-model', 'brain.zip-loop',
+  assert.deepEqual(ids, ['brain.thorns', 'brain.embed', 'brain.think', 'brain.rlm-pick', 'brain.split', 'brain.open-model', 'brain.zip-loop',
     'brain.zip-watch', 'brain.value', 'brain.rlm-train', 'brain.review', 'brain.confidence', 'brain.memory', 'brain.grounding']);
   const out = await llm.generate('hello world', { useOpenModel: false, memoryContext: ['User: the port is 8080'] });
   assert.match(out, /\n\nConfidence: \d+%/);
@@ -86,7 +86,7 @@ test('the runner is a chain of 8 plugins in one hub with the brain, and a reply 
   assert.deepEqual(runner.plugins.describe().map(p => p.id), ['runner.multi-desktop', 'runner.listen', 'runner.thorns', 'runner.tool-plugins',
     'runner.auto-route', 'runner.chooser', 'runner.brain', 'runner.remember']);
   assert.equal(runner.getLLM().brainPlugins.hub, runner.hub, 'the brain chain moved into the runner hub');
-  assert.equal(runner.hub.list('loop').length, 8 + 13);
+  assert.equal(runner.hub.list('loop').length, 8 + 14);
   const out = await runner.generate('hello there');
   assert.match(out, /Confidence:/);
   assert.equal(runner.lastTrace.find(e => e.answered)?.id, 'runner.brain');
@@ -123,7 +123,7 @@ test('/api/loop-plugins lists both chains, switches a step and refuses to switch
     const r = await api(srv.url, '/api/loop-plugins');
     assert.equal(r.status, 200);
     assert.equal(r.json.runner.length, 8);
-    assert.equal(r.json.brain.length, 13);
+    assert.equal(r.json.brain.length, 14);
     const off = await api(srv.url, '/api/loop-plugins', { method: 'POST', body: { id: 'brain.review', on: false } });
     assert.equal(off.status, 200, off.text);
     assert.equal(off.json.brain.find(p => p.id === 'brain.review').enabled, false);
