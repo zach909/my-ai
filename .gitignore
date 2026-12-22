@@ -22,8 +22,10 @@ mobile/server/bundle/
 .my-ai/
 # plugins/self_replicate.ts writes clone state here.
 clones/
-# Per-install usage counters (models && skills/core/store-usage.ts).
-extension-builder/installed/.usage.json
+# What this device installed from the Store or the private library (store-install.ts, prompting-skill-store.ts):
+# device-local, and a private item's installed copy must never end up in a commit.
+extension-builder/installed/
+extension-builder/extensions/prompting/
 # Python bytecode (asi_core and the model manager run under python3).
 __pycache__/
 

@@ -34,6 +34,7 @@ import { handleWorkbenchRoutes, isSharePath, isWorkbenchRoute } from './workbenc
 import { sharedWorkbenchService } from './workbench/service.js';
 import { handleEditorRoutes, isEditorRoute } from './editor-routes.js';
 import { handleLabRoutes, isLabRoute } from './lab-routes.js';
+import { handlePrivateLibraryRoutes, isPrivateLibraryRoute } from './private-library-routes.js';
 import { getAccounts, USER_COOKIE } from '../models && skills/core/accounts.js';
 import { isComputerAdministrator } from '../models && skills/core/computer-admin.js';
 import { sharedToolGate } from '../models && skills/core/tool-safety.js';
@@ -334,6 +335,17 @@ const lab: Plugin = {
   start: () => undefined,
 };
 
+const privateLibrary: Plugin = {
+  id: 'private-library-routes',
+  description: 'The private library: everything the Store can hold, kept on this computer and published only when asked.',
+  order: 97,
+  routes: [{
+    match: (p) => isPrivateLibraryRoute(p),
+    handle: (c) => handlePrivateLibraryRoutes(base(c)),
+  }],
+  start: () => undefined,
+};
+
 /** Who is asking, for the guard: a person at the owner's controls, or the agent on its own. */
 function actorOf(): PluginActor {
   return isAutonomous() ? 'agent' : 'owner';
@@ -397,6 +409,6 @@ export function fileEnabledStore(override?: string): PluginEnabledStore {
 /** The server's plugin host, with every route plugin registered and not yet started. */
 export function createServerHost(store: PluginEnabledStore = fileEnabledStore(), log?: (m: string) => void): PluginHost<ServerRouteContext> {
   const host = new PluginHost<ServerRouteContext>(store, log);
-  for (const p of [listPlugin(host), platform, accounts, hosted, corona, memoryTopics, promptMemory, safety, weights, selfDebug, agent, commons, workbench, editor, lab]) host.register(p);
+  for (const p of [listPlugin(host), platform, accounts, hosted, corona, memoryTopics, promptMemory, safety, weights, selfDebug, agent, commons, workbench, editor, lab, privateLibrary]) host.register(p);
   return host;
 }

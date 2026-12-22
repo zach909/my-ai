@@ -143,7 +143,8 @@ interface Found {
 
 function findIdle(idleDays: number, now: number): Found {
   const usage = readUsage();
-  const installed = new Map(listInstalledItems().map(r => [`${r.kind}/${r.name}`, r]));
+  // Private installs are left out: the store branch never held them, so they are never offloaded.
+  const installed = new Map(listInstalledItems().filter(r => !r.private).map(r => [`${r.kind}/${r.name}`, r]));
   const catalog = listCatalog();
   const out: Found = { candidates: [], skipped: [] };
   const seen = new Set<string>();

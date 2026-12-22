@@ -1977,6 +1977,9 @@ export function isWikiPublicRoute(pathname: string, method: string): boolean {
  */
 export function isStorePublicRoute(pathname: string, method: string): boolean {
   if (method === 'GET') {
+    // What THIS device has applied, not something published. It has the shape of an item called "applied", and
+    // it can name mods from the private library, so it stays behind the gate.
+    if (pathname === '/api/store/mods/applied') return false;
     // /api/store, /api/store/:kind/:name, /api/store/:kind/:name/file/:filename
     return (
       pathname === '/api/store' ||
@@ -4235,56 +4238,12 @@ export class WebServer {
           this.sendJson(res, { error: 'Expected { kind, name }.' }, 400);
           return;
         }
-        const { installItem, planActivation } = await import('../models && skills/core/store-install.js');
+        const { installItem } = await import('../models && skills/core/store-install.js');
         const installed = await installItem(body.kind, body.name);
-
-        // Installing used to stop at copying files -- nothing ever read them
-        // back, so an installed skill was inert. Whatever the item carries that
-        // this system understands is loaded now, pinned like every other piece
-        // of installed knowledge. This is not automatic installation: someone
-        // asked for this specific item, and loading what they installed is the
-        // point of installing it.
-        const plan = planActivation(body.kind, body.name);
-        let remembered = 0;
-        let joinedMesh = 0;
-
-        // A net skill joins the shared all-to-all mesh, which is what makes it
-        // part of the network rather than a note about one. A prompting skill
-        // carries no neurons and simply does not reach this.
-        if (plan.neurons.length > 0) {
-          try {
-            const { getNeuroclawSystem } = await import('../src/index.js');
-            const system = await getNeuroclawSystem();
-            const ids = system.pluginRegistry.joinMesh(
-              `installed:${body.kind}/${body.name}`,
-              body.name,
-              plan.neurons.length,
-            );
-            joinedMesh = ids.length;
-          } catch (err) {
-            // Failing to wire the mesh must not lose the install: the files are
-            // on disk and the memories still load.
-            console.warn('[store] could not wire the installed skill into the mesh:', err instanceof Error ? err.message : err);
-          }
-        }
-        if (plan.memories.length > 0) {
-          const { getNeuroclawSystem } = await import('../src/index.js');
-          const system = await getNeuroclawSystem();
-          for (const memory of plan.memories) {
-            system.memory.remember(memory.content, {
-              importance: 0.7,
-              tags: memory.tags,
-              payload: memory.payload,
-              pinned: true,
-            });
-            remembered++;
-          }
-        }
-        this.sendJson(
-          res,
-          { ...installed, activated: { remembered, joinedMesh, from: plan.from, note: plan.nothingLoadable } },
-          201,
-        );
+        // Not automatic installation: someone asked for this item, and loading what they installed is the point
+        // of installing it. See store-activation.ts.
+        const { activateInstalled } = await import('./store-activation.js');
+        this.sendJson(res, { ...installed, activated: await activateInstalled(body.kind, body.name) }, 201);
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
       }
