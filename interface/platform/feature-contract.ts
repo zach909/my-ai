@@ -205,6 +205,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/store-install.test.ts')], needsNetwork: true,
   },
   {
+    id: 'private-library', title: 'Private library', description: 'Keep anything the Store can hold to yourself, use it here, and publish it when you choose.',
+    implementation: ['models && skills/core/private-library.ts', 'models && skills/core/private-shelf.ts', 'interface/private-library-routes.ts', 'interface/platform/store-page.ts'],
+    routes: ['GET /api/private-library', 'POST /api/private-library', 'POST /api/private-library/copy'],
+    needs: ENGINE, tests: [n('test/platform/private-library.test.mjs')],
+  },
+  {
     id: 'wiki', title: 'Wiki', description: 'Shared knowledge pages anyone can read and add to.',
     implementation: ['models && skills/core/wiki-store.ts', 'plugins/wiki.ts'],
     routes: ['GET /api/wiki', 'POST /api/wiki'],
@@ -516,6 +522,7 @@ export interface ContractProblem { feature: string; problem: string }
 export function verifyContract(root: string, features: Feature[] = FEATURES): ContractProblem[] {
   const problems: ContractProblem[] = [];
   const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/browser-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/private-library-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
     .map((f) => path.join(root, f))
     .filter(existsSync)
     .map((f) => readFileSync(f, 'utf8'))

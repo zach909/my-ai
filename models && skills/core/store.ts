@@ -58,6 +58,19 @@ export const STORE_KIND_LABELS: Record<StoreKind, string> = {
 export class StoreError extends Error {}
 
 /**
+ * Where a set of items lives and which kinds it holds.
+ *
+ * The public store is one shelf. The private library (private-library.ts) is
+ * another: the same item format and the same checks, in a folder outside the
+ * repository that nothing here ever commits or pushes. Every function below
+ * that takes a shelf defaults to the public one.
+ */
+export interface Shelf {
+  root: string;
+  kinds: readonly string[];
+}
+
+/**
  * Caps. Generous enough for a real binary skill, small enough that one publish
  * cannot bloat every clone of the repository — everybody who pulls pays for
  * whatever anyone pushes, which is exactly why this is bounded.
@@ -109,13 +122,15 @@ export function storeRoot(): string {
     : path.resolve(process.cwd(), "store");
 }
 
-function kindDir(kind: StoreKind): string {
-  return path.join(storeRoot(), kind);
+const publicShelf = (): Shelf => ({ root: storeRoot(), kinds: STORE_KINDS });
+
+function kindDir(kind: string, shelf: Shelf): string {
+  return path.join(shelf.root, kind);
 }
 
 /** Where an item's files live on disk. Exported for callers that need to build a real filesystem or URL path from a published item (e.g. github-publish.ts's link resolution). */
-export function itemDir(kind: StoreKind, name: string): string {
-  return path.join(kindDir(kind), name);
+export function itemDir(kind: StoreKind, name: string, shelf: Shelf = publicShelf()): string {
+  return path.join(kindDir(kind, shelf), name);
 }
 
 const MANIFEST = "manifest.json";
@@ -187,9 +202,9 @@ export function assertSafeFilename(filename: string): void {
   }
 }
 
-export function assertKind(kind: string): asserts kind is StoreKind {
-  if (!(STORE_KINDS as readonly string[]).includes(kind)) {
-    throw new StoreError(`"${kind}" is not a store section. Expected one of: ${STORE_KINDS.join(", ")}.`);
+export function assertKind(kind: string, kinds: readonly string[] = STORE_KINDS): asserts kind is StoreKind {
+  if (!kinds.includes(kind)) {
+    throw new StoreError(`"${kind}" is not a store section. Expected one of: ${kinds.join(", ")}.`);
   }
 }
 
@@ -209,8 +224,8 @@ export function publishItem(input: {
   description?: string;
   author?: string;
   files: StoreFile[];
-}): StoreItem {
-  assertKind(input.kind);
+}, shelf: Shelf = publicShelf()): StoreItem {
+  assertKind(input.kind, shelf.kinds);
   assertSafeName(input.name);
   const kind = input.kind;
 
@@ -221,8 +236,8 @@ export function publishItem(input: {
     throw new StoreError(`Too many files (max ${MAX_FILES_PER_ITEM}).`);
   }
 
-  const dir = itemDir(kind, input.name);
-  const existing = existsSync(path.join(dir, MANIFEST)) ? readItem(kind, input.name) : null;
+  const dir = itemDir(kind, input.name, shelf);
+  const existing = existsSync(path.join(dir, MANIFEST)) ? readItem(kind, input.name, shelf) : null;
 
   // A NEW item needs at least one file -- an empty entry in the catalogue is
   // just noise. An item that already exists may be published with no files at
@@ -304,7 +319,21 @@ export function publishItem(input: {
   // item drops out of the catalogue while its payload files sit intact beside
   // it. Demonstrated by truncating one.
   writeJsonAtomic(path.join(dir, MANIFEST), manifest);
-  return readItem(kind, input.name)!;
+  return readItem(kind, input.name, shelf)!;
+}
+
+/** Take one file out of an item, keeping the rest. False when the item has no such file. */
+export function removeItemFile(kind: string, name: string, filename: string, shelf: Shelf = publicShelf()): boolean {
+  assertSafeFilename(filename);
+  const item = readItem(kind, name, shelf);
+  if (!item?.files.some(f => f.filename === filename)) return false;
+  const dir = itemDir(item.kind, name, shelf);
+  const manifestFile = path.join(dir, MANIFEST);
+  const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<string, unknown>;
+  const files = item.files.filter(f => f.filename !== filename).map(({ filename: n, bytes, sha256: hash }) => ({ filename: n, bytes, sha256: hash }));
+  rmSync(path.join(dir, filename), { force: true });
+  writeJsonAtomic(manifestFile, { ...manifest, files, updatedAt: new Date().toISOString() });
+  return true;
 }
 
 /**
@@ -356,10 +385,10 @@ export async function deleteAndSync(
 }
 
 /** Read one item, or null when it does not exist. */
-export function readItem(kind: string, name: string): StoreItem | null {
-  assertKind(kind);
+export function readItem(kind: string, name: string, shelf: Shelf = publicShelf()): StoreItem | null {
+  assertKind(kind, shelf.kinds);
   assertSafeName(name);
-  const dir = itemDir(kind, name);
+  const dir = itemDir(kind, name, shelf);
   const manifestFile = path.join(dir, MANIFEST);
 
   let manifest: Record<string, unknown>;
@@ -441,10 +470,10 @@ export function readItem(kind: string, name: string): StoreItem | null {
 }
 
 /** Everything published, newest first within each section. */
-export function listCatalog(): Record<StoreKind, StoreItem[]> {
+export function listCatalog(shelf: Shelf = publicShelf()): Record<StoreKind, StoreItem[]> {
   const out = {} as Record<StoreKind, StoreItem[]>;
-  for (const kind of STORE_KINDS) {
-    const dir = kindDir(kind);
+  for (const kind of shelf.kinds as readonly StoreKind[]) {
+    const dir = kindDir(kind, shelf);
     const items: StoreItem[] = [];
     if (existsSync(dir)) {
       // withFileTypes: the directory entry already knows whether it is a
@@ -453,7 +482,7 @@ export function listCatalog(): Record<StoreKind, StoreItem[]> {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
         try {
-          const item = readItem(kind, entry.name);
+          const item = readItem(kind, entry.name, shelf);
           if (item) items.push(item);
         } catch {
           // One malformed item must not hide the rest of the store.
@@ -475,14 +504,14 @@ export function listCatalog(): Record<StoreKind, StoreItem[]> {
 }
 
 /** Read one published file, for download or install. Null when absent. */
-export function readItemFile(kind: string, name: string, filename: string): Buffer | null {
-  assertKind(kind);
+export function readItemFile(kind: string, name: string, filename: string, shelf: Shelf = publicShelf()): Buffer | null {
+  assertKind(kind, shelf.kinds);
   assertSafeName(name);
   assertSafeFilename(filename);
-  const full = path.join(itemDir(kind, name), filename);
+  const full = path.join(itemDir(kind, name, shelf), filename);
   // Belt and braces: the name checks above should make this impossible, but a
   // containment check costs nothing and this path is attacker-influenced.
-  const root = path.resolve(itemDir(kind, name));
+  const root = path.resolve(itemDir(kind, name, shelf));
   if (!path.resolve(full).startsWith(root + path.sep)) return null;
   return existsSync(full) && statSync(full).isFile() ? readFileSync(full) : null;
 }
@@ -492,10 +521,10 @@ export function readItemFile(kind: string, name: string, filename: string): Buff
  * callers, for the same reason wiki deletion is gated: publishing is open so
  * that anyone can contribute, and destruction is not.
  */
-export function deleteItem(kind: string, name: string): boolean {
-  assertKind(kind);
+export function deleteItem(kind: string, name: string, shelf: Shelf = publicShelf()): boolean {
+  assertKind(kind, shelf.kinds);
   assertSafeName(name);
-  const dir = itemDir(kind, name);
+  const dir = itemDir(kind, name, shelf);
   if (!existsSync(dir)) return false;
   rmSync(dir, { recursive: true, force: true });
   return true;

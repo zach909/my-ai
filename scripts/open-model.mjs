@@ -72,7 +72,7 @@ if (!existsSync(path.join(base, `open-brain${ext}`))) {
   process.exit(1);
 }
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
-const { OpenBrain, CATALOG, chosenModel, modelsRoot } = await load('open-brain');
+const { OpenBrain, CATALOG, chosenModel, modelsRoot, modelStore, ramRoot } = await load('open-brain');
 
 const [cmd = 'status', ...args] = process.argv.slice(2);
 const log = (s) => console.log(`  ${s}`);
@@ -168,7 +168,7 @@ if (cmd === 'status') {
   const want = opt('model');
   const r = want
     ? { model: want, dir: path.join(modelsRoot(), want), ...(await getSmallKimi({ ...common, model: want, out: path.join(modelsRoot(), want) })) }
-    : await getBestKimi(modelsRoot(), common);
+    : await getBestKimi(modelsRoot(), { ...common, ramRoot: modelStore() === 'auto' ? ramRoot() : undefined });
   console.log(r.how === 'already' ? `${r.model} is already here (${r.dir})` : `got ${r.model} (${r.how}, islands ${r.format}) in ${r.dir}; it is now the app's AI`);
 } else if (cmd === 'share' || cmd === 'receive') {
   const choice = chosenModel();
