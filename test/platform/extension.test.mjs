@@ -154,6 +154,10 @@ test('loads in Chromium as shipped: a service worker starts and the manifest is 
 test('one click (the action handler) opens the launcher, and clicking again returns to the same tab instead of opening more', { skip, timeout: 120_000 }, async () => {
   const sw = await browser.attach(swTarget);
   try {
+    // The test before this closed its launcher tab, and Chromium lists a closing tab for a moment: a click then would go to that one.
+    const launcherTabs = `chrome.runtime.getContexts({ contextTypes: ['TAB'] }).then((c) => c.length)`;
+    for (let i = 0; i < 200 && await sw.eval(launcherTabs) > 0; i++) await sleep(50);
+    assert.equal(await sw.eval(launcherTabs), 0, 'no launcher tab is open before the first click');
     const first = await sw.eval('openLauncher()');
     const again = await sw.eval('openLauncher()');
     assert.equal(first, again, 'the same tab');
