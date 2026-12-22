@@ -399,17 +399,34 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return this.outRows(down, inputs.length);
   }
 
-  /** A slot holding island `e` of layer `l`, read from disk if it is not already in one. */
-  private island(l: number, e: number): { gateUp: Mat; down: Mat } {
-    const key = `${l}.${e}`;
-    let slot = this.slots.find((s) => s.key === key);
-    if (slot) this.islandStats.hits++;
-    else {
-      slot = this.slots.reduce((a, b) => (b.used < a.used ? b : a));
-      const dir = islandDir(this.dir, l, e);
+  /**
+   * Slots holding islands `es` of layer `l`, together. The ones not in a slot yet are read at the same time, one
+   * file a core (pool.ts loadFiles), instead of one after the other on this thread: reading and unpacking islands
+   * is most of what Kimi does on a machine that cannot keep them all, and it used to leave the other cores idle.
+   * NEUROCLAW_ISLAND_LOAD=serial reads them one by one as before (same bytes either way).
+   */
+  private islandsInto(l: number, es: number[]): Array<{ gateUp: Mat; down: Mat }> {
+    const out: Array<{ gateUp: Mat; down: Mat; key: string; used: number }> = [];
+    const missing: Array<{ e: number; at: number }> = [];
+    es.forEach((e, at) => {
+      const slot = this.slots.find((s) => s.key === `${l}.${e}`);
+      if (slot) { this.islandStats.hits++; slot.used = ++this.clock; out[at] = slot; }
+      else missing.push({ e, at });
+    });
+    if (missing.length === 0) return out;
+    const ffn = this.config.expertFfn, cols = this.config.dim;
+    const buf = this.kernel.memory.buffer;
+    const tasks: Array<{ file: string; q: number; qLen: number; s: number }> = [];
+    const fresh: Array<{ key: string; parts: Uint8Array[] }> = [];
+    for (const { e, at } of missing) {
+      // least recently used first out, never one this call already holds (each holder was just marked used)
+      const slot = this.slots.reduce((a, b) => (b.used < a.used ? b : a));
+      const key = `${l}.${e}`;
+      slot.key = key;
+      slot.used = ++this.clock;
+      out[at] = slot;
+      this.islandStats.loads++;
       const { gateUp, down } = slot;
-      const ffn = this.config.expertFfn, cols = this.config.dim;
-      const buf = this.kernel.memory.buffer;
       // the slot's bytes, in one fixed order: gateUp weights, gateUp scales, down weights, down scales
       const parts = [
         new Uint8Array(buf, gateUp.w, 2 * ffn * cols), new Uint8Array(buf, gateUp.s, (2 * ffn * cols / GROUP) * 4),
@@ -417,28 +434,34 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       ];
       const kept = this.ram.get(key);
       if (kept) {
-        let at = 0;
-        for (const p of parts) { p.set(kept.subarray(at, at + p.length)); at += p.length; }
+        let p = 0;
+        for (const part of parts) { part.set(kept.subarray(p, p + part.length)); p += part.length; }
         this.islandStats.fromRam++;
-      } else {
-        const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(buf, m.w + row * c, rows * c), new Float32Array(buf, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
-        readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
-        readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
-        readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
-        const size = parts.reduce((a, p) => a + p.length, 0);
-        if (size <= this.ramLeft) {
-          const copy = new Uint8Array(size);
-          let at = 0;
-          for (const p of parts) { copy.set(p, at); at += p.length; }
-          this.ram.set(key, copy);
-          this.ramLeft -= size;
-        }
+        continue;
       }
-      slot.key = key;
-      this.islandStats.loads++;
+      const dir = islandDir(this.dir, l, e);
+      tasks.push(
+        { file: path.join(dir, "gate.txt"), q: gateUp.w, qLen: ffn * cols, s: gateUp.s },
+        { file: path.join(dir, "up.txt"), q: gateUp.w + ffn * cols, qLen: ffn * cols, s: gateUp.s + (ffn * cols / GROUP) * 4 },
+        { file: path.join(dir, "down.txt"), q: down.w, qLen: cols * ffn, s: down.s },
+      );
+      fresh.push({ key, parts });
     }
-    slot.used = ++this.clock;
-    return slot;
+    if (process.env.NEUROCLAW_ISLAND_LOAD === "serial") {
+      for (const t of tasks) readMatrixFileInto(t.file, new Int8Array(buf, t.q, t.qLen), new Float32Array(buf, t.s, t.qLen / GROUP));
+    } else {
+      this.pool.loadFiles(tasks);
+    }
+    for (const { key, parts } of fresh) {
+      const size = parts.reduce((a, p) => a + p.length, 0);
+      if (size > this.ramLeft) continue;
+      const copy = new Uint8Array(size);
+      let p = 0;
+      for (const part of parts) { copy.set(part, p); p += part.length; }
+      this.ram.set(key, copy);
+      this.ramLeft -= size;
+    }
+    return out;
   }
 
   private ensureMla(L: MlaCache, upTo: number): void {
@@ -656,10 +679,16 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       if (!picks.has(e)) picks.set(e, []);
       picks.get(e)!.push([t, routed.weights[t][i]]);
     }));
-    for (const [e, who] of picks) {
-      const isl = this.island(l, e);
-      const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
-      who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
+    // the islands this layer needs, read together before they run (as many at once as there are slots)
+    const all = [...picks];
+    for (let from = 0; from < all.length; from += this.slots.length) {
+      const part = all.slice(from, from + this.slots.length);
+      const held = this.islandsInto(l, part.map(([e]) => e));
+      part.forEach(([, who], k) => {
+        const isl = held[k];
+        const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
+        who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
+      });
     }
     if (L.shared) {
       const res = this.swiglu(L.shared.gateUp, L.shared.down, normed);
