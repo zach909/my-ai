@@ -196,15 +196,19 @@ export function fallbackParts(text: string): Part[] {
 
 const messageFirst = (prompt: string): string => `The person's message:\n${prompt}\n\n----\n`;
 
+const EXAMPLE = { message: "help me start a garden", lines: ["1. researcher: find vegetables that grow in shade", "2. writer: write a planting calendar for them (after 1)"] };
+/** A small model sometimes hands the example or a blank form back instead of a plan. */
+const NOT_A_TASK = (task: string): boolean => /^(?:what to do|the task|your task|task|\.+)$/i.test(task) || EXAMPLE.lines.some((l) => l.includes(`: ${task}`));
+
 export function planPrompt(prompt: string, wish: SplitWish): string {
   return messageFirst(prompt) + [
     "Do not answer the message yet. Split the work between separate agents that each do a different part.",
-    `Write one line for each part, like this:\n1. researcher: what to do\n2. writer: what to do (after 1)`,
+    `Write one line for each part: its number, a role, and the task in your own words. For another message, "${EXAMPLE.message}", the lines would be:\n${EXAMPLE.lines.join("\n")}`,
     `Roles: ${ROLES.join(", ")}. Write "(after 1)" only when a part needs the result of an earlier one.`,
     wish.kind === "asked"
       ? (wish.count ? `Use ${wish.count} parts.` : `Use 2 to 4 parts.`)
       : "Use 2 to 4 parts. If it is really one job, write only the word ONE.",
-    "Write only the lines.",
+    "Write only the lines, for the person's message above.",
   ].join("\n");
 }
 
@@ -219,7 +223,9 @@ export function parsePlan(reply: string): Part[] | "one" | null {
     const m = /^(?:(\d{1,2})[.):]\s*|[-•]\s*)?(?:(researcher|coder|writer|checker|helper)\s*[:\-–]\s*)?(.+)$/i.exec(line);
     if (!m || (!m[1] && !m[2])) continue;
     const after: number[] = [];
-    const task = m[3].replace(/\(\s*after\s+([^)]*)\)/gi, (_x, list: string) => { for (const n of list.match(/\d+/g) ?? []) after.push(Number(n)); return ""; }).trim();
+    const task = m[3].replace(/\(\s*after\s+([^)]*)\)/gi, (_x, list: string) => { for (const n of list.match(/\d+/g) ?? []) after.push(Number(n)); return ""; }).trim()
+      .replace(/^[a-z]+\s*:\s+(?=\S)/i, ""); // a role it made up ("planner: ...")
+    if (NOT_A_TASK(task)) continue;
     // "write it up based on the research" waits for the part before it, said or not.
     if (!after.length && raw.length && USES_EARLIER.test(task)) after.push(raw[raw.length - 1].id ?? raw.length);
     // A small model calls a packing list a coder's job; a coder is only for code.

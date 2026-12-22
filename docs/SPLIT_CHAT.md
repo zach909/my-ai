@@ -37,7 +37,8 @@ commands. Permissions, approvals and undo are the ordinary ones. Agents cannot s
 
 There is one model, so without `NEUROCLAW_PARALLEL_AI=on` agents take turns writing. Splitting separates the work; it
 does not make it faster. Agents reuse what the model already read of the chat, so each only reads its own part.
-Measured on the small Kimi in the cloud (4 cores, 3 GB for the model): two short jobs took 4 min 23 s. When the time limit
+Measured on the small Kimi in the cloud (4 cores, 3 GB for the model): two short jobs took 4 min 23 s. Letting the AI write
+the plan first (when you did not spell the parts out) adds 2 to 5 minutes there. When the time limit
 cuts an agent off, the reply says which part is unfinished. With the tool harness up to 3 go at once, so one can wait on a page while another writes.
 
 | setting | what it does |

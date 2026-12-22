@@ -79,6 +79,10 @@ test('the AI\'s plan is read forgivingly and can never wait on itself', () => {
   assert.deepEqual(S.fitParts(plan, 2).map(p => [p.role, p.task, p.after]), [['researcher', 'find three facts; and write it up', []], ['checker', 'check the text', [1]]]);
   // What the real small Kimi wrote: no "(after 1)", and a coder for a packing list.
   assert.deepEqual(S.parsePlan('1. researcher: Research sights in Boston.\n2. writer: Create an itinerary based on the research.\n3. coder: Develop a packing checklist.').map(p => [p.role, p.after]), [['researcher', []], ['writer', [1]], ['helper', []]]);
+  assert.equal(S.parsePlan('1. researcher: what to do\n2. writer: what to do (after 1)'), null, 'the form handed back is not a plan');
+  const shown = S.planPrompt('plan my week', { kind: 'asked' }).split('\n').filter(l => /^\d\./.test(l)).join('\n');
+  assert.ok(shown); assert.equal(S.parsePlan(shown), null, 'nor is the example');
+  assert.deepEqual(S.parsePlan('1. planner: organize a weekend trip\n2. researcher: find travel deals').map(p => [p.role, p.task]), [['helper', 'organize a weekend trip'], ['researcher', 'find travel deals']]);
   assert.equal(S.parsePlan('ONE'), 'one');
   assert.equal(S.parsePlan('Sure! Paris is lovely.'), null);
   assert.equal(S.tidyParts(Array.from({ length: 20 }, (_, i) => ({ task: `thing number ${i}` }))).length, S.MAX_PARTS);
