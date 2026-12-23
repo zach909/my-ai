@@ -49,6 +49,11 @@ export interface GenerateOptions {
      */
     instant: boolean;
     /**
+     * The person's time limit: when the answer must be done (ms since 1970). The open model shrinks as much as it
+     * needs to answer by then and ends the reply at it (core/open-model/pace.ts).
+     */
+    timeLimitAt: number;
+    /**
      * Effort: how hard to try and how long to keep going, 0-100 (core/effort.ts). Sent through the
      * Zip Loop as effort/effort.txt (Port 8); nothing is sent when unset.
      */

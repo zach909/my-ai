@@ -588,9 +588,12 @@ export class NeuroclawLLM {
         try {
             const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
-                // The Neurons dial below 50, or Instant, is a time to keep to: the AI shrinks as much as that needs (pace.ts).
-                paceMs: paceTarget(typeof options.neurons === "number" ? options.neurons : null, options.instant === true),
-                deadlineMs: typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
+                // Instant: as fast as it goes. The Neurons dial is confidence only; time is the person's own limit (pace.ts).
+                paceMs: paceTarget(options.instant === true),
+                // The person's time limit: the AI shrinks as much as it needs to answer by then, and stops at it.
+                ...(typeof options.timeLimitAt === "number" ? { timeLimitAt: options.timeLimitAt } : {}),
+                // With a limit the limit is the deadline (it may be moved while the AI writes); else the usual one.
+                deadlineMs: typeof options.timeLimitAt === "number" ? 0 : typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
                 // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });

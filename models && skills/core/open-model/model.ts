@@ -65,10 +65,16 @@ export interface SampleOptions {
   /** The loop skill: after each piece, given the model's final state, "go" on or "stop" (Kimi runner only). */
   loop?: (hidden: Float32Array, pieces: number) => "go" | "stop";
   /**
-   * The Neurons dial as a time (pace.ts): ms per piece to keep to, shrinking the AI (fewer islands a piece) as much
+   * A fixed time per piece (pace.ts; Instant asks 0): ms per piece to keep to, shrinking the AI (fewer islands a piece) as much
    * as that needs. null or missing = the whole AI; 0 = as fast as it goes.
    */
   paceMs?: number | null;
+  /**
+   * The reply's time limit (pace.ts): when it must be done, ms since 1970, or null for none. Read before every
+   * piece, so a limit changed while it writes counts at once. The AI shrinks as much as keeping to it needs; the
+   * caller's shouldStop ends the reply at it.
+   */
+  deadlineAt?: () => number | null;
 }
 
 export interface GenerateResult {
@@ -740,7 +746,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
       prompt = prompt.slice(prompt.length + maxTokens - this.maxContext);
     }
     const rng = mulberry32(o.seed ?? (Date.now() & 0x7fffffff));
-    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; });
+    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; }, { deadlineAt: o.deadlineAt, promptPieces: prompt.length, maxPieces: maxTokens });
     try {
     const t0 = Date.now();
     let { logits, reused } = this.prefill(prompt);
@@ -768,6 +774,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
       this.cached.push(next);
       pace.piece();
     }
+    if (stoppedBy === "end") pace.finished();
     return {
       text: this.pieces.decode(out),
       promptTokens: prompt.length,

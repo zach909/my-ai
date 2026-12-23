@@ -25,6 +25,7 @@ import { startExperts } from '../models && skills/core/experts.js';
 import { startBackgroundHives } from '../models && skills/core/hive-background.js';
 import { autonomyLevel, autonomyOn, triggerFired } from './workbench/autonomy.js';
 import { autonomyLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
+import { startTaskMaker, taskMaker, taskNetAllowed } from './workbench/task-maker.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice } from './workbench/wake-hooks.js';
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
@@ -268,7 +269,7 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
         // its own agenda every few minutes, as the agent acting on its own; risky tools still wait in the tool gate.
         // Wake hooks (interface/workbench/wake-hooks.ts): on unless NEUROCLAW_WAKE_HOOKS=0. They need the loop to run what
         // they wake it for, so the loop is made for them too; with autonomy off it runs no rounds by itself.
-        if ((autonomyOn() || wakeHooksOn()) && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+        if ((autonomyOn() || wakeHooksOn() || taskNetAllowed()) && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
           const { getNeuroclawSystem } = await import('../src/index.js');
           const registry = async () => (await getNeuroclawSystem()).pluginRegistry;
           let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
@@ -293,6 +294,24 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
           }
         }
       },
+    },
+    {
+      id: 'boot-task-maker',
+      phase: 'boot',
+      description: 'A small net that turns jobs you left open in chat into tasks for the AI.',
+      order: 135,
+      start: async () => {
+        // The task maker (interface/workbench/task-maker.ts): on unless NEUROCLAW_TASK_NET=0. Like the mapper it runs by
+        // itself all the time: a small net reads what the owner said in saved chats and puts the jobs left open on the
+        // agenda, where the autonomy level decides whether they wait for Accept. Only the owner's chats are read.
+        if (taskNetAllowed() && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+          startTaskMaker(
+            { chats: () => server.chatHistory, offer: (task) => autonomyLoop()?.wake(task.id) },
+            run => server.eachPerson(async () => { if (isOwnerOrAdmin()) await run(); }),
+          );
+        }
+      },
+      stop: () => { taskMaker()?.stop(); },
     },
     {
       id: 'boot-store-catalogue',

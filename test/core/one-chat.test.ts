@@ -47,6 +47,25 @@ describe("one generic chat", () => {
     expect(store.search("birthday party")).toHaveLength(1);
   });
 
+  it("a chat keeps the icon its owner picked, and locking it seals the icon too", () => {
+    store.saveChat("c-i", msgs("plan the garden"));
+    expect(store.listChats()[0].icon).toBeNull();
+    const before = store.loadThread("c-i")!.updatedAt;
+    store.setIcon("c-i", "cactus");
+    expect(store.listChats()[0]).toMatchObject({ icon: "cactus", updatedAt: before });
+    store.saveChat("c-i", msgs("plan the garden", "Sure."));
+    expect(store.listChats()[0].icon).toBe("cactus");
+    store.lockChat("c-i", "hunter22");
+    expect(onDisk()).not.toContain("cactus");
+    expect(store.listChats()[0].icon).toBeNull();
+    expect(() => store.setIcon("c-i", "tent")).toThrow(ChatLockError);
+    store.saveChat("c-i", msgs("plan the garden", "Sure.", "thanks"), "hunter22");
+    expect(store.unlockChat("c-i", "hunter22")!.icon).toBe("cactus");
+    store.setIcon("c-i", null);
+    expect(store.listChats()[0].icon).toBeNull();
+    expect(store.setIcon("nope", "tent")).toBeNull();
+  });
+
   it("locked chats are encrypted on disk and need the code", () => {
     store.saveChat("c-4", msgs("my bank pin is 9137 zebra", "Noted."));
     store.lockChat("c-4", "hunter22");

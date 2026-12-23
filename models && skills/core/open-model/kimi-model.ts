@@ -1314,7 +1314,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     if (prompt.length + maxTokens > room) prompt = prompt.slice(prompt.length + maxTokens - room);
     let seed = (o.seed ?? (Date.now() & 0x7fffffff)) >>> 0;
     const rng = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; });
+    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; }, { deadlineAt: o.deadlineAt, promptPieces: prompt.length, maxPieces: maxTokens });
     const out: number[] = [];
     let reused = 0, prefillMs = 0;
     const t0 = Date.now();
@@ -1348,6 +1348,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       // The loop skill (loop-skill.ts): a learned net skill reading Kimi's state decides when the reply is done.
       if (o.loop && this.lastHidden && o.loop(this.lastHidden, out.length) === "stop") { stoppedBy = "end"; break; }
     }
+    if (stoppedBy === "end") pace.finished();
     return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs, decodeMs: Date.now() - t1, stoppedBy, pace: pace.end() };
     } catch (err) {
       if (!(err instanceof ReplyStopped)) throw err;
