@@ -42,6 +42,10 @@
 - [[Net Search|Net-Search]]
 - [[Format Converter|Format-Converter]]
 
+## Comparison & Improvement
+
+- [[AI Comparison and Innovation|AI-Comparison-and-Innovation]] - Shared features, differences, evidence, and change proposals
+
 ## Reference
 - [[NeuroLang|NeuroLang]]
 - [[Syntax|Syntax]]
@@ -56,6 +60,6 @@
 - [[Privacy|Privacy]] - Technical encryption/security details
 
 ## External Links
-- [GitHub Repository](https://github.com/zach909/.my-ai)
+- [GitHub Repository](https://github.com/zach909/my-ai)
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
 - [README.md](../README.md)

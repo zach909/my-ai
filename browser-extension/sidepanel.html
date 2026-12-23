@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuroClaw</title>
+<!-- The look comes from ambient.css / ambient.js, generated from interface/ambient.ts (node scripts/sync-ambient.mjs). -->
+<link rel="stylesheet" href="ambient.css">
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body class="nc-soft">
+<header class="top nc-glass">
+  <div class="status" role="status" aria-live="polite"><span id="dot" class="dot"></span><span id="status">Connecting...</span></div>
+  <div class="dials">
+    <label class="dial" title="Which way of thinking the AI uses for this job">Brain
+      <select id="speed" class="nc-input small">
+        <option value="fast">Fast</option>
+        <option value="normal">Normal</option>
+        <option value="deep">Deep (thinks first)</option>
+      </select>
+    </label>
+    <label class="dial" title="How the AI may act in your browser">Approval
+      <select id="mode" class="nc-input small">
+        <option value="ask">Ask every action</option>
+        <option value="auto">Auto, with safety checks</option>
+        <option value="read">Read only</option>
+      </select>
+    </label>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab on" data-tab="chat" role="tab">Chat</button>
+    <button class="tab" data-tab="shortcuts" role="tab">Shortcuts</button>
+    <button class="tab" data-tab="schedules" role="tab">Schedules</button>
+    <button class="tab" data-tab="sites" role="tab">Sites</button>
+    <button class="tab" data-tab="activity" role="tab">Activity</button>
+    <button class="tab" data-tab="settings" role="tab">Settings</button>
+  </nav>
+</header>
+
+<main>
+  <section id="chat" class="pane on">
+    <div id="cards"></div>
+    <div id="log" aria-live="polite"></div>
+    <div id="empty" class="hint nc-dim">
+      Ask your AI to do something in this tab: <em>"find the cheapest flight on this page"</em>, <em>"fill this form from my notes"</em>, <em>"pull this table into a spreadsheet"</em>. Type <b>/</b> for your shortcuts.
+    </div>
+  </section>
+
+  <section id="shortcuts" class="pane">
+    <p class="nc-dim">A shortcut is a prompt or a set of recorded steps you run again by typing <b>/name</b>. Save one from a finished job, or record your own steps.</p>
+    <div class="row"><button id="rec" class="nc-btn" type="button">Record my steps</button></div>
+    <div id="rec-box" class="nc-glass box" hidden>
+      <b>Recording.</b> Do the steps in the tab; NeuroClaw notes your clicks and typing (never passwords).
+      <ol id="rec-steps"></ol>
+      <div class="row"><input id="rec-name" class="nc-input" placeholder="name, like weekly-report"><button id="rec-save" class="nc-btn primary" type="button">Stop and save</button><button id="rec-cancel" class="nc-btn" type="button">Cancel</button></div>
+    </div>
+    <ul id="shortcut-list" class="list"></ul>
+  </section>
+
+  <section id="schedules" class="pane">
+    <p class="nc-dim">Run a shortcut or a prompt by itself, in a background tab of the NeuroClaw group, while your browser is open. You get a notification when it is done or needs you.</p>
+    <form id="sched-form" class="nc-glass box">
+      <input id="sched-name" class="nc-input" placeholder="name" required>
+      <select id="sched-shortcut" class="nc-input"><option value="">(a prompt, below)</option></select>
+      <textarea id="sched-prompt" class="nc-input area" rows="2" placeholder="what to do (or extra words for the shortcut)"></textarea>
+      <input id="sched-url" class="nc-input" type="url" placeholder="start at this address (optional)">
+      <div class="row">
+        <select id="sched-every" class="nc-input small">
+          <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="once">Once</option>
+        </select>
+        <input id="sched-time" class="nc-input small" type="time" value="08:00" required>
+        <select id="sched-weekday" class="nc-input small"><option value="1">Mon</option><option value="2">Tue</option><option value="3">Wed</option><option value="4">Thu</option><option value="5">Fri</option><option value="6">Sat</option><option value="0">Sun</option></select>
+        <input id="sched-day" class="nc-input small" type="number" min="1" max="31" value="1" title="day of the month">
+        <select id="sched-month" class="nc-input small"><option value="1">Jan</option><option value="2">Feb</option><option value="3">Mar</option><option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option><option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option><option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option></select>
+        <input id="sched-date" class="nc-input small" type="date">
+      </div>
+      <div class="row"><button class="nc-btn primary" type="submit">Add schedule</button><span id="sched-err" class="err"></span></div>
+    </form>
+    <ul id="sched-list" class="list"></ul>
+  </section>
+
+  <section id="sites" class="pane">
+    <p class="nc-dim">Which sites the AI may work on. <b>Allow</b>: no first-visit question (in "Ask every action" only risky steps ask). <b>Block</b>: it never reads or touches the site. Chrome also asks you once per site before the extension can open it.</p>
+    <form id="site-form" class="row"><input id="site-host" class="nc-input" placeholder="example.com"><select id="site-policy" class="nc-input small"><option value="allow">Allow</option><option value="ask">Ask</option><option value="block">Block</option></select><button class="nc-btn" type="submit">Set</button></form>
+    <div class="row"><button id="site-here" class="nc-btn" type="button">Allow on this tab's site</button><button id="site-all" class="nc-btn" type="button">Let it open any site (still asks per your mode)</button></div>
+    <ul id="site-list" class="list"></ul>
+  </section>
+
+  <section id="activity" class="pane">
+    <p class="nc-dim">Every action the AI took or was refused, newest first.</p>
+    <div class="row"><button id="act-clear" class="nc-btn" type="button">Clear</button></div>
+    <ul id="act-list" class="list small"></ul>
+  </section>
+
+  <section id="settings" class="pane">
+    <label for="server">NeuroClaw server</label>
+    <div class="row"><input id="server" class="nc-input" type="url" spellcheck="false" placeholder="http://localhost:7861"><button id="save-server" class="nc-btn" type="button">Save</button></div>
+    <p id="server-msg" class="nc-dim"></p>
+    <label class="check"><input id="bridge" type="checkbox"> Stay connected, so tools on this computer (the NeuroClaw terminal, editors, coding agents through <code>neuroclaw browser</code> and its MCP server) can use the browser. Every action still passes your approval mode.</label>
+    <label class="check"><input id="notify" type="checkbox"> Notify me when a job needs me or finishes</label>
+    <div class="row"><button id="open-app" class="nc-btn" type="button">Open NeuroClaw</button></div>
+    <p class="nc-dim">The AI is the one on your NeuroClaw server (Settings there picks and loads it). It never types passwords, card numbers or codes, and stops for sign-in pages and CAPTCHAs so you can do them.</p>
+  </section>
+</main>
+
+<footer class="composer nc-glass">
+  <div id="suggest" class="suggest" hidden></div>
+  <textarea id="prompt" class="nc-input area" rows="2" placeholder="What should I do in this tab?"></textarea>
+  <div class="row">
+    <button id="send" class="nc-btn primary" type="button">Send</button>
+    <button id="stop" class="nc-btn" type="button" hidden>Stop</button>
+    <button id="extract" class="nc-btn" type="button" title="Pull the tables off this page as a spreadsheet (no AI needed)">Tables to CSV</button>
+    <button id="to-workbench" class="nc-btn" type="button" title="Send this page and your words to NeuroClaw's workbench (the coding agent)">To workbench</button>
+  </div>
+</footer>
+<script src="ambient.js"></script>
+<script type="module" src="sidepanel.js"></script>
+</body>
+</html>

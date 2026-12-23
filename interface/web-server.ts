@@ -37,6 +37,7 @@ import { startAutoOffload } from '../models && skills/core/store-offload.js';
 import { AVATAR_HTML } from './avatar.js';
 import { AMBIENT_CSS, AMBIENT_JS, injectAmbient, isAmbientRoute, isPwaRoute } from './ambient.js';
 import { parseNeurons } from '../models && skills/core/neurons.js';
+import { PACE_CLIENT_JS } from '../models && skills/core/open-model/pace.js';
 import { parseEffort } from '../models && skills/core/effort.js';
 import { parseAutoRoute, type RouteSummary } from '../models && skills/core/auto-route.js';
 import { parseQuestions } from '../models && skills/core/questions.js';
@@ -71,6 +72,7 @@ import { SHARING_PAGE } from './sharing-page.js';
 import { HIVE_PAGE } from './hive-page.js';
 import { LEARN_TASK_PAGE } from './learn-task-page.js';
 import { hiveAgentsOverview } from '../models && skills/core/project-hive.js';
+import { splitAgentsNow, splitWish, type SplitResult } from '../models && skills/core/split-chat.js';
 import { COMMONS_PAGE } from './commons-page.js';
 import { EDITOR_PAGE } from './editor-page.js';
 import { WEIGHTS_PAGE } from './weights-page.js';
@@ -108,6 +110,7 @@ import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config
 import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice, WAKE_KINDS, type WakeHook } from './workbench/wake-hooks.js';
+import { runForPerson } from '../models && skills/core/ai-lane.js';
 import { openBrain, parallelAiOn, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
 import {
   STORE_KINDS,
@@ -682,6 +685,8 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
   @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
   /* Auto routing: Auto picks effort, where to answer and how much of the network runs; Instant answers fast; Optimize tidies the prompt. */
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
+  .split-agents summary { cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
+  .split-agents .split-out { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 8px; padding: 10px 14px; border-radius: 18px; background: rgba(244,244,244,.07); }
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
@@ -848,7 +853,7 @@ ${HARNESS_BAR_HTML}
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap route-wrap" aria-expanded="true">Hide options</button>
-  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways.">
+  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts, and how fast it must answer. Low asks more questions. High assumes. Very high does it both ways. Below 50 the running AI shrinks to reply faster; the answer's details show the response time.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
     <output id="neurons-out" for="neurons">50</output>
@@ -868,6 +873,7 @@ ${HARNESS_BAR_HTML}
     <label class="route-opt" for="route-auto" title="Auto: for each message it picks how hard to try, whether to answer on this device or a bigger computer, and how much of its network to run."><input type="checkbox" id="route-auto" checked><span>Auto</span></label>
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
     <label class="route-opt" for="route-optimize" title="Optimize prompt: tidy the message before it is sent (filler and repeats out, nothing added). Not used with Instant."><input type="checkbox" id="route-optimize"><span>Optimize prompt</span></label>
+    <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
   </span>
   <button id="send-btn">Send</button>
 </div>
@@ -883,6 +889,8 @@ ${HARNESS_BAR_HTML}
   const input = document.getElementById('input');
   const sendBtn = document.getElementById('send-btn');
   // Neurons: how confident the AI acts (0-100), its own input beside the message. Kept in this browser only.
+  // Below 50 it is also a response time: the running AI shrinks (fewer islands a piece) to keep to it (core/open-model/pace.ts).
+${PACE_CLIENT_JS}
   const neuronsEl = document.getElementById('neurons');
   const neuronsOut = document.getElementById('neurons-out');
   const NEURONS_WORDS = [[90, 'certain'], [75, 'assured'], [50, 'balanced'], [25, 'cautious'], [0, 'unsure']];
@@ -890,7 +898,9 @@ ${HARNESS_BAR_HTML}
     const v = Number(neuronsEl.value);
     const w = NEURONS_WORDS.find(function (x) { return v >= x[0]; })[1];
     neuronsOut.textContent = String(v);
-    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w);
+    const speed = ncPaceWords(ncPaceTarget(v, false));
+    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w + ', ' + speed);
+    neuronsEl.title = 'Neurons ' + v + ': ' + w + '. Speed: ' + speed + (v < 50 ? ' (the AI shrinks as much as that needs)' : '') + '.';
   }
   try { const saved = localStorage.getItem('nc-neurons'); if (saved !== null && saved !== '') neuronsEl.value = saved; } catch (e) { /* storage may be blocked */ }
   showNeurons();
@@ -926,6 +936,7 @@ ${HARNESS_BAR_HTML}
   const routeAutoEl = document.getElementById('route-auto');
   const routeInstantEl = document.getElementById('route-instant');
   const routeOptimizeEl = document.getElementById('route-optimize');
+  const routeSplitEl = document.getElementById('route-split');
   function loadRoute(el, key, fallback) {
     let v = fallback;
     try { const saved = localStorage.getItem(key); if (saved === '1' || saved === '0') v = saved === '1'; } catch (e) { /* storage may be blocked */ }
@@ -937,6 +948,7 @@ ${HARNESS_BAR_HTML}
     if (routeInstantEl.checked) routeAutoEl.checked = true;
     routeAutoEl.disabled = routeInstantEl.checked;
     routeOptimizeEl.disabled = routeInstantEl.checked;
+    routeSplitEl.disabled = routeInstantEl.checked;
     // With Auto on the AI picks how often to ask, so the slider is not used.
     questionsEl.disabled = routeAutoEl.checked;
     document.getElementById('questions-wrap').style.opacity = routeAutoEl.checked ? '0.4' : '';
@@ -953,6 +965,7 @@ ${HARNESS_BAR_HTML}
   loadRoute(routeAutoEl, 'nc-route-auto', true);
   loadRoute(routeInstantEl, 'nc-route-instant', false);
   loadRoute(routeOptimizeEl, 'nc-route-optimize', false);
+  loadRoute(routeSplitEl, 'nc-route-split', false);
   showRoute();
   const clearBtn = document.getElementById('clear-btn');
   const statusDot = document.getElementById('status-dot');
@@ -987,6 +1000,39 @@ ${HARNESS_BAR_HTML}
     dd.textContent = String(value);
     dl.appendChild(dt);
     dl.appendChild(dd);
+  }
+
+  /** Which agents a reply was split between: each one's part, how it went, and what it wrote (closed until opened). */
+  function splitPanel(s) {
+    const wrap = document.createElement('div');
+    wrap.className = 'split-agents';
+    const h = document.createElement('h4');
+    h.textContent = 'Split between ' + s.parts.length + ' agents';
+    wrap.appendChild(h);
+    s.parts.forEach((p) => {
+      const item = document.createElement('details');
+      const sum = document.createElement('summary');
+      const took = p.ms >= 10000 ? Math.round(p.ms / 1000) + ' s' : (p.ms / 1000).toFixed(1) + ' s';
+      sum.textContent = p.name + ': ' + p.task + ' (' + (p.status === 'done' ? took + (p.cut ? ', cut short' : '') : p.status === 'failed' ? 'failed' : 'not started') + ')';
+      item.appendChild(sum);
+      const body = document.createElement('div');
+      body.className = 'split-out';
+      body.textContent = p.status === 'done' ? p.text : (p.why || '');
+      item.appendChild(body);
+      if (p.tools && p.tools.length) { const t = document.createElement('div'); t.className = 'none'; t.textContent = 'Tools: ' + p.tools.join(', '); item.appendChild(t); }
+      wrap.appendChild(item);
+    });
+    if (s.notes && s.notes.length) {
+      const item = document.createElement('details');
+      const sum = document.createElement('summary');
+      sum.textContent = 'What they told each other (' + s.notes.length + ')';
+      item.appendChild(sum);
+      const ul = document.createElement('ul');
+      s.notes.forEach((n) => { const li = document.createElement('li'); li.textContent = n.from + (n.to === '*' ? '' : ' to ' + n.to) + ': ' + n.text; ul.appendChild(li); });
+      item.appendChild(ul);
+      wrap.appendChild(item);
+    }
+    return wrap;
   }
 
   /**
@@ -1026,7 +1072,15 @@ ${HARNESS_BAR_HTML}
     if (d.mesh) row(dl, 'mesh', d.mesh.neurons + ' neurons x ' + d.mesh.dimensions + ' dimensions');
     if (d.zipBytes) row(dl, 'zip loop', d.zipBytes + ' archive bytes through the bit neurons');
     if (d.ms !== undefined) row(dl, 'took', d.ms + ' ms');
+    if (d.pace) {
+      // The Neurons dial as response time (core/open-model/pace.ts): what was asked and what it measured.
+      const p = d.pace, sec = function (ms) { return ms >= 10000 ? Math.round(ms / 1000) + ' s' : (ms / 1000).toFixed(1) + ' s'; };
+      row(dl, 'response time', sec(p.totalMs) + ' in all, first word after ' + sec(p.firstPieceMs) + ', ' + p.wordsPerSecond + ' words/s');
+      row(dl, 'asked for', ncPaceWords(p.targetMs));
+      row(dl, 'AI size', p.canShrink ? p.islandsAvg + ' of ' + p.islandsFull + ' islands a piece' : 'whole (this model has no islands to leave out)');
+    }
     if (dl.children.length) box.appendChild(dl);
+    if (d.split && d.split.parts) box.appendChild(splitPanel(d.split));
 
     const skills = document.createElement('div');
     const sh = document.createElement('h4');
@@ -1431,6 +1485,8 @@ ${HARNESS_BAR_HTML}
     } else if (hasButtons) ncButtons.render(content, proseWithButtons, (prompt) => sendMessage(prompt));
     else if (!hasVisual && type === 'user') { content.className = 'nc-body'; ncChat.linkify(content, text); }
     else if (!hasVisual && type === 'ai' && ncChat.hasLink(text)) ncChat.linkify(content, text);
+    // The reply's own line breaks are kept: without them code, lists and the parts of a split run into one line.
+    if (type === 'ai') content.style.whiteSpace = 'pre-wrap';
     div.appendChild(content);
     if (hasVisual) ncVisuals.attach(div, text);
     div.ncText = () => current;
@@ -1582,7 +1638,7 @@ ${HARNESS_BAR_HTML}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null;
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkRoll = null, thinkClock = null;
   function addThinking() {
     input.disabled = true;
     sendBtn.disabled = true;
@@ -1612,23 +1668,28 @@ ${HARNESS_BAR_HTML}
     word.textContent = 'Thinking';
     word.setAttribute('aria-hidden', 'true');
     div.appendChild(word);
-    const secs = document.createElement('span');
-    secs.className = 'nc-think-time';
-    secs.setAttribute('aria-hidden', 'true');
-    div.appendChild(secs);
     const started = Date.now();
-    thinkTimer = setInterval(() => {
-      const s = Math.floor((Date.now() - started) / 1000);
-      secs.textContent = s >= 3 ? s + 's' : '';
-    }, 500);
+    // The run clock (ncRunTimer, chat-kit.ts): the time so far, rolling up from seconds to minutes, hours, days, weeks
+    // and months, and a guess of how much longer this turn will take (GET /api/run-clock).
+    const secs = ncRunTimer(started, { kind: 'chat' });
+    secs.classList.add('nc-think-time');
+    div.appendChild(secs);
+    thinkTimer = 0;
+    thinkClock = secs;
     const said = document.createElement('span');
     said.className = 'sr-only';
     said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
     // The commands it runs while it thinks (agent tools, plugins), played in under the word as they happen.
-    const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
+    const cmds = ncThinkCommands(started, { level, onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
     div.appendChild(cmds);
     thinkCmds = cmds;
+    // The rolling thinking view (ncThinkingRoll, chat-kit.ts): command neurons, Bun commands, zip content before
+    // compression and Kimi's bytes, rolling in as they happen. Collapsible; it stops with the bubble.
+    const roll = ncThinkingRoll({ since: started, level, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
+    roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
+    div.appendChild(roll);
+    thinkRoll = roll;
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
@@ -1639,6 +1700,8 @@ ${HARNESS_BAR_HTML}
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
     if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
+    if (thinkRoll) { thinkRoll.stop(); thinkRoll = null; }
+    if (thinkClock) { thinkClock.stop(); thinkClock = null; }
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
@@ -1699,7 +1762,7 @@ ${HARNESS_BAR_HTML}
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          message: wireText(userEntry),
+          message: wireText(userEntry) + (window.ncHarness && ncHarness.promptContext ? ncHarness.promptContext() : ''),
           visuals: ncVisuals.enabled(),
           buttons: true,
           sources: sourceMode !== 'off',
@@ -1711,6 +1774,7 @@ ${HARNESS_BAR_HTML}
           auto: routeAutoEl.checked,
           instant: routeInstantEl.checked,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
+          split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
           attachments,
           history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})),
@@ -1958,6 +2022,9 @@ export function isWikiPublicRoute(pathname: string, method: string): boolean {
  */
 export function isStorePublicRoute(pathname: string, method: string): boolean {
   if (method === 'GET') {
+    // What THIS device has applied, not something published. It has the shape of an item called "applied", and
+    // it can name mods from the private library, so it stays behind the gate.
+    if (pathname === '/api/store/mods/applied') return false;
     // /api/store, /api/store/:kind/:name, /api/store/:kind/:name/file/:filename
     return (
       pathname === '/api/store' ||
@@ -3565,10 +3632,10 @@ export class WebServer {
       fromThisMachine: r => this.isFromThisMachine(r),
       setupCodeOk: code => this.remoteAccess.checkSetupCode(code),
       onSetup: () => { this.setupOnly = false; },
-      chat: message => this.runner.generate(message),
+      chat: message => runForPerson(() => this.runner.generate(message)),
       // Text only, never a tool: see NeuroclawRunner.generateText().
       text: message => this.whileAgentLives(() => this.runner.generateText(message)),
-      act: (message, turn) => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn)),
+      act: (message, turn) => runForPerson(() => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn))),
       running: () => this.runner.getStatus().running,
       uptime: () => this.runner.getStatus().uptime,
       // A getter, not a value: the store throws for a visitor who is not logged in,
@@ -4216,56 +4283,12 @@ export class WebServer {
           this.sendJson(res, { error: 'Expected { kind, name }.' }, 400);
           return;
         }
-        const { installItem, planActivation } = await import('../models && skills/core/store-install.js');
+        const { installItem } = await import('../models && skills/core/store-install.js');
         const installed = await installItem(body.kind, body.name);
-
-        // Installing used to stop at copying files -- nothing ever read them
-        // back, so an installed skill was inert. Whatever the item carries that
-        // this system understands is loaded now, pinned like every other piece
-        // of installed knowledge. This is not automatic installation: someone
-        // asked for this specific item, and loading what they installed is the
-        // point of installing it.
-        const plan = planActivation(body.kind, body.name);
-        let remembered = 0;
-        let joinedMesh = 0;
-
-        // A net skill joins the shared all-to-all mesh, which is what makes it
-        // part of the network rather than a note about one. A prompting skill
-        // carries no neurons and simply does not reach this.
-        if (plan.neurons.length > 0) {
-          try {
-            const { getNeuroclawSystem } = await import('../src/index.js');
-            const system = await getNeuroclawSystem();
-            const ids = system.pluginRegistry.joinMesh(
-              `installed:${body.kind}/${body.name}`,
-              body.name,
-              plan.neurons.length,
-            );
-            joinedMesh = ids.length;
-          } catch (err) {
-            // Failing to wire the mesh must not lose the install: the files are
-            // on disk and the memories still load.
-            console.warn('[store] could not wire the installed skill into the mesh:', err instanceof Error ? err.message : err);
-          }
-        }
-        if (plan.memories.length > 0) {
-          const { getNeuroclawSystem } = await import('../src/index.js');
-          const system = await getNeuroclawSystem();
-          for (const memory of plan.memories) {
-            system.memory.remember(memory.content, {
-              importance: 0.7,
-              tags: memory.tags,
-              payload: memory.payload,
-              pinned: true,
-            });
-            remembered++;
-          }
-        }
-        this.sendJson(
-          res,
-          { ...installed, activated: { remembered, joinedMesh, from: plan.from, note: plan.nothingLoadable } },
-          201,
-        );
+        // Not automatic installation: someone asked for this item, and loading what they installed is the point
+        // of installing it. See store-activation.ts.
+        const { activateInstalled } = await import('./store-activation.js');
+        this.sendJson(res, { ...installed, activated: await activateInstalled(body.kind, body.name) }, 201);
       } catch (err) {
         this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
       }
@@ -5350,7 +5373,8 @@ export class WebServer {
     // GET /api/hive-agents — one entry per agent on a hive team, for the background:
     // each gets its own sphere and shoggoth. Names and whether the hive is working, nothing more.
     if (pathname === '/api/hive-agents' && method === 'GET') {
-      this.sendJson(res, { agents: hiveAgentsOverview() });
+      // Agents a chat is split between right now (core/split-chat.ts) are drawn the same way while they work.
+      this.sendJson(res, { agents: [...hiveAgentsOverview(), ...splitAgentsNow().map(a => ({ ...a, projectId: 'chat', working: true }))] });
       return;
     }
 
@@ -5588,9 +5612,11 @@ export class WebServer {
     }
     if (pathname === '/api/chat' && method === 'POST') {
       this.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
+      // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
+      let clockRun: number | undefined; let clockOk = false;
       try {
         const body = await this.parseBody(req) as
-          { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+          { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
         // A visual panel on the page reports something: the turn is built here from the validated event, not
         // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
         // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
@@ -5604,6 +5630,10 @@ export class WebServer {
         let message = visualEvent
           ? visualEventMessage(visualEvent)
           : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
+        // Several agents on this message (core/split-chat.ts): asked for in words, or the Split switch is on and it holds
+        // several asks. Read from the typed words only, so an attached file cannot ask for it.
+        const split = !visualEvent && typeof message === 'string' ? splitWish(message, body?.split === true) : null;
+        let splitRun: SplitResult | undefined;
         // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
         // their names and sizes, ride in this turn.
         if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
@@ -5613,6 +5643,10 @@ export class WebServer {
           this.sendJson(res, { error: 'Missing message field' }, 400);
           return;
         }
+        try {
+          const { sharedRunClock } = await import('../models && skills/core/run-clock.js');
+          clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null });
+        } catch { /* the clock never fails a turn */ }
         // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
         if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
         // Incognito (the chat list's "Incognito" switch): the chat lives in the page's memory only. The reply comes
@@ -5627,7 +5661,7 @@ export class WebServer {
             const turns = Array.isArray(body?.history)
               ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
               : [];
-            const response = await this.runner.generateIncognito(message, turns);
+            const response = await runForPerson(() => this.runner.generateIncognito(message, turns));
             this.sendJson(res, { response, incognito: true, timestamp: Date.now() });
           } catch (err) {
             const status = (err as { status?: number }).status === 503 ? 503 : 500;
@@ -5655,6 +5689,8 @@ export class WebServer {
         if (isOwnerOrAdmin()) await profileWithMemory().catch(() => undefined); // the owner's profile is the owner's
         const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
         let response: string;
+        // The open model's last measured reply before this turn: only a new one belongs to this turn.
+        const paceBefore = this.runner.lastPace();
         // What auto routing decided for this message (effort, where, how much of the network), reported by the runner.
         let autoRoute: RouteSummary | undefined;
         try {
@@ -5664,12 +5700,15 @@ export class WebServer {
           if (typeof message === 'string') {
             try {
               const { getNeuroclawSystem } = await import('../src/index.js');
-              taskTurn = await (await getNeuroclawSystem()).taskTurn(message);
+              taskTurn = await runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message));
             } catch { taskTurn = null; /* never fail the chat for it */ }
           }
           // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
           response = taskTurn ? taskTurn.text : await this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
-            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } });
+            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
+            split ? { split, onSplit: (r) => { splitRun = r; } } : undefined);
+          response = taskTurn ? taskTurn.text : await runForPerson(() => this.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+            { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } }));
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
           throw err;
@@ -5687,6 +5726,12 @@ export class WebServer {
         } catch { /* the details are not the answer; never fail the reply for them */ }
         // The routing decision rides in the same panel as the rest of "how this answer was built".
         if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
+        // Which agents did what, for the same panel.
+        if (splitRun) details = { ...(details && typeof details === 'object' ? details as object : {}), split: { ...splitRun, text: undefined, parts: splitRun.parts.map(p => ({ ...p, text: p.text.slice(0, 4000) })) } };
+        // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
+        const paceNow = this.runner.lastPace();
+        const pace = paceNow && paceNow !== paceBefore ? paceNow : null;
+        if (pace) details = { ...(details && typeof details === 'object' ? details as object : {}), pace };
         // What the mesh expects the user to say next, so the reply can carry it (prediction/ in the reply zip) and it can be scored.
         const prediction = await this.currentNextMessageGuess();
         // Texting (interface/workbench/chat-tools.ts): reactions, a quoted reply, extra bubbles and ideas the agent
@@ -5695,11 +5740,13 @@ export class WebServer {
         const texting = toolRun?.chat && hasChatActions(toolRun.chat) ? toolRun.chat : undefined;
         // The owner's own words teach the autonomy watcher what "wanted" looks like (autonomy.ts; only with autonomy on).
         if (autonomyOn() && isOwnerOrAdmin() && !visualEvent && typeof message === 'string') { try { teachWatcher(message, true); } catch { /* learning never fails a reply */ } }
+        clockOk = true;
         this.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
       } catch (err) {
         this.sendError(res, err);
       } finally {
         this.thinkingTurns = Math.max(0, this.thinkingTurns - 1);
+        if (clockRun !== undefined) { try { (await import('../models && skills/core/run-clock.js')).sharedRunClock().end(clockRun, clockOk); } catch { /* best effort */ } }
       }
       return;
     }
@@ -6171,7 +6218,7 @@ export class WebServer {
         const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
         let response: Awaited<ReturnType<typeof bot.processMessage>>;
         try {
-          response = await bot.processMessage(message);
+          response = await runForPerson(() => bot.processMessage(message));
         } catch (err) {
           activityEnd(activity, false, err instanceof Error ? err.message : String(err));
           throw err;
@@ -8104,6 +8151,40 @@ export class WebServer {
       return;
     }
 
+    // GET /api/run-clock — the long jobs going on now (chat turns, autonomy tasks), each with how long it has run and a
+    // guess of how much longer (core/run-clock.ts). ?since=<ms> keeps runs started at or after then; ?kind= one kind.
+    if (pathname === '/api/run-clock' && method === 'GET') {
+      const { sharedRunClock, formatSpan } = await import('../models && skills/core/run-clock.js');
+      const since = Number(parsedUrl.searchParams.get('since')) || 0;
+      const kind = parsedUrl.searchParams.get('kind');
+      const now = Date.now();
+      const runs = sharedRunClock().running(now)
+        .filter((r) => (!since || r.startedAt >= since - 2000) && (!kind || r.kind === kind))
+        .map((r) => ({ ...r, elapsed: formatSpan(r.elapsedMs), left: formatSpan(r.guess.remainingMs, { round: 'minutes' }) }));
+      this.sendJson(res, { now, runs, past: sharedRunClock().past().length });
+      return;
+    }
+
+    // POST /api/open-app — show the main NeuroClaw window (the popup's pill asks for this). It runs the desktop
+    // launcher: a window that is already open, or hidden in the top bar, is brought up; otherwise a new one opens. It
+    // never opens a browser (AGENTS.md, NO BROWSER), and never loads the full app inside the little popup window.
+    if (pathname === '/api/open-app' && method === 'POST') {
+      try {
+        if (!isOwnerOrAdmin()) { this.sendJson(res, { ok: false, error: 'Only the owner or an admin can open the app window.' }, 403); return; }
+        const { spawn } = await import('node:child_process');
+        const launcher = path.join(process.env.NEUROCLAW_APP_HOME || process.cwd(), 'scripts', 'desktop-launcher.mjs');
+        if (!existsSync(launcher)) { this.sendJson(res, { ok: false, error: 'The desktop launcher is not in this copy of NeuroClaw.' }, 404); return; }
+        const port = String(this.port || Number(process.env.NEUROCLAW_WEB_PORT) || 7861);
+        const child = spawn(process.execPath, [launcher, '--port', port], { detached: true, stdio: 'ignore', env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' } });
+        child.on('error', () => { /* reported to nobody: the popup has already closed */ });
+        child.unref();
+        this.sendJson(res, { ok: true });
+      } catch (err) {
+        this.sendJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+      return;
+    }
+
     // GET /api/bun-commands — which runtime carries the AI's work (Bun commands by default, the Zip Loop with
     // NEUROCLAW_ZIP_LOOP=on; core/runtime.ts) and the last commands it ran, as text (core/bun-commands.ts).
     if (pathname === '/api/bun-commands' && method === 'GET') {
@@ -8118,6 +8199,45 @@ export class WebServer {
       // drawn icon (glyph, interface/command-icons.ts) for the pop-ups.
       const running = log.running().filter((c) => !since || c.at >= since - 1000).map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) }));
       this.sendJson(res, { runtime: runtime(), commands: commands.map((c) => ({ ...c, icon: commandIcon(c.command), glyph: commandGlyph(c.command) })), running, lines: commands.map(commandLine) });
+      return;
+    }
+
+    // The rolling thinking view (core/thinking-stream.ts): command neurons firing and the commands they issue, Bun
+    // commands, Zip archives and Zip I/O chunks as they are BEFORE compression, Kimi's bytes through the zip
+    // translator, and the RSI harness's stages (it writes <data folder>/thinking/rsi.jsonl, followed here).
+    //   GET /api/thinking/events?since=<seq>&n=   JSON (GET /api/thinking stays the top bar's is-it-thinking check)
+    //   GET /api/thinking/stream?since=    Server-Sent Events, one `data:` line per event, as they happen
+    //   GET /thinking                      a page that shows the stream full height
+    // Owner or admin only: the stream can hold what anyone's chat put through the zip loop.
+    if ((pathname === '/api/thinking/events' || pathname === '/api/thinking/stream' || pathname === '/thinking') && method === 'GET') {
+      if (!isOwnerOrAdmin()) { this.sendJson(res, { error: 'Only the owner or an admin can watch the thinking stream.' }, 403); return; }
+      const { sharedThinking, defaultThinkingFile, thinkingOn } = await import('../models && skills/core/thinking-stream.js');
+      const { dataRoot } = await import('./platform/app-paths.js');
+      const stream = sharedThinking();
+      // Follow the RSI harness's file from the first look on (with its last ~200 KB, so the view opens on recent work).
+      stream.follow(process.env.NEUROCLAW_THINKING_OUT || defaultThinkingFile(dataRoot()), 500, 200_000);
+      stream.pollFollowed();
+      const since = Math.max(0, Number(parsedUrl.searchParams.get('since')) || 0);
+      if (pathname === '/thinking') {
+        const { THINKING_PAGE } = await import('./thinking-page.js');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(injectAmbient(THINKING_PAGE));
+        return;
+      }
+      if (pathname === '/api/thinking/events') {
+        const n = Math.max(1, Math.min(500, Number(parsedUrl.searchParams.get('n')) || 200));
+        this.sendJson(res, { on: thinkingOn(), lastSeq: stream.lastSeq, events: stream.since(since, n) });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write(`retry: 2000\n: thinking stream (on: ${thinkingOn()})\n\n`);
+      const send = (e: unknown) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`); } catch { /* the client went away */ } };
+      for (const e of stream.since(since, 200)) send(e);
+      const off = stream.subscribe(send);
+      const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* closed */ } stream.pollFollowed(); }, 1000);
+      const done = () => { clearInterval(ping); off(); };
+      req.on('close', done);
+      res.on('error', done);
       return;
     }
 

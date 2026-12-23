@@ -75,6 +75,8 @@ export const THINKING_ICON_CSS = `
     animation: ncThinkShimmer 1.8s linear infinite;
   }
   .nc-think-time { font-size: 12px; color: rgba(240,240,240,0.62); font-variant-numeric: tabular-nums; }
+  /* The run clock (ncRunTimer): time so far, rolling up to minutes, hours, days, weeks, months, and the time-left guess. */
+  .nc-run-time { font-size: 12px; color: rgba(240,240,240,0.62); font-variant-numeric: tabular-nums; white-space: nowrap; }
   @keyframes ncThinkShimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   /* The commands the AI runs while it thinks (ncThinkCommands): one row each, the running one shimmering. */
   .nc-cmds { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; font-style: normal; max-width: min(520px, 92vw); }
@@ -95,10 +97,34 @@ export const THINKING_ICON_CSS = `
     animation: ncThinkShimmer 1.4s linear infinite;
   }
   .nc-cmd.is-failed .nc-cmd-state { color: #ff8a80; }
+  .nc-cmd.nc-line { animation: none; }
+  .nc-cmd.nc-line.nc-line-draw { animation: ncLineDraw .42s cubic-bezier(.55,0,.25,1) both; }
   .nc-cmd.is-old { opacity: 0.72; }
+  /* The rolling thinking icon (ncRollCursor): bobs on the next line, shoots along a new line as it is drawn. */
+  .nc-cmds.has-cursor, .nc-roll-body.has-cursor { position: relative; }
+  .nc-cmds.has-cursor { padding-left: 20px; padding-bottom: 16px; }
+  .nc-cmds.has-cursor.is-empty { min-height: 18px; padding-bottom: 0; }
+  .nc-roll-body.has-cursor { padding-left: 30px; padding-bottom: 20px; }
+  .nc-roll-cursor {
+    position: absolute; top: 9px; left: 0; z-index: 1; display: block; width: 14px; height: 14px; margin-top: -7px; pointer-events: none;
+    transition: top .2s cubic-bezier(.34,1.56,.64,1), left .2s ease;
+  }
+  .nc-roll-body.has-cursor > .nc-roll-cursor { margin-left: 10px; }
+  .nc-roll-cursor > svg { display: block; }
+  .nc-roll-cursor.is-bob > svg { animation: ncRollBob 1s ease-in-out infinite; }
+  .nc-roll-cursor.is-shoot { transition: left .42s cubic-bezier(.55,0,.25,1), top .2s ease; }
+  .nc-roll-cursor.is-shoot > svg { filter: drop-shadow(-6px 0 4px rgba(255,255,255,.55)) drop-shadow(-12px 0 6px rgba(255,255,255,.25)); }
+  .nc-line-wait { visibility: hidden; }
+  .nc-line.nc-line-draw { animation: ncLineDraw .42s cubic-bezier(.55,0,.25,1) both; }
+  .nc-roll-ev.nc-line { opacity: 1; transform: none; }
+  .nc-roll-ev.nc-line:not(.nc-line-draw) { animation: none; }
+  @keyframes ncRollBob { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(2.5px); } }
+  @keyframes ncLineDraw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
   @keyframes ncCmdIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   @keyframes ncCmdPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.22); } }
   @media (prefers-reduced-motion: reduce) {
+    .nc-roll-cursor.is-bob > svg, .nc-line.nc-line-draw { animation: none; }
+    .nc-roll-cursor, .nc-roll-cursor.is-shoot { transition: none; }
     .nc-cmd, .nc-cmd.is-running .nc-cmd-icon, .nc-cmd.is-running .nc-cmd-name { animation: none; }
     .nc-cmd.is-running .nc-cmd-name { color: #ffffff; background: none; }
     .nc-think-spin, .nc-think-tilt, .nc-think-core, .nc-think-glow, .nc-think-word { animation: none; }

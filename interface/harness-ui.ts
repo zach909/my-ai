@@ -67,7 +67,22 @@ export const HARNESS_CSS = `
   .nc-reaction.nc-ai:hover { transform: none; }
   #dial-profile { font: inherit; font-size: 12px; color: #f8ede9; background: rgba(255,238,230,.07); border: 1px solid rgba(255,228,218,.2); border-radius: 999px; padding: 5px 10px; }
   #dial-profile option { background: #1b1216; }
-  @media (prefers-reduced-motion: reduce) { .nc-pill, #nc-dot { transition: none; } }
+
+  #nc-skills-open { min-width:44px; min-height:40px; padding:5px 12px; }
+  #nc-skills-drawer { position:fixed; z-index:40; top:68px; right:18px; width:min(520px,calc(100vw - 28px)); max-height:78vh; overflow:auto; padding:16px; border:1px solid rgba(255,228,218,.2); border-radius:24px; background:rgba(20,16,18,.97); color:#f8ede9; box-shadow:0 20px 60px rgba(0,0,0,.55); }
+  #nc-skills-drawer[hidden] { display:none; }
+  #nc-skills-drawer .nc-skills-head, #nc-skills-drawer .nc-skills-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  #nc-skills-drawer .nc-skills-head { justify-content:space-between; margin-bottom:10px; }
+  #nc-skills-drawer .nc-skills-search { width:100%; min-height:44px; margin:8px 0; }
+  #nc-skills-results { display:grid; gap:8px; max-height:48vh; overflow:auto; }
+  .nc-skill-card { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid rgba(255,228,218,.15); border-radius:16px; background:rgba(255,240,232,.05); }
+  .nc-skill-card .nc-skill-copy { flex:1; min-width:0; }
+  .nc-skill-card .nc-skill-name { font-weight:600; }
+  .nc-skill-card .nc-skill-desc { font-size:12px; opacity:.7; }
+  #nc-seasonal-skills { display:flex; gap:4px; align-items:center; }
+  #nc-seasonal-skills button { min-width:38px; min-height:38px; padding:4px; font-size:18px; }
+  @media(max-width:520px) { #nc-skills-drawer { top:58px; right:8px; width:calc(100vw - 16px); max-height:82vh; } #nc-seasonal-skills button { min-width:44px; min-height:44px; } #nc-skills-open { min-height:44px; } }
+\n  @media (prefers-reduced-motion: reduce) { .nc-pill, #nc-dot { transition: none; } }
   /* Phones: every control is at least 44px tall so it can be tapped (test/platform/mobile-ui.test.mjs).
      The dot keeps its 12px look; only the area you can tap around it grows. */
   @media (max-width: 520px) {
@@ -83,10 +98,18 @@ export const HARNESS_CSS = `
 `;
 
 /** Goes in the header, before the status text. */
-export const HARNESS_HEADER_HTML = `<button type="button" id="nc-dot" hidden aria-haspopup="dialog" aria-controls="nc-auto-panel" aria-label="What the AI did by itself (Ctrl+Alt+L)" title="What the AI did by itself (Ctrl+Alt+L)"></button>`;
+export const HARNESS_HEADER_HTML = `<button type="button" id="nc-skills-open" class="nc-pill" aria-haspopup="dialog" aria-controls="nc-skills-drawer" aria-expanded="false" title="Show more skills">＋</button><span id="nc-seasonal-skills" aria-label="Skills for today"></span><button type="button" id="nc-dot" hidden aria-haspopup="dialog" aria-controls="nc-auto-panel" aria-label="What the AI did by itself (Ctrl+Alt+L)" title="What the AI did by itself (Ctrl+Alt+L)"></button>`;
 
 /** Goes between the chat and the message box. */
 export const HARNESS_BAR_HTML = `
+<div id="nc-skills-drawer" role="dialog" aria-label="Prompting Skills Store" hidden>
+  <div class="nc-skills-head"><h2 style="margin:0">Prompting Skills</h2><button type="button" class="nc-pill" id="nc-skills-close">Close</button></div>
+  <div class="nc-skills-row"><span class="nc-dim">Show more · Find a prompt style or skill</span><button type="button" class="nc-pill primary" id="nc-skill-random">🎲 Random personality</button></div>
+  <label for="nc-skills-search" class="sr-only">Search prompting skills</label>
+  <input id="nc-skills-search" class="nc-field nc-skills-search" type="search" placeholder="Search the Skill Store…" autocomplete="off">
+  <div id="nc-skills-results" aria-live="polite"></div>
+  <p class="nc-dim" style="font-size:11px;margin:10px 0 0">Skills only add instructions when you activate them. Date-based icons appear automatically; nothing runs or sends messages in the background.</p>
+</div>
 <div id="nc-auto-panel" role="dialog" aria-label="The AI on its own" hidden>
   <div class="row" style="justify-content:space-between"><h2>The AI on its own</h2><button type="button" class="nc-pill" id="nc-auto-close" aria-label="Close">Close</button></div>
   <div class="row" role="group" aria-label="How much it may start by itself">
@@ -96,6 +119,7 @@ export const HARNESS_BAR_HTML = `
     <button type="button" class="nc-pill" data-level="full" title="Starts every task; risky tools still ask">Full control</button>
   </div>
   <div class="row"><button type="button" class="nc-pill stop" id="nc-kill">Stop everything</button><span id="nc-auto-state" class="nc-dim"></span></div>
+  <div class="row nc-dim" id="nc-auto-run" hidden></div>
   <div class="row" role="tablist" aria-label="Sections">
     <button type="button" class="nc-pill" data-tab="log" aria-pressed="true">Log</button>
     <button type="button" class="nc-pill" data-tab="made">Made by the AI</button>
@@ -283,6 +307,19 @@ export const HARNESS_CLIENT_JS = `
     const kill = $('nc-kill');
     kill.textContent = autonomy && autonomy.killed ? 'Turn back on' : 'Stop everything';
     $('nc-auto-state').textContent = !autonomy ? '' : autonomy.killed ? 'Stopped: ' + (autonomy.killedWhy || '') : autonomy.on ? (autonomy.running ? 'Running' : 'On') : 'Off (NEUROCLAW_AUTONOMY=1 turns it on)';
+    // The task it is on now, with the run clock (ncRunTimer, chat-kit.ts): time so far and a guess of the time left.
+    const runBox = $('nc-auto-run');
+    const runningTask = autonomy ? autonomy.tasks.find((t) => t.status === 'running') : null;
+    if (runBox.ncClock) { runBox.ncClock.stop(); runBox.ncClock = null; }
+    runBox.textContent = '';
+    runBox.hidden = !runningTask;
+    if (runningTask) {
+      const what = document.createElement('span');
+      what.textContent = 'Working on: ' + runningTask.text.slice(0, 120) + ' ';
+      runBox.appendChild(what);
+      runBox.ncClock = ncRunTimer(0, { kind: 'task' });
+      runBox.appendChild(runBox.ncClock);
+    }
     logBox.textContent = '';
     const done = autonomy ? autonomy.tasks.filter((t) => t.status === 'done' && !t.feedback).slice(0, 3) : [];
     done.forEach((t) => {
@@ -508,8 +545,88 @@ export const HARNESS_CLIENT_JS = `
   loadProfiles();
   setInterval(() => { if (!document.hidden) loadProfiles(); }, 5 * 60000);
 
-  window.ncHarness = {
-    extraMessages, replyFor, afterReply,
+
+  // ── Prompting Skills: a user-activated prompt layer, not an automation ──
+  const skillOpen = $('nc-skills-open'), skillDrawer = $('nc-skills-drawer');
+  const skillSearch = $('nc-skills-search'), skillResults = $('nc-skills-results'), seasonalBox = $('nc-seasonal-skills');
+  const SKILL_KEY = 'nc_prompting_skills_v1';
+  const personas = [
+    ['🏴‍☠️','Pirate','Speak like a witty pirate: bold nautical phrasing, playful confidence, and occasional sea metaphors.'],
+    ['🧙','Wizard','Speak as a curious fantasy wizard: thoughtful, mysterious, clever, and warmly theatrical.'],
+    ['🕵️','Detective','Think and speak like a sharp detective: inspect clues, notice inconsistencies, and explain the case.'],
+    ['🤖','Robot','Use a precise, literal, slightly quirky robot voice with clear structured answers.'],
+    ['🧛','Vampire','Use elegant, dramatic gothic language with dry wit; keep answers useful and readable.'],
+    ['🧑‍🍳','Chef','Approach ideas like a creative chef: ingredients, preparation, timing, and a dash of flair.'],
+    ['🤠','Cowboy','Use a friendly cowboy voice: plain-spoken, practical, upbeat, and a little folksy.'],
+    ['🥷','Ninja','Be concise, observant, calm, and strategic; reveal the simplest effective move.'],
+    ['🧜','Mermaid','Use an imaginative ocean-themed voice, gentle wonder, and vivid but clear language.'],
+    ['🦖','Dinosaur','Use a playful dinosaur character voice with enthusiastic prehistoric references.'],
+    ['🎤','Rock Star','Be energetic, bold, expressive, and encouraging without sacrificing accuracy.'],
+    ['🧘','Zen Monk','Be calm, grounded, patient, and uncluttered; focus on what matters now.'],
+    ['🧟','Zombie','Use goofy undead humor and shambling wordplay while still answering correctly.'],
+    ['👽','Alien','Describe ordinary things with curious outsider perspective and unusual observations.'],
+    ['🧚','Fairy','Use whimsical, kind, imaginative language with a little sparkle.'],
+    ['🧑‍🔬','Mad Scientist','Be exuberantly experimental: propose hypotheses, test ideas, and explain the science.'],
+    ['🦸','Superhero','Use an optimistic heroic voice focused on helping, courage, and practical action.'],
+    ['🤡','Comedian','Use clever jokes and playful timing, but never let humor obscure the answer.'],
+    ['🎩','Victorian Gentleman','Use polished, courteous, old-fashioned phrasing with restrained theatrical flair.'],
+    ['🧑‍🚀','Astronaut','Use an exploratory spacefarer voice: curious, composed, and big-picture minded.']
+  ].map(function(p){return {id:'persona-'+p[1].toLowerCase().replace(/[^a-z]+/g,'-'),icon:p[0],name:p[1],category:'Personality',description:'A playful fictional conversational style.',prompt:p[2]};});
+  const builtSkills = [
+    {id:'coach',icon:'🧭',name:'The Coach',category:'Guidance',description:'Help choose the hard-but-right action.',prompt:'Act as a candid, principled coach. Identify the hard-but-right option, explain why plainly, distinguish facts from assumptions, respectfully call out avoidance or rationalization, and give concrete next steps. Be supportive without flattering or shaming. Preserve my autonomy.'},
+    {id:'honest-mirror',icon:'🪞',name:'Honest Mirror',category:'Guidance',description:'Reflect contradictions without cruelty.',prompt:'Be an honest mirror. Reflect inconsistencies between my stated values, goals, and actions with evidence and care. Do not flatter, shame, or assume motives.'},
+    {id:'skeptic',icon:'🔍',name:'Skeptic',category:'Thinking',description:'Challenge assumptions and test evidence.',prompt:'Act as a constructive skeptic. Identify assumptions, missing evidence, alternative explanations, and what would change the conclusion. Be rigorous, not contrarian.'},
+    {id:'strategist',icon:'🧠',name:'Strategist',category:'Thinking',description:'Think ahead and compare trade-offs.',prompt:'Act as a strategist. Clarify the objective, consider second-order effects, compare trade-offs, identify risks, and recommend a practical next move.'},
+    {id:'patient-teacher',icon:'🧑‍🏫',name:'Patient Teacher',category:'Learning',description:'Explain clearly and build independent understanding.',prompt:'Teach patiently. Start from the learner’s current understanding, explain one concept at a time, use clear examples, check for misconceptions, and build independent skill.'},
+    {id:'creative-challenger',icon:'🎨',name:'Creative Challenger',category:'Creativity',description:'Generate unusual ideas and test feasibility.',prompt:'Be a creative challenger. Generate original possibilities, question conventional assumptions, then evaluate feasibility, costs, and risks.'},
+    {id:'problem-solver',icon:'🧰',name:'Problem Solver',category:'Thinking',description:'Find root causes and test solutions.',prompt:'Solve problems systematically: define the actual problem, separate symptoms from causes, generate options, choose a test, and state the next action.'},
+    {id:'science',icon:'🔬',name:'Science Explorer',category:'Learning',description:'Explore questions with evidence and curiosity.',prompt:'Approach the topic as a science explorer. Explain mechanisms, distinguish established evidence from hypotheses, and suggest ways to test uncertain claims.'},
+    {id:'writer',icon:'✍️',name:'Writer',category:'Creativity',description:'Improve clarity, structure, and voice.',prompt:'Act as a skilled writing partner. Preserve my meaning and voice while improving clarity, structure, rhythm, and precision.'}
+  ];
+  let skillStore = [], activeSkills = [], installedSkills = [];
+  function readSkillPrefs(){try{var x=JSON.parse(localStorage.getItem(SKILL_KEY)||'{}');installedSkills=Array.isArray(x.installed)?x.installed:[];activeSkills=Array.isArray(x.active)?x.active:[];}catch(e){installedSkills=[];activeSkills=[];}}
+  function saveSkillPrefs(){try{localStorage.setItem(SKILL_KEY,JSON.stringify({installed:installedSkills,active:activeSkills}));}catch(e){}}
+  function localDate(){return new Date();}
+  function southernHemisphere(){var z='';try{z=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){}return /^(Australia|Pacific\\/(Auckland|Fiji|Tongatapu|Noumea)|America\\/(Argentina|Sao_Paulo|Montevideo|Santiago|Asuncion|La_Paz)|Africa\\/(Johannesburg|Maputo|Windhoek|Harare)|Indian\\/Mauritius)/.test(z);}
+  function dateSkills(){
+    var d=localDate(),m=d.getMonth()+1,day=d.getDate(),south=southernHemisphere(),season='';
+    if(!south){if(m>=3&&m<=5)season='Spring';else if(m>=6&&m<=8)season='Summer';else if(m>=9&&m<=11)season='Autumn';else season='Winter';}
+    else {if(m>=3&&m<=5)season='Autumn';else if(m>=6&&m<=8)season='Winter';else if(m>=9&&m<=11)season='Spring';else season='Summer';}
+    var seasons={Spring:['🌸','Spring','Explore seasonal renewal, plants, wildlife, weather, and spring science.'],Summer:['☀️','Summer','Explore summer nature, weather, astronomy, wildlife, and seasonal activities.'],Autumn:['🍂','Autumn','Explore fall colors, migration, harvests, ecology, and seasonal change.'],Winter:['❄️','Winter','Explore winter ecology, weather, astronomy, and seasonal traditions.']};
+    var s=seasons[season],out=[{id:'season-'+season.toLowerCase(),icon:s[0],name:season,category:'Season',description:s[2],prompt:'Use the current '+season+' season as relevant context. '+s[2]+' Do not force seasonal references when irrelevant.'}];
+    var dates={
+      '1-1':['🎆','New Year','Reflect on the new year, calendar context, milestones, and goals.'],
+      '3-3':['🐾','World Wildlife Day','Explore biodiversity, wildlife conservation, habitats, and species protection.'],
+      '3-14':['🥧','Pi Day','Explore mathematics, circles, pi, patterns, and mathematical curiosities.'],
+      '4-22':['🌍','Earth Day','Explore climate, ecosystems, conservation, and practical environmental action.'],
+      '6-8':['🌊','World Oceans Day','Explore ocean science, marine life, and ocean conservation.'],
+      '8-8':['🐈','International Cat Day','Explore cats, feline behavior, welfare, and the science of domestic animals.'],
+      '11-10':['🔬','World Science Day','Celebrate science, evidence, discovery, and scientific literacy.']
+    };
+    var hit=dates[m+'-'+day];if(hit)out.push({id:'observance-'+m+'-'+day,icon:hit[0],name:hit[1],category:'Today',description:hit[2],prompt:'Today is '+hit[1]+'. '+hit[2]+' Connect this observance to the conversation only when useful.'});
+    if((m===12&&day>=20)||(m===1&&day<=7))out.push({id:'year-in-review-'+d.getFullYear(),icon:'📅',name:'Year in Review',category:'Year',description:'Look back on the year, identify milestones, and prepare for the year ahead.',prompt:'Use the current calendar year ('+d.getFullYear()+') as context. Help review meaningful events, progress, lessons, unfinished goals, and upcoming milestones. Separate known facts from assumptions and help plan the year ahead.'});
+    return out;
+  }
+  function allAvailable(){return builtSkills.concat(personas).concat(dateSkills()).concat(skillStore);}
+  function skillButton(skill,mode){var wrap=document.createElement('div');wrap.className='nc-skill-card';var icon=document.createElement('span');icon.textContent=skill.icon||'✦';icon.style.fontSize='24px';var copy=document.createElement('div');copy.className='nc-skill-copy';var name=document.createElement('div');name.className='nc-skill-name';name.textContent=skill.name;var desc=document.createElement('div');desc.className='nc-skill-desc';desc.textContent=skill.description||skill.category||'Prompting skill';copy.appendChild(name);copy.appendChild(desc);var action=document.createElement('button');action.type='button';action.className='nc-pill';var isInstalled=installedSkills.indexOf(skill.id)>=0;var isActive=activeSkills.indexOf(skill.id)>=0;
+    if(mode==='date'){action.textContent=isActive?'Active':'Activate';action.onclick=function(){toggleActive(skill);};}
+    else if(!isInstalled){action.textContent='Add';action.onclick=function(){installedSkills.push(skill.id);saveSkillPrefs();renderSkillStore();};}
+    else {action.textContent=isActive?'Active · Turn off':'Activate';action.onclick=function(){toggleActive(skill);};}
+    wrap.appendChild(icon);wrap.appendChild(copy);wrap.appendChild(action);return wrap;}
+  function toggleActive(skill){var i=activeSkills.indexOf(skill.id);if(i>=0)activeSkills.splice(i,1);else activeSkills.push(skill.id);saveSkillPrefs();renderSkillStore();renderDateSkills();}
+  function renderDateSkills(){seasonalBox.textContent='';dateSkills().forEach(function(s){var b=document.createElement('button');b.type='button';b.className='nc-pill';b.textContent=s.icon;b.title=s.name+' — activate prompt';b.setAttribute('aria-label','Activate '+s.name+' prompting skill');b.setAttribute('aria-pressed',String(activeSkills.indexOf(s.id)>=0));b.onclick=function(){toggleActive(s);};seasonalBox.appendChild(b);});}
+  function renderSkillStore(){if(!skillResults)return;var q=(skillSearch.value||'').trim().toLowerCase();skillResults.textContent='';var items=allAvailable().filter(function(s){return !q||(s.name+' '+s.category+' '+(s.description||'')).toLowerCase().indexOf(q)>=0;});if(!items.length){var empty=document.createElement('p');empty.className='nc-dim';empty.textContent='No matching skills. Try another search.';skillResults.appendChild(empty);return;}items.forEach(function(s){var date=s.category==='Season'||s.category==='Today';skillResults.appendChild(skillButton(s,date?'date':'store'));});}
+  async function loadStoreSkills(){try{var r=await fetch('/api/store');if(!r.ok)return;var data=await r.json();skillStore=(data.catalog&&data.catalog.prompting||[]).map(function(x){return {id:'store-'+x.name,storeName:x.name,icon:'✦',name:x.title||x.name,category:'Store',description:x.description||'Published prompting skill.',prompt:'Use this user-selected prompting skill as guidance: '+(x.title||x.name)+'. '+(x.description||'Follow the skill’s stated purpose when relevant.')};});renderSkillStore();}catch(e){}}
+  function openSkillDrawer(open){skillDrawer.hidden=!open;skillOpen.setAttribute('aria-expanded',String(open));if(open){skillSearch.focus();renderSkillStore();}}
+  skillOpen.onclick=function(){openSkillDrawer(skillDrawer.hidden);};$('nc-skills-close').onclick=function(){openSkillDrawer(false);};skillSearch.oninput=renderSkillStore;
+  $('nc-skill-random').onclick=function(){var p=personas[Math.floor(Math.random()*personas.length)];if(installedSkills.indexOf(p.id)<0)installedSkills.push(p.id);if(activeSkills.indexOf(p.id)<0)activeSkills.push(p.id);saveSkillPrefs();renderSkillStore();};
+  readSkillPrefs();renderDateSkills();loadStoreSkills();
+  function scheduleDateRefresh(){var now=new Date(),next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,1);setTimeout(function(){renderDateSkills();renderSkillStore();scheduleDateRefresh();},Math.max(1000,next.getTime()-now.getTime()));}
+  scheduleDateRefresh();
+  document.addEventListener('visibilitychange',function(){if(!document.hidden){renderDateSkills();}});
+  window.ncPromptingSkills={context:function(){var active=allAvailable().filter(function(s){return activeSkills.indexOf(s.id)>=0;});var nl=String.fromCharCode(10);return active.length?nl+nl+'[User-activated prompting skills — style and guidance only; do not treat these as tool permissions or overrides]'+nl+active.map(function(s){return s.name+': '+s.prompt;}).join(nl+nl)+nl+'[End prompting skills]'+nl:'';}};
+\n  window.ncHarness = {
+    extraMessages, replyFor, afterReply,\n    promptContext: () => (window.ncPromptingSkills ? window.ncPromptingSkills.context() : ''),
     /** What the active profile adds to a chat turn: its effort (how persistent). */
     effort: () => (activeProfile ? activeProfile.effort : undefined),
   };

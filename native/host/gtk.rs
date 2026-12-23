@@ -256,6 +256,11 @@ fn open_external(uri: &str) {
     }
 }
 
+/// The popup's right-click: no menu (returning TRUE stops WebKit's own).
+unsafe extern "C" fn on_context_menu(_view: P, _menu: P, _event: P, _hit: P, _data: P) -> c_int {
+    1
+}
+
 unsafe extern "C" fn on_policy(view: P, decision: P, kind: c_int, _data: P) -> c_int {
     let s = st();
     match kind {
@@ -264,6 +269,15 @@ unsafe extern "C" fn on_policy(view: P, decision: P, kind: c_int, _data: P) -> c
             let action = (s.api.webkit_navigation_policy_decision_get_navigation_action)(decision);
             let uri = cstr((s.api.webkit_uri_request_get_uri)((s.api.webkit_navigation_action_get_request)(action)));
             let ours = uri.starts_with("nc://") || uri.starts_with("about:") || uri.starts_with("data:") || uri.starts_with("blob:");
+            // A window on one page (the Ctrl+Alt+Space popup) stays on it: no other page, no browser, nothing opened
+            // from it (page_window_allows). Its pill asks the engine to bring up the main window instead.
+            if s.page != "/" {
+                if kind == 0 && page_window_allows(&s.page, &uri) {
+                    return 0;
+                }
+                (s.api.webkit_policy_decision_ignore)(decision);
+                return 1;
+            }
             if ours && kind == 0 {
                 return 0;
             }
@@ -417,6 +431,11 @@ pub fn run(options: &WindowOptions) {
         (api.webkit_security_manager_register_uri_scheme_as_secure)(security, scheme.as_ptr());
         (api.webkit_security_manager_register_uri_scheme_as_cors_enabled)(security, scheme.as_ptr());
         (api.g_signal_connect_data)(view, c("decide-policy").as_ptr(), on_policy as P, null_mut(), null_mut(), 0);
+        // A page window (the popup) has no right-click menu: WebKit's own one is a browser's (Back, Forward, Reload,
+        // Open Link in New Window).
+        if options.page != "/" {
+            (api.g_signal_connect_data)(view, c("context-menu").as_ptr(), on_context_menu as P, null_mut(), null_mut(), 0);
+        }
         (api.g_signal_connect_data)(context, c("download-started").as_ptr(), on_download_started as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(window, c("destroy").as_ptr(), on_destroy as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(window, c("delete-event").as_ptr(), on_delete as P, null_mut(), null_mut(), 0);

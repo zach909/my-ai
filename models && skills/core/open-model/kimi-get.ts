@@ -89,7 +89,9 @@ export async function packWeights(modelDir: string, outDir: string, opts: { id?:
   const tag = opts.tag ?? "";
   mkdirSync(outDir, { recursive: true });
   // CONVERTED.txt goes last, so a folder is only marked done once everything is in.
-  const files = listFiles(modelDir).filter((f) => !opts.only || opts.only(f)).sort((a, b) => (a === "CONVERTED.txt" ? 1 : b === "CONVERTED.txt" ? -1 : 0));
+  // Left out: what this computer made for itself (unpacked islands, states kept after reading someone's instructions).
+  const own = (f: string) => path.basename(f) === "slot.bin" || f.split(/[\\/]/)[0] === "openings";
+  const files = listFiles(modelDir).filter((f) => !own(f) && (!opts.only || opts.only(f))).sort((a, b) => (a === "CONVERTED.txt" ? 1 : b === "CONVERTED.txt" ? -1 : 0));
   const parts: PartInfo[] = [];
   let fd = -1, size = 0, hash = createHash("sha256"), inPart: string[] = [];
   const zip = opts.gzip !== false;
@@ -248,14 +250,40 @@ export async function getSmallKimi(opts: GetOptions): Promise<{ how: "release" |
   return { how: "converted", format: experts };
 }
 
+/**
+ * How long a download may go without a single byte before it is dropped and tried again, ms:
+ * NEUROCLAW_DOWNLOAD_STALL_MS, default 60 s. A connection that stops sending without closing used to hang the first
+ * prompt for ever (the reply waits for the model, and the model waited for the download).
+ */
+export function downloadStallMs(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NEUROCLAW_DOWNLOAD_STALL_MS);
+  return env.NEUROCLAW_DOWNLOAD_STALL_MS && Number.isFinite(n) && n >= 1000 ? n : 60_000;
+}
+
+/** An AbortController that fires when `poke` has not been called for `ms`; `stop` clears it. */
+export function stallTimer(ms: number): { signal: AbortSignal; poke: () => void; stop: () => void } {
+  const ac = new AbortController();
+  let t: ReturnType<typeof setTimeout> | null = null;
+  const poke = () => {
+    if (t) clearTimeout(t);
+    t = setTimeout(() => ac.abort(new Error(`no data for ${Math.round(ms / 1000)} s`)), ms);
+    (t as { unref?: () => void }).unref?.();
+  };
+  poke();
+  return { signal: ac.signal, poke, stop: () => { if (t) clearTimeout(t); t = null; } };
+}
+
 async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: string) => void, format: string = RELEASE_FORMAT, shrinkTo: "q4" | "q2" | null = null, needBytes = 0): Promise<void> {
   const f = opts.fetchImpl ?? fetch;
   const base = opts.from ?? releaseUrl("", releaseTag(id, format)).replace(/\/$/, "");
+  let stall: ReturnType<typeof stallTimer> | null = null;
   const get = async (name: string): Promise<Response | Buffer> => {
     if (!/^https?:\/\//.test(base)) return readFileSync(path.join(base, name));
     // "tag/file": a part kept in another release of the same repo (one release holds at most 1000 files)
     const url = name.includes("/") ? `${base.replace(/\/[^/]+$/, "")}/${name}` : `${base}/${name}`;
-    const res = await f(url, { redirect: "follow" });
+    stall?.stop();
+    stall = stallTimer(downloadStallMs());
+    const res = await f(url, { redirect: "follow", signal: stall.signal });
     if (!res.ok || !res.body) throw new Error(`${name}: HTTP ${res.status}`);
     return res;
   };
@@ -288,6 +316,7 @@ async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: s
         const body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> = Buffer.isBuffer(res) ? [res] : (res.body as unknown as AsyncIterable<Uint8Array>);
         async function* counted() {
           for await (const c of body) {
+            stall?.poke();
             hash.update(c); n += c.length;
             if (n - lastLog > 200e6) { lastLog = n; log(`${p.name}: ${((done + n) / total * 100).toFixed(0)}% of ${(total / 1e9).toFixed(1)} GB (${((done + n) / 1e6 / ((Date.now() - t0) / 1000 + 1e-3)).toFixed(0)} MB/s)`); }
             yield c;
@@ -300,10 +329,12 @@ async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: s
         } catch (err) {
           throw new Error(`${p.name} arrived damaged (${(err as Error).message})`);
         }
+        stall?.stop();
         un.end();
         if (n !== p.bytes || hash.digest("hex") !== p.sha256) throw new Error(`${p.name} arrived damaged`);
         break;
       } catch (err) {
+        stall?.stop();
         if (attempt >= 4) throw err;
         log(`${(err as Error).message}; trying again (${attempt}/3)`);
         await new Promise((r) => setTimeout(r, 2000 * attempt));
@@ -323,8 +354,21 @@ async function fromRelease(out: string, id: string, opts: GetOptions, log: (s: s
  * small Kimi) is got whatever happens, shrunk if it must be.
  * `root` is the folder the models live in (one folder per model).
  */
-export async function getBestKimi(root: string, opts: Omit<GetOptions, "out" | "model"> = {}): Promise<{ model: KimiModelId; how: string; format: string; dir: string }> {
+export async function getBestKimi(root: string, opts: Omit<GetOptions, "out" | "model"> & { /** A models folder in memory, used when the disk has no room for any Kimi. */ ramRoot?: string } = {}): Promise<{ model: KimiModelId; how: string; format: string; dir: string }> {
   const log = opts.log ?? (() => {});
+  if (opts.ramRoot) {
+    const { ramRoot, ...rest } = opts;
+    const small = GET_MODELS[GET_MODELS.length - 1];
+    const here = GET_MODELS.some((id) => existsSync(path.join(root, id, "CONVERTED.txt")));
+    if (!here && !chooseExpertFormat(path.join(root, small), KIMI_MODELS[small].textBytes).format) {
+      const mem = chooseExpertFormat(path.join(ramRoot, small), KIMI_MODELS[small].textBytes);
+      if (mem.format || existsSync(path.join(ramRoot, small, "CONVERTED.txt"))) {
+        log("no room on the disk: downloading Kimi into memory for this run only");
+        return getBestKimi(ramRoot, rest);
+      }
+      log(`no room on the disk, and in memory: ${mem.why}`);
+    }
+  }
   for (const id of GET_MODELS) {
     const dir = path.join(root, id);
     const last = id === GET_MODELS[GET_MODELS.length - 1];

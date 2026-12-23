@@ -27,6 +27,8 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { highlight, parseKeys, stripAnsi, type Key } from './workbench/tui.js';
+import { formatSpan, sharedRunClock } from '../models && skills/core/run-clock.js';
+import { sharedThinking, thinkingLine } from '../models && skills/core/thinking-stream.js';
 
 // ── Types ──
 export interface ChatLine { role: 'user' | 'assistant'; content: string; timestamp: number }
@@ -192,6 +194,9 @@ export function chatMarkdown(lines: ChatLine[], title: string): string {
 }
 
 // ── Commands ──
+/** The rolling thinking view in the terminal (core/thinking-stream.ts). On unless NEUROCLAW_THINKING_VIEW=off; /thinking toggles it. */
+let thinkingView = !/^(0|off|false|no)$/i.test(process.env.NEUROCLAW_THINKING_VIEW ?? '');
+
 export const SLASH: Array<{ name: string; args?: string; help: string }> = [
   { name: 'help', help: 'this list' },
   { name: 'new', help: 'start a new chat' },
@@ -203,6 +208,7 @@ export const SLASH: Array<{ name: string; args?: string; help: string }> = [
   { name: 'ideas', args: '[on|off]', help: 'three things you might say next (Tab puts one in); on = after every reply' },
   { name: 'save', args: '[file]', help: 'save this chat as a Markdown file (default: your home folder)' },
   { name: 'status', help: 'what is writing the replies' },
+  { name: 'thinking', args: '[on|off]', help: 'roll the AI\'s thinking above the reply: command neurons, commands, zip content before compression, Kimi\'s bytes' },
   { name: 'clear', help: 'clear the screen' },
   { name: 'quit', help: 'leave (also /exit, Ctrl+D)' },
 ];
@@ -388,6 +394,10 @@ export class ChatSession {
     const note = (t: string) => `${INDENT}${paint(p, DIM, t)}`;
     switch (c.name) {
       case 'help': return helpText(p);
+      case 'thinking': {
+        thinkingView = c.arg ? /^(on|yes|1)$/i.test(c.arg) : !thinkingView;
+        return [note(`The thinking view is ${thinkingView ? 'on: it rolls above each reply while the AI works' : 'off'}.`)];
+      }
       case 'status': return [note(this.deps.status()), note(s ? (this.threadId ? 'This chat is saved in Chat History.' : 'Chats are saved in Chat History.') : 'Chats are not being saved.')];
       case 'new': this.lines = []; this.threadId = undefined; this.ideas = []; return [note('New chat.')];
       case 'chats': case 'search': {
@@ -512,15 +522,35 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
     let dots = 0;
     const label = nameLine('assistant', started, p);
     // The thinking icon: a dot walking inside a speech bubble (the same picture as `bun scripts/open-model.mjs chat`,
-    // scripts/think-icon.mjs), then the seconds so far.
+    // scripts/think-icon.mjs), then the run clock (core/run-clock.ts): the time so far, rolling up from seconds to
+    // minutes, hours, days, weeks and months, and a guess of how much longer.
     const THINK = ['(·  )', '( · )', '(  ·)', '( · )'];
+    const clock = sharedRunClock();
+    const run = clock.begin({ kind: 'chat', label: text.slice(0, 80), chars: text.length, at: started });
     out(`${label}  ${paint(p, DIM, `${THINK[0]} thinking`)}`);
+    let guess = '';
+    let guessed = 0;
     const spin = setInterval(() => {
       if (streamed) return;
       dots = (dots + 1) % THINK.length;
-      const s = Math.round((Date.now() - started) / 1000);
-      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${s >= 3 ? ` ${s}s` : ''}`)}`);
+      const ms = Date.now() - started;
+      // The guess is worked out about once a second, not on every frame.
+      if (ms >= 5000 && Date.now() - guessed > 1000) {
+        guessed = Date.now();
+        const live = clock.running().find(r => r.id === run);
+        guess = live ? ` · ~${formatSpan(live.guess.remainingMs, { round: 'minutes' })} left` : '';
+      }
+      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${ms >= 3000 ? ` ${formatSpan(ms)}${guess}` : ''}`)}`);
     }, 180);
+    // The thinking view: each step the AI takes rolls in above the spinner, dimmed, until the reply starts.
+    let shownSteps = 0;
+    const offThinking = thinkingView ? sharedThinking().subscribe((e) => {
+      if (streamed || shownSteps >= 200) return;
+      shownSteps++;
+      const first = (e.detail ?? '').split('\n').find((l) => l.trim()) ?? '';
+      const more = first ? `  ${first.length > 100 ? `${first.slice(0, 99)}…` : first}` : '';
+      out(`\r\x1b[2K${INDENT}${paint(p, DIM, `${thinkingLine(e)}${more}`.slice(0, Math.max(20, width() - INDENT.length)))}\n${label}  ${paint(p, DIM, `${THINK[dots]} thinking`)}`);
+    }) : null;
     let cancelled = false;
     const gotText = (t: string) => {
       if (cancelled || !t) return;
@@ -534,6 +564,8 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
       work.then(res, (e) => res({ text: String(e), ok: false }));
     });
     clearInterval(spin);
+    offThinking?.();
+    clock.end(run, !!r && r.ok);
     stop = null;
     if (!r) {
       // The model cannot be interrupted mid-answer: it finishes in the background (the next message waits for it), and

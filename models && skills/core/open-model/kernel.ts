@@ -248,6 +248,26 @@ export function createKernel(bytes: number, opts: KernelChoice & { shared?: bool
   return { memory, matmul: jsMatmul(memory), kind: "javascript" };
 }
 
+/** The fused island half (gate+up+silu+quantize, native/fused.rs) for rows i0..i1, offsets as matmul. */
+export type SwigluFn = (w: number, s: number, xq: number, xs: number, ffn: number, cols: number, ntok: number, aq: number, as: number, i0: number, i1: number) => void;
+
+/**
+ * The Rust fused swiglu over `memory`, or null (no addon, an addon without it, or NEUROCLAW_FUSED=off: then the
+ * model runs the separate steps as before).
+ */
+export function nativeSwiglu(memory: WebAssembly.Memory): SwigluFn | null {
+  if (/^(0|off|false|no)$/i.test(process.env.NEUROCLAW_FUSED ?? "")) return null;
+  const addon = loadNativeAddon();
+  if (!addon || typeof addon.swigluQ8 !== "function") return null;
+  let buf = memory.buffer;
+  let view = new Uint8Array(buf);
+  const f = addon.swigluQ8.bind(addon);
+  return (w, s, xq, xs, ffn, cols, ntok, aq, as, i0, i1) => {
+    if (memory.buffer !== buf) { buf = memory.buffer; view = new Uint8Array(buf); }
+    f(view, w, s, xq, xs, ffn, cols, ntok, aq, as, i0, i1);
+  };
+}
+
 /** Instantiate the kernel over an existing (shared) memory, for a worker thread. */
 export function kernelOver(memory: WebAssembly.Memory, shared: boolean, kind = "wasm-simd"): MatmulFn {
   if (kind.startsWith("native")) {

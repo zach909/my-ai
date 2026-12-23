@@ -25,12 +25,13 @@ test('manifest: MV3, one clear icon set, one-click action, and the smallest perm
   assert.equal(manifest.version, authority().replace(/-.*/, ''));
   assert.ok(manifest.action.default_title.includes('Open NeuroClaw'));
   assert.equal(manifest.action.default_popup, undefined, 'no popup in the way: one click goes straight to the app');
-  assert.deepEqual([...manifest.permissions].sort(), ['clipboardWrite', 'storage']);
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'clipboardWrite', 'debugger', 'notifications', 'sidePanel', 'scripting', 'storage', 'tabGroups', 'tabs'].sort());
   assert.deepEqual(manifest.host_permissions, ['http://localhost/*', 'http://127.0.0.1/*'], 'only this computer by default');
   assert.deepEqual([...manifest.optional_host_permissions].sort(), ['http://*/*', 'https://*/*'], 'other servers only after the person agrees, per address');
   assert.equal(manifest.content_security_policy, undefined, 'the strict MV3 default stays: no remote code, no eval');
   assert.equal(manifest.content_scripts, undefined, 'it never injects itself into pages you browse');
-  assert.ok(!manifest.permissions.includes('tabs') && !manifest.permissions.includes('<all_urls>'));
+  assert.ok(!manifest.permissions.includes('<all_urls>'));
+  assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
   assert.ok(manifest.options_ui.page && existsSync(path.join(EXT, manifest.options_ui.page)));
   assert.match(manifest.description, /does not|not inside/i, 'it says plainly that the engine is not in the extension');
 });
@@ -41,13 +42,13 @@ test('a keyboard shortcut opens NeuroClaw through the same click handler, and co
   assert.match(cmd.suggested_key.default, /^(Ctrl|Alt)\+/, 'Chrome only accepts a shortcut with Ctrl or Alt');
   assert.match(cmd.description, /NeuroClaw/);
   assert.match(readFileSync(path.join(EXT, 'background.js'), 'utf8'), /chrome\.action\.onClicked\.addListener\(openLauncher\)/, 'and that click handler is the one that opens the launcher');
-  assert.deepEqual([...manifest.permissions].sort(), ['clipboardWrite', 'storage'], 'a shortcut adds no permission');
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'clipboardWrite', 'debugger', 'notifications', 'sidePanel', 'scripting', 'storage', 'tabGroups', 'tabs'].sort(), 'browser-agent permissions are explicit');
 });
 
 test('every file the manifest and pages reference exists and is packaged; icons are real PNGs at their sizes and match the renderer', async () => {
-  const refs = [manifest.background.service_worker, manifest.options_ui.page, ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)];
+  const refs = [manifest.background.service_worker, manifest.options_ui.page, manifest.side_panel.default_path, ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)];
   for (const r of refs) { assert.ok(existsSync(path.join(EXT, r)), r); assert.ok(EXTENSION_FILES.includes(r), `${r} is packaged`); }
-  for (const page of ['app.html', 'options.html', 'popup.html']) {
+  for (const page of ['app.html', 'options.html', 'popup.html', 'sidepanel.html']) {
     const html = readFileSync(path.join(EXT, page), 'utf8');
     for (const m of html.matchAll(/(?:src|href)="([^"#?]+)"/g)) if (!/^https?:/.test(m[1])) assert.ok(EXTENSION_FILES.includes(m[1]), `${page} loads ${m[1]}, which is not packaged`);
     assert.doesNotMatch(html, /<script[^>]*>[^<]+<\/script>/, `${page} has an inline script, which MV3 forbids`);
@@ -153,6 +154,10 @@ test('loads in Chromium as shipped: a service worker starts and the manifest is 
 test('one click (the action handler) opens the launcher, and clicking again returns to the same tab instead of opening more', { skip, timeout: 120_000 }, async () => {
   const sw = await browser.attach(swTarget);
   try {
+    // The test before this closed its launcher tab, and Chromium lists a closing tab for a moment: a click then would go to that one.
+    const launcherTabs = `chrome.runtime.getContexts({ contextTypes: ['TAB'] }).then((c) => c.length)`;
+    for (let i = 0; i < 200 && await sw.eval(launcherTabs) > 0; i++) await sleep(50);
+    assert.equal(await sw.eval(launcherTabs), 0, 'no launcher tab is open before the first click');
     const first = await sw.eval('openLauncher()');
     const again = await sw.eval('openLauncher()');
     assert.equal(first, again, 'the same tab');

@@ -10,11 +10,11 @@ CPU cores). No packages, no downloads, no physics engine, no ML library. The sol
 neural network and the learner were all written for this folder.
 
 ```bash
-npm run train:walk                       # teach it, about 8 minutes on 4 cores; saves out/walker.json
-npm run train:walk -- --generations 60 --pairs 16     # a quick try (about a minute)
-npm run play:walk                        # watch the saved walker as text: path on the plane, footfalls, audit
-npm run play:walk -- --seed 7 --gait     # another episode, with the footfall chart
-npm run play:walk -- --untrained         # the network before learning: it just stands
+bun run train:walk                       # teach it, about 8 minutes on 4 cores; saves out/walker.json
+bun run train:walk --generations 60 --pairs 16     # a quick try (about a minute)
+bun run play:walk                        # watch the saved walker as text: path on the plane, footfalls, audit
+bun run play:walk --seed 7 --gait     # another episode, with the footfall chart
+bun run play:walk --untrained         # the network before learning: it just stands
 NEUROCLAW_SLOW_TESTS=1 node --test test/training/physics.test.mjs   # also run the learns-to-walk check
 ```
 

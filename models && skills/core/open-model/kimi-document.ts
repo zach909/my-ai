@@ -145,11 +145,17 @@ export interface Writer {
 }
 
 /** Kimi writes `task` into `file`, moving around in it, until it says @done or runs out of steps. */
-export function writeDocument(writer: Writer, file: string, task: string, o: { maxSteps?: number; onStep?: (step: number, r: StepReport, doc: KimiDocument) => void } = {}): { doc: KimiDocument; steps: number; done: boolean } {
+/**
+ * Kimi writes `file` in steps until it says @done, a step changes nothing, `maxSteps` (default 8) or `deadline`
+ * (a Date.now() time; no new step starts after it) is reached. `timedOut` says the deadline stopped it.
+ */
+export function writeDocument(writer: Writer, file: string, task: string, o: { maxSteps?: number; deadline?: number; onStep?: (step: number, r: StepReport, doc: KimiDocument) => void } = {}): { doc: KimiDocument; steps: number; done: boolean; timedOut: boolean } {
   const doc = new KimiDocument(file);
   let last: StepReport | null = null;
   let step = 0;
+  let timedOut = false;
   for (; step < (o.maxSteps ?? 8); step++) {
+    if (typeof o.deadline === "number" && Date.now() > o.deadline) { timedOut = true; break; }
     const note = last && last.errors.length ? `\nThese commands could not be done: ${last.errors.join("; ")}` : "";
     const said = writer.reply(DOCUMENT_RULES, `Task: ${task}\n\nThe document now (${doc.lines.length} lines):\n${doc.view()}${note}\n\nYour commands:`);
     last = doc.apply(said);
@@ -157,5 +163,5 @@ export function writeDocument(writer: Writer, file: string, task: string, o: { m
     o.onStep?.(step + 1, last, doc);
     if (last.done || (last.applied.length === 0 && last.errors.length === 0)) { step++; break; }
   }
-  return { doc, steps: step, done: !!last?.done };
+  return { doc, steps: step, done: !!last?.done, timedOut };
 }

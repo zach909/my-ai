@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { currentAi } from "./core/ai-lane.js";
 import { neuronsText } from "./core/neurons.js";
 import { effortText } from "./core/effort.js";
 import { questionsText } from "./core/questions.js";
@@ -20,7 +21,8 @@ import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
-import { openBrain, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
 import { PluginHub } from "../plugin_manager/kinds.js";
@@ -70,6 +72,8 @@ const GENERATE_MAX_TICKS = 256;
  * something else when the brain is silent can recognise it exactly.
  */
 export const ONE_BRAIN_SILENT_REPLY = 'one brain has nothing trained to say here yet.';
+/** What the person is told when the reply's time ran out before its first word: a fixed sentence, not an answer. */
+export const OUT_OF_TIME_REPLY = 'I ran out of time before I could write anything. This computer is still reading my weights in: ask again, the next reply is faster. A lower Neurons dial also helps.';
 // The INPUT side of a zip-loop run has no ceiling of its own (see the
 // comment where this is used) -- every character sent through the
 // doorway costs 8 real sendBit() calls, so this is what actually keeps
@@ -117,6 +121,14 @@ export class NeuroclawLLM {
     toolLoop = null;
     setToolLoop(fn) {
         this.toolLoop = typeof fn === "function" ? fn : null;
+    }
+    /**
+     * Several agents on one message (core/split-chat.ts; interface/workbench/split-turn.ts sets it). Called only for a
+     * turn the brain.split plugin marked; null from it means the ordinary reply answers.
+     */
+    splitLoop = null;
+    setSplitLoop(fn) {
+        this.splitLoop = typeof fn === "function" ? fn : null;
     }
     /** The researcher for the research skill (set by the system: NeuroclawSystem.investigate), or null. */
     researchHook = null;
@@ -472,7 +484,9 @@ export class NeuroclawLLM {
      */
     async openModelReply(prompt, options = {}) {
         const brain = openBrain();
-        if (!brain.ready)
+        // A person who asks while the weights are still being read waits for them, instead of getting the mesh's words.
+        const wait = personTimeLeft();
+        if (!brain.ready && !(wait !== undefined && await brain.whenLoaded(wait / 2)))
             return null;
         const memory = Array.isArray(options.memoryContext) ? options.memoryContext.map(String) : [];
         const history = turnsFromHistory(memory.filter((m) => /^(user|human|you|assistant|ai|bot|neuroclaw)\s*:/i.test(m)));
@@ -535,6 +549,19 @@ export class NeuroclawLLM {
         // Things the person says about themselves are kept; enough of them and the model grows a net skill from them.
         brain.noticeMessage(String(prompt));
         this.lastToolRun = null;
+        // Split between several agents (brain.split marked this turn). Anything wrong: one AI answers as usual.
+        if (options.splitNow && this.splitLoop) {
+            try {
+                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
+                if (split && split.text.trim()) {
+                    if (typeof options.onSplit === "function")
+                        options.onSplit(split);
+                    brain.noticeTurn?.(String(prompt), split.text.trim());
+                    return split.text.trim();
+                }
+            }
+            catch { /* the ordinary reply answers */ }
+        }
         // With NEUROCLAW_AGENT_TOOLS=1 the reply comes from the agent tool loop: the same model, able to use tools.
         // The hook answers null when the harness is off, and anything wrong falls through to the plain reply below.
         if (this.toolLoop) {
@@ -558,13 +585,17 @@ export class NeuroclawLLM {
         try {
             const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
-                ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}),
+                // The Neurons dial below 50, or Instant, is a time to keep to: the AI shrinks as much as that needs (pace.ts).
+                paceMs: paceTarget(typeof options.neurons === "number" ? options.neurons : null, options.instant === true),
+                deadlineMs: typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
                 // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });
             this.lastOpenModelRun = { model: brain.getStatus().model, ...run };
             // Every turn may end up in a snapshot: memory grown into the weights, not kept in the context.
             if (run.text.trim()) brain.noticeTurn?.(String(prompt), run.text.trim());
+            if (!run.text.trim() && run.stoppedBy === "stopped")
+                return OUT_OF_TIME_REPLY;
             return run.text.trim() ? run.text.trim() : null;
         }
         catch {
@@ -971,6 +1002,16 @@ function addBrainPlugins(chain, llm) {
             run(turn) {
                 if (turn.state.stateVec)
                     turn.state.rlmDecision = llm.rlmTrainer.selectAction(turn.state.stateVec);
+            },
+        },
+        {
+            id: "brain.split", name: "Split between agents", order: 45,
+            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). Off: one AI answers everything.",
+            run(turn) {
+                // Only a turn typed by a person carries `split`; an agent's or the hive's own thinking never splits again.
+                const s = turn.state;
+                if (s.options.split && currentAi() === null)
+                    s.options = { ...s.options, splitNow: s.options.split };
             },
         },
         {

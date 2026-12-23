@@ -144,8 +144,9 @@ const TEMPLATES = [
 // ── Round-based train/eval loop, one PyTorch subprocess reused throughout ──
 
 function spawnTrainer() {
-  const scriptPath = path.join(ROOT, 'extension-builder', 'pytorch_trainer.py');
-  const child = spawn('python3', [scriptPath], { stdio: ['pipe', 'pipe', 'pipe'] });
+  // The readout trainer in this repo's own code (pytorch_trainer.py and torch are gone: AGENTS.md, no third-party code).
+    const scriptPath = path.join(ROOT, 'extension-builder', 'readout_trainer.mjs');
+  const child = spawn(process.execPath, [scriptPath], { stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '';
   const pending = [];
   child.stdout.on('data', (d) => {
@@ -159,7 +160,10 @@ function spawnTrainer() {
       if (resolve) { try { resolve(JSON.parse(line)); } catch (e) { resolve({ ok: false, error: String(e) }); } }
     }
   });
-  child.on('error', () => { while (pending.length) pending.shift()({ ok: false, error: 'python3 not available' }); });
+  child.on('error', () => { while (pending.length) pending.shift()({ ok: false, error: 'readout trainer not available' }); });
+  // A trainer that exits (crashed, or its file is missing) answers nothing, so every waiting request would wait
+  // forever: that is how this target used to sit out its whole 10-minute timeout. Fail them instead.
+  child.on('close', (code) => { while (pending.length) pending.shift()({ ok: false, error: `readout trainer exited (code ${code})` }); });
   return {
     send(spec) {
       return new Promise((resolve) => {
@@ -228,7 +232,7 @@ async function main() {
       // costs nothing that matters.
     });
     if (!trainResult.ok) {
-      log(`PyTorch unavailable (${trainResult.error}) -- stopping.`);
+      log(`Readout trainer unavailable (${trainResult.error}) -- stopping.`);
       rounds.push({ round, ok: false, error: trainResult.error });
       break;
     }

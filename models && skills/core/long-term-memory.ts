@@ -24,6 +24,8 @@
  */
 
 import { sharedBrainOpen } from "./user-context.js";
+import { altOn, altParam } from "./alt-components.js";
+import { SimHasher } from "./alt/simhash.js";
 
 export interface MemoryItem {
   id: string;
@@ -116,6 +118,17 @@ export class LongTermMemory {
   private items = new Map<string, MemoryItem>();
   /** Cached sparse vector representations for stored memory items. */
   private sparseMap = new Map<string, SparseVector>();
+  /** SIMHASH_RETRIEVAL: cached bit signatures, and the hasher that made them. */
+  private sigMap = new Map<string, Uint32Array>();
+  private hasher: SimHasher | null = null;
+  private simHasher(): SimHasher {
+    const bits = altParam('SIMHASH_RETRIEVAL', 'bits', 256), seed = altParam('SIMHASH_RETRIEVAL', 'seed', 11);
+    if (!this.hasher || this.hasher.dim !== this.dim || this.hasher.bits !== Math.max(32, Math.ceil(bits / 32) * 32)) {
+      this.hasher = new SimHasher(this.dim, bits, seed);
+      this.sigMap.clear();
+    }
+    return this.hasher;
+  }
   private readonly dim: number;
   private readonly capacity: number;
   private seq = 0;
@@ -170,6 +183,7 @@ export class LongTermMemory {
     if (!item.pinned) this.unpinnedCount++;
     // Cache precomputed sparse vector for fast $O(\text{nonZeros})$ retrieval
     this.sparseMap.set(id, sparse);
+    this.sigMap.delete(id);
     this.evictIfNeeded();
     return item;
   }
@@ -189,6 +203,8 @@ export class LongTermMemory {
     const qDense = this.embed(query);
     const qSparse = embedSparseFromDense(qDense);
     if (qSparse.norm === 0) return [];
+    const hasher = altOn('SIMHASH_RETRIEVAL') ? this.simHasher() : null;
+    const qSig = hasher ? hasher.signSparse(qSparse.indices, qSparse.values) : null;
     const now = Date.now();
     const hits: MemoryHit[] = [];
     for (const item of this.items.values()) {
@@ -203,8 +219,15 @@ export class LongTermMemory {
         itemSparse = sparseOf(item) ?? embedSparseFromDense(this.embed(item.content));
         this.sparseMap.set(item.id, itemSparse);
       }
-      // Fast $O(\text{nonZeros})$ two-pointer sparse vector cosine similarity
-      const similarity = cosineSparse(qSparse, itemSparse);
+      // Fast $O(\text{nonZeros})$ two-pointer sparse vector cosine similarity, or with SIMHASH_RETRIEVAL the
+      // cosine estimated from bit signatures (alt/simhash.ts), with a noise floor so unrelated items still score 0.
+      let similarity: number;
+      if (hasher && qSig) {
+        let sig = this.sigMap.get(item.id);
+        if (!sig) { sig = hasher.signSparse(itemSparse.indices, itemSparse.values); this.sigMap.set(item.id, sig); }
+        similarity = hasher.similarity(qSig, sig);
+        if (similarity < hasher.noiseFloor()) similarity = 0;
+      } else similarity = cosineSparse(qSparse, itemSparse);
       if (similarity <= 0) continue;
       // Recency in [0,1]: decays over ~1 day since last access.
       const ageMs = now - item.lastAccess;
@@ -252,6 +275,7 @@ export class LongTermMemory {
     const item = this.items.get(id);
     if (item && !item.pinned) this.unpinnedCount--;
     this.sparseMap.delete(id);
+    this.sigMap.delete(id);
     return this.items.delete(id);
   }
 
@@ -267,6 +291,7 @@ export class LongTermMemory {
     const held = this.items.size;
     this.items.clear();
     this.sparseMap.clear();
+    this.sigMap.clear();
     this.unpinnedCount = 0;
     return held;
   }
@@ -362,6 +387,7 @@ export class LongTermMemory {
       if (!ranked[i].item.pinned) this.unpinnedCount--;
       this.items.delete(removeId);
       this.sparseMap.delete(removeId);
+      this.sigMap.delete(removeId);
     }
   }
 }

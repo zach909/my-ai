@@ -3,10 +3,10 @@
  * quiet.mjs -- `--quiet` for the run commands: start in the background, print nothing more, keep running after the
  * terminal is closed.
  *
- *   npm run app --quiet          (or: npm run app -- --quiet, bun run app --quiet, node scripts/app.mjs --quiet)
- *   npm run app --stop           stop it again (for the app, Quit in NeuroClaw's top bar icon does the same)
- *   npm run background           what is running in the background, with its log file
- *   npm run stop                 stop everything that was started with --quiet
+ *   bun run app --quiet          (or: npm run app --quiet, node scripts/app.mjs --quiet)
+ *   bun run app --stop           stop it again (for the app, Quit in NeuroClaw's top bar icon does the same)
+ *   bun run background           what is running in the background, with its log file
+ *   bun run stop                 stop everything that was started with --quiet
  *
  * How: the command starts a second copy of itself without --quiet, detached in its own session (setsid on Linux and
  * macOS, no console window on Windows), with no terminal attached: stdin is empty, and stdout and stderr go to
@@ -81,7 +81,8 @@ export function running(env = process.env) {
 
 /** How to stop `name` again, as the person would type it. */
 function stopHint(name, env) {
-  return env.npm_lifecycle_event ? `npm run ${env.npm_lifecycle_event} -- --stop` : `node ${path.relative(process.cwd(), process.argv[1]) || process.argv[1]} --stop`;
+  const run = /^npm\//.test(env.npm_config_user_agent ?? '') ? 'npm run' : 'bun run';
+  return env.npm_lifecycle_event ? `${run} ${env.npm_lifecycle_event} -- --stop` : `node ${path.relative(process.cwd(), process.argv[1]) || process.argv[1]} --stop`;
 }
 
 /** Stop one background run and everything it started (its whole process group). Resolves true when it is gone. */
@@ -165,6 +166,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.argv.includes('--stop-all')) {
     if (!list.length) console.log('Nothing is running in the background.');
     for (const r of list) console.log(`${r.name}: ${(await stopRun(r)) ? 'stopped' : `could not stop pid ${r.pid}`}`);
-  } else if (!list.length) console.log('Nothing is running in the background. Start a run command with --quiet, e.g. npm run app --quiet');
+  } else if (!list.length) console.log('Nothing is running in the background. Start a run command with --quiet, e.g. bun run app --quiet');
   else for (const r of list) console.log(`${r.name}  pid ${r.pid}  since ${r.at}\n  log: ${r.log}`);
 }

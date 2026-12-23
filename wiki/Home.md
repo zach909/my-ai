@@ -53,6 +53,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 - [[Supported Languages|Languages]] - 500+ programming languages supported
 - [[Pipeline Flow|Pipeline]] - Data flow through the system
 - [[Chrome Apps|Chrome-Apps]] - Service connections via Chrome applications
+- [[Browser AI Extension|Browser-AI-Extension]] - Browser page reading, interaction, multi-tab automation, extraction, shortcuts, scheduled tasks, developer tools, and permission controls
 
 ### Development & Repo Operations
 - [[Automated Bots|Bots]] - The Bolt/Sentinel/Palette/Jules PR bots that work on this repo, and the concurrent-corruption failure mode their overlapping PRs have caused more than once
@@ -61,7 +62,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 - [[Sharing|Sharing]] - Apps that call Corona's API, lending and borrowing compute time, and the (off-by-default) data donor
 
 ### Self-Improvement & Legal
-- [[Self-Improvement|Self-Improvement]] - `npm run RSI`'s autonomous training loop, direct peer-to-peer sync, and startup diagnostics — read this before running it
+- [[Self-Improvement|Self-Improvement]] - `bun run RSI`'s autonomous training loop, direct peer-to-peer sync, and startup diagnostics — read this before running it
 - [[Privacy Policy|Privacy-Policy]] - Exactly what data leaves your machine, and when
 - [[Terms|Terms]] - Terms of use, including the autonomous behavior above
 
@@ -69,7 +70,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 
 ## Quick Links
 
-- [Main Repository](https://github.com/zach909/.my-ai)
+- [Main Repository](https://github.com/zach909/my-ai)
 - [Skills Repository](https://github.com/zach909/.my-ai/tree/skills)
 - [Architecture Documentation](../ARCHITECTURE.md)
 - [README](../README.md)

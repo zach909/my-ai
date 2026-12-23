@@ -31,7 +31,7 @@ This document describes the organized structure of the project.
 Core ASI (Artificial Super Intelligence) components including neural core, mesh, and states.
 
 #### `/native/`
-Rust kernels, standard library only, built with plain `rustc` (`npm run build:native`; no Cargo, because the no-third-party check rejects Cargo manifests). `hdmath.rs` mirrors the vector ops in `asi_core/hyperdim_thinking.py`; `ring.rs` mirrors the overwrite-oldest buffer in `InfiniteZipLoop`. Not yet called from the TypeScript runtime.
+Rust kernels, standard library only, built with plain `rustc` (`bun run build:native`; no Cargo, because the no-third-party check rejects Cargo manifests). `hdmath.rs` mirrors the vector ops in `asi_core/hyperdim_thinking.py`; `ring.rs` mirrors the overwrite-oldest buffer in `InfiniteZipLoop`. Not yet called from the TypeScript runtime.
 
 #### `/benchmarks/`
 Performance benchmarking tools for hyperdimensional, mesh, MoE, and RLM components.
@@ -122,8 +122,8 @@ Additional test suites:
 #### `/training/`
 Everything that is only for training. `training/simulation/` is a Minecraft-like voxel world (gravity, water, sand,
 fire, particles, adjustable resolution) where AIs live together: harm to another AI is punished, kindness is not, and
-they build a small society with courts and jail. Node built-ins only. Run with `npm run train:sim`, test with
-`npm run test:training`. See `training/README.md`.
+they build a small society with courts and jail. Node built-ins only. Run with `bun run train:sim`, test with
+`bun run test:training`. See `training/README.md`.
 
 #### `/training_data/`
 Training data assets used to seed or fine-tune skills.

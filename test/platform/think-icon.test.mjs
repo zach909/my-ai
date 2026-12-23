@@ -145,7 +145,7 @@ test('every agent tool has its own drawn icon, and every icon it names exists', 
   take((await wb('agent-tools.js')).BUILTIN_TOOLS);
   take((await wb('context-cleaner.js')).CONTEXT_TOOLS);
   take((await wb('chat-tools.js')).CHAT_TOOLS);
-  for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools']]) take((await wb(f))[fn]());
+  for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools'], ['wake-hooks.js', 'wakeHookTools']]) take((await wb(f))[fn]());
   assert.ok(names.size > 40, `found ${names.size} tools`);
   const seen = new Map();
   for (const n of names) {
@@ -165,4 +165,22 @@ test('every agent tool has its own drawn icon, and every icon it names exists', 
   assert.equal(BC.commandGlyph('my_plugin.delete_note').badge, 'x');
   assert.equal(BC.commandGlyph('run_tests').base, 'flask');
   assert.match(CI.commandIconSvg(BC.commandGlyph('write_file')), /<svg[^>]*nc-cmd-glyph[\s\S]*nc-glyph-badge/);
+});
+
+// "the thinking icon rolls along for each command... bob at a line, shoot out, do the line, then move to the next
+// one; no texting word by word, letter by letter, just command by command" (Zach, Dec 19).
+test('the thinking icon rolls down the commands one line at a time, and a command keeps one line', async () => {
+  const { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } = await import(new URL(`file://${path.join(ROOT, 'dist', 'interface', 'chat-kit.js')}`).href);
+  assert.match(CHAT_KIT_CLIENT_JS, /function ncRollCursor/);
+  // both views use it: the command lines and the rolling thinking view
+  assert.equal((CHAT_KIT_CLIENT_JS.match(/ncRollCursor\((outer|body),/g) || []).length, 2);
+  for (const cls of ['nc-roll-cursor', 'is-bob', 'is-shoot', 'nc-line-wait', 'nc-line-draw', 'ncLineDraw', 'ncRollBob']) assert.ok(CHAT_KIT_CSS.includes(cls), `no ${cls} style`);
+  assert.doesNotMatch(CHAT_KIT_CLIENT_JS.slice(CHAT_KIT_CLIENT_JS.indexOf('function ncRollCursor')), /\.slice\(0, ?(i|n|count)\)/, 'whole lines, never letter by letter');
+  const BC = await import(new URL(`file://${path.join(ROOT, 'dist', 'models && skills', 'core', 'bun-commands.js')}`).href);
+  const log = new BC.BunCommandLog();
+  const id = log.begin({ command: 'bash', input: { command: 'ls' } });
+  assert.equal(log.record({ command: 'bash', ok: true, id }).id, id, 'finished command keeps the number it ran under');
+  const other = log.record({ command: 'grep' });
+  assert.equal(typeof other.id, 'number');
+  assert.notEqual(other.id, id);
 });

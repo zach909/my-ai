@@ -31,6 +31,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { zipLoopOn } from "../runtime.js";
+import { think, bytesForView } from "../thinking-stream.js";
 
 /** Longest chunk the encoder reads and the speller writes, in bytes. */
 export const MAX_CHUNK = 32;
@@ -466,6 +467,20 @@ export function loadTranslators(modelDir: string): Translators {
 
 // ---- Kimi on bytes ------------------------------------------------------------------
 
+/**
+ * The rolling thinking view (thinking-stream.ts): the bytes going into Kimi, and the bytes it writes back, in pieces
+ * of about 120 bytes so the view rolls while Kimi writes. Returns the onBytes wrapper and a flush for the end.
+ */
+function kimiThinking(kind: string, prompt: Uint8Array, onBytes?: (b: Uint8Array) => void): { onBytes: (b: Uint8Array) => void; done: (total: number) => void } {
+  think({ kind: "kimi-in", source: "zip-translator", title: `${kind}: ${prompt.length} bytes in`, detail: bytesForView(prompt.subarray(Math.max(0, prompt.length - 4000))), data: { bytes: prompt.length } });
+  let buf: number[] = [];
+  const flush = () => { if (buf.length) { think({ kind: "kimi-out", source: "zip-translator", title: `${kind}: ${buf.length} bytes out`, detail: bytesForView(Uint8Array.from(buf)) }); buf = []; } };
+  return {
+    onBytes: (b) => { for (const x of b) buf.push(x); if (buf.length >= 120) flush(); onBytes?.(b); },
+    done: (total) => { flush(); think({ kind: "kimi-out", source: "zip-translator", title: `${kind}: reply done, ${total} bytes`, data: { bytes: total, done: true } }); },
+  };
+}
+
 /** Kimi driven by bytes only: what the zip loop sends in and gets back. */
 export class ZipKimi {
   constructor(readonly kimi: KimiLike, readonly t: Translators) {}
@@ -488,6 +503,8 @@ export class ZipKimi {
   /** Bytes in, bytes out: Kimi carries on from `prompt` until `stop` (bytes) or `maxBytes`. */
   reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number } = {}): Uint8Array {
     const bytes = typeof prompt === "string" ? new TextEncoder().encode(prompt) : prompt;
+    const view = kimiThinking("Kimi (zip translator networks)", bytes, o.onBytes);
+    o = { ...o, onBytes: view.onBytes };
     const maxBytes = o.maxBytes ?? 400;
     const stops = (o.stop ?? []).map((s) => Buffer.from(s).toString("latin1"));
     const chunks = this.t.segmenter.split(bytes);
@@ -503,6 +520,7 @@ export class ZipKimi {
       states = this.kimi.stepVectors([this.t.encoder.vector(next)], pos++);
     }
     this.kimi.resetCache();
+    view.done(out.length);
     return Uint8Array.from(out);
   }
 }
@@ -545,6 +563,8 @@ export class MemoryZipKimi {
   reply(prompt: string | Uint8Array, o: { maxBytes?: number; stop?: Uint8Array[]; onBytes?: (b: Uint8Array) => void; shouldStop?: () => boolean; temperature?: number; loop?: (h: Float32Array, pieces: number) => "go" | "stop" } = {}): Uint8Array {
     const enc = new TextEncoder(), out: number[] = [];
     const maxBytes = o.maxBytes ?? 400;
+    const view = kimiThinking("Kimi (zip translator memory)", typeof prompt === "string" ? enc.encode(prompt) : prompt, o.onBytes);
+    o = { ...o, onBytes: view.onBytes };
     this.kimi.generate(this.ids(prompt), {
       maxTokens: Math.max(1, Math.ceil(maxBytes / 2)),
       temperature: o.temperature ?? 0,
@@ -552,6 +572,7 @@ export class MemoryZipKimi {
       shouldStop: () => out.length >= maxBytes || !!o.shouldStop?.(),
       loop: o.loop,
     });
+    view.done(out.length);
     return Uint8Array.from(out);
   }
 }

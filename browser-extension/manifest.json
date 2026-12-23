@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "NeuroClaw",
   "version": "0.1.0",
-  "description": "One click opens your NeuroClaw. It connects to a NeuroClaw server (this computer, a Linux container, or another computer); the engine is not inside the extension.",
+  "description": "Your NeuroClaw AI in a side panel: it reads pages and works in your browser when you ask, and asks before it acts. The AI runs on your NeuroClaw server, not inside the extension.",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": {
@@ -15,9 +15,10 @@
       "description": "Open NeuroClaw"
     }
   },
+  "side_panel": { "default_path": "sidepanel.html" },
   "background": { "service_worker": "background.js", "type": "module" },
   "options_ui": { "page": "options.html", "open_in_tab": true },
-  "permissions": ["storage", "clipboardWrite"],
+  "permissions": ["storage", "clipboardWrite", "sidePanel", "activeTab", "tabs", "tabGroups", "scripting", "alarms", "notifications", "debugger"],
   "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"]
 }

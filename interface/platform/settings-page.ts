@@ -174,6 +174,10 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       h('option', { value: 'system', text: 'Follow my device' }), h('option', { value: 'on', text: 'Reduce motion' }), h('option', { value: 'off', text: 'Full motion' }));
     rm.value = st.appearance.reduceMotion;
     rm.addEventListener('change', async function () { var prev = st.appearance.reduceMotion; try { await save({ appearance: { reduceMotion: rm.value } }); } catch (e) { rm.value = prev; say(e.message, 'err'); } });
+    var store = h('select', { class: 'nc-input', id: 'store', 'aria-label': 'Where the AI is downloaded to' },
+      h('option', { value: 'auto', text: 'Automatic' }), h('option', { value: 'ssd', text: 'SSD only' }), h('option', { value: 'ram', text: 'RAM only, nothing on the SSD' }));
+    store.value = st.model.store;
+    store.addEventListener('change', async function () { var prev = st.model.store; try { await save({ model: { store: store.value } }); } catch (e) { store.value = prev; say(e.message, 'err'); } });
     panel.replaceChildren(
       h('h2', { text: 'General' }),
       h('p', { class: 'nc-dim', text: 'These apply to every device that uses this server.' }),
@@ -183,7 +187,9 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       h('h3', { text: 'Chat' }),
       setting('Remember chats', 'Keeps your chats in the chat list. Off: every new chat starts incognito, kept only in memory and gone when the page closes.', toggle('keepLocalHistory', st.chat.keepLocalHistory, function (v) {
         return save({ chat: { keepLocalHistory: v } }).then(function () { try { localStorage.setItem('nc_keep_hist', v ? '1' : '0'); if (!v) localStorage.removeItem('nc_hist'); } catch (e) { /* storage blocked */ } });
-      }, 'Remember chats'), 'keepLocalHistory')
+      }, 'Remember chats'), 'keepLocalHistory'),
+      h('h3', { text: 'AI model' }),
+      setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store')
     );
   }
 

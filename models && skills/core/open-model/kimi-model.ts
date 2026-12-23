@@ -32,17 +32,20 @@
  * (NEUROCLAW_KIMI_CACHE_MB, default 2048 with more than 12 GB of memory, else 768), so the model runs in a few GB.
  */
 import { cpus, freemem, totalmem } from "node:os";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
-import { MatmulPool } from "./pool.js";
+import { MAX_LOADS, MatmulPool } from "./pool.js";
 import { AttentionPool, attentionThreads, sharedFloats, toShared } from "./attention-pool.js";
-import { islandDir, matrixShape, readMatrixFileInto, readMatrixInto, readVector } from "./text-weights.js";
+import { slotCacheFits, slotParts, slotSize } from "./island-loader.js";
+import { matrixShape, readMatrixInto, readVector } from "./text-weights.js";
 import { sample, type GenerateResult, type SampleOptions } from "./model.js";
 import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
 import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { PacedRun, SizePacer } from "./pace.js";
 import { kimiNetOn, loadKimiNet, type KimiNet } from "./kimi-net.js";
 
 /** A layer's running state for one sequence: KDA's state and short history, or MLA's latent and rope caches. */
@@ -149,9 +152,30 @@ interface Layer {
 }
 
 const PREFILL_CHUNK = 32;
+/**
+ * Pieces of a chat read together. An island is brought in once per layer for all of them, so a long message costs
+ * about one pass over the islands it uses, not one pass for every 32 pieces.
+ */
+const READ_CHUNK = 256;
+
+/** Kept states after a chat's instructions (saveOpening), and how many. NEUROCLAW_KIMI_OPENINGS=off reads them again every time. */
+const OPENINGS_KEPT = 4;
+const openingsOn = (): boolean => !/^(0|off|false|no)$/i.test((process.env.NEUROCLAW_KIMI_OPENINGS ?? "").trim());
+
+/** Thrown out of a pass over the layers when the reply was told to stop; generate() turns it into a stopped reply. */
+class ReplyStopped extends Error { constructor() { super("the reply was stopped"); } }
+
+/** A place in the model's memory that holds one island at a time. */
+interface Slot { gateUp: Mat; down: Mat; key: string; used: number }
 
 /** A router's answer for some rows: gate neurons (one per island), and for each row the open islands in pick order with their weights. */
 interface Routed { gates: Float32Array[]; order: number[][]; weights: number[][] }
+
+
+const evictLru = (): boolean => /^lru$/i.test((process.env.NEUROCLAW_ISLAND_EVICT ?? "").trim());
+
+/** Free memory the RAM tier always leaves the machine (bytes). */
+const RAM_FLOOR = 1.5e9;
 
 export class KimiLinearModel implements BatchModel<KimiSequence> {
   readonly config: KimiLinearConfig;
@@ -171,7 +195,11 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   private readonly output: Mat;
   private readonly outNorm: Float32Array;
   private readonly xq: number; private readonly xs: number; private readonly y: number;
-  private readonly slots: Array<{ gateUp: Mat; down: Mat; key: string; used: number }> = [];
+  /** The fused swiglu's quantized output (native/fused.rs), read by the down matmul. */
+  private readonly aq: number; private readonly as: number;
+  private readonly slots: Slot[] = [];
+  /** Which slot holds an island, by "layer.island". */
+  private readonly slotOf = new Map<string, Slot>();
   private clock = 0;
   private ropeFreq: Float32Array | null = null;
   private cached: number[] = [];
@@ -185,13 +213,29 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    */
   private memory: { ids: number[]; kda: Array<{ state: Float32Array; convHist: Float32Array } | null>; mla: Array<{ lat: Float32Array; rot: Float32Array } | null> } | null = null;
   /** Islands read from disk and slot hits since loading. */
-  readonly islandStats = { loads: 0, hits: 0, fromRam: 0 };
+  readonly islandStats = { loads: 0, hits: 0, fromRam: 0, fromCache: 0 };
+  /** Where the time went since loading, ms (prompt-latency.mjs reads it): islands from disk, islands from the RAM tier, matmuls. */
+  private readonly prof = { islandDiskMs: 0, islandRamMs: 0, islandCacheMs: 0, matmulMs: 0, matmuls: 0 };
+  profile(): { islandTextMs: number; islandRamMs: number; islandCacheMs: number; matmulMs: number; matmuls: number; slots: number; ramTierMB: number } {
+    let ram = 0;
+    for (const v of this.ram.values()) ram += v.length;
+    return { islandTextMs: Math.round(this.prof.islandDiskMs), islandRamMs: Math.round(this.prof.islandRamMs), islandCacheMs: Math.round(this.prof.islandCacheMs), matmulMs: Math.round(this.prof.matmulMs), matmuls: this.prof.matmuls, slots: this.slots.length, ramTierMB: Math.round(ram / 2 ** 20) };
+  }
   /**
    * Each island (expert) is a skill: it can be switched off, and then the
    * router picks among the islands still on (Zach, Dec 12: "each MoE is a
    * skill"). Switched-off islands are listed in islands/OFF.txt, one "layer.island" a line.
    */
   private readonly islandsOff = new Set<string>();
+  /** Islands answering each piece while the Neurons dial shrinks the AI (pace.ts); null = as trained. */
+  private islandsNow: number | null = null;
+  private sizePacer: SizePacer | null = null;
+  /** The pacer for this model (null when it has no routed islands to leave out). */
+  pacer(): SizePacer | null {
+    const k = this.config.expertsUsed;
+    if (!(this.config.experts > 0 && k > 1)) return null;
+    return (this.sizePacer ??= new SizePacer(k, 1));
+  }
   /** How many times each island was picked since loading, by "layer.island". */
   readonly islandUses = new Map<string, number>();
   /** Meaning space (flag NEUROCLAW_MEANING_SPACE, off by default): piece -> its meaning unit's head. */
@@ -200,8 +244,9 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    * Islands already read once, kept as their exact bytes in ordinary memory
    * (outside the 4 GiB WebAssembly memory), so a slot miss is a copy, not a
    * file read and parse. Same numbers either way; only speed and memory use
-   * change. Size: NEUROCLAW_KIMI_RAM_MB, or what the machine has free at
-   * start less this model's own memory and 3 GB, at most 12 GB. 0 turns it off.
+   * change. Used when the disk has no room for the slot cache; size then: what
+   * the machine has free at start less this model's own memory and 3 GB, at
+   * most 12 GB. NEUROCLAW_KIMI_RAM_MB sets a size (0 turns it off).
    */
   private readonly ram = new Map<string, Uint8Array>();
   private ramLeft = 0;
@@ -251,22 +296,28 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const [vocabRows] = matrixShape(dir, "embed_tokens.weight");
     this.embed = mat(vocabRows, c.dim);
     this.output = mat(...matrixShape(dir, "lm_head.weight"));
+    const maxCols = Math.max(c.dim, P, c.heads * c.vHead, c.ffnDim, c.expertFfn * Math.max(1, c.sharedExperts), hk);
+    const maxRows = Math.max(3 * P + 2 * hk + c.kdaHeads, c.heads * qHead + c.kvLora + c.qkRope, 2 * c.ffnDim, 2 * c.expertFfn * Math.max(1, c.sharedExperts), c.dim, P);
     const slotBytes = 2 * c.expertFfn * c.dim * 1.125 + c.dim * c.expertFfn * 1.125;
     const want = Math.floor(((opts.cacheMB ?? (Number(process.env.NEUROCLAW_KIMI_CACHE_MB) || (totalmem() > 12e9 ? 2048 : 768))) * 2 ** 20) / slotBytes);
     // One WebAssembly memory holds at most 4 GiB: the slots get what the rest leaves.
-    const room = Math.floor((4 * 2 ** 30 - 64 * 2 ** 20 - top - 2 * PREFILL_CHUNK * 4 * 16384 * 4 - MAX_BATCH * this.output.rows * 4) / slotBytes);
+    const room = Math.floor((4 * 2 ** 30 - 64 * 2 ** 20 - top - READ_CHUNK * (maxRows * 4 + maxCols * 3) - MAX_BATCH * this.output.rows * 4) / slotBytes);
     const nslots = Math.max(c.expertsUsed + 1, Math.min(want, room));
     for (let i = 0; i < nslots; i++) this.slots.push({ gateUp: mat(2 * c.expertFfn, c.dim), down: mat(c.dim, c.expertFfn), key: "", used: 0 });
-    const maxCols = Math.max(c.dim, P, c.heads * c.vHead, c.ffnDim, c.expertFfn * Math.max(1, c.sharedExperts), hk);
-    const maxRows = Math.max(3 * P + 2 * hk + c.kdaHeads, c.heads * qHead + c.kvLora + c.qkRope, 2 * c.ffnDim, 2 * c.expertFfn * Math.max(1, c.sharedExperts), c.dim, P);
-    this.xq = take(PREFILL_CHUNK * maxCols);
-    this.xs = take(PREFILL_CHUNK * (maxCols / GROUP) * 4);
+    this.xq = take(READ_CHUNK * maxCols);
+    this.xs = take(READ_CHUNK * (maxCols / GROUP) * 4);
     // room for MAX_BATCH rows of scores: several AIs writing at once (batch-decode.ts) share the output matrix too
-    this.y = take(Math.max(PREFILL_CHUNK * maxRows, MAX_BATCH * this.output.rows) * 4);
-    // The RAM tier gets what is free once this model's own memory (top: weights, slots and buffers, allocated just
+    this.y = take(Math.max(READ_CHUNK * maxRows, MAX_BATCH * this.output.rows) * 4);
+    this.aq = take(READ_CHUNK * maxCols);
+    this.as = take(READ_CHUNK * (maxCols / GROUP) * 4);
+    // With a slot.bin for every island (island-loader.ts) the tier is not needed: the system keeps recently read files
+    // in free memory by itself and hands that memory back when it runs short, and then the SSD is read. The tier's
+    // memory was this process's own, so a full machine swapped it out and in again instead.
+    // Without room for those files the RAM tier gets what is free once this model's own memory (top: weights, slots and buffers, allocated just
     // below) is taken, less 3 GB for everything else. Counting free memory before that allocation gave the tier the
     // model's own 3-4 GB twice, and a 16 GB machine ran out of memory part way through the first replies.
-    const ramMB = process.env.NEUROCLAW_KIMI_RAM_MB !== undefined && process.env.NEUROCLAW_KIMI_RAM_MB !== "" ? Number(process.env.NEUROCLAW_KIMI_RAM_MB) : Math.min(12288, Math.max(0, (freemem() - top - 3e9) / 2 ** 20));
+    const ramMB = process.env.NEUROCLAW_KIMI_RAM_MB !== undefined && process.env.NEUROCLAW_KIMI_RAM_MB !== "" ? Number(process.env.NEUROCLAW_KIMI_RAM_MB)
+      : slotCacheFits(dir, c.layers, c.experts, slotSize(c.expertFfn, c.dim)) ? 0 : Math.min(12288, Math.max(0, (freemem() - top - 3e9) / 2 ** 20));
     this.ramLeft = Number.isFinite(ramMB) ? Math.max(0, ramMB) * 2 ** 20 : 0;
 
     const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
@@ -275,7 +326,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     this.kernelKind = this.kernel.kind;
     this.I8 = new Int8Array(this.kernel.memory.buffer);
     this.F = new Float32Array(this.kernel.memory.buffer);
-    this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind !== "javascript", threads, this.kernel.kind);
+    this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind !== "javascript", threads, this.kernel.kind, { dir, ffn: c.expertFfn, cols: c.dim });
     this.threads = this.pool.threads;
     this.attention = new AttentionPool(c.kdaLayers.size < c.layers ? attentionThreads(this.threads) : 1);
 
@@ -380,7 +431,10 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   }
 
   private mm(m: Mat, ntok: number): void {
+    const t = performance.now();
     this.pool.matmul(m.w, m.s, this.xq, this.xs, this.y, m.rows, m.cols, ntok);
+    this.prof.matmulMs += performance.now() - t;
+    this.prof.matmuls++;
   }
 
   /** Rows of the last matmul, one Float32Array per piece. */
@@ -392,6 +446,16 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   private swiglu(gateUp: Mat, down: Mat, inputs: Float32Array[]): Float32Array[] {
     const ffn = down.cols;
     inputs.forEach((v, t) => this.quantizeRow(v, t, v.length));
+    if (this.pool.fused) {
+      // One pass in Rust (native/fused.rs): gate and up rows, silu(gate)*up and its 8-bit form, with nothing written
+      // back to JavaScript in between; then the down matmul reads that 8-bit form directly. Same numbers as below.
+      const t0 = performance.now();
+      this.pool.swiglu(gateUp.w, gateUp.s, this.xq, this.xs, ffn, gateUp.cols, inputs.length, this.aq, this.as);
+      this.pool.matmul(down.w, down.s, this.aq, this.as, this.y, down.rows, down.cols, inputs.length);
+      this.prof.matmulMs += performance.now() - t0;
+      this.prof.matmuls += 2;
+      return this.outRows(down, inputs.length);
+    }
     this.mm(gateUp, inputs.length);
     const gu = this.outRows(gateUp, inputs.length);
     const act = new Float32Array(ffn);
@@ -403,46 +467,80 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return this.outRows(down, inputs.length);
   }
 
-  /** A slot holding island `e` of layer `l`, read from disk if it is not already in one. */
-  private island(l: number, e: number): { gateUp: Mat; down: Mat } {
-    const key = `${l}.${e}`;
-    let slot = this.slots.find((s) => s.key === key);
-    if (slot) this.islandStats.hits++;
-    else {
-      slot = this.slots.reduce((a, b) => (b.used < a.used ? b : a));
-      const dir = islandDir(this.dir, l, e);
-      const { gateUp, down } = slot;
-      const ffn = this.config.expertFfn, cols = this.config.dim;
-      const buf = this.kernel.memory.buffer;
-      // the slot's bytes, in one fixed order: gateUp weights, gateUp scales, down weights, down scales
-      const parts = [
-        new Uint8Array(buf, gateUp.w, 2 * ffn * cols), new Uint8Array(buf, gateUp.s, (2 * ffn * cols / GROUP) * 4),
-        new Uint8Array(buf, down.w, cols * ffn), new Uint8Array(buf, down.s, (cols * ffn / GROUP) * 4),
-      ];
+  /**
+   * The slot to give up for a new island. Least recently used was the rule, but a piece walks the layers in order
+   * and needs about layers x islands-per-piece islands (Moonlight: 26 x 6 = 156); with fewer slots than that (768 MB
+   * holds 79), the island a piece used at layer l was always pushed out before the next piece came back to layer l,
+   * so after the prompt nearly every island was read from disk again for every piece. Now the island the router has
+   * picked least often so far goes first (ties: least recently used), so the islands it keeps coming back to stay.
+   * NEUROCLAW_ISLAND_EVICT=lru brings back the old rule. Which islands sit in memory never changes the numbers.
+   */
+  private victim(keep: ReadonlySet<Slot>): Slot {
+    let best: Slot | null = null, bestUses = Infinity;
+    const lru = evictLru();
+    for (const sl of this.slots) {
+      if (keep.has(sl)) continue; // an island of the group being got ready now
+      if (sl.key === "") return sl;
+      const u = lru ? 0 : this.islandUses.get(sl.key) ?? 0;
+      if (!best || u < bestUses || (u === bestUses && sl.used < best.used)) { best = sl; bestUses = u; }
+    }
+    if (!best) throw new Error("more islands asked for at once than there are slots");
+    return best;
+  }
+
+  /**
+   * Slots holding islands `es` of layer `l` (at most one per slot there is), in the same order. The ones not in a
+   * slot yet are read together, every thread taking one at a time (pool.ts loadIslands).
+   */
+  private islandsReady(l: number, es: number[]): Slot[] {
+    const keep = new Set<Slot>();
+    const found = es.map((e) => { const s = this.slotOf.get(`${l}.${e}`); if (s) { keep.add(s); s.used = ++this.clock; this.islandStats.hits++; } return s ?? null; });
+    const missing: Array<{ layer: number; island: number; at: { gw: number; gs: number; dw: number; ds: number }; slot: Slot; key: string }> = [];
+    const ffn = this.config.expertFfn, cols = this.config.dim, buf = this.kernel.memory.buffer;
+    es.forEach((e, i) => {
+      if (found[i]) return;
+      const key = `${l}.${e}`, slot = this.victim(keep);
+      if (slot.key) this.slotOf.delete(slot.key);
+      slot.key = ""; // its bytes are being replaced: nobody may find the old island here if a read fails
+      slot.used = ++this.clock;
+      keep.add(slot);
+      found[i] = slot;
+      this.islandStats.loads++;
+      const at = { gw: slot.gateUp.w, gs: slot.gateUp.s, dw: slot.down.w, ds: slot.down.s };
       const kept = this.ram.get(key);
       if (kept) {
-        let at = 0;
-        for (const p of parts) { p.set(kept.subarray(at, at + p.length)); at += p.length; }
+        const t = performance.now();
+        let o = 0;
+        for (const p of slotParts(buf, at, ffn, cols)) { p.set(kept.subarray(o, o + p.length)); o += p.length; }
         this.islandStats.fromRam++;
-      } else {
-        const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(buf, m.w + row * c, rows * c), new Float32Array(buf, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
-        readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
-        readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
-        readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
-        const size = parts.reduce((a, p) => a + p.length, 0);
-        if (size <= this.ramLeft) {
-          const copy = new Uint8Array(size);
-          let at = 0;
-          for (const p of parts) { copy.set(p, at); at += p.length; }
-          this.ram.set(key, copy);
-          this.ramLeft -= size;
-        }
+        this.prof.islandRamMs += performance.now() - t;
+        slot.key = key;
+        this.slotOf.set(key, slot);
+      } else missing.push({ layer: l, island: e, at, slot, key });
+    });
+    if (missing.length) {
+      const t = performance.now();
+      const got = this.pool.loadIslands(missing);
+      this.islandStats.fromCache += got.cache;
+      const ms = performance.now() - t;
+      this.prof.islandCacheMs += ms * got.cache / missing.length;
+      this.prof.islandDiskMs += ms * got.text / missing.length;
+      for (const m of missing) {
+        m.slot.key = m.key;
+        this.slotOf.set(m.key, m.slot);
+        // Kept in the RAM tier however it was read. The tier stops growing when the machine runs short, whatever it
+        // was given at the start: other programs taking memory later used to end in an out-of-memory kill.
+        const size = slotSize(ffn, cols);
+        if (size <= this.ramLeft && freemem() < RAM_FLOOR + size) this.ramLeft = 0;
+        if (size > this.ramLeft) continue;
+        const copy = new Uint8Array(size);
+        let o = 0;
+        for (const p of slotParts(buf, m.at, ffn, cols)) { copy.set(p, o); o += p.length; }
+        this.ram.set(m.key, copy);
+        this.ramLeft -= size;
       }
-      slot.key = key;
-      this.islandStats.loads++;
     }
-    slot.used = ++this.clock;
-    return slot;
+    return found as Slot[];
   }
 
   private ensureMla(L: MlaCache, upTo: number): void {
@@ -599,7 +697,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
         for (let i = 0; i < c.dim; i++) s += L.router![row + i] * x[i];
         score[e] = 1 / (1 + Math.exp(-s));
       }
-      const order = Array.from({ length: E }, (_, e) => e).filter((e) => !this.islandsOff.has(`${l}.${e}`)).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, c.expertsUsed);
+      const order = Array.from({ length: E }, (_, e) => e).filter((e) => !this.islandsOff.has(`${l}.${e}`)).sort((a, b) => (score[b] + L.routerBias![b]) - (score[a] + L.routerBias![a])).slice(0, this.islandsNow ?? c.expertsUsed);
       const weight = (e: number) => (c.biasInWeight ? score[e] + L.routerBias![e] : score[e]);
       let sum = 0;
       for (const e of order) sum += weight(e);
@@ -629,8 +727,13 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       if (!picks.has(e)) picks.set(e, []);
       picks.get(e)!.push([t, routed.weights[t][i]]);
     }));
-    for (const [e, who] of picks) {
-      const isl = this.island(l, e);
+    const todo = [...picks];
+    // Groups of up to half the slots: each group is read from the disk at once, then its islands answer in order.
+    const atOnce = Math.max(1, Math.min(MAX_LOADS, this.slots.length >> 1));
+    let ready: Slot[] = [];
+    for (let i = 0; i < todo.length; i++) {
+      if (i % atOnce === 0) { this.checkStop(); ready = this.islandsReady(l, todo.slice(i, i + atOnce).map(([e]) => e)); }
+      const isl = ready[i % atOnce], who = todo[i][1];
       const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
       who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
     }
@@ -803,23 +906,105 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return sample(logits, out, rng, Object.keys(over).length ? { ...o, ...over } : o);
   }
 
+  /** Says when to give up on the reply being made (generate sets it; the model's thread sets it for a net skill being made); looked at between groups of islands, so reading a long message can be stopped too. */
+  stopAsked: (() => boolean) | null = null;
+  private checkStop(): void {
+    if (this.stopAsked?.()) throw new ReplyStopped();
+  }
+
   private prefill(prompt: number[]): { logits: Float32Array; reused: number } {
-    // KDA keeps a running state, so a changed history means starting again
+    // KDA keeps a running state, so there a changed history means starting again
     // (from the memory snapshot, when there is one); the same history plus
     // more pieces carries on.
     const base = this.memory?.ids ?? [];
     const ids = base.length ? [...base, ...prompt] : prompt;
     let same = 0;
     while (same < this.cached.length && same < ids.length - 1 && this.cached[same] === ids[same]) same++;
-    if (same < this.cached.length || same < base.length) { this.restoreMemory(); same = base.length; }
+    // MLA layers keep one row per piece, so a model of only those (Moonlight) keeps the pieces that still match, and
+    // only what differs is read again: agents splitting one chat share the start of their conversations.
+    const rowsOnly = this.layers.every((L) => L.attn.kind === "mla");
+    if ((same < this.cached.length && !rowsOnly) || same < base.length) { this.restoreMemory(); same = base.length; }
+    const open = this.openingLength(ids);
+    if (same < this.cached.length || same < base.length) {
+      if (open && open > base.length && this.restoreOpening(ids.slice(0, open))) same = open;
+      else { this.restoreMemory(); same = base.length; }
+    } else if (same === 0 && open && this.restoreOpening(ids.slice(0, open))) same = open;
     this.cached = ids.slice(0, same);
     let logits: Float32Array | null = null;
-    for (let i = same; i < ids.length; i += PREFILL_CHUNK) {
-      const chunk = ids.slice(i, Math.min(ids.length, i + PREFILL_CHUNK));
-      logits = this.forward(chunk, i, i + chunk.length >= ids.length);
+    for (let i = same; i < ids.length;) {
+      let end = Math.min(ids.length, i + READ_CHUNK);
+      if (open && i < open && end > open) end = open; // stop at the end of the instructions, to keep that state
+      const chunk = ids.slice(i, end);
+      logits = this.forward(chunk, i, end >= ids.length);
       this.cached.push(...chunk);
+      i = end;
+      if (i === open) this.saveOpening(ids.slice(0, open));
     }
     return { logits: logits!, reused: same - base.length };
+  }
+
+  /**
+   * How many pieces the conversation's opening is: the instructions (the system turn), the same for every chat until
+   * they change. 0 when there are none, or nothing comes after them.
+   */
+  private openingLength(ids: number[]): number {
+    if (!openingsOn()) return 0;
+    const start = this.memory?.ids.length ?? 0;
+    if (ids[start] !== this.pieces.idOf("<|im_system|>")) return 0;
+    const end = ids.indexOf(this.pieces.idOf("<|im_end|>"), start);
+    return end > start && end + 1 < ids.length ? end + 1 : 0;
+  }
+
+  /** What the state after an opening depends on besides its pieces: a kept state made under other settings is never used. */
+  private openingKey(ids: number[]): string {
+    const skills = this.netSkills.filter((s) => s.enabled && s.side === "in").map((s) => JSON.stringify((s as { info?: unknown }).info ?? "in"));
+    const h = createHash("sha256");
+    h.update(JSON.stringify([this.config.name, this.config.layers, this.config.dim, [...this.islandsOff].sort(), skills, this.net?.lines ?? "fixed", this.meaningMap ? "meanings" : "", this.islandsNow, ids]));
+    return h.digest("hex").slice(0, 32);
+  }
+
+  /** The parts of the running state, layer by layer, that an opening of n pieces fills. */
+  private openingParts(n: number): Float32Array[] {
+    const c = this.config;
+    return this.layers.flatMap((L) => {
+      const a = L.attn;
+      if (a.kind === "kda") return [a.state, a.convHist];
+      this.ensureMla(a, n);
+      return [a.lat.subarray(0, n * c.kvLora), a.rot.subarray(0, n * c.qkRope)];
+    });
+  }
+
+  /**
+   * Kimi's state after reading the instructions is kept in <model>/openings/, so a short message such as "hi" costs
+   * its own few pieces and not the whole instructions again, also after a restart. The numbers are the exact ones
+   * reading them again would give. The newest OPENINGS_KEPT stay.
+   */
+  private saveOpening(ids: number[]): void {
+    const dir = path.join(this.dir, "openings"), file = path.join(dir, `${this.openingKey(ids)}.bin`), tmp = `${file}.${process.pid}.tmp`;
+    try {
+      const parts = this.openingParts(ids.length).map((p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(tmp, Buffer.concat(parts));
+      renameSync(tmp, file);
+      const kept = readdirSync(dir).filter((f) => f.endsWith(".bin")).map((f) => ({ f, t: statSync(path.join(dir, f)).mtimeMs })).sort((x, y) => y.t - x.t);
+      for (const old of kept.slice(OPENINGS_KEPT)) rmSync(path.join(dir, old.f), { force: true });
+    } catch {
+      try { rmSync(tmp, { force: true }); } catch { /* only a shortcut: a full or read-only disk means reading them again */ }
+    }
+  }
+
+  private restoreOpening(ids: number[]): boolean {
+    const file = path.join(this.dir, "openings", `${this.openingKey(ids)}.bin`);
+    try {
+      if (!existsSync(file)) return false;
+      const b = readFileSync(file), parts = this.openingParts(ids.length);
+      if (b.length !== parts.reduce((a, p) => a + p.byteLength, 0)) return false;
+      let at = 0;
+      for (const p of parts) { new Uint8Array(p.buffer, p.byteOffset, p.byteLength).set(b.subarray(at, at + p.byteLength)); at += p.byteLength; }
+      const now = new Date();
+      utimesSync(file, now, now); // used just now: the last to be thrown away
+      return true;
+    } catch { return false; }
   }
 
   /** Back to the memory snapshot (or to blank when there is none). */
@@ -1128,10 +1313,18 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     if (prompt.length + maxTokens > room) prompt = prompt.slice(prompt.length + maxTokens - room);
     let seed = (o.seed ?? (Date.now() & 0x7fffffff)) >>> 0;
     const rng = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const t0 = Date.now();
-    let { logits, reused } = this.prefill(prompt);
-    const prefillMs = Date.now() - t0;
+    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; });
     const out: number[] = [];
+    let reused = 0, prefillMs = 0;
+    const t0 = Date.now();
+    const outer = this.stopAsked;
+    this.stopAsked = o.shouldStop ?? outer;
+    try {
+    const read = this.prefill(prompt);
+    let logits = read.logits;
+    reused = read.reused;
+    prefillMs = Date.now() - t0;
+    pace.piece();
     let emitted = 0;
     let stoppedBy: GenerateResult["stoppedBy"] = "length";
     const t1 = Date.now();
@@ -1150,9 +1343,16 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       }
       logits = this.forward([next], this.cached.length, true)!;
       this.cached.push(next);
+      pace.piece();
       // The loop skill (loop-skill.ts): a learned net skill reading Kimi's state decides when the reply is done.
       if (o.loop && this.lastHidden && o.loop(this.lastHidden, out.length) === "stop") { stoppedBy = "end"; break; }
     }
-    return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs, decodeMs: Date.now() - t1, stoppedBy };
+    return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs, decodeMs: Date.now() - t1, stoppedBy, pace: pace.end() };
+    } catch (err) {
+      if (!(err instanceof ReplyStopped)) throw err;
+      // Stopped part way through the layers: the running state is half of one piece ahead, so the next chat starts clean.
+      this.resetCache();
+      return { text: this.pieces.decode(out), promptTokens: prompt.length, reusedTokens: reused, newTokens: out.length, prefillMs: prefillMs || Date.now() - t0, decodeMs: prefillMs ? Date.now() - t0 - prefillMs : 0, stoppedBy: "stopped", pace: pace.end() };
+    } finally { this.islandsNow = null; this.stopAsked = outer; }
   }
 }

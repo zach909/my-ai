@@ -14,10 +14,13 @@ import { loopLearner } from "./workbench/learnables.js";
 import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
-import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
 import { setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
+import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
 import { redactSecrets } from "./workbench/passwords.js";
+import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
+import { splitTool, splitTurn } from "./workbench/split-turn.js";
 import type { AutoRouteContext, AutoRouteRequest, RouteSummary } from "../models && skills/core/auto-route.js";
 
 /** Auto routing for one message: the switches, and where to report what it decided (per call, so two chats never share a result). */
@@ -38,6 +41,16 @@ export interface EngineTurn {
   history?: Array<{ role: string; content: string }>;
   /** Each piece of the open model's reply as it is written (the terminal chat shows it live). */
   onText?: (text: string) => void;
+  /**
+   * Give up on the Zip Loop's answer after this many milliseconds (llm.generate's own `deadlineMs`). A run cut off
+   * reads as silent rather than hanging the caller. The hive's internal thinking passes it (src/index.ts
+   * hiveGenerate) so a multi-agent discussion has a bounded cost.
+   */
+  deadlineMs?: number;
+  /** A person's message that may be split between several agents (core/split-chat.ts splitWish). Left out: never. */
+  split?: SplitWish | null;
+  /** Called when the reply came from several agents. */
+  onSplit?: (r: SplitResult) => void;
 }
 
 export class NeuroclawRunner extends EventEmitter {
@@ -118,10 +131,13 @@ export class NeuroclawRunner extends EventEmitter {
     // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts), nor into the Bun command log.
     setToolZipRedactor((t) => redactSecrets(t));
     setBunCommandRedactor((t) => redactSecrets(t));
-    llm.setToolLoop?.((req) => chatToolTurn(req, {
+    setThinkingRedactor((t) => redactSecrets(t));
+    const harness = {
       workbench: () => sharedWorkbenchService().get(),
       plugins: () => pluginAccessFrom(this.pluginRegistry),
-    }));
+    };
+    llm.setToolLoop?.((req) => chatToolTurn(req, { ...harness, chatTools: (r) => { const t = splitTool(r, harness); return t ? [t] : []; } }));
+    llm.setSplitLoop?.((req) => splitTurn(req, harness));
   }
 
   /**
@@ -198,6 +214,7 @@ export class NeuroclawRunner extends EventEmitter {
     const run = await brain.chat([{ role: 'system', content: system }, ...turns, { role: 'user', content: message }], {
       maxTokens: 768,
       incognito: true,
+      deadlineMs: personTimeLeft(),
       ...(opts.onText ? { onText: opts.onText } : {}),
     });
     return run.text.trim() || '(no reply)';
@@ -205,6 +222,8 @@ export class NeuroclawRunner extends EventEmitter {
 
   /** What the agent tool harness did for the last generate() (its tool steps and texting actions), or null. */
   lastToolRun(): NeuroclawLLM['lastToolRun'] { return this.llm.lastToolRun; }
+  /** What the open model's last reply measured against the Neurons dial's time (core/open-model/pace.ts), or null. */
+  lastPace(): NonNullable<NeuroclawLLM['lastOpenModelRun']>['pace'] | null { return this.llm.lastOpenModelRun?.pace ?? null; }
 
   async start(): Promise<void> {
     if (this.running) return;

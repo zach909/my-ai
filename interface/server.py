@@ -51,7 +51,7 @@ def _start_ts_backend() -> None:
     global _ts_process
     main_js = os.path.join(_ROOT, "dist", "interface", "main.js")
     if not os.path.exists(main_js):
-        print("[server] dist/interface/main.js missing — run `npm run build`; "
+        print("[server] dist/interface/main.js missing — run `node scripts/build-backend.mjs`; "
               "subsystem panels will be unavailable.")
         return
     try:
@@ -165,7 +165,7 @@ class NeuroClaw(BaseHTTPRequestHandler):
             status, data = _proxy("GET", "/api/status", None)
             if status >= 400:
                 self._json({"running": False, "model": None,
-                            "note": "the network backend is not running (npm run RSI)"})
+                            "note": "the network backend is not running (bun run RSI)"})
                 return
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -223,7 +223,7 @@ class NeuroClaw(BaseHTTPRequestHandler):
         status, data = _proxy("POST", "/api/chat", json.dumps(body).encode())
         if status >= 400:
             self._json({"error": "the network backend is not answering "
-                                 "(start it with `npm run RSI`)"}, status=502)
+                                 "(start it with `bun run RSI`)"}, status=502)
             return
         try:
             payload = json.loads(data)

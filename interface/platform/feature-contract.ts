@@ -133,6 +133,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/chat-history-pin.test.ts'), v('test/core/chat-archive.test.ts')],
   },
   {
+    id: 'split-chat', title: 'Split one chat between several agents', description: 'Ask for it ("send two agents: one to ..., another to ...") or turn on Split: each part of the message goes to its own agent (researcher, coder, writer, checker, helper), 2 to 8 of them. They see the conversation, share notes, ask each other questions, can wait for each other\'s results, and their work is put together into one reply that names anything that did not get done.',
+    implementation: ['models && skills/core/split-chat.ts', 'interface/workbench/split-turn.ts', 'models && skills/llm.js', 'interface/runner.ts', 'interface/web-server.ts', 'docs/SPLIT_CHAT.md'],
+    routes: ['POST /api/chat', 'GET /api/hive-agents'],
+    needs: ENGINE, tests: [n('test/platform/split-chat.test.mjs')],
+  },
+  {
     id: 'one-chat', title: 'One chat (groups, pinned, hidden, locked, incognito)', description: 'Every conversation is the same kind of chat. The AI files chats into groups and names them; a chat can be pinned, hidden (out of the list, search and everything the AI reads), locked (encrypted on disk with the chat lock code) or incognito (kept only in the page\'s memory, answered by the open model with nothing learned or saved).',
     implementation: ['interface/chat-list.ts', 'models && skills/core/chat-history-store.ts', 'models && skills/core/chat-organizer.ts', 'interface/runner.ts'],
     routes: ['GET /api/chats', 'PUT /api/chats/:id', 'POST /api/chats/:id', 'POST /api/chats-lock'],
@@ -161,6 +167,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/llm.js', 'models && skills/core/unified-brain.ts', 'models && skills/onebrain/model.json', 'models && skills/core/runtime.ts', 'models && skills/core/bun-commands.ts'],
     routes: ['GET /api/neurons', 'GET /api/bun-commands', 'POST /api/zip-loop/run', 'POST /api/zip-loop/file'],
     needs: ENGINE, tests: [v('test/core/onebrain-front-door.test.ts'), v('test/core/zip-halt.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/harness-expand.test.mjs')],
+  },
+  {
+    id: 'rsi-harness', title: 'RSI harness and thinking view', description: 'The self-improvement loop end to end (select, mutate or ask Kimi through the zip loop, sandbox worktree, train, runner and capability-exam gates, scoreboard, publish to beta or dry run), and a rolling thinking view of command neurons, Bun commands, zip content before compression and Kimi\'s bytes.',
+    implementation: ['scripts/rsi-harness.mjs', 'scripts/rsi-kimi.mjs', 'scripts/self-improve.mjs', 'scripts/self-improve-targets.mjs', 'scripts/git-worktree-utils.mjs', 'scripts/thinking-tail.mjs', 'models && skills/core/thinking-stream.ts', 'interface/thinking-page.ts', 'interface/chat-kit.ts'],
+    routes: ['GET /api/thinking/events', 'GET /api/thinking/stream', 'GET /thinking'],
+    needs: ENGINE, tests: [n('test/platform/rsi-harness.test.mjs'), v('test/core/self-improve.test.ts')],
   },
   {
     id: 'open-model', title: 'Open brain', description: 'An open-weights language model (Qwen3, Apache-2.0) writes the chat replies, run by the repo\'s own loader, piece table, WebAssembly kernel and transformer; weights downloaded once and kept as text. Each expert of a mixture-of-experts model (Kimi K3.1 Pro, read by byte range while it downloads) is an island; the model grows net skills (added-on neurons with an on/off gate) from what it is told, kept only when held-out text scores better.',
@@ -197,6 +209,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/store.ts', 'models && skills/core/store-install.ts'],
     routes: ['GET /api/store', 'POST /api/store/install', 'POST /api/store/uninstall'],
     needs: ENGINE, tests: [v('test/core/store-install.test.ts')], needsNetwork: true,
+  },
+  {
+    id: 'private-library', title: 'Private library', description: 'Keep anything the Store can hold to yourself, use it here, and publish it when you choose.',
+    implementation: ['models && skills/core/private-library.ts', 'models && skills/core/private-shelf.ts', 'interface/private-library-routes.ts', 'interface/platform/store-page.ts'],
+    routes: ['GET /api/private-library', 'POST /api/private-library', 'POST /api/private-library/copy'],
+    needs: ENGINE, tests: [n('test/platform/private-library.test.mjs')],
   },
   {
     id: 'wiki', title: 'Wiki', description: 'Shared knowledge pages anyone can read and add to.',
@@ -330,6 +348,12 @@ export const FEATURES: Feature[] = [
     implementation: ['browser-extension/manifest.json', 'browser-extension/app.html', 'browser-extension/app.js'],
     routes: [],
     needs: [['remoteEngine']], tests: [n('test/platform/extension.test.mjs')], onlyOn: ['chromeos'],
+  },
+  {
+    id: 'browser-agent', title: 'Browser AI (extension side panel)', description: 'Your AI works in your own browser through the extension: reads pages (outline with refs, text, screenshots), clicks, types, fills forms, uploads, works across tabs in a NeuroClaw tab group and in the background, pauses at sign-in pages and CAPTCHAs, pulls tables into spreadsheets, runs saved shortcuts and schedules, and reads the console, network and DOM, resizes the viewport, compares against design mocks and records GIFs. Every action passes the approval mode (ask each action / auto with safety checks / read only) and the site list in the side panel. Also reachable from the command line and as an MCP tool server (bun run browser).',
+    implementation: ['interface/workbench/browser-bridge.ts', 'interface/browser-routes.ts', 'browser-extension/background.js', 'browser-extension/tools.js', 'browser-extension/page.js', 'browser-extension/safety.js', 'browser-extension/sidepanel.js', 'scripts/browser.mjs'],
+    routes: ['GET /api/browser/status', 'POST /api/browser/bridge/poll', 'POST /api/browser/bridge/result', 'POST /api/browser/run', 'GET /api/browser/jobs', 'POST /api/browser/tool'],
+    needs: [['localEngine'], ['remoteEngine']], tests: [n('test/platform/browser-agent.test.mjs')],
   },
   {
     id: 'release-pipeline', title: 'Versioning, release manifest, change-driven builds', description: 'One version, one manifest of checksummed artifacts per release, and a build plan that rebuilds only what a change affects.',
@@ -503,7 +527,8 @@ export interface ContractProblem { feature: string; problem: string }
 /** Everything the file system can confirm. Empty list means the contract matches the tree. */
 export function verifyContract(root: string, features: Feature[] = FEATURES): ContractProblem[] {
   const problems: ContractProblem[] = [];
-  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/browser-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/private-library-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
     .map((f) => path.join(root, f))
     .filter(existsSync)
     .map((f) => readFileSync(f, 'utf8'))

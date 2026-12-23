@@ -356,6 +356,9 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     hostIn.on('error', () => { /* the window closed */ });
     host.stderr.on('data', (d) => { try { writeFileSync(logFile, d, { flag: 'a' }); } catch { /* the log is best effort */ } });
   }
+  // Listened for from the moment it starts: a window that closes while the menu bar icon or the port check below is still
+  // being waited on (no web view: it is gone in milliseconds) would otherwise be missed, and the launcher would hang.
+  const windowClosed = host ? new Promise((r) => { host.on('exit', (code) => r(code)); host.on('error', () => r(-1)); }) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
   const toWindow = (line) => { if (!hostIn.destroyed) hostIn.write(`${line}\n`); };
 
   // An engine of our own, or the web server AI OS mode already keeps.
@@ -417,7 +420,6 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   process.on('exit', () => { rmSync(pidFile, { force: true }); try { engine?.kill(); } catch { /* gone */ } });
 
   // The window closing ends the session.
-  const windowClosed = host ? new Promise((r) => { host.on('exit', (code) => r(code)); host.on('error', () => r(-1)); }) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
   const code = await windowClosed;
   tray.close();
   // 3 = no GTK/WebKitGTK, 4 = no display, -1 = the program would not start: the terminal instead, when asked for.

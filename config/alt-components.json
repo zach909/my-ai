@@ -1,0 +1,89 @@
+{
+  "_doc": "Alternative-component flags (docs/ALT_COMPONENTS.md). Each flag swaps one part NeuroClaw shares with mainstream AI systems for a published alternative. Every flag is OFF by default, so nothing changes unless you turn one on. Override any flag with NEUROCLAW_ALT_<NAME>=on|off (NEUROCLAW_ALT_ALL=on turns every flag on) and any parameter with NEUROCLAW_ALT_<NAME>_<PARAM>=<number>. Stubs fall back to the original and say so once in the log.",
+  "flags": {
+    "MINP_SAMPLING": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "top-k + top-p (nucleus) sampling in open-model/model.ts sample()",
+      "params": { "minP": 0.05 }
+    },
+    "SINK_WINDOW_KV": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "full-history softmax attention over the whole KV cache (open-model/model.ts forwardRows)",
+      "params": { "sinks": 4, "window": 1024 }
+    },
+    "DYNAMIC_MOE_ROUTING": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "fixed top-k expert routing (open-model/model.ts islandsForward)",
+      "params": { "p": 0.6 }
+    },
+    "LUT_SILU": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "SiLU computed with Math.exp in the SwiGLU feed-forward (open-model/model.ts)",
+      "params": { "range": 8, "entries": 4096 }
+    },
+    "TERNARY_WEIGHTS": {
+      "enabled": false,
+      "status": "working (experimental: post-training, no quantization-aware training)",
+      "replaces": "8-bit group-quantized weights (open-model/text-weights.ts quantizeRows, kernel.ts)",
+      "params": {}
+    },
+    "SPARSEMAX": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "softmax output + cross-entropy gradient in the trainer hidden-layer path (trainer.ts trainHiddenLayer)",
+      "params": {}
+    },
+    "DFA": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "back-propagated hidden gradient (error through the transposed output weights) in trainer.ts trainHiddenLayer",
+      "params": { "seed": 7 }
+    },
+    "LION": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "Adam (AdamDirection in core/elastic-grad.ts) used by trainer.ts trainElasticCoreExact",
+      "params": { "beta1": 0.9, "beta2": 0.99, "lrScale": 0.1 }
+    },
+    "SIMHASH_RETRIEVAL": {
+      "enabled": false,
+      "status": "working",
+      "replaces": "cosine similarity ranking in core/long-term-memory.ts retrieve()",
+      "params": { "bits": 256, "seed": 11 }
+    },
+    "DYT_NORM": {
+      "enabled": false,
+      "status": "stub",
+      "replaces": "RMSNorm (open-model/model.ts rmsnorm, kimi-model.ts)",
+      "params": {}
+    },
+    "LINEAR_ATTENTION": {
+      "enabled": false,
+      "status": "stub",
+      "replaces": "softmax attention in the Qwen path (open-model/model.ts forwardRows)",
+      "params": {}
+    },
+    "ALIBI_POSITIONS": {
+      "enabled": false,
+      "status": "stub",
+      "replaces": "rotary position embedding (open-model/model.ts rope)",
+      "params": {}
+    },
+    "MATMUL_FREE": {
+      "enabled": false,
+      "status": "stub",
+      "replaces": "int8 dense matmul kernel (open-model/kernel.ts, native/q8.rs)",
+      "params": {}
+    },
+    "VSA_EMBEDDING": {
+      "enabled": false,
+      "status": "stub",
+      "replaces": "learned token embedding table + piece table of the open model (open-model/model.ts embedRow, tokenizer.ts)",
+      "params": {}
+    }
+  }
+}

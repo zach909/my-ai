@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { dist } from './helpers.mjs';
@@ -226,6 +226,13 @@ test("the small Kimi's runner gives the same scores as Moonshot's float forward 
     const ids2 = [...ids];
     for (let i = 0; i < g.newTokens; i++) { const l = model.logitsAfter(ids2); ids2.push(argmax(l)); }
     assert.equal(g.text, model.pieces.decode(ids2.slice(ids.length).filter((id) => id < 290)).slice(0, g.text.length));
+    // another conversation with the same start keeps that start and writes what it writes from blank
+    const other = [...ids.slice(0, ids.length - 2), ids[0], ids[1], ids[2]];
+    model.generate(ids, { maxTokens: 4, temperature: 0 });
+    const second = model.generate(other, { maxTokens: 6, temperature: 0 });
+    assert.ok(second.reusedTokens >= ids.length - 2, `reused ${second.reusedTokens}`);
+    const blank = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    try { const f = blank.generate(other, { maxTokens: 6, temperature: 0 }); assert.equal(f.reusedTokens, 0); assert.equal(second.text, f.text); } finally { blank.close(); }
   } finally { model.close(); }
 });
 
@@ -266,6 +273,32 @@ test('islands kept in ordinary memory give exactly the same numbers as islands r
   assert.deepEqual(Array.from(on.b), Array.from(off.b));
 });
 
+test('islands read by every thread at once give exactly the same numbers as one thread reading them one by one', async () => {
+  const dir = path.join(work, 'q8');
+  const cached = () => readdirSync(path.join(dir, 'islands'), { recursive: true }).filter((f) => String(f).endsWith('slot.bin'));
+  const run = (threads) => { const m = new KimiLinearModel(dir, { threads, cacheMB: 0 }); try { return Array.from(m.logitsAfter(ids)); } finally { m.close(); } };
+  for (const f of cached()) rmSync(path.join(dir, 'islands', String(f)));
+  process.env.NEUROCLAW_ISLAND_CACHE_FREE_GB = '0.000001';
+  try {
+    const alone = run(1);
+    for (const f of cached()) rmSync(path.join(dir, 'islands', String(f)));
+    assert.deepEqual(run(3), alone, 'read from the text files');
+    assert.ok(cached().length > 0, 'kept unpacked for next time');
+    assert.deepEqual(run(3), alone, 'read from the unpacked copies');
+  } finally { delete process.env.NEUROCLAW_ISLAND_CACHE_FREE_GB; }
+});
+
+test('a model kept in memory (no SSD) gives the same numbers and makes no second copy of its islands', { skip: !existsSync('/dev/shm') }, async () => {
+  const dir = path.join(work, 'q8'), ram = mkdtempSync('/dev/shm/nc-test-');
+  const run = (d) => { const m = new KimiLinearModel(d, { threads: 2, cacheMB: 0 }); try { return Array.from(m.logitsAfter(ids)); } finally { m.close(); } };
+  process.env.NEUROCLAW_ISLAND_CACHE_FREE_GB = '0.000001';
+  try {
+    cpSync(dir, ram, { recursive: true, filter: (f) => !f.endsWith('slot.bin') });
+    assert.deepEqual(run(ram), run(dir));
+    assert.ok(!readdirSync(ram, { recursive: true }).some((f) => String(f).endsWith('slot.bin')));
+  } finally { delete process.env.NEUROCLAW_ISLAND_CACHE_FREE_GB; rmSync(ram, { recursive: true, force: true }); }
+});
+
 test("4-bit islands stay close to Moonshot's scores", async () => {
   const dir = path.join(work, 'q4');
   await convertKimi({ source: src, out: dir, model: 'moonlight-16b', experts: 'q4' });
@@ -290,7 +323,8 @@ test('packed into release parts and got back, the model folder is identical; a d
   const out = path.join(work, 'got');
   const r = await getSmallKimi({ out, from: parts });
   assert.equal(r.how, 'release');
-  const files = (d, rel = '') => readdirSync(path.join(d, rel), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? files(d, path.join(rel, e.name)) : [path.join(rel, e.name)]).filter((f) => f !== 'GOT.txt').sort();
+  const files = (d, rel = '') => readdirSync(path.join(d, rel), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? files(d, path.join(rel, e.name)) : [path.join(rel, e.name)]).filter((f) => f !== 'GOT.txt' && !f.endsWith('slot.bin')).sort(); // slot.bin: this computer's own unpacked copies, never packed
+  assert.ok(!readdirSync(out, { recursive: true }).some((f) => String(f).endsWith('slot.bin')));
   assert.deepEqual(files(out), files(dir));
   for (const f of files(dir)) assert.ok(readFileSync(path.join(out, f)).equals(readFileSync(path.join(dir, f))), f);
   assert.equal((await getSmallKimi({ out, from: parts })).how, 'already');
@@ -883,6 +917,40 @@ test('several AIs writing at once on one Kimi write exactly what each writes alo
   }
 });
 
+test('the Neurons dial shrinks the running Kimi by time: fewer islands a piece, then whole again (pace.ts)', async () => {
+  const dir = path.join(work, 'q8');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  try {
+    const whole = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1 });
+    // no time asked: the same reply as before, measured
+    const same = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1, paceMs: null });
+    assert.equal(same.text, whole.text);
+    assert.equal(same.pace.islandsFull, 2);
+    assert.equal(same.pace.islandsAvg, 2);
+    assert.equal(same.pace.targetMs, null);
+    assert.ok(same.pace.canShrink);
+    assert.ok(same.pace.totalMs >= 0 && same.pace.firstPieceMs >= 0);
+    // as fast as it goes: one island a piece
+    const fast = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1, paceMs: 0 });
+    assert.equal(fast.pace.islandsAvg, 1);
+    assert.equal(fast.pace.targetMs, 0);
+    // a shrunk reply really runs another (smaller) network: its scores differ from the whole one
+    let fewer = 0;
+    const realIslands = model['islands'].bind(model);
+    model['islandsNow'] = 1;
+    const shrunk = model.logitsAfter(ids);
+    model['islandsNow'] = null;
+    const full = model.logitsAfter(ids);
+    for (let i = 0; i < full.length; i++) if (Math.abs(full[i] - shrunk[i]) > 1e-6) fewer++;
+    assert.ok(fewer > 0, 'one island a piece changes the scores');
+    assert.ok(realIslands);
+    // and afterwards it is whole again
+    const again = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1 });
+    assert.equal(again.text, whole.text);
+    assert.equal(again.pace.islandsAvg, 2);
+  } finally { model.close(); }
+});
+
 const { buildKimiNet, netToText, netFromText } = await import(dist('models && skills/core/open-model/kimi-net.js'));
 
 /** A model with the reply path run as a network (net.txt) or as the fixed program (NEUROCLAW_KIMI_NET=off). */
@@ -950,4 +1018,45 @@ test('the network file is what the AI runs: an edit changes how it talks, a brok
     } finally { m.close(); }
   }
   rmSync(path.join(dir, 'net'), { recursive: true, force: true });
+});
+
+test('Kimi keeps its state after reading the instructions: a new chat and a restart read only the message, to the same reply', async () => {
+  for (const kind of ['q8', 'linear']) {
+    const dir = path.join(work, kind), seen = path.join(dir, 'openings');
+    rmSync(seen, { recursive: true, force: true });
+    const m0 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    const chat = (text) => kimiLinearChatIds(m0.pieces, [{ role: 'system', content: 'be kind and short in the answer' }, { role: 'user', content: text }]);
+    const [a, b] = [chat('the inner one'), chat('another')];
+    m0.close();
+    const reply = (list) => {
+      const m = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+      try { return list.map((q) => m.generate(q, { maxTokens: 6, temperature: 0 })); } finally { m.close(); }
+    };
+    process.env.NEUROCLAW_KIMI_OPENINGS = 'off';
+    const want = [reply([a])[0], reply([b])[0]];
+    delete process.env.NEUROCLAW_KIMI_OPENINGS;
+    assert.ok(!existsSync(seen), 'off writes nothing');
+    const [first, second] = reply([a, b]);
+    assert.equal(first.reusedTokens, 0);
+    assert.ok(second.reusedTokens > 5, 'a second chat with the same instructions starts after them');
+    const again = reply([a])[0];
+    assert.equal(again.reusedTokens, second.reusedTokens, 'also after a restart');
+    assert.deepEqual([first.text, second.text, again.text], [want[0].text, want[1].text, want[0].text]);
+    assert.equal(readdirSync(seen).length, 1);
+    // a damaged file is read around, not trusted
+    writeFileSync(path.join(seen, readdirSync(seen)[0]), 'x');
+    assert.equal(reply([a])[0].text, want[0].text);
+  }
+});
+
+test('a reply told to stop stops while it is still reading the message, and the next one is clean', async () => {
+  const m = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
+  try {
+    const want = m.generate(ids, { maxTokens: 5, temperature: 0 }).text;
+    let asked = 0;
+    const r = m.generate([...ids].reverse(), { maxTokens: 5, temperature: 0, shouldStop: () => ++asked > 1 });
+    assert.equal(r.stoppedBy, 'stopped');
+    assert.equal(r.newTokens, 0, 'stopped before its first word');
+    assert.equal(m.generate(ids, { maxTokens: 5, temperature: 0 }).text, want);
+  } finally { m.close(); }
 });

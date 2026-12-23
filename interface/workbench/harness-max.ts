@@ -73,11 +73,16 @@ export function modelRetries(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.NEUROCLAW_AGENT_RETRIES);
   return env.NEUROCLAW_AGENT_RETRIES !== undefined && Number.isFinite(n) ? Math.max(0, Math.min(5, Math.round(n))) : 2;
 }
-/** A time limit for one job in ms, or 0 for none. With the max switch on and no limit given: 15 minutes. */
+/**
+ * A time limit for one job in ms (0 = none, only when asked for with NEUROCLAW_AGENT_MAX_MS=0). With nothing set:
+ * 15 minutes with the max switch on, else 10 minutes. There used to be no limit at all by default, and on a CPU
+ * writing a piece a second or slower, 12 tool steps of up to 1024 pieces each ran all night on one prompt.
+ */
+export const DEFAULT_JOB_MS = 10 * 60_000;
 export function jobTimeLimitMs(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.NEUROCLAW_AGENT_MAX_MS);
-  if (env.NEUROCLAW_AGENT_MAX_MS !== undefined && Number.isFinite(n) && n >= 0) return Math.min(n, 24 * 3600_000);
-  return harnessMaxOn(env) ? 15 * 60_000 : 0;
+  if (env.NEUROCLAW_AGENT_MAX_MS !== undefined && env.NEUROCLAW_AGENT_MAX_MS !== '' && Number.isFinite(n) && n >= 0) return Math.min(n, 24 * 3600_000);
+  return harnessMaxOn(env) ? 15 * 60_000 : DEFAULT_JOB_MS;
 }
 
 /** Every switch of the harness and whether it is on now (GET /api/workbench/harness). */

@@ -20,6 +20,14 @@ import { existsSync, readdirSync } from "node:fs";
 import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, quantizeRows, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { PacedRun, SizePacer, type PaceReport } from "./pace.js";
+import { altOn, altParam, altStub } from "../alt-components.js";
+import { sampleMinP } from "../alt/min-p.js";
+import { attendedPositions } from "../alt/sink-window.js";
+import { routeTopP } from "../alt/dynamic-routing.js";
+import { lutSilu } from "../alt/lut.js";
+import { ternarizeGroups } from "../alt/ternary.js";
+import { STUB_PLANS } from "../alt/stubs.js";
 
 interface Mat { w: number; s: number; rows: number; cols: number }
 /** Where one sequence keeps a layer's keys and values (a Layer is one: the model's own sequence). */
@@ -45,6 +53,8 @@ export interface SampleOptions {
   temperature?: number;
   topK?: number;
   topP?: number;
+  /** MINP_SAMPLING: keep pieces at least this share of the best piece's probability (used only when the flag is on). */
+  minP?: number;
   /** Penalise pieces already in the reply (1 = off). */
   repeatPenalty?: number;
   seed?: number;
@@ -54,6 +64,11 @@ export interface SampleOptions {
   shouldStop?: () => boolean;
   /** The loop skill: after each piece, given the model's final state, "go" on or "stop" (Kimi runner only). */
   loop?: (hidden: Float32Array, pieces: number) => "go" | "stop";
+  /**
+   * The Neurons dial as a time (pace.ts): ms per piece to keep to, shrinking the AI (fewer islands a piece) as much
+   * as that needs. null or missing = the whole AI; 0 = as fast as it goes.
+   */
+  paceMs?: number | null;
 }
 
 export interface GenerateResult {
@@ -64,6 +79,8 @@ export interface GenerateResult {
   prefillMs: number;
   decodeMs: number;
   stoppedBy: "end" | "length" | "stopped";
+  /** What the reply measured: time to the first word, words per second, islands a piece (pace.ts). */
+  pace?: PaceReport;
 }
 
 const PREFILL_CHUNK = 32;
@@ -199,6 +216,37 @@ export class OpenModel implements BatchModel<OpenSequence> {
     if (moe && c.expertsUsed < 1) throw new Error("mixture-of-experts model without an expert count per piece");
     this.ropeInv = new Float32Array(c.headDim / 2);
     for (let i = 0; i < c.headDim / 2; i++) this.ropeInv[i] = Math.pow(c.ropeBase, (-2 * i) / c.headDim);
+    // Alternative components (config/alt-components.json, docs/ALT_COMPONENTS.md); all off by default.
+    if (altOn("TERNARY_WEIGHTS")) this.ternaryStats = this.ternarize();
+    if (altOn("DYT_NORM")) altStub("DYT_NORM", STUB_PLANS.DYT_NORM);
+    if (altOn("LINEAR_ATTENTION")) altStub("LINEAR_ATTENTION", STUB_PLANS.LINEAR_ATTENTION);
+    if (altOn("ALIBI_POSITIONS")) altStub("ALIBI_POSITIONS", STUB_PLANS.ALIBI_POSITIONS);
+    if (altOn("MATMUL_FREE")) altStub("MATMUL_FREE", STUB_PLANS.MATMUL_FREE);
+    if (altOn("VSA_EMBEDDING")) altStub("VSA_EMBEDDING", STUB_PLANS.VSA_EMBEDDING);
+  }
+
+  /** TERNARY_WEIGHTS: how many weights became 0 out of how many were made ternary (null when off). */
+  ternaryStats: { zeros: number; total: number } | null = null;
+
+  /**
+   * TERNARY_WEIGHTS (BitNet b1.58 absmean rule, alt/ternary.ts): every layer's
+   * attention, feed-forward and island matrices become {-1,0,+1} per group, in
+   * place, in the same 8-bit format. The word table, output layer and router
+   * stay 8-bit, as BitNet keeps them in higher precision.
+   */
+  private ternarize(): { zeros: number; total: number } {
+    let zeros = 0, total = 0;
+    const one = (m: Mat | null) => {
+      if (!m) return;
+      const n = m.rows * m.cols;
+      const r = ternarizeGroups(new Int8Array(this.kernel.memory.buffer, m.w, n), new Float32Array(this.kernel.memory.buffer, m.s, n / GROUP), GROUP);
+      zeros += r.zeros; total += r.total;
+    };
+    for (const L of this.layers) {
+      one(L.qkv); one(L.o); one(L.gateUp); one(L.down);
+      for (const isl of L.islands) { one(isl.gateUp); one(isl.down); }
+    }
+    return { zeros, total };
   }
 
   /** How often each expert answered, per layer. */
@@ -327,6 +375,9 @@ export class OpenModel implements BatchModel<OpenSequence> {
     const tmp = new Float32Array(Math.max(dim, qDim, ffn));
     const att = new Float32Array(qDim);
     const scores = new Float32Array(Math.max(...pos) + 1);
+    const attPos = new Int32Array(Math.max(...pos) + 1);
+    const sinkWindow = altOn("SINK_WINDOW_KV") ? { sinks: altParam("SINK_WINDOW_KV", "sinks", 4), window: altParam("SINK_WINDOW_KV", "window", 1024) } : null;
+    const lut = altOn("LUT_SILU") ? lutSilu(altParam("LUT_SILU", "range", 8), altParam("LUT_SILU", "entries", 4096)) : null;
     const qkvRow = new Float32Array(qDim + 2 * kvDim);
     const F = this.F;
     const y0 = this.y >> 2;
@@ -350,26 +401,28 @@ export class OpenModel implements BatchModel<OpenSequence> {
         }
         kCache.set(qkvRow.subarray(qDim, qDim + kvDim), p * kvDim);
         vCache.set(qkvRow.subarray(qDim + kvDim, qDim + 2 * kvDim), p * kvDim);
-        // attention over positions 0..pos
+        // attention over positions 0..pos (SINK_WINDOW_KV: only the first `sinks` and the last `window` of them)
         att.fill(0);
+        const nAtt = sinkWindow ? attendedPositions(p, sinkWindow.sinks, sinkWindow.window, attPos) : p + 1;
+        if (!sinkWindow) for (let j = 0; j <= p; j++) attPos[j] = j;
         for (let h = 0; h < c.heads; h++) {
           const kvo = ((h / group) | 0) * hd;
           const qo = h * hd;
           let max = -Infinity;
-          for (let j = 0; j <= p; j++) {
-            const ko = j * kvDim + kvo;
+          for (let a = 0; a < nAtt; a++) {
+            const ko = attPos[a] * kvDim + kvo;
             let d = 0;
             for (let i = 0; i < hd; i++) d += qkvRow[qo + i] * kCache[ko + i];
             d *= scale;
-            scores[j] = d;
+            scores[a] = d;
             if (d > max) max = d;
           }
           let sum = 0;
-          for (let j = 0; j <= p; j++) { const e = Math.exp(scores[j] - max); scores[j] = e; sum += e; }
+          for (let a = 0; a < nAtt; a++) { const e = Math.exp(scores[a] - max); scores[a] = e; sum += e; }
           const inv = 1 / sum;
-          for (let j = 0; j <= p; j++) {
-            const w = scores[j] * inv;
-            const vo = j * kvDim + kvo;
+          for (let a = 0; a < nAtt; a++) {
+            const w = scores[a] * inv;
+            const vo = attPos[a] * kvDim + kvo;
             for (let i = 0; i < hd; i++) att[qo + i] += w * vCache[vo + i];
           }
         }
@@ -382,7 +435,8 @@ export class OpenModel implements BatchModel<OpenSequence> {
         this.mm(L.gateUp, n);
         for (let t = 0; t < n; t++) {
           const r = y0 + t * 2 * ffn;
-          for (let i = 0; i < ffn; i++) {
+          if (lut) for (let i = 0; i < ffn; i++) tmp[i] = lut.at(F[r + i]) * F[r + ffn + i];
+          else for (let i = 0; i < ffn; i++) {
             const g = F[r + i];
             tmp[i] = (g / (1 + Math.exp(-g))) * F[r + ffn + i];
           }
@@ -473,6 +527,10 @@ export class OpenModel implements BatchModel<OpenSequence> {
     return { loss, dh };
   }
 
+  /** DYNAMIC_MOE_ROUTING: experts used and (piece, layer) routings made since load, for measuring. */
+  routedExperts = 0;
+  routedPieces = 0;
+
   /** Islands of the last layer, by index. */
   lastLayerIslands(): number[] {
     return this.layers[this.layers.length - 1].islands.map((i) => i.info.index);
@@ -534,7 +592,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
    */
   private islandsForward(L: Layer, xs: Float32Array[], rs: number, pos: number[], last = false): void {
     const c = this.config;
-    const n = xs.length, dim = c.dim, effn = c.expertFfnDim, k = c.expertsUsed;
+    const n = xs.length, dim = c.dim, effn = c.expertFfnDim, k = Math.max(1, this.islandsNow ?? c.expertsUsed);
     const F = this.F, y0 = this.y >> 2;
     const normed = xs.map((x) => { const v = new Float32Array(dim); this.rmsnorm(v, x, L.ffnNorm); return v; });
     // route
@@ -542,13 +600,16 @@ export class OpenModel implements BatchModel<OpenSequence> {
     this.mm(L.router!, n);
     const routerRows = L.router!.rows;
     const chosen: Array<Array<[number, number]>> = []; // per piece: [expert, weight]
+    const dynP = altOn("DYNAMIC_MOE_ROUTING") ? altParam("DYNAMIC_MOE_ROUTING", "p", 0.6) : null;
     for (let t = 0; t < n; t++) {
       const scores = L.islands.map((e) => F[y0 + t * routerRows + e.info.index]);
+      if (dynP !== null) { const r = routeTopP(scores, dynP, k); this.routedExperts += r.length; this.routedPieces++; chosen.push(r); continue; }
       const order = scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).slice(0, Math.min(k, scores.length));
       const max = scores[order[0]];
       const e = order.map((i) => Math.exp(scores[i] - max));
       const sum = e.reduce((a, b) => a + b, 0);
       chosen.push(order.map((i, j) => [i, e[j] / sum]));
+      this.routedExperts += order.length; this.routedPieces++;
     }
     const out = xs.map(() => new Float32Array(dim));
     const act = new Float32Array(effn);
@@ -579,6 +640,16 @@ export class OpenModel implements BatchModel<OpenSequence> {
       }
     }
     for (let t = 0; t < n; t++) { const x = xs[t], o = out[t]; for (let j = 0; j < dim; j++) x[j] += rs * o[j]; }
+  }
+
+  /** Islands answering each piece while the Neurons dial shrinks the AI (pace.ts); null = as trained. */
+  private islandsNow: number | null = null;
+  private sizePacer: SizePacer | null = null;
+  /** The pacer for this model, or null for a dense model (nothing to leave out). */
+  pacer(): SizePacer | null {
+    const k = this.config.expertsUsed;
+    if (!(this.config.experts > 0 && k > 1)) return null;
+    return (this.sizePacer ??= new SizePacer(k, 1));
   }
 
   /**
@@ -669,9 +740,12 @@ export class OpenModel implements BatchModel<OpenSequence> {
       prompt = prompt.slice(prompt.length + maxTokens - this.maxContext);
     }
     const rng = mulberry32(o.seed ?? (Date.now() & 0x7fffffff));
+    const pace = new PacedRun(this.pacer(), o.paceMs ?? null, (k) => { this.islandsNow = k; });
+    try {
     const t0 = Date.now();
     let { logits, reused } = this.prefill(prompt);
     const prefillMs = Date.now() - t0;
+    pace.piece();
     const out: number[] = [];
     let emitted = 0;
     let stoppedBy: GenerateResult["stoppedBy"] = "length";
@@ -692,6 +766,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
       }
       logits = this.forward([next], this.cached.length, true)!;
       this.cached.push(next);
+      pace.piece();
     }
     return {
       text: this.pieces.decode(out),
@@ -701,7 +776,9 @@ export class OpenModel implements BatchModel<OpenSequence> {
       prefillMs,
       decodeMs: Date.now() - t1,
       stoppedBy,
+      pace: pace.end(),
     };
+    } finally { this.islandsNow = null; }
   }
 }
 
@@ -723,6 +800,7 @@ export function sample(logits: Float32Array, recent: number[], rng: () => number
     for (const id of new Set(recent.slice(-256))) logits[id] = logits[id] > 0 ? logits[id] / penalty : logits[id] * penalty;
   }
   const temp = o.temperature ?? 0.7;
+  if (temp > 0 && altOn("MINP_SAMPLING")) return sampleMinP(logits, temp, o.minP ?? altParam("MINP_SAMPLING", "minP", 0.05), rng);
   if (temp <= 0) {
     let best = 0;
     for (let i = 1; i < logits.length; i++) if (logits[i] > logits[best]) best = i;

@@ -25,6 +25,12 @@ pub unsafe fn matmul_raw(w: *const i8, s: *const f32, xq: *const i8, xs: *const 
             return avx2::matmul(w, s, xq, xs, y, rows, cols, ntok, ystride);
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if has_dotprod() {
+            return neon::matmul(w, s, xq, xs, y, rows, cols, ntok, ystride);
+        }
+    }
     matmul_scalar(w, s, xq, xs, y, rows, cols, ntok, ystride)
 }
 
@@ -36,7 +42,18 @@ pub fn kind() -> &'static str {
             return "native-avx2";
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if has_dotprod() {
+            return "native-neon-dot";
+        }
+    }
     "native"
+}
+
+#[cfg(target_arch = "aarch64")]
+fn has_dotprod() -> bool {
+    std::arch::is_aarch64_feature_detected!("dotprod")
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -64,6 +81,83 @@ pub unsafe fn matmul_scalar(w: *const i8, s: *const f32, xq: *const i8, xs: *con
                 acc += sum as f32 * *rows_.add(g) * *xsrow.add(g);
             }
             *y.add(t * ystride + r) = acc;
+        }
+    }
+}
+
+
+/// ARM (every 64-bit ARM since Cortex-A55/A76, Apple M1, Graviton 2): the
+/// `sdot` instruction multiplies sixteen 8-bit pairs and adds them four at a
+/// time into 32-bit lanes, so one group of 32 is two loads and two `sdot`s per
+/// row. The group's sum is a whole number (exact), and the floats are added in
+/// the same order as the plain loop, so the results are bit for bit the same.
+/// Four weight rows share each activation load; with several tokens (a prompt)
+/// the four rows (4 x cols bytes, a few KB) stay in L1 while every token reads them.
+#[cfg(target_arch = "aarch64")]
+mod neon {
+    use super::GROUP;
+    use std::arch::aarch64::*;
+
+    #[inline(always)]
+    unsafe fn gsum(w: *const i8, x0: int8x16_t, x1: int8x16_t) -> i32 {
+        let z = vdupq_n_s32(0);
+        let a = vdotq_s32(z, vld1q_s8(w), x0);
+        let a = vdotq_s32(a, vld1q_s8(w.add(16)), x1);
+        vaddvq_s32(a)
+    }
+
+    #[target_feature(enable = "neon,dotprod")]
+    pub unsafe fn matmul(w: *const i8, s: *const f32, xq: *const i8, xs: *const f32, y: *mut f32,
+                         rows: usize, cols: usize, ntok: usize, ystride: usize) {
+        let ng = cols / GROUP;
+        let mut r = 0;
+        while r + 4 <= rows {
+            let w0 = w.add(r * cols);
+            let w1 = w0.add(cols);
+            let w2 = w1.add(cols);
+            let w3 = w2.add(cols);
+            let s0 = s.add(r * ng);
+            for t in 0..ntok {
+                let xrow = xq.add(t * cols);
+                let xsrow = xs.add(t * ng);
+                let (mut a0, mut a1, mut a2, mut a3) = (0f32, 0f32, 0f32, 0f32);
+                for g in 0..ng {
+                    let o = g * GROUP;
+                    let x0 = vld1q_s8(xrow.add(o));
+                    let x1 = vld1q_s8(xrow.add(o + 16));
+                    let xsg = *xsrow.add(g);
+                    let d0 = gsum(w0.add(o), x0, x1);
+                    let d1 = gsum(w1.add(o), x0, x1);
+                    let d2 = gsum(w2.add(o), x0, x1);
+                    let d3 = gsum(w3.add(o), x0, x1);
+                    a0 += d0 as f32 * *s0.add(g) * xsg;
+                    a1 += d1 as f32 * *s0.add(ng + g) * xsg;
+                    a2 += d2 as f32 * *s0.add(2 * ng + g) * xsg;
+                    a3 += d3 as f32 * *s0.add(3 * ng + g) * xsg;
+                }
+                let yo = y.add(t * ystride + r);
+                *yo = a0;
+                *yo.add(1) = a1;
+                *yo.add(2) = a2;
+                *yo.add(3) = a3;
+            }
+            r += 4;
+        }
+        while r < rows {
+            let w0 = w.add(r * cols);
+            let s0 = s.add(r * ng);
+            for t in 0..ntok {
+                let xrow = xq.add(t * cols);
+                let xsrow = xs.add(t * ng);
+                let mut a0 = 0f32;
+                for g in 0..ng {
+                    let o = g * GROUP;
+                    let d0 = gsum(w0.add(o), vld1q_s8(xrow.add(o)), vld1q_s8(xrow.add(o + 16)));
+                    a0 += d0 as f32 * *s0.add(g) * *xsrow.add(g);
+                }
+                *y.add(t * ystride + r) = a0;
+            }
+            r += 1;
         }
     }
 }

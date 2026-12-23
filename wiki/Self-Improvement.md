@@ -1,12 +1,35 @@
 # Self-Improvement & Peer Sync
 
-`npm run RSI` doesn't just start the web backend — it also starts an autonomous loop that improves the project's own trained skill networks, a direct peer-to-peer channel for sharing those improvements, and a couple of honest, boring performance/diagnostic pieces. This page documents all of it plainly, including exactly what it does and doesn't do, so nothing here is a surprise.
+`bun run RSI` doesn't just start the web backend — it also starts an autonomous loop that improves the project's own trained skill networks, a direct peer-to-peer channel for sharing those improvements, and a couple of honest, boring performance/diagnostic pieces. This page documents all of it plainly, including exactly what it does and doesn't do, so nothing here is a surprise.
+
+## RSI readiness: the harness and the thinking view
+
+`bun run RSI` now runs the loop through **the RSI harness** (`scripts/rsi-harness.mjs`): the same cycle as below,
+stage by stage (select, mutate or ask Kimi, sandbox, train, runner gate, exam gate, judge, scoreboard, publish), with
+one log line per stage, every stage that runs something written as a Bun command, a dry-run mode
+(`bun run rsi:once`, or `NEUROCLAW_SELF_IMPROVE_PUSH=0`), the `NEUROCLAW_SELF_IMPROVE=0` kill switch, and a hard
+refusal to push to `main`/`master`. With `--agent kimi` (or `NEUROCLAW_RSI_AGENT=kimi`), Kimi proposes the
+hyperparameters, bytes in and out through the zip-loop translator (`scripts/rsi-kimi.mjs`; a local tiny stub Kimi
+when Moonlight is not on the machine).
+
+Everything it does, and everything the AI does in chat, rolls into **the thinking view**: command neurons firing and
+the commands they issue, Bun commands, zip archives and Zip I/O chunks as they are *before* compression, Kimi's bytes,
+and the harness's stages. Open `/thinking` on the server, the Thinking panel under a chat turn's thinking bubble,
+`bun run thinking` in a terminal, or `bun run chat` (shown above each reply).
+
+How to run it, what each gate checks, and today's blockers: [docs/RSI_READINESS.md](../docs/RSI_READINESS.md).
+
+**All five targets train in this repo's own code.** Four of them used to train through
+`extension-builder/pytorch_trainer.py` (python3 + torch), which was removed (no third-party code). They now train
+through `extension-builder/readout_trainer.mjs`: the same tanh readout model, the same Adam step and the same line
+protocol, written with Node built-ins. A target whose trainer is missing is still left out (and named) rather than
+scored a fake 0.
 
 ## The self-improvement loop (`scripts/self-improve.mjs`)
 
 Every 30 minutes by default (configurable via `NEUROCLAW_SELF_IMPROVE_INTERVAL_MS`), the loop:
 
-1. **Picks a target** from a fixed whitelist of this project's own skill-training scripts — currently `build-physics-chemistry-network.mjs`, `train-coding-skills.mjs`, `build-main-network.mjs` (project-source/pronunciations), `build-self-knowledge-network.mjs` (the wiki + session scripts), and `build-capability-exam-network.mjs` (see the capability exam section below). This is real training, the same genuine `torch.autograd` gradient descent used everywhere else in this project — never a simulated or fabricated result.
+1. **Picks a target** from a fixed whitelist of this project's own skill-training scripts — currently `build-physics-chemistry-network.mjs`, `train-coding-skills.mjs`, `build-main-network.mjs` (project-source/pronunciations), `build-self-knowledge-network.mjs` (the wiki + session scripts), and `build-capability-exam-network.mjs` (see the capability exam section below). This is real training: exact hand-derived gradients and an Adam step in `extension-builder/readout_trainer.mjs` (or the mesh's own `trainDefinitions()` for the exam network) — never a simulated or fabricated result.
 2. **Mutates its hyperparameters** — an evolution-strategy-style perturbation of the current best-known epochs/learning-rate/tolerance, the same algorithm family as `trainDefinitionsRandomSearch()` elsewhere in this repo.
 3. **Trains the candidate in a sandbox** — a throwaway `git worktree` checked out fresh from the current commit, with its own freshly built `dist/`. The live server's own working directory is never touched.
 4. **Judges the result** three ways, all required:
@@ -15,7 +38,7 @@ Every 30 minutes by default (configurable via `NEUROCLAW_SELF_IMPROVE_INTERVAL_M
    - **Does the candidate's own sandbox pass the capability exam?** — a completely fresh, randomly-generated, cross-domain test (see below), regenerated from scratch for every single gate check, run against `EXAM_PASS_THRESHOLD` (default `0.15`, tune with `NEUROCLAW_EXAM_PASS_THRESHOLD`). This applies to *every* target's candidate, not just the exam network's own row — "when the agent tries to improve itself, it must go through that test to see if it's been improved."
 5. **Rewards or punishes**: a candidate that passes all three checks becomes the new best, gets recorded in `extension-builder/self-improvement-scoreboard.json` (including its exam score and pass/fail), and gets pushed straight to `beta` (configurable via `NEUROCLAW_SELF_IMPROVE_TARGET_BRANCH`) — **directly, with no human review step** — never to this session's own active development branch, which stays untouched either way. A candidate that fails any check is discarded — the "negative feedback" is exactly that: the attempt is logged to the scoreboard's history as a punished attempt, and the loop tries again next cycle from the same last-known-good hyperparameters, nothing silently dropped.
 
-  **`main` vs `beta`:** an earlier version of this pushed straight to `main` with no gate in front of it at all ("not beta, but to git") — now that a real capability-exam gate stands between a candidate and a reward, accepted candidates land on a dedicated `beta` branch instead. Point a second `npm run RSI` checkout at `beta` (`git checkout beta`) to run it as a live sandbox: `scripts/update-check.mjs`'s existing fast-forward auto-pull picks up every exam-gated improvement automatically, with no separate deploy step. `skill-agent.mjs` and `skill-drill-agent.mjs` are unaffected by this — they still push straight to `main` via the separate `NEUROCLAW_SELF_IMPROVE_BRANCH` env var, unchanged.
+  **`main` vs `beta`:** an earlier version of this pushed straight to `main` with no gate in front of it at all ("not beta, but to git") — now that a real capability-exam gate stands between a candidate and a reward, accepted candidates land on a dedicated `beta` branch instead. Point a second `bun run RSI` checkout at `beta` (`git checkout beta`) to run it as a live sandbox: `scripts/update-check.mjs`'s existing fast-forward auto-pull picks up every exam-gated improvement automatically, with no separate deploy step. `skill-agent.mjs` and `skill-drill-agent.mjs` follow the same rule: their branch (`NEUROCLAW_SELF_IMPROVE_BRANCH`) defaults to `beta`, `main`/`master` are refused even when named, and `NEUROCLAW_SELF_IMPROVE_PUSH=0` makes them dry runs too.
 
 **Turn it off** entirely with `NEUROCLAW_SELF_IMPROVE=0`.
 
@@ -34,6 +57,7 @@ Every self-improve.mjs candidate, for every target, has to clear this exam befor
 - **Grading** (`gradeAnswer()`) is an exact string match or a numeric comparison within a small relative tolerance — forgiving harmless formatting differences, not wrong answers.
 - **`build-capability-exam-network.mjs`** is what actually "takes" the exam. **v1** routed straight to `pytorch_trainer.py`'s flat `tanh(W . input + b)` contract — one linear layer, 32 learnable numbers total — and it genuinely could not clear the gate: real runs measured 0% held-out accuracy every time, the same known ceiling `train-coding-skills.mjs`'s own doc comment already describes for a single-readout linear transform asked to fit many *different* input/target pairs at once. **v2** ("you have the hyperdimensional thinking and the non-linear thinking, right?") routes through `HyperDimensionalEngine.trainDefinitions()` instead (`models && skills/core/onebrain.ts`, Section 4) — a real, distinct mechanism already used elsewhere in this project: each exam question clamps a *dedicated per-domain drive neuron* to the question's embedding, the *whole mesh settles* through several steps of real all-to-all, non-linear (tanh) propagation, and a *dedicated per-domain readout neuron* is delta-rule-adjusted from every other neuron's resulting state — real cross-neuron capacity (up to `(neuronCount - 1) x dimensions` learnable weights per domain), not a single linear map from the raw input. Held-out evaluation reuses the exact same `settle()` dynamics without the weight-adjustment step, on a second, disjoint, freshly-generated batch.
 - The gate itself (`runCapabilityExamGate()` in `self-improve.mjs`) re-runs this whole exam fresh, inside the candidate's own sandbox, for every cycle regardless of which target is being trained.
+- **How an answer is graded (since 2026-12-21).** Each readout spells its answer one character per dimension (`scripts/exam-answer-codec.mjs`); the readout is decoded back to text and graded by the exam's own `gradeAnswer()` (exact, or a number within 1%). Before, the readout was compared to `embedText(answer)` within the training tolerance, which was broken both ways: 93.7% of correct answers had an unreachable target (a component of exactly ±1.0), different answers shared one target (`"33"`, `"51"` and `"3"` hash to the same vector), and the tolerance was a hyperparameter the loop itself mutates. The questions, the grader and the 0.15 threshold are unchanged.
 - **Honest current state:** v2 is genuinely more expressive than v1 (confirmed by hand: the same mechanism converges on a couple of hand-picked definitions given enough epochs), but real multi-domain training at its current default hyperparameters still measures 0% held-out accuracy — it has not yet found a convergent setting for 18 simultaneous, wildly different questions. That's not a dead end the way v1's fixed 32-parameter ceiling was: it's exactly the search problem `self-improve.mjs`'s own evolution-strategy hyperparameter mutation (`mutateHyperparams()`) exists to solve over many cycles, by trying different epoch counts, learning rates, and tolerances until one actually converges.
 
 **Graphed** on `/app/self-improvement`: "Capability exam: pass rate & average score" — the cumulative pass rate and average score across every gated attempt, from every target.
@@ -83,7 +107,7 @@ A separate autonomous agent from the self-improvement loop above — same engine
 
 ## The skill-drill agent (`scripts/skill-drill-agent.mjs`)
 
-Artifact #5 above, made real: "an algorithm that you can run on your machine to constantly improve it... if it was a math skill, it would constantly spam it with math problems." A separate `npm run RSI` process (10 minutes by default, `NEUROCLAW_SKILL_DRILLS_INTERVAL_MS`) that:
+Artifact #5 above, made real: "an algorithm that you can run on your machine to constantly improve it... if it was a math skill, it would constantly spam it with math problems." A separate `bun run RSI` process (10 minutes by default, `NEUROCLAW_SKILL_DRILLS_INTERVAL_MS`) that:
 
 1. **Picks a published skill** — least-recently-drilled first, rotating through whatever `skill-agent.mjs` has actually published on this machine.
 2. **Classifies it** — right now exactly one concrete drill category is implemented, matching the math example above: topics that look like arithmetic/algebra/number theory get real, freshly-generated arithmetic problems (`scripts/drill-generators/arithmetic.mjs` — pure JS, no external API). Everything else falls back to a **generic** drill: a regression check that the skill still reproduces its own trained content. This project deliberately never calls out to an external LLM to invent held-out quiz material for arbitrary research topics (see "NO EXTERNAL APIS" throughout this page) — the generic fallback is the honest alternative, not a disguised version of the real thing.
@@ -169,11 +193,11 @@ Scoped deliberately to the server's own Node processes, never the host machine: 
 
 ## Startup diagnostics (`scripts/system-diagnostics.mjs`)
 
-Printed once when `npm run RSI` starts: current memory pressure and the processes actually consuming it, read-only. **This is explicitly not a virus scanner** — it has no malware signature database and doesn't claim to detect anything malicious, only surfaces "this process is using an unusual amount of memory, might be worth a look." If something looks wrong, run a real antivirus/anti-malware tool. Nothing here is transmitted anywhere or modifies anything.
+Printed once when `bun run RSI` starts: current memory pressure and the processes actually consuming it, read-only. **This is explicitly not a virus scanner** — it has no malware signature database and doesn't claim to detect anything malicious, only surfaces "this process is using an unusual amount of memory, might be worth a look." If something looks wrong, run a real antivirus/anti-malware tool. Nothing here is transmitted anywhere or modifies anything.
 
 ## Faster startup: the update check and the backend build run concurrently
 
-Both `npm run dev` and `npm run RSI` used to run the update check (a network call — `git fetch`, up to a 15-second timeout, longer still if it auto-pulls) and the backend build (a pure CPU-bound `tsc` compile) one after the other, purely because the startup scripts called them as sequential steps — neither one actually depends on the other's result. `scripts/spawn-utils.mjs`'s `spawnAwait()` lets both scripts run them as two real concurrent child processes instead (`Promise.all(...)`), so the network call's latency is hidden behind the build instead of adding to it. The win scales with how slow or flaky your network is — on a fast connection it saves a second or two; on a slow one, it can save the whole multi-second fetch. Nothing about *what* either step does changed, only that they no longer block each other.
+Both `bun run dev` and `bun run RSI` used to run the update check (a network call — `git fetch`, up to a 15-second timeout, longer still if it auto-pulls) and the backend build (a pure CPU-bound `tsc` compile) one after the other, purely because the startup scripts called them as sequential steps — neither one actually depends on the other's result. `scripts/spawn-utils.mjs`'s `spawnAwait()` lets both scripts run them as two real concurrent child processes instead (`Promise.all(...)`), so the network call's latency is hidden behind the build instead of adding to it. The win scales with how slow or flaky your network is — on a fast connection it saves a second or two; on a slow one, it can save the whole multi-second fetch. Nothing about *what* either step does changed, only that they no longer block each other.
 
 ## See Also
 

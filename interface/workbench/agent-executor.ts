@@ -45,6 +45,7 @@ import { fillTemplate, guideLearnable, learnScope, learnables, learned, pickTool
 import type { HarnessConfig } from './harness-config.js';
 import { harnessConfig } from './harness-config.js';
 import { maxTools } from './harness-max.js';
+import { browserTools, browserToolsInHarness, sharedBrowserBridge } from './browser-bridge.js';
 import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.js';
 import type { AgentDef } from './agents.js';
 
@@ -64,7 +65,7 @@ export interface PluginAccess { list(): Array<{ id: string; description: string 
 export function openModelLoop(): LoopModel | null {
   const brain = openBrain();
   if (!brain.ready) return null;
-  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens })).text;
+  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens, ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}) })).text;
 }
 
 /**
@@ -220,7 +221,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools()];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
@@ -267,6 +268,8 @@ export interface HarnessDeps {
   /** The model; the open model by default. Null while it is not ready (the fallback answers). */
   model?(): LoopModel | null;
   on?(): boolean;
+  /** More tools for a chat reply, made for that reply (the runner adds split_chat, split-turn.ts). */
+  chatTools?(req: { system: string; history: ChatTurn[]; prompt: string; maxTokens: number }): AgentTool[];
 }
 
 /** The workbench's executor with the harness in front: the tool loop when switched on and the model is ready, the old engine otherwise. */
@@ -328,7 +331,7 @@ export async function chatToolTurn(
     runTool: ((r, fn) => wb.runTool({ ...r, agent: r.agent ?? agent.name }, fn)) as EngineCall['runTool'],
     subagents: (jobs: Array<{ agent: string; prompt: string }>) => wb.subagents(jobs, 0),
   };
-  const tools = [...await toolsFor(agent, wb, plugins), ...CHAT_TOOLS];
+  const tools = [...await toolsFor(agent, wb, plugins), ...(deps.chatTools?.(req) ?? []), ...CHAT_TOOLS];
   useLearnModel(() => model);
   const system = [withLearnedGuide(req.system, req.prompt), TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
   const chat = newChatActions();

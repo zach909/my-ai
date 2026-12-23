@@ -58,17 +58,20 @@ and the permissions each OS prompts for.
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
 | Tool scripts (a script that runs features and tools) | yes | yes | yes | no | partly | partly |
 | Chat history | yes | yes | yes | yes | yes | yes |
+| Split one chat between several agents | yes | yes | yes | yes | yes | yes |
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
 | Memory | yes | yes | yes | yes | yes | yes |
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |
 | Reasoning engine | yes | yes | yes | yes | yes | yes |
+| RSI harness and thinking view | yes | yes | yes | yes | yes | yes |
 | Open brain | yes | yes | yes | no | partly | partly |
 | Skills | yes | yes | yes | yes | yes | yes |
 | App skills (the auto skill maker reads each app's commands) | yes | yes | yes | yes | yes | yes |
 | Plugins | yes | yes | yes | yes | yes | yes |
 | Extensions | yes | yes | yes | yes | yes | yes |
 | Store | yes | yes | yes | yes | yes | yes |
+| Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
@@ -91,6 +94,7 @@ and the permissions each OS prompts for.
 | App update status | yes | yes | yes | yes | yes | yes |
 | Installable web app | yes | yes | yes | yes | yes | yes |
 | Chrome extension launcher | no | no | no | yes | no | no |
+| Browser AI (extension side panel) | yes | yes | yes | yes | yes | yes |
 | Versioning, release manifest, change-driven builds | yes | yes | yes | yes | yes | yes |
 | Root / system access | no | yes | no | no | no | no |
 | Flatpak-style Linux permissions | no | yes | no | no | no | no |

@@ -17,11 +17,8 @@ That's it! The installer will:
 ### Option 2: Manual Setup
 
 ```bash
-# Install dependencies
-npm install
-
-# Build and run
-npm run start
+# Build and run (needs Bun; there is nothing to install first)
+bun run app
 ```
 
 ## Launch Methods
@@ -32,7 +29,7 @@ After installation, you can start Neuroclaw in **3 ways**:
 |--------|---------|-------------|
 | **Desktop App** | Click the icon | Double-click from applications menu |
 | **Terminal** | `./start.sh` | Simple launcher script |
-| **npm** | `npm run dev` | Development mode with hot reload |
+| **Bun** | `bun run app` | Builds it and opens its window |
 
 ## What to Expect
 
@@ -61,8 +58,8 @@ lsof -ti:3000 | xargs kill -9
 
 **Need to reinstall?**
 ```bash
-rm -rf node_modules
-npm install
+rm -rf dist
+bun run app
 ```
 
 **Want to uninstall desktop shortcut?**

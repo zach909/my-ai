@@ -12,6 +12,9 @@
  * Node built-ins and this repository's own modules only.
  */
 
+import { sharedRunClock } from "./run-clock.js";
+import { think } from "./thinking-stream.js";
+
 export interface BunCommand {
   /** Where the command belongs: "agent" for the harness's own tools, a plugin, or mcp-<server>. */
   plugin: string;
@@ -25,6 +28,8 @@ export interface BunCommand {
   /** Milliseconds it took, when known. */
   ms: number | null;
   at: number;
+  /** The same number it had while it ran (begin's id), so a pop-up keeps the one line for it. */
+  id?: number;
 }
 
 export const MAX_COMMANDS = 64;
@@ -66,6 +71,10 @@ export class BunCommandLog {
     // A command that never said it finished (a crash mid-step) leaves the list after ten minutes.
     const stale = Date.now() - 600_000;
     for (const [k, v] of this.live) if (v.at < stale) this.live.delete(k);
+    // One more step for every run on the run clock (run-clock.ts): the pace feeds its time-left guess.
+    if (this === shared) { try { sharedRunClock().step(); } catch { /* the clock never fails a command */ } }
+    // The rolling thinking view (thinking-stream.ts): the command as it starts.
+    if (this === shared) { const r = this.live.get(id)!; think({ kind: "command", source: "bun-commands", title: `${r.plugin}/${r.command} started`, detail: r.input, data: { id, state: "running" } }); }
     return id;
   }
   /** A started command is no longer running (record() it as well to keep what came back). */
@@ -82,8 +91,10 @@ export class BunCommandLog {
       ok: c.ok !== false,
       ms: typeof c.ms === "number" && Number.isFinite(c.ms) ? Math.max(0, Math.round(c.ms)) : null,
       at: c.at ?? Date.now(),
+      id: typeof c.id === "number" ? c.id : this.nextId++,
     };
     this.items.push(entry);
+    if (this === shared) think({ kind: "command", source: "bun-commands", title: `${entry.plugin}/${entry.command} -> ${entry.ok ? "ok" : "failed"}${entry.ms !== null ? ` (${entry.ms} ms)` : ""}`, detail: entry.output ? `in: ${entry.input}\nout: ${entry.output}` : entry.input, data: { state: entry.ok ? "ok" : "failed", ms: entry.ms } });
     if (this.items.length > MAX_COMMANDS) this.items = this.items.slice(-MAX_COMMANDS);
     return entry;
   }
@@ -126,7 +137,7 @@ export const COMMAND_ICONS: Record<string, string> = {
   "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
   // The rest of the agent tools (workbench/*), so none is left with the plain glyph
   job_output: "📟", job_stop: "🛑", sandbox_run: "🧪", research: "📚", list_extensions: "🧩", add_connector: "🔌",
-  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️",
+  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇",
   kos_apps: "🪟", kos_open: "🖥️", kos_layer: "🧱", kos_plan: "🗺️", make_picture: "🖼️", make_skin: "🎨", use_skin: "🖌️",
   password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", react: "😊", reply_to: "↩️", suggest_replies: "💡",
   context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
@@ -190,6 +201,7 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   // self-started tasks and quiet triggers (autonomy)
   add_task: ["flag", "plus"], finish_task: ["flag", "check"], list_tasks: ["flag", "list"],
   plant_trigger: ["bolt", "plus"], remove_trigger: ["bolt", "x"], list_triggers: ["bolt", "list"],
+  wake_me: ["bell", "plus"], list_wake_hooks: ["bell", "list"], remove_wake_hook: ["bell", "x"],
   // KOS
   kos_apps: ["grid"], kos_open: ["window", "play"], kos_layer: ["window", "plus"], kos_plan: ["window", "check"], kos_cli: ["window", "list"],
   // pictures, skins, passwords, music
