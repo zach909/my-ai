@@ -119,6 +119,7 @@ export const HARNESS_BAR_HTML = `
     <button type="button" class="nc-pill" data-level="full" title="Starts every task; risky tools still ask">Full control</button>
   </div>
   <div class="row"><button type="button" class="nc-pill stop" id="nc-kill">Stop everything</button><span id="nc-auto-state" class="nc-dim"></span></div>
+  <div class="row" id="nc-task-net" hidden><span class="nc-dim">Make tasks from what I say:</span><button type="button" class="nc-pill" id="nc-task-net-on" aria-pressed="false"></button><span class="nc-dim" id="nc-task-net-n"></span></div>
   <div class="row nc-dim" id="nc-auto-run" hidden></div>
   <div class="row" role="tablist" aria-label="Sections">
     <button type="button" class="nc-pill" data-tab="log" aria-pressed="true">Log</button>
@@ -292,8 +293,8 @@ export const HARNESS_CLIENT_JS = `
       const row = document.createElement('div');
       row.className = 'ask';
       const s = document.createElement('span');
-      s.textContent = 'Do this? ' + t.text;
-      s.title = t.why || t.result || '';
+      s.textContent = 'Do this? ' + (t.title || t.text);
+      s.title = t.title ? t.text : t.why || t.result || '';
       const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'nc-pill primary'; yes.textContent = 'Accept';
       const no = document.createElement('button'); no.type = 'button'; no.className = 'nc-pill'; no.textContent = 'Not now';
       yes.onclick = () => post('/api/autonomy', { action: 'accept', id: t.id }).then(refreshAutonomy);
@@ -307,6 +308,14 @@ export const HARNESS_CLIENT_JS = `
     const kill = $('nc-kill');
     kill.textContent = autonomy && autonomy.killed ? 'Turn back on' : 'Stop everything';
     $('nc-auto-state').textContent = !autonomy ? '' : autonomy.killed ? 'Stopped: ' + (autonomy.killedWhy || '') : autonomy.on ? (autonomy.running ? 'Running' : 'On') : 'Off (NEUROCLAW_AUTONOMY=1 turns it on)';
+    // The task net (task-maker.ts): jobs left open in what you said become tasks here.
+    const tn = autonomy && autonomy.taskNet;
+    $('nc-task-net').hidden = !tn || !tn.allowed;
+    if (tn) {
+      $('nc-task-net-on').textContent = tn.on ? 'On' : 'Off';
+      $('nc-task-net-on').setAttribute('aria-pressed', String(tn.on));
+      $('nc-task-net-n').textContent = [[tn.read, 'sentence', ' read'], [tn.made, 'task', ' made'], [tn.lessons, 'answer', ' learned from']].map((x) => x[0] + ' ' + x[1] + (x[0] === 1 ? '' : 's') + x[2]).join(', ');
+    }
     // The task it is on now, with the run clock (ncRunTimer, chat-kit.ts): time so far and a guess of the time left.
     const runBox = $('nc-auto-run');
     const runningTask = autonomy ? autonomy.tasks.find((t) => t.status === 'running') : null;
@@ -315,7 +324,7 @@ export const HARNESS_CLIENT_JS = `
     runBox.hidden = !runningTask;
     if (runningTask) {
       const what = document.createElement('span');
-      what.textContent = 'Working on: ' + runningTask.text.slice(0, 120) + ' ';
+      what.textContent = 'Working on: ' + (runningTask.title || runningTask.text).slice(0, 120) + ' ';
       runBox.appendChild(what);
       runBox.ncClock = ncRunTimer(0, { kind: 'task' });
       runBox.appendChild(runBox.ncClock);
@@ -325,7 +334,7 @@ export const HARNESS_CLIENT_JS = `
     done.forEach((t) => {
       const d = document.createElement('div');
       const b = document.createElement('b'); b.textContent = 'How did it go?';
-      d.appendChild(b); d.appendChild(document.createTextNode(t.text + ' '));
+      d.appendChild(b); d.appendChild(document.createTextNode((t.title || t.text) + ' '));
       [['👍', true], ['👎', false]].forEach(([e, good]) => {
         const x = document.createElement('button'); x.type = 'button'; x.className = 'nc-pill'; x.textContent = e;
         x.setAttribute('aria-label', (good ? 'Good: ' : 'Not useful: ') + t.text);
@@ -503,6 +512,7 @@ export const HARNESS_CLIENT_JS = `
   dot.onclick = () => (panel.hidden ? openPanel() : closePanel());
   $('nc-auto-close').onclick = closePanel;
   panel.querySelectorAll('[data-level]').forEach((b) => { b.onclick = () => post('/api/autonomy', { action: 'level', level: b.dataset.level }).then(openPanel); });
+  $('nc-task-net-on').onclick = () => post('/api/autonomy', { action: 'task-net', on: !(autonomy && autonomy.taskNet && autonomy.taskNet.on) }).then(openPanel);
   $('nc-kill').onclick = () => post('/api/autonomy', { action: autonomy && autonomy.killed ? 'resume' : 'kill' }).then(openPanel);
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.altKey && !e.metaKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); if (!dot.hidden) (panel.hidden ? openPanel() : closePanel()); }

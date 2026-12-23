@@ -107,6 +107,7 @@ import { learnablesFeedback, learnablesSummary, loopFeedback, setLearnable } fro
 import { makePassword, sharedKeeper } from './workbench/passwords.js';
 import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
 import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
+import { startTaskMaker, taskMaker, taskNetAllowed } from './workbench/task-maker.js';
 import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice, WAKE_KINDS, type WakeHook } from './workbench/wake-hooks.js';
@@ -2542,7 +2543,9 @@ export class WebServer {
     // its own agenda every few minutes, as the agent acting on its own; risky tools still wait in the tool gate.
     // Wake hooks (interface/workbench/wake-hooks.ts): on unless NEUROCLAW_WAKE_HOOKS=0. They need the loop to run what
     // they wake it for, so the loop is made for them too; with autonomy off it runs no rounds by itself.
-    if ((autonomyOn() || wakeHooksOn()) && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+    // The task maker (interface/workbench/task-maker.ts): on unless NEUROCLAW_TASK_NET=0. Like the mapper it runs by itself
+    // all the time: a small net reads what the owner said in saved chats and puts the jobs left open on the agenda.
+    if ((autonomyOn() || wakeHooksOn() || taskNetAllowed()) && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
       const { getNeuroclawSystem } = await import('../src/index.js');
       const registry = async () => (await getNeuroclawSystem()).pluginRegistry;
       let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
@@ -2564,6 +2567,12 @@ export class WebServer {
         hub?.start();
         const n = hub?.list().filter(h => h.on).length ?? 0;
         if (n) console.log(`[wake hooks] ${n} on`);
+      }
+      if (taskNetAllowed()) {
+        startTaskMaker(
+          { chats: () => this.ownerChatHistory, offer: (task) => autonomyLoop()?.wake(task.id) },
+          run => this.eachPerson(async () => { if (isOwnerOrAdmin()) await run(); }),
+        );
       }
     }
     // Store content lives on its own branch now (store-sync.ts), not with
@@ -2976,6 +2985,7 @@ export class WebServer {
     this.stopExperts = null;
     this.stopScheduler?.();
     this.stopScheduler = null;
+    taskMaker()?.stop();
     this.stopMapPrompts?.();
     this.stopMapPrompts = null;
     if (this.routePluginHost) {
@@ -5775,6 +5785,7 @@ export class WebServer {
     //   POST { action: "accept" | "dismiss", id }   answer a task that is waiting (teaches the watcher)
     //   POST { action: "level", level }       ask | auto | full
     //   POST { action: "event", text }        something happened: the watcher scores it, and over the line makes a task
+    //   POST { action: "task-net", on }       make tasks from what you say in chats (task-maker.ts): on or off
     //   POST { action: "remove-trigger", id } remove a trigger the agent planted
     if (pathname === '/api/autonomy') {
       try {
@@ -5786,13 +5797,13 @@ export class WebServer {
           this.sendJson(res, {
             on: autonomyOn(), running: !!autonomyLoop()?.running, level: autonomyLevel(),
             killed: st.killed === true, killedWhy: st.killedWhy ?? null, unseen: unseenCount(a),
-            tasks: a.agenda.list().slice(-50).reverse(), triggers: a.triggers.list(), mapperOn: a.triggers.mapperOn(), watcher: { examples: a.watcher.seen },
+            tasks: a.agenda.list().slice(-50).reverse(), triggers: a.triggers.list(), mapperOn: a.triggers.mapperOn(), watcher: { examples: a.watcher.seen }, taskNet: taskMaker()?.status() ?? null,
             ...(wantLog ? { log: a.log.list(200).reverse() } : {}),
           });
           return;
         }
         if (method !== 'POST') { this.sendJson(res, { error: 'Method not allowed.' }, 405); return; }
-        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; task?: unknown; id?: unknown; level?: unknown; text?: unknown; kind?: unknown; good?: unknown; after?: unknown; effort?: unknown; questions?: unknown };
+        const body = (await this.parseBody(req, 16 * 1024) ?? {}) as { action?: unknown; task?: unknown; id?: unknown; level?: unknown; text?: unknown; kind?: unknown; good?: unknown; on?: unknown; after?: unknown; effort?: unknown; questions?: unknown };
         const id = typeof body.id === 'string' ? body.id : '';
         switch (body.action) {
           case 'add': {
@@ -5802,6 +5813,11 @@ export class WebServer {
           }
           case 'kill': this.sendJson(res, killAutonomy(typeof body.text === 'string' && body.text.trim() ? body.text.slice(0, 300) : 'The owner pressed stop.', a)); return;
           case 'resume': this.sendJson(res, resumeAutonomy(a)); return;
+          case 'task-net': {
+            const maker = taskMaker();
+            if (!maker || typeof body.on !== 'boolean') { this.sendJson(res, { error: maker ? 'on must be true or false.' : 'Making tasks from chats is off (NEUROCLAW_TASK_NET=0).' }, 400); return; }
+            maker.setOn(body.on); this.sendJson(res, maker.status()); return;
+          }
           case 'seen': markSeen(a); this.sendJson(res, { ok: true }); return;
           case 'feedback': {
             const kind = body.kind === 'task' ? 'task' : 'idea';
@@ -5817,7 +5833,7 @@ export class WebServer {
           case 'level': { try { this.sendJson(res, { level: setAutonomyLevel(body.level) }); } catch (e) { this.sendJson(res, { error: (e as Error).message }, 400); } return; }
           case 'event': wakeNotice(String(body.text ?? '')); this.sendJson(res, noticeEvent(String(body.text ?? ''))); return;
           case 'remove-trigger': { const removed = a.triggers.remove(id); if (removed) a.log.add('removed', id, { id, from: 'owner' }); this.sendJson(res, { removed }); return; }
-          default: this.sendJson(res, { error: 'action must be add, accept, dismiss, level, event, remove-trigger, kill, resume, seen or feedback.' }, 400); return;
+          default: this.sendJson(res, { error: 'action must be add, accept, dismiss, level, event, remove-trigger, kill, resume, seen, task-net or feedback.' }, 400); return;
         }
       } catch (err) {
         this.sendError(res, err);
