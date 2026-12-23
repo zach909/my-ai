@@ -1,171 +1,263 @@
 {
   "skill": "Self-Knowledge Network",
-  "neuronCount": 41,
+  "neuronCount": 64,
   "neurons": [
     {
-      "name": "wiki_architecture",
-      "id": 65
-    },
-    {
-      "name": "wiki_bots",
-      "id": 66
-    },
-    {
-      "name": "wiki_builder",
-      "id": 67
-    },
-    {
-      "name": "wiki_chrome_apps",
-      "id": 68
-    },
-    {
-      "name": "wiki_code_to_net",
-      "id": 69
-    },
-    {
-      "name": "wiki_elastic_value_budget",
-      "id": 70
-    },
-    {
-      "name": "wiki_empathy_engine",
-      "id": 71
-    },
-    {
-      "name": "wiki_extensions",
-      "id": 72
-    },
-    {
-      "name": "wiki_home",
-      "id": 73
-    },
-    {
-      "name": "wiki_hyperdimensional",
-      "id": 74
-    },
-    {
-      "name": "wiki_languages",
-      "id": 75
-    },
-    {
-      "name": "wiki_moe",
-      "id": 76
-    },
-    {
-      "name": "wiki_multi_input",
-      "id": 77
-    },
-    {
-      "name": "wiki_net_search",
-      "id": 78
-    },
-    {
-      "name": "wiki_neurolang",
-      "id": 79
-    },
-    {
-      "name": "wiki_neuron_mesh",
-      "id": 80
-    },
-    {
-      "name": "wiki_pipeline",
-      "id": 81
-    },
-    {
-      "name": "wiki_platforms",
-      "id": 82
-    },
-    {
-      "name": "wiki_plugins",
-      "id": 83
-    },
-    {
-      "name": "wiki_privacy_policy",
-      "id": 84
-    },
-    {
-      "name": "wiki_privacy",
-      "id": 85
-    },
-    {
-      "name": "wiki_quantization",
-      "id": 86
-    },
-    {
-      "name": "wiki_quantum_net",
-      "id": 87
-    },
-    {
-      "name": "wiki_quick_start",
-      "id": 88
-    },
-    {
-      "name": "wiki_rlm",
+      "name": "wiki_ai_comparison_and_innovation",
       "id": 89
     },
     {
-      "name": "wiki_self_improvement",
+      "name": "wiki_ai_os_mode",
       "id": 90
     },
     {
-      "name": "wiki_skills",
+      "name": "wiki_architecture",
       "id": 91
     },
     {
-      "name": "wiki_syntax",
+      "name": "wiki_auto_route",
       "id": 92
     },
     {
-      "name": "wiki_system_access",
+      "name": "wiki_bots",
       "id": 93
     },
     {
-      "name": "wiki_terms",
+      "name": "wiki_browser_ai_extension",
       "id": 94
     },
     {
-      "name": "wiki_zip_io",
+      "name": "wiki_builder",
       "id": 95
     },
     {
-      "name": "wiki__sidebar",
+      "name": "wiki_chrome_apps",
       "id": 96
     },
     {
-      "name": "session_extension-builder_build-debian-network_mjs",
+      "name": "wiki_code_to_net",
       "id": 97
     },
     {
-      "name": "session_extension-builder_build-debian-iso-network_mjs",
+      "name": "wiki_commons",
       "id": 98
     },
     {
-      "name": "session_extension-builder_build-main-network_mjs",
+      "name": "wiki_creativity_checklist",
       "id": 99
     },
     {
-      "name": "session_extension-builder_build-final-network_mjs",
+      "name": "wiki_elastic_value_budget",
       "id": 100
     },
     {
-      "name": "session_extension-builder_merge-networks_mjs",
+      "name": "wiki_empathy_engine",
       "id": 101
     },
     {
-      "name": "session_extension-builder_train-coding-skills_mjs",
+      "name": "wiki_extensions",
       "id": 102
     },
     {
-      "name": "session_extension-builder_pytorch_trainer_py",
+      "name": "wiki_format_converter",
       "id": 103
     },
     {
-      "name": "session_extension-builder_build-self-knowledge-network_mjs",
+      "name": "wiki_grow_prune_quantize",
       "id": 104
     },
     {
-      "name": "session_plugins_research_ts",
+      "name": "wiki_home",
       "id": 105
+    },
+    {
+      "name": "wiki_hyperdimensional",
+      "id": 106
+    },
+    {
+      "name": "wiki_imagination",
+      "id": 107
+    },
+    {
+      "name": "wiki_knowledge_training",
+      "id": 108
+    },
+    {
+      "name": "wiki_languages",
+      "id": 109
+    },
+    {
+      "name": "wiki_map_maker",
+      "id": 110
+    },
+    {
+      "name": "wiki_memory_topics",
+      "id": 111
+    },
+    {
+      "name": "wiki_moe",
+      "id": 112
+    },
+    {
+      "name": "wiki_multi_input",
+      "id": 113
+    },
+    {
+      "name": "wiki_net_maker",
+      "id": 114
+    },
+    {
+      "name": "wiki_net_search",
+      "id": 115
+    },
+    {
+      "name": "wiki_neurolang",
+      "id": 116
+    },
+    {
+      "name": "wiki_neuron_mesh",
+      "id": 117
+    },
+    {
+      "name": "wiki_pipeline",
+      "id": 118
+    },
+    {
+      "name": "wiki_platforms",
+      "id": 119
+    },
+    {
+      "name": "wiki_plugins",
+      "id": 120
+    },
+    {
+      "name": "wiki_ports",
+      "id": 121
+    },
+    {
+      "name": "wiki_privacy_policy",
+      "id": 122
+    },
+    {
+      "name": "wiki_privacy",
+      "id": 123
+    },
+    {
+      "name": "wiki_prompt_memory",
+      "id": 124
+    },
+    {
+      "name": "wiki_quantization",
+      "id": 125
+    },
+    {
+      "name": "wiki_quantum_net",
+      "id": 126
+    },
+    {
+      "name": "wiki_quick_start",
+      "id": 127
+    },
+    {
+      "name": "wiki_rlm",
+      "id": 128
+    },
+    {
+      "name": "wiki_referee",
+      "id": 129
+    },
+    {
+      "name": "wiki_self_forecast",
+      "id": 130
+    },
+    {
+      "name": "wiki_self_improvement",
+      "id": 131
+    },
+    {
+      "name": "wiki_sharing",
+      "id": 132
+    },
+    {
+      "name": "wiki_skills",
+      "id": 133
+    },
+    {
+      "name": "wiki_syntax",
+      "id": 134
+    },
+    {
+      "name": "wiki_system_access",
+      "id": 135
+    },
+    {
+      "name": "wiki_task_training",
+      "id": 136
+    },
+    {
+      "name": "wiki_terms",
+      "id": 137
+    },
+    {
+      "name": "wiki_visuals",
+      "id": 138
+    },
+    {
+      "name": "wiki_wake_sleep_islands",
+      "id": 139
+    },
+    {
+      "name": "wiki_yes_no_questions",
+      "id": 140
+    },
+    {
+      "name": "wiki_zip_io",
+      "id": 141
+    },
+    {
+      "name": "wiki_zip_workspace",
+      "id": 142
+    },
+    {
+      "name": "wiki__sidebar",
+      "id": 143
+    },
+    {
+      "name": "session_extension-builder_build-debian-network_mjs",
+      "id": 144
+    },
+    {
+      "name": "session_extension-builder_build-debian-iso-network_mjs",
+      "id": 145
+    },
+    {
+      "name": "session_extension-builder_build-main-network_mjs",
+      "id": 146
+    },
+    {
+      "name": "session_extension-builder_build-final-network_mjs",
+      "id": 147
+    },
+    {
+      "name": "session_extension-builder_merge-networks_mjs",
+      "id": 148
+    },
+    {
+      "name": "session_extension-builder_train-coding-skills_mjs",
+      "id": 149
+    },
+    {
+      "name": "session_extension-builder_readout_trainer_mjs",
+      "id": 150
+    },
+    {
+      "name": "session_extension-builder_build-self-knowledge-network_mjs",
+      "id": 151
+    },
+    {
+      "name": "session_plugins_research_ts",
+      "id": 152
     }
   ],
-  "publishedAt": "2026-09-14T22:53:33.909Z"
+  "publishedAt": "2026-12-23T16:03:14.408Z"
 }
