@@ -144,7 +144,7 @@ export const CATALOGUE = [
     id: 'chat-page',
     what: 'The chat page, popup and what is drawn in them.',
     files: [
-      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/pill-page.ts',
+      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
       'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
