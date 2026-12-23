@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { splitOf, paragraphs, pickPage, examVerdict, MIN_GAIN } = await import(path.join(ROOT, 'scripts', 'daily-improve.mjs'));
+const { splitOf, paragraphs, pickPage, examVerdict, MIN_GAIN, slotOf } = await import(path.join(ROOT, 'scripts', 'daily-improve.mjs'));
 const { dayBranch } = await import(path.join(ROOT, 'scripts', 'daily-publish.mjs'));
 
 test('paragraphs split the same way every time, about 70/15/15', () => {
@@ -47,4 +47,15 @@ test('kept days go to a daily branch, beta and a pull request: never to main', (
   assert.doesNotMatch(pub, /refs\/heads\/main|HEAD:main/);
   const wf = readFileSync(path.join(ROOT, '.github', 'workflows', 'daily-improvement.yml'), 'utf8');
   for (const m of wf.matchAll(/uses:\s*(\S+)/g)) assert.match(m[1], /^actions\/(checkout|upload-artifact)@/, 'only the allowed actions');
+});
+
+test('one run per 6 hours: four slots a day, each with its own page and branch', () => {
+  assert.equal(slotOf(new Date('2026-12-24T05:59:00Z')), '2026-12-24T00');
+  assert.equal(slotOf(new Date('2026-12-24T06:00:00Z')), '2026-12-24T06');
+  assert.equal(slotOf(new Date('2026-12-24T23:10:00Z')), '2026-12-24T18');
+  const pages = ['A.md', 'B.md', 'C.md', 'D.md', 'E.md'];
+  const day = ['T00', 'T06', 'T12', 'T18'].map((h) => pickPage(pages, [], `2026-12-24${h}`));
+  assert.equal(new Set(day).size, 4, 'four runs in a day try four pages');
+  assert.equal(dayBranch('2026-12-24T06'), 'daily/2026-12-24T06');
+  assert.throws(() => dayBranch('2026-12-24T06; rm'));
 });

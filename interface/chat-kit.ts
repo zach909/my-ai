@@ -455,26 +455,74 @@ function ncSpanWords(ms) {
 // ncRunTimer(sinceMs, { kind }) -> an element that reads "12m 04s · ~8m left": the time so far (ticking every second)
 // and the server's guess of the time still to go (GET /api/run-clock, asked every 4 s). Nothing shows for the first
 // 3 seconds. With since 0 it follows the oldest run of that kind going on now. el.stop() ends it.
+// A chat reply with a time limit (core/open-model/pace.ts) shows the time left to the limit instead of the guess.
+// With opts.editable (and ncReadTime on the page) a click on it lets the person type a new limit ("30s", "2m"; empty
+// = no limit): POST /api/time-limit, and the AI shrinks or grows at its next piece to answer by then.
 function ncRunTimer(since, opts) {
   opts = opts || {};
   var el = document.createElement('span');
   el.className = 'nc-run-time';
   var start = since || 0, guess = null, guessAt = 0, stopped = false, n = 0, inFlight = false, found = false;
+  var limitLeft = null, limitAt = 0, editing = false;
+  if (opts.editable) {
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.style.cursor = 'pointer';
+    var edit = function (ev) {
+      if (editing || stopped || typeof ncReadTime !== 'function') return;
+      if (ev && ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
+      if (ev) ev.preventDefault();
+      editing = true;
+      el.textContent = '';
+      var box = document.createElement('input');
+      box.type = 'text'; box.size = 8; box.className = 'nc-limit-edit';
+      box.placeholder = 'e.g. 30s';
+      box.setAttribute('aria-label', 'Time limit for this answer, from now (for example 30s or 2m). Empty for no limit.');
+      if (limitLeft !== null) box.value = ncSpan(Math.max(0, limitLeft - (Date.now() - limitAt)));
+      el.appendChild(box);
+      box.focus(); box.select();
+      var done = false;
+      var finish = function (send) {
+        if (done) return; done = true;
+        var text = box.value.trim(), ms = text ? ncReadTime(text) : null;
+        editing = false;
+        if (send && (ms !== null || !text)) {
+          fetch('/api/time-limit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ms: ms }) })
+            .then(function (r) { return r.json(); }).then(function (d) {
+              if (d && d.ok) { limitLeft = d.limitLeftMs; limitAt = Date.now(); }
+              else if (d && d.error) el.title = d.error;
+              draw();
+            }).catch(function () {});
+        }
+        draw();
+      };
+      box.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
+      box.addEventListener('blur', function () { finish(true); });
+      box.addEventListener('click', function (e) { e.stopPropagation(); });
+    };
+    el.addEventListener('click', edit);
+    el.addEventListener('keydown', edit);
+  }
   function draw() {
-    if (stopped) return;
+    if (stopped || editing) return;
     if (!el.isConnected && el.dataset.seen) { el.stop(); return; }
     if (el.isConnected) el.dataset.seen = '1';
     if (!start) { el.textContent = ''; return; }
     var t = Date.now() - start;
     if (t < 3000) { el.textContent = ''; el.title = ''; return; }
     var text = ncSpan(t), tip = 'Running for ' + ncSpanWords(t) + '.';
-    if (guess && t >= 5000) {
+    if (limitLeft !== null) {
+      var toLimit = limitLeft - (Date.now() - limitAt);
+      text += toLimit > 0 ? ' \u00b7 ' + ncSpan(toLimit) + ' to your limit' : ' \u00b7 at your limit';
+      tip += ' It must answer within your time limit: ' + ncSpanWords(Math.max(0, toLimit)) + ' left. It runs as much of itself as fits.';
+    } else if (guess && t >= 5000) {
       var left = guess.remainingMs - (Date.now() - guessAt);
       if (left > 0) text += ' \u00b7 ~' + ncSpan(left, 'minutes') + ' left';
       else text += ' \u00b7 taking longer than guessed';
       tip += ' Time left, guessed ' + (guess.basis === 'history' ? 'from ' + guess.n + ' past run' + (guess.n === 1 ? '' : 's') + ' like it' : 'with too few past runs (about as long again)') +
         ': most likely ' + ncSpanWords(Math.max(0, left)) + ', likely between ' + ncSpan(guess.lowMs, 'minutes') + ' and ' + ncSpan(guess.highMs, 'minutes') + '.';
     }
+    if (opts.editable) tip += ' Click to ' + (limitLeft !== null ? 'change the time limit.' : 'give it a time limit.');
     el.textContent = text; el.title = tip;
     el.setAttribute('aria-label', tip);
   }
@@ -484,6 +532,7 @@ function ncRunTimer(since, opts) {
     var q = '/api/run-clock?' + (opts.kind ? 'kind=' + encodeURIComponent(opts.kind) + '&' : '') + (since ? 'since=' + since : '');
     fetch(q).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (stopped || !d || !d.runs) return;
+      if (opts.kind === 'chat' && 'limitLeftMs' in d) { limitLeft = d.limitLeftMs; limitAt = Date.now(); }
       var run = d.runs.length ? d.runs[0] : null;
       if (!run) { if (!since) { start = 0; guess = null; } if (found && opts.onEnd) opts.onEnd(); return; }
       found = true;

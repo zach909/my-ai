@@ -8,10 +8,10 @@
  *   bun scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
  *   bun scripts/open-model.mjs chat "your message"            one reply, with timings
  *   bun scripts/open-model.mjs bench                          speed and a sanity score
- *   bun scripts/open-model.mjs chat "message" [--neurons N] [--instant]   one reply at a Neurons dial setting
- *   bun scripts/open-model.mjs pace [--settings 100,40,25,10,0,instant] [--max 60]
- *        The Neurons dial as response time (pace.ts): the same questions at each setting, with the time to the
- *        first word, words per second, islands a piece, and whether the answer still holds.
+ *   bun scripts/open-model.mjs chat "message" [--limit 30s] [--instant]   one reply that must come within a time limit
+ *   bun scripts/open-model.mjs pace [--settings none,60s,20s,instant] [--max 60]
+ *        The time limit (pace.ts): the same questions under each limit, with the time to the first word, words per
+ *        second, islands a piece, whether it kept to the limit, and whether the answer still holds.
  *   bun scripts/open-model.mjs get [--model kimi-linear-48b|moonlight-16b] [--convert] [--experts q4|q2]
  *        Get the AI: the best Kimi the disk holds, from this repo's GitHub
  *        releases (text weights in parts under 2 GB, 4-bit islands): Kimi
@@ -97,9 +97,9 @@ if (cmd === 'status') {
   convertGgufToText(path.resolve(file), dir, `converted from ${path.basename(file)} on ${new Date().toISOString()}`, log);
   console.log(`wrote ${dir}. Use it with NEUROCLAW_OPEN_MODEL=${id}`);
 } else if (cmd === 'pace') {
-  const { paceTarget, paceWords } = await load('pace');
+  const { paceTarget, paceWords, readTime } = await load('pace');
   const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
-  const settings = (opt('settings') ?? '100,40,25,10,0,instant').split(',').map((x) => x.trim()).filter(Boolean);
+  const settings = (opt('settings') ?? 'none,60s,20s,instant').split(',').map((x) => x.trim()).filter(Boolean);
   const maxTokens = Number(opt('max') ?? 60);
   const brain = new OpenBrain(chosenModel());
   if (!(await brain.prepare({ allowDownload: false, log }))) { console.error(brain.getStatus().detail); process.exit(1); }
@@ -116,28 +116,33 @@ if (cmd === 'status') {
   const rows = [];
   for (const st of settings) {
     const instant = st === 'instant';
-    const target = paceTarget(instant ? null : Number(st), instant);
-    let first = 0, wps = 0, total = 0, islands = 0, right = 0, full = 0;
+    const target = paceTarget(instant);
+    const limit = instant || st === 'none' ? null : readTime(st);
+    if (!instant && st !== 'none' && limit === null) { console.error(`not a time: ${st}`); process.exit(2); }
+    let first = 0, wps = 0, total = 0, islands = 0, right = 0, full = 0, kept = 0;
     for (const [q, ok] of qs) {
-      const r = await brain.chat([sys, { role: 'user', content: q }], { maxTokens, temperature: 0, paceMs: target });
+      const r = await brain.chat([sys, { role: 'user', content: q }], { maxTokens, temperature: 0, paceMs: target, ...(limit ? { timeLimitAt: Date.now() + limit, deadlineMs: 0 } : {}) });
       const p = r.pace;
       first += p.firstPieceMs; wps += p.wordsPerSecond; total += p.totalMs; islands += p.islandsAvg; full = p.islandsFull;
+      if (!limit || p.totalMs <= limit + 250) kept++;
       if (ok.test(r.text)) right++;
       console.log(`  [${st}] ${q}\n      -> ${r.text.trim().replace(/\s+/g, ' ').slice(0, 160)}`);
     }
     const n = qs.length;
-    rows.push({ setting: st, asked: paceWords(target), firstWordS: +(first / n / 1000).toFixed(2), wordsPerSecond: +(wps / n).toFixed(2), replyS: +(total / n / 1000).toFixed(2), islands: `${(islands / n).toFixed(1)} of ${full}`, right: `${right}/${n}` });
+    rows.push({ setting: st, asked: limit ? `within ${limit / 1000} s` : paceWords(target), keptToIt: `${kept}/${qs.length}`, firstWordS: +(first / n / 1000).toFixed(2), wordsPerSecond: +(wps / n).toFixed(2), replyS: +(total / n / 1000).toFixed(2), islands: `${(islands / n).toFixed(1)} of ${full}`, right: `${right}/${n}` });
   }
   console.log('');
   console.table(rows);
   await brain.close();
 } else if (cmd === 'chat' || cmd === 'bench') {
-  const { paceTarget } = await load('pace');
+  const { paceTarget, readTime } = await load('pace');
   const flag = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
-  const nv = flag('neurons');
+  const lv = flag('limit');
+  const limit = lv === undefined ? null : readTime(lv);
+  if (lv !== undefined && limit === null) { console.error(`not a time: ${lv} (try 30s, 2m)`); process.exit(2); }
   const instant = args.includes('--instant');
   if (instant) args.splice(args.indexOf('--instant'), 1);
-  const paceMs = paceTarget(nv === undefined ? null : Number(nv), instant);
+  const paceMs = paceTarget(instant);
   const brain = new OpenBrain(chosenModel());
   if (!(await brain.prepare({ allowDownload: false, log }))) { console.error(brain.getStatus().detail); process.exit(1); }
   const messages = cmd === 'chat'
@@ -148,7 +153,7 @@ if (cmd === 'status') {
     const r = await brain.chat([
       { role: 'system', content: 'You are NeuroClaw, a personal AI that runs locally on its owner\'s own computer. You are helpful, direct and honest.' },
       { role: 'user', content: m },
-    ], { maxTokens: 300, paceMs, onText: (t) => process.stdout.write(t) });
+    ], { maxTokens: 300, paceMs, ...(limit ? { timeLimitAt: Date.now() + limit, deadlineMs: 0 } : {}), onText: (t) => process.stdout.write(t) });
     const tps = r.newTokens / Math.max(0.001, r.decodeMs / 1000);
     console.log(`\n  [${r.promptTokens} prompt pieces in ${r.prefillMs} ms, ${r.newTokens} reply pieces at ${tps.toFixed(1)}/s]`);
     if (r.pace) console.log(`  [response time: first word ${(r.pace.firstPieceMs / 1000).toFixed(1)} s, ${r.pace.wordsPerSecond} words/s, ${r.pace.canShrink ? `${r.pace.islandsAvg} of ${r.pace.islandsFull} islands a piece` : 'whole AI'}]`);

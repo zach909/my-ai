@@ -736,6 +736,8 @@ ${PACE_CLIENT_JS}
     }
 
     const dl = document.createElement('dl');
+    if (d.madeBy) row(dl, 'written by', d.madeBy.writer === 'open-model' ? (d.madeBy.model || 'the open model') : d.madeBy.writer === 'plugin' ? 'a plugin, not the model' : d.madeBy.writer === 'mesh' ? 'OneBrain (the mesh)' : d.madeBy.writer === 'app' ? 'the app (a fixed sentence)' : 'the auto router');
+    if (d.toolCalls && d.toolCalls.length) row(dl, 'plugins and tools', d.toolCalls.map(c => c.plugin + '.' + c.tool + (c.ok ? '' : ' (failed)')).join(', '));
     if (d.route) row(dl, 'routed to', d.route.capability + ' (confidence ' + d.route.confidence + ')');
     if (d.autoRoute) {
       const r = d.autoRoute;

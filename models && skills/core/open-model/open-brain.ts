@@ -287,7 +287,7 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
   return ms > 0 ? { deadline: Date.now() + ms } : {};
 };
 
-type ChatOptions = { paceMs?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
 
 /** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
 interface Job {
@@ -311,6 +311,8 @@ export class OpenBrain {
   private readonly writing = new Map<number, { ai: string; pieces: number; since: number; together: number }>();
   private worker: Worker | null = null;
   private readonly cancel = new Int32Array(new SharedArrayBuffer(4));
+  /** The time limit of the reply being written (brain-worker.ts reads it before every piece): [request id, due at or 0]. */
+  private readonly limit = new Float64Array(new SharedArrayBuffer(16));
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; onText?: (t: string) => void }>();
   private status: BrainStatus;
@@ -387,7 +389,7 @@ export class OpenBrain {
 
   private startWorker(): Worker {
     if (this.worker) return this.worker;
-    const w = new Worker(workerFile("brain-worker"), { workerData: { cancel: this.cancel } });
+    const w = new Worker(workerFile("brain-worker"), { workerData: { cancel: this.cancel, limit: this.limit } });
     w.unref();
     w.on("message", (msg: { type: string; id?: number; text?: string; result?: unknown; info?: Record<string, unknown>; message?: string }) => {
       const p = msg.id !== undefined ? this.pending.get(msg.id) : undefined;
@@ -518,11 +520,13 @@ export class OpenBrain {
         this.scheduleDrain(ai ? gatherMs() : 0);
       });
     }
-    const { onText, deadlineMs, ...rest } = options;
+    const { onText, deadlineMs, timeLimitAt, ...rest } = options;
     // The time a person's reply may take includes waiting its turn; background work is timed from when it starts.
     const due = personWaiting() ? withDeadline(deadlineMs) : null;
     const run = (id: number) => {
       this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
+      // A person's reply may be given a time limit, also while it writes (setTimeLimit).
+      if (personWaiting() || typeof timeLimitAt === "number") { this.limit[1] = typeof timeLimitAt === "number" ? timeLimitAt : 0; this.limit[0] = id; }
       return this.call<ChatResult>({
         type: "chat",
         turns,
@@ -532,6 +536,23 @@ export class OpenBrain {
     };
     // A reply whose words are already being shown is not started again.
     return this.enqueue(run, { stops: !onText });
+  }
+
+  /**
+   * Change the time limit of the person's reply being written now (pace.ts): due at `at` (ms since 1970), or null
+   * for none. The AI shrinks or grows at its next piece. False when no reply of a person is being written.
+   */
+  setTimeLimit(at: number | null): boolean {
+    const id = this.limit[0];
+    if (!id || !this.writing.has(id)) return false;
+    this.limit[1] = at === null ? 0 : at;
+    return true;
+  }
+
+  /** When the reply being written must be done (ms since 1970), or null: no limit, or nothing being written. */
+  timeLimitNow(): number | null {
+    const id = this.limit[0];
+    return id && this.writing.has(id) && this.limit[1] > 0 ? this.limit[1] : null;
   }
 
   /** Who is writing right now: one entry per AI (hive agent, or "chat" for an ordinary turn). */
@@ -558,14 +579,15 @@ export class OpenBrain {
     const w = this.startWorker();
     const items = take.map((t) => {
       const id = this.nextId++;
-      const { onText, deadlineMs, ...rest } = t.options;
+      const { onText, deadlineMs, timeLimitAt, ...rest } = t.options;
       this.writing.set(id, { ai: t.ai ?? "chat", pieces: 0, since: Date.now(), together: take.length });
       this.pending.set(id, {
         resolve: (r: ChatResult) => { this.writing.delete(id); t.resolve(r); },
         reject: (e: Error) => { this.writing.delete(id); t.reject(e); },
         onText: (text: string) => { const a = this.writing.get(id); if (a) a.pieces++; onText?.(text); },
       });
-      return { id, turns: t.turns, options: { ...rest, ...withDeadline(deadlineMs) } };
+      // Written together, a reply keeps to its time limit by ending at it (it cannot shrink alone).
+      return { id, turns: t.turns, options: { ...rest, ...(typeof timeLimitAt === "number" ? { deadline: timeLimitAt } : withDeadline(deadlineMs)) } };
     });
     const batchId = this.nextId++;
     await new Promise<void>((resolve) => {
