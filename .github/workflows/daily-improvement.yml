@@ -1,0 +1,85 @@
+name: Daily improvement
+
+# One real improvement a day (Zach, Dec 23: "one improvement per day on GitHub").
+# Gets the real Kimi (Moonlight 16B) from this repo's release the way the app does,
+# puts back every skill earlier days kept, and lets Kimi learn one wiki page as a
+# new net skill (scripts/daily-improve.mjs). The skill is kept only if it beats Kimi
+# without it on paragraphs it never trained on, by more than twice the standard
+# error, and the checked questions do not get worse. The bar is never lowered: a day
+# without a win posts "no improvement today" with the scores.
+#
+# Kept: the skill (numbers only) and the report go on branch daily/<date>, onto
+# beta, and into a pull request to main that a person merges. Never pushed to main.
+# Every day's report is also a comment on the "Daily improvement log" issue.
+#
+# The first run is watched: it runs on a push of this file (or by hand). The daily
+# schedule is added once that run has been looked at.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/daily-improvement-1798043148]
+    paths: [.github/workflows/daily-improvement.yml, scripts/daily-improve.mjs]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: daily-improvement
+  cancel-in-progress: false
+
+jobs:
+  improve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CORONA_DATA_DIR: /mnt/nc-data
+      NEUROCLAW_OPEN_MODEL: moonlight-16b
+      NEUROCLAW_KIMI_RAM_MB: '6000'
+      NEUROCLAW_THINK_ICON: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Make room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p /mnt/nc-data && sudo chown "$USER" /mnt/nc-data
+          df -h . /mnt; free -m; nproc
+      - name: Build tools
+        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/build-backend.mjs
+      - name: Get Kimi the way the app does
+        run: node scripts/open-model.mjs get --model moonlight-16b --experts q4
+      - name: Read every island file once (the first replies otherwise wait on the disk)
+        run: find "$CORONA_DATA_DIR/open-models/moonlight-16b" -type f -print0 | xargs -0 -P 8 cat > /dev/null
+      - name: Start from what earlier days kept (on beta, also before their pull requests merge)
+        run: |
+          if git ls-remote --exit-code --heads origin beta > /dev/null; then
+            git fetch origin beta
+            for p in daily-improvement shared-skills; do
+              if git cat-file -e "origin/beta:$p" 2>/dev/null; then git checkout origin/beta -- "$p"; fi
+            done
+          fi
+          ls daily-improvement shared-skills 2>/dev/null || true
+      - name: Learn one page, keep it only if it clears the bar
+        id: learn
+        run: |
+          node --max-old-space-size=8192 scripts/daily-improve.mjs --hours 4 | tee /tmp/daily.out
+          tail -n 1 /tmp/daily.out > /tmp/daily.json
+          cat "$(node -e "console.log(JSON.parse(require('fs').readFileSync('/tmp/daily.json','utf8')).report)")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish (kept -> branch, beta and a pull request to main; always -> the log issue)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: node scripts/daily-publish.mjs /tmp/daily.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-improvement
+          path: |
+            daily-improvement
+            shared-skills
+            /tmp/daily.out
+          if-no-files-found: warn
