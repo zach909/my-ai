@@ -11,6 +11,7 @@
  *   runner.ai-steps        35  a plugin the AI made may answer (workbench/app-plugins.ts)
  *   runner.auto-route      40  auto routing: effort, where to answer, how much network (may answer)
  *   runner.chooser         50  NEUROCLAW_CHOOSER: hand a big job to a bigger computer (may answer)
+ *   runner.skills          55  prompting skills the person installed that fit the message go in with it
  *   runner.brain           60  the brain writes the reply (models && skills/llm.js, itself a chain) [required]
  *   runner.ai-edits   after 50  plugins the AI made may edit the reply
  *   runner.remember   after 100 the reply goes into the continuous loop's queue
@@ -43,6 +44,24 @@ import { configFile } from "./platform/app-paths.js";
 /** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
 const forAgents = (s: RunnerTurnState): boolean => s.opts?.split?.kind === "asked" && openBrain().ready;
 
+const INSTALLED_SKILLS_MAX = 3;
+/**
+ * The installed prompting skills that apply to a message, highest priority first. The built-in ones are left out: they
+ * describe steps the agent's own loop carries out ("searches long-term memory ..."), which are not something to tell a
+ * model it can do. A skill with words it listens for only goes beside a message that has them (`beside`, bun-loop.ts).
+ */
+export async function installedSkillsFor(message: string): Promise<Array<{ name: string; title: string; description: string; beside: boolean }>> {
+  try {
+    const { loadRegistry } = await import("../models && skills/core/prompting-skill-store.js");
+    const { PROMPTING_CATEGORIES, builtInPromptingSkills } = await import("../models && skills/core/prompting-skills.js");
+    const builtIn = new Set(builtInPromptingSkills().map(k => k.name));
+    const registry = loadRegistry();
+    return PROMPTING_CATEGORIES.flatMap(c => registry.forStep(c, message)).filter(k => !builtIn.has(k.name))
+      .sort((a, b) => b.priority - a.priority).slice(0, INSTALLED_SKILLS_MAX)
+      .map(k => ({ name: k.name, title: k.title, description: k.description, beside: k.when.length > 0 }));
+  } catch { return []; /* no registry, or an unreadable one: the message still gets its answer */ }
+}
+
 /** What one runner turn carries between its plugins. */
 export interface RunnerTurnState {
   /** The message as sent (a workbench turn: rules, turns and request in one). */
@@ -52,7 +71,7 @@ export interface RunnerTurnState {
   /** True when the turn came in parts (request, system, history). */
   parts: boolean;
   memoryContext?: string[];
-  promptingSkills?: Array<{ name: string; title?: string; description?: string }>;
+  promptingSkills?: Array<{ name: string; title?: string; description?: string; beside?: boolean }>;
   neurons?: number | null;
   effort?: number | null;
   questions?: number | null;
@@ -170,6 +189,16 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
           host.emit("route", route);
           turn.answer = route.answer;
         }
+      },
+    },
+    {
+      id: "runner.skills", name: "Installed prompting skills", order: 55,
+      description: "Prompting skills the person installed (Store) that fit this message go into the turn's prompting-skills/ folder, at most 3.",
+      async run(turn) {
+        const s = turn.state;
+        const have = new Set((s.promptingSkills ?? []).map(k => k.name));
+        const more = (await installedSkillsFor(s.request)).filter(k => !have.has(k.name));
+        if (more.length) s.promptingSkills = [...(s.promptingSkills ?? []), ...more];
       },
     },
     {

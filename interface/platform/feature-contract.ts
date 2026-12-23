@@ -169,10 +169,10 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/prompt-memory.test.ts')],
   },
   {
-    id: 'reasoning', title: 'Reasoning engine', description: 'OneBrain neural mesh, hyperdimensional memory and experts, on Bun commands by default (core/runtime.ts, the Bun command log); the Zip Loop behind NEUROCLAW_ZIP_LOOP=on.',
-    implementation: ['models && skills/llm.js', 'models && skills/core/unified-brain.ts', 'models && skills/onebrain/model.json', 'models && skills/core/runtime.ts', 'models && skills/core/bun-commands.ts'],
-    routes: ['GET /api/neurons', 'GET /api/bun-commands', 'POST /api/zip-loop/run', 'POST /api/zip-loop/file'],
-    needs: ENGINE, tests: [v('test/core/onebrain-front-door.test.ts'), v('test/core/zip-halt.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/harness-expand.test.mjs')],
+    id: 'reasoning', title: 'Reasoning engine', description: 'OneBrain neural mesh, hyperdimensional memory and experts, on Bun commands by default (core/runtime.ts, the Bun command log, the folders of each turn in core/bun-loop.ts); the Zip Loop behind NEUROCLAW_ZIP_LOOP=on.',
+    implementation: ['models && skills/llm.js', 'models && skills/core/unified-brain.ts', 'models && skills/onebrain/model.json', 'models && skills/core/runtime.ts', 'models && skills/core/bun-commands.ts', 'models && skills/core/bun-loop.ts'],
+    routes: ['GET /api/neurons', 'GET /api/bun-commands', 'POST /api/chat/folders', 'POST /api/zip-loop/run', 'POST /api/zip-loop/file'],
+    needs: ENGINE, tests: [v('test/core/onebrain-front-door.test.ts'), v('test/core/zip-halt.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/harness-expand.test.mjs'), n('test/platform/bun-loop.test.mjs')],
   },
   {
     id: 'rsi-harness', title: 'RSI harness and thinking view', description: 'The self-improvement loop end to end (select, mutate or ask Kimi through the zip loop, sandbox worktree, train, runner and capability-exam gates, scoreboard, publish to beta or dry run), and a rolling thinking view of command neurons, Bun commands, zip content before compression and Kimi\'s bytes.',

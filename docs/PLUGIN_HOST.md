@@ -18,7 +18,7 @@ The whole app is made of these (owner's rule, 2026-12-22, `AGENTS.md`):
 | Every other address and page | `interface/route-plugins/`, one file each | about 70 | the same |
 | What the server does when it starts | `interface/boot-plugins.ts` (`phase: "boot"`) | 23 | the same, from the next start |
 | Every part of the AI: brain, memory, planner, hive, critic, curiosity | `src/system-parts.ts` | 54 | `NEUROCLAW_PARTS_OFF=id,id` |
-| Every step of answering a message | `interface/runner-plugins.ts`, `llm.js` ([LOOP_PLUGINS.md](LOOP_PLUGINS.md)) | 23 | `POST /api/loop-plugins` |
+| Every step of answering a message | `interface/runner-plugins.ts`, `llm.js` ([LOOP_PLUGINS.md](LOOP_PLUGINS.md)) | 26 | `POST /api/loop-plugins` |
 | The tools the AI uses | `plugins/` | one a file | `PluginRegistry` |
 | Terminal commands and start modes | `interface/cli.ts`, `interface/main.ts` | one each | replaced through the hub |
 | Plugins the AI makes itself | made while it runs ([AI_PLUGINS.md](AI_PLUGINS.md)) | any | `POST /api/self-learn` |

@@ -751,6 +751,50 @@ ${PACE_CLIENT_JS}
     return wrap;
   }
 
+  /** What the person asked just before this reply; with sent, the way it went to the server (a quoted reply in front). */
+  function questionBefore(entry, sent) {
+    for (let i = (entry ? chatHistory.indexOf(entry) : 0) - 1; i >= 0; i--) if (chatHistory[i].role === 'user') return sent ? wireText(chatHistory[i]) : ncVisuals.plain(chatHistory[i].content);
+    return '';
+  }
+
+  /**
+   * The folders of the turn (core/bun-loop.ts): prompting skills, net skills, plugins in and out, the prompt, the
+   * prediction and the response. Asked for when the panel opens, so the guess (made after the reply) is in it; when the
+   * server no longer has the turn, the ones kept with the reply are shown.
+   */
+  const FOLDER_NAMES = [['prompting-skills/', 'Prompting skills'], ['net-skills/', 'Net skills awake'], ['neurons/', 'Neurons'], ['effort/', 'Persistence'], ['questions/', 'Questions'], ['memory/', 'Memory'], ['plugins/last/', 'Plugins last time'], ['plugins/in/', 'Plugins in'], ['plugins/out/', 'Plugins out'], ['plugins/error/', 'Plugins failed'], ['prompt/', 'Prompt'], ['prediction/', 'Prediction of your next message'], ['response/', 'Response']];
+  function foldersPanel(kept, ask) {
+    const wrap = document.createElement('div');
+    wrap.className = 'split-agents turn-folders';
+    const draw = (files) => {
+      wrap.textContent = '';
+      if (!files.length) return;
+      const h = document.createElement('h4');
+      h.textContent = 'Folders of this turn';
+      wrap.appendChild(h);
+      FOLDER_NAMES.forEach(([dir, title]) => {
+        const mine = files.filter((f) => f.path.startsWith(dir));
+        if (!mine.length) return;
+        const item = document.createElement('details');
+        const sum = document.createElement('summary');
+        sum.textContent = title + ' (' + mine.length + ')';
+        item.appendChild(sum);
+        mine.forEach((f) => {
+          const name = document.createElement('div'); name.className = 'none'; name.textContent = f.path;
+          const body = document.createElement('div'); body.className = 'split-out'; body.textContent = f.text;
+          item.appendChild(name); item.appendChild(body);
+        });
+        wrap.appendChild(item);
+      });
+    };
+    draw(kept || []);
+    if (ask && ask.message && ask.response) {
+      fetch('/api/chat/folders', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(ask) })
+        .then((r) => r.json()).then((d) => { if (d.files && d.files.length) draw(d.files); }).catch(() => { /* the kept ones stay */ });
+    }
+    return wrap;
+  }
+
   /**
    * What the answer was built from.
    *
@@ -1283,6 +1327,7 @@ ${PACE_CLIENT_JS}
           return;
         }
         panel = detailsPanel(entry && entry.details);
+        if (entry && entry.details) panel.appendChild(foldersPanel(entry.details.folders, { message: questionBefore(entry, true), response: ncVisuals.plain(current) }));
         div.appendChild(panel);
         dots.setAttribute('aria-expanded', 'true');
       };
@@ -1292,16 +1337,10 @@ ${PACE_CLIENT_JS}
       const zip = document.createElement('button');
       zip.className = 'dots-btn';
       zip.textContent = 'Zip';
-      zip.title = 'Download this reply as a zip: the response, the plugins it used and prompts to send next';
+      zip.title = 'Download this reply as a zip: its folders, the response, the plugins it used, a guess at your next message and prompts to send next';
       zip.setAttribute('aria-label', 'Download this reply as a zip');
       zip.onclick = async () => {
-        let question = '';
-        if (entry) {
-          const at = chatHistory.indexOf(entry);
-          for (let i = at - 1; i >= 0; i--) {
-            if (chatHistory[i].role === 'user') { question = ncVisuals.plain(chatHistory[i].content); break; }
-          }
-        }
+        const question = questionBefore(entry);
         // The message the person sent after this reply, if there is one: the guess in prediction/ is scored against it.
         let actualNext = undefined;
         if (entry) {
@@ -1315,7 +1354,7 @@ ${PACE_CLIENT_JS}
           const r = await fetch('/api/chat/bundle', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ message: question, response: ncVisuals.plain(current), details: entry && entry.details, prediction: (entry && entry.prediction) || undefined, actualNext })
+            body: JSON.stringify({ message: question, asked: questionBefore(entry, true), response: ncVisuals.plain(current), details: entry && entry.details, prediction: (entry && entry.prediction) || undefined, actualNext })
           });
           if (!r.ok) throw new Error('no zip');
           const url = URL.createObjectURL(await r.blob());

@@ -291,9 +291,11 @@ type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTok
 
 /** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
 interface Job {
-  person: boolean; stops: boolean; restarts: number; id: number; aside: boolean;
+  person: boolean; stops: boolean; once: boolean; follows: boolean; restarts: number; id: number; aside: boolean;
   start: (id: number) => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: Error) => void;
 }
+/** How long background work waits after a person's reply for what follows on it. */
+const AFTER_REPLY_MS = 1500;
 /** How many times background work steps aside for a person before it is left to finish. */
 const MAX_RESTARTS = 5;
 
@@ -320,15 +322,21 @@ export class OpenBrain {
   /** One reply at a time: the model has one cache and one set of threads. */
   private readonly jobs: Job[] = [];
   private running: Job | null = null;
+  /** Until then no background work starts, so what follows on a person's reply can come first (enqueue). */
+  private quietUntil = 0;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Work for the model's thread, one at a time. A person waiting for an answer goes first: ahead of everything
    * queued, and background work already running steps aside (it is told to stop, then starts again from its
-   * beginning once no person is waiting, at most MAX_RESTARTS times so it does finish in the end).
+   * beginning once no person is waiting, at most MAX_RESTARTS times so it does finish in the end; with `once` it is
+   * simply over).
+   * What follows on a reply (`follows`: the guess at the next message) needs the conversation the model holds right
+   * after it. So it goes ahead of other background work, which is held back AFTER_REPLY_MS after a person's reply.
    */
-  private enqueue<T>(start: (id: number) => Promise<T>, o: { stops?: boolean; background?: boolean } = {}): Promise<T> {
+  private enqueue<T>(start: (id: number) => Promise<T>, o: { stops?: boolean; background?: boolean; once?: boolean; follows?: boolean } = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const job: Job = { person: !o.background && personWaiting(), stops: o.stops === true, restarts: 0, id: 0, aside: false, start: start as Job["start"], resolve: resolve as Job["resolve"], reject };
+      const job: Job = { person: !o.background && personWaiting(), stops: o.stops === true, once: o.once === true, follows: o.follows === true, restarts: 0, id: 0, aside: false, start: start as Job["start"], resolve: resolve as Job["resolve"], reject };
       this.jobs.push(job);
       const now = this.running;
       if (job.person && now && !now.person && now.stops && !now.aside && now.restarts < MAX_RESTARTS) {
@@ -341,13 +349,18 @@ export class OpenBrain {
 
   private next(): void {
     if (this.running || !this.jobs.length) return;
-    const first = this.jobs.findIndex((j) => j.person);
+    let first = this.jobs.findIndex((j) => j.person);
+    if (first < 0) first = this.jobs.findIndex((j) => j.follows);
+    if (first < 0 && Date.now() < this.quietUntil) {
+      this.quietTimer ??= setTimeout(() => { this.quietTimer = null; this.next(); }, this.quietUntil - Date.now() + 1);
+      return;
+    }
     const job = this.jobs.splice(Math.max(0, first), 1)[0];
     this.running = job;
     job.aside = false;
     job.id = this.nextId;
     const again = (): boolean => {
-      if (!job.aside) return false;
+      if (!job.aside || job.once) return false;
       job.restarts++;
       this.jobs.unshift(job);
       return true;
@@ -358,7 +371,11 @@ export class OpenBrain {
       // one that finished before it noticed it was told to stop is simply done
       (v) => { if ((v as { stoppedBy?: string } | null)?.stoppedBy !== "stopped" || !again()) job.resolve(v); },
       (err) => { if (!again()) job.reject(err as Error); },
-    ).finally(() => { this.running = null; this.next(); });
+    ).finally(() => {
+      this.running = null;
+      if (job.person) this.quietUntil = Date.now() + AFTER_REPLY_MS;
+      this.next();
+    });
   }
 
   private choice: ReturnType<typeof chosenModel>;
@@ -536,6 +553,19 @@ export class OpenBrain {
     };
     // A reply whose words are already being shown is not started again.
     return this.enqueue(run, { stops: !onText });
+  }
+
+  /**
+   * What the person will say next, read on from the reply just written: background work that is over the moment a
+   * person writes. Null when it was stopped, or when that conversation is not the one the model holds any more
+   * (`stale` is asked just before it starts).
+   */
+  async predictNext(reply: string, o: { maxTokens?: number; deadlineMs?: number; stale?: () => boolean } = {}): Promise<ChatResult | null> {
+    if (!this.ready) return null;
+    const run = () => (o.stale?.() ? Promise.resolve(null)
+      : this.call<ChatResult | null>({ type: "predict-next", reply, options: { maxTokens: o.maxTokens ?? 24, deadline: Date.now() + (o.deadlineMs ?? 60_000) } }));
+    const r = await this.enqueue(run, { stops: true, background: true, once: true, follows: true });
+    return r && r.stoppedBy !== "stopped" ? r : null;
   }
 
   /**
