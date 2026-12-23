@@ -22,6 +22,28 @@ test('the chat list script and style fit inside the page template: no closing ta
   assert.equal(typeof new Function(`${L.CHAT_LIST_CLIENT_JS}\nreturn ncChats;`), 'function');
 });
 
+test('chat icons: unique, drawn on the 24 grid, one break each, and titles find a fitting one', async () => {
+  const I = await import(dist('interface/chat-icons.js'));
+  const all = [...I.CHAT_ICONS, ...I.FIXED_CHAT_ICONS];
+  assert.equal(new Set(all.map((i) => i.id)).size, all.length, 'ids are unique');
+  assert.equal(new Set(all.map((i) => JSON.stringify([i.body, i.lines]))).size, all.length, 'no drawing is used twice');
+  for (const i of all) {
+    assert.ok(i.body.length + (i.lines ?? []).length > 0, `${i.id} has a drawing`);
+    assert.ok(i.dot.every((n) => n >= 2 && n <= 22), `${i.id} has its dot inside the grid`);
+  }
+  assert.equal(I.isChatIcon('teapot'), true);
+  for (const bad of ['vault', 'mask', 'nope', '', null, 7]) assert.equal(I.isChatIcon(bad), false, `${bad} cannot be picked`);
+  const icons = new Function('window', `${I.CHAT_ICONS_CLIENT_JS}\nreturn window.ncChatIcons;`)({});
+  assert.equal(icons.forTitle('my sourdough bread is too dense'), 'loaf');
+  assert.equal(icons.forTitle('Cooking for six'), 'pan');
+  assert.equal(icons.forTitle('why is my python script slow'), 'chip', 'a topic beats a question word');
+  assert.equal(icons.forTitle('zzz', 'Guitar chords'), 'guitar', 'the group name helps when the title does not');
+  assert.equal(icons.forTitle('qwerty'), 'chat');
+  // Two icons on one page never share a mask, or hiding one would unmask the other.
+  const ids = [icons.svg('die', 20), icons.svg('die', 20)].map((s) => /mask id="([^"]+)"/.exec(s)[1]);
+  assert.notEqual(ids[0], ids[1]);
+});
+
 const skip = browserSkip();
 const SHOTS = process.env.NC_SHOTS || '';
 let srv, browser, dataDir;
@@ -73,6 +95,19 @@ test('one chat list: AI groups, pin, hide, lock with an encrypted file, incognit
     assert.equal(await pg.eval(groupOf('how long should sourdough')), breadGroup, 'the two bread chats share a group');
     assert.ok(breadGroup && breadGroup !== 'Not grouped yet', `a real group: ${breadGroup}`);
 
+    // Every chat has an icon that fits its title; picking another one is kept by the server.
+    const iconOf = (title) => pg.eval(`${rowFor(title)}.querySelector('.ncc-icon svg').dataset.icon`);
+    assert.equal(await iconOf('sourdough bread is too dense'), 'loaf');
+    assert.equal(await iconOf('surprise birthday gift'), 'candle');
+    await pg.eval(`${rowFor('plan a weekend trip')}.querySelector('.ncc-icon').click(); true`);
+    await pg.waitFor('!document.getElementById("ncc-icons").hidden');
+    if (SHOTS) { await sleep(300); await pg.screenshot(path.join(SHOTS, 'chat-icon-picker.png')); }
+    await pg.eval(`document.getElementById('nci-find').value = 'camp'; document.getElementById('nci-find').dispatchEvent(new Event('input')); true`);
+    await pg.eval(`document.querySelector('.nci-pick[data-icon="tent"]').click(); true`);
+    await pg.waitFor(`document.getElementById('ncc-icons').hidden && ${rowFor('plan a weekend trip')}.querySelector('.ncc-icon svg').dataset.icon === 'tent'`);
+    assert.ok(chatFiles().some((f) => f.includes('"icon":"tent"')), 'saved with the chat');
+    assert.equal(await pg.eval(`fetch('/api/chats/c-trip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'icon', icon: '<svg>' }) }).then((r) => r.status)`), 400);
+
     // Pin.
     await menu(pg, 'plan a weekend trip', 'Pin');
     await pg.waitFor(`${JSON.stringify('Pinned')} === ${groupOf('plan a weekend trip')}`);
@@ -94,6 +129,7 @@ test('one chat list: AI groups, pin, hide, lock with an encrypted file, incognit
     await menu(pg, 'my bank pin', 'Lock');
     await typeCode(pg, 'tulip-42');
     await pg.waitFor(`'Locked' === ${groupOf('Locked chat')}`);
+    assert.equal(await iconOf('Locked chat'), 'vault', 'a locked chat does not hint at its topic');
     assert.ok(!chatFiles().some((f) => f.includes('zebra') || f.includes('9137')), 'the locked chat is encrypted on disk');
     // Lock again forgets the code; opening the chat asks for it, refuses a wrong one, opens with the right one.
     await pg.click('#ncc-forget-code');

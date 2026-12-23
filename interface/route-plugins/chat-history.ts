@@ -2,6 +2,7 @@
 import { ChatHistoryStore, ChatLockError, type ChatSource } from '../../models && skills/core/chat-history-store.js';
 import { ZipError } from '../../models && skills/core/zip-archive.js';
 import { exportChats, importChats } from '../../models && skills/core/chat-archive.js';
+import { isChatIcon } from '../chat-icons.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const chatHistoryRoutes: ServerPlugin = {
@@ -16,7 +17,7 @@ export const chatHistoryRoutes: ServerPlugin = {
     //   GET  /api/chats[?hidden=1]                 { lockCodeSet, chats: ChatSummary[] }  (hidden=1 needs the code once one is set)
     //   GET  /api/chats/:id                        { chat }   (a locked one needs the code)
     //   PUT  /api/chats/:id   { messages }         { chat summary }  (makes the chat if new; re-seals a locked one)
-    //   POST /api/chats/:id   { action: pin|unpin|hide|unhide|lock|unlock|delete }
+    //   POST /api/chats/:id   { action: pin|unpin|hide|unhide|lock|unlock|icon|delete }   (icon: { icon: id from chat-icons.ts, or null for automatic })
     //   POST /api/chats-lock  { action: "set"|"check" }   choose the code once, or check it
     {
       match: (pathname) => pathname === '/api/chats' || pathname.startsWith('/api/chats/') || pathname === '/api/chats-lock',
@@ -26,8 +27,8 @@ export const chatHistoryRoutes: ServerPlugin = {
           if (err instanceof ChatLockError) { server.sendJson(res, { error: err.message, lock: true }, err.status); return true; }
           return false;
         };
-        const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean }) =>
-          ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true });
+        const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean; icon?: string }) =>
+          ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true, icon: t.locked ? null : t.icon ?? null });
         try {
           const store = server.chatHistory;
           if (pathname === '/api/chats-lock' && method === 'POST') {
@@ -61,20 +62,24 @@ export const chatHistoryRoutes: ServerPlugin = {
             return true;
           }
           if (method === 'POST') {
-            const body = (await server.parseBody(req, 4096) ?? {}) as { action?: unknown };
+            const body = (await server.parseBody(req, 4096) ?? {}) as { action?: unknown; icon?: unknown };
             let t: ReturnType<ChatHistoryStore['loadThread']> = null;
             switch (body.action) {
               case 'pin': case 'unpin': t = store.setPinned(id, body.action === 'pin'); break;
               case 'hide': case 'unhide': t = store.setHidden(id, body.action === 'hide', code); break;
               case 'lock': t = store.lockChat(id, code ?? ''); break;
               case 'unlock': t = store.unlockChat(id, code ?? ''); break;
+              case 'icon':
+                if (body.icon !== null && !isChatIcon(body.icon)) { server.sendJson(res, { error: 'No such icon.' }, 400); return; }
+                t = store.setIcon(id, body.icon as string | null);
+                break;
               case 'delete': {
                 const existing = store.loadThread(id);
                 if (existing?.locked) store.checkLockCode(code);
                 server.sendJson(res, { deleted: store.deleteThread(id) });
                 return true;
               }
-              default: server.sendJson(res, { error: 'action must be pin, unpin, hide, unhide, lock, unlock or delete.' }, 400); return true;
+              default: server.sendJson(res, { error: 'action must be pin, unpin, hide, unhide, lock, unlock, icon or delete.' }, 400); return true;
             }
             if (!t) { server.sendJson(res, { error: 'No such chat.' }, 404); return true; }
             server.sendJson(res, { chat: summary(t) });
