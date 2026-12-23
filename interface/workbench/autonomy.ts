@@ -48,8 +48,12 @@ export interface TaskDials { effort?: number; questions?: number }
 export interface AgendaTask {
   id: string;
   text: string;
-  /** Who made it: the agent itself, a trigger, the watcher, the owner, or a wake hook (wake-hooks.ts). */
-  from: 'agent' | 'trigger' | 'watcher' | 'owner' | 'hook';
+  /** Who made it: the agent itself, a trigger, the watcher, the owner, a wake hook (wake-hooks.ts), or the task net (task-maker.ts). */
+  from: 'agent' | 'trigger' | 'watcher' | 'owner' | 'hook' | 'optimizer';
+  /** A short name for the list, when `text` is a whole prompt. */
+  title?: string;
+  /** The owner's own sentence the task net made it from: what their answer teaches the net about. */
+  said?: string;
   /** For a task a wake hook made: who made that hook. An owner's hook is the owner's standing ask. */
   hookBy?: 'owner' | 'agent';
   status: TaskStatus;
@@ -102,7 +106,7 @@ export class Agenda {
     }
     writeJsonAtomic(this.file, keep);
   }
-  add(text: string, from: AgendaTask['from'], why?: string, opts: { after?: string; dials?: unknown; hookBy?: 'owner' | 'agent' } = {}): { ok: true; task: AgendaTask } | { ok: false; reason: string } {
+  add(text: string, from: AgendaTask['from'], why?: string, opts: { after?: string; dials?: unknown; hookBy?: 'owner' | 'agent'; title?: string; said?: string } = {}): { ok: true; task: AgendaTask } | { ok: false; reason: string } {
     const t = String(text ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim().slice(0, TASK_CHARS);
     if (t.length < 4) return { ok: false, reason: 'The task is too short.' };
     const tasks = this.list();
@@ -124,6 +128,7 @@ export class Agenda {
     const task: AgendaTask = {
       id: randomBytes(4).toString('hex'), text: t, from, status: after && after.status !== 'done' ? 'waiting' : own, created: new Date().toISOString(),
       ...(why ? { why: why.slice(0, 300) } : {}), ...(after ? { after: after.id } : {}), ...(dials ? { dials } : {}), ...(from === 'hook' && opts.hookBy ? { hookBy: opts.hookBy } : {}),
+      ...(opts.title ? { title: opts.title.slice(0, 120) } : {}), ...(opts.said ? { said: opts.said.slice(0, 300) } : {}),
     };
     this.save([...tasks, task]);
     return { ok: true, task };
@@ -495,6 +500,10 @@ export function noticeEvent(text: string, deps: AutonomyDeps = sharedAutonomy(),
   return r.ok ? { ...s, task: r.task } : s;
 }
 
+/** Told whenever the owner answers a task (go, not now, thumbs up or down): how the task net learns (task-maker.ts). */
+export const answerListeners = new Set<(task: AgendaTask, wanted: boolean) => void>();
+const tellAnswer = (task: AgendaTask, wanted: boolean): void => { for (const l of answerListeners) { try { l(task, wanted); } catch { /* learning never fails an answer */ } } };
+
 /** Thumbs up / down on an Idea or a task: the watcher learns from it either way. */
 export function giveFeedback(kind: 'idea' | 'task', good: boolean, ref: { id?: string; text?: string }, deps: AutonomyDeps = sharedAutonomy()): { ok: boolean; task?: AgendaTask } {
   let text = String(ref.text ?? '').slice(0, 500);
@@ -503,6 +512,7 @@ export function giveFeedback(kind: 'idea' | 'task', good: boolean, ref: { id?: s
     task = ref.id ? deps.agenda.update(ref.id, { feedback: good ? 'up' : 'down' }) : null;
     if (!task) return { ok: false };
     text = task.text;
+    tellAnswer(task, good);
   }
   if (text.trim().length < 2) return { ok: false };
   teachWatcher(text, good, deps);
@@ -790,6 +800,7 @@ export function answerTask(id: string, accept: boolean, deps: AutonomyDeps = sha
   const t = deps.agenda.list().find(x => x.id === id);
   if (!t || (t.status !== 'ask' && t.status !== 'pending' && t.status !== 'waiting')) return null;
   teachWatcher(t.text, accept, deps);
+  tellAnswer(t, accept);
   deps.log.add('answered', `${accept ? 'go' : 'not now'}: ${t.text.slice(0, 200)}`, { id, from: 'owner' });
   // Go on a chained task keeps it waiting for the task before it; go only lifts the owner's hold.
   return deps.agenda.update(id, { status: accept ? (t.status === 'waiting' ? 'waiting' : 'pending') : 'dismissed', result: accept ? 'The owner said go.' : 'The owner said not now.', ...(accept ? { ownerOk: true } : {}) });

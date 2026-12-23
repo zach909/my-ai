@@ -8,9 +8,12 @@
  *   runner.listen          10  the message goes into the continuous loop's queue
  *   runner.thorns          20  THORNS reads the intent
  *   runner.tool-plugins    30  an active tool plugin may take the message (answers "[Plugin] ...")
+ *   runner.ai-steps        35  a plugin the AI made may answer (workbench/app-plugins.ts)
  *   runner.auto-route      40  auto routing: effort, where to answer, how much network (may answer)
  *   runner.chooser         50  NEUROCLAW_CHOOSER: hand a big job to a bigger computer (may answer)
+ *   runner.skills          55  prompting skills the person installed that fit the message go in with it
  *   runner.brain           60  the brain writes the reply (models && skills/llm.js, itself a chain) [required]
+ *   runner.ai-edits   after 50  plugins the AI made may edit the reply
  *   runner.remember   after 100 the reply goes into the continuous loop's queue
  *
  * The runner's boot step (the AI's own desktop and virtual mouse/keyboard) is
@@ -28,8 +31,10 @@ import type { LoopChain, LoopPlugin } from "../plugin_manager/loop.js";
 import type { MultiDesktopManager } from "./multi-desktop.js";
 import type { Speaker } from "../models && skills/core/neuro-lang.js";
 import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
+import { answerWithAppPlugin, editWithAppPlugins } from "./workbench/app-plugins.js";
 import { agentToolsOn } from "./workbench/agent-executor.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { selfKnowledge } from "../models && skills/core/open-model/self-knowledge.js";
 import { sharedToolZip } from "../models && skills/core/tool-zip.js";
 import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
@@ -38,6 +43,24 @@ import { configFile } from "./platform/app-paths.js";
 
 /** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
 const forAgents = (s: RunnerTurnState): boolean => s.opts?.split?.kind === "asked" && openBrain().ready;
+
+const INSTALLED_SKILLS_MAX = 3;
+/**
+ * The installed prompting skills that apply to a message, highest priority first. The built-in ones are left out: they
+ * describe steps the agent's own loop carries out ("searches long-term memory ..."), which are not something to tell a
+ * model it can do. A skill with words it listens for only goes beside a message that has them (`beside`, bun-loop.ts).
+ */
+export async function installedSkillsFor(message: string): Promise<Array<{ name: string; title: string; description: string; beside: boolean }>> {
+  try {
+    const { loadRegistry } = await import("../models && skills/core/prompting-skill-store.js");
+    const { PROMPTING_CATEGORIES, builtInPromptingSkills } = await import("../models && skills/core/prompting-skills.js");
+    const builtIn = new Set(builtInPromptingSkills().map(k => k.name));
+    const registry = loadRegistry();
+    return PROMPTING_CATEGORIES.flatMap(c => registry.forStep(c, message)).filter(k => !builtIn.has(k.name))
+      .sort((a, b) => b.priority - a.priority).slice(0, INSTALLED_SKILLS_MAX)
+      .map(k => ({ name: k.name, title: k.title, description: k.description, beside: k.when.length > 0 }));
+  } catch { return []; /* no registry, or an unreadable one: the message still gets its answer */ }
+}
 
 /** What one runner turn carries between its plugins. */
 export interface RunnerTurnState {
@@ -48,7 +71,7 @@ export interface RunnerTurnState {
   /** True when the turn came in parts (request, system, history). */
   parts: boolean;
   memoryContext?: string[];
-  promptingSkills?: Array<{ name: string; title?: string; description?: string }>;
+  promptingSkills?: Array<{ name: string; title?: string; description?: string; beside?: boolean }>;
   neurons?: number | null;
   effort?: number | null;
   questions?: number | null;
@@ -127,6 +150,15 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       },
     },
     {
+      id: "runner.ai-steps", name: "Steps the AI made", order: 35,
+      description: "A plugin the AI made to answer messages like this one may answer, in the sandbox.",
+      async run(turn) {
+        if (forAgents(turn.state)) return;
+        const made = await answerWithAppPlugin(turn.state.request);
+        if (made !== null) turn.answer = made;
+      },
+    },
+    {
       id: "runner.auto-route", name: "Auto route", order: 40,
       description: "When auto is on: picks effort, where to answer and how much of the network to run; may answer at once.",
       async run(turn) {
@@ -160,6 +192,16 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       },
     },
     {
+      id: "runner.skills", name: "Installed prompting skills", order: 55,
+      description: "Prompting skills the person installed (Store) that fit this message go into the turn's prompting-skills/ folder, at most 3.",
+      async run(turn) {
+        const s = turn.state;
+        const have = new Set((s.promptingSkills ?? []).map(k => k.name));
+        const more = (await installedSkillsFor(s.request)).filter(k => !have.has(k.name));
+        if (more.length) s.promptingSkills = [...(s.promptingSkills ?? []), ...more];
+      },
+    },
+    {
       id: "runner.brain", name: "Brain", order: 60, required: true,
       description: "The brain writes the reply: the open model when it is loaded, else the Zip Loop (itself a chain of brain.* plugins).",
       async run(turn) {
@@ -172,12 +214,16 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
           turn.answer = await host.llm.generate(s.sendPrompt, {
             ...(context.length ? { memoryContext: context } : {}),
             ...(s.parts && s.opts?.system?.trim() ? { system: s.opts.system } : {}),
+            // What it has, so the open model can say so: the plugins switched on now, and who runs them.
+            about: selfKnowledge({ plugins: host.pluginRegistry.listActivePlugins().map((p) => p?.name ?? ""), callsTools: agentToolsOn() }),
             // Prompting skills go into the Zip Loop with the prompt (llm.generate).
             ...(s.promptingSkills && s.promptingSkills.length ? { promptingSkills: s.promptingSkills } : {}),
             // Neurons (how confident to act) is its own Zip Loop input beside the prompt.
             ...(typeof s.neurons === "number" ? { neurons: s.neurons } : {}),
-            // Instant: as fast as it goes. With the dial below 50 it sets the time the open model keeps to (pace.ts).
+            // Instant: as fast as it goes, the fewest islands a piece (pace.ts).
             ...(s.autoCall?.request?.instant === true ? { instant: true } : {}),
+            // The person's time limit: the open model shrinks as much as it needs and answers by then (pace.ts).
+            ...(typeof s.autoCall?.request?.timeLimitAt === "number" ? { timeLimitAt: s.autoCall.request.timeLimitAt } : {}),
             // Effort (how hard to try) is the next input beside it, on its own port.
             ...(typeof s.sendEffort === "number" ? { effort: s.sendEffort } : {}),
             // Questions (how often to ask when unsure) is the third, on Port 9.
@@ -193,6 +239,13 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
           throw err;
         }
         finish(true);
+      },
+    },
+    {
+      id: "runner.ai-edits", name: "Edits the AI made", order: 50, phase: "after",
+      description: "Plugins the AI made to edit replies to messages like this one, in the sandbox.",
+      async run(turn) {
+        if (turn.answer !== null) turn.answer = await editWithAppPlugins(turn.state.request, turn.answer);
       },
     },
     {

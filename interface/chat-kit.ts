@@ -455,26 +455,74 @@ function ncSpanWords(ms) {
 // ncRunTimer(sinceMs, { kind }) -> an element that reads "12m 04s · ~8m left": the time so far (ticking every second)
 // and the server's guess of the time still to go (GET /api/run-clock, asked every 4 s). Nothing shows for the first
 // 3 seconds. With since 0 it follows the oldest run of that kind going on now. el.stop() ends it.
+// A chat reply with a time limit (core/open-model/pace.ts) shows the time left to the limit instead of the guess.
+// With opts.editable (and ncReadTime on the page) a click on it lets the person type a new limit ("30s", "2m"; empty
+// = no limit): POST /api/time-limit, and the AI shrinks or grows at its next piece to answer by then.
 function ncRunTimer(since, opts) {
   opts = opts || {};
   var el = document.createElement('span');
   el.className = 'nc-run-time';
   var start = since || 0, guess = null, guessAt = 0, stopped = false, n = 0, inFlight = false, found = false;
+  var limitLeft = null, limitAt = 0, editing = false;
+  if (opts.editable) {
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.style.cursor = 'pointer';
+    var edit = function (ev) {
+      if (editing || stopped || typeof ncReadTime !== 'function') return;
+      if (ev && ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
+      if (ev) ev.preventDefault();
+      editing = true;
+      el.textContent = '';
+      var box = document.createElement('input');
+      box.type = 'text'; box.size = 8; box.className = 'nc-limit-edit';
+      box.placeholder = 'e.g. 30s';
+      box.setAttribute('aria-label', 'Time limit for this answer, from now (for example 30s or 2m). Empty for no limit.');
+      if (limitLeft !== null) box.value = ncSpan(Math.max(0, limitLeft - (Date.now() - limitAt)));
+      el.appendChild(box);
+      box.focus(); box.select();
+      var done = false;
+      var finish = function (send) {
+        if (done) return; done = true;
+        var text = box.value.trim(), ms = text ? ncReadTime(text) : null;
+        editing = false;
+        if (send && (ms !== null || !text)) {
+          fetch('/api/time-limit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ms: ms }) })
+            .then(function (r) { return r.json(); }).then(function (d) {
+              if (d && d.ok) { limitLeft = d.limitLeftMs; limitAt = Date.now(); }
+              else if (d && d.error) el.title = d.error;
+              draw();
+            }).catch(function () {});
+        }
+        draw();
+      };
+      box.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
+      box.addEventListener('blur', function () { finish(true); });
+      box.addEventListener('click', function (e) { e.stopPropagation(); });
+    };
+    el.addEventListener('click', edit);
+    el.addEventListener('keydown', edit);
+  }
   function draw() {
-    if (stopped) return;
+    if (stopped || editing) return;
     if (!el.isConnected && el.dataset.seen) { el.stop(); return; }
     if (el.isConnected) el.dataset.seen = '1';
     if (!start) { el.textContent = ''; return; }
     var t = Date.now() - start;
     if (t < 3000) { el.textContent = ''; el.title = ''; return; }
     var text = ncSpan(t), tip = 'Running for ' + ncSpanWords(t) + '.';
-    if (guess && t >= 5000) {
+    if (limitLeft !== null) {
+      var toLimit = limitLeft - (Date.now() - limitAt);
+      text += toLimit > 0 ? ' \u00b7 ' + ncSpan(toLimit) + ' to your limit' : ' \u00b7 at your limit';
+      tip += ' It must answer within your time limit: ' + ncSpanWords(Math.max(0, toLimit)) + ' left. It runs as much of itself as fits.';
+    } else if (guess && t >= 5000) {
       var left = guess.remainingMs - (Date.now() - guessAt);
       if (left > 0) text += ' \u00b7 ~' + ncSpan(left, 'minutes') + ' left';
       else text += ' \u00b7 taking longer than guessed';
       tip += ' Time left, guessed ' + (guess.basis === 'history' ? 'from ' + guess.n + ' past run' + (guess.n === 1 ? '' : 's') + ' like it' : 'with too few past runs (about as long again)') +
         ': most likely ' + ncSpanWords(Math.max(0, left)) + ', likely between ' + ncSpan(guess.lowMs, 'minutes') + ' and ' + ncSpan(guess.highMs, 'minutes') + '.';
     }
+    if (opts.editable) tip += ' Click to ' + (limitLeft !== null ? 'change the time limit.' : 'give it a time limit.');
     el.textContent = text; el.title = tip;
     el.setAttribute('aria-label', tip);
   }
@@ -484,6 +532,7 @@ function ncRunTimer(since, opts) {
     var q = '/api/run-clock?' + (opts.kind ? 'kind=' + encodeURIComponent(opts.kind) + '&' : '') + (since ? 'since=' + since : '');
     fetch(q).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (stopped || !d || !d.runs) return;
+      if (opts.kind === 'chat' && 'limitLeftMs' in d) { limitLeft = d.limitLeftMs; limitAt = Date.now(); }
       var run = d.runs.length ? d.runs[0] : null;
       if (!run) { if (!since) { start = 0; guess = null; } if (found && opts.onEnd) opts.onEnd(); return; }
       found = true;
@@ -600,7 +649,8 @@ function ncThinkCommands(since, opts) {
 // (which holds the lines): cursor.play(lineEl) queues a line, which stays hidden until its turn; then the icon goes to
 // that line, shoots along it while the whole line is drawn in behind it, comes back and moves on. With nothing to
 // draw it bobs on the next empty line. Lines are drawn one at a time; a long backlog is drawn at once but for the
-// last few, so the icon never falls behind. cursor.settle() re-parks it after the lines move; cursor.stop() ends it.
+// last few (opts.backlog, 4), so the icon never falls behind. opts.shoot and opts.hop are how long one line and the
+// step to the next take (ms), and opts.onLine(line) is told as the icon starts on a line. cursor.settle() re-parks it after the lines move; cursor.stop() ends it.
 function ncRollCursor(host, opts) {
   opts = opts || {};
   var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -610,6 +660,7 @@ function ncRollCursor(host, opts) {
   cur.appendChild(ncThinkSolid(typeof opts.level === 'number' ? opts.level : 9, opts.size || 14));
   host.appendChild(cur);
   var queue = [], busy = false, stopped = false, timers = [];
+  var backlog = opts.backlog || 4, shoot = opts.shoot || 430, hop = opts.hop || 200;
   function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }
   function show(line) { line.classList.remove('nc-line-wait'); }
   // Where a line's first text row is, inside host (lines can sit in a scrolled box inside host).
@@ -633,11 +684,12 @@ function ncRollCursor(host, opts) {
   function next() {
     if (stopped) return;
     if (busy) return;
-    while (queue.length > 4) show(queue.shift()); // a backlog: draw all but the last few at once
+    while (queue.length > backlog) show(queue.shift()); // a backlog: draw all but the last few at once
     var line = queue.shift();
     if (!line) { park(); return; }
     if (!line.isConnected || still || !host.offsetParent) { show(line); next(); return; }
     busy = true;
+    if (opts.onLine) opts.onLine(line);
     var s = spot(line);
     cur.classList.remove('is-bob');
     cur.style.top = s.top + 'px'; cur.style.left = '0px';
@@ -651,13 +703,14 @@ function ncRollCursor(host, opts) {
         cur.classList.remove('is-shoot');
         busy = false;
         next();
-      }, 430);
-    }, 200);
+      }, shoot);
+    }, hop);
   }
   return {
     element: cur,
     play: function (line) { line.classList.add('nc-line', 'nc-line-wait'); queue.push(line); next(); },
     settle: function () { if (!busy && !queue.length) park(); },
+    idle: function () { return !busy && !queue.length; },
     stop: function () { stopped = true; timers.forEach(clearTimeout); queue.forEach(show); queue = []; if (cur.parentNode) cur.parentNode.removeChild(cur); },
   };
 }

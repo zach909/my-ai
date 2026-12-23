@@ -2,7 +2,11 @@
  * The agent's reply as a zip.
  *
  *   response/   the reply itself (reply.md), a spoken copy of it (reply.wav), the first visual block of the reply as visual.html if it has one, the reply in every converter format (formats/), the question that led to it (question.md) and how the turn was built (details.json)
- *   plugins/    one file per plugin the turn used, with the tools it called and whether each worked, plus an index
+ *               and who made each part (made-by.md): the model writes the reply's words, the app makes and fills the folders
+ *   plugins/    one file per plugin the turn used, with the tools it called, what went in, what came out and whether each worked, plus an index
+ *               and, in the order they ran, what went into each call (plugins/in/) and what came out (plugins/out/, plugins/error/ when it failed)
+ *   prompting-skills/, net-skills/, neurons/, effort/, questions/, memory/, prompt/, plugins/last/
+ *               what the model was given for this reply: the turn's own folders on the Bun loop (models && skills/core/bun-loop.ts)
  *   prediction/ a guess at the user's next message (always present) and, once that message is known, how close it was
  *   prompts/    ready-to-send prompts, as [[ask: Label | prompt]] lines (the same syntax a reply's own buttons use, so
  *               a line pasted into the chat becomes a button): plugins.md, tools.md, commands.md, feedback.md, and
@@ -53,6 +57,9 @@ export interface ToolCallRecord {
   tool: string;
   ok: boolean;
   error?: string;
+  /** What the tool was given and what it gave back, when the turn recorded them. */
+  input?: string;
+  output?: string;
 }
 
 export interface PluginRecord {
@@ -86,10 +93,41 @@ export function pluginsFromDetails(details: unknown): PluginRecord[] {
     if (!rec || rec.calls.length >= MAX_CALLS_PER_PLUGIN) continue;
     const call: ToolCallRecord = { tool: clip(raw.tool, 100), ok: raw.ok === true };
     if (typeof raw.error === "string" && raw.error) call.error = clip(raw.error, 500);
+    if (typeof raw.input === "string") call.input = clip(raw.input, 2000);
+    if (typeof raw.output === "string") call.output = clip(raw.output, 2000);
     rec.calls.push(call);
     byPlugin.set(plugin, rec);
   }
   return [...byPlugin.values()];
+}
+
+const FOLDER_PATH = /^(?:prompting-skills|net-skills|neurons|effort|questions|memory|prompt|plugins\/last)(?:\/[A-Za-z0-9_@-][A-Za-z0-9._@-]{0,79}){1,3}$/;
+
+/** The turn's folders from its details (route-plugins/chat.ts keptFolders). A path outside the known folders is dropped. */
+export function foldersFromDetails(details: unknown): Array<{ path: string; text: string }> {
+  if (!isObj(details) || !Array.isArray(details.folders)) return [];
+  const seen = new Set<string>();
+  const out: Array<{ path: string; text: string }> = [];
+  for (const f of details.folders.slice(0, 64)) {
+    if (!isObj(f) || typeof f.path !== "string" || typeof f.text !== "string" || !FOLDER_PATH.test(f.path) || seen.has(f.path)) continue;
+    seen.add(f.path);
+    out.push({ path: f.path, text: clip(f.text, 20_000) });
+  }
+  return out;
+}
+
+/** Every call that kept what went in and what came out, one file each way, numbered in the order the page got them. */
+function inOutFiles(details: unknown): Array<{ path: string; text: string }> {
+  if (!isObj(details) || !Array.isArray(details.toolCalls)) return [];
+  const out: Array<{ path: string; text: string }> = [];
+  let n = 0;
+  for (const c of details.toolCalls.slice(0, MAX_CALLS_PER_PLUGIN)) {
+    if (!isObj(c) || typeof c.plugin !== "string" || typeof c.tool !== "string" || typeof c.input !== "string") continue;
+    const name = `${String(++n).padStart(2, "0")}-${safeName(c.plugin)}.${safeName(c.tool)}.txt`;
+    out.push({ path: `plugins/in/${name}`, text: clip(c.input, 2000) });
+    if (typeof c.output === "string") out.push({ path: `plugins/${c.ok === true ? "out" : "error"}/${name}`, text: clip(c.output, 2000) });
+  }
+  return out;
 }
 
 const FEEDBACK_RE = /feedback|wrong|incorrect|correct|improve|better|rate|helpful|not what i|thank/i;
@@ -185,6 +223,27 @@ function promptFile(kind: Kind, prompts: Prompt[]): string {
   return `# ${title}\n\n${intro}\n\n${lines.join("\n\n")}\n`;
 }
 
+/** Who made what in this zip, in plain words. The writer comes from the turn's details (runner.ts whoMade); without it, it says so. */
+export function madeByText(details: unknown, plugins: PluginRecord[], hasGuess: boolean): string {
+  const by = isObj(details) && isObj(details.madeBy) ? details.madeBy : {};
+  const model = typeof by.model === "string" && by.model ? ` (${clip(by.model.replace(/\s+/g, " "), 100)})` : "";
+  const writer = by.writer === "open-model" ? `The open model${model} wrote it.`
+    : by.writer === "plugin" ? "A plugin wrote it. No model wrote any of it."
+    : by.writer === "mesh" ? "OneBrain, the neural mesh, wrote it. The open model did not."
+    : by.writer === "app" ? "The app did: it is a fixed sentence, because no model had an answer."
+    : by.writer === "router" ? "The auto router answered, or passed on an answer from another computer."
+    : "Not recorded for this reply.";
+  const calls = plugins.reduce((n, p) => n + p.calls.length, 0);
+  return [
+    "# Who made this", "",
+    `- **The reply (response/reply.md):** ${writer}`,
+    "- **The folders and every other file:** the app, the same way for every reply. No model opened or arranged them.",
+    `- **plugins/:** ${calls ? `the app's record of ${calls} call${calls === 1 ? "" : "s"} that really ran` : "empty, because no plugin or tool was recorded for this reply"}.`,
+    `- **prediction/:** ${hasGuess ? "the guess at your next message" : "empty, because there was no guess"}.`,
+    "- **prompts/:** the app's standard list, plus prompts about the plugins that ran and buttons from the reply.",
+  ].join("\n") + "\n";
+}
+
 const EDITABLE = (name: string): boolean => name === "response/reply.md" || name === "response/question.md" || name.startsWith("prompts/");
 
 /** The files of the zip, in a fixed order. */
@@ -239,6 +298,8 @@ export function bundleEntries(input: BundleInput, now = new Date()): ZipEntry[] 
   if (typeof input.actualNext === "string" && input.actualNext.trim()) guess = scorePrediction(guess, input.actualNext);
   for (const f of predictionFiles(guess)) add(f.name, f.body);
 
+  add("response/made-by.md", madeByText(input.details, plugins, guess.predicted !== ""));
+
   const used = new Set<string>();
   const index: Array<{ plugin: string; file: string; calls: number; failed: number }> = [];
   for (const p of plugins) {
@@ -249,6 +310,7 @@ export function bundleEntries(input: BundleInput, now = new Date()): ZipEntry[] 
     add(file, JSON.stringify(p, null, 2) + "\n");
     index.push({ plugin: p.plugin, file, calls: p.calls.length, failed: p.calls.filter(c => !c.ok).length });
   }
+  for (const f of [...inOutFiles(input.details), ...foldersFromDetails(input.details)]) add(f.path, f.text + (f.text.endsWith("\n") ? "" : "\n"));
   add("plugins/index.json", JSON.stringify({ plugins: index }, null, 2) + "\n");
 
   const made = promptsFromPlugins(plugins);
@@ -283,7 +345,7 @@ export function bundleEntries(input: BundleInput, now = new Date()): ZipEntry[] 
     format: BUNDLE_FORMAT,
     version: 1,
     createdAt: now.toISOString(),
-    folders: { response: "the reply and how it was built", plugins: "what the turn used", prompts: "prompts to send next", prediction: "the guess at the next message, and its score once it is known" },
+    folders: { response: "the reply and how it was built", plugins: "what the turn used: in/ is what went into each call, out/ what came back", prompts: "prompts to send next", prediction: "the guess at the next message, and its score once it is known" },
     editsRemaining: open(edits).length,
     formatFiles: formatCount,
     files: files.map(f => f.name).filter(n => !n.startsWith("response/formats/") || n === "response/formats/index.json").concat("manifest.json").sort(),

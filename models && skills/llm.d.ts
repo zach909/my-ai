@@ -29,6 +29,8 @@ export interface GenerateOptions {
     temperature: number;
     /** Relevant prior conversation turns to ground the response in (Section 7). */
     memoryContext: string[];
+    /** What the open model has (its live plugins, core/open-model/self-knowledge.ts), told to it in its system prompt. */
+    about: string;
     /** Extra rules for the open model's system prompt (a workbench turn's agent rules and project instructions). */
     system: string;
     /**
@@ -46,6 +48,11 @@ export interface GenerateOptions {
      * fewest islands a piece (core/open-model/pace.ts).
      */
     instant: boolean;
+    /**
+     * The person's time limit: when the answer must be done (ms since 1970). The open model shrinks as much as it
+     * needs to answer by then and ends the reply at it (core/open-model/pace.ts).
+     */
+    timeLimitAt: number;
     /**
      * Effort: how hard to try and how long to keep going, 0-100 (core/effort.ts). Sent through the
      * Zip Loop as effort/effort.txt (Port 8); nothing is sent when unset.

@@ -26,7 +26,7 @@ import { tokenSimilarity } from "../models && skills/core/prediction-engine.js";
 
 export const MAX_PREDICTION_CHARS = 2000;
 
-export type PredictionSource = "mesh" | "caller" | "none";
+export type PredictionSource = "model" | "mesh" | "caller" | "none";
 
 export interface PredictionOutcome {
   /** The message that really came next, cut to MAX_PREDICTION_CHARS. */
@@ -71,7 +71,7 @@ export function scoreGuess(predicted: string, actual: string): PredictionOutcome
 export function resolvePrediction(raw: unknown, reply: string, now = new Date()): PredictionRecord {
   if (isObj(raw) && typeof raw.predicted === "string") {
     const predicted = clip(raw.predicted);
-    const source: PredictionSource = raw.source === "mesh" || raw.source === "none" ? raw.source : "caller";
+    const source: PredictionSource = raw.source === "model" || raw.source === "mesh" || raw.source === "none" ? raw.source : "caller";
     const rec: PredictionRecord = {
       id: predictionId(reply, predicted),
       predicted,
@@ -100,7 +100,7 @@ export function scorePrediction(rec: PredictionRecord, actual: string): Predicti
 /** The files of the prediction folder. */
 export function predictionFiles(rec: PredictionRecord): Array<{ name: string; body: string }> {
   const out: Array<{ name: string; body: string }> = [
-    { name: "prediction/next-message.md", body: rec.predicted ? rec.predicted + "\n" : "(no guess: the mesh had not predicted anything yet)\n" },
+    { name: "prediction/next-message.md", body: rec.predicted ? rec.predicted + "\n" : "(no guess was made for this reply)\n" },
     { name: "prediction/prediction.json", body: JSON.stringify({ ...rec, outcome: undefined }, null, 2) + "\n" },
   ];
   if (rec.outcome) out.push({ name: "prediction/outcome.json", body: JSON.stringify({ id: rec.id, ...rec.outcome }, null, 2) + "\n" });

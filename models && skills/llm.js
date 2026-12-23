@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAi } from "./core/ai-lane.js";
+import { currentAi, personWaiting } from "./core/ai-lane.js";
+import { GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
+import { zipLoopOn } from "./core/runtime.js";
 import { neuronsText } from "./core/neurons.js";
 import { effortText } from "./core/effort.js";
 import { questionsText } from "./core/questions.js";
@@ -325,6 +327,7 @@ export class NeuroclawLLM {
      *   brain.confidence after 140 "Confidence: N%" under the reply
      *   brain.memory     after 150 every 5th reply becomes a memory extension folded into OneBrain
      *   brain.grounding  after 160 the related memory the reply was grounded in, under it
+     *   brain.predict    after 170 the open model guesses the person's next message, in the background
      *
      * With every plugin on, a reply is exactly what this function wrote before it was split up.
      * `this.brainPlugins` lists them, switches them (NEUROCLAW_LOOP_OFF=brain.review,...) and takes new ones.
@@ -495,24 +498,38 @@ export class NeuroclawLLM {
             history.pop();
         if (history.length && history[0].role === "assistant")
             history.shift();
+        // The turn's folders (core/bun-loop.ts): prompting skills, dials, memory and the prompt go in as files, the last
+        // message's commands come along, and what the model reads below is read back from those files.
+        const outer = currentTurn();
+        const turn = outer && !outer.claimed ? outer : sharedBunLoop().open(false);
+        turn.claimed = true;
+        turn.fill({
+            prompt: String(prompt), promptingSkills: options.promptingSkills, notes,
+            neurons: neuronsText(options.neurons), effort: effortText(options.effort), questions: questionsText(options.questions),
+        });
+        sharedBunLoop().follow(turn, history);
+        const reply = await inTurn(turn, () => this.replyFromFolders(turn, history, options));
+        if (reply)
+            turn.write(REPLY_FILE, reply);
+        return reply;
+    }
+    /** The open model's reply to one turn, read from its folders (core/bun-loop.ts). */
+    async replyFromFolders(turn, history, options) {
+        const brain = openBrain();
+        const prompt = turn.askText();
+        const asked = turn.asked;
         const system = [
             "You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing.",
             "Answer in plain text unless the person asks for code or a format.",
         ];
+        // What it has: its live plugins and how they run (core/open-model/self-knowledge.ts, made by the runner's brain step).
+        if (typeof options.about === "string" && options.about.trim())
+            system.push(options.about.trim());
         // A workbench turn (the terminal interface) sends its agent's rules and the project's instructions here, as
         // rules, instead of pasted in front of the question where the model took them for the question itself.
         if (typeof options.system === "string" && options.system.trim())
             system.push(options.system.trim().slice(0, 2000));
-        for (const skill of (options.promptingSkills ?? []).slice(0, 6)) {
-            const text = `${skill?.title ?? skill?.name ?? ""}: ${skill?.description ?? ""}`.trim();
-            if (text.length > 2)
-                system.push(`Instruction: ${text.slice(0, 600)}`);
-        }
-        for (const line of [neuronsText(options.neurons), effortText(options.effort), questionsText(options.questions)])
-            if (line)
-                system.push(line);
-        if (notes.length)
-            system.push(`Things you remember that may help:\n${notes.map((n) => `- ${n.slice(0, 300)}`).join("\n")}`);
+        system.push(...turn.systemText());
         const effort = typeof options.effort === "number" ? options.effort : 50;
         // The research skill (core/open-model/research-skill.ts, NEUROCLAW_RESEARCH_SKILL=on): Kimi reads the question,
         // one neuron on its state says whether to look it up; if so the researcher runs and its findings, with
@@ -520,11 +537,11 @@ export class NeuroclawLLM {
         this.lastResearch = null;
         if (researchSkillOn() && this.researchHook) {
             try {
-                const check = await brain.researchCheck(String(prompt));
+                const check = await brain.researchCheck(asked);
                 if (check) {
                     this.lastResearch = { p: check.p, opened: check.fire, investigation: null };
                     if (check.fire) {
-                        const chain = await this.researchHook(String(prompt));
+                        const chain = await this.researchHook(asked);
                         const found = chain?.findings ?? null;
                         if (chain) {
                             this.lastResearch.did = chain.did;
@@ -547,16 +564,16 @@ export class NeuroclawLLM {
             catch { /* Kimi answers without research */ }
         }
         // Things the person says about themselves are kept; enough of them and the model grows a net skill from them.
-        brain.noticeMessage(String(prompt));
+        brain.noticeMessage(asked);
         this.lastToolRun = null;
         // Split between several agents (brain.split marked this turn). Anything wrong: one AI answers as usual.
         if (options.splitNow && this.splitLoop) {
             try {
-                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
+                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt, maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
                 if (split && split.text.trim()) {
                     if (typeof options.onSplit === "function")
                         options.onSplit(split);
-                    brain.noticeTurn?.(String(prompt), split.text.trim());
+                    brain.noticeTurn?.(asked, split.text.trim());
                     return split.text.trim();
                 }
             }
@@ -576,7 +593,7 @@ export class NeuroclawLLM {
                         const where = pluginOf(st.tool, st.arguments);
                         sharedToolZip().record({ plugin: where.plugin, tool: where.tool, input: st.arguments, response: st.result, ok: st.ok });
                     }
-                    brain.noticeTurn?.(String(prompt), looped.text.trim());
+                    brain.noticeTurn?.(asked, looped.text.trim());
                     return looped.text.trim();
                 }
             }
@@ -585,15 +602,18 @@ export class NeuroclawLLM {
         try {
             const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
-                // The Neurons dial below 50, or Instant, is a time to keep to: the AI shrinks as much as that needs (pace.ts).
-                paceMs: paceTarget(typeof options.neurons === "number" ? options.neurons : null, options.instant === true),
-                deadlineMs: typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
+                // Instant: as fast as it goes. The Neurons dial is confidence only; time is the person's own limit (pace.ts).
+                paceMs: paceTarget(options.instant === true),
+                // The person's time limit: the AI shrinks as much as it needs to answer by then, and stops at it.
+                ...(typeof options.timeLimitAt === "number" ? { timeLimitAt: options.timeLimitAt } : {}),
+                // With a limit the limit is the deadline (it may be moved while the AI writes); else the usual one.
+                deadlineMs: typeof options.timeLimitAt === "number" ? 0 : typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
                 // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });
             this.lastOpenModelRun = { model: brain.getStatus().model, ...run };
             // Every turn may end up in a snapshot: memory grown into the weights, not kept in the context.
-            if (run.text.trim()) brain.noticeTurn?.(String(prompt), run.text.trim());
+            if (run.text.trim()) brain.noticeTurn?.(asked, run.text.trim());
             if (!run.text.trim() && run.stoppedBy === "stopped")
                 return OUT_OF_TIME_REPLY;
             return run.text.trim() ? run.text.trim() : null;
@@ -1152,6 +1172,28 @@ function addBrainPlugins(chain, llm) {
                     return;
                 const grounding = mem.map((m) => `  • ${String(m).slice(0, 120)}`).join('\n');
                 turn.answer = `${turn.answer}\n\n[Grounded in ${mem.length} related memory]\n${grounding}`;
+            },
+        },
+        {
+            id: "brain.predict", name: "Predict what comes next", order: 170, phase: "after",
+            description: "Bun commands: after a reply to a person, the open model guesses their next message in the background, into the turn's prediction/ folder. It stops the moment they write, and the guess is scored against what they really say. NEUROCLAW_PREDICT_NEXT=off turns it off.",
+            async run(turn) {
+                const folders = currentTurn();
+                if (turn.answeredBy !== "brain.open-model" || !folders || zipLoopOn() || !personWaiting() || currentAi() !== null)
+                    return;
+                const brain = openBrain(), loop = sharedBunLoop();
+                // Which net skills were awake for the reply. The model's thread is free right after it; never waited for long.
+                let timer;
+                await Promise.race([
+                    Promise.resolve(brain.netSkills?.() ?? []).then((l) => loop.netSkillsAwake(folders, l)).catch(() => undefined),
+                    new Promise((r) => { timer = setTimeout(r, 300); }),
+                ]);
+                clearTimeout(timer);
+                if (!predictNextOn() || !brain.predictNext)
+                    return;
+                void brain.predictNext(turn.state.openReply, { stale: () => loop.isStale(folders) })
+                    .then((r) => { const guess = r ? cleanGuess(r.text) : ""; if (guess) folders.write(GUESS_FILE, guess); })
+                    .catch(() => undefined);
             },
         },
     ];

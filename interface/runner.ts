@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { EncryptionManager } from './encryption.js';
 import { SystemAccess } from './system-access.js';
 import { MultiDesktopManager } from './multi-desktop.js';
-import type { NeuroclawLLM } from "../models && skills/llm.js";
+import { ONE_BRAIN_SILENT_REPLY, type NeuroclawLLM } from "../models && skills/llm.js";
 import type { NeuroPipeline, PipelineResult } from "../models && skills/core/pipeline.js";
 import type { PluginRegistry } from "../plugin_manager/registry.js";
 import { embedTranscript, formatTurn, type Speaker } from "../models && skills/core/neuro-lang.js";
@@ -14,8 +14,10 @@ import { loopLearner } from "./workbench/learnables.js";
 import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
-import { openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
-import { setToolZipRedactor } from "../models && skills/core/tool-zip.js";
+import { cleanAppLines, openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
+import { pluginOf, setToolZipRedactor } from "../models && skills/core/tool-zip.js";
+import { REPLY_FILE, inTurn, sharedBunLoop, type BunTurn } from "../models && skills/core/bun-loop.js";
+import { personWaiting } from "../models && skills/core/ai-lane.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
 import { redactSecrets } from "./workbench/passwords.js";
@@ -51,7 +53,28 @@ export interface EngineTurn {
   split?: SplitWish | null;
   /** Called when the reply came from several agents. */
   onSplit?: (r: SplitResult) => void;
+  /** Called with who really wrote the reply and which plugins and tools ran for it. */
+  onMade?: (made: TurnMade) => void;
+  /** Called with the turn's folders (core/bun-loop.ts) once the reply is in them. */
+  onFolders?: (turn: BunTurn) => void;
 }
+
+/** One plugin or tool that really ran for a reply: what went in and what came out, cut to MADE_TEXT_CHARS, saved passwords blanked. */
+export interface MadeCall { plugin: string; tool: string; ok: boolean; input: string; output: string }
+
+/**
+ * Who wrote a reply. `open-model`: the downloaded model (Kimi), its name in `model`. `plugin`: a tool plugin answered and no
+ * model wrote anything. `mesh`: OneBrain through the Zip Loop. `app`: a fixed sentence of the app's (nothing to say, out of
+ * time). `router`: auto route or the chooser answered.
+ */
+export interface TurnMade { writer: 'open-model' | 'plugin' | 'mesh' | 'app' | 'router'; model: string | null; calls: MadeCall[] }
+
+const MADE_TEXT_CHARS = 2000;
+const madeText = (v: unknown): string => {
+  let s: string;
+  try { s = typeof v === 'string' ? v : JSON.stringify(v ?? null) ?? ''; } catch { s = String(v); }
+  return redactSecrets(s).slice(0, MADE_TEXT_CHARS);
+};
 
 export class NeuroclawRunner extends EventEmitter {
   private llm: NeuroclawLLM;
@@ -153,7 +176,8 @@ export class NeuroclawRunner extends EventEmitter {
    */
   async generateText(prompt: string): Promise<string> {
     if (!this.running) await this.start();
-    return this.llm.generate(prompt, {});
+    // Its own thinking: folders of its own, forgotten when it is done, so nothing of it lands in a person's turn.
+    return inTurn(sharedBunLoop().open(false), () => this.llm.generate(prompt, {}));
   }
 
   async generate(
@@ -176,20 +200,45 @@ export class NeuroclawRunner extends EventEmitter {
     const parts = !!opts?.request?.trim();
     // What the tool harness did and where the chooser sent it are per turn: a turn must not show the last one's.
     this.llm.lastToolRun = null;
+    this.llm.lastOpenModelRun = null;
     this.lastRoute = null;
+    let split: SplitResult | null = null;
+    const turnOpts = opts?.onMade ? { ...opts, onSplit: (r: SplitResult) => { split = r; opts.onSplit?.(r); } } : opts;
     // Every step from here on is a loop plugin (interface/runner-plugins.ts): listen, THORNS, tool plugins, auto
     // route, chooser, brain, remember. `this.plugins` lists them, turns them on and off, and takes new ones.
-    const turn = await this.plugins.run({
+    // The whole turn runs in its own folders (core/bun-loop.ts): every command a step runs is written into them.
+    const folders = sharedBunLoop().open(personWaiting());
+    folders.asked = request;
+    folders.fill({ prompt: request, promptingSkills });
+    const turn = await inTurn(folders, () => this.plugins.run({
       prompt, request, parts,
-      memoryContext, promptingSkills, neurons, effort, questions, autoCall, opts,
+      memoryContext, promptingSkills, neurons, effort, questions, autoCall, opts: turnOpts,
       sendPrompt: parts ? request : prompt,
       sendEffort: effort,
       sendQuestions: questions,
       remember: true,
-    });
+    }));
     this.lastTrace = turn.trace;
     if (turn.answer === null) throw new Error('No runner plugin answered (runner.brain always does; was it replaced by one that does not?).');
+    folders.write(REPLY_FILE, cleanAppLines(turn.answer));
+    opts?.onFolders?.(folders);
+    opts?.onMade?.(this.whoMade(turn.answeredBy, turn.answer, request, split));
     return turn.answer;
+  }
+
+  /** Who wrote this turn's reply and what ran for it, read off what the steps left behind. Nothing here is guessed from the reply's words. */
+  private whoMade(answeredBy: string | null, answer: string, request: string, split: SplitResult | null): TurnMade {
+    if (answeredBy === 'runner.tool-plugins' || answeredBy === 'runner.ai-steps') {
+      const plugin = answeredBy === 'runner.ai-steps' ? 'ai-made' : this.pluginRegistry.explainLastRouting().handledBy ?? 'plugin';
+      return { writer: 'plugin', model: null, calls: [{ plugin, tool: 'message', ok: true, input: madeText(request), output: madeText(answer) }] };
+    }
+    if (answeredBy === 'runner.auto-route' || answeredBy === 'runner.chooser') return { writer: 'router', model: null, calls: [] };
+    if (answeredBy !== 'runner.brain') return { writer: 'plugin', model: null, calls: [] };
+    const tools = this.llm.lastToolRun;
+    const calls = (tools?.steps ?? []).map((st): MadeCall => ({ ...pluginOf(st.tool, st.arguments), ok: st.ok, input: madeText(st.arguments), output: madeText(st.result) }));
+    const run = this.llm.lastOpenModelRun;
+    if (tools || split || run?.text.trim()) return { writer: 'open-model', model: run?.model ?? openBrain().getStatus().model ?? null, calls };
+    return { writer: run || answer.startsWith(ONE_BRAIN_SILENT_REPLY) ? 'app' : 'mesh', model: null, calls };
   }
 
   /**

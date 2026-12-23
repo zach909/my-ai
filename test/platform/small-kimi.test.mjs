@@ -917,7 +917,7 @@ test('several AIs writing at once on one Kimi write exactly what each writes alo
   }
 });
 
-test('the Neurons dial shrinks the running Kimi by time: fewer islands a piece, then whole again (pace.ts)', async () => {
+test('a time limit shrinks the running Kimi: fewer islands a piece, then whole again (pace.ts)', async () => {
   const dir = path.join(work, 'q8');
   const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
   try {
@@ -948,6 +948,14 @@ test('the Neurons dial shrinks the running Kimi by time: fewer islands a piece, 
     const again = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1 });
     assert.equal(again.text, whole.text);
     assert.equal(again.pace.islandsAvg, 2);
+    // a time limit already past: it stops at once (the caller's shouldStop ends it at the limit) and says so
+    const due = Date.now() - 1;
+    const late = model.generate(ids, { maxTokens: 50, temperature: 0, seed: 1, deadlineAt: () => due, shouldStop: () => Date.now() >= due });
+    assert.equal(late.newTokens, 0);
+    assert.equal(late.pace.cutAtLimit, true);
+    // a roomy limit: the whole reply, the same words
+    const roomy = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1, deadlineAt: () => Date.now() + 600000 });
+    assert.equal(roomy.text, whole.text);
   } finally { model.close(); }
 });
 
@@ -1049,6 +1057,41 @@ test('Kimi keeps its state after reading the instructions: a new chat and a rest
   }
 });
 
+test('chats that share a start read it once: the longest of what still matches and the kept instructions, with a memory too', async () => {
+  for (const kind of ['q8', 'linear']) {
+    const dir = path.join(work, kind);
+    rmSync(path.join(dir, 'openings'), { recursive: true, force: true });
+    const m = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    const say = (q, max = 6) => m.generate(q, { maxTokens: max, temperature: 0 });
+    const chat = (system, text) => kimiLinearChatIds(m.pieces, [{ role: 'system', content: system }, { role: 'user', content: text }]);
+    const shared = (x, y) => { let n = 0; while (n < x.length && x[n] === y[n]) n++; return n; };
+    const one = chat('be kind and short in the answer', 'the inner one and the other: do the first part');
+    const two = chat('be kind and short in the answer', 'the inner one and the other: now the second');
+    const elsewhere = chat('be long and dry', 'the inner one');
+    const opening = one.indexOf(m.pieces.idOf('<|im_middle|>'), one.indexOf(m.pieces.idOf('<|im_end|>'))) + 1;
+    const start = shared(one, two);
+    assert.ok(start > opening && shared(one, elsewhere) < opening, 'the chats share what this test needs');
+    try {
+      for (const memory of [[], [17, 44, 102, 8]]) {
+        process.env.NEUROCLAW_KIMI_OPENINGS = 'off';
+        const want = [one, two].map((q) => { m.setMemory(memory); return say(q).text; });
+        delete process.env.NEUROCLAW_KIMI_OPENINGS;
+        m.setMemory(memory);
+        assert.equal(say(one).reusedTokens, 0);
+        // two agents of one split chat: a model of MLA layers keeps all they share, a running state (KDA) goes back to the instructions
+        const second = say(two);
+        assert.equal(second.reusedTokens, kind === 'q8' ? start : opening);
+        assert.equal(second.text, want[1]);
+        // after a chat with other instructions, the kept ones are used and not only the few pieces that match
+        say(elsewhere);
+        const back = say(one);
+        assert.equal(back.reusedTokens, opening);
+        assert.equal(back.text, want[0]);
+      }
+    } finally { delete process.env.NEUROCLAW_KIMI_OPENINGS; m.close(); }
+  }
+});
+
 test('a reply told to stop stops while it is still reading the message, and the next one is clean', async () => {
   const m = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
   try {
@@ -1059,4 +1102,27 @@ test('a reply told to stop stops while it is still reading the message, and the 
     assert.equal(r.newTokens, 0, 'stopped before its first word');
     assert.equal(m.generate(ids, { maxTokens: 5, temperature: 0 }).text, want);
   } finally { m.close(); }
+});
+
+test('looking ahead for the next message costs only its own words and leaves the chat exactly as it was, on both model kinds', async () => {
+  for (const kind of ['q8', 'linear']) {
+    rmSync(path.join(work, kind, 'openings'), { recursive: true, force: true });
+    const m = new KimiLinearModel(path.join(work, kind), { threads: 1, cacheMB: 0 });
+    const plain = new KimiLinearModel(path.join(work, kind), { threads: 1, cacheMB: 0 });
+    try {
+      const o = { maxTokens: 6, temperature: 0 };
+      const talk = kimiLinearChatIds(m.pieces, [{ role: 'user', content: 'the inner one' }]);
+      assert.equal(m.generate(talk, o).text, plain.generate(talk, o).text);
+      const pieces = m.heldPieces;
+      const guess = m.lookAhead(o);
+      assert.ok(guess.reusedTokens >= pieces - 1, `${kind}: the chat was read again (${guess.reusedTokens} of ${pieces})`);
+      assert.equal(m.heldPieces, pieces);
+      // What was said, the reply as it is held, and a new message: the same as if nobody had looked ahead.
+      const more = [...m.cached, m.pieces.idOf('<|im_end|>'), m.pieces.idOf('<|im_user|>'), ...m.pieces.encode('user'), m.pieces.idOf('<|im_middle|>'), ...m.pieces.encode('another')];
+      const a = m.generate(more, o), b = plain.generate(more, o);
+      assert.equal(a.reusedTokens, b.reusedTokens, `${kind}: as much is reused as without it`);
+      assert.equal(a.text, b.text);
+      assert.deepEqual(Array.from(m.logitsAfter(more)), Array.from(plain.logitsAfter(more)));
+    } finally { m.close(); plain.close(); }
+  }
 });

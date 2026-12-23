@@ -7,14 +7,15 @@ import { NeuroclawLLM, ONE_BRAIN_SILENT_REPLY } from "../models && skills/llm.js
 import { NeuroPipeline } from "../models && skills/core/pipeline.js";
 import { publishGraftedNetSkills } from "../models && skills/core/net-skill-store.js";
 import { PluginRegistry } from "../plugin_manager/registry.js";
-import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 import { NeuroclawRunner } from "../interface/runner.js";
+import { PluginHub } from "../plugin_manager/kinds.js";
+import { systemParts } from "./system-parts.js";
 import { WebServer } from "../interface/web-server.js";
 import { CLI } from "../interface/cli.js";
 import { AlignmentVeto } from "../models && skills/core/alignment-veto.js";
 import { ZipIOSystem, PromptMeshFeed } from "../models && skills/core/zip-io.js";
 import { ContinuousLearner } from "../models && skills/core/continuous-learning.js";
-import { SharedMeshSync, DEFAULT_SYNC_INTERVAL_MS } from "../models && skills/core/shared-mesh-sync.js";
+import { SharedMeshSync } from "../models && skills/core/shared-mesh-sync.js";
 import { sharedToolGate } from "../models && skills/core/tool-safety.js";
 import { sharedBrainOpen } from "../models && skills/core/user-context.js";
 import { MeshAgentLearner, type AgentLearner } from "../models && skills/core/hive-learning.js";
@@ -54,8 +55,8 @@ import { CuriosityDrive, factsAbout } from "../models && skills/core/curiosity.j
 import { Researcher, type Investigation, type InvestigateOptions } from "../models && skills/core/researcher.js";
 import { TaskSkills, isLearnTaskRequest, howToTask, learnReply, methodReply, type LearnTaskOptions, type TaskSkillReport } from "../models && skills/core/task-skill.js";
 import { MemoryFolders } from "../models && skills/core/memory-folders.js";
-import { installPromptingSkill, uninstallPromptingSkill, publishPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
-import { localEvidence, localIsEnough, researchChain, setResearchRunner, type ChainDeps } from "../models && skills/core/research-chain.js";
+import { installPromptingSkill, uninstallPromptingSkill } from "../models && skills/core/prompting-skill-store.js";
+import { localEvidence, localIsEnough } from "../models && skills/core/research-chain.js";
 import { listCatalog, STORE_KINDS } from "../models && skills/core/store.js";
 import { listWikiPages, readWikiPage } from "../models && skills/core/wiki-store.js";
 import { Referee, Quarantine, type EvidenceSource, type HeldClaim } from "../models && skills/core/referee.js";
@@ -77,15 +78,6 @@ import { PerformanceMonitor, ComponentMetrics, SystemHealth } from "../models &&
 // Plugins & skills — the whole extension catalog is instantiated through the
 // shared factory so every entry in `pluginExtensions` gets a real
 // implementation, not just a hand-picked subset.
-import { CallHistoryPlugin } from "../plugins/call-history.js";
-import { PhoneCallsPlugin } from "../plugins/phone-calls.js";
-import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
-import { LinuxPermissionToolsPlugin } from "../plugins/linux-permission-plugin.js";
-import { rootAccessRequest, manageService, helperStatus, loadBrokerSettings, runAdminCommand } from "../models && skills/core/linux-privilege-broker.js";
-import { flatpakPermissionsAdapter, loadSandboxFile } from "../models && skills/core/linux-sandbox-store.js";
-import { linuxSandboxEnabled, parseSandboxFlags } from "../plugins/linux-sandbox.js";
-import { ACCESS_INSPECTION_PERMISSIONS, accessInspectionAdapters, processCapabilities } from "../models && skills/core/linux-access-inspect.js";
-import type { SkillDefinition } from "../plugin_manager/types.js";
 import { embedText } from "../models && skills/core/neuro-lang.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
 import { ToolNeuronLayer } from "../models && skills/core/tool-neurons.js";
@@ -229,6 +221,8 @@ function tryExactArithmetic(text: string): string | null {
 }
 
 export class NeuroclawSystem {
+  /** Every part below, as a plugin (kind "core"). */
+  readonly parts = new PluginHub();
   llm: NeuroclawLLM;
   pipeline: NeuroPipeline;
   pluginRegistry: PluginRegistry;
@@ -324,11 +318,11 @@ export class NeuroclawSystem {
    * The independent check on what is true (referee.ts). Everything taught through learn() and everything curiosity
    * reads off the web is judged here first; claims it cannot confirm wait on the quarantine shelf.
    */
-  readonly referee: Referee;
+  referee: Referee;
   readonly quarantine = new Quarantine();
   predictor: PredictionEngine;
   /** How well each net skill has predicted before, and which are switched off for it. Shared by every router below. */
-  readonly skillLedger: SkillAccuracyLedger;
+  skillLedger: SkillAccuracyLedger;
   discovery: DiscoveryEngine;
   /** The standing drive to find out what it does not know (curiosity.ts): wonders, explores, checks it learned, wonders more. */
   curiosity: CuriosityDrive;
@@ -344,7 +338,7 @@ export class NeuroclawSystem {
   performance: PerformanceMonitor;
 
   private initialized = false;
-  private contextCapacityGB: number;
+  contextCapacityGB: number;
   private chatGroup: ChatGroup | null = null;
   /**
    * The time budget the hive's thinking runs under, when a caller set one (collaborate()). Every hive agent's mind
@@ -356,7 +350,7 @@ export class NeuroclawSystem {
   /** Real per-component call/error counts feeding `trackCall()`'s live throughput and error-rate measurements. */
   private componentCallStats = new Map<string, { calls: number; errors: number; firstCallAt: number }>();
   /** Which hive agent handled each subproblem in the current solve() call, so its outcome can reward/demote that agent (§8/§12). */
-  private lastDelegations = new Map<string, string>();
+  lastDelegations = new Map<string, string>();
   /**
    * ASI §2: "maintain a record of its reasoning state so that it can
    * understand what it has already attempted" — ReasoningEngine.reason()
@@ -379,275 +373,13 @@ export class NeuroclawSystem {
    * concurrent instance sharing the same default path), the same
    * shared-state pollution this project has otherwise been careful to avoid.
    */
-  private readonly zipPersistDir: string | null;
+  readonly zipPersistDir: string | null;
 
   constructor(config?: { maxContextGB?: number; persistDir?: string }) {
     this.contextCapacityGB = config?.maxContextGB || 200000;
     this.zipPersistDir = config?.persistDir ?? null;
-    // Section 1.10/§7: NeuroPipeline owns a second, independent ZipIOSystem
-    // for its own run() ingest/emit (see restorePersistedState() below) —
-    // give it the same opt-in persistence this.zipIO gets, under a distinct
-    // subdirectory so the two instances' checkpoint files (input-loop.json/
-    // output-loop.json) never collide with each other.
-    this.pipeline = new NeuroPipeline({
-      zipPersistDir: this.zipPersistDir ? join(this.zipPersistDir, "pipeline") : undefined,
-    });
-    // "onebrain delete backup llm": built (and thus forced to construct its
-    // real HyperDimensionalEngine) BEFORE this.llm, and that same engine is
-    // handed straight into NeuroclawLLM below -- see UnifiedBrainConfig's
-    // hyperEngine doc comment. Before this, this.llm built its own private
-    // engine and this.pipeline built a second, unrelated one: the engine
-    // that actually answers a chat reply (processQuery -> runner.generate ->
-    // this.llm) was never the one the Zip Loop doorway, continuous learning,
-    // and every net skill graft below (all of which reach the mesh only
-    // through this.pipeline) were reading and training. ensureBrain(), not
-    // the lazy default: the whole point is that this.llm's engine must be
-    // real and already built, not a stand-in constructed only on first run().
-    const sharedEngine = this.pipeline.ensureBrain();
-    this.llm = new NeuroclawLLM({}, sharedEngine);
-    // ONE brain, not one per subsystem. PluginRegistry defaults to building
-    // its own MixtureOfExperts (and therefore its own NeuronMesh), which left
-    // every plugin's neurons wired all-to-all among *themselves* but severed
-    // from the language brain's neurons -- two disconnected networks in one
-    // agent. Handing it a skill mesh backed by UnifiedBrain's own mesh puts plugin
-    // neurons in the same all-to-all mesh as everything else, so a plugin
-    // firing genuinely propagates into the rest of the network.
-    this.pluginRegistry = new PluginRegistry(new NetSkillMesh(2, this.llm.mesh));
-    // Risky tools (terminal, email, files, camera, ...) ask first instead of just going.
-    this.pluginRegistry.setGate(sharedToolGate());
-    // One ledger for all three routers (the language brain's, the pipeline's
-    // and the plugin registry's), so a skill switched off for predicting badly
-    // is off everywhere, and what was learned survives a restart.
-    this.skillLedger = new SkillAccuracyLedger();
-    this.skillLedger.persistTo(
-      process.env.NEUROCLAW_SKILL_ACCURACY_FILE ?? join(process.cwd(), "extension-builder", "net-skill-accuracy.json"),
-    );
-    this.llm.skillRouter.setLedger(this.skillLedger);
-    this.pluginRegistry.getSkillMesh().getRouter().setLedger(this.skillLedger);
-    this.pipeline.setSkillLedger(this.skillLedger);
-    this.veto = new AlignmentVeto();
-    this.zipIO = new ZipIOSystem(this.contextCapacityGB, this.zipPersistDir ?? undefined);
-    // A doorway is made per feed rather than held: the pipeline builds its
-    // engine lazily, and addNeurons() can grow the mesh underneath us, so a
-    // doorway cached at construction would point at an engine that no longer
-    // exists.
-    this.promptFeed = new PromptMeshFeed(() => this.zipDoorway());
-    // Shares promptFeed's own DoorwayLock rather than a fresh one: this and
-    // promptFeed are the two callers that drive the SAME engine's doorway,
-    // and a lock only each one holds separately would not stop them from
-    // running at the same time as each other.
-    this.continuousLearner = new ContinuousLearner(this.promptFeed.lock());
-    // Every other doorway shares that same lock: they all drive the one engine.
-    this.doorways = new DoorwayRegistry(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
-    // Lanes drive the same engine too, so they share the same lock.
-    this.ports = new PortLanes(() => this.pipeline.getHyperEngine() ?? null, this.promptFeed.lock());
-    // The two the avatar uses (interface/avatar.ts). Sound goes in and comes out as the
-    // raw bytes it is; pictures the mesh makes come out as raw pixels. Nothing is transcribed.
-    this.doorways.declare({ name: "voice", kind: "audio", direction: "both", source: "avatar" });
-    this.doorways.declare({ name: "face", kind: "image", direction: "out", source: "avatar" });
-    this.contextReplay = new ReplayStore(
-      process.env.NEUROCLAW_CONTEXT_REPLAY_FILE ?? join(process.cwd(), "extension-builder", "context-replay.json"),
-    );
-    // The mesh's learning, kept across restarts and (opt-in,
-    // NEUROCLAW_SHARED_LEARNING=1) shared with other installs as weight
-    // changes -- see shared-mesh-sync.ts. Booted here, before anything grafts
-    // neurons in, so every install starts from the same committed base.
-    this.sharedMesh = new SharedMeshSync(() => this.pipeline.getHyperEngine(), this.promptFeed.lock(), { root: process.cwd() });
-    if (process.env.NEUROCLAW_SHARED_MESH !== "0" && !process.env.VITEST) {
-      this.sharedMesh.boot();
-      const interval = Number(process.env.NEUROCLAW_SHARED_LEARNING_INTERVAL_MS) || DEFAULT_SYNC_INTERVAL_MS;
-      (setInterval(() => void this.sharedMesh.tick(), interval) as { unref?: () => void }).unref?.();
-    }
-    this.empathy = new EmpathyEngine();
-    this.runner = new NeuroclawRunner(this.llm, this.pipeline, this.pluginRegistry);
-    // Hive Mind (Section 13): each agent's mind is the real neural runner, so
-    // multi-agent collaboration runs through the same pipeline as a single query.
-    this.hive = new HiveMind({ defaultThink: (prompt) => this.hiveGenerate(prompt) });
-    // Long-term memory (Section 7): a persistent, relevance-retrievable store,
-    // complementary to the ZipIO working-context buffer.
-    this.memory = new LongTermMemory();
-    // Plan tracker (Section 10): structured objective/step record that keeps
-    // autonomous execution aligned and prevents repeating completed steps.
-    this.plan = new PlanTracker();
-    // Self-healer (Section 24): component registry with testable detect →
-    // repair → revert-to-known-good → report recovery.
-    this.healer = new SelfHealer();
-    // Context compressor (Section 7): semantic (not just byte-level) compaction
-    // of long conversation context into a salient summary.
-    this.compressor = new ContextCompressor();
-    // Capability router (Section 6): decides which high-level capability a
-    // query activates (recall / summarize / heal / generate).
-    this.router = new IntentRouter();
-    // Prompting skill (Section 10): understands/improves prompts and records
-    // the resulting goal onto the shared PlanTracker (Section 24) -- reuses
-    // router/plan/empathy above rather than keeping a parallel private state.
-    this.prompting = new PromptingSkill(this.router, this.plan, this.empathy);
-    this.promptLibrary = new PromptLibrary();
-    // Working memory (Section 3): task-scoped scratch state (inputs, active
-    // reasoning, temporary calculations, intermediate results). Goal/
-    // constraints/plan are never duplicated here -- always read through to
-    // this.plan, the single source of truth Section 24 owns.
-    this.workingMemory = new WorkingMemory(this.plan);
-
-    // AGI / ASI capability layer. These are wired together — the reasoner draws
-    // available info from memory, avoids known mistakes, delegates subproblems
-    // to the hive, and reads competence from the self-model — so intelligence
-    // emerges from their interaction (ASI §12), not from any one in isolation.
-    this.monitor = new SelfMonitor();
-    this.mistakes = new MistakeTracker();
-    this.actions = new ActionLog();
-    this.knowledge = new KnowledgeGraph();
-    // World model (Section 4): spec-aligned entity/causal/temporal vocabulary
-    // over the same KnowledgeGraph -- not a second, duplicate graph.
-    this.worldModel = new WorldModel(this.knowledge);
-    // Math engine (Section 13): deterministic verification of numeric
-    // reasoning steps, independent of neural prediction.
-    this.math = new MathEngine();
-    // Critic (Section 23): independently reviews a claim rather than trusting
-    // the reasoner's own `verified` flag as the only check -- reuses the same
-    // KnowledgeGraph/MathEngine/MistakeTracker instances above instead of
-    // duplicating their logic.
-    this.critic = new Critic({ knowledge: this.knowledge, math: this.math, mistakes: this.mistakes });
-    // Skill library: search/load skills SkillMakerExtension has already
-    // written to disk (generated/skills + skills-wiki), so a skill one
-    // instance built is discoverable and loadable by another instead of
-    // being recreated from scratch.
-    this.skillLibrary = new SkillLibrary();
-    this.pluginLibrary = new PluginLibrary();
-    this.transfer = new KnowledgeTransfer();
-    this.selfModel = new SelfModel();
-    this.improvement = new SelfImprovement();
-    // The reasoner has no forced stages (see reasoning-engine.ts and train.md):
-    // it recalls what memory holds and hands the problem to the hive, with the
-    // neural runner as the fallback when no hive agent matches.
-    this.reasoner = new ReasoningEngine({
-      recall: (q) => this.memory.retrieve(q, { topK: 5 }).map(h => h.item.content),
-      solveSub: async (sub) => {
-        this.ensureDefaultTeam();
-        // §16/§23 default-deny: only enforce a capability requirement for
-        // domains that actually have one among the default team's granted
-        // capabilities — see domainToCapability().
-        const requireCapability = domainToCapability(classifyDomain(sub));
-        const routed = await this.hive.delegate(sub, requireCapability ? { requireCapability } : undefined);
-        if (routed) {
-          this.lastDelegations.set(sub, routed.agent.id);
-          // ASI §8/§13: publish the result to the shared blackboard so other
-          // agents can see what was already produced.
-          routed.agent.share(sub, routed.output);
-        }
-        return routed ? routed.output : this.runner.generate(sub);
-      },
-    });
-    // Autonomous learning (ASI §3): decides store/update/conflict-preserve/
-    // recommend-skill/recommend-extension for new information, on the same
-    // knowledge graph the reasoner and solve() read from.
-    this.learner = new AutonomousLearner(this.knowledge);
-    // The referee's outside evidence is the owner's SearXNG, and only when the owner turned the referee's web
-    // check on: a claim is sent to that search service as a query, so it is off by default. Its other witness is
-    // what the AI already holds (half a vote, never enough alone).
-    const refereeSources: EvidenceSource[] = [];
-    if (process.env.NEUROCLAW_REFEREE_WEB === "1") {
-      refereeSources.push(async (claim) => (await searxngSearch(claim, 6))
-        .map(h => ({ origin: h.url, text: `${h.title}. ${h.snippet}`, kind: "web" as const })));
-    }
-    this.referee = new Referee({ knowledge: this.knowledge, math: this.math, mistakes: this.mistakes, sources: refereeSources });
-    // Prediction & simulation (ASI §10): predict-before-act / compare-after,
-    // wired into processQuery below and feeding SelfMonitor as a learning signal.
-    this.predictor = new PredictionEngine();
-    // Scientific & creative discovery (ASI §11): hypothesis generation/testing
-    // and creative concept combination over the same knowledge graph.
-    this.discovery = new DiscoveryEngine(this.knowledge);
-    // Curiosity: nothing above learns unless it is handed something. This is
-    // the part that goes and looks. It explores through the same learner as
-    // every other fact, only ever READS (memory, and the owner's own SearXNG if
-    // NEUROCLAW_CURIOSITY_WEB=1), and each topic first passes the veto.
-    this.curiosity = new CuriosityDrive(this.knowledge, this.learner, {
-      explore: (topic) => this.curiosityExplore(topic),
-      allow: (topic) => {
-        const verdict = this.veto.evaluate({
-          id: `curiosity:${Date.now()}`,
-          name: `look into ${topic}`,
-          capabilities: [process.env.NEUROCLAW_CURIOSITY_WEB === "1" ? "network-read" : "memory-read"],
-          reversible: true,
-          externalEffect: false,
-        });
-        // Nobody is there to confirm anything, so "needs confirmation" means no.
-        return verdict.allowed && !verdict.requiresConfirmation;
-      },
-    });
-    // The researcher: curiosity says what to find out, this finds it out with a method. It reads only (memory, the
-    // knowledge graph, and the owner's SearXNG when a run is allowed the web), learns only what held up on held-out
-    // evidence and only when the run may learn, and passes the same veto as curiosity before it starts.
-    this.researcher = new Researcher({
-      gather: (query, { web }) => this.researchGather(query, web),
-      knowledge: this.knowledge,
-      math: this.math,
-      learn: (statement, reliability) => this.learn(statement, { reliability }),
-      wonder: (topic, source, strength) => this.curiosity.wonder(topic, source, strength),
-      allow: (question) => {
-        const verdict = this.veto.evaluate({
-          id: `research:${Date.now()}`,
-          name: `investigate ${question.slice(0, 80)}`,
-          capabilities: ["network-read"],
-          reversible: true,
-          externalEffect: false,
-        });
-        return verdict.allowed && !verdict.requiresConfirmation;
-      },
-    });
-    if (!process.env.VITEST) this.restoreResearcher();
-    // The research skill (open-model/research-skill.ts, NEUROCLAW_RESEARCH_SKILL=on): when Kimi's research neuron opens
-    // on a question, this researcher looks it up (memory, and the owner's SearXNG) before Kimi answers. Nothing learned.
-    // It chains the AI's own tools (research-chain.ts): a skill it already has, else learn the task (report + skill),
-    // else investigate; the Store and wiki are read before the internet.
-    const chainDeps: ChainDeps = {
-      skillFor: (m) => this.taskSkills.match(m),
-      learnTask: (task) => this.taskSkills.learn(task, { web: true }),
-      investigate: async (q) => (await this.investigate(q, { web: true, learn: false, askedBy: "person" }))?.investigation ?? null,
-      getInvestigation: (id) => this.researcher.get(id) ?? null,
-      publish: (r) => publishPromptingSkill({
-        name: r.skill!.name, category: "perception", title: `How to ${r.task}`.slice(0, 200),
-        description: `Learned by researching "${r.task}". ${r.steps.map((st, i) => `${i + 1}) ${st.text}`).join(" ")}`.slice(0, 2000),
-        author: "neuroclaw (task research)", when: r.skill!.when, priority: 5, source: "topics", query: "{goal}",
-      }),
-    };
-    this.llm.setResearchHook?.((question) => researchChain(question, chainDeps));
-    // The same chain as the agent harness's "research" tool, for Kimi to call mid-task.
-    setResearchRunner((question) => researchChain(question, chainDeps));
-    if (!process.env.VITEST) {
-      // The referee's shelf is kept on disk, so a claim held for checking survives a restart, and it is judged
-      // again on a timer: what has since been corroborated is learned, what is now refuted is dropped.
-      this.restoreQuarantine();
-      this.quarantine.onChange = () => this.saveQuarantine();
-      const recheckEvery = Number(process.env.NEUROCLAW_REFEREE_RECHECK_MS ?? 60 * 60_000);
-      if (recheckEvery > 0) (setInterval(() => void this.releaseHeldClaims().catch(() => 0), recheckEvery) as { unref?: () => void }).unref?.();
-      this.restoreCuriosity();
-      if (process.env.NEUROCLAW_CURIOSITY !== "0") {
-        const every = Number(process.env.NEUROCLAW_CURIOSITY_INTERVAL_MS) || 5 * 60_000;
-        (setInterval(() => void this.curiosityTick(), every) as { unref?: () => void }).unref?.();
-      }
-    }
-
-    // Self-improvement framework Phase 1/3 (306-step plan): both classes were
-    // fully built and unit-tested (`test/core/system-tests.test.ts`) but never
-    // instantiated from `NeuroclawSystem` at all — SELF_IMPROVEMENT_PROGRESS.md
-    // itself lists "integrate new components into main pipeline" as the
-    // immediate next priority, never done. `registerArchitecture()` below maps
-    // the real subsystems this constructor just wired together; `trackCall()`
-    // (used by the public entry points) feeds genuine measured latency/CPU/
-    // memory/error data back into both, so bottleneck/waste/health reporting
-    // reflects real observed behavior instead of static registration alone.
-    this.architecture = new ArchitectureMapper();
-    this.performance = new PerformanceMonitor();
-    this.registerArchitecture();
-    // Map Maker: the map is always on. Map once now, then refresh in the
-    // background; the refresh does nothing when no call has been measured since
-    // the last one, so an idle app spends no CPU (and no battery) on it.
-    this.autoMapTick();
-    if (!process.env.VITEST && process.env.NEUROCLAW_AUTOMAP !== "0") {
-      const every = Number(process.env.NEUROCLAW_AUTOMAP_INTERVAL_MS) || 60_000;
-      (setInterval(() => this.autoMapTick(), every) as { unref?: () => void }).unref?.();
-    }
+    // Every part of the AI is a plugin: system-parts.ts, in order.
+    for (const part of systemParts("build")) { this.parts.register(part); part.build!(this); }
   }
 
   /** Calls measured when the map was last refreshed, and when (in memory only: no disk writes). */
@@ -692,7 +424,7 @@ export class NeuroclawSystem {
    * constructor wiring above (Steps 3-4) — not a fabricated or aspirational
    * map, the literal dependencies just constructed.
    */
-  private registerArchitecture(): void {
+  registerArchitecture(): void {
     const register = (id: string, name: string, type: ComponentType, dependencies: string[], inputs: string[], outputs: string[]) => {
       this.architecture.registerComponent({ id, name, type, description: name, dependencies, dependents: [], inputs, outputs });
     };
@@ -825,7 +557,7 @@ export class NeuroclawSystem {
    * and every tick of an all-to-all mesh grows with the square of its size.
    * NEUROCLAW_TOOL_NEURONS=0 leaves them out.
    */
-  private attachToolNeurons(): void {
+  attachToolNeurons(): void {
     if (this.toolNeurons || process.env.NEUROCLAW_TOOL_NEURONS === "0") return;
     try {
       const layer = new ToolNeuronLayer(this.pipeline.ensureBrain(), {
@@ -853,199 +585,7 @@ export class NeuroclawSystem {
     if (this.initialized) return;
 
     console.log("Initializing Neuroclaw core subsystems...");
-    await this.pluginRegistry.bootstrap();
-
-    // Register a real implementation for every extension in the catalog.
-    // Skill-type experts (coding, image, video, game, universal-language)
-    // also get a SkillDefinition so they register as net-skill regions in the mesh.
-    for (const [key, def] of Object.entries(pluginExtensions)) {
-      const skillDef: SkillDefinition | undefined =
-        def.type === "skill-expert"
-          ? {
-              id: def.id,
-              name: def.name,
-              description: `${def.name} net skill`,
-              expertIndex: this.pluginRegistry.getSkillCount(),
-              specialization: def.capabilities[0] ?? def.id,
-              selfAuthored: false,
-            }
-          : undefined;
-      try {
-        const instance = createPluginInstance(def.name, def, skillDef, this.pluginRegistry.getSkillMesh().getMesh());
-        this.pluginRegistry.register(def, instance);
-        if (skillDef) this.pluginRegistry.registerSkill(skillDef, def.id);
-      } catch (e) {
-        console.warn(`Failed to instantiate extension "${key}":`, e);
-      }
-    }
-
-    this.attachToolNeurons();
-
-    // Wire dependencies
-    const callHistoryInstance = this.pluginRegistry.getPluginInstance("call-history") as CallHistoryPlugin | undefined;
-    const phoneCallsInstance = this.pluginRegistry.getPluginInstance("phone-calls") as PhoneCallsPlugin | undefined;
-    if (callHistoryInstance && phoneCallsInstance) {
-      callHistoryInstance.setSource(phoneCallsInstance);
-    }
-
-    // Give the Linux permission tools their real host: a grant store the user
-    // controls in Settings, and native adapters that only run through pkexec
-    // (the OS's own authentication prompt -- see models && skills/core/
-    // linux-privilege-broker.ts). Without this, every one of those tools fails
-    // closed with "host is not configured"; most still do, honestly, because
-    // only the systemd-service actions have a real adapter behind them.
-    const linuxPermissionTools = this.pluginRegistry.getPluginInstance("linux-permission-tools") as LinuxPermissionToolsPlugin | undefined;
-    if (linuxPermissionTools) {
-      // Flatpak-style sandbox (plugins/linux-sandbox.ts), off by default:
-      // NEUROCLAW_LINUX_SANDBOX=1 checks every call against the extension's
-      // sandbox in linux-sandbox.json and lets the AI read (never widen) it
-      // through linux_flatpak_permissions. The person changes it with
-      // `node scripts/linux-sandbox.mjs`.
-      const sandboxOn = linuxSandboxEnabled();
-      const flatpakAdapter = flatpakPermissionsAdapter();
-      const sandboxState = sandboxOn ? loadSandboxFile() : null;
-      for (const problem of sandboxState?.problems ?? []) console.warn(`[linux-sandbox] ${problem}`);
-      // NeuroClaw needs no special rights: say so loudly if it was started as root, SUID, or with capabilities.
-      if (sandboxOn && process.platform === "linux") {
-        try {
-          const own = processCapabilities();
-          if (own.realUid !== own.effectiveUid) console.warn(`[linux-sandbox] Running with another user's rights (real uid ${own.realUid}, effective ${own.effectiveUid}). NeuroClaw must never be SUID.`);
-          if (own.effective.length) console.warn(`[linux-sandbox] Running with ${own.effective.length} capabilities (${own.effective.slice(0, 4).join(", ")}${own.effective.length > 4 ? ", ..." : ""}). Run it as your own user; it needs none.`);
-        } catch { /* no /proc: nothing to say */ }
-      }
-      linuxPermissionTools.configure({
-        isGranted: (_extensionId, permission) => {
-          if (!loadBrokerSettings().enabled) return false;
-          if (permission === "linux-root-access-request" || permission === "linux-polkit-elevation" || permission === "linux-sudo-admin" || permission === "linux-privileged-helper-manage") return true;
-          if (permission === "linux-flatpak-permissions") return sandboxOn;
-          // Looking at Linux access control (modes, ACLs, attributes, capabilities, SELinux/AppArmor)
-          // is read-only and comes with the same switch; file paths still need the sandbox's filesystem grant.
-          if (ACCESS_INSPECTION_PERMISSIONS.includes(permission)) return sandboxOn;
-          return false;
-        },
-        sandbox: sandboxOn ? {
-          // Read fresh on each call so a change made with the script applies without a restart.
-          permissionsFor: (extensionId) => {
-            const flags = loadSandboxFile().extensions[extensionId];
-            return flags ? parseSandboxFlags(flags) : null;
-          },
-          get portals() { return loadSandboxFile().portals; },
-          // No portal dialog exists yet: an unanswered portal is refused for
-          // this call, and the refusal says how to allow it.
-          askPortal: async (appId, portal) => {
-            console.warn(`[linux-sandbox] ${appId} asked for portal:${portal}; allow it with: node scripts/linux-sandbox.mjs allow-portal ${appId} ${portal}`);
-            return "deny-once";
-          },
-        } : undefined,
-        // pkexec shows its own authentication dialog for every call these
-        // adapters make; that dialog IS the approval. Nothing here collects
-        // a password or widens access beyond what the adapter itself does.
-        requestApproval: async () => true,
-        adapters: {
-          ...(sandboxOn ? accessInspectionAdapters() : {}),
-          "linux-root-access-request": async (args) => rootAccessRequest(String(args.operation ?? ""), String(args.target ?? "")),
-          "linux-polkit-elevation": async (args) => manageService(String(args.action ?? "status"), String(args.target ?? "")),
-          // "run": one administrator command the person allowed in Settings > Access, after the OS asks
-          // them for their password (pkexec, or sudo -A with their askpass). Anything else: a systemd unit.
-          "linux-sudo-admin": async (args) => String(args.action ?? "") === "run"
-            ? runAdminCommand(String(args.target ?? ""))
-            : manageService(String(args.action ?? "status"), String(args.target ?? "")),
-          "linux-privileged-helper-manage": async (args) => {
-            const action = String(args.action ?? "status");
-            if (action !== "status") return { ok: false, error: `"${action}" is not implemented. This app does not install, update, or remove a privileged helper automatically -- add the service you need to the allowlist in Settings > Access instead.` };
-            return helperStatus();
-          },
-          "linux-flatpak-permissions": async (args) => {
-            // The AI may look, never widen its own sandbox: changes come from the person.
-            const action = String(args.action ?? "reference");
-            if (!["reference", "check", "show", "portals"].includes(action)) {
-              return { ok: false, error: `"${action}" changes permissions, which only the person can do: node scripts/linux-sandbox.mjs ${action} <id> <flags...>` };
-            }
-            return flatpakAdapter(args);
-          },
-        },
-      });
-    }
-
-    // Activate all plugins
-    console.log("Activating registered extensions & net skills...");
-    for (const id of Object.keys(pluginExtensions)) {
-      try {
-        await this.pluginRegistry.activate(id);
-      } catch (e) {
-        console.warn(`Failed to activate plugin "${id}":`, e);
-      }
-    }
-
-    // Self-healing (Section 24): register recoverable components with real
-    // health checks. The plugin registry can be re-activated if it goes dark;
-    // the hive's trust budget invariant is monitored. Capture a known-good
-    // baseline for revert-to-known-good.
-    this.healer.register({
-      name: "plugin-registry",
-      // ASI §24: PluginRegistry.healthCheck() -- which calls each active
-      // plugin's own onHealthCheck() (every plugin has a real one; the
-      // BasePlugin default reports whether it's still active, and several
-      // plugins override it with a genuinely richer check) -- existed and
-      // was unit-tested but had no real call site anywhere. The check
-      // registered here used only a coarse proxy (activePlugins.length > 0),
-      // so a plugin that stayed "active" while actually unhealthy (its own
-      // onHealthCheck() failing) would never be detected or repaired.
-      check: async () => {
-        if (this.pluginRegistry.listActivePlugins().length === 0) return false;
-        const results = await this.pluginRegistry.healthCheck();
-        return Array.from(results.values()).every(ok => ok);
-      },
-      repair: async () => {
-        for (const id of Object.keys(pluginExtensions)) {
-          try { await this.pluginRegistry.activate(id); } catch { /* skip individual failures */ }
-        }
-      },
-    });
-    // ASI §24: this component had only a `check` -- no `repair`/`snapshot`/
-    // `restore` -- so `heal()`'s fallback tiers could never run for it:
-    // `snapshotAll()` below is a guaranteed no-op without a `snapshot` fn, and
-    // `heal()`'s restore branch only fires `if (c.restore && snapshots.has(name))`.
-    // A drifted trust budget was therefore guaranteed to be reported
-    // "unrecoverable" on first detection, with zero attempt at recovery, even
-    // though the fix already existed: `HiveMind.repairTrustInvariant()`
-    // rescales every agent back onto the fixed budget, and `HiveAgent.snapshot()`
-    // ({id, role, specialization, trust}) was fully implemented with no call
-    // sites anywhere. Wiring both closes the gap additively -- no existing
-    // behavior changes, `check` is untouched.
-    this.healer.register({
-      name: "hive-trust-invariant",
-      check: () => this.hive.list().length === 0 || Math.abs(this.hive.totalTrustValue() - 100) < 1e-3,
-      repair: () => this.hive.repairTrustInvariant(),
-      snapshot: () => this.hive.list().map(a => a.snapshot()),
-      restore: (snap: unknown) => {
-        for (const s of snap as Array<{ id: string; trust: number }>) {
-          const a = this.hive.get(s.id);
-          if (a) a.trust = s.trust;
-        }
-      },
-    });
-    this.healer.snapshotAll();
-
-    // Section 1.10 / §7: reload previously-checkpointed working context, so a
-    // caller that opted into durable ZipIO persistence (`config.persistDir`)
-    // actually gets it back across restarts, rather than `ZipIOSystem.restore()`
-    // existing and being periodically checkpointed *into* by `zipInput()` but
-    // never once read back by anything. No-ops safely if no checkpoint exists
-    // yet (first run) — `restore()` already catches a missing/unreadable file
-    // per loop. Gated on `zipPersistDir` rather than always running: with no
-    // explicit path, `ZipIOSystem`'s default is a fresh random temp file per
-    // instance, and restoring from that would just be a no-op anyway — this
-    // guard makes the intent explicit rather than relying on that side effect.
-    if (this.zipPersistDir) {
-      await this.zipIO.restore();
-      // NeuroPipeline's own, separate ZipIOSystem has the identical
-      // restore-on-startup gap: `restorePersistedState()` was built and
-      // documented ("call once after construction/reset and before the
-      // first run()") but nothing ever called it — found by checking every
-      // other subsystem for the same asymmetry just fixed above.
-      await this.pipeline.restorePersistedState();
-    }
+    for (const part of systemParts("start")) { if (!this.parts.get("core", part.id)) this.parts.register(part); await part.start!(this); }
 
     this.initialized = true;
     console.log("Neuroclaw subsystems initialized successfully");
@@ -1761,7 +1301,7 @@ export class NeuroclawSystem {
    * NOT corroborated across sources the way ResearchPlugin.conductResearch()
    * does, so a single page's claim is held as lightly as the learner holds it.
    */
-  private async curiosityExplore(topic: string): Promise<string[]> {
+  async curiosityExplore(topic: string): Promise<string[]> {
     const facts: string[] = [];
     for (const hit of this.memory.retrieve(topic, { topK: 5, minScore: 0.1 })) facts.push(...factsAbout(topic, hit.item.content));
     if (process.env.NEUROCLAW_CURIOSITY_WEB === "1") {
@@ -1814,7 +1354,7 @@ export class NeuroclawSystem {
     return process.env.NEUROCLAW_QUARANTINE_FILE ?? join(dataRoot(), "quarantine.json");
   }
 
-  private restoreQuarantine(): void {
+  restoreQuarantine(): void {
     try { this.quarantine.restore(JSON.parse(readFileSync(this.quarantineFile(), "utf8"))); } catch { /* first run, or unreadable: an empty shelf */ }
   }
 
@@ -1826,7 +1366,7 @@ export class NeuroclawSystem {
     return process.env.NEUROCLAW_CURIOSITY_FILE ?? join(dataRoot(), "curiosity.json");
   }
 
-  private restoreCuriosity(): void {
+  restoreCuriosity(): void {
     try { this.curiosity.restore(JSON.parse(readFileSync(this.curiosityFile(), "utf8"))); } catch { /* first run, or unreadable: start with a clean slate */ }
   }
 
@@ -1850,7 +1390,7 @@ export class NeuroclawSystem {
   }
 
   /** Where the researcher observes. Its own memory always; the owner's SearXNG only for a run allowed the web. Reads only. */
-  private async researchGather(query: string, web: boolean): Promise<import("../models && skills/core/referee.js").Evidence[]> {
+  async researchGather(query: string, web: boolean): Promise<import("../models && skills/core/referee.js").Evidence[]> {
     const out: import("../models && skills/core/referee.js").Evidence[] = [];
     // Where to look, in order (Zach, Dec 16): the Store, then the wiki, then memory; the internet only when those did
     // not cover the question.
@@ -1876,7 +1416,7 @@ export class NeuroclawSystem {
     return process.env.NEUROCLAW_RESEARCH_FILE ?? join(dataRoot(), "research.json");
   }
 
-  private restoreResearcher(): void {
+  restoreResearcher(): void {
     try { this.researcher.restore(JSON.parse(readFileSync(this.researchFile(), "utf8"))); } catch { /* first run: an empty notebook */ }
   }
 
@@ -2336,7 +1876,7 @@ export class NeuroclawSystem {
    * "Chat group completion tracking" (two calls) ran for half an hour and read as a hang. Nothing was stuck; the cost
    * simply had no bound.
    */
-  private hiveGenerate(prompt: string): Promise<string> {
+  hiveGenerate(prompt: string): Promise<string> {
     const budget = this.hiveThinkBudget.getStore();
     if (!budget) return this.runner.generate(prompt);
     const deadlineMs = Math.max(0, Math.min(budget.perThinkMs, budget.deadline - Date.now()));
@@ -2431,7 +1971,7 @@ export class NeuroclawSystem {
   }
 
   /** A doorway into the current mesh, or null while there is no engine (or it is too small to carry a Zip Loop). */
-  private zipDoorway(): ZipLoopInterface | null {
+  zipDoorway(): ZipLoopInterface | null {
     const engine = this.pipeline.getHyperEngine();
     if (!engine || engine.getNeuronCount() <= ZIP_BIT_NEURONS) return null;
     return new ZipLoopInterface(engine, zipLoopIdsFor(engine));
@@ -3341,7 +2881,7 @@ export class NeuroclawSystem {
    * -- exactly the pluggable-mind mechanism HiveAgentSpec.think already
    * supports, previously only ever left at its runner.generate() default.
    */
-  private ensureDefaultTeam(): void {
+  ensureDefaultTeam(): void {
     if (this.hive.list().length > 0) return;
     this.hive.spawn({ id: "planner", role: "planner", specialization: "planning", capabilities: ["planning"] });
     this.hive.spawn({ id: "coder", role: "coder", specialization: "coding", capabilities: ["coding"] });
@@ -3799,7 +3339,7 @@ export class NeuroclawSystem {
 }
 
 /** Coarse domain label for a problem — used by the self-model and knowledge transfer. */
-function classifyDomain(text: string): string {
+export function classifyDomain(text: string): string {
   const t = (text || "").toLowerCase();
   const has = (words: string[]) => words.some(w => t.includes(w));
   if (has(["code", "coding", "program", "function", "bug", "compile", "api", "algorithm", "implement", "refactor", "typescript", "javascript", "repository", "debug", "syntax"])) return "coding";
@@ -3840,7 +3380,7 @@ function classifyDomain(text: string): string {
  * classifier. Expanding the keyword lists narrows the false-negative rate;
  * it does not close it to zero.
  */
-function domainToCapability(domain: string): string | undefined {
+export function domainToCapability(domain: string): string | undefined {
   if (domain === "coding") return "coding";
   if (domain === "planning") return "planning";
   // ASI §22: math/science/creativity subproblems used to have no capability

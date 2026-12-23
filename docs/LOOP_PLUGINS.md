@@ -14,9 +14,12 @@ chain of plugins, run in order.
 | 10 | `runner.listen` | the message goes into the never-stopping loop's queue |
 | 20 | `runner.thorns` | THORNS reads the intent from the request |
 | 30 | `runner.tool-plugins` | an active tool plugin may answer (`[Plugin] ...`) |
+| 35 | `runner.ai-steps` | a plugin the AI made for messages like this one may answer ([AI_PLUGINS.md](AI_PLUGINS.md)) |
 | 40 | `runner.auto-route` | auto routing: effort, where to answer, how much network; may answer |
 | 50 | `runner.chooser` | `NEUROCLAW_CHOOSER=1`: a bigger computer may answer |
+| 55 | `runner.skills` | prompting skills the person installed that fit the message go in with it, at most 3 |
 | 60 | `runner.brain` | the brain writes the reply (required) |
+| after 50 | `runner.ai-edits` | plugins the AI made for messages like this one may edit the reply |
 | after 100 | `runner.remember` | the reply goes into the loop's queue as the AI's turn |
 
 **`brain`** (`addBrainPlugins` in `models && skills/llm.js`, used by `NeuroclawLLM.generate()`):
@@ -37,6 +40,7 @@ chain of plugins, run in order.
 | after 140 | `brain.confidence` | `Confidence: N%` under the reply |
 | after 150 | `brain.memory` | every 5th reply becomes a memory extension in OneBrain |
 | after 160 | `brain.grounding` | the related memory used, under the reply |
+| after 170 | `brain.predict` | the open model guesses the person's next message in the background ([BUN_LOOP.md](BUN_LOOP.md)) |
 
 A runner's brain chain lives in the runner's hub, so `runner.hub.list("loop")` is the whole AI.
 
@@ -73,3 +77,12 @@ await runner.getLLM().brainPlugins.use({ id: "brain.confidence", name: "Confiden
 ```
 
 Built-in steps are spaced by 10 so a new one can go between any two.
+
+## What the open model is told about its plugins
+
+On every turn `runner.brain` tells the open model (Kimi) which plugins are switched on, that the app runs them before a
+message reaches it, and not to claim it ran one (`models && skills/core/open-model/self-knowledge.ts`). With the agent tool
+harness on (`NEUROCLAW_AGENT_TOOLS=1`) it is told to call `use_plugin` instead. The text only changes when a plugin is
+switched on or off, so Kimi reads it once and keeps it with its instructions. `NEUROCLAW_SELF_KNOWLEDGE=off` leaves it out.
+
+The translator is part of Kimi, not a plugin, and has no plugin slot: plugins sit in the chains above.

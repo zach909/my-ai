@@ -21,6 +21,18 @@ const MAX_PLUGINS_TRIED = 4;
  */
 const BINDING_INTENTS = new Set(["skill-creation", "extension-creation", "documentation"]);
 
+/**
+ * A question about the plugins or skills there are ("what plugins do you have?"), not a wish for a new one. The makers
+ * write a file for any words at all, so these left a plugin called what-plugins-do-you-have on disk instead of an answer.
+ * "can you make a plugin that ..." and "a plugin that ..." still reach them.
+ */
+function asksAboutOnes(lower: string): boolean {
+  const text = lower.trim().replace(/^(?:(?:hey|hi|hello|ok|okay|so|and|but|well|um|uh|please)\b[\s,]*)+/, "");
+  if (/^(what|which|how|why|when|where|who|do|does|did|have|has|is|are)\b/.test(text)) return true;
+  if (/\b(make|making|create|build|write|add|generate|design|develop)\b/.test(text)) return false;
+  return text.endsWith("?") || /^(can|could|will|would|tell me|list|show)\b/.test(text) || /\b(do|did) you (have|know|use|see)\b|\byou have\b/.test(text);
+}
+
 /** Strips anything but alphanumerics/hyphen/underscore, so the id can never contain a path separator or "..". */
 function sanitizePluginIdForPath(pluginId: string): string {
   return pluginId.replace(/[^a-zA-Z0-9_-]+/g, "_") || "unknown";
@@ -479,7 +491,8 @@ export class PluginRegistry {
     const lowerInput = input.toLowerCase();
     const makerAllowed = (id: string): boolean =>
       BINDING_INTENTS.has(intent)
-      || (id === 'plugin-maker' ? /\bplugins?\b|\bextensions?\b/.test(lowerInput) : id === 'skill-maker' ? /\bskills?\b/.test(lowerInput) : true);
+      || (id === 'plugin-maker' ? /\bplugins?\b|\bextensions?\b/.test(lowerInput) && !asksAboutOnes(lowerInput)
+        : id === 'skill-maker' ? /\bskills?\b/.test(lowerInput) && !asksAboutOnes(lowerInput) : true);
     const ordered = (BINDING_INTENTS.has(intent) ? candidates : ranked.map(r => r.id)).filter(id => this.activePlugins.has(id) && makerAllowed(id));
     this.lastRouting = ranked.slice(0, 5);
 

@@ -49,6 +49,7 @@ and the permissions each OS prompts for.
 | Agent tool harness | yes | yes | yes | yes | yes | yes |
 | Wake hooks | yes | yes | yes | yes | yes | yes |
 | Forever guesser for commands | yes | yes | yes | yes | yes | yes |
+| Tasks from what you say | yes | yes | yes | yes | yes | yes |
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Sandbox and self-learning plugins, skills and net skills | yes | yes | yes | yes | yes | yes |
@@ -115,6 +116,8 @@ and the permissions each OS prompts for.
 | Virtual laboratory | yes | yes | yes | no | no | no |
 | Researcher (the scientific method) | yes | yes | yes | yes | yes | yes |
 | Learn a task (research, report, install the skill) | yes | yes | yes | yes | yes | yes |
+| Plugins the AI makes and installs itself | yes | yes | yes | yes | yes | yes |
+| Everything is a plugin | yes | yes | yes | yes | yes | yes |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
 | The AI runner as plugins | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->

@@ -287,13 +287,15 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
   return ms > 0 ? { deadline: Date.now() + ms } : {};
 };
 
-type ChatOptions = { paceMs?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
 
 /** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
 interface Job {
-  person: boolean; stops: boolean; restarts: number; id: number; aside: boolean;
+  person: boolean; stops: boolean; once: boolean; follows: boolean; restarts: number; id: number; aside: boolean;
   start: (id: number) => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: Error) => void;
 }
+/** How long background work waits after a person's reply for what follows on it. */
+const AFTER_REPLY_MS = 1500;
 /** How many times background work steps aside for a person before it is left to finish. */
 const MAX_RESTARTS = 5;
 
@@ -311,6 +313,8 @@ export class OpenBrain {
   private readonly writing = new Map<number, { ai: string; pieces: number; since: number; together: number }>();
   private worker: Worker | null = null;
   private readonly cancel = new Int32Array(new SharedArrayBuffer(4));
+  /** The time limit of the reply being written (brain-worker.ts reads it before every piece): [request id, due at or 0]. */
+  private readonly limit = new Float64Array(new SharedArrayBuffer(16));
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; onText?: (t: string) => void }>();
   private status: BrainStatus;
@@ -318,15 +322,21 @@ export class OpenBrain {
   /** One reply at a time: the model has one cache and one set of threads. */
   private readonly jobs: Job[] = [];
   private running: Job | null = null;
+  /** Until then no background work starts, so what follows on a person's reply can come first (enqueue). */
+  private quietUntil = 0;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Work for the model's thread, one at a time. A person waiting for an answer goes first: ahead of everything
    * queued, and background work already running steps aside (it is told to stop, then starts again from its
-   * beginning once no person is waiting, at most MAX_RESTARTS times so it does finish in the end).
+   * beginning once no person is waiting, at most MAX_RESTARTS times so it does finish in the end; with `once` it is
+   * simply over).
+   * What follows on a reply (`follows`: the guess at the next message) needs the conversation the model holds right
+   * after it. So it goes ahead of other background work, which is held back AFTER_REPLY_MS after a person's reply.
    */
-  private enqueue<T>(start: (id: number) => Promise<T>, o: { stops?: boolean; background?: boolean } = {}): Promise<T> {
+  private enqueue<T>(start: (id: number) => Promise<T>, o: { stops?: boolean; background?: boolean; once?: boolean; follows?: boolean } = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const job: Job = { person: !o.background && personWaiting(), stops: o.stops === true, restarts: 0, id: 0, aside: false, start: start as Job["start"], resolve: resolve as Job["resolve"], reject };
+      const job: Job = { person: !o.background && personWaiting(), stops: o.stops === true, once: o.once === true, follows: o.follows === true, restarts: 0, id: 0, aside: false, start: start as Job["start"], resolve: resolve as Job["resolve"], reject };
       this.jobs.push(job);
       const now = this.running;
       if (job.person && now && !now.person && now.stops && !now.aside && now.restarts < MAX_RESTARTS) {
@@ -339,13 +349,18 @@ export class OpenBrain {
 
   private next(): void {
     if (this.running || !this.jobs.length) return;
-    const first = this.jobs.findIndex((j) => j.person);
+    let first = this.jobs.findIndex((j) => j.person);
+    if (first < 0) first = this.jobs.findIndex((j) => j.follows);
+    if (first < 0 && Date.now() < this.quietUntil) {
+      this.quietTimer ??= setTimeout(() => { this.quietTimer = null; this.next(); }, this.quietUntil - Date.now() + 1);
+      return;
+    }
     const job = this.jobs.splice(Math.max(0, first), 1)[0];
     this.running = job;
     job.aside = false;
     job.id = this.nextId;
     const again = (): boolean => {
-      if (!job.aside) return false;
+      if (!job.aside || job.once) return false;
       job.restarts++;
       this.jobs.unshift(job);
       return true;
@@ -356,7 +371,11 @@ export class OpenBrain {
       // one that finished before it noticed it was told to stop is simply done
       (v) => { if ((v as { stoppedBy?: string } | null)?.stoppedBy !== "stopped" || !again()) job.resolve(v); },
       (err) => { if (!again()) job.reject(err as Error); },
-    ).finally(() => { this.running = null; this.next(); });
+    ).finally(() => {
+      this.running = null;
+      if (job.person) this.quietUntil = Date.now() + AFTER_REPLY_MS;
+      this.next();
+    });
   }
 
   private choice: ReturnType<typeof chosenModel>;
@@ -387,7 +406,7 @@ export class OpenBrain {
 
   private startWorker(): Worker {
     if (this.worker) return this.worker;
-    const w = new Worker(workerFile("brain-worker"), { workerData: { cancel: this.cancel } });
+    const w = new Worker(workerFile("brain-worker"), { workerData: { cancel: this.cancel, limit: this.limit } });
     w.unref();
     w.on("message", (msg: { type: string; id?: number; text?: string; result?: unknown; info?: Record<string, unknown>; message?: string }) => {
       const p = msg.id !== undefined ? this.pending.get(msg.id) : undefined;
@@ -518,11 +537,13 @@ export class OpenBrain {
         this.scheduleDrain(ai ? gatherMs() : 0);
       });
     }
-    const { onText, deadlineMs, ...rest } = options;
+    const { onText, deadlineMs, timeLimitAt, ...rest } = options;
     // The time a person's reply may take includes waiting its turn; background work is timed from when it starts.
     const due = personWaiting() ? withDeadline(deadlineMs) : null;
     const run = (id: number) => {
       this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
+      // A person's reply may be given a time limit, also while it writes (setTimeLimit).
+      if (personWaiting() || typeof timeLimitAt === "number") { this.limit[1] = typeof timeLimitAt === "number" ? timeLimitAt : 0; this.limit[0] = id; }
       return this.call<ChatResult>({
         type: "chat",
         turns,
@@ -532,6 +553,36 @@ export class OpenBrain {
     };
     // A reply whose words are already being shown is not started again.
     return this.enqueue(run, { stops: !onText });
+  }
+
+  /**
+   * What the person will say next, read on from the reply just written: background work that is over the moment a
+   * person writes. Null when it was stopped, or when that conversation is not the one the model holds any more
+   * (`stale` is asked just before it starts).
+   */
+  async predictNext(reply: string, o: { maxTokens?: number; deadlineMs?: number; stale?: () => boolean } = {}): Promise<ChatResult | null> {
+    if (!this.ready) return null;
+    const run = () => (o.stale?.() ? Promise.resolve(null)
+      : this.call<ChatResult | null>({ type: "predict-next", reply, options: { maxTokens: o.maxTokens ?? 24, deadline: Date.now() + (o.deadlineMs ?? 60_000) } }));
+    const r = await this.enqueue(run, { stops: true, background: true, once: true, follows: true });
+    return r && r.stoppedBy !== "stopped" ? r : null;
+  }
+
+  /**
+   * Change the time limit of the person's reply being written now (pace.ts): due at `at` (ms since 1970), or null
+   * for none. The AI shrinks or grows at its next piece. False when no reply of a person is being written.
+   */
+  setTimeLimit(at: number | null): boolean {
+    const id = this.limit[0];
+    if (!id || !this.writing.has(id)) return false;
+    this.limit[1] = at === null ? 0 : at;
+    return true;
+  }
+
+  /** When the reply being written must be done (ms since 1970), or null: no limit, or nothing being written. */
+  timeLimitNow(): number | null {
+    const id = this.limit[0];
+    return id && this.writing.has(id) && this.limit[1] > 0 ? this.limit[1] : null;
   }
 
   /** Who is writing right now: one entry per AI (hive agent, or "chat" for an ordinary turn). */
@@ -558,14 +609,15 @@ export class OpenBrain {
     const w = this.startWorker();
     const items = take.map((t) => {
       const id = this.nextId++;
-      const { onText, deadlineMs, ...rest } = t.options;
+      const { onText, deadlineMs, timeLimitAt, ...rest } = t.options;
       this.writing.set(id, { ai: t.ai ?? "chat", pieces: 0, since: Date.now(), together: take.length });
       this.pending.set(id, {
         resolve: (r: ChatResult) => { this.writing.delete(id); t.resolve(r); },
         reject: (e: Error) => { this.writing.delete(id); t.reject(e); },
         onText: (text: string) => { const a = this.writing.get(id); if (a) a.pieces++; onText?.(text); },
       });
-      return { id, turns: t.turns, options: { ...rest, ...withDeadline(deadlineMs) } };
+      // Written together, a reply keeps to its time limit by ending at it (it cannot shrink alone).
+      return { id, turns: t.turns, options: { ...rest, ...(typeof timeLimitAt === "number" ? { deadline: timeLimitAt } : withDeadline(deadlineMs)) } };
     });
     const batchId = this.nextId++;
     await new Promise<void>((resolve) => {

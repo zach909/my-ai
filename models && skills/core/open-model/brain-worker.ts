@@ -8,6 +8,8 @@
  *               { type: "chat-many", id, items: [{ id, turns, options }] }   several AIs' replies written together (batch-decode.ts);
  *                                                                    "text"/"done" come per item id, then "done" for id
  *               { type: "score", id, text }
+ *               { type: "predict-next", id, reply, options }         what the person says next, read on from the reply just written (core/bun-loop.ts);
+ *                                                                    null when that conversation is not the one held any more
  *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
  *               { type: "netskills", id }                          list them
  *               { type: "netskill-switch", id, name, enabled }
@@ -47,8 +49,20 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
+/**
+ * The person's time limit for the reply being written (pace.ts), shared with open-brain.ts so it can change while
+ * the reply is written: [request id, when it must be done (ms since 1970), 0 = no limit].
+ */
+const limit = (workerData as { limit?: Float64Array }).limit ?? new Float64Array(2);
+const limitFor = (id: number) => (): number | null => (limit[0] === id && limit[1] > 0 ? limit[1] : null);
+const pastDue = (id: number, deadline: number | undefined): boolean => {
+  const now = Date.now(), at = limitFor(id)();
+  return (typeof deadline === "number" && now > deadline) || (at !== null && now >= at);
+};
 let model: OpenModel | null = null;
 let modelDir = "";
+/** The reply the held conversation ends with, and how many pieces were held then ("predict-next" reads on from it). */
+let held: { reply: string; pieces: number } | null = null;
 
 function skillList() {
   return model ? (model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info, opened: s.opened ?? 0 })) : [];
@@ -78,12 +92,25 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       return;
     }
     if (!model) throw new Error("open model is not loaded");
+    // Anything that reads something else leaves another conversation held.
+    if (msg.type !== "predict-next" && msg.type !== "netskills") held = null;
     if (msg.type === "chat-many") {
       chatMany(msg.id!, msg.items as Array<{ id: number; turns: ChatTurn[]; options?: Record<string, unknown> }>);
       return;
     }
     if (msg.type === "chat") {
       chatOne(msg.id!, msg.turns as ChatTurn[], (msg.options ?? {}) as Record<string, unknown>);
+      return;
+    }
+    if (msg.type === "predict-next") {
+      const o = (msg.options ?? {}) as SampleOptions & { deadline?: number };
+      const mine = held !== null && held.reply !== "" && String(msg.reply ?? "").startsWith(held.reply) && model.heldPieces === held.pieces;
+      const r = !mine ? null : model.lookAhead({
+        maxTokens: o.maxTokens ?? 24, temperature: o.temperature ?? 0,
+        shouldStop: () => Atomics.load(cancel, 0) === msg.id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+      });
+      // A guess cut off part way (the person wrote, or the time was up) is no guess.
+      parentPort!.postMessage({ type: "done", id: msg.id, result: r && { ...r, text: cleanReply(r.text) } });
       return;
     }
     if (msg.type === "score") {
@@ -182,7 +209,7 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
       temperature: o.temperature,
       stop: [CHAT_END],
       onBytes: (b: Uint8Array) => { chunks++; parentPort!.postMessage({ type: "text", id, text: dec.decode(b, { stream: true }) }); },
-      shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+      shouldStop: () => Atomics.load(cancel, 0) === id || pastDue(id, o.deadline),
       // The loop skill (loop-skill.ts, NEUROCLAW_LOOP_SKILL=on): a learned neuron on Kimi's state says when the reply is done.
       loop: loopFor(modelDir),
     };
@@ -204,10 +231,14 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
     ...o,
     loop: loopFor(modelDir),
     onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
-    shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+    shouldStop: () => Atomics.load(cancel, 0) === id || pastDue(id, o.deadline),
+    // The person's time limit: the AI shrinks to keep to it (pace.ts) and the reply ends at it (shouldStop).
+    deadlineAt: limitFor(id),
   });
-  parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
-  if (remember) rememberAfterChat(turnsIn, finish(result.text));
+  const reply = finish(result.text);
+  held = remember && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
+  parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply } });
+  if (remember) rememberAfterChat(turnsIn, reply);
 }
 
 /**

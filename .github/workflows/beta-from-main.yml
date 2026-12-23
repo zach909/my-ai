@@ -1,0 +1,48 @@
+name: Update beta from main
+
+# beta is where `npm run RSI` pushes its improvements (scripts/self-improve.mjs, skill-agent.mjs, skill-drill-agent.mjs).
+# Every pull request that merges into main is merged into beta straight away, so RSI always builds on the current
+# code. This only ever adds main's commits to beta: it never rewrites beta, and never touches main.
+# The merge happens on GitHub's side (its "merge a branch" call), so nothing is checked out or run here.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One at a time. A run always merges the newest main, so a waiting run that gets replaced loses nothing.
+concurrency:
+  group: beta-from-main
+
+jobs:
+  merge:
+    name: Merge main into beta
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Merge
+        shell: bash
+        run: |
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          main="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+          if ! found="$(gh api "repos/$REPO/git/ref/heads/beta" 2>&1)"; then
+            case "$found" in *"HTTP 404"*) ;; *) echo "::error::Could not read beta: $found"; exit 1 ;; esac
+            gh api "repos/$REPO/git/refs" -f ref=refs/heads/beta -f sha="$main" --silent
+            say "beta did not exist: created it from main at ${main:0:7}."
+            exit 0
+          fi
+          if out="$(gh api "repos/$REPO/merges" -f base=beta -f head="$main" -f commit_message="Update beta from main (${main:0:7})" 2>&1)"; then
+            if [ -n "$out" ]; then say "Merged main (${main:0:7}) into beta."; else say "beta already has everything in main (${main:0:7})."; fi
+            exit 0
+          fi
+          case "$out" in
+            *"HTTP 409"*)
+              say "NOT updated: main and beta changed the same lines. beta is left as it was. Open a pull request from main into beta and resolve the conflict there: https://github.com/$REPO/compare/beta...main"
+              echo "::error::Merge conflict between main and beta" ;;
+            *) echo "::error::Could not update beta: $out" ;;
+          esac
+          exit 1
