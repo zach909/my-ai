@@ -69,13 +69,20 @@ async function main() {
     git('add', '--', ...files);
     git('commit', '-q', '-m', `Daily improvement ${date} (from ${branch})`);
     git('push', 'origin', 'HEAD:refs/heads/beta');
-    const pr = await gh('POST', `/repos/${repo}/pulls`, {
-      title: `Improvement ${date}: Kimi learned ${day.page}`,
-      head: branch, base: 'main',
-      body: `${report}\nMade by the daily improvement job. Nothing merges by itself: a person decides.`,
-    });
-    link = `\n\nPull request: ${pr.html_url}`;
-    console.log(`opened ${pr.html_url}`);
+    try {
+      const pr = await gh('POST', `/repos/${repo}/pulls`, {
+        title: `Improvement ${date}: Kimi learned ${day.page}`,
+        head: branch, base: 'main',
+        body: `${report}\nMade by the improvement job. Nothing merges by itself: a person decides.`,
+      });
+      link = `\n\nPull request: ${pr.html_url}`;
+      console.log(`opened ${pr.html_url}`);
+    } catch (err) {
+      // GitHub refuses it while the repository setting "Allow GitHub Actions to create and approve pull requests" is
+      // off (Dec 23, first run). The branch is pushed; the log says where it is and what to switch on.
+      link = `\n\nBranch: https://github.com/${repo}/compare/main...${branch} (the job could not open the pull request: ${String(err.message).slice(0, 160)}. Settings, Actions, General: "Allow GitHub Actions to create and approve pull requests".)`;
+      console.log(`pull request not opened: ${err.message}`);
+    }
   }
 
   // the log issue: every day, kept or not
