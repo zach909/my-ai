@@ -12,12 +12,12 @@ name: Daily improvement
 # beta, and into a pull request to main that a person merges. Never pushed to main.
 # Every day's report is also a comment on the "Daily improvement log" issue.
 #
-# The first run is watched: it runs on a push of this file (or by hand). The daily
+# The first run is watched: a push to claude/daily-improvement-run (or by hand). The daily
 # schedule is added once that run has been looked at.
 on:
   workflow_dispatch:
   push:
-    branches: [claude/daily-improvement-1798043148]
+    branches: [claude/daily-improvement-run]
     paths: [.github/workflows/daily-improvement.yml, scripts/daily-improve.mjs]
 
 permissions:
