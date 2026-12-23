@@ -649,7 +649,8 @@ function ncThinkCommands(since, opts) {
 // (which holds the lines): cursor.play(lineEl) queues a line, which stays hidden until its turn; then the icon goes to
 // that line, shoots along it while the whole line is drawn in behind it, comes back and moves on. With nothing to
 // draw it bobs on the next empty line. Lines are drawn one at a time; a long backlog is drawn at once but for the
-// last few, so the icon never falls behind. cursor.settle() re-parks it after the lines move; cursor.stop() ends it.
+// last few (opts.backlog, 4), so the icon never falls behind. opts.shoot and opts.hop are how long one line and the
+// step to the next take (ms), and opts.onLine(line) is told as the icon starts on a line. cursor.settle() re-parks it after the lines move; cursor.stop() ends it.
 function ncRollCursor(host, opts) {
   opts = opts || {};
   var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -659,6 +660,7 @@ function ncRollCursor(host, opts) {
   cur.appendChild(ncThinkSolid(typeof opts.level === 'number' ? opts.level : 9, opts.size || 14));
   host.appendChild(cur);
   var queue = [], busy = false, stopped = false, timers = [];
+  var backlog = opts.backlog || 4, shoot = opts.shoot || 430, hop = opts.hop || 200;
   function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }
   function show(line) { line.classList.remove('nc-line-wait'); }
   // Where a line's first text row is, inside host (lines can sit in a scrolled box inside host).
@@ -682,11 +684,12 @@ function ncRollCursor(host, opts) {
   function next() {
     if (stopped) return;
     if (busy) return;
-    while (queue.length > 4) show(queue.shift()); // a backlog: draw all but the last few at once
+    while (queue.length > backlog) show(queue.shift()); // a backlog: draw all but the last few at once
     var line = queue.shift();
     if (!line) { park(); return; }
     if (!line.isConnected || still || !host.offsetParent) { show(line); next(); return; }
     busy = true;
+    if (opts.onLine) opts.onLine(line);
     var s = spot(line);
     cur.classList.remove('is-bob');
     cur.style.top = s.top + 'px'; cur.style.left = '0px';
@@ -700,13 +703,14 @@ function ncRollCursor(host, opts) {
         cur.classList.remove('is-shoot');
         busy = false;
         next();
-      }, 430);
-    }, 200);
+      }, shoot);
+    }, hop);
   }
   return {
     element: cur,
     play: function (line) { line.classList.add('nc-line', 'nc-line-wait'); queue.push(line); next(); },
     settle: function () { if (!busy && !queue.length) park(); },
+    idle: function () { return !busy && !queue.length; },
     stop: function () { stopped = true; timers.forEach(clearTimeout); queue.forEach(show); queue = []; if (cur.parentNode) cur.parentNode.removeChild(cur); },
   };
 }

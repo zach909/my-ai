@@ -30,34 +30,92 @@ export interface BunCommand {
   at: number;
   /** The same number it had while it ran (begin's id), so a pop-up keeps the one line for it. */
   id?: number;
+  /** The command written out as code, for the side panel (commandCode). */
+  code?: CommandCode;
+  /** The order it finished in: 1, 2, 3... The side panel asks only for what came after the last one it has. */
+  seq?: number;
 }
+
+/** A command as code: what it is written in, the text, and how many characters were left off the end. */
+export interface CommandCode { lang: "shell" | "diff" | "call"; text: string; cut: number }
 
 export const MAX_COMMANDS = 64;
 export const COMMAND_CHARS = 2000;
+/** The code kept for one command (a written file is longer than the input line the pop-ups show). */
+export const CODE_CHARS = 12_000;
 
 const SECRET_KEY = /pass(word|phrase)?|token|secret|api[-_]?key|credential|auth/i;
 let redactor: (text: string) => string = (t) => t;
 /** The server sets this to the password keeper's redactSecrets (with tool-zip.ts's). */
 export function setBunCommandRedactor(fn: (text: string) => string): void { redactor = fn; }
 
+/** The value without what sits under a secret-looking key, and without very deep or very long lists. */
+function strip(x: unknown, depth = 0): unknown {
+  if (depth > 4 || x === null || typeof x !== "object") return x;
+  if (Array.isArray(x)) return x.slice(0, 50).map((y) => strip(y, depth + 1));
+  return Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, y]) => [k, SECRET_KEY.test(k) ? "[left out]" : strip(y, depth + 1)]));
+}
+
 function asText(v: unknown): string {
-  const strip = (x: unknown, depth: number): unknown => {
-    if (depth > 4 || x === null || typeof x !== "object") return x;
-    if (Array.isArray(x)) return x.slice(0, 50).map((y) => strip(y, depth + 1));
-    return Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, y]) => [k, SECRET_KEY.test(k) ? "[left out]" : strip(y, depth + 1)]));
-  };
   let s: string;
-  try { s = typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(strip(v, 0)); } catch { s = String(v); }
+  try { s = typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(strip(v)); } catch { s = String(v); }
   return redactor(s ?? "").slice(0, COMMAND_CHARS);
 }
 
+/** A value as it would be typed in code: bare keys, and text with line breaks as a backtick block. */
+function asCode(v: unknown, indent = ""): string {
+  if (typeof v === "string") return v.includes("\n") ? "`" + v.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${") + "`" : JSON.stringify(v);
+  if (v === null || typeof v !== "object") return String(v);
+  const deeper = `${indent}  `;
+  const parts = Array.isArray(v)
+    ? v.map((x) => asCode(x, deeper))
+    : Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)}: ${asCode(x, deeper)}`);
+  const [open, close] = Array.isArray(v) ? ["[", "]"] : ["{", "}"];
+  if (!parts.length) return open + close;
+  const line = parts.join(", ");
+  if (line.length <= 72 && !line.includes("\n")) return Array.isArray(v) ? `[${line}]` : `{ ${line} }`;
+  return `${open}\n${parts.map((x) => deeper + x).join(",\n")},\n${indent}${close}`;
+}
+
+const SHELL_COMMANDS = new Set(["bash", "shell", "run", "run_command", "execute"]);
+
+/**
+ * A command written out as code, for the side panel the thinking icon rolls along (interface/code-panel.ts):
+ *   - a shell command as it is typed:       $ bun test
+ *   - a change to a file as a diff:         --- src/a.ts, then the - and + lines
+ *   - anything else as the call it is:      web_search({ query: "bun sqlite" })
+ * Secrets are taken out the same way as from the rest of this log.
+ */
+export function commandCode(command: string, input: unknown): CommandCode {
+  const name = String(command ?? "") || "command";
+  let lang: CommandCode["lang"] = "call", text: string;
+  try {
+    const v = strip(input);
+    const a = v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+    if (SHELL_COMMANDS.has(name) && typeof a.command === "string") {
+      lang = "shell";
+      text = `$ ${a.command.trim()}`;
+    } else if (typeof a.old_text === "string" && typeof a.new_text === "string") {
+      lang = "diff";
+      const side = (mark: string, t: string) => (t ? t.replace(/\n$/, "").split("\n").map((l) => `${mark} ${l}`) : []);
+      text = [`--- ${String(a.path ?? "")}${a.replace_all ? " (everywhere)" : ""}`, ...side("-", a.old_text), ...side("+", a.new_text)].join("\n");
+    } else {
+      const empty = v === undefined || v === "" || (typeof v === "object" && v !== null && !Object.keys(v).length);
+      text = `${name}(${empty ? "" : asCode(v)})`;
+    }
+  } catch { text = `${name}(...)`; }
+  text = redactor(text);
+  return { lang, text: text.slice(0, CODE_CHARS), cut: Math.max(0, text.length - CODE_CHARS) };
+}
+
 /** A command that has started and not finished yet, for the thinking pop-ups (they show it as it runs). */
-export interface RunningBunCommand { id: number; plugin: string; command: string; input: string; at: number }
+export interface RunningBunCommand { id: number; plugin: string; command: string; input: string; at: number; code: CommandCode }
 
 export class BunCommandLog {
   private items: BunCommand[] = [];
   private live = new Map<number, RunningBunCommand>();
   private nextId = 1;
+  private lastSeq = 0;
   /** A command starts: it shows as running until end(id) or record() is called for it. Returns its id. */
   begin(c: { plugin?: string; command: string; input?: unknown; at?: number }): number {
     const id = this.nextId++;
@@ -67,6 +125,7 @@ export class BunCommandLog {
       command: String(c.command ?? "").slice(0, 80) || "command",
       input: asText(c.input).slice(0, 300),
       at: c.at ?? Date.now(),
+      code: commandCode(c.command, c.input),
     });
     // A command that never said it finished (a crash mid-step) leaves the list after ten minutes.
     const stale = Date.now() - 600_000;
@@ -92,6 +151,8 @@ export class BunCommandLog {
       ms: typeof c.ms === "number" && Number.isFinite(c.ms) ? Math.max(0, Math.round(c.ms)) : null,
       at: c.at ?? Date.now(),
       id: typeof c.id === "number" ? c.id : this.nextId++,
+      code: commandCode(c.command, c.input),
+      seq: ++this.lastSeq,
     };
     this.items.push(entry);
     if (this === shared) think({ kind: "command", source: "bun-commands", title: `${entry.plugin}/${entry.command} -> ${entry.ok ? "ok" : "failed"}${entry.ms !== null ? ` (${entry.ms} ms)` : ""}`, detail: entry.output ? `in: ${entry.input}\nout: ${entry.output}` : entry.input, data: { state: entry.ok ? "ok" : "failed", ms: entry.ms } });
@@ -100,6 +161,10 @@ export class BunCommandLog {
   }
   /** The newest `n` commands, oldest first. */
   recent(n = MAX_COMMANDS): BunCommand[] { return this.items.slice(-Math.max(0, n)); }
+  /** The commands that finished after number `seq` (0: all that are kept), in the order they finished. */
+  after(seq: number): BunCommand[] { return this.items.filter((c) => (c.seq ?? 0) > seq); }
+  /** The number of the last command that finished; lower than a page remembers means the server started again. */
+  get last(): number { return this.lastSeq; }
   get size(): number { return this.items.length; }
   clear(): void { this.items = []; this.live.clear(); }
 }
