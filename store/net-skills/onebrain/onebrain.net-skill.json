@@ -1,235 +1,227 @@
 {
   "skill": "OneBrain",
-  "neuronCount": 57,
+  "neuronCount": 55,
   "neurons": [
     {
       "name": "OneBrain in b116",
-      "id": 90
+      "id": 154
     },
     {
       "name": "OneBrain out b115",
-      "id": 91
+      "id": 155
     },
     {
       "name": "OneBrain out b95",
-      "id": 92
+      "id": 156
     },
     {
       "name": "OneBrain out b68",
-      "id": 93
+      "id": 157
     },
     {
       "name": "OneBrain out b101",
-      "id": 94
+      "id": 158
     },
     {
       "name": "OneBrain out b102",
-      "id": 95
+      "id": 159
     },
     {
       "name": "OneBrain out b105",
-      "id": 96
+      "id": 160
     },
     {
       "name": "OneBrain out b110",
-      "id": 97
+      "id": 161
     },
     {
       "name": "OneBrain out b78",
-      "id": 98
+      "id": 162
     },
     {
       "name": "OneBrain in b101",
-      "id": 99
+      "id": 163
     },
     {
       "name": "OneBrain in b115",
-      "id": 100
+      "id": 164
     },
     {
       "name": "OneBrain out b100",
-      "id": 101
+      "id": 165
     },
     {
       "name": "OneBrain out b111",
-      "id": 102
+      "id": 166
     },
     {
       "name": "OneBrain out b97",
-      "id": 103
+      "id": 167
     },
     {
       "name": "OneBrain out b108",
-      "id": 104
+      "id": 168
     },
     {
       "name": "OneBrain out b49",
-      "id": 105
+      "id": 169
     },
     {
       "name": "OneBrain out b46",
-      "id": 106
+      "id": 170
     },
     {
       "name": "OneBrain out b106",
-      "id": 107
+      "id": 171
     },
     {
       "name": "OneBrain in b84",
-      "id": 108
+      "id": 172
     },
     {
       "name": "OneBrain out b32",
-      "id": 109
+      "id": 173
     },
     {
       "name": "OneBrain out b116",
-      "id": 110
+      "id": 174
     },
     {
       "name": "OneBrain in b104",
-      "id": 111
+      "id": 175
     },
     {
       "name": "OneBrain in b32",
-      "id": 112
+      "id": 176
     },
     {
       "name": "OneBrain in b112",
-      "id": 113
+      "id": 177
     },
     {
       "name": "OneBrain in b97",
-      "id": 114
+      "id": 178
     },
     {
       "name": "OneBrain out b103",
-      "id": 115
+      "id": 179
     },
     {
       "name": "OneBrain out b104",
-      "id": 116
+      "id": 180
     },
     {
       "name": "OneBrain in b105",
-      "id": 117
+      "id": 181
     },
     {
       "name": "OneBrain in b110",
-      "id": 118
+      "id": 182
     },
     {
       "name": "OneBrain in b107",
-      "id": 119
+      "id": 183
     },
     {
       "name": "OneBrain in b103",
-      "id": 120
+      "id": 184
     },
     {
       "name": "OneBrain out b114",
-      "id": 121
+      "id": 185
     },
     {
       "name": "OneBrain in b121",
-      "id": 122
+      "id": 186
     },
     {
       "name": "OneBrain in b73",
-      "id": 123
+      "id": 187
     },
     {
       "name": "OneBrain out b34",
-      "id": 124
+      "id": 188
     },
     {
       "name": "OneBrain in b109",
-      "id": 125
+      "id": 189
     },
     {
       "name": "OneBrain in b108",
-      "id": 126
+      "id": 190
     },
     {
       "name": "OneBrain in b114",
-      "id": 127
+      "id": 191
     },
     {
       "name": "OneBrain out b55",
-      "id": 128
+      "id": 192
     },
     {
       "name": "OneBrain out b74",
-      "id": 129
+      "id": 193
     },
     {
       "name": "OneBrain in b99",
-      "id": 130
+      "id": 194
     },
     {
       "name": "OneBrain in b111",
-      "id": 131
+      "id": 195
     },
     {
       "name": "OneBrain out b73",
-      "id": 132
+      "id": 196
     },
     {
       "name": "OneBrain out b109",
-      "id": 133
+      "id": 197
     },
     {
       "name": "OneBrain out b45",
-      "id": 134
+      "id": 198
     },
     {
       "name": "OneBrain in b79",
-      "id": 135
+      "id": 199
     },
     {
       "name": "OneBrain out b98",
-      "id": 136
+      "id": 200
     },
     {
       "name": "OneBrain out b118",
-      "id": 137
+      "id": 201
     },
     {
       "name": "OneBrain out b83",
-      "id": 138
+      "id": 202
     },
     {
       "name": "OneBrain in b102",
-      "id": 139
+      "id": 203
     },
     {
       "name": "OneBrain in b100",
-      "id": 140
+      "id": 204
     },
     {
       "name": "OneBrain out b99",
-      "id": 141
+      "id": 205
     },
     {
       "name": "OneBrain in b98",
-      "id": 142
+      "id": 206
     },
     {
       "name": "OneBrain in b118",
-      "id": 143
-    },
-    {
-      "name": "OneBrain in b89",
-      "id": 144
-    },
-    {
-      "name": "OneBrain in b117",
-      "id": 145
+      "id": 207
     },
     {
       "name": "OneBrain in b119",
-      "id": 146
+      "id": 208
     }
   ],
-  "publishedAt": "2026-12-17T01:43:11.476Z"
+  "publishedAt": "2026-12-23T16:03:43.023Z"
 }
