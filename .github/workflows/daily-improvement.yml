@@ -16,6 +16,10 @@ name: Daily improvement
 # schedule is added once that run has been looked at.
 on:
   workflow_dispatch:
+    inputs:
+      hours:
+        description: How many hours Kimi may spend learning (the whole job must end within 350 minutes)
+        default: '4'
   push:
     branches: [claude/daily-improvement-run]
     paths: [.github/workflows/daily-improvement.yml, scripts/daily-improve.mjs]
@@ -65,8 +69,10 @@ jobs:
           ls daily-improvement shared-skills 2>/dev/null || true
       - name: Learn one page, keep it only if it clears the bar
         id: learn
+        env:
+          HOURS: ${{ github.event.inputs.hours }}
         run: |
-          node --max-old-space-size=8192 scripts/daily-improve.mjs --hours 4 | tee /tmp/daily.out
+          node --max-old-space-size=8192 scripts/daily-improve.mjs --hours "${HOURS:-4}" | tee /tmp/daily.out
           tail -n 1 /tmp/daily.out > /tmp/daily.json
           cat "$(node -e "console.log(JSON.parse(require('fs').readFileSync('/tmp/daily.json','utf8')).report)")" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish (kept -> branch, beta and a pull request to main; always -> the log issue)
