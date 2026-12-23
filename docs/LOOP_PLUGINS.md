@@ -14,9 +14,11 @@ chain of plugins, run in order.
 | 10 | `runner.listen` | the message goes into the never-stopping loop's queue |
 | 20 | `runner.thorns` | THORNS reads the intent from the request |
 | 30 | `runner.tool-plugins` | an active tool plugin may answer (`[Plugin] ...`) |
+| 35 | `runner.ai-steps` | a plugin the AI made for messages like this one may answer ([AI_PLUGINS.md](AI_PLUGINS.md)) |
 | 40 | `runner.auto-route` | auto routing: effort, where to answer, how much network; may answer |
 | 50 | `runner.chooser` | `NEUROCLAW_CHOOSER=1`: a bigger computer may answer |
 | 60 | `runner.brain` | the brain writes the reply (required) |
+| after 50 | `runner.ai-edits` | plugins the AI made for messages like this one may edit the reply |
 | after 100 | `runner.remember` | the reply goes into the loop's queue as the AI's turn |
 
 **`brain`** (`addBrainPlugins` in `models && skills/llm.js`, used by `NeuroclawLLM.generate()`):

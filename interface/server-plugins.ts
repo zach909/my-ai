@@ -15,6 +15,10 @@
  * plugin list itself.
  */
 import type { EngineTurn } from './runner.js';
+import type { WebServer } from './web-server.js';
+import { bootPlugins } from './boot-plugins.js';
+import { routePlugins } from './route-plugins/index.js';
+import { isPwaRoute } from './ambient.js';
 import type * as http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { PluginHost, type KernelPlugin, type PluginEnabledStore, type PluginActor } from '../plugin_manager/host.js';
@@ -64,11 +68,14 @@ export interface ServerRouteContext {
   act(message: string, turn?: EngineTurn): Promise<string>;
   running(): boolean;
   uptime(): number;
+  /** The server itself: what the route plugins in route-plugins/ work with. */
+  server: WebServer;
   chatHistory: CommonsContext['chats'];
   learnFromFiling(text: string): void;
 }
 
-type Plugin = KernelPlugin<ServerRouteContext>;
+export type ServerPlugin = KernelPlugin<ServerRouteContext>;
+type Plugin = ServerPlugin;
 
 const base = (c: ServerRouteContext) => ({
   req: c.req, res: c.res, pathname: c.pathname, method: c.method,
@@ -95,6 +102,8 @@ const platform: Plugin = {
   order: 10,
   routes: [{
     match: (p) => isPlatformRoute(p),
+    // The installable app's own files.
+    isPublic: (p, m) => isPwaRoute(p, m),
     handle: (c) => handlePlatformRoutes({
       ...base(c),
       isAdmin: () => isOwnerOrAdmin(),
@@ -353,7 +362,7 @@ function listPlugin(host: PluginHost<ServerRouteContext>): Plugin {
         const { pathname, method, res } = c;
         if (!isOwnerOrAdmin()) { c.sendJson(res, { error: 'Only the owner or an admin can do that.' }, 403); return true; }
         if (pathname === prefix && method === 'GET') {
-          c.sendJson(res, { plugins: host.status() });
+          c.sendJson(res, { plugins: host.status(), ...(await otherPlugins()) });
           return true;
         }
         const m = /^\/api\/plugin-host\/([a-z0-9-]{1,64})\/(enable|disable)$/.exec(pathname);
@@ -376,6 +385,23 @@ function listPlugin(host: PluginHost<ServerRouteContext>): Plugin {
   };
 }
 
+/**
+ * The plugins the host does not run itself: every part of the AI (system-parts.ts), every terminal command, and the
+ * catalogue, where each file of the repository belongs to one plugin. Loaded when asked for: together they are the app.
+ */
+async function otherPlugins(): Promise<{ parts: object[]; commands: object[]; catalogue: object[] }> {
+  const [{ BUILD_PARTS, START_PARTS, systemParts }, { cliCommands }, { CATALOGUE }] = await Promise.all([
+    import('../src/system-parts.js'), import('./cli.js'), import('../plugin_manager/catalogue.js'),
+  ]);
+  const on = new Set([...systemParts('build'), ...systemParts('start')].map(p => p.id));
+  const known = new Map([...BUILD_PARTS, ...START_PARTS, ...systemParts('build'), ...systemParts('start')].map(p => [p.id, p]));
+  return {
+    parts: [...known.values()].map(p => ({ id: p.id, name: p.name, description: p.description, required: p.required === true, enabled: on.has(p.id) })),
+    commands: cliCommands.map(p => ({ id: p.id, name: p.name })),
+    catalogue: CATALOGUE.map(p => ({ id: p.id, what: p.what, off: p.off ?? null })),
+  };
+}
+
 /** Which plugins are off, kept with the other small config files. */
 export function fileEnabledStore(override?: string): PluginEnabledStore {
   const file = configFile('plugins.json', override);
@@ -395,8 +421,8 @@ export function fileEnabledStore(override?: string): PluginEnabledStore {
 }
 
 /** The server's plugin host, with every route plugin registered and not yet started. */
-export function createServerHost(store: PluginEnabledStore = fileEnabledStore(), log?: (m: string) => void): PluginHost<ServerRouteContext> {
+export function createServerHost(store: PluginEnabledStore = fileEnabledStore(), log?: (m: string) => void, server?: WebServer): PluginHost<ServerRouteContext> {
   const host = new PluginHost<ServerRouteContext>(store, log);
-  for (const p of [listPlugin(host), platform, accounts, hosted, corona, memoryTopics, promptMemory, safety, weights, selfDebug, agent, commons, workbench, editor, lab]) host.register(p);
+  for (const p of [listPlugin(host), platform, accounts, hosted, corona, memoryTopics, promptMemory, safety, weights, selfDebug, agent, commons, workbench, editor, lab, ...routePlugins, ...(server ? bootPlugins(server) : [])]) host.register(p);
   return host;
 }

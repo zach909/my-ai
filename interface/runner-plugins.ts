@@ -8,9 +8,11 @@
  *   runner.listen          10  the message goes into the continuous loop's queue
  *   runner.thorns          20  THORNS reads the intent
  *   runner.tool-plugins    30  an active tool plugin may take the message (answers "[Plugin] ...")
+ *   runner.ai-steps        35  a plugin the AI made may answer (workbench/app-plugins.ts)
  *   runner.auto-route      40  auto routing: effort, where to answer, how much network (may answer)
  *   runner.chooser         50  NEUROCLAW_CHOOSER: hand a big job to a bigger computer (may answer)
  *   runner.brain           60  the brain writes the reply (models && skills/llm.js, itself a chain) [required]
+ *   runner.ai-edits   after 50  plugins the AI made may edit the reply
  *   runner.remember   after 100 the reply goes into the continuous loop's queue
  *
  * The runner's boot step (the AI's own desktop and virtual mouse/keyboard) is
@@ -28,6 +30,7 @@ import type { LoopChain, LoopPlugin } from "../plugin_manager/loop.js";
 import type { MultiDesktopManager } from "./multi-desktop.js";
 import type { Speaker } from "../models && skills/core/neuro-lang.js";
 import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
+import { answerWithAppPlugin, editWithAppPlugins } from "./workbench/app-plugins.js";
 import { agentToolsOn } from "./workbench/agent-executor.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { sharedToolZip } from "../models && skills/core/tool-zip.js";
@@ -123,6 +126,14 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       },
     },
     {
+      id: "runner.ai-steps", name: "Steps the AI made", order: 35,
+      description: "A plugin the AI made to answer messages like this one may answer, in the sandbox.",
+      async run(turn) {
+        const made = await answerWithAppPlugin(turn.state.request);
+        if (made !== null) turn.answer = made;
+      },
+    },
+    {
       id: "runner.auto-route", name: "Auto route", order: 40,
       description: "When auto is on: picks effort, where to answer and how much of the network to run; may answer at once.",
       async run(turn) {
@@ -187,6 +198,13 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
           throw err;
         }
         finish(true);
+      },
+    },
+    {
+      id: "runner.ai-edits", name: "Edits the AI made", order: 50, phase: "after",
+      description: "Plugins the AI made to edit replies to messages like this one, in the sandbox.",
+      async run(turn) {
+        if (turn.answer !== null) turn.answer = await editWithAppPlugins(turn.state.request, turn.answer);
       },
     },
     {

@@ -40,7 +40,7 @@ import { featureSkillsOn } from '../../models && skills/core/open-model/feature-
 import { afterTask, selfExtendMode } from './self-extend.js';
 import { improveHarness } from './self-improve.js';
 import { SANDBOX_TOOL, sandboxOn } from './sandbox.js';
-import { learnAfter, learnTools, learnedGuide, pluginTools, selfLearnOn, useLearnModel, wentWell } from './self-learn.js';
+import { aiPluginsOn, learnAfter, learnTools, learnedGuide, pluginTools, selfLearnOn, useLearnModel, wentWell } from './self-learn.js';
 import { fillTemplate, guideLearnable, learnScope, learnables, learned, pickToolsLearnable, registerLearnable, resultCharsLearnable, routeGuide, settle, stepsLearnable, templateLearnable, toolNoteLearnable } from './learnables.js';
 import type { HarnessConfig } from './harness-config.js';
 import { harnessConfig } from './harness-config.js';
@@ -215,6 +215,9 @@ export const RESEARCH_TOOL: AgentTool = {
   },
 };
 
+/** The tools for making plugins, on their own when the rest of self-learning is off. */
+const PLUGIN_TOOLS = ['make_plugin', 'improve_plugin', 'switch_plugin', 'list_learned'];
+
 /** Every tool for one job: the built-in ones, use_plugin when plugins are reachable, and the tool servers' tools. */
 export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: PluginAccess | null): Promise<AgentTool[]> {
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
@@ -241,7 +244,12 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   if (sandboxOn() || selfLearnOn()) all = [...all, SANDBOX_TOOL];
   if (selfLearnOn()) {
     const taken = all.map(t => t.name);
-    all = [...all, ...learnTools({ known: () => taken }), ...pluginTools().filter(t => !taken.includes(t.name))];
+    all = [...all, ...learnTools({ known: () => taken }), ...pluginTools(undefined, () => base).filter(t => !taken.includes(t.name))];
+  } else if (aiPluginsOn()) {
+    // Without the rest of self-learning, the AI can still make, change and use plugins of every kind (app-plugins.ts).
+    const taken = all.map(t => t.name);
+    const making = learnTools({ known: () => taken }).filter(t => PLUGIN_TOOLS.includes(t.name));
+    all = [...all, ...making, ...pluginTools(undefined, () => base).filter(t => !taken.includes(t.name))];
   }
   return toolsForAgent(all, agent);
 }

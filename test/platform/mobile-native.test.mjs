@@ -125,7 +125,7 @@ test('Android: every page the Settings "More" tab links to has a button on the m
   const more = [...settingsPage.matchAll(/\['(\/[^']*)', '([^']+)', '[^']*'\]/g)].map((m) => ({ path: m[1], title: m[2] }));
   assert.ok(more.length >= 6, `found the module links (${more.length})`);
   const pages = text(`${KT}/Pages.kt`);
-  const server = text('interface/web-server.ts');
+  const server = readdirSync(path.join(ROOT, 'interface/route-plugins')).map((f) => text(`interface/route-plugins/${f}`)).join('\n');
   for (const { path: p, title } of more) {
     if (p === '/app') continue; // the older dashboard that needs WebGL; Settings > More still lists it
     assert.ok(pages.includes(`Page("${p}", "${title}")`), `Pages.kt is missing ${title} (${p})`);

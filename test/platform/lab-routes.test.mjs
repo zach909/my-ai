@@ -114,7 +114,7 @@ test('the lab is registered as a plugin and listed in the feature contract as de
   const plugins = readFileSync(path.join(root, 'interface/server-plugins.ts'), 'utf8');
   assert.match(plugins, /import \{ handleLabRoutes, isLabRoute \} from '\.\/lab-routes\.js'/);
   assert.match(plugins, /id: 'lab-routes'/);
-  assert.match(plugins, /commons, workbench, editor, lab\]\) host\.register\(p\)/);
+  assert.match(plugins, /commons, workbench, editor, lab, \.\.\.routePlugins, [^;]*\) host\.register\(p\)/);
   const contract = readFileSync(path.join(root, 'interface/platform/feature-contract.ts'), 'utf8');
   const entry = contract.slice(contract.indexOf("id: 'lab'"), contract.indexOf("id: 'plugin-host'"));
   assert.match(entry, /onlyOn: \['windows', 'linux', 'macos'\]/);

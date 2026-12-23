@@ -24,7 +24,9 @@ test('every route group is a running plugin, and the safety-facing ones are guar
   const r = await api(srv.url, '/api/plugin-host');
   assert.equal(r.status, 200);
   const plugins = byId(r.json.plugins);
-  assert.deepEqual(Object.keys(plugins).sort(), [...GROUPS].sort());
+  for (const id of GROUPS) assert.ok(plugins[id], `${id} is in the list`);
+  // The rest are the server's other addresses and pages (route-plugins/) and its start-up jobs (boot-plugins.ts).
+  for (const [id, p] of Object.entries(plugins)) { assert.equal(p.state, 'running', `${id} should be running`); if (!GROUPS.includes(id)) assert.equal(p.phase, id.startsWith('boot-') ? 'boot' : 'request', id); }
   for (const id of GROUPS) assert.equal(plugins[id].state, 'running', `${id} should be running`);
   for (const id of ['accounts-routes', 'safety-routes', 'agent-routes', 'plugin-host-routes', 'workbench-routes', 'editor-routes']) assert.equal(plugins[id].guarded, true, `${id} should be guarded`);
   assert.equal(plugins['memory-topics-routes'].guarded, false);
