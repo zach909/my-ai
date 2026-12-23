@@ -1,6 +1,6 @@
 {
   "skill": "Conversation Learning",
-  "neuronCount": 7,
+  "neuronCount": 15,
   "neurons": [
     {
       "name": "respond_0",
@@ -29,7 +29,39 @@
     {
       "name": "anticipate_6",
       "id": 95
+    },
+    {
+      "name": "respond_7",
+      "id": 96
+    },
+    {
+      "name": "anticipate_8",
+      "id": 97
+    },
+    {
+      "name": "respond_9",
+      "id": 98
+    },
+    {
+      "name": "anticipate_10",
+      "id": 99
+    },
+    {
+      "name": "respond_11",
+      "id": 100
+    },
+    {
+      "name": "anticipate_12",
+      "id": 101
+    },
+    {
+      "name": "respond_13",
+      "id": 102
+    },
+    {
+      "name": "anticipate_14",
+      "id": 103
     }
   ],
-  "publishedAt": "2026-12-23T19:19:15.398Z"
+  "publishedAt": "2026-12-23T19:21:30.117Z"
 }
