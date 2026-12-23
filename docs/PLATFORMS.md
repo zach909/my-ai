@@ -116,6 +116,8 @@ and the permissions each OS prompts for.
 | Virtual laboratory | yes | yes | yes | no | no | no |
 | Researcher (the scientific method) | yes | yes | yes | yes | yes | yes |
 | Learn a task (research, report, install the skill) | yes | yes | yes | yes | yes | yes |
+| Plugins the AI makes and installs itself | yes | yes | yes | yes | yes | yes |
+| Everything is a plugin | yes | yes | yes | yes | yes | yes |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
 | The AI runner as plugins | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->

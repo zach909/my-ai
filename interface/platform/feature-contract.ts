@@ -14,7 +14,7 @@
  * server source, and that each named test file exists. A feature that points at
  * something that is not there fails the build.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { ADAPTERS, PLATFORM_IDS, type CapabilityId, type PlatformId, type Support } from './adapters.js';
 
@@ -50,7 +50,7 @@ const ENGINE: CapabilityId[][] = [['localEngine'], ['remoteEngine']];
 export const FEATURES: Feature[] = [
   {
     id: 'chat', title: 'Chat', description: 'Talk to the agent; the open model writes the replies on Bun commands (text in, commands run by Bun), and the OneBrain mesh runs on every message. The bit-level Zip Loop is behind NEUROCLAW_ZIP_LOOP=on.',
-    implementation: ['interface/web-server.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
+    implementation: ['interface/web-server.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/os-buttons.ts', 'interface/route-plugins/pages.ts', 'interface/route-plugins/status.ts', 'interface/chat-page.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
     routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /pill', 'GET /api/status'],
     needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
   },
@@ -68,7 +68,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'wake-hooks', title: 'Wake hooks', description: 'Hooks that wake the AI up by itself, right away, to do what the hook says: at a time, every few minutes, daily, by cron, when the app starts; when files change in a folder or a line shows up in a log; when a web address is called with its token (scripts, cron, phone shortcuts, CI); when a check command or a web page changes; when a program starts or stops, a USB device is plugged in, the computer goes online or offline, the charger is plugged or the battery runs low; when the owner comes back or says a phrase; when something the AI notices happens, one of its tasks finishes, or any harness hook event fires (tool use, messages, Stop, TaskDone). The hook\'s prompt goes on the agenda and the autonomy loop runs it at once, through the tool gate and the kill switch. The AI can set its own (wake_me), slower and capped, and its command, url and webhook hooks wait for the owner. Wake hooks tab on the chat page. On unless NEUROCLAW_WAKE_HOOKS=0; with none set, nothing happens.',
-    implementation: ['interface/workbench/wake-hooks.ts', 'interface/workbench/hooks.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/agent-executor.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'docs/WAKE_HOOKS.md'],
+    implementation: ['interface/workbench/wake-hooks.ts', 'interface/workbench/hooks.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/agent-executor.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'interface/route-plugins/wake-hooks.ts', 'docs/WAKE_HOOKS.md'],
     routes: ['GET /api/wake-hooks', 'POST /api/wake-hooks', 'POST /api/wake/:id'],
     needs: ENGINE, tests: [n('test/platform/wake-hooks.test.mjs')],
   },
@@ -80,25 +80,25 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'task-net', title: 'Tasks from what you say', description: 'The prompt optimizer as a small network that runs by itself in the background, like the always-on mapper. Once your chats are quiet it reads what you said, finds the jobs left open ("I still need to find out which bike to get"), writes each as a clear prompt and puts it on the AI\'s task list with Accept / Not now. Your answers teach it. At most 6 tasks a day and 3 waiting; incognito, hidden and locked chats are never read. On by default: the switch is in the quiet dot\'s panel, or NEUROCLAW_TASK_NET=0.',
-    implementation: ['models && skills/core/task-net.ts', 'models && skills/core/task-net-data.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/autonomy.ts', 'interface/harness-ui.ts', 'interface/web-server.ts'],
+    implementation: ['models && skills/core/task-net.ts', 'models && skills/core/task-net-data.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/autonomy.ts', 'interface/harness-ui.ts', 'interface/boot-plugins.ts', 'interface/route-plugins/autonomy.ts'],
     routes: ['GET /api/autonomy', 'POST /api/autonomy'],
     needs: ENGINE, tests: [n('test/platform/task-net.test.mjs')],
   },
   {
     id: 'agent-autonomy', title: 'Ideas, texting and autonomy', description: 'The harness beyond answering: KOS tools (apps, AI OS layers, Agent Bridge plans, read-only kos commands); texting (the AI reacts, replies to a message, sends more than one message); Ideas (three things you might say next, tap to use, thumbs feed the watcher); an agenda the AI keeps for itself with chained follow-up tasks; a small watcher network that scores what happens (and the calendar and unread mail) against what you want; invisible triggers planted in the always-on mapper; three levels (ask, auto check by the security model, full control); a stop switch; an audit log behind a quiet dot (Ctrl+Alt+L) with a daily digest; behaviour profiles (work, chill) by time or app; and snapshots that grow a recent memory into the open model\'s weights. Autonomy is off by default: NEUROCLAW_AUTONOMY=1.',
-    implementation: ['interface/workbench/kos-tools.ts', 'interface/workbench/chat-tools.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/dial-profiles.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'models && skills/core/open-model/open-brain.ts'],
+    implementation: ['interface/workbench/kos-tools.ts', 'interface/workbench/chat-tools.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/dial-profiles.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'interface/route-plugins/autonomy.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/harness-tuning.ts', 'models && skills/core/open-model/open-brain.ts'],
     routes: ['POST /api/chat/ideas', 'GET /api/autonomy', 'POST /api/autonomy', 'GET /api/dials/profiles', 'POST /api/dials/profiles'],
     needs: ENGINE, tests: [n('test/platform/harness-autonomy.test.mjs'), n('test/platform/harness-ui.test.mjs')],
   },
   {
     id: 'agent-expand', title: 'Expandable harness, passwords, context cleaner, self-improvement', description: 'The AI makes its own tools (a template, one shell command, an https read, or a chain of existing tools; anything that runs a command or reads the web waits for Accept), colour skins (no blue, readable), SVG pictures (plain shapes only) and connectors (tool servers, after Accept). A password keeper, encrypted on this computer, makes strong passwords and types a login only into a window that names the site; the AI never sees a password, and any that turns up in a tool result is blanked out. A context cleaner takes repeats, thinking and old tool output out of what the model reads and folds old turns into a summary. Self-improvement runs a frozen suite of ten jobs and keeps a change to the agent\'s own guidance only when it passes more jobs on every seed; the improved agent proposes the next change. As part of the harness, every tool and plugin call\'s input and response go into the Zip Loop\'s plugins/ folder.',
-    implementation: ['models && skills/core/tool-zip.ts', 'interface/workbench/extensions.ts', 'interface/workbench/passwords.ts', 'interface/workbench/context-cleaner.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/harness-config.ts', 'interface/harness-ui.ts', 'interface/web-server.ts'],
+    implementation: ['models && skills/core/tool-zip.ts', 'interface/workbench/extensions.ts', 'interface/workbench/passwords.ts', 'interface/workbench/context-cleaner.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/harness-config.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'interface/route-plugins/ai-extensions.ts', 'interface/route-plugins/harness-tuning.ts', 'interface/route-plugins/passwords.ts'],
     routes: ['GET /api/extensions', 'POST /api/extensions', 'GET /api/passwords', 'POST /api/passwords', 'GET /api/self-improve', 'POST /api/self-improve'],
     needs: ENGINE, tests: [n('test/platform/harness-expand.test.mjs'), n('test/platform/harness-ui.test.mjs')],
   },
   {
     id: 'sandbox-self-learn', title: 'Sandbox and self-learning plugins, skills and net skills', description: 'A sandbox where the AI runs commands and code without touching anything else: a fresh empty folder, the system read-only, no home folders, no network, its own processes, time, CPU, memory and file limits (bubblewrap when installed, otherwise Linux namespaces through unshare; it refuses to run when neither works). The AI writes its own plugins (small JavaScript modules with test cases), tests and fixes them in the sandbox until every case passes, and they always run there; failed uses become new cases and trigger a rewrite that is kept only if it passes them all. Prompting skills (guidance called up by words in a request) are scored on how tasks go, kept or switched off after a trial, and rewritten side by side when weak. Tasks that went well become examples that are taught to the open model as a net skill, installed only if held-out text gets better. Everything else learns the same way: any part registers a learnable value (the tool loop\'s step limit and the text of tools the AI made are built in), new values are tried side by side and kept only if tasks go better, and every tool and plugin learns which requests it works for. The harness learns its own guidance lines, tool notes, how much of a tool result it reads and whether the feature skills pick tools; each optional runner and brain loop step learns whether to run, from rated replies only (a thumbs up or down reaction). Off by default: NEUROCLAW_SANDBOX=on (the sandbox_run tool), NEUROCLAW_SELF_LEARN=on (learning).',
-    implementation: ['interface/workbench/sandbox.ts', 'interface/workbench/self-learn.ts', 'interface/workbench/learnables.ts', 'interface/workbench/agent-executor.ts', 'interface/web-server.ts'],
+    implementation: ['interface/workbench/sandbox.ts', 'interface/workbench/self-learn.ts', 'interface/workbench/learnables.ts', 'interface/workbench/agent-executor.ts', 'interface/web-server.ts', 'interface/route-plugins/self-learn.ts'],
     routes: ['GET /api/self-learn', 'POST /api/self-learn'],
     needs: ENGINE, tests: [n('test/platform/sandbox-self-learn.test.mjs')],
   },
@@ -110,7 +110,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'uploads', title: 'Attach a file or a folder', description: 'File and Folder buttons (and drag and drop) beside the message box. Each file goes up as raw bytes into the user\'s own data folder; the chat turn carries small text files whole and lists the rest by name and size.',
-    implementation: ['interface/uploads.ts', 'interface/web-server.ts'],
+    implementation: ['interface/uploads.ts', 'interface/web-server.ts', 'interface/route-plugins/uploads.ts'],
     routes: ['POST /api/uploads'],
     needs: ENGINE, tests: [v('test/core/uploads.test.ts')],
   },
@@ -122,7 +122,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'coding-jobs', title: 'Coding jobs (write, explain, debug, technical)', description: 'Reads each message to see whether it is a coding job (write code, explain code, debug an error or a stack trace, or an engineering question) and how hard it looks. A hard job, debugging most of all, gets more of the effort dial (more checks, and at the top a second way tried and compared); a plain one is held at a steady setting. A dial set by hand, or instant, is never adjusted, and it does not change which engine answers. Counts and patterns only, no model and no outside code.',
-    implementation: ['models && skills/core/coding-jobs.ts', 'models && skills/core/auto-route.ts', 'interface/web-server.ts'],
+    implementation: ['models && skills/core/coding-jobs.ts', 'models && skills/core/auto-route.ts', 'interface/web-server.ts', 'interface/route-plugins/chat.ts'],
     routes: ['POST /api/chat'],
     needs: ENGINE, tests: [n('test/platform/coding-jobs.test.mjs'), n('test/platform/auto-route.test.mjs')],
   },
@@ -297,7 +297,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'phone-sync', title: 'Phone sync', description: 'Phone apps sync conversations, photos and learned examples with the server.',
-    implementation: ['mobile/brain/src/index.ts', 'interface/web-server.ts'],
+    implementation: ['mobile/brain/src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/phone-sync.ts'],
     routes: ['POST /api/phone-sync'],
     needs: [['remoteEngine']], tests: [v('test/core/phone-brain.test.ts')], onlyOn: ['android', 'ios'],
   },
@@ -423,13 +423,13 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'port-skills', title: 'Port skills and lanes', description: 'Every neuron that carries something in or out of the mesh is a numbered port (Ports 1-9 are built in). A port skill is a net skill that grafts six more neurons, a lane: its own Zip Loop on its own place in the zip archive (`ports/<name>/`), Ports 10 and up. Install more skills, get more ports. Lanes run at the same time, in turn bit by bit, so a short message is not held up behind a long one; raw bits only, no tokenizer.',
-    implementation: ['models && skills/core/ports.ts', 'models && skills/core/port-lanes.ts', 'models && skills/core/port-skill.ts', 'models && skills/core/zip-halt.ts', 'src/index.ts', 'interface/web-server.ts'],
+    implementation: ['models && skills/core/ports.ts', 'models && skills/core/port-lanes.ts', 'models && skills/core/port-skill.ts', 'models && skills/core/zip-halt.ts', 'src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/ports.ts'],
     routes: ['GET /api/ports', 'POST /api/ports/install', 'POST /api/ports/send', 'POST /api/ports/receive', 'POST /api/ports/run'],
     needs: ENGINE, tests: [v('test/core/ports.test.ts'), n('test/platform/port-lanes.test.mjs'), n('test/platform/port-routes.test.mjs')],
   },
   {
     id: 'self-healing', title: 'Self-healing', description: 'Checks registered components (the plugin registry, the hive’s trust-budget invariant) on a timer; repairs in place, reverts to a known-good snapshot if a repair does not hold, and reports anything it cannot fix. Every step is logged and the log is readable later, not just at the moment of a heal.',
-    implementation: ['models && skills/core/self-healer.ts', 'src/index.ts', 'interface/web-server.ts', 'interface/commons-page.ts'],
+    implementation: ['models && skills/core/self-healer.ts', 'src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/health.ts', 'interface/commons-page.ts'],
     routes: ['GET /api/health', 'POST /api/health/heal', 'GET /api/health/log'],
     needs: [['localEngine']], tests: [v('test/core/self-healer.test.ts')],
   },
@@ -473,25 +473,37 @@ export const FEATURES: Feature[] = [
   {
     id: 'researcher', title: 'Researcher (the scientific method)',
     description: 'Investigates a question like a scientist: observes what memory, knowledge and (when allowed) the owner\'s SearXNG say, forms rival hypotheses (its own beliefs about the subject included), writes down a prediction for each, tests each on held-out evidence (never the sources that suggested it, plus a search for the opposite), recomputes arithmetic, runs any wired-in experiment, iterates on what stayed inconclusive, and writes it up. Only what held up is learned, and only when the run may learn; surprises and disputes become curiosity\'s next questions. Scores its own predictions. Say "investigate ..." in chat. The research net skill (NEUROCLAW_RESEARCH_SKILL=on, off by default) is a neuron on Kimi\'s state that decides on its own when a question needs looking up, then hands the findings, with numbered sources, to Kimi before it answers. No browser: plain HTTP to SearXNG only.',
-    implementation: ['models && skills/core/researcher.ts', 'models && skills/core/open-model/research-skill.ts', 'models && skills/core/research-chain.ts', 'models && skills/core/referee.ts', 'models && skills/core/curiosity.ts', 'plugins/research.ts', 'src/index.ts', 'interface/web-server.ts'],
+    implementation: ['models && skills/core/researcher.ts', 'models && skills/core/open-model/research-skill.ts', 'models && skills/core/research-chain.ts', 'models && skills/core/referee.ts', 'models && skills/core/curiosity.ts', 'plugins/research.ts', 'src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/research.ts'],
     routes: ['GET /api/research', 'POST /api/research'],
     needs: ENGINE, tests: [n('test/platform/researcher.test.mjs'), n('test/platform/small-kimi.test.mjs'), n('test/platform/research-chain.test.mjs')],
   },
   {
     id: 'learn-task', title: 'Learn a task (research, report, install the skill)',
     description: 'Give the AI a task ("learn how to ..." in chat, or the /learn-task page): the researcher investigates how it is done, the owner reads a report in the app (what was searched, what held up with its sources, what stayed unconfirmed or was found false, whether the web was reachable), and when at least one finding held up a skill is installed: the method is filed in the folder-tree memory and a prompting skill reads it whenever the task comes up again. Nothing is installed when nothing held up. Grafting a net skill into the mesh is optional and off by default, and so is learning on its own (a how-to question about a task it has no skill for is researched first). No browser: the research uses plain HTTP to SearXNG only.',
-    implementation: ['models && skills/core/task-skill.ts', 'models && skills/core/researcher.ts', 'models && skills/core/prompting-skill-store.ts', 'models && skills/core/memory-folders.ts', 'interface/learn-task-page.ts', 'src/server/bot-service.ts', 'src/index.ts', 'interface/web-server.ts'],
+    implementation: ['models && skills/core/task-skill.ts', 'models && skills/core/researcher.ts', 'models && skills/core/prompting-skill-store.ts', 'models && skills/core/memory-folders.ts', 'interface/learn-task-page.ts', 'src/server/bot-service.ts', 'src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/pages.ts', 'interface/route-plugins/task-skills.ts'],
     routes: ['GET /learn-task', 'GET /api/task-skills', 'POST /api/task-skills', 'DELETE /api/task-skills', 'GET /api/task-skills/settings', 'PUT /api/task-skills/settings'],
     needs: ENGINE, tests: [n('test/platform/learn-task.test.mjs')],
   },
   {
-    id: 'plugin-host', title: 'Plugin host (route groups as plugins)', description: 'The server’s route groups (platform, accounts, hosted mode, apps and compute, memory topics, safety, weights, the agent, commons) are plugins that start in dependency order and own their routes. The owner can list them and turn them off and on; the choice is kept across restarts. Plugins that guard the agent (accounts, safety, agent, and the plugin list itself) can be turned off only by the owner, never by the agent acting on its own, and turning off a plugin closes the paths it kept open past the password gate.',
+    id: 'ai-made-plugins', title: 'Plugins the AI makes and installs itself', description: 'The AI writes a small plugin with test cases, the sandbox tests it, failures are fixed until every case passes, and it is installed at once. Six places to plug in: a tool it can call (which may ask for its other tools, each through its usual permission), a step that answers messages about something, an edit on finished replies, a page at /x/<name>, an address at /api/x/<name> and a timer. A plugin always runs in the sandbox with no files and no network; one that fails is skipped, and switched off when its trial goes badly. The owner can list them, switch them and remove them at /api/self-learn. NEUROCLAW_AI_PLUGINS=0 turns all of it off.',
+    implementation: ['interface/workbench/app-plugins.ts', 'interface/workbench/self-learn.ts', 'interface/workbench/sandbox.ts', 'interface/route-plugins/ai-made.ts', 'interface/route-plugins/self-learn.ts', 'interface/runner-plugins.ts', 'interface/boot-plugins.ts'],
+    routes: ['GET /api/self-learn', 'POST /api/self-learn'],
+    needs: ENGINE, tests: [n('test/platform/app-plugins.test.mjs')],
+  },
+  {
+    id: 'everything-is-a-plugin', title: 'Everything is a plugin', description: 'The whole repository is plugins: every address and page of the server, every start-up job, every part of the AI, every step of answering, every terminal command and start mode. Every file belongs to one plugin in plugin_manager/catalogue.js, and scripts/check-plugins.mjs fails when a file has none or when something is built in instead of being a plugin.',
+    implementation: ['plugin_manager/catalogue.js', 'plugin_manager/host.ts', 'plugin_manager/kinds.ts', 'plugin_manager/loop.ts', 'interface/route-plugins/index.ts', 'interface/boot-plugins.ts', 'src/system-parts.ts', 'interface/cli.ts', 'interface/main.ts', 'scripts/check-plugins.mjs'],
+    routes: ['GET /api/plugin-host'],
+    needs: ENGINE, tests: [n('test/platform/everything-plugin.test.mjs')],
+  },
+  {
+    id: 'plugin-host', title: 'Plugin host (route groups as plugins)', description: 'The server’s route groups (platform, accounts, hosted mode, apps and compute, memory topics, safety, weights, the agent, commons) are plugins, with every other address, page and start-up job, that start in dependency order and own their routes. The owner can list them and turn them off and on; the choice is kept across restarts. Plugins that guard the agent (accounts, safety, agent, and the plugin list itself) can be turned off only by the owner, never by the agent acting on its own, and turning off a plugin closes the paths it kept open past the password gate.',
     implementation: ['plugin_manager/host.ts', 'interface/server-plugins.ts', 'interface/web-server.ts'],
     routes: ['GET /api/plugin-host'],
     needs: ENGINE, tests: [n('test/platform/plugin-host.test.mjs'), n('test/platform/plugin-routes.test.mjs')],
   },
   {
-    id: 'loop-plugins', title: 'The AI runner as plugins', description: 'Every step of answering a message is a loop plugin: the runner\u2019s steps (listen, intent, tool plugins, auto route, chooser, brain, remember, and the AI desktop at start) and the brain\u2019s steps inside it (THORNS, embedding, mesh pass, RLM, open model, Zip Loop, value feedback, review, confidence line, memory, grounding). The owner can list them, turn steps off (kept across restarts, or NEUROCLAW_LOOP_OFF), and code can add or replace a step at any position. The step that writes the reply cannot be turned off. With every step on, replies are the same as before the split.',
+    id: 'loop-plugins', title: 'The AI runner as plugins', description: 'Every step of answering a message is a loop plugin: the runner\u2019s steps (listen, intent, tool plugins, steps the AI made, auto route, chooser, brain, edits the AI made, remember, and the AI desktop at start) and the brain\u2019s steps inside it (THORNS, embedding, mesh pass, RLM, open model, Zip Loop, value feedback, review, confidence line, memory, grounding). The owner can list them, turn steps off (kept across restarts, or NEUROCLAW_LOOP_OFF), and code can add or replace a step at any position. The step that writes the reply cannot be turned off. With every step on, replies are the same as before the split.',
     implementation: ['plugin_manager/loop.ts', 'interface/runner-plugins.ts', 'interface/runner.ts', 'models && skills/llm.js'],
     routes: ['GET /api/loop-plugins', 'POST /api/loop-plugins'],
     needs: ENGINE, tests: [n('test/platform/loop-plugins.test.mjs')],
@@ -533,7 +545,10 @@ export interface ContractProblem { feature: string; problem: string }
 /** Everything the file system can confirm. Empty list means the contract matches the tree. */
 export function verifyContract(root: string, features: Feature[] = FEATURES): ContractProblem[] {
   const problems: ContractProblem[] = [];
-  const serverSources = ['interface/web-server.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/browser-routes.ts', 'interface/private-library-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
+  // The server's routes are plugins: every file in interface/route-plugins/, and the route groups that have their own file.
+  const pluginDir = path.join(root, 'interface/route-plugins');
+  const routePluginFiles = existsSync(pluginDir) ? readdirSync(pluginDir).filter((f) => f.endsWith('.ts')).map((f) => `interface/route-plugins/${f}`) : [];
+  const serverSources = [...routePluginFiles, 'interface/browser-routes.ts', 'interface/private-library-routes.ts', 'interface/web-server.ts', 'interface/server-kit.ts', 'interface/server-plugins.ts', 'interface/safety-routes.ts', 'interface/accounts-routes.ts', 'interface/commons-routes.ts', 'interface/agent-routes.ts', 'interface/memory-topics-routes.ts', 'interface/prompt-memory-routes.ts', 'interface/self-debug-routes.ts', 'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/platform/routes.ts', 'interface/platform/pwa.ts', 'interface/workbench/routes.ts']
     .map((f) => path.join(root, f))
     .filter(existsSync)
     .map((f) => readFileSync(f, 'utf8'))

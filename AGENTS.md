@@ -30,6 +30,23 @@ NeuroClaw must never need a web browser. When the app is turned on, it does not 
 - **Enforced:** `node scripts/check-no-browser.mjs` (also `npm run check:no-browser`, part of `npm run lint`, a step in CI, and `test/platform/no-browser.test.mjs`) fails on any new line in the app's code that starts, finds or drives a browser. `.no-browser-baseline.json` lists what is left (all Windows or macOS only, which the owner has set aside; see TARGET PLATFORM). Counts may go down, never up. Fix the code; do not raise a count, add a file to the baseline, or add a `browser-ok:` marker to anything that is not an open-in-browser feature.
 - Tests may drive a browser to check a page (`test/platform/browser.mjs`); that is not the app needing one.
 
+# EVERYTHING IS A PLUGIN (standing rule from the owner, 2026-12-22)
+
+"The whole repository must be made of plugins and plugins only. Everything must be made as a plugin. Literally everything."
+
+- **Anything new is a plugin, or part of one.** Nothing is wired into the server, the AI's constructor, the answering loop or the terminal by hand. Where it goes:
+  - an address or a page: a file in `interface/route-plugins/`, listed in its `index.ts`;
+  - something the server does when it starts: `interface/boot-plugins.ts`;
+  - a part of the AI (memory, planner, curiosity ...): `src/system-parts.ts`;
+  - a step in answering a message: `interface/runner-plugins.ts`, or `addBrainPlugins` in `models && skills/llm.js`;
+  - a tool the AI can use: a file in `plugins/`;
+  - a terminal command: `cliCommands` in `interface/cli.ts`; a way to start the app: `modePlugins` in `interface/main.ts`.
+- **Every file belongs to exactly one plugin** in `plugin_manager/catalogue.js`. A new file in the app's code folders needs its own line there.
+- **Making something a plugin does not change what it does.** Same answers, same order, same permissions.
+- **The AI makes plugins too** (`make_plugin`, `docs/AI_PLUGINS.md`): when something is missing or goes wrong it writes one, the sandbox tests it, and it is installed at once. These always run in the sandbox. Do not give them files, the network or a way past a permission.
+- **Enforced:** `node scripts/check-plugins.mjs` (also `npm run check:plugins`, part of `npm run lint`, a step in CI, and `test/platform/everything-plugin.test.mjs`) fails on a file with no plugin or two, an address handled in `web-server.ts`, a route plugin that is not in the index, and a part made in the AI's constructor. Fix the code; do not loosen the check.
+- How it all works: `docs/PLUGIN_HOST.md`.
+
 # VISUAL STYLE (standing rule from the owner: this is the look for everything)
 
 The owner chose the look of the terminal page at `/` (`HTML_TEMPLATE` in `interface/web-server.ts`) plus the ring behind it, and wants it on every page and every new page. The code is the source of truth; this is what it currently is. Do not drift from it, and do not restyle a page in another look.

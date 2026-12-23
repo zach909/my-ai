@@ -1,0 +1,434 @@
+/** Plugin "chat-routes". The chat: a message in, a reply out, ideas, corrections, reply bundles, the voice orb and attachments. */
+import { ZipError, readZip } from '../../models && skills/core/zip-archive.js';
+import { activityEnd, activityStart, clip, profileWithMemory } from '../server-kit.js';
+import { agentAlive } from '../../models && skills/core/agent-profile.js';
+import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
+import { buildAttachmentNote, isBatchId } from '../uploads.js';
+import { buildResponseBundle, bundleEntries, reviewStep } from '../response-bundle.js';
+import { dataDir, isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
+import { hasChatActions, ideasFor } from '../workbench/chat-tools.js';
+import { openModelLoop } from '../workbench/agent-executor.js';
+import { orbMedia } from '../voice-orb.js';
+import { parseAutoRoute, type RouteSummary } from '../../models && skills/core/auto-route.js';
+import { parseEffort } from '../../models && skills/core/effort.js';
+import { parseNeurons } from '../../models && skills/core/neurons.js';
+import { parseQuestions } from '../../models && skills/core/questions.js';
+import { parseVisualEvent, plainText, visualEventMessage, visualSkillsFor } from '../visuals.js';
+import { promptButtonSkillsFor } from '../prompt-buttons.js';
+import { readFileSync } from 'node:fs';
+import { resolvePrediction, scorePrediction } from '../response-prediction.js';
+import { sharedWakeHub } from '../workbench/wake-hooks.js';
+import { sourceSkillsFor } from '../sources.js';
+import { runForPerson } from '../../models && skills/core/ai-lane.js';
+import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
+import type { ServerPlugin } from '../server-plugins.js';
+
+export const chatRoutes: ServerPlugin = {
+  id: 'chat-routes',
+  description: 'The chat: a message in, a reply out, ideas, corrections, reply bundles, the voice orb and attachments.',
+  order: 164,
+  routes: [
+    // No agent, no chat: the alignment protocol deleted it and an admin has to make a new one.
+    {
+      match: (pathname, method) => (pathname === '/api/chat' || pathname === '/api/chat/messages') && method === 'POST' && !agentAlive(),
+      handle: async ({ server, req, res }) => {
+        await server.parseBody(req, 1024 * 1024).catch(() => null);
+        server.sendJson(res, { error: 'The agent was removed by the alignment protocol. An admin can make a new one in Settings on /commons.', agent: 'deleted' }, 503);
+        return true;
+      },
+    },
+    {
+      match: (pathname, method) => pathname === '/api/chat' && method === 'POST',
+      handle: async ({ server, req, res, method }) => {
+        server.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
+        // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
+        let clockRun: number | undefined; let clockOk = false;
+        try {
+          const body = await server.parseBody(req) as
+            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+          // A visual panel on the page reports something: the turn is built here from the validated event, not
+          // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
+          // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
+          const visualEvent = body?.visualEvent === undefined ? null : parseVisualEvent(body.visualEvent);
+          if (body?.visualEvent !== undefined && !visualEvent) {
+            server.sendJson(res, { error: 'Bad visual event' }, 400);
+            return true;
+          }
+          // How hard this turn thinks, for the top bar icon's solid (/api/thinking): the Neurons dial, Instant lowest.
+          server.thinkingNeurons = body?.instant === true ? 0 : (parseNeurons(body?.neurons) ?? 50);
+          let message = visualEvent
+            ? visualEventMessage(visualEvent)
+            : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
+          // Several agents on this message (core/split-chat.ts): asked for in words, or the Split switch is on and it holds
+          // several asks. Read from the typed words only, so an attached file cannot ask for it.
+          const split = !visualEvent && typeof message === 'string' ? splitWish(message, body?.split === true) : null;
+          let splitRun: SplitResult | undefined;
+          // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
+          // their names and sizes, ride in this turn.
+          if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
+            message += buildAttachmentNote(dataDir(), body.attachments.batch, body.attachments.files);
+          }
+          if (!message || typeof message !== 'string') {
+            server.sendJson(res, { error: 'Missing message field' }, 400);
+            return true;
+          }
+          try {
+            const { sharedRunClock } = await import('../../models && skills/core/run-clock.js');
+            clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null });
+          } catch { /* the clock never fails a turn */ }
+          // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
+          if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
+          // Incognito (the chat list's "Incognito" switch): the chat lives in the page's memory only. The reply comes
+          // from the open model alone (runner.generateIncognito): no mesh, no learning, no memory, no tools, no
+          // activity log, no next-message guess, nothing written. Attachments are refused because uploading writes them.
+          if ((body as { incognito?: unknown } | null)?.incognito === true) {
+            if (body?.attachments || visualEvent) {
+              server.sendJson(res, { error: 'Incognito chats take plain messages only: attaching a file or a panel event would write it to disk.' }, 400);
+              return true;
+            }
+            try {
+              const turns = Array.isArray(body?.history)
+                ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
+                : [];
+              const response = await runForPerson(() => server.runner.generateIncognito(message, turns));
+              server.sendJson(res, { response, incognito: true, timestamp: Date.now() });
+            } catch (err) {
+              const status = (err as { status?: number }).status === 503 ? 503 : 500;
+              server.sendJson(res, { error: err instanceof Error ? err.message : String(err), incognito: true }, status);
+            }
+            return true;
+          }
+          // The client (HTML_TEMPLATE's chat UI, above) already assembles and
+          // sends the full conversation history with every request, but this
+          // handler only ever read `message` -- runner.generate()'s second
+          // argument (memoryContext, threaded into NeuroclawLLM.generate() to
+          // ground the response in prior turns, Section 7 continuous context)
+          // was always undefined. History entries are filtered rather than
+          // rejected wholesale on a bad shape: this grounds the response, it
+          // isn't a security boundary, so a malformed entry just doesn't
+          // contribute rather than failing the whole chat request.
+          const history = Array.isArray(body?.history)
+            ? body.history
+                .filter((h): h is { role: string; content: string } =>
+                  typeof h?.role === 'string' && typeof h?.content === 'string')
+                .map(h => `${h.role}: ${plainText(h.content)}`)
+            : undefined;
+          // What the user told it about themselves and their goals, back in
+          // memory after a restart before the first reply needs it.
+          if (isOwnerOrAdmin()) await profileWithMemory().catch(() => undefined); // the owner's profile is the owner's
+          const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
+          let response: string;
+          // The open model's last measured reply before this turn: only a new one belongs to this turn.
+          const paceBefore = server.runner.lastPace();
+          // What auto routing decided for this message (effort, where, how much of the network), reported by the runner.
+          let autoRoute: RouteSummary | undefined;
+          try {
+            // "learn how to X", or a task it already learned (task-skill.ts): research, report and install, or answer with
+            // the method that held up. Anything else goes to the runner as before.
+            let taskTurn: { text: string } | null = null;
+            if (typeof message === 'string') {
+              try {
+                const { getNeuroclawSystem } = await import('../../src/index.js');
+                taskTurn = await runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message));
+              } catch { taskTurn = null; /* never fail the chat for it */ }
+            }
+            // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
+            response = taskTurn ? taskTurn.text : await runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+              { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
+              split ? { split, onSplit: (r) => { splitRun = r; } } : undefined));
+          } catch (err) {
+            activityEnd(activity, false, err instanceof Error ? err.message : String(err));
+            throw err;
+          }
+          activityEnd(activity, true, clip(response));
+          // What the turn actually used, for the three-dots panel. Read off the
+          // system rather than rebuilt here: a details panel assembled from
+          // guesses about what probably ran looks like evidence and is not.
+          // Undefined when nothing recorded any, which the UI shows as "no
+          // details recorded" rather than an empty panel.
+          let details: unknown;
+          try {
+            const { getNeuroclawSystem } = await import('../../src/index.js');
+            details = (await getNeuroclawSystem()).lastTurnDetails ?? undefined;
+          } catch { /* the details are not the answer; never fail the reply for them */ }
+          // The routing decision rides in the same panel as the rest of "how this answer was built".
+          if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
+          // Which agents did what, for the same panel.
+          if (splitRun) details = { ...(details && typeof details === 'object' ? details as object : {}), split: { ...splitRun, text: undefined, parts: splitRun.parts.map(p => ({ ...p, text: p.text.slice(0, 4000) })) } };
+          // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
+          const paceNow = server.runner.lastPace();
+          const pace = paceNow && paceNow !== paceBefore ? paceNow : null;
+          if (pace) details = { ...(details && typeof details === 'object' ? details as object : {}), pace };
+          // What the mesh expects the user to say next, so the reply can carry it (prediction/ in the reply zip) and it can be scored.
+          const prediction = await server.currentNextMessageGuess();
+          // Texting (interface/workbench/chat-tools.ts): reactions, a quoted reply, extra bubbles and ideas the agent
+          // chose with the tool harness on. The page draws them; nothing here acts on anything.
+          const toolRun = server.runner.lastToolRun();
+          const texting = toolRun?.chat && hasChatActions(toolRun.chat) ? toolRun.chat : undefined;
+          // The owner's own words teach the autonomy watcher what "wanted" looks like (autonomy.ts; only with autonomy on).
+          if (autonomyOn() && isOwnerOrAdmin() && !visualEvent && typeof message === 'string') { try { teachWatcher(message, true); } catch { /* learning never fails a reply */ } }
+          clockOk = true;
+          server.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
+        } catch (err) {
+          server.sendError(res, err);
+        } finally {
+          server.thinkingTurns = Math.max(0, server.thinkingTurns - 1);
+          if (clockRun !== undefined) { try { (await import('../../models && skills/core/run-clock.js')).sharedRunClock().end(clockRun, clockOk); } catch { /* best effort */ } }
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/ideas — Ideas: three things the person might say next (chat-tools.ts ideasFor). One short turn of
+    // the open model, only when the page asks (the Ideas button, or "after every reply" switched on there).
+    {
+      match: (pathname, method) => pathname === '/api/chat/ideas' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req) as { history?: Array<{ role?: string; content?: string }> } | null;
+          const model = openModelLoop();
+          if (!model) { server.sendJson(res, { ideas: [], note: 'Ideas need the open model, and it is not ready yet.' }); return true; }
+          const turns = (Array.isArray(body?.history) ? body!.history : [])
+            .filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string')
+            .slice(-8).map(h => ({ role: (h.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: plainText(h.content).slice(0, 1000) }));
+          server.sendJson(res, { ideas: await ideasFor(model, turns) });
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/correct — the user rewrote something the AI said.
+    //
+    // The chat UI could copy a reply but not fix one, so a wrong answer
+    // stayed wrong in the transcript, in memory, and in whatever the next
+    // turn was grounded on. This is the pen button underneath an AI message.
+    //
+    // Behind the auth gate like everything else that writes: publishing is
+    // open in this project, editing what the agent believes is not.
+    {
+      match: (pathname, method) => pathname === '/api/chat/correct' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req) as
+            { original?: string; corrected?: string; prompt?: string } | null;
+          const original = typeof body?.original === 'string' ? body.original : '';
+          const corrected = typeof body?.corrected === 'string' ? body.corrected : '';
+          if (!corrected.trim()) {
+            server.sendJson(res, { error: 'Missing corrected field' }, 400);
+            return true;
+          }
+          const { getNeuroclawSystem } = await import('../../src/index.js');
+          const system = await getNeuroclawSystem();
+          const result = await system.recordCorrection({
+            original,
+            corrected,
+            prompt: typeof body?.prompt === 'string' ? body.prompt : undefined,
+          });
+          server.sendJson(res, result);
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/bundle — one reply as a zip: response/, plugins/ and prompts/ (see interface/response-bundle.ts).
+    // Takes what the page already has ({ message?, response, details? }); it runs nothing and asks the mesh nothing.
+    {
+      match: (pathname, method) => pathname === '/api/chat/bundle' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; prediction?: unknown; actualNext?: unknown } | null;
+          if (!body || typeof body.response !== 'string' || !body.response) {
+            server.sendJson(res, { error: 'Send { "response": "<what the agent said>" }.' }, 400);
+            return true;
+          }
+          const zip = buildResponseBundle({ message: body.message, response: body.response, details: body.details, definitions: body.definitions, edits: body.edits, prediction: body.prediction ?? (typeof body.actualNext === 'string' && body.actualNext.trim() ? null : await server.currentNextMessageGuess()), actualNext: body.actualNext });
+          server.setSecurityHeaders(res);
+          res.writeHead(200, {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="neuroclaw-reply-${new Date().toISOString().slice(0, 10)}.zip"`,
+            'Content-Length': zip.length,
+          });
+          res.end(zip);
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/orb — what the voice orb plays for one reply: its audio file if the reply zip has one, else its text
+    // for the system voice, plus a visual file if there is one (see interface/voice-orb.ts). Same body as /api/chat/bundle.
+    // Runs nothing and asks the mesh nothing; the 855-format folder is left out because the orb never reads it.
+    {
+      match: (pathname, method) => pathname === '/api/chat/orb' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; response?: unknown; details?: unknown } | null;
+          if (!body || typeof body.response !== 'string' || !body.response) {
+            server.sendJson(res, { error: 'Send { "response": "<what the agent said>" }.' }, 400);
+            return true;
+          }
+          server.sendJson(res, orbMedia(bundleEntries({ message: body.message, response: body.response, details: body.details, formats: false })));
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/bundle/prediction — score the guess at the next message against the message that really came
+    // (see interface/response-prediction.ts). { response, prediction, actual } -> { prediction } with its outcome.
+    // One guess, one score: a prediction already scored keeps its first outcome.
+    {
+      match: (pathname, method) => pathname === '/api/chat/bundle/prediction' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 256 * 1024) as { response?: unknown; prediction?: unknown; actual?: unknown } | null;
+          if (!body || typeof body.response !== 'string' || typeof body.actual !== 'string' || !body.actual.trim()) {
+            server.sendJson(res, { error: 'Send { "response": "...", "prediction": ..., "actual": "<the next message>" }.' }, 400);
+            return true;
+          }
+          server.sendJson(res, { prediction: scorePrediction(resolvePrediction(body.prediction, body.response), body.actual) });
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/orb/zip — the same, for a response zip the person picked or dropped on the orb: { zip: "<base64>" }.
+    // The zip is read by the hostile-input reader (models && skills/core/zip-archive.ts), with tighter limits than its default.
+    {
+      match: (pathname, method) => pathname === '/api/orb/zip' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 24 * 1024 * 1024) as { zip?: unknown } | null;
+          if (!body || typeof body.zip !== 'string' || !body.zip) {
+            server.sendJson(res, { error: 'Send { "zip": "<the zip file, base64>" }.' }, 400);
+            return true;
+          }
+          const entries = readZip(Buffer.from(body.zip, 'base64'), { maxEntries: 5000, maxEntryBytes: 16 * 1024 * 1024, maxTotalBytes: 64 * 1024 * 1024 });
+          server.sendJson(res, orbMedia(entries));
+        } catch (err) {
+          server.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, err instanceof ZipError ? 400 : 500);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/bundle/review — one round of review on a reply zip's edits (see interface/response-edits.ts).
+    // { response, message?, definitions?, edits, decisions?, revisions?, withdraw? } -> { done, remaining, edits, open }.
+    // A separate agent reads the zip and sends decisions; the author sends revisions for what was rejected; repeat
+    // until done is true. An edit changes the zip only once it is approved.
+    {
+      match: (pathname, method) => pathname === '/api/chat/bundle/review' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; decisions?: unknown; revisions?: unknown; withdraw?: unknown } | null;
+          if (!body || typeof body.response !== 'string' || !body.response) {
+            server.sendJson(res, { error: 'Send { "response": "...", "edits": [...] } with "decisions", "revisions" or "withdraw".' }, 400);
+            return true;
+          }
+          const list = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, 200) : []);
+          const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? v as Record<string, unknown> : {});
+          const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+          try {
+            server.sendJson(res, reviewStep(
+              { message: body.message, response: body.response, details: body.details, definitions: body.definitions, edits: body.edits },
+              {
+                decisions: list(body.decisions).map(d => ({ id: str(obj(d).id) ?? '', approve: obj(d).approve === true, comment: str(obj(d).comment) })),
+                revisions: list(body.revisions).map(r => ({ id: str(obj(r).id) ?? '', find: str(obj(r).find), replace: str(obj(r).replace), note: str(obj(r).note), comment: str(obj(r).comment) })),
+                withdraw: list(body.withdraw).filter((x): x is string => typeof x === 'string'),
+              },
+            ));
+          } catch (err) {
+            server.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 400);
+          }
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/messages — powers the React app's /app/chat page.
+    // Distinct from /api/chat above (the standalone HTML terminal UI's
+    // endpoint, which calls runner.generate() directly): this one goes
+    // through ChatBot.processMessage(), which also returns agent-suggested
+    // follow-up prompts alongside the reply.
+    {
+      match: (pathname, method) => pathname === '/api/chat/messages' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        server.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
+        try {
+          const body = await server.parseBody(req) as { message?: string } | null;
+          const message = body?.message;
+          if (!message || typeof message !== 'string') {
+            server.sendJson(res, { error: 'Missing message field' }, 400);
+            return true;
+          }
+          const { getBot } = await import('../../src/server/bot-service.js');
+          const { getNeuroclawSystem } = await import('../../src/index.js');
+          const bot = await getBot(await getNeuroclawSystem());
+          // What the user told it about themselves and their goals, back in
+          // memory after a restart before the first reply needs it.
+          if (isOwnerOrAdmin()) await profileWithMemory().catch(() => undefined); // the owner's profile is the owner's
+          const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
+          let response: Awaited<ReturnType<typeof bot.processMessage>>;
+          try {
+            response = await runForPerson(() => bot.processMessage(message));
+          } catch (err) {
+            activityEnd(activity, false, err instanceof Error ? err.message : String(err));
+            throw err;
+          }
+          activityEnd(activity, true, clip(response.message));
+          server.sendJson(res, {
+            message: response.message,
+            confidence: response.confidence,
+            reasoning: response.reasoning,
+            suggestions: response.suggestions,
+            metadata: response.metadata,
+            // "download those files, not pull them as needed" -- each entry's
+            // real bytes are fetched from GET /api/chat/attachments/:id below.
+            attachments: response.attachments,
+            timestamp: Date.now(),
+          });
+        } catch (err) {
+          server.sendError(res, err);
+        } finally {
+          server.thinkingTurns = Math.max(0, server.thinkingTurns - 1);
+        }
+        return true;
+      },
+    },
+    // GET /api/chat/attachments/:id — the actual bytes for a file a chat
+    // reply pointed at (see models && skills/core/chat-attachments.ts and
+    // plugins/file-system.ts's "send <path>" command). Public, like every
+    // other GET on this server that only ever reveals what this device's
+    // own agent chose to hand back in a reply it already gave -- not a
+    // general file server, since an id is a one-time, short-lived,
+    // unguessable random token naming exactly one file this agent already
+    // decided to share, never an arbitrary path a caller supplies.
+    {
+      match: (pathname, method) => /^\/api\/chat\/attachments\/([0-9a-fA-F-]+)$/.test(pathname) && method === 'GET',
+      handle: async ({ server, res, pathname }) => {
+        const chatAttachmentMatch = pathname.match(/^\/api\/chat\/attachments\/([0-9a-fA-F-]+)$/);
+        const { resolveAttachment } = await import('../../models && skills/core/chat-attachments.js');
+        const attachment = resolveAttachment(chatAttachmentMatch[1]);
+        if (!attachment) {
+          server.sendJson(res, { error: 'This download link has expired or no longer exists.' }, 404);
+          return true;
+        }
+        try {
+          const data = readFileSync(attachment.absPath);
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': data.length,
+            'Content-Disposition': `attachment; filename="${attachment.filename.replace(/"/g, '')}"`,
+          });
+          res.end(data);
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+  ],
+  start: () => undefined,
+};

@@ -132,9 +132,9 @@ test('the clock writes finished runs down and reads them back; live runs count t
 test('the timer shows in the chat bubble, the popup, the terminal chat and the autonomy panel', () => {
   assert.match(CHAT_KIT_CLIENT_JS, /function ncRunTimer\(/);
   assert.match(pillPage(), /ncRunTimer\(Date\.now\(\), \{ kind: 'chat' \}\)/);
-  const web = readFileSync(path.join(ROOT, 'interface', 'web-server.ts'), 'utf8');
+  const web = readFileSync(path.join(ROOT, 'interface', 'chat-page.ts'), 'utf8');
   assert.match(web, /ncRunTimer\(started, \{ kind: 'chat' \}\)/);
-  assert.match(web, /pathname === '\/api\/run-clock'/);
+  assert.match(readFileSync(path.join(ROOT, 'interface', 'route-plugins', 'status.ts'), 'utf8'), /pathname === '\/api\/run-clock'/);
   assert.match(readFileSync(path.join(ROOT, 'interface', 'harness-ui.ts'), 'utf8'), /ncRunTimer\(0, \{ kind: 'task' \}\)/);
   assert.match(readFileSync(path.join(ROOT, 'interface', 'chat-terminal.ts'), 'utf8'), /formatSpan\(ms\)/);
 });

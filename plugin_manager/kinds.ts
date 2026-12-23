@@ -13,7 +13,8 @@
  *
  * `model`, `storage` and `loop` have interfaces. `loop` is the AI runner
  * itself: every step of answering a message is a loop plugin, run in order by a
- * `LoopChain` (see loop.ts). `ui` and `sandbox` are reserved kinds: they can be
+ * `LoopChain` (see loop.ts). `core` is a part of the AI itself (src/system-parts.ts)
+ * and `command` a way to start or drive the app (interface/main.ts, interface/cli.ts). `ui` and `sandbox` are reserved kinds: they can be
  * registered, but their contracts are not defined until a second
  * implementation needs one.
  */
@@ -21,9 +22,9 @@
 import type { BasePlugin } from "./sdk.js";
 import type { PluginDefinition } from "./types.js";
 
-export type PluginKind = "model" | "loop" | "tool" | "ui" | "storage" | "sandbox";
+export type PluginKind = "core" | "command" | "model" | "loop" | "tool" | "ui" | "storage" | "sandbox";
 
-export const PLUGIN_KINDS: readonly PluginKind[] = ["model", "loop", "tool", "ui", "storage", "sandbox"];
+export const PLUGIN_KINDS: readonly PluginKind[] = ["core", "command", "model", "loop", "tool", "ui", "storage", "sandbox"];
 
 /** The one shape every plugin of every kind has. */
 export interface HubPlugin {

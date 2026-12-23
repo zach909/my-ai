@@ -1040,12 +1040,49 @@ test('Kimi keeps its state after reading the instructions: a new chat and a rest
     assert.equal(first.reusedTokens, 0);
     assert.ok(second.reusedTokens > 5, 'a second chat with the same instructions starts after them');
     const again = reply([a])[0];
-    assert.equal(again.reusedTokens, second.reusedTokens, 'also after a restart');
+    // The state is kept at the end of the instructions. A model still loaded may keep more: whatever else the two chats share.
+    assert.equal(again.reusedTokens, a.indexOf(m0.pieces.idOf('<|im_end|>')) + 1, 'also after a restart');
+    assert.ok(second.reusedTokens >= again.reusedTokens, `${second.reusedTokens} while loaded, ${again.reusedTokens} after a restart`);
     assert.deepEqual([first.text, second.text, again.text], [want[0].text, want[1].text, want[0].text]);
     assert.equal(readdirSync(seen).length, 1);
     // a damaged file is read around, not trusted
     writeFileSync(path.join(seen, readdirSync(seen)[0]), 'x');
     assert.equal(reply([a])[0].text, want[0].text);
+  }
+});
+
+test('chats that share a start read it once: the longest of what still matches and the kept instructions, with a memory too', async () => {
+  for (const kind of ['q8', 'linear']) {
+    const dir = path.join(work, kind);
+    rmSync(path.join(dir, 'openings'), { recursive: true, force: true });
+    const m = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    const say = (q, max = 6) => m.generate(q, { maxTokens: max, temperature: 0 });
+    const chat = (system, text) => kimiLinearChatIds(m.pieces, [{ role: 'system', content: system }, { role: 'user', content: text }]);
+    const shared = (x, y) => { let n = 0; while (n < x.length && x[n] === y[n]) n++; return n; };
+    const one = chat('be kind and short in the answer', 'the inner one and the other: do the first part');
+    const two = chat('be kind and short in the answer', 'the inner one and the other: now the second');
+    const elsewhere = chat('be long and dry', 'the inner one');
+    const opening = one.indexOf(m.pieces.idOf('<|im_middle|>'), one.indexOf(m.pieces.idOf('<|im_end|>'))) + 1;
+    const start = shared(one, two);
+    assert.ok(start > opening && shared(one, elsewhere) < opening, 'the chats share what this test needs');
+    try {
+      for (const memory of [[], [17, 44, 102, 8]]) {
+        process.env.NEUROCLAW_KIMI_OPENINGS = 'off';
+        const want = [one, two].map((q) => { m.setMemory(memory); return say(q).text; });
+        delete process.env.NEUROCLAW_KIMI_OPENINGS;
+        m.setMemory(memory);
+        assert.equal(say(one).reusedTokens, 0);
+        // two agents of one split chat: a model of MLA layers keeps all they share, a running state (KDA) goes back to the instructions
+        const second = say(two);
+        assert.equal(second.reusedTokens, kind === 'q8' ? start : opening);
+        assert.equal(second.text, want[1]);
+        // after a chat with other instructions, the kept ones are used and not only the few pieces that match
+        say(elsewhere);
+        const back = say(one);
+        assert.equal(back.reusedTokens, opening);
+        assert.equal(back.text, want[0]);
+      }
+    } finally { delete process.env.NEUROCLAW_KIMI_OPENINGS; m.close(); }
   }
 });
 
