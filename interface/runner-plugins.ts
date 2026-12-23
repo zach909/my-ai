@@ -33,6 +33,7 @@ import { chooserEnabled, routeMessage, type Route } from "../models && skills/co
 import { answerWithAppPlugin, editWithAppPlugins } from "./workbench/app-plugins.js";
 import { agentToolsOn } from "./workbench/agent-executor.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { selfKnowledge } from "../models && skills/core/open-model/self-knowledge.js";
 import { sharedToolZip } from "../models && skills/core/tool-zip.js";
 import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
@@ -184,6 +185,8 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
           turn.answer = await host.llm.generate(s.sendPrompt, {
             ...(context.length ? { memoryContext: context } : {}),
             ...(s.parts && s.opts?.system?.trim() ? { system: s.opts.system } : {}),
+            // What it has, so the open model can say so: the plugins switched on now, and who runs them.
+            about: selfKnowledge({ plugins: host.pluginRegistry.listActivePlugins().map((p) => p?.name ?? ""), callsTools: agentToolsOn() }),
             // Prompting skills go into the Zip Loop with the prompt (llm.generate).
             ...(s.promptingSkills && s.promptingSkills.length ? { promptingSkills: s.promptingSkills } : {}),
             // Neurons (how confident to act) is its own Zip Loop input beside the prompt.
