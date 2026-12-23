@@ -1040,7 +1040,9 @@ test('Kimi keeps its state after reading the instructions: a new chat and a rest
     assert.equal(first.reusedTokens, 0);
     assert.ok(second.reusedTokens > 5, 'a second chat with the same instructions starts after them');
     const again = reply([a])[0];
-    assert.equal(again.reusedTokens, second.reusedTokens, 'also after a restart');
+    // The state is kept at the end of the instructions. A model still loaded may keep more: whatever else the two chats share.
+    assert.equal(again.reusedTokens, a.indexOf(m0.pieces.idOf('<|im_end|>')) + 1, 'also after a restart');
+    assert.ok(second.reusedTokens >= again.reusedTokens, `${second.reusedTokens} while loaded, ${again.reusedTokens} after a restart`);
     assert.deepEqual([first.text, second.text, again.text], [want[0].text, want[1].text, want[0].text]);
     assert.equal(readdirSync(seen).length, 1);
     // a damaged file is read around, not trusted

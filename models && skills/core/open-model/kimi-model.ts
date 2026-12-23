@@ -923,12 +923,11 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     // MLA layers keep one row per piece, so a model of only those (Moonlight) keeps the pieces that still match, and
     // only what differs is read again: agents splitting one chat share the start of their conversations.
     const rowsOnly = this.layers.every((L) => L.attn.kind === "mla");
-    if ((same < this.cached.length && !rowsOnly) || same < base.length) { this.restoreMemory(); same = base.length; }
+    const keep = same >= base.length && (rowsOnly || same === this.cached.length);
     const open = this.openingLength(ids);
-    if (same < this.cached.length || same < base.length) {
-      if (open && open > base.length && this.restoreOpening(ids.slice(0, open))) same = open;
-      else { this.restoreMemory(); same = base.length; }
-    } else if (same === 0 && open && this.restoreOpening(ids.slice(0, open))) same = open;
+    // The saved state after the instructions is used when it reaches further than what is kept.
+    if ((!keep || same < open) && open > base.length && this.restoreOpening(ids.slice(0, open))) same = open;
+    else if (!keep) { this.restoreMemory(); same = base.length; }
     this.cached = ids.slice(0, same);
     let logits: Float32Array | null = null;
     for (let i = same; i < ids.length;) {
