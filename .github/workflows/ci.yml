@@ -87,6 +87,8 @@ jobs:
         run: node scripts/release/version.mjs check
       - name: No browser (AGENTS.md, "NO BROWSER")
         run: node scripts/check-no-browser.mjs
+      - name: Everything is a plugin (AGENTS.md, "EVERYTHING IS A PLUGIN")
+        run: node scripts/check-plugins.mjs
       - name: Install the build tools named in package.json (typescript, vitest; nothing else)
         run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
       - name: Type check

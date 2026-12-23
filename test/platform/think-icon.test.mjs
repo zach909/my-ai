@@ -71,9 +71,9 @@ test('the chat page and the popup show the ring thinking icon', async () => {
   const { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } = await import(new URL(`file://${path.join(ROOT, 'dist', 'interface', 'chat-kit.js')}`).href);
   assert.match(CHAT_KIT_CLIENT_JS, /function ncThinkIcon/);
   assert.match(CHAT_KIT_CSS, /\.nc-think-spark/);
-  const server = readFileSync(path.join(ROOT, 'interface', 'web-server.ts'), 'utf8');
+  const server = readFileSync(path.join(ROOT, 'interface', 'chat-page.ts'), 'utf8');
   assert.match(server, /ncThinkSolid\(level, 30\)/);
-  assert.match(server, /'\/api\/thinking'/);
+  assert.match(readFileSync(path.join(ROOT, 'interface', 'route-plugins', 'status.ts'), 'utf8'), /'\/api\/thinking'/);
   assert.match(readFileSync(path.join(ROOT, 'interface', 'pill-page.ts'), 'utf8'), /ncThinkSolid\(ncThinkLevel/);
 });
 
