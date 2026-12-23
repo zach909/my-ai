@@ -12,6 +12,15 @@ import { ChatHistoryStore } from '../models && skills/core/chat-history-store.js
 import type { NetworkStateSnapshot } from '../models && skills/core/onebrain.js';
 import { injectAmbient, isAmbientRoute } from './ambient.js';
 import { BrowserPlugin } from '../plugins/browser.js';
+import { OsButtonError, OsButtonStore, isUnavailable as osButtonUnavailable } from '../models && skills/core/os-buttons.js';
+import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
+import { solidLevel } from './thinking-icon.js';
+import { isChatIcon } from './chat-icons.js';
+import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
+import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
+import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
+import { VISUAL_CLIENT_JS, VISUAL_CSS, parseVisualEvent, plainText, visualAppPage, visualEventMessage, visualSkillsFor } from './visuals.js';
+import { OS_REQUEST_MAX, OS_TOOLS, VisualAppError, VisualAppStore, isUnavailable } from '../models && skills/core/visual-apps.js';
 import { OsButtonStore } from '../models && skills/core/os-buttons.js';
 import { VisualAppStore } from '../models && skills/core/visual-apps.js';
 import { configFile } from './platform/app-paths.js';
@@ -5769,7 +5778,7 @@ ${PACE_CLIENT_JS}
     //   GET  /api/chats[?hidden=1]                 { lockCodeSet, chats: ChatSummary[] }  (hidden=1 needs the code once one is set)
     //   GET  /api/chats/:id                        { chat }   (a locked one needs the code)
     //   PUT  /api/chats/:id   { messages }         { chat summary }  (makes the chat if new; re-seals a locked one)
-    //   POST /api/chats/:id   { action: pin|unpin|hide|unhide|lock|unlock|delete }
+    //   POST /api/chats/:id   { action: pin|unpin|hide|unhide|lock|unlock|icon|delete }   (icon: { icon: id from chat-icons.ts, or null for automatic })
     //   POST /api/chats-lock  { action: "set"|"check" }   choose the code once, or check it
     if (pathname === '/api/chats' || pathname.startsWith('/api/chats/') || pathname === '/api/chats-lock') {
       const code = (() => { const h = req.headers['x-chat-code']; return typeof h === 'string' ? h : null; })();
@@ -5777,8 +5786,8 @@ ${PACE_CLIENT_JS}
         if (err instanceof ChatLockError) { this.sendJson(res, { error: err.message, lock: true }, err.status); return true; }
         return false;
       };
-      const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean }) =>
-        ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true });
+      const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean; icon?: string }) =>
+        ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true, icon: t.locked ? null : t.icon ?? null });
       try {
         const store = this.chatHistory;
         if (pathname === '/api/chats-lock' && method === 'POST') {
@@ -5812,20 +5821,24 @@ ${PACE_CLIENT_JS}
           return;
         }
         if (method === 'POST') {
-          const body = (await this.parseBody(req, 4096) ?? {}) as { action?: unknown };
+          const body = (await this.parseBody(req, 4096) ?? {}) as { action?: unknown; icon?: unknown };
           let t: ReturnType<ChatHistoryStore['loadThread']> = null;
           switch (body.action) {
             case 'pin': case 'unpin': t = store.setPinned(id, body.action === 'pin'); break;
             case 'hide': case 'unhide': t = store.setHidden(id, body.action === 'hide', code); break;
             case 'lock': t = store.lockChat(id, code ?? ''); break;
             case 'unlock': t = store.unlockChat(id, code ?? ''); break;
+            case 'icon':
+              if (body.icon !== null && !isChatIcon(body.icon)) { this.sendJson(res, { error: 'No such icon.' }, 400); return; }
+              t = store.setIcon(id, body.icon as string | null);
+              break;
             case 'delete': {
               const existing = store.loadThread(id);
               if (existing?.locked) store.checkLockCode(code);
               this.sendJson(res, { deleted: store.deleteThread(id) });
               return;
             }
-            default: this.sendJson(res, { error: 'action must be pin, unpin, hide, unhide, lock, unlock or delete.' }, 400); return;
+            default: this.sendJson(res, { error: 'action must be pin, unpin, hide, unhide, lock, unlock, icon or delete.' }, 400); return;
           }
           if (!t) { this.sendJson(res, { error: 'No such chat.' }, 404); return; }
           this.sendJson(res, { chat: summary(t) });

@@ -11,6 +11,7 @@
  *              them back into view, and asks for the chat lock code once one has been chosen.
  *   Locked     the title and messages are encrypted on disk with a key made from the chat lock code
  *              (AES-256-GCM, scrypt). Opening one asks for the code. A whole group can be locked at once.
+ *   Icon       a small drawing in front of the title (chat-icons.ts): chosen from the title until its owner picks one.
  *   Incognito  kept only in this page's memory: never sent to /api/chats, never in localStorage, and answered by the
  *              open model with no learning, memory, tools or logs (runner.generateIncognito). Closing or reloading
  *              the page forgets it.
@@ -22,6 +23,8 @@
  * Plain DOM, no library. The client script lives inside the page's template string, so it holds no backtick, and
  * every backslash in it is doubled.
  */
+
+import { CHAT_ICONS_CLIENT_JS, CHAT_ICONS_CSS, CHAT_ICONS_HTML } from './chat-icons.js';
 
 export const CHAT_LIST_CSS = `
   #ncc-toggle { margin-left: 8px; background: none; border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
@@ -78,7 +81,7 @@ export const CHAT_LIST_CSS = `
   #ncc-banner { margin: 10px 24px 0 24px; padding: 8px 14px; border: 1px dashed rgba(240,240,240,0.35); border-radius: 14px; font-size: 12.5px; opacity: 0.9; display: flex; align-items: center; gap: 8px; }
   #ncc-banner[hidden] { display: none; }
   body.ncc-incognito #chat-container { background: repeating-linear-gradient(135deg, rgba(255,255,255,0.012) 0 14px, transparent 14px 28px); }
-`;
+${CHAT_ICONS_CSS}`;
 
 /** Goes in the header, beside Settings. */
 export const CHAT_LIST_HEADER_HTML = `<button type="button" id="ncc-toggle" aria-controls="nc-chats" aria-expanded="false" title="Your chats (Ctrl+Shift+O for a new one)">Chats</button>`;
@@ -107,14 +110,13 @@ export const CHAT_LIST_HTML = `
     <input type="password" id="ncc-code-2" autocomplete="off" placeholder="The same code again" hidden>
     <div class="err" id="ncc-code-err" role="alert"></div>
     <div class="row"><button type="button" class="ncc-btn" id="ncc-code-cancel">Cancel</button><button type="button" class="ncc-btn primary" id="ncc-code-ok">OK</button></div>
-  </div>
-</aside>
+  </div>${CHAT_ICONS_HTML}</aside>
 `;
 
 /** Goes right above the messages. */
 export const CHAT_LIST_BANNER_HTML = `<div id="ncc-banner" role="status" hidden></div>`;
 
-export const CHAT_LIST_CLIENT_JS = `
+export const CHAT_LIST_CLIENT_JS = `${CHAT_ICONS_CLIENT_JS}
 window.ncChats = (function () {
   var listEl, findEl, incogEl, panel, toggleBtn, banner, showHiddenBtn, forgetBtn;
   var api = null;              // what the page gives install(): get(), set(entries), keepHistory(), busy()
@@ -291,7 +293,7 @@ window.ncChats = (function () {
     if (s && s.locked) ensureCode('This chat is locked. Type the chat lock code to open it.').then(function (ok) { if (ok) go(); });
     else go();
   }
-  function act(id, action) {
+  function act(id, action, extra) {
     var r = ram.find(function (c) { return c.id === id; });
     if (r) {
       if (action === 'delete') { ram = ram.filter(function (c) { return c.id !== id; }); if (current && current.id === id) startNew(true); else render(); }
@@ -303,7 +305,7 @@ window.ncChats = (function () {
     return gate.then(function (ok) {
       if (!ok) return;
       if (current && current.id === id) flush();
-      return call('POST', '/api/chats/' + encodeURIComponent(id), { action: action }).then(function (j) {
+      return call('POST', '/api/chats/' + encodeURIComponent(id), Object.assign({ action: action }, extra)).then(function (j) {
         if (j.__status !== 200) { if (j.lock && j.__status === 403) code = null; note(j.error || 'That did not work.'); return; }
         if (action === 'delete' && current && current.id === id) startNew(false);
         if (current && current.id === id && (action === 'lock' || action === 'unlock')) { current.locked = action === 'lock'; setCurrent(current, api.get()); }
@@ -311,6 +313,18 @@ window.ncChats = (function () {
         return refresh();
       });
     });
+  }
+
+  function pickIcon(c) {
+    openMenu = null; render();
+    ncChatIcons.pick({ title: c.title || 'this chat', current: c.icon || null, done: function (id) {
+      act(c.id, 'icon', { icon: id }).then(function () { focusIcon(c.id); });
+    }, closed: function () { focusIcon(c.id); } });
+  }
+  // The list is redrawn after a change, so the button to go back to is looked up again.
+  function focusIcon(id) {
+    var b = [].slice.call(listEl.querySelectorAll('button.ncc-icon')).find(function (x) { return x.dataset.chat === id; });
+    if (b) b.focus({ preventScroll: true });
   }
 
   // ── Drawing the list ──────────────────────────────────────────────────
@@ -342,6 +356,19 @@ window.ncChats = (function () {
     more.setAttribute('aria-label', 'More for ' + (c.title || 'this chat'));
     more.setAttribute('aria-expanded', openMenu === c.id ? 'true' : 'false');
     more.onclick = function (e) { e.stopPropagation(); openMenu = openMenu === c.id ? null : c.id; render(); };
+    // Locked and incognito chats show what they are, never a picture of what is in them.
+    var fixed = kind === 'ram' ? 'mask' : c.locked ? 'vault' : kind === 'new' ? 'chat' : null;
+    var ic = document.createElement(fixed ? 'span' : 'button');
+    ic.className = 'ncc-icon';
+    ic.innerHTML = ncChatIcons.svg(fixed || c.icon || ncChatIcons.forTitle(c.title, c.group && c.group.name), 20);
+    if (!fixed) {
+      ic.type = 'button';
+      ic.title = 'Change icon';
+      ic.dataset.chat = c.id;
+      ic.setAttribute('aria-label', 'Change the icon of ' + (c.title || 'this chat'));
+      ic.onclick = function (e) { e.stopPropagation(); pickIcon(c); };
+    }
+    line.appendChild(ic);
     line.appendChild(b);
     line.appendChild(more);
     wrap.appendChild(line);
@@ -352,6 +379,7 @@ window.ncChats = (function () {
       if (kind !== 'ram') {
         add(c.pinned ? 'Unpin' : 'Pin', function () { openMenu = null; act(c.id, c.pinned ? 'unpin' : 'pin'); });
         add(c.hidden ? 'Show' : 'Hide', function () { openMenu = null; act(c.id, c.hidden ? 'unhide' : 'hide'); });
+        if (!c.locked) add('Icon', function () { pickIcon(c); });
         add(c.locked ? 'Unlock' : 'Lock', function () { openMenu = null; act(c.id, c.locked ? 'unlock' : 'lock'); });
       }
       add('Delete', function (x) {
