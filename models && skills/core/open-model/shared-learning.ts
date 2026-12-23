@@ -56,6 +56,7 @@ function unb64(s: string, n: number, what: string): Float32Array {
 /** A skill as one shareable text file: its numbers and scores, no words from the chat it came from. */
 export function packSharedSkill(skill: NetSkill, modelId: string): { name: string; text: string } {
   const { dim, hidden, baseLoss, skillLoss, rounds } = skill.info;
+  if (skill.info.own) throw new Error(`"${skill.info.name}" reads one of this computer's own AIs, so it means nothing on another one`);
   const body = [`w1 ${b64(skill.w1)}`, `b1 ${b64(skill.b1)}`, `w2 ${b64(skill.w2)}`, `gate ${b64(skill.g)}`];
   const hash = createHash("sha256").update(body.join("\n")).digest("hex");
   const text = [SHARED_FORMAT, `model ${modelId}`, `dim ${dim}`, `hidden ${hidden}`, `baseLoss ${baseLoss}`, `skillLoss ${skillLoss}`, `rounds ${rounds}`, `sha256 ${hash}`, ...body].join("\n") + "\n";

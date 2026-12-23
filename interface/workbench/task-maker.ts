@@ -28,6 +28,7 @@ import path from 'node:path';
 import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
 import type { ChatThread } from '../../models && skills/core/chat-history-store.js';
 import { looksLikeSecret } from '../../models && skills/core/engine-chooser.js';
+import { aiSkillOn } from '../../models && skills/core/ai-skill-switch.js';
 import { JOB_KINDS, TaskNet, sentencesOf, writeTask, type JobKind, type Label, type Lesson } from '../../models && skills/core/task-net.js';
 import { TASK_EXAM } from '../../models && skills/core/task-net-data.js';
 import { answerListeners, eventKey, isKilled, sharedAutonomy, type AgendaTask, type AutonomyDeps } from './autonomy.js';
@@ -73,11 +74,11 @@ export class TaskMaker {
 
   /** The owner's switch. Turning it on starts from now: nothing said while it was off is read. */
   setOn(on: boolean): void { this.save({ ...this.state(), on, ...(on ? { cursor: this.now() } : {}) }); }
-  get on(): boolean { return taskNetAllowed() && this.state().on !== false; }
+  get on(): boolean { return taskNetAllowed() && aiSkillOn('tasks') && this.state().on !== false; }
 
   status(): { on: boolean; allowed: boolean; read: number; made: number; lessons: number } {
     const s = this.state();
-    return { on: this.on, allowed: taskNetAllowed(), read: s.read ?? 0, made: s.made ?? 0, lessons: this.lessons().length };
+    return { on: this.on, allowed: taskNetAllowed() && aiSkillOn('tasks'), read: s.read ?? 0, made: s.made ?? 0, lessons: this.lessons().length };
   }
 
   // ── learning ──

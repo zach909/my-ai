@@ -27,6 +27,7 @@
  * down, a weights file that cannot be saved all degrade to "answer locally".
  */
 
+import { aiSkillOn } from "./ai-skill-switch.js";
 import { borrowPriced } from "./compute-market.js";
 import { loadCompute } from "./compute-share.js";
 import { Chooser, loadChooser, rewardFor, saveChooser, type Choice, type Engine } from "./engine-chooser.js";
@@ -107,12 +108,15 @@ export async function routeMessage(prompt: string, history: string[] = [], deps:
 
   const remote = deps.remote();
   const bytes = deps.modelBytes();
-  const choice = deps.chooser.choose({
+  // Switched off as a net skill (ai-skills.ts): it chooses with its starting weights and learns nothing.
+  const learning = aiSkillOn("chooser");
+  const choice = (learning ? deps.chooser : new Chooser()).choose({
     device, prompt, historyChars: history.reduce((n, h) => n + h.length, 0),
     remote: { available: remote.available && !!remote.peerId },
     fullModelBytes: bytes.full, quantizedModelBytes: bytes.quantized,
   });
   const learn = (engine: Engine, ok: boolean, ms: number): void => {
+    if (!learning) return;
     try {
       deps.chooser.learn(engine, choice.features, rewardFor({ ok, ms }));
       deps.save(deps.chooser);

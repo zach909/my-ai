@@ -38,12 +38,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { netSkillsDir } from "./net-skills.js";
+import { aiSkillOn } from "../ai-skill-switch.js";
 import { FEATURES, type FeatureDef, type FeatureExample } from "./feature-skills-data.js";
 
 export { FEATURES, FEATURE_EXAMPLES, splitExamples, type FeatureDef, type FeatureExample } from "./feature-skills-data.js";
 
 export function featureSkillsOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return /^(1|on|true|yes)$/i.test((env.NEUROCLAW_FEATURE_SKILLS ?? "").trim());
+  return /^(1|on|true|yes)$/i.test((env.NEUROCLAW_FEATURE_SKILLS ?? "").trim()) && aiSkillOn("features");
 }
 export function featureSkillsFile(modelDir: string): string { return path.join(netSkillsDir(modelDir), "features", "features.txt"); }
 

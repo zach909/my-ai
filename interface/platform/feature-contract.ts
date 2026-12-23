@@ -193,6 +193,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/net-skill-store.test.ts'), v('test/core/prompting-skills.test.ts')],
   },
   {
+    id: 'ai-skills', title: 'Every AI as a net skill', description: 'One list of every AI in the repo. Each has a switch, and those with lessons can be connected to Kimi: their answers go into its last state through a small added network, kept only when Kimi\'s held-out replies get better because of them.',
+    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'scripts/open-model.mjs'],
+    routes: ['GET /net-skills', 'GET /api/ai-skills', 'POST /api/ai-skills'],
+    needs: ENGINE, tests: [n('test/platform/ai-skills.test.mjs')],
+  },
+  {
     id: 'app-skills', title: 'App skills (the auto skill maker reads each app\'s commands)', description: 'For one named app, reads its commands (a command-line app\'s --help, or a graphical app\'s declared actions) and publishes a wiki page with a short entry per command; the AI is handed that page when it looks for a skill for the app.',
     implementation: ['models && skills/core/app-catalog.ts', 'models && skills/core/agent-capabilities.ts', 'plugins/extensions/index.ts'],
     routes: [],
