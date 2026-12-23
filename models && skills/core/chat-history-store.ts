@@ -15,7 +15,7 @@
  * segment only, no traversal).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, readdirSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
@@ -207,6 +207,22 @@ export class ChatHistoryStore {
    */
   listThreads(): ChatThread[] {
     return this.listAllThreads().filter(t => t.hidden !== true && t.locked !== true);
+  }
+
+  /** When any chat file was last written (milliseconds), or 0 with none. Stats the files, reads none. */
+  lastChange(): number { return Math.max(0, ...this.fileTimes().map(f => f.at)); }
+
+  /** The chats the AI may read (no hidden or locked ones) whose file was written after `since`. Only those are read. */
+  changedSince(since: number): ChatThread[] {
+    return this.fileTimes().filter(f => f.at > since).map(f => this.loadThread(f.id))
+      .filter((t): t is ChatThread => !!t && Array.isArray(t.messages) && t.hidden !== true && t.locked !== true);
+  }
+
+  private fileTimes(): Array<{ id: string; at: number }> {
+    if (!existsSync(this.rootDir)) return [];
+    return readdirSync(this.rootDir).filter(n => n.endsWith(".json")).flatMap(n => {
+      try { return [{ id: n.slice(0, -5), at: statSync(join(this.rootDir, n)).mtimeMs }]; } catch { return []; }
+    });
   }
 
   /** Every chat on disk, hidden and locked ones included (locked ones still sealed). For the chat list and delete-all. */

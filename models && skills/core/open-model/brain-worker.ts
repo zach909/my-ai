@@ -47,6 +47,16 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
+/**
+ * The person's time limit for the reply being written (pace.ts), shared with open-brain.ts so it can change while
+ * the reply is written: [request id, when it must be done (ms since 1970), 0 = no limit].
+ */
+const limit = (workerData as { limit?: Float64Array }).limit ?? new Float64Array(2);
+const limitFor = (id: number) => (): number | null => (limit[0] === id && limit[1] > 0 ? limit[1] : null);
+const pastDue = (id: number, deadline: number | undefined): boolean => {
+  const now = Date.now(), at = limitFor(id)();
+  return (typeof deadline === "number" && now > deadline) || (at !== null && now >= at);
+};
 let model: OpenModel | null = null;
 let modelDir = "";
 
@@ -182,7 +192,7 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
       temperature: o.temperature,
       stop: [CHAT_END],
       onBytes: (b: Uint8Array) => { chunks++; parentPort!.postMessage({ type: "text", id, text: dec.decode(b, { stream: true }) }); },
-      shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+      shouldStop: () => Atomics.load(cancel, 0) === id || pastDue(id, o.deadline),
       // The loop skill (loop-skill.ts, NEUROCLAW_LOOP_SKILL=on): a learned neuron on Kimi's state says when the reply is done.
       loop: loopFor(modelDir),
     };
@@ -204,7 +214,9 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
     ...o,
     loop: loopFor(modelDir),
     onText: (text) => parentPort!.postMessage({ type: "text", id, text }),
-    shouldStop: () => Atomics.load(cancel, 0) === id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+    shouldStop: () => Atomics.load(cancel, 0) === id || pastDue(id, o.deadline),
+    // The person's time limit: the AI shrinks to keep to it (pace.ts) and the reply ends at it (shouldStop).
+    deadlineAt: limitFor(id),
   });
   parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
   if (remember) rememberAfterChat(turnsIn, finish(result.text));

@@ -98,6 +98,19 @@ describe('the reply zip', () => {
       .toEqual([{ plugin: 'p', calls: [{ tool: 't', ok: false }] }])
   })
 
+  it('keeps what went into each tool and what came out', () => {
+    const f = files(buildResponseBundle({ response: 'x', details: { toolCalls: [{ plugin: 'agent', tool: 'list_dir', ok: true, input: '{"path":"Docs"}', output: 'a.txt' }] } }))
+    expect(JSON.parse(f['plugins/agent.json']).calls).toEqual([{ tool: 'list_dir', ok: true, input: '{"path":"Docs"}', output: 'a.txt' }])
+  })
+
+  it('says who wrote the reply, and never credits a model that did not', () => {
+    const by = (details?: unknown) => files(buildResponseBundle({ response: 'x', details }))['response/made-by.md']
+    expect(by({ madeBy: { writer: 'open-model', model: 'Kimi' } })).toContain('The open model (Kimi) wrote it.')
+    expect(by({ madeBy: { writer: 'plugin', model: null }, toolCalls: [{ plugin: 'fs', tool: 'message', ok: true }] })).toMatch(/No model wrote any of it[\s\S]*1 call that really ran/)
+    expect(by()).toContain('Not recorded')
+    expect(by()).toContain('No model opened or arranged them')
+  })
+
   it('refuses a reply that is not text', () => {
     expect(() => buildResponseBundle({ response: 42 })).toThrow(TypeError)
   })

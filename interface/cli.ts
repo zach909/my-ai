@@ -5,6 +5,7 @@ import type { PluginRegistry } from "../plugin_manager/registry.js";
 import type { SystemAccess } from "./system-access.js";
 import type { MultiDesktopManager } from "./multi-desktop.js";
 import type { CapabilitiesRegistry } from "./capabilities.js";
+import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
 import { NeuroLangInterpreter } from "../models && skills/core/neuro-lang.js";
 
 const RESET = '\x1b[0m';
@@ -18,6 +19,48 @@ const MAGENTA = '\x1b[35m';
 const CYAN = '\x1b[36m';
 const WHITE = '\x1b[37m';
 const GRAY = '\x1b[90m';
+
+/** One terminal command. `takes` sees the line lower-cased and as typed. */
+export interface CliCommand extends HubPlugin {
+  readonly kind: 'command';
+  readonly order: number;
+  /** Waits for the command before it. */
+  readonly queued?: boolean;
+  takes(lower: string, line: string): boolean;
+  run(cli: CLI, line: string, lower: string): Promise<void> | void;
+}
+
+const word = (id: string, order: number, words: string[], run: CliCommand['run'], queued = false): CliCommand =>
+  ({ id: `cli.${id}`, name: id, kind: 'command', order, queued, takes: l => words.includes(l), run });
+/** A command followed by text; `run` gets that text as typed. */
+const withText = (id: string, order: number, prefix: string, run: (cli: CLI, text: string) => Promise<void> | void, queued = false): CliCommand =>
+  ({ id: `cli.${id}`, name: id, kind: 'command', order, queued, takes: l => l.startsWith(prefix), run: (cli, line) => run(cli, line.slice(prefix.length)) });
+
+/** Every command of the terminal, one plugin each. `cli.hub` takes more, and one with the same id can replace another. */
+export const cliCommands: CliCommand[] = [
+  word('help', 10, ['help'], cli => cli.printHelp()),
+  word('status', 20, ['status'], cli => cli.printStatus()),
+  word('desktop', 30, ['desktop'], cli => { cli.printStatus(); cli.printDesktopStatus(); }),
+  word('sysinfo', 40, ['sysinfo'], cli => cli.printSysInfo()),
+  word('plugins', 50, ['plugins', 'skills'], cli => cli.printPlugins()),
+  word('neuri-block', 60, ['neuri'], cli => cli.startNeuriBlock()),
+  withText('search', 70, 'search ', (cli, q) => cli.handleSearch(q)),
+  withText('builder-nsearch', 80, 'builder nsearch ', (cli, q) => cli.handleNetSearchGenerate(q)),
+  withText('nsearch', 90, 'nsearch ', (cli, q) => cli.handleNetSearchGenerate(q)),
+  withText('build', 100, 'build ', (cli, name) => cli.handleBuild(name)),
+  word('chat', 110, ['chat', 'start'], cli => cli.startChat(), true),
+  word('save', 120, ['save'], cli => cli.handleSave(), true),
+  word('quantize', 130, ['quantize'], cli => cli.handleQuantize(), true),
+  withText('train', 140, 'train ', (cli, text) => cli.handleTrain(text), true),
+  withText('neuri', 150, 'neuri ', (cli, code) => cli.handleNeuri(code), true),
+  {
+    id: 'cli.generate', name: 'generate', kind: 'command', order: 160, queued: true,
+    takes: (l, line) => l.startsWith('generate ') || line.startsWith('"') || line.startsWith("'"),
+    run: (cli, line, l) => cli.handleGenerate(l.startsWith('generate ') ? line.slice(9) : line.replace(/^["']/, '').replace(/["']$/, '')),
+  },
+  withText('think', 170, 'think ', (cli, prompt) => cli.handleThink(prompt), true),
+  withText('trace', 180, 'trace ', (cli, args) => cli.handleTrace(args), true),
+];
 
 export class CLI {
   private llm: NeuroclawLLM;
@@ -47,6 +90,13 @@ export class CLI {
     this.systemAccess = systemAccess;
     this.multiDesktop = multiDesktop;
     this.capabilities = capabilities;
+    for (const c of cliCommands) this.hub.register({ ...c });
+  }
+
+  /** The commands of this terminal, as plugins (kind "command"), in the order they are asked. */
+  readonly hub = new PluginHub();
+  private commands(): CliCommand[] {
+    return (this.hub.list('command') as CliCommand[]).sort((a, b) => a.order - b.order);
   }
 
   private enqueue(fn: () => Promise<void>): void {
@@ -119,37 +169,15 @@ export class CLI {
         if (trimmed === 'exit' || trimmed === 'quit') { this.rl?.close(); return; }
         this.rl?.prompt(); return;
       }
+      // Every command is a plugin (cliCommands below): the first one, in order, that takes the line runs.
       const lower = trimmed.toLowerCase();
-      // Sync commands: finish instantly, prompt immediately
-      if (lower === 'help') { this.printHelp(); this.rl?.prompt(); return; }
-      if (lower === 'status') { this.printStatus(); this.rl?.prompt(); return; }
-      if (lower === 'desktop') { this.printStatus(); this.printDesktopStatus(); this.rl?.prompt(); return; }
-      if (lower === 'sysinfo') { this.printSysInfo(); this.rl?.prompt(); return; }
-      if (lower === 'plugins' || lower === 'skills') { this.printPlugins(); this.rl?.prompt(); return; }
-      if (lower === 'neuri') {
-        // Enter block mode — collect NeuriLang lines until a blank line
-        this.neuriBlockMode = true;
-        this.neuriBlockLines = [];
-        this.rl?.setPrompt(this.colorize(YELLOW, '  neuri> '));
-        console.log(this.colorize(GRAY, '  Enter NeuriLang code. Blank line to run.'));
-        this.rl?.prompt(); return;
+      const command = this.commands().find(c => c.takes(lower, trimmed));
+      if (command) {
+        // A quick command finishes at once; a slow one waits its turn (prevents a race when stdin is piped).
+        if (command.queued) this.enqueue(async () => { await command.run(this, trimmed, lower); });
+        else { void command.run(this, trimmed, lower); this.rl?.prompt(); }
+        return;
       }
-      if (lower.startsWith('search ')) { this.handleSearch(trimmed.slice(7)); this.rl?.prompt(); return; }
-      if (lower.startsWith('builder nsearch ')) { this.handleNetSearchGenerate(trimmed.slice(16)); this.rl?.prompt(); return; }
-      if (lower.startsWith('nsearch ')) { this.handleNetSearchGenerate(trimmed.slice(8)); this.rl?.prompt(); return; }
-      if (lower.startsWith('build ')) { this.handleBuild(trimmed.slice(6)); this.rl?.prompt(); return; }
-      // Async commands: queue so they run sequentially (prevents race when stdin is piped)
-      if (lower === 'chat' || lower === 'start') { this.enqueue(() => this.startChat()); return; }
-      if (lower === 'save') { this.enqueue(() => this.handleSave()); return; }
-      if (lower === 'quantize') { this.enqueue(() => this.handleQuantize()); return; }
-      if (lower.startsWith('train ')) { this.enqueue(() => this.handleTrain(trimmed.slice(6))); return; }
-      if (lower.startsWith('neuri ')) { this.enqueue(() => this.handleNeuri(trimmed.slice(6))); return; }
-      if (lower.startsWith('generate ') || trimmed.startsWith('"') || trimmed.startsWith("'")) {
-        const prompt = lower.startsWith('generate ') ? trimmed.slice(9) : trimmed.replace(/^["']/, '').replace(/["']$/, '');
-        this.enqueue(() => this.handleGenerate(prompt)); return;
-      }
-      if (lower.startsWith('think ')) { this.enqueue(() => this.handleThink(trimmed.slice(6))); return; }
-      if (lower.startsWith('trace ')) { this.enqueue(() => this.handleTrace(trimmed.slice(6))); return; }
       // Default: THORNS → plugin dispatch → LLM fallback
       this.enqueue(async () => {
         const before = Date.now();
@@ -170,7 +198,15 @@ export class CLI {
     this.rl.prompt();
   }
 
-  private printHelp(): void {
+  /** NeuriLang block mode: collect lines until a blank one, then run them. */
+  startNeuriBlock(): void {
+    this.neuriBlockMode = true;
+    this.neuriBlockLines = [];
+    this.rl?.setPrompt(this.colorize(YELLOW, '  neuri> '));
+    console.log(this.colorize(GRAY, '  Enter NeuriLang code. Blank line to run.'));
+  }
+
+  printHelp(): void {
     console.log(this.colorize(BOLD, '  Commands:'));
     console.log(`    ${this.colorize(GREEN, 'chat')}            ${this.colorize(GRAY, 'Start interactive chat session')}`);
     console.log(`    ${this.colorize(GREEN, 'generate')} ${this.colorize(YELLOW, '<text>')} ${this.colorize(GRAY, 'Generate AI response')}`);
@@ -192,7 +228,7 @@ export class CLI {
     console.log('');
   }
 
-  private printStatus(): void {
+  printStatus(): void {
     const stats = this.llm.getStats();
     this.printLogo();
     console.log(this.colorize(BOLD, '  AI System Status:'));
@@ -229,7 +265,7 @@ export class CLI {
     console.log('');
   }
 
-  private printDesktopStatus(): void {
+  printDesktopStatus(): void {
     if (!this.multiDesktop) {
       console.log(this.colorize(GRAY, '  Multi-desktop not enabled'));
       return;
@@ -260,7 +296,7 @@ export class CLI {
     console.log('');
   }
 
-  private printSysInfo(): void {
+  printSysInfo(): void {
     const profile = this.capabilities?.getPersonalizationPrompt();
     if (!profile) {
       console.log(this.colorize(GRAY, '  No system profile found. Run scripts/install.sh to generate one.'));
@@ -276,7 +312,7 @@ export class CLI {
     console.log('');
   }
 
-  private async startChat(): Promise<void> {
+  async startChat(): Promise<void> {
     console.log(this.colorize(CYAN, '  Chat mode. Type ') + this.colorize(YELLOW, '/exit') + this.colorize(CYAN, ' to return.'));
     console.log('');
     const chatRl = readline.createInterface({
@@ -306,7 +342,7 @@ export class CLI {
     });
   }
 
-  private async handleGenerate(prompt: string): Promise<void> {
+  async handleGenerate(prompt: string): Promise<void> {
     const before = Date.now();
     const response = await this.llm.generate(prompt);
     const ms = Date.now() - before;
@@ -315,7 +351,7 @@ export class CLI {
     console.log('');
   }
 
-  private async handleTrace(args: string): Promise<void> {
+  async handleTrace(args: string): Promise<void> {
     const parts = args.trim().split(/\s+/);
     const neuronId = Number(parts[0]);
     const dim = Number(parts[1] ?? 0);
@@ -337,7 +373,7 @@ export class CLI {
     console.log('');
   }
 
-  private async handleThink(prompt: string): Promise<void> {
+  async handleThink(prompt: string): Promise<void> {
     if (!prompt) { console.log(this.colorize(GRAY, '  Usage: think <prompt>')); return; }
     const before = Date.now();
     const out = await this.llm.thinkAbout(prompt);
@@ -355,7 +391,7 @@ export class CLI {
     console.log('');
   }
 
-  private async handleTrain(text: string): Promise<void> {
+  async handleTrain(text: string): Promise<void> {
     if (!text) { console.log(this.colorize(GRAY, '  Usage: train <text>')); return; }
     // learnText() (not trainOnText()): trainOnText() rebuilds the model from
     // only this one string, erasing every earlier `train` call in the same
@@ -365,7 +401,7 @@ export class CLI {
     console.log(this.colorize(GREEN, `  Trained on ${text.length} chars. Total samples: ${stats.samplesProcessed}`));
   }
 
-  private handleSearch(query: string): void {
+  handleSearch(query: string): void {
     if (!query) { console.log(this.colorize(GRAY, '  Usage: search <query>')); return; }
     const results = this.llm.searchNeurons(query);
     if (results.length === 0) {
@@ -383,7 +419,7 @@ export class CLI {
   // scores every neuron against the query and generates a new neuron wired
   // to the best matches with similarity-weighted edges. LLM.netSearchGenerate()
   // was fully built (extension-builder/builder.js) but had no live caller.
-  private handleNetSearchGenerate(query: string): void {
+  handleNetSearchGenerate(query: string): void {
     if (!query) { console.log(this.colorize(GRAY, '  Usage: nsearch <query>')); return; }
     const result = this.llm.netSearchGenerate(query);
     if (!result) {
@@ -397,7 +433,7 @@ export class CLI {
     console.log('');
   }
 
-  private async handleNeuri(code: string): Promise<void> {
+  async handleNeuri(code: string): Promise<void> {
     if (!code) { console.log(this.colorize(GRAY, '  Usage: neuri <NeuriLang code>')); return; }
     const interp = new NeuroLangInterpreter();
     const parsed = await interp.parse(code);
@@ -469,7 +505,7 @@ export class CLI {
   }
 
 
-  private handleBuild(name: string): void {
+  handleBuild(name: string): void {
     if (!name) { console.log(this.colorize(GRAY, '  Usage: build <extension-name>')); return; }
     const builder = this.llm.getBuilder();
     const proj = builder.createProject(name, `Extension: ${name}`);
@@ -486,7 +522,7 @@ export class CLI {
     console.log('');
   }
 
-  private printPlugins(): void {
+  printPlugins(): void {
     const plugins = this.pluginRegistry.listPlugins();
     const skills = this.pluginRegistry.listSkills();
     console.log('');
@@ -502,7 +538,7 @@ export class CLI {
     console.log('');
   }
 
-  private async handleSave(): Promise<void> {
+  async handleSave(): Promise<void> {
     const saved = this.llm.save();
     if (saved) {
       const bytes = Buffer.byteLength(saved, 'utf8');
@@ -512,7 +548,7 @@ export class CLI {
     }
   }
 
-  private async handleQuantize(): Promise<void> {
+  async handleQuantize(): Promise<void> {
     console.log(this.colorize(GRAY, '  Quantizing...'));
     const quantized = await this.llm.quantize();
     if (quantized) {

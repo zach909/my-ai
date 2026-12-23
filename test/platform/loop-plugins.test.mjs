@@ -84,9 +84,9 @@ test('brain plugins can be switched off and new ones put between two steps', asy
 test('the runner is a chain of 8 plugins in one hub with the brain, and a reply runs through both', async () => {
   const runner = mkRunner();
   assert.deepEqual(runner.plugins.describe().map(p => p.id), ['runner.multi-desktop', 'runner.listen', 'runner.thorns', 'runner.tool-plugins',
-    'runner.auto-route', 'runner.chooser', 'runner.brain', 'runner.remember']);
+    'runner.ai-steps', 'runner.auto-route', 'runner.chooser', 'runner.brain', 'runner.ai-edits', 'runner.remember']);
   assert.equal(runner.getLLM().brainPlugins.hub, runner.hub, 'the brain chain moved into the runner hub');
-  assert.equal(runner.hub.list('loop').length, 8 + 14);
+  assert.equal(runner.hub.list('loop').length, 10 + 14);
   const out = await runner.generate('hello there');
   assert.match(out, /Confidence:/);
   assert.equal(runner.lastTrace.find(e => e.answered)?.id, 'runner.brain');
@@ -102,6 +102,27 @@ test('a runner plugin can answer before the brain, and remember can be switched 
   assert.equal(await runner.generate('ping'), 'pong');
   assert.equal(runner.getContinuousStatus().pendingInputCount, before + 1, 'only listen queued; remember is off');
   assert.ok(!runner.lastTrace.some(e => e.id === 'runner.brain'));
+  await runner.stop();
+});
+
+test('a turn reports who really wrote the reply and which tools ran', async () => {
+  const llm = mkLLM();
+  const runner = mkRunner(llm);
+  let made;
+  const ask = (text) => runner.generate(text, undefined, undefined, null, null, null, null, { onMade: (m) => { made = m; } });
+  // Stands in for the downloaded model: with tools, then plain, then not there.
+  llm.openModelReply = async () => { llm.lastToolRun = { steps: [{ tool: 'list_dir', arguments: { path: 'Docs' }, result: 'a.txt', ms: 1, ok: true }] }; llm.lastOpenModelRun = { model: 'Kimi', text: 'a.txt' }; return 'a.txt'; };
+  await ask('hello there');
+  assert.deepEqual(made, { writer: 'open-model', model: 'Kimi', calls: [{ plugin: 'agent', tool: 'list_dir', ok: true, input: '{"path":"Docs"}', output: 'a.txt' }] });
+  llm.openModelReply = async () => { llm.lastOpenModelRun = { model: 'Kimi', text: 'hi' }; return 'hi'; };
+  await ask('hello there');
+  assert.deepEqual(made, { writer: 'open-model', model: 'Kimi', calls: [] }, 'the last turn\'s tools are not shown again');
+  llm.openModelReply = async () => null;
+  await ask('hello there');
+  assert.notEqual(made.writer, 'open-model', 'a model that did not answer gets no credit');
+  await runner.plugins.use({ id: 'test.canned', name: 'Canned', order: 25, description: 'fixed answer', run: (t) => { t.answer = 'pong'; } });
+  await ask('ping');
+  assert.equal(made.writer, 'plugin');
   await runner.stop();
 });
 
@@ -122,7 +143,7 @@ test('/api/loop-plugins lists both chains, switches a step and refuses to switch
   try {
     const r = await api(srv.url, '/api/loop-plugins');
     assert.equal(r.status, 200);
-    assert.equal(r.json.runner.length, 8);
+    assert.equal(r.json.runner.length, 10);
     assert.equal(r.json.brain.length, 14);
     const off = await api(srv.url, '/api/loop-plugins', { method: 'POST', body: { id: 'brain.review', on: false } });
     assert.equal(off.status, 200, off.text);
