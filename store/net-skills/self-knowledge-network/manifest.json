@@ -5,12 +5,12 @@
   "description": "A Net Skill grafted into the live mesh: 64 neurons, all-to-all with the rest of the network. Not installable as a file -- see the descriptor for what it means, and net-skill-graft.ts for how a mesh grows one.",
   "author": "neuroclaw-agent",
   "publishedAt": "2026-09-14T22:53:33.909Z",
-  "updatedAt": "2026-12-23T16:03:14.410Z",
+  "updatedAt": "2026-12-23T16:03:33.336Z",
   "files": [
     {
       "filename": "self-knowledge-network.net-skill.json",
       "bytes": 4426,
-      "sha256": "e157bac770083d4f2dd80825dbff0ec8f82a874130242c31bbc09222a5d18033"
+      "sha256": "1bd5d423d13b2fe030db21513b53942f649f4dd13483d86339ae91c317a30bde"
     }
   ]
 }
