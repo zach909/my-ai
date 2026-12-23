@@ -105,6 +105,27 @@ test('a runner plugin can answer before the brain, and remember can be switched 
   await runner.stop();
 });
 
+test('a turn reports who really wrote the reply and which tools ran', async () => {
+  const llm = mkLLM();
+  const runner = mkRunner(llm);
+  let made;
+  const ask = (text) => runner.generate(text, undefined, undefined, null, null, null, null, { onMade: (m) => { made = m; } });
+  // Stands in for the downloaded model: with tools, then plain, then not there.
+  llm.openModelReply = async () => { llm.lastToolRun = { steps: [{ tool: 'list_dir', arguments: { path: 'Docs' }, result: 'a.txt', ms: 1, ok: true }] }; llm.lastOpenModelRun = { model: 'Kimi', text: 'a.txt' }; return 'a.txt'; };
+  await ask('hello there');
+  assert.deepEqual(made, { writer: 'open-model', model: 'Kimi', calls: [{ plugin: 'agent', tool: 'list_dir', ok: true, input: '{"path":"Docs"}', output: 'a.txt' }] });
+  llm.openModelReply = async () => { llm.lastOpenModelRun = { model: 'Kimi', text: 'hi' }; return 'hi'; };
+  await ask('hello there');
+  assert.deepEqual(made, { writer: 'open-model', model: 'Kimi', calls: [] }, 'the last turn\'s tools are not shown again');
+  llm.openModelReply = async () => null;
+  await ask('hello there');
+  assert.notEqual(made.writer, 'open-model', 'a model that did not answer gets no credit');
+  await runner.plugins.use({ id: 'test.canned', name: 'Canned', order: 25, description: 'fixed answer', run: (t) => { t.answer = 'pong'; } });
+  await ask('ping');
+  assert.equal(made.writer, 'plugin');
+  await runner.stop();
+});
+
 test('switches are saved to the config folder and read by the next runner', async () => {
   assert.equal(saveLoopOff(['brain.review', 'runner.chooser']), null);
   assert.deepEqual(readSavedLoopOff(), ['brain.review', 'runner.chooser']);

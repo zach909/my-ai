@@ -21,6 +21,7 @@ import { sharedWakeHub } from '../workbench/wake-hooks.js';
 import { sourceSkillsFor } from '../sources.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
+import type { TurnMade } from '../runner.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const chatRoutes: ServerPlugin = {
@@ -122,6 +123,11 @@ export const chatRoutes: ServerPlugin = {
           const paceBefore = server.runner.lastPace();
           // What auto routing decided for this message (effort, where, how much of the network), reported by the runner.
           let autoRoute: RouteSummary | undefined;
+          // Who really wrote the reply and what ran for it (runner.ts whoMade).
+          let made: TurnMade | undefined;
+          // The system's own turn details are kept from turn to turn: only new ones belong to this reply.
+          let detailsBefore: unknown;
+          try { detailsBefore = (await (await import('../../src/index.js')).getNeuroclawSystem()).lastTurnDetails; } catch { /* no details then */ }
           try {
             // "learn how to X", or a task it already learned (task-skill.ts): research, report and install, or answer with
             // the method that held up. Anything else goes to the runner as before.
@@ -135,7 +141,7 @@ export const chatRoutes: ServerPlugin = {
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
-              split ? { split, onSplit: (r) => { splitRun = r; } } : undefined));
+              { onMade: (m) => { made = m; }, ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}) }));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             throw err;
@@ -149,8 +155,14 @@ export const chatRoutes: ServerPlugin = {
           let details: unknown;
           try {
             const { getNeuroclawSystem } = await import('../../src/index.js');
-            details = (await getNeuroclawSystem()).lastTurnDetails ?? undefined;
+            const now = (await getNeuroclawSystem()).lastTurnDetails;
+            if (now && now !== detailsBefore) details = now;
           } catch { /* the details are not the answer; never fail the reply for them */ }
+          // Each plugin and tool that ran, with what went in and what came out: the reply zip's plugins/ folder is made from this.
+          if (made) {
+            const base = (details && typeof details === 'object' ? details : {}) as { toolCalls?: unknown[] };
+            details = { ...base, madeBy: { writer: made.writer, model: made.model }, toolCalls: [...(Array.isArray(base.toolCalls) ? base.toolCalls : []), ...made.calls] };
+          }
           // The routing decision rides in the same panel as the rest of "how this answer was built".
           if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
           // Which agents did what, for the same panel.
