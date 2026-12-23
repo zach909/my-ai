@@ -917,7 +917,7 @@ test('several AIs writing at once on one Kimi write exactly what each writes alo
   }
 });
 
-test('the Neurons dial shrinks the running Kimi by time: fewer islands a piece, then whole again (pace.ts)', async () => {
+test('a time limit shrinks the running Kimi: fewer islands a piece, then whole again (pace.ts)', async () => {
   const dir = path.join(work, 'q8');
   const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
   try {
@@ -948,6 +948,14 @@ test('the Neurons dial shrinks the running Kimi by time: fewer islands a piece, 
     const again = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1 });
     assert.equal(again.text, whole.text);
     assert.equal(again.pace.islandsAvg, 2);
+    // a time limit already past: it stops at once (the caller's shouldStop ends it at the limit) and says so
+    const due = Date.now() - 1;
+    const late = model.generate(ids, { maxTokens: 50, temperature: 0, seed: 1, deadlineAt: () => due, shouldStop: () => Date.now() >= due });
+    assert.equal(late.newTokens, 0);
+    assert.equal(late.pace.cutAtLimit, true);
+    // a roomy limit: the whole reply, the same words
+    const roomy = model.generate(ids, { maxTokens: 5, temperature: 0, seed: 1, deadlineAt: () => Date.now() + 600000 });
+    assert.equal(roomy.text, whole.text);
   } finally { model.close(); }
 });
 

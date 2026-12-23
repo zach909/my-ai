@@ -33,6 +33,7 @@ import { parseEffort, planEffort, type EffortPlan } from "./effort.js";
 import { parseQuestions, planQuestions, type QuestionsPlan } from "./questions.js";
 import { planIslands, scoreIslands, type IslandInfo, type IslandPlan } from "./weight-islands.js";
 import { optimizePrompt, type OptimizedPrompt } from "./prompt-optimizer.js";
+import { parseTimeLimit } from "./open-model/pace.js";
 import { adjustEffortForCode, askOf, detectCodeIntent, type CodeIntent } from "./coding-jobs.js";
 
 /* ---------------------------------------------------------------- request */
@@ -46,6 +47,8 @@ export interface AutoRouteRequest {
   effort: number | null;
   /** The Questions dial (how often it asks when unsure) set by hand. Null: Auto picks it. */
   questions: number | null;
+  /** When the answer must be done (ms since 1970): the time limit the person set, counted from when they sent it. Null: none. */
+  timeLimitAt?: number | null;
 }
 
 /** Read the switches from a request body. Only a real `true` turns a switch on; anything else is off. */
@@ -53,7 +56,8 @@ export function parseAutoRoute(body: unknown): AutoRouteRequest {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const instant = b.instant === true;
   const optimize = b.optimize === true;
-  return { auto: b.auto === true || instant, instant, optimize, effort: parseEffort(b.effort), questions: parseQuestions(b.questions) };
+  const limit = parseTimeLimit(b.timeLimitMs);
+  return { auto: b.auto === true || instant, instant, optimize, effort: parseEffort(b.effort), questions: parseQuestions(b.questions), ...(limit !== null ? { timeLimitAt: Date.now() + limit } : {}) };
 }
 
 /* ----------------------------------------------------------------- effort */

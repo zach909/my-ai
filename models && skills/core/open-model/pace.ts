@@ -1,20 +1,24 @@
 /**
- * The Neurons dial shrinks the running AI, measured in response time (Zach, Dec 19: "make neurons be able to shrink
- * running ai", "make fast go fast", "by time not resource or accuracy", "cuts to ai but measures it in response time").
+ * The time limit shrinks the running AI, measured in response time (Zach, Dec 19: "make neurons be able to shrink
+ * running ai", "make fast go fast", "by time not resource or accuracy", "cuts to ai but measures it in response
+ * time"; Dec 23: "make Neurons slider not mess with time, make the time prediction editable so ai must respond in
+ * that time").
  *
- * The dial does not pick a size. It picks how fast the reply must come: a time per piece (a piece is about three
- * quarters of a word). While the AI writes, a pacer times every piece and lets as many of each layer's islands (the
- * model's experts) answer as still keeps to that time: when a piece took too long, fewer islands answer the next one;
- * when there is time to spare, more come back. The islands the router likes best always stay, so a shrunk AI is the
- * same AI with its weakest helpers left out, never a different model. Every reply reports what it measured: time to
- * the first word, words per second, the whole reply's time and how many islands answered.
+ * The Neurons dial is confidence only again. Time is its own setting: the predicted answer time is shown, and the
+ * person may type their own ("30s", "2m", "1h"), before sending or while the AI is writing. The reply must come in
+ * that time. While the AI writes, a pacer spreads the time left over the pieces still to come (a piece is about three
+ * quarters of a word) and lets as many of each layer's islands (the model's experts) answer as keeps to it: when a
+ * piece took too long, fewer islands answer the next one; when there is time to spare, more come back. The islands
+ * the router likes best always stay, so a shrunk AI is the same AI with its weakest helpers left out, never a
+ * different model. At the limit the reply ends, with what it has written: the limit is kept, also when even the
+ * smallest AI could not finish in it. Every reply reports what it measured.
  *
- *   dial 50-100 (and the dial never touched)   the whole AI, no time limit: the same replies as before
- *   dial 0-49                                  a time per piece: 50 ms at 0 (20 pieces/s) up to about 1 s at 49
- *   Instant                                    as fast as it goes: the fewest islands every piece (half, see islandsFloor)
+ *   no limit                the whole AI, the same replies as before
+ *   a limit                 as much of the AI as fits the time left, never past the limit
+ *   Instant                 as fast as it goes: the fewest islands every piece (half, see islandsFloor)
  *
- * A model without islands (a dense model such as Qwen3-0.6B) cannot shrink this way; it says so and runs whole.
- * NEUROCLAW_NEURONS_SHRINK=off turns it off everywhere (the dial is then confidence only, as before).
+ * A model without islands (a dense model such as Qwen3-0.6B) cannot shrink this way; it still stops at the limit.
+ * NEUROCLAW_NEURONS_SHRINK=off turns shrinking off everywhere (the limit then only ends the reply).
  */
 
 /**
@@ -27,26 +31,45 @@ export function islandsFloor(trained: number): number {
   return Math.max(1, Math.ceil(trained / 2));
 }
 
-/** At and above this the dial asks for the whole AI. */
-export const PACE_WHOLE_FROM = 50;
-/** The time per piece at dial 0, and at dial 49 (log-spaced between). */
-export const PACE_FASTEST_MS = 50;
-export const PACE_SLOWEST_MS = 1000;
+/** The longest limit that may be set (a day), and the shortest (one second). */
+export const LIMIT_MAX_MS = 24 * 3600e3;
+export const LIMIT_MIN_MS = 1000;
 
 export function shrinkOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return !/^(0|off|false|no)$/i.test((env.NEUROCLAW_NEURONS_SHRINK ?? "").trim());
 }
 
-/**
- * The time per piece the dial asks for, in ms: null = the whole AI (no limit), 0 = as fast as it goes (Instant).
- * `neurons` is the dial (0-100) or null when it was never set.
- */
-export function paceTarget(neurons: number | null | undefined, instant = false, env: NodeJS.ProcessEnv = process.env): number | null {
+/** The time per piece to keep to without a limit: null = the whole AI, 0 = as fast as it goes (Instant). */
+export function paceTarget(instant = false, env: NodeJS.ProcessEnv = process.env): number | null {
   if (!shrinkOn(env)) return null;
-  if (instant) return 0;
-  if (typeof neurons !== "number" || !Number.isFinite(neurons) || neurons >= PACE_WHOLE_FROM) return null;
-  const f = Math.max(0, neurons) / PACE_WHOLE_FROM;
-  return Math.round(PACE_FASTEST_MS * Math.pow(PACE_SLOWEST_MS / PACE_FASTEST_MS, f));
+  return instant ? 0 : null;
+}
+
+/** A time limit from a request: whole ms between LIMIT_MIN_MS and LIMIT_MAX_MS, or null (none). */
+export function parseTimeLimit(v: unknown): number | null {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return null;
+  return Math.round(Math.min(LIMIT_MAX_MS, Math.max(LIMIT_MIN_MS, n)));
+}
+
+/** A typed time ("30s", "2m 30s", "1h", "1:30", "90" = seconds) in ms, or null when it is not a time. */
+export function readTime(text: string): number | null {
+  const t = String(text ?? "").trim().toLowerCase().replace(/^~/, "");
+  if (!t) return null;
+  if (/^\d+(\.\d+)?$/.test(t)) return Math.round(Number(t) * 1000);
+  const clock = /^(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(t);
+  if (clock) return ((clock[3] !== undefined ? Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]) : Number(clock[1]) * 60 + Number(clock[2]))) * 1000;
+  const unit: Record<string, number> = { ms: 1, s: 1e3, sec: 1e3, secs: 1e3, second: 1e3, seconds: 1e3, m: 6e4, min: 6e4, mins: 6e4, minute: 6e4, minutes: 6e4, h: 36e5, hr: 36e5, hrs: 36e5, hour: 36e5, hours: 36e5, d: 864e5, day: 864e5, days: 864e5 };
+  let ms = 0, rest = t;
+  const re = /^\s*(\d+(?:\.\d+)?)\s*([a-z]+)\s*,?/;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(rest))) {
+    const k = unit[m[2]];
+    if (k === undefined) return null;
+    ms += Number(m[1]) * k;
+    rest = rest.slice(m[0].length);
+  }
+  return rest.trim() === "" && ms > 0 ? Math.round(ms) : null;
 }
 
 /** The target in words: "whole AI", "as fast as it goes", "about 4.5 words/s". A piece is about 0.75 words. */
@@ -59,8 +82,12 @@ export function paceWords(targetMs: number | null): string {
 
 /** What a reply measured: kept with the reply and shown in the chat. */
 export interface PaceReport {
-  /** The time per piece asked for (null = whole AI, 0 = as fast as it goes). */
+  /** The time per piece asked for without a limit (null = whole AI, 0 = as fast as it goes). */
   targetMs: number | null;
+  /** The reply's time limit as it stood at the end (from when it started writing), ms; null = none. */
+  limitMs: number | null;
+  /** True when the reply was ended by the limit, not by being done. */
+  cutAtLimit: boolean;
   /** Islands per piece the model was trained with, and the fewest it may drop to. */
   islandsFull: number;
   islandsMin: number;
@@ -86,7 +113,15 @@ export class SizePacer {
   /** Smoothed ms per piece for each island count tried. */
   private readonly speed = new Map<number, number>();
 
+  /** How long replies have been, in pieces (smoothed), for spreading a time limit over the pieces to come. */
+  replyPieces = 120;
+  /** Reading one message piece, against writing one reply piece (smoothed; reading is much faster per piece). */
+  readRatio = 0.1;
+
   constructor(readonly full: number, readonly min: number) {}
+
+  /** Nothing measured yet on this computer. */
+  get fresh(): boolean { return this.speed.size === 0; }
 
   /** What it has measured: islands -> ms per piece. */
   table(): Array<{ islands: number; ms: number }> {
@@ -139,9 +174,19 @@ export class SizePacer {
   }
 }
 
+/** What a timed run needs besides the pacer. */
+export interface PaceLimit {
+  /** When the reply must be done (ms since 1970), read before every piece: the person may change it while it writes. */
+  deadlineAt?: () => number | null;
+  /** Pieces in the message to read, and the most the reply may write. */
+  promptPieces?: number;
+  maxPieces?: number;
+}
+
 /**
- * Times one reply's writing for a model that can shrink: `setIslands(k)` before each piece, `piece()` after it.
- * The report is filled in as it goes.
+ * Times one reply's writing: `setIslands(k)` before each piece, `piece()` after it. With a time limit the time per
+ * piece is the time left spread over the pieces still to come, worked out again before every piece. The report is
+ * filled in as it goes.
  */
 export class PacedRun {
   private k: number;
@@ -150,14 +195,38 @@ export class PacedRun {
   private readonly t0 = Date.now();
   private last = Date.now();
   private firstAt = 0;
+  private done = false;
+  private readonly deadlineAt: () => number | null;
+  private readonly promptPieces: number;
+  private readonly maxPieces: number;
 
-  constructor(private readonly pacer: SizePacer | null, readonly targetMs: number | null, private readonly setIslands: (k: number | null) => void) {
-    this.k = pacer ? pacer.pick(targetMs) : 0;
-    if (pacer && targetMs !== null) setIslands(this.k);
+  constructor(private readonly pacer: SizePacer | null, readonly targetMs: number | null, private readonly setIslands: (k: number | null) => void, limit: PaceLimit = {}) {
+    this.deadlineAt = limit.deadlineAt ?? (() => null);
+    this.promptPieces = Math.max(0, limit.promptPieces ?? 0);
+    this.maxPieces = Math.max(1, limit.maxPieces ?? 512);
+    const t = this.targetNow();
+    // A limit on a computer not yet timed: start at the fewest islands, so the first reply keeps to it; the pacer
+    // brings islands back as soon as it sees there is time to spare.
+    this.k = !pacer ? 0 : t !== null && pacer.fresh && this.deadlineAt() !== null ? pacer.min : pacer.pick(t);
+    if (pacer && t !== null) setIslands(this.k);
   }
 
   /** Islands answering the coming piece. */
   get islands(): number { return this.pacer ? this.k : 0; }
+
+  /** The ms per piece to keep to now: the fixed target, or the time left over the pieces to come, the smaller. */
+  targetNow(): number | null {
+    const at = this.deadlineAt();
+    if (at === null) return this.targetMs;
+    const left = at - Date.now();
+    if (left <= 0) return 0;
+    const written = Math.max(0, this.pieces - 1);
+    const typical = Math.min(this.maxPieces, Math.max(8, Math.round(this.pacer?.replyPieces ?? 120)));
+    const toWrite = Math.max(1, Math.min(this.maxPieces, Math.max(typical, Math.ceil(written * 1.25))) - written);
+    const toGo = this.pieces === 0 ? toWrite + this.promptPieces * (this.pacer?.readRatio ?? 0.1) : toWrite;
+    const per = left / Math.max(1, toGo);
+    return this.targetMs === null ? per : Math.min(this.targetMs, per);
+  }
 
   /** A piece is done (the prefill's piece is the first). */
   piece(): void {
@@ -166,20 +235,35 @@ export class PacedRun {
     this.last = now;
     this.pieces++;
     this.islandSum += this.islands;
-    if (this.pieces === 1) { this.firstAt = now; return; } // the first includes reading the message: not a speed sample
-    if (!this.pacer || this.targetMs === null) { if (this.pacer) this.pacer.observe(this.k, ms); return; }
-    this.pacer.observe(this.k, ms);
-    const n = this.pacer.next(this.k, this.targetMs, ms);
-    if (n !== this.k) { this.k = n; this.setIslands(n); }
+    if (this.pieces === 1) {
+      // the first includes reading the message: not a writing-speed sample, but it teaches the reading speed
+      this.firstAt = now;
+      const per = this.pacer?.predict(this.k);
+      if (this.pacer && per && this.promptPieces > 0) this.pacer.readRatio = this.pacer.readRatio * 0.7 + Math.min(2, (ms / this.promptPieces) / per) * 0.3;
+    } else if (this.pacer) this.pacer.observe(this.k, ms);
+    if (!this.pacer) return;
+    const target = this.targetNow();
+    if (target === null) { if (this.k !== this.pacer.full) { this.k = this.pacer.full; this.setIslands(null); } return; }
+    // the last piece's time, or what this size is known to take when that is more (the limit may just have been cut)
+    const seen = Math.max(ms, this.pacer.predict(this.k) ?? 0);
+    const n = this.pieces === 1 ? this.pacer.pick(target) : this.pacer.next(this.k, target, seen);
+    if (n !== this.k || this.pieces === 1) { this.k = n; this.setIslands(n); }
   }
+
+  /** The reply ended because it was done (not cut): its length teaches how long replies are. */
+  finished(): void { this.done = true; }
 
   /** The whole AI again (always called, also when the reply failed). */
   end(): PaceReport {
     if (this.pacer) this.setIslands(null);
     const now = Date.now();
+    const at = this.deadlineAt();
+    if (this.pacer && this.done && this.pieces > 1) this.pacer.replyPieces = this.pacer.replyPieces * 0.7 + (this.pieces - 1) * 0.3;
     const writing = this.pieces > 1 ? (now - this.firstAt) / (this.pieces - 1) : 0;
     return {
       targetMs: this.targetMs,
+      limitMs: at === null ? null : Math.max(0, at - this.t0),
+      cutAtLimit: at !== null && !this.done && now >= at - 5,
       islandsFull: this.pacer?.full ?? 0,
       islandsMin: this.pacer?.min ?? 0,
       islandsAvg: this.pieces ? Math.round((this.islandSum / this.pieces) * 10) / 10 : (this.pacer?.full ?? 0),
@@ -196,19 +280,16 @@ export class PacedRun {
 export function paceLine(r: PaceReport): string {
   const s = (ms: number) => (ms >= 10000 ? `${Math.round(ms / 1000)} s` : `${(ms / 1000).toFixed(1)} s`);
   const islands = r.canShrink ? `, ${r.islandsAvg} of ${r.islandsFull} islands a piece` : ", whole AI (this model has no islands to leave out)";
-  return `${s(r.totalMs)} in all, first word after ${s(r.firstPieceMs)}, ${r.wordsPerSecond} words/s (asked: ${paceWords(r.targetMs)})${islands}`;
+  const asked = r.limitMs !== null ? `within ${s(r.limitMs)}${r.cutAtLimit ? ", ended at the limit" : ""}` : paceWords(r.targetMs);
+  return `${s(r.totalMs)} in all, first word after ${s(r.firstPieceMs)}, ${r.wordsPerSecond} words/s (asked: ${asked})${islands}`;
 }
 
 /**
- * The same dial-to-time rule for the chat page (no imports there): ncPaceTarget(neurons, instant) and
- * ncPaceWords(ms), built from the constants above so the page and the model never disagree.
+ * The same time reading for the chat page (no imports there): ncReadTime("2m 30s") -> ms or null, and
+ * ncPaceWords(ms). ncReadTime is readTime above, written for the browser.
  */
 export const PACE_CLIENT_JS = `
-function ncPaceTarget(neurons, instant) {
-  if (instant) return 0;
-  if (typeof neurons !== 'number' || !isFinite(neurons) || neurons >= ${PACE_WHOLE_FROM}) return null;
-  return Math.round(${PACE_FASTEST_MS} * Math.pow(${PACE_SLOWEST_MS / PACE_FASTEST_MS}, Math.max(0, neurons) / ${PACE_WHOLE_FROM}));
-}
+var ncReadTime = ${readTime.toString()};
 function ncPaceWords(ms) {
   if (ms === null || ms === undefined) return 'the whole AI, no time limit';
   if (ms <= 0) return 'as fast as it goes';

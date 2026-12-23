@@ -133,7 +133,10 @@ test('the timer shows in the chat bubble, the popup, the terminal chat and the a
   assert.match(CHAT_KIT_CLIENT_JS, /function ncRunTimer\(/);
   assert.match(pillPage(), /ncRunTimer\(Date\.now\(\), \{ kind: 'chat' \}\)/);
   const web = readFileSync(path.join(ROOT, 'interface', 'web-server.ts'), 'utf8');
-  assert.match(web, /ncRunTimer\(started, \{ kind: 'chat' \}\)/);
+  assert.match(web, /ncRunTimer\(started, \{ kind: 'chat', editable: true \}\)/);
+  // its time can be changed while it answers (pace.ts): a click on it, then POST /api/time-limit
+  assert.match(CHAT_KIT_CLIENT_JS, /\/api\/time-limit/);
+  assert.match(web, /pathname === '\/api\/time-limit'/);
   assert.match(web, /pathname === '\/api\/run-clock'/);
   assert.match(readFileSync(path.join(ROOT, 'interface', 'harness-ui.ts'), 'utf8'), /ncRunTimer\(0, \{ kind: 'task' \}\)/);
   assert.match(readFileSync(path.join(ROOT, 'interface', 'chat-terminal.ts'), 'utf8'), /formatSpan\(ms\)/);
