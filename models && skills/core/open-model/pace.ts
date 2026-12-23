@@ -11,11 +11,21 @@
  *
  *   dial 50-100 (and the dial never touched)   the whole AI, no time limit: the same replies as before
  *   dial 0-49                                  a time per piece: 50 ms at 0 (20 pieces/s) up to about 1 s at 49
- *   Instant                                    as fast as it goes: the fewest islands every piece
+ *   Instant                                    as fast as it goes: the fewest islands every piece (half, see islandsFloor)
  *
  * A model without islands (a dense model such as Qwen3-0.6B) cannot shrink this way; it says so and runs whole.
  * NEUROCLAW_NEURONS_SHRINK=off turns it off everywhere (the dial is then confidence only, as before).
  */
+
+/**
+ * The fewest islands a piece the AI may shrink to: half of what it was trained with, rounded up. Measured on real
+ * Moonlight (6 islands a piece; 4 checked questions, greedy, 4 cloud cores, Dec 22): 6 islands 4/4 right at 0.07
+ * words/s; 3 islands 4/4 right at about 0.17 words/s; 2 islands got "12 times 12" wrong; 1 island 0/4, garbled text
+ * (though 6x faster). Below half it stops being the same AI, so the dial stops there.
+ */
+export function islandsFloor(trained: number): number {
+  return Math.max(1, Math.ceil(trained / 2));
+}
 
 /** At and above this the dial asks for the whole AI. */
 export const PACE_WHOLE_FROM = 50;

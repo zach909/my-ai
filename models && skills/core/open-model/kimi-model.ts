@@ -45,7 +45,7 @@ import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
 import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
-import { PacedRun, SizePacer } from "./pace.js";
+import { PacedRun, SizePacer, islandsFloor } from "./pace.js";
 import { kimiNetOn, loadKimiNet, type KimiNet } from "./kimi-net.js";
 
 /** A layer's running state for one sequence: KDA's state and short history, or MLA's latent and rope caches. */
@@ -234,7 +234,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   pacer(): SizePacer | null {
     const k = this.config.expertsUsed;
     if (!(this.config.experts > 0 && k > 1)) return null;
-    return (this.sizePacer ??= new SizePacer(k, 1));
+    return (this.sizePacer ??= new SizePacer(k, islandsFloor(k)));
   }
   /** How many times each island was picked since loading, by "layer.island". */
   readonly islandUses = new Map<string, number>();
