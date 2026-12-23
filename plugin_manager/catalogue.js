@@ -146,7 +146,7 @@ export const CATALOGUE = [
     files: [
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
-      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/voice-orb.ts',
+      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
       'interface/uploads.ts', 'interface/response-audio.ts', 'interface/response-bundle.ts',
       'interface/response-edits.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts',

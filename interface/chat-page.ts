@@ -1,6 +1,7 @@
 /** The chat page: the app's home at `/`, and the look every other page follows (AGENTS.md, VISUAL STYLE). */
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
+import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { ORB_CLIENT_JS, ORB_CSS } from './voice-orb.js';
 import { PACE_CLIENT_JS } from '../models && skills/core/open-model/pace.js';
@@ -506,14 +507,17 @@ ${UPLOAD_CSS}
 ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
+${CODE_PANEL_CSS}
 </style>
 </head>
 <body>
 ${CHAT_LIST_HTML}
+${CODE_PANEL_HTML}
 <div id="header">
   <h1><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
     ${CHAT_LIST_HEADER_HTML}
+    ${CODE_PANEL_HEADER_HTML}
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
     <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
     <button id="clear-btn" aria-label="Clear chat history">Clear</button>
@@ -570,6 +574,7 @@ ${HARNESS_BAR_HTML}
 <script>${UPLOAD_CLIENT_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
+<script>${CODE_PANEL_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
   const input = document.getElementById('input');
@@ -1404,6 +1409,8 @@ ${PACE_CLIENT_JS}
     roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
     div.appendChild(roll);
     thinkRoll = roll;
+    // The side panel with each command's code (interface/code-panel.ts): the thinking icon rolls along it too.
+    ncCodePanel.start(level);
     chat.appendChild(div);
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
@@ -1416,6 +1423,7 @@ ${PACE_CLIENT_JS}
     if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
     if (thinkRoll) { thinkRoll.stop(); thinkRoll = null; }
     if (thinkClock) { thinkClock.stop(); thinkClock = null; }
+    ncCodePanel.stop();
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
     input.focus();
