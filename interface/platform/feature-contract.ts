@@ -103,6 +103,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/sandbox-self-learn.test.mjs')],
   },
   {
+    id: 'popup-voice', title: 'Popup search actions, database and voice net skill', description: 'The Ctrl+Alt+Space popup lists actions as you type: your own answers, NeuroClaw pages, installed apps, and searches of your chats, the wiki and the web. The database holds questions and answers you write and edit on /popup-database; it answers without the AI, only in the popup and when the Neurons dial is low. A small neural net learns your phrases ("hey assistant", "AI", "agent" or any other) from at least 3 recordings each and opens the popup when it hears one; taught phrases also run actions while the popup is open. It is not speech to text. Off until turned on; no recordings are kept.',
+    implementation: ['models && skills/core/popup-database.ts', 'models && skills/core/voice-net.ts', 'interface/voice-skill.ts', 'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts', 'interface/pill-page.ts', 'interface/route-plugins/popup.ts', 'interface/runner-plugins.ts', 'scripts/desktop-launcher.mjs'],
+    routes: ['GET /popup-database', 'GET /api/popup/search', 'POST /api/popup/run', 'GET /api/popup/database', 'POST /api/popup/database', 'DELETE /api/popup/database', 'GET /api/voice-skill', 'POST /api/voice-skill'],
+    needs: ENGINE, tests: [n('test/platform/popup-voice.test.mjs')],
+  },
+  {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a thinking icon while it replies (the ring turning round a glowing sphere; also in the top bar icon, and one per Bun command in the terminal), read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
     implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
     routes: [],

@@ -124,7 +124,7 @@ async function main() {
   // Ctrl+Alt+Space can close the launcher and its window together (they share one process group).
   const child = spawn(process.execPath, [
     path.join(ROOT, 'scripts', 'desktop-launcher.mjs'), '--port', String(PORT),
-    '--page', PAGE, '--title', 'NeuroClaw Popup', '--size', '340x210', '--keep-above',
+    '--page', PAGE, '--title', 'NeuroClaw Popup', '--size', '360x300', '--keep-above',
   ], { cwd: ROOT, detached: true, stdio: 'ignore', env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0' } });
   child.on('error', (err) => say(`Could not open the popup: ${err.message}`));
   if (child.pid) writeFileSync(PID_FILE, String(child.pid));

@@ -61,7 +61,7 @@ export const chatRoutes: ServerPlugin = {
         let clockRun: number | undefined; let clockOk = false;
         try {
           const body = await server.parseBody(req) as
-            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
           // A visual panel on the page reports something: the turn is built here from the validated event, not
           // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
           // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
@@ -158,7 +158,7 @@ export const chatRoutes: ServerPlugin = {
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}) }));
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}) }));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             throw err;

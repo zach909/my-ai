@@ -1,8 +1,6 @@
 /** Plugin "apps-routes". Apps started from NeuroClaw, and opening its own window. */
-import path from 'node:path';
-import { existsSync } from 'node:fs';
 import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
-import { spawn } from 'node:child_process';
+import { showMainWindow } from '../popup-window.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const appsRoutes: ServerPlugin = {
@@ -18,14 +16,8 @@ export const appsRoutes: ServerPlugin = {
       handle: async ({ server, res }) => {
         try {
           if (!isOwnerOrAdmin()) { server.sendJson(res, { ok: false, error: 'Only the owner or an admin can open the app window.' }, 403); return true; }
-          const { spawn } = await import('node:child_process');
-          const launcher = path.join(process.env.NEUROCLAW_APP_HOME || process.cwd(), 'scripts', 'desktop-launcher.mjs');
-          if (!existsSync(launcher)) { server.sendJson(res, { ok: false, error: 'The desktop launcher is not in this copy of NeuroClaw.' }, 404); return true; }
-          const port = String(server.port || Number(process.env.NEUROCLAW_WEB_PORT) || 7861);
-          const child = spawn(process.execPath, [launcher, '--port', port], { detached: true, stdio: 'ignore', env: { ...process.env, NEUROCLAW_AUTO_UPDATE: '0' } });
-          child.on('error', () => { /* reported to nobody: the popup has already closed */ });
-          child.unref();
-          server.sendJson(res, { ok: true });
+          const problem = showMainWindow(server.port);
+          server.sendJson(res, problem ? { ok: false, error: problem } : { ok: true }, problem ? 404 : 200);
         } catch (err) {
           server.sendJson(res, { ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
         }

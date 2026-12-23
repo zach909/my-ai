@@ -6,6 +6,7 @@
  * same effects, so with every plugin on a reply is exactly what it was:
  *
  *   runner.listen          10  the message goes into the continuous loop's queue
+ *   runner.database        15  the person's own answers: popup messages and low Neurons only (may answer)
  *   runner.thorns          20  THORNS reads the intent
  *   runner.tool-plugins    30  an active tool plugin may take the message (answers "[Plugin] ...")
  *   runner.ai-steps        35  a plugin the AI made may answer (workbench/app-plugins.ts)
@@ -39,6 +40,7 @@ import { sharedToolZip } from "../models && skills/core/tool-zip.js";
 import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
+import { databaseApplies, sharedPopupDatabase } from "../models && skills/core/popup-database.js";
 import { configFile } from "./platform/app-paths.js";
 
 /** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
@@ -76,7 +78,7 @@ export interface RunnerTurnState {
   effort?: number | null;
   questions?: number | null;
   autoCall?: { request: AutoRouteRequest; onPlan?: (s: RouteSummary) => void; context?: AutoRouteContext } | null;
-  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; split?: SplitWish | null; onSplit?: (r: SplitResult) => void };
+  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; popup?: boolean; split?: SplitWish | null; onSplit?: (r: SplitResult) => void };
   /** What goes to the brain; auto routing may rewrite it. */
   sendPrompt: string;
   sendEffort?: number | null;
@@ -122,6 +124,18 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       id: "runner.listen", name: "Listen", order: 10,
       description: "Puts the message into the never-stopping loop's queue, marked as said by the person.",
       run(turn) { host.injectInput(turn.state.request, "user"); },
+    },
+    {
+      id: "runner.database", name: "Popup database", order: 15,
+      description: "Answers from the questions and answers the person wrote (popup-database.ts). Only for the popup and for a low Neurons dial.",
+      run(turn) {
+        const s = turn.state;
+        if (forAgents(s)) return;
+        const popup = s.opts?.popup === true;
+        if (!popup && s.neurons == null) return;
+        const db = sharedPopupDatabase();
+        if (databaseApplies({ popup, neurons: s.neurons }, db.lowNeurons())) turn.answer = db.answer(s.request)?.answer ?? null;
+      },
     },
     {
       id: "runner.thorns", name: "Intent (THORNS)", order: 20,
