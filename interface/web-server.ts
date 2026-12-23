@@ -1,147 +1,39 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { NeuroclawRunner } from './runner.js';
 import { AppLauncher } from './app-launcher.js';
 import { EncryptionManager } from './encryption.js';
-import { ChatHistoryStore, ChatLockError, type ChatSource } from '../models && skills/core/chat-history-store.js';
-import { exportChats, importChats } from '../models && skills/core/chat-archive.js';
-import { buildResponseBundle, bundleEntries, reviewStep } from './response-bundle.js';
-import { ORB_CLIENT_JS, ORB_CSS, orbMedia } from './voice-orb.js';
-import { pillPage } from './pill-page.js';
-import { ZipError, readZip } from '../models && skills/core/zip-archive.js';
-import { resolvePrediction, scorePrediction } from './response-prediction.js';
-import { UserProfileStore, type ProfileList } from '../models && skills/core/user-profile-store.js';
+import { ChatHistoryStore } from '../models && skills/core/chat-history-store.js';
 import type { NetworkStateSnapshot } from '../models && skills/core/onebrain.js';
-import {
-  installFromStore,
-  installPromptingSkill,
-  listInstalled,
-  loadRegistry,
-  publishPromptingSkill,
-  readPublishedPromptingSkill,
-  uninstallPromptingSkill,
-  isBuiltIn,
-} from '../models && skills/core/prompting-skill-store.js';
-import { PROMPTING_CATEGORIES, PROMPTING_CATEGORY_LABELS, PromptingSkillError, builtInPromptingSkills } from '../models && skills/core/prompting-skills.js';
-import { listWikiPages, readWikiPage, publishWikiPageAndSync, deleteWikiPageAndSync, listWikiBackups, restoreWikiBackup, WikiNameError } from '../models && skills/core/wiki-store.js';
-import { listRemoteOnlyBotPages, readRemoteBotPage } from '../models && skills/core/wiki-remote.js';
-import { getSharedChatStore, SharedChatError } from '../models && skills/core/shared-chat-store.js';
-import { pullStoreCatalog } from '../models && skills/core/store-fetch.js';
-import { startAutoOffload } from '../models && skills/core/store-offload.js';
-import { AVATAR_HTML } from './avatar.js';
-import { AMBIENT_CSS, AMBIENT_JS, injectAmbient, isAmbientRoute, isPwaRoute } from './ambient.js';
-import { parseNeurons } from '../models && skills/core/neurons.js';
-import { PACE_CLIENT_JS } from '../models && skills/core/open-model/pace.js';
-import { parseEffort } from '../models && skills/core/effort.js';
-import { parseAutoRoute, type RouteSummary } from '../models && skills/core/auto-route.js';
-import { parseQuestions } from '../models && skills/core/questions.js';
-import { ALL_PORTS } from '../models && skills/core/ports.js';
-import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS, askPage, promptButtonSkillsFor } from './prompt-buttons.js';
-import { IMAGE_SOURCE_CSP, SOURCE_CLIENT_JS, SOURCE_CSS, extractPageText, looksLikeImage, parseSourceQuery, sourceErrorPage, sourceImagePage, sourceSkillsFor, sourceTextPage } from './sources.js';
+import { injectAmbient, isAmbientRoute } from './ambient.js';
 import { BrowserPlugin } from '../plugins/browser.js';
-import { OsButtonError, OsButtonStore, isUnavailable as osButtonUnavailable } from '../models && skills/core/os-buttons.js';
-import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
-import { solidLevel } from './thinking-icon.js';
-import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
-import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
-import { UPLOAD_CLIENT_JS, UPLOAD_CSS, UPLOAD_HEADER, buildAttachmentNote, isBatchId, storeUpload } from './uploads.js';
-import { VISUAL_CLIENT_JS, VISUAL_CSS, parseVisualEvent, plainText, visualAppPage, visualEventMessage, visualSkillsFor } from './visuals.js';
-import { OS_REQUEST_MAX, OS_TOOLS, VisualAppError, VisualAppStore, isUnavailable } from '../models && skills/core/visual-apps.js';
+import { OsButtonStore } from '../models && skills/core/os-buttons.js';
+import { VisualAppStore } from '../models && skills/core/visual-apps.js';
 import { configFile } from './platform/app-paths.js';
-import { createServerHost, type ServerRouteContext } from './server-plugins.js';
-import { contentEtag, sendBody } from './http-compress.js';
-
-/** ETags of the two fixed ambient assets, computed on first request. */
-let ambientCssEtag: string | undefined;
-let ambientJsEtag: string | undefined;
-import type { PluginHost } from '../plugin_manager/host.js';
-import { SETTINGS_PAGE } from './platform/settings-page.js';
-import { storePage } from './platform/store-page.js';
-import { builderPage } from './platform/builder-page.js';
-import { selfImprovementPage } from './platform/self-improvement-page.js';
-import { isSelfImprovementTab, selfImprovementTab, type Ledgers } from './self-improvement-data.js';
-import { appVersion } from './platform/version.js';
-import { startScreenDonor } from '../models && skills/core/data-donor.js';
-import { SHARING_PAGE } from './sharing-page.js';
-import { HIVE_PAGE } from './hive-page.js';
-import { LEARN_TASK_PAGE } from './learn-task-page.js';
-import { hiveAgentsOverview } from '../models && skills/core/project-hive.js';
-import { splitAgentsNow, splitWish, type SplitResult } from '../models && skills/core/split-chat.js';
-import { COMMONS_PAGE } from './commons-page.js';
-import { EDITOR_PAGE } from './editor-page.js';
-import { WEIGHTS_PAGE } from './weights-page.js';
-import { withTimeout, runFolderSweep, expertDepsFor, schedulerDepsFor } from './commons-routes.js';
-import { startScheduler } from '../models && skills/core/scheduler.js';
-import { startMapPrompts } from '../models && skills/core/map-prompts.js';
-import { MemoryFolders } from '../models && skills/core/memory-folders.js';
-import { PromptMemory } from '../models && skills/core/prompt-memory.js';
-import { isAccountsPublicRoute } from './accounts-routes.js';
-import { ACCOUNTS_PAGE } from './accounts-page.js';
-import { getAccounts, nameBelongsToAnotherAccount, resolveWho, userMayReach, USER_COOKIE } from '../models && skills/core/accounts.js';
-import { setNameGuard } from '../models && skills/core/points.js';
-import { agentAlive } from '../models && skills/core/agent-profile.js';
-import { sharedMindReader, tapOfEngine } from '../models && skills/core/mind-reader.js';
-import { sharedSecurityModel } from '../models && skills/core/security-model.js';
-import { armDecoy, armHoneypot, recordEvent, setEscapeHook, setFireHook, standing, watchDecoy, watchHoneypot } from '../models && skills/core/danger-protocol.js';
-import { saveLoopOff } from './runner-plugins.js';
-import { ANONYMOUS, OWNER, dataDir, isOwnerOrAdmin, runAs, runAutonomously, setLearnPolicy, who } from '../models && skills/core/user-context.js';
-import { sharedToolGate } from '../models && skills/core/tool-safety.js';
-import { startExperts } from '../models && skills/core/experts.js';
-import { startBackgroundHives } from '../models && skills/core/hive-background.js';
-import { titleGroupsWithAgent } from '../models && skills/core/agent-organizer.js';
-import { getRemoteAccessStore, readCookie, RemoteAccessError, SESSION_COOKIE, SESSION_TTL_MS, MIN_PASSWORD_LENGTH } from '../models && skills/core/remote-access.js';
-import { graftNetSkill, graftedSkills, type SkillNeuron } from '../models && skills/core/net-skill-graft.js';
-import { hasChatActions, ideasFor } from './workbench/chat-tools.js';
-import { answerTask, autonomyLevel, autonomyOn, autonomyState, giveFeedback, killAutonomy, markSeen, noticeEvent, resumeAutonomy, setAutonomyLevel, sharedAutonomy, teachWatcher, triggerFired, unseenCount } from './workbench/autonomy.js';
-import { activeProfile, loadProfiles, saveProfiles } from './workbench/dial-profiles.js';
-import { activeSkinCss, approveExtension, sharedExtensions, type ExtKind } from './workbench/extensions.js';
-import { feedback as learnFeedback, learnedSummary, setLearned } from './workbench/self-learn.js';
-import { recentRuns as sandboxRuns } from './workbench/sandbox.js';
-import { learnablesFeedback, learnablesSummary, loopFeedback, setLearnable } from './workbench/learnables.js';
-import { makePassword, sharedKeeper } from './workbench/passwords.js';
-import { improveHarness, type ImproveResult } from './workbench/self-improve.js';
-import { loadHarnessConfig, undoHarnessConfig } from './workbench/harness-config.js';
-import { autonomyLoop, openModelLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
-import { sharedWorkbenchService } from './workbench/service.js';
-import { sharedWakeHub, wakeHooksOn, wakeNotice, WAKE_KINDS, type WakeHook } from './workbench/wake-hooks.js';
 import { runForPerson } from '../models && skills/core/ai-lane.js';
-import { openBrain, parallelAiOn, CATALOG as OPEN_MODEL_CATALOG } from '../models && skills/core/open-model/open-brain.js';
-import {
-  STORE_KINDS,
-  STORE_KIND_LABELS,
-  StoreError,
-  listCatalog,
-  publishAndSync,
-  readItem,
-  readItemFile,
-  deleteAndSync,
-  type StoreFile,
-} from '../models && skills/core/store.js';
-import {
-  listSkillUploads,
-  readSkillUpload,
-  readSkillUploadFile,
-  readSkillUploadExtraFile,
-  pullSkillUploadCatalog,
-  pullSkillUploadPackage,
-  saveSkillUploadAndSync,
-  saveSkillUploadExtraFilesAndSync,
-  deleteSkillUploadAndSync,
-  deleteSkillUploadExtraFileAndSync,
-  linkSkillUploadWikiAndSync,
-  unlinkSkillUploadWikiAndSync,
-  recordSkillUploadRsiPassAndSync,
-  SkillUploadError,
-  SKILL_UPLOAD_SLOTS,
-  type SkillUploadSlot,
-  type SkillUploadFile,
-} from '../models && skills/core/skill-upload-store.js';
+import { createServerHost, type ServerRouteContext } from './server-plugins.js';
+import { sendBody } from './http-compress.js';
+import { HttpClientError, assertJsonContentType, isAuthPublicRoute, parseJsonBody, statusForError } from './server-kit.js';
+
+export { HttpClientError, assertJsonContentType, isAuthPublicRoute, isSharedChatPublicRoute, isStorePublicRoute, isWikiPublicRoute, parseJsonBody, resolveDashboardFile, statusForError } from './server-kit.js';
+import type { PluginHost } from '../plugin_manager/host.js';
+import { type Ledgers } from './self-improvement-data.js';
+import { withTimeout, runFolderSweep } from './commons-routes.js';
+import { getAccounts, resolveWho, userMayReach, USER_COOKIE } from '../models && skills/core/accounts.js';
+import { agentAlive } from '../models && skills/core/agent-profile.js';
+import { recordEvent, standing, watchDecoy, watchHoneypot } from '../models && skills/core/danger-protocol.js';
+import { ANONYMOUS, OWNER, dataDir, runAs, runAutonomously, who } from '../models && skills/core/user-context.js';
+import { sharedToolGate } from '../models && skills/core/tool-safety.js';
+import { titleGroupsWithAgent } from '../models && skills/core/agent-organizer.js';
+import { getRemoteAccessStore, readCookie, SESSION_COOKIE } from '../models && skills/core/remote-access.js';
+import { graftNetSkill, type SkillNeuron } from '../models && skills/core/net-skill-graft.js';
+import { activeSkinCss } from './workbench/extensions.js';
+import { type ImproveResult } from './workbench/self-improve.js';
 
 type PyTorchTrainResult =
   { ok: true; torchVersion: string; epochsRun: number; converged: boolean; sampleLosses: number[]; sampleConverged: boolean[]; W: number[][]; b: number[][] }
@@ -331,334 +223,523 @@ export class SelfImprovementServerManager {
   }
 }
 
-const HTML_TEMPLATE = `<!DOCTYPE html>
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/**
+ * A single password check, kept only in memory for the lifetime of one
+ * running server process -- never written to disk, never persisted across
+ * restarts. Compares with crypto.timingSafeEqual over a PBKDF2 hash (a
+ * per-instance random salt) rather than comparing plaintext directly.
+ */
+class PasswordLock {
+  private hash: Buffer | null = null;
+  private salt: Buffer | null = null;
+  private readonly encryption = new EncryptionManager();
+
+  async set(password: string): Promise<void> {
+    this.salt = crypto.randomBytes(16);
+    this.hash = await this.encryption.hashPassword(password, this.salt);
+  }
+
+  get required(): boolean {
+    return this.hash !== null;
+  }
+
+  async check(suppliedPassword: string): Promise<boolean> {
+    if (!this.required) return true;
+    const suppliedHash = await this.encryption.hashPassword(suppliedPassword || ' ', this.salt!).catch(() => null);
+    if (!suppliedHash || suppliedHash.length !== this.hash!.length) return false;
+    return crypto.timingSafeEqual(suppliedHash, this.hash!);
+  }
+}
+
+export class WebServer {
+  runner: NeuroclawRunner;
+  launcher: AppLauncher;
+  private server: http.Server | null = null;
+  improving: Promise<void> | null = null;
+  lastImprove: ImproveResult | null = null;
+  improveLog: string[] = [];
+  port = 0;
+  /** True when the app window talks to this server through a pipe (interface/platform/embedded-transport.ts) and no port is open. */
+  embedded = false;
+  private loopbackStart: Promise<number> | null = null;
+  /** Apps made from visuals (models && skills/core/visual-apps.ts). Saved on this device; a launcher is written only after a preview is approved. */
+  visualApps = new VisualAppStore();
+  /** Prompt buttons kept on this computer (app menu, desktop). Saved here; a launcher is written only after the owner approves the exact file. */
+  osButtons = new OsButtonStore();
+  sourceBrowser: BrowserPlugin | null = null;
+  // Set only when start() is given a non-localhost host and a password --
+  // see start()'s doc comment for why binding remotely without one is refused.
+  readonly remoteAccessLock = new PasswordLock();
+  /**
+   * The password someone can set from the interface and use to log in from
+   * another device, stored (hashed) so it survives a restart. Independent of
+   * remoteAccessLock, which is the process-lifetime NEUROCLAW_WEB_PASSWORD and
+   * stays exactly as it was -- either one being satisfied is enough.
+   */
+  readonly remoteAccess = getRemoteAccessStore();
+  /**
+   * True when this server is bound somewhere remote and has no password of any
+   * kind yet. Nothing but the setup page answers while this is true: it is the
+   * state between "reachable" and "claimed", and it ends the moment someone
+   * sets a password.
+   */
+  setupOnly = false;
+  /** The route plugins (interface/server-plugins.ts). Started once, by the first request or by start(). */
+  private hostInstance: PluginHost<ServerRouteContext> | null = null;
+  /** The one plugin host: what the server does at start (phase "boot") and what it answers (phase "request"). */
+  private pluginHost(): PluginHost<ServerRouteContext> {
+    return this.hostInstance ??= createServerHost(undefined, m => console.warn(`[plugins] ${m}`), this);
+  }
+  private routePluginHost: Promise<PluginHost<ServerRouteContext>> | null = null;
+  private routeHost(): Promise<PluginHost<ServerRouteContext>> {
+    if (!this.routePluginHost) {
+      const host = this.pluginHost();
+      this.routePluginHost = host.startAll('request').then(() => host, err => {
+        // A broken plugin set must not take the server down with it; what did start still answers.
+        console.warn('[plugins] could not start every plugin:', err instanceof Error ? err.message : err);
+        return host;
+      });
+    }
+    return this.routePluginHost;
+  }
+  // Independent of remoteAccessLock: gates only /api/chat-groups/* (and the
+  // /app/chat-groups page's own login prompt), even over an already-trusted
+  // localhost connection -- set via NEUROCLAW_CHAT_GROUPS_PASSWORD.
+  readonly chatGroupsLock = new PasswordLock();
+  private readonly ownerChatHistory = new ChatHistoryStore();
+  private readonly userChatHistories = new Map<string, ChatHistoryStore>();
+
+  /**
+   * The chat history of whoever this request is for. The owner and the admin use
+   * the original store; everyone else has their own folder, so nobody can read
+   * anyone else's chats. Not logged in has none.
+   */
+  get chatHistory(): ChatHistoryStore {
+    const w = who();
+    if (w.kind === 'anonymous') throw new Error('Not logged in.');
+    if (w.kind === 'user' && w.role !== 'admin') {
+      let store = this.userChatHistories.get(w.id);
+      if (!store) {
+        store = new ChatHistoryStore(path.join(dataDir(), 'chat-history'));
+        this.userChatHistories.set(w.id, store);
+      }
+      return store;
+    }
+    return this.ownerChatHistory;
+  }
+
+  /**
+   * Where a stopped run leaves what every neuron and every connection was.
+   *
+   * On disk as well as in the archive, because the archive goes back to
+   * whoever asked and the point of saving state is that the NEXT run can pick
+   * it up -- including a next run in a different process, after the machine
+   * was turned off.
+   */
+  private networkStatePath(): string {
+    return configFile('network-state.json').write;
+  }
+
+  /** Returns how many neurons' worth of state was written. */
+  async saveNetworkState(snapshot: unknown): Promise<number> {
+    const { writeJsonAtomic } = await import('../models && skills/core/atomic-write.js');
+    writeJsonAtomic(this.networkStatePath(), snapshot);
+    return (snapshot as { shape?: { neurons?: number } } | null)?.shape?.neurons ?? 0;
+  }
+
+  /**
+   * The last saved state, or null. A missing or unreadable file is "nothing to
+   * resume", not an error: the first run on a machine has no predecessor, and
+   * a corrupt one is better started clean than half-restored.
+   */
+  async readSavedNetworkState(): Promise<NetworkStateSnapshot | null> {
+    try {
+      const file = configFile('network-state.json').read;
+      if (!existsSync(file)) return null;
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as NetworkStateSnapshot | null;
+      if (!parsed || typeof parsed !== 'object' || !parsed.shape) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+  // Lazily spawned on first POST /api/extension/train-pytorch call, then
+  // reused for the life of this server -- see PyTorchTrainerWorker's own
+  // doc comment for why (torch import cost dominates a per-request spawn).
+  readonly pytorchWorker = new PyTorchTrainerWorker();
+  // Off by default -- see SelfImprovementServerManager's doc comment.
+  // Started only by an explicit POST /api/self-improvement/server/start
+  // (the Experiments page's "Start RSI Server" button).
+  readonly selfImprovementServer = new SelfImprovementServerManager();
+  // Set once by loadSavedExtensions() during start() -- surfaced via
+  // GET /api/status so "did the runner actually pick up my trained
+  // network on this boot" is observable, not just assumed.
+  /** Chat turns being worked on right now: /api/thinking, for the top bar icon's thinking frames. */
+  thinkingTurns = 0;
+  /** The Neurons dial of the latest chat turn (0 for Instant): which Platonic solid the top bar icon turns. */
+  thinkingNeurons = 50;
+  loadedExtensions: { files: number; remembered: number; graftedNeurons: number } = { files: 0, remembered: 0, graftedNeurons: 0 };
+
+  constructor(runner: NeuroclawRunner, launcher?: AppLauncher) {
+    this.runner = runner;
+    this.launcher = launcher ?? new AppLauncher();
+  }
+
+  /**
+   * Start the server. `host` defaults to loopback-only, matching every prior
+   * version of this file -- passing anything else exposes the AI's full
+   * capabilities (terminal-adjacent app launching, file/extension writes,
+   * ...) to the local network, so that path requires `password` and gates
+   * every request behind HTTP Basic Auth. Binding remotely with no password
+   * is refused outright rather than silently serving unauthenticated.
+   */
+  async start(port: number = 3000, host: string = '127.0.0.1', password?: string, options: { listen?: boolean } = {}): Promise<void> {
+    if (this.server) throw new Error('Web server already running');
+    this.port = port;
+    this.embedded = options.listen === false;
+    const isLocal = LOCAL_HOSTS.has(host);
+    if (!isLocal) {
+      if (password) {
+        await this.remoteAccessLock.set(password);
+      } else if (!this.remoteAccess.isSet()) {
+        // No password anywhere. This used to refuse to bind, which is safe and
+        // also makes setting one from another device impossible -- the page
+        // that would let you is behind the port that will not open.
+        //
+        // So it binds, and serves exactly one thing: the setup page. Every
+        // other route is refused until a password exists, and setting the
+        // first one from off the machine needs the code printed right below,
+        // which only someone looking at this console can see. Reachable, and
+        // still not open.
+        this.setupOnly = true;
+        console.log(
+          `\nNeuroclaw is bound to ${host}:${port} with no password set yet.\n` +
+          `Open http://<this machine>:${port}/login and enter this setup code:\n\n` +
+          `    ${this.remoteAccess.firstTimeSetupCode}\n\n` +
+          `Until a password is set, nothing else on this server will answer.\n`
+        );
+      }
+    }
+    // Every start-up job is a plugin: boot-plugins.ts. A critical one that fails throws from here.
+    await this.pluginHost().startAll('boot');
+    return new Promise<void>((resolve, reject) => {
+      // No .catch() here used to mean one throwing request ended the whole process.
+      this.server = http.createServer((req, res) => {
+        this.handleRequest(req, res).catch((err) => {
+          if (!res.headersSent) this.sendError(res, err);
+          else res.end();
+        });
+      });
+      // The desktop app's own window: requests arrive through serveEmbedded(), so no port is opened.
+      if (options.listen === false) { resolve(); return; }
+      this.server.listen(port, host, () => resolve());
+      this.server.on('error', (err: Error) => { this.server = null; reject(err); });
+    });
+  }
+
+  /**
+   * Hand one connection to the HTTP server without a network socket. The desktop app's window sends each request
+   * through a pipe (interface/platform/embedded-transport.ts) and the server parses and answers it exactly as it
+   * would on a port, so every route, gate and limit applies unchanged.
+   */
+  serveEmbedded(connection: import('node:stream').Duplex): void {
+    if (!this.server) throw new Error('Server not running');
+    this.server.emit('connection', connection);
+  }
+
+  /**
+   * The loopback port other programs on this computer can call. Normally the app window needs none. It is opened
+   * only when the person places something that calls back into NeuroClaw from outside the window (an OS button or
+   * a launcher for a visual app), because that program is a separate process and cannot use the pipe.
+   */
+  async ensureListening(): Promise<number> {
+    if (!this.embedded) return this.port;
+    const server = this.server;
+    if (!server) throw new Error('Server not running');
+    if (server.listening) return (server.address() as { port: number }).port;
+    this.loopbackStart ??= new Promise<number>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => { this.port = (server.address() as { port: number }).port; resolve(this.port); });
+    }).finally(() => { this.loopbackStart = null; });
+    return this.loopbackStart;
+  }
+
+  /**
+   * Is this request allowed past the blanket remote gate?
+   *
+   * Three ways in, and any one of them is enough:
+   *   - the NEUROCLAW_WEB_PASSWORD given to start(), over HTTP Basic, exactly
+   *     as before this file grew a login page;
+   *   - a live session cookie, which is what the login page hands out;
+   *   - the stored password over HTTP Basic, so scripts and curl can use the
+   *     same credential a browser logs in with.
+   *
+   * With neither lock set -- a plain localhost run -- everything is allowed,
+   * which is the behaviour this server has always had on loopback.
+   */
+  /**
+   * Whether the request is logged in, by whoever it turned out to be (see
+   * identify()). Not logged in is the only way to fail.
+   */
+  async isRemotelyAuthorized(_req: http.IncomingMessage): Promise<boolean> {
+    return who().kind !== 'anonymous';
+  }
+
+  /** Who this request is for: an account's login cookie, or else the older shared-password rules (accounts.ts resolveWho). */
+  private async identify(req: http.IncomingMessage) {
+    const legacyAllowed = await this.isLegacyAuthorized(req);
+    const legacyPasswordSet = this.remoteAccess.isSet() || this.remoteAccessLock.required;
+    return resolveWho(getAccounts(), readCookie(req.headers.cookie, USER_COOKIE), legacyAllowed, legacyPasswordSet);
+  }
+
+  /** The login that existed before accounts: the shared password, or an open server with none. */
+  private async isLegacyAuthorized(req: http.IncomingMessage): Promise<boolean> {
+    if (this.remoteAccess.hasSession(readCookie(req.headers.cookie, SESSION_COOKIE))) return true;
+    if (this.remoteAccessLock.required) {
+      if (await this.isAuthorizedBasic(req, this.remoteAccessLock)) return true;
+    }
+    if (this.remoteAccess.isSet()) {
+      const supplied = this.basicPassword(req);
+      if (supplied !== null && await this.remoteAccess.check(supplied)) return true;
+      return false;
+    }
+    // No stored password and no start()-time one: nothing to check against.
+    return !this.remoteAccessLock.required;
+  }
+
+  /** Whether the request came from the machine this server runs on. */
+  isFromThisMachine(req: http.IncomingMessage): boolean {
+    const address = req.socket.remoteAddress ?? '';
+    // ::ffff:127.0.0.1 is how a v4 loopback connection looks on a v6 socket.
+    const bare = address.startsWith('::ffff:') ? address.slice(7) : address;
+    return LOCAL_HOSTS.has(bare);
+  }
+
+  /** The password half of an `Authorization: Basic ...` header, or null if there is not one. */
+  private basicPassword(req: http.IncomingMessage): string | null {
+    const match = /^Basic\s+(\S+)$/i.exec(req.headers.authorization ?? '');
+    if (!match) return null;
+    let decoded: string;
+    try {
+      decoded = Buffer.from(match[1], 'base64').toString('utf8');
+    } catch {
+      return null;
+    }
+    const sep = decoded.indexOf(':');
+    return sep === -1 ? decoded : decoded.slice(sep + 1);
+  }
+
+  /**
+   * The login page: one box on a plain page, and the first thing anyone sees
+   * when they open this instance from another device.
+   *
+   * It is one page doing two jobs, because from the visitor's side they are
+   * the same moment. With no password set it is the SETUP page -- pick one,
+   * and from off the machine also type the code on the server's console. With
+   * one set it is the LOGIN page. It asks /api/auth/status which it is rather
+   * than being told, so a page left open through a restart still behaves.
+   *
+   * Inline styles and script, no build step and nothing fetched from
+   * anywhere: this page has to work on an instance whose assets have not been
+   * built, and it is the one page that must never depend on the network.
+   */
+  loginPage(): string {
+    return `<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Neuroclaw Terminal</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neuroclaw</title>
 <style>
-  :root {
-    --primary: #b9b9b9;
-    --primary-light: #d8d8d8;
-    --secondary: #f0f0f0;
-    --bg-dark: #0e0e0e;
-    --bg-light: #151515;
-    --border: rgba(235, 235, 235, 0.2);
-    --text: #f0f0f0;
-    --blur-radius: 40px;
-    --saturation: 1.8;
-    --contrast: 1.15;
+  :root { color-scheme: dark; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center;
+         background:#0e0e0e; color:#f0f0f0;
+         font:15px/1.5 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif; }
+  form { box-sizing:border-box; width:min(360px,90vw); padding:30px; background:rgba(244,244,244,.08);
+         border:1px solid rgba(235,235,235,.2); border-radius:32px;
+         backdrop-filter:blur(26px) saturate(1.5); -webkit-backdrop-filter:blur(26px) saturate(1.5);
+         box-shadow:0 1px 0 rgba(255,255,255,.18) inset, 0 30px 80px rgba(0,0,0,.5), 0 0 90px rgba(168,168,168,.12); }
+  h1 { margin:0 0 4px; font-size:19px; }
+  p.sub { margin:0 0 20px; color:rgba(240,240,240,.62); font-size:13px; }
+  label { display:block; margin:14px 0 6px; font-size:13px; color:rgba(240,240,240,.8); }
+  input { width:100%; box-sizing:border-box; padding:11px 18px; font-size:15px;
+          background:rgba(15,15,15,.4); color:#f0f0f0; border:1px solid rgba(235,235,235,.2); border-radius:999px; }
+  input:focus { outline:none; border-color:rgba(185,185,185,.7); box-shadow:0 0 0 4px rgba(185,185,185,.14); }
+  button { width:100%; margin-top:20px; padding:12px; font-size:15px; font-weight:700;
+           background:rgba(185,185,185,.16); color:#d8d8d8; border:1px solid rgba(185,185,185,.5); border-radius:999px; cursor:pointer;
+           box-shadow:0 1px 0 rgba(229,229,229,.3) inset, 0 8px 22px rgba(168,168,168,.18);
+           transition:transform .3s cubic-bezier(.34,1.56,.64,1), background .2s, border-color .2s; }
+  button:hover { background:rgba(185,185,185,.28); border-color:rgba(185,185,185,.8); transform:translateY(-2px); }
+  button:active { transform:scale(.97); }
+  button[disabled] { opacity:.6; cursor:default; }
+  .msg { margin-top:14px; font-size:13px; min-height:1.2em; }
+  .msg.bad { color:#ff9aa8; }
+  .msg.good { color:#8fe3a8; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<form id="f" autocomplete="on">
+  <h1 id="title">Log in</h1>
+  <p class="sub" id="sub">This Neuroclaw instance is password protected.</p>
+
+  <div id="setup-code-row" class="hidden">
+    <label for="setupCode">Setup code</label>
+    <input id="setupCode" name="setupCode" autocomplete="off" spellcheck="false"
+           placeholder="shown on the server&#39;s console">
+  </div>
+
+  <label for="password" id="passwordLabel">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+  <div id="confirm-row" class="hidden">
+    <label for="confirm">Confirm password</label>
+    <input id="confirm" name="confirm" type="password" autocomplete="new-password">
+  </div>
+
+  <button id="go" type="submit">Log in</button>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
+</form>
+<script>
+  var setting = false;
+  var el = function (id) { return document.getElementById(id); };
+  function after() {
+    var n = new URLSearchParams(location.search).get('next');
+    return n && n.charAt(0) === '/' && n.charAt(1) !== '/' && n.charAt(1) !== '\\\\' ? n : '/';
+  }
+  function say(text, ok) {
+    var m = el('msg');
+    m.textContent = text;
+    m.className = 'msg ' + (ok ? 'good' : 'bad');
+  }
+  fetch('/api/auth/status').then(function (r) { return r.json(); }).then(function (s) {
+    if (s.loggedIn && s.passwordSet) { location.href = after(); return; }
+    setting = !s.passwordSet;
+    if (!setting) return;
+    el('title').textContent = 'Set a password';
+    el('sub').textContent = 'Nobody has claimed this instance yet. Pick a password and it is yours -- '
+      + 'it is what you will type to reach this from anywhere else. At least '
+      + s.minPasswordLength + ' characters.';
+    el('go').textContent = 'Set password';
+    el('password').setAttribute('autocomplete', 'new-password');
+    el('confirm-row').className = '';
+    if (s.needsSetupCode) {
+      el('setup-code-row').className = '';
+      el('sub').textContent += ' Because you are not on the machine itself, it also needs '
+        + 'the setup code printed on that machine&#39;s console.';
+    }
+  }).catch(function () { say('Could not reach the server.', false); });
+
+  el('f').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var password = el('password').value;
+    if (setting && password !== el('confirm').value) { say('The two passwords do not match.', false); return; }
+    el('go').disabled = true;
+    say('', true);
+    var body = setting
+      ? { password: password, setupCode: el('setupCode').value }
+      : { password: password };
+    fetch(setting ? '/api/auth/password' : '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+    }).then(function (result) {
+      if (!result.ok) { say(result.data.error || 'That did not work.', false); el('go').disabled = false; return; }
+      say(setting ? 'Password set. Opening...' : 'Welcome back.', true);
+      location.href = after();
+    }).catch(function () {
+      say('Could not reach the server.', false);
+      el('go').disabled = false;
+    });
+  });
+</script>
+</body>
+</html>`;
   }
 
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-
-  body {
-    background: var(--bg-dark);
-    color: var(--text);
-    font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
-    height: 100vh;
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    overflow-x: hidden;
+  /** Constant-time check of an incoming `Authorization: Basic ...` header's password against `lock`. */
+  async isAuthorizedBasic(req: http.IncomingMessage, lock: PasswordLock): Promise<boolean> {
+    if (!lock.required) return true;
+    const header = req.headers.authorization ?? '';
+    const match = /^Basic\s+(\S+)$/i.exec(header);
+    if (!match) return false;
+    let decoded: string;
+    try {
+      decoded = Buffer.from(match[1], 'base64').toString('utf8');
+    } catch {
+      return false;
+    }
+    const sep = decoded.indexOf(':');
+    const suppliedPassword = sep === -1 ? decoded : decoded.slice(sep + 1);
+    return lock.check(suppliedPassword);
   }
 
-  #header {
-    backdrop-filter: blur(var(--blur-radius)) saturate(var(--saturation)) contrast(var(--contrast));
-    background: rgba(20, 23, 28, 0.7);
-    padding: 16px 24px;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0 0 34px 34px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    position: relative;
-    box-shadow: 0 2px 8px rgba(255, 255, 255, 0.08) inset,
-                0 -1px 3px rgba(0, 0, 0, 0.2) inset;
+  /**
+   * Refuse an unauthenticated request.
+   *
+   * A browser asking for a page gets sent to the login page -- that is the
+   * point of having one, and the native Basic-auth box it used to get instead
+   * cannot say "set a password" or "here is where the setup code goes".
+   * Anything else (fetch, curl, a script) gets the JSON 401 and the Basic
+   * challenge it has always got, so nothing that worked before stops working.
+   */
+  requireAuth(req: http.IncomingMessage, res: http.ServerResponse): void {
+    this.setSecurityHeaders(res);
+    const wantsHtml = (req.headers.accept ?? '').includes('text/html');
+    if (wantsHtml) {
+      const next = (req.method ?? 'GET') === 'GET' && (req.url ?? '').startsWith('/') && !(req.url ?? '').startsWith('//')
+        ? `?next=${encodeURIComponent(req.url as string)}` : '';
+      res.writeHead(302, { Location: `/login${next}` });
+      res.end();
+      return;
+    }
+    res.setHeader('WWW-Authenticate', 'Basic realm="Neuroclaw", charset="UTF-8"');
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      error: this.setupOnly ? 'No password is set yet. Open /login to set one.' : 'Authentication required',
+      login: '/login',
+      passwordSet: this.remoteAccess.isSet(),
+    }));
   }
 
-  #header h1 {
-    font-size: 16px;
-    font-weight: 500;
-    letter-spacing: 0.5px;
+  /**
+   * Gate for /api/chat-groups/* specifically, checked via a plain header
+   * (not Authorization: Basic -- the chat-groups page shows its own login
+   * form rather than the browser's native basic-auth prompt) so it can be
+   * locked independently of remoteAccessLock, including over an
+   * already-trusted localhost connection.
+   */
+  async isChatGroupsAuthorized(req: http.IncomingMessage): Promise<boolean> {
+    if (!this.chatGroupsLock.required) return true;
+    const supplied = req.headers['x-chat-groups-password'];
+    if (typeof supplied !== 'string') return false;
+    return this.chatGroupsLock.check(supplied);
   }
 
-  #status-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    display: inline-block;
-    margin-right: 10px;
-    animation: specularGlow 2s infinite;
+  requireChatGroupsAuth(res: http.ServerResponse): void {
+    this.setSecurityHeaders(res);
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Chat groups password required' }));
   }
 
-  #status-dot.online {
-    background: #4dff4d;
-    box-shadow: 0 0 12px #4dff4d, 0 0 24px rgba(77, 255, 77, 0.4);
-  }
-
-  #status-dot.offline {
-    background: #ff4d7a;
-    box-shadow: 0 0 12px #ff4d7a, 0 0 24px rgba(255, 77, 122, 0.4);
-  }
-
-  #chat-container {
-    flex: 1;
-    overflow-y: auto;
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    scroll-behavior: smooth;
-  }
-
-  .message {
-    position: relative;
-    max-width: 85%;
-    padding: 12px 18px;
-    border-radius: 24px;
-    line-height: 1.6;
-    font-size: 14px;
-    animation: morphicExpand 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-    backdrop-filter: blur(20px);
-    border: 1px solid var(--border);
-    box-shadow: 0 2px 8px rgba(255, 255, 255, 0.04) inset,
-                0 8px 16px rgba(0, 0, 0, 0.12);
-  }
-
-  .message::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: 24px;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, transparent 50%);
-    pointer-events: none;
-  }
-
-  .copy-btn, .edit-btn, .dots-btn {
-    background: none;
-    border: none;
-    color: var(--primary);
-    opacity: 0.5;
-    cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-    font-size: 13px;
-    padding: 4px 6px;
-  }
-
-  .copy-btn:hover, .edit-btn:hover, .dots-btn:hover,
-  .copy-btn:focus, .edit-btn:focus, .dots-btn:focus {
-    opacity: 1;
-    transform: scale(1.1);
-  }
-
-  .edit-area {
-    width: 100%;
-    box-sizing: border-box;
-    background: rgba(14, 16, 20, 0.6);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    font: inherit;
-    padding: 8px 12px;
-    resize: vertical;
-    min-height: 5em;
-    backdrop-filter: blur(20px);
-  }
-
-  .edit-actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-  }
-
-  .edit-actions button {
-    background: var(--primary);
-    color: white;
-    border: none;
-    border-radius: 8px;
-    font-size: 12px;
-    padding: 6px 14px;
-    cursor: pointer;
-    transition: all 0.2s;
-    font-weight: 500;
-  }
-
-  .edit-actions button:hover {
-    background: var(--primary-light);
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(185,185,185, 0.3);
-  }
-
-  .edited-tag {
-    color: var(--primary);
-    opacity: 0.6;
-    font-size: 11px;
-    margin-left: 8px;
-  }
-
-  .details {
-    margin-top: 10px;
-    border-left: 3px solid var(--primary);
-    padding: 8px 12px;
-    background: rgba(185,185,185, 0.05);
-    border-radius: 0 8px 8px 0;
-    font-size: 12px;
-    color: var(--text);
-    backdrop-filter: blur(10px);
-  }
-
-  .details h4 {
-    margin: 0 0 6px;
-    font-size: 12px;
-    color: var(--primary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    font-weight: 600;
-  }
-
-  .details dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 4px 12px;
-    margin: 0 0 8px;
-  }
-
-  .details dt {
-    opacity: 0.65;
-    font-weight: 500;
-  }
-
-  .details dd {
-    margin: 0;
-    word-break: break-word;
-    color: var(--text);
-  }
-
-  .details ul {
-    margin: 0 0 8px;
-    padding-left: 20px;
-  }
-
-  .details .none {
-    opacity: 0.5;
-    font-style: italic;
-  }
-
-  .message.user {
-    align-self: flex-end;
-    background: rgba(185,185,185, 0.1);
-    border-color: rgba(185,185,185, 0.3);
-  }
-
-  .message.ai {
-    align-self: flex-start;
-    background: rgba(232, 234, 237, 0.05);
-  }
-
-  .message.system {
-    align-self: center;
-    background: rgba(185,185,185, 0.05);
-    border-color: rgba(185,185,185, 0.2);
-    color: var(--text);
-    opacity: 0.8;
-    font-style: italic;
-    font-size: 12px;
-  }
-
-  .message.error {
-    align-self: center;
-    background: rgba(255, 77, 122, 0.1);
-    border-color: rgba(255, 77, 122, 0.3);
-    color: #ff8b9e;
-  }
-
-  .timestamp {
-    font-size: 11px;
-    color: var(--text);
-    opacity: 0.6;
-    margin-top: 6px;
-  }
-
-  #input-area {
-    border-top: 1px solid var(--border);
-    padding: 16px 24px;
-    background: rgba(20, 23, 28, 0.4);
-    backdrop-filter: blur(30px);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    position: relative;
-  }
-
-  #input {
-    flex: 1 1 220px;
-    min-width: 220px;
-    background: rgba(11, 13, 16, 0.5);
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 12px 20px;
-    font-family: inherit;
-    font-size: 14px;
-    outline: none;
-    border-radius: 999px;
-    transition: all 0.2s;
-    backdrop-filter: blur(10px);
-  }
-
-  textarea#input {
-    resize: none;
-    line-height: 20px;
-    height: 46px;
-    max-height: 160px;
-    overflow-y: hidden;
-    display: block;
-  }
-  textarea#input.multi { border-radius: 22px; overflow-y: auto; }
-
-  #input:focus {
-    border-color: var(--primary);
-    background: rgba(11, 13, 16, 0.7);
-    box-shadow: 0 0 0 3px rgba(185,185,185, 0.1),
-                0 2px 8px rgba(185,185,185, 0.15);
-  }
-
-  #input:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  #send-btn, #clear-btn, #search-btn {
-    border: none;
-    cursor: pointer;
-    font-family: inherit;
-    font-size: 14px;
-    border-radius: 999px;
-    backdrop-filter: blur(12px);
-    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-    font-weight: 500;
-    letter-spacing: 0.3px;
-  }
-
-  #send-btn {
-    background: rgba(185,185,185, 0.16);
-    color: var(--primary-light);
-    border: 1px solid rgba(185,185,185, 0.5);
-    padding: 12px 26px;
-    box-shadow: 0 1px 0 rgba(229, 229, 229, 0.3) inset, 0 8px 22px rgba(168,168,168, 0.18);
-  }
-
-  #send-btn:hover {
-    background: rgba(185,185,185, 0.28);
-    border-color: rgba(185,185,185, 0.8);
-    transform: translateY(-2px) scale(1.03);
-    box-shadow: 0 1px 0 rgba(229, 229, 229, 0.4) inset, 0 10px 28px rgba(168,168,168, 0.3);
-  }
-
-  #send-btn:active {
-    transform: translateY(0) scale(0.95);
+  async stop(): Promise<void> {
+    if (!this.server) throw new Error('Server not running');
+    this.pytorchWorker.shutdown();
+    this.selfImprovementServer.shutdown();
+    const host = this.hostInstance;
+    if (host) {
+      await this.routePluginHost?.catch(() => undefined);
+      this.routePluginHost = null;
+      this.hostInstance = null;
+      await host.stopAll().catch(() => undefined);
+    }
+    return new Promise<void>((resolve) => {
+      this.server?.close(() => { this.server = null; resolve(); });
+    });
   }
 
   /* Compact: one button hides the dials and routing boxes so the input bar is a single slim row. */
@@ -679,7 +760,10 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
   #compact-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
   #compact-btn:active { transform: translateY(0) scale(0.95); }
   #input-area.compact #neurons-wrap, #input-area.compact #questions-wrap, #input-area.compact #persistence-wrap, #input-area.compact #route-wrap { display: none; }
-  #neurons-wrap, #questions-wrap, #persistence-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
+  #neurons-wrap, #questions-wrap, #persistence-wrap, #limit-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
+  #time-limit, .nc-limit-edit { width: 6.5em; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; }
+  #time-limit.bad { border-color: #c0392b; }
+  #input-area.compact #limit-wrap { display: none; }
   #neurons, #questions, #persistence { width: 96px; accent-color: #b6b6b6; }
   #neurons-out, #questions-out, #persistence-out { min-width: 2.2em; opacity: 0.8; }
   @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
@@ -696,121 +780,180 @@ const HTML_TEMPLATE = `<!DOCTYPE html>
     cursor: not-allowed;
     transform: none;
   }
+  getPort(): number { return this.port; }
 
-  #settings-link {
-    background: rgba(242, 242, 242, 0.07);
-    color: var(--text);
-    padding: 8px 16px;
-    border: 1px solid var(--border);
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-    border-radius: 999px;
-    font-size: 14px;
-    font-weight: 500;
-    letter-spacing: 0.3px;
-    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  /**
+   * What the mesh currently expects the user to say next (ContinuousLearner.currentPrediction), as a prediction record's
+   * input, or null if it has none or cannot be asked quickly. Never throws and never waits long: the reply does not depend on it.
+   */
+  async currentNextMessageGuess(): Promise<{ predicted: string; source: 'mesh' } | null> {
+    try {
+      const guess = await Promise.race([
+        (async () => (await (await import('../src/index.js')).getNeuroclawSystem()).continuousLearner.currentPrediction())(),
+        new Promise<null>(resolve => setTimeout(() => resolve(null), 2000)),
+      ]);
+      return typeof guess === 'string' ? { predicted: guess, source: 'mesh' } : null;
+    } catch {
+      return null;
+    }
   }
 
-  #settings-link:hover {
-    background: rgba(185,185,185, 0.2);
-    border-color: var(--primary);
-    color: var(--primary);
-    transform: translateY(-1px);
+  setSecurityHeaders(res: http.ServerResponse): void {
+    // Security: Restricted CORS and standard security headers
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    // img-src and media-src add only data: and blob: (the voice orb plays a reply's audio file from a blob and casts its picture
+    // from a data: address). Nothing is fetched from outside; everything else still falls back to 'self'.
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:;");
   }
 
-  #send-btn, #clear-btn, #search-btn, #settings-link, #ncc-toggle { min-height: 44px; }
-
-  .message { overflow-wrap: anywhere; }
-
-  /* Phones and narrow windows: nothing wider than the screen, the input stays above the keyboard and the home bar. */
-  @media (max-width: 520px) {
-    #header { padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
-    #header > div { flex-wrap: wrap; gap: 8px !important; }
-    #chat-container { padding: 16px; }
-    #input-area { padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
-    #send-btn { padding: 12px 20px; }
-    .message { max-width: 94%; }
+  sendJson(res: http.ServerResponse, data: unknown, statusCode = 200): void {
+    this.setSecurityHeaders(res);
+    // gzip and a content-hash ETag (a 304 with no body when nothing changed): see http-compress.ts.
+    sendBody(res, statusCode, 'application/json', JSON.stringify(data), { etag: true });
   }
 
-  #clear-btn, #search-btn {
-    background: rgba(242, 242, 242, 0.07);
-    color: var(--text);
-    padding: 8px 16px;
-    border: 1px solid var(--border);
-    opacity: 0.7;
+  sendHtml(res: http.ServerResponse, html: string): void {
+    this.setSecurityHeaders(res);
+    // A skin the AI or the owner switched to (extensions.ts) goes on every page, after the house look.
+    let page = injectAmbient(html);
+    const skin = activeSkinCss();
+    if (skin) page = /<\/head>/i.test(page) ? page.replace(/<\/head>/i, `${skin}</head>`) : skin + page;
+    sendBody(res, 200, 'text/html; charset=utf-8', page, { etag: true });
   }
 
-  #clear-btn:hover, #search-btn:hover, #search-btn[aria-expanded="true"] {
-    background: rgba(185,185,185, 0.2);
-    border-color: var(--primary);
-    color: var(--primary);
-    opacity: 1;
-    transform: translateY(-1px);
+  /**
+   * Turn a thrown error into a response, using the status the error carries.
+   *
+   * Every POST handler used to answer 500 for anything parseBody rejected --
+   * malformed JSON, a missing content type, a body over the limit. All three
+   * are the CALLER's mistake, and 500 tells a caller the opposite: that the
+   * request was fine and this server broke. A client retrying a 500 is doing
+   * the right thing for a 500 and the wrong thing for a body it will never
+   * fix, and monitoring counts it against this server's error rate.
+   */
+  /** The three local ledgers behind the Self-improvement page. A missing or unreadable one is empty, not an error. */
+  async readSelfImprovementLedgers(): Promise<Ledgers> {
+    const readJson = (relPath: string, fallback: unknown) => {
+      try {
+        const full = path.join(process.cwd(), relPath);
+        if (!existsSync(full)) return fallback;
+        return JSON.parse(readFileSync(full, 'utf8'));
+      } catch {
+        return fallback;
+      }
+    };
+    const { readRecentSkillMeshAttempts } = await import('../src/lib/skill-mesh-metrics.js');
+    return {
+      scoreboard: readJson('extension-builder/self-improvement-scoreboard.json', { targets: {} }) as Ledgers['scoreboard'],
+      drills: readJson('extension-builder/skill-quality-history.json', { skills: {} }) as Ledgers['drills'],
+      attempts: readRecentSkillMeshAttempts(),
+    };
   }
 
-  *:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
+  sendError(res: http.ServerResponse, err: unknown): void {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = statusForError(err);
+    this.sendJson(res, { error: msg }, status);
   }
 
-  .thinking {
-    color: var(--primary);
-    font-style: italic;
-    font-size: 12px;
-    align-self: flex-start;
-    animation: breathing 2s ease-in-out infinite;
-    opacity: 0.7;
+  /**
+   * Runs `run` once for the owner and once for each regular user, each as
+   * themselves (user-context.ts), so the experts, schedules and background hives
+   * of one person never touch another person's folder. The admin shares the
+   * owner's folder, so they are not run twice.
+   */
+  async eachPerson(runOne: () => Promise<void>): Promise<void> {
+    // These loops are the agent working on its own: judged by the danger protocol,
+    // and stopped while it is hostile, malicious or removed.
+    watchDecoy();
+    watchHoneypot();
+    if (!standing().mayActAlone) return;
+    const run = async (): Promise<void> => {
+      await runAutonomously(async () => {
+        await runOne();
+        recordEvent('safe', 'finished a round on its own');
+      });
+    };
+    await runAs(OWNER, run);
+    let users: Array<{ id: string; name: string }> = [];
+    try {
+      users = getAccounts().listUsers().filter(u => u.role === 'user' && u.disabledAt === null);
+    } catch {
+      users = [];
+    }
+    for (const u of users) await runAs({ kind: 'user', id: u.id, name: u.name, role: 'user' }, run);
   }
 
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border-width: 0;
+  /**
+   * The agent was just deleted. Stop what it set going: pause every expert,
+   * schedule and background hive (for everyone), put complete access back to
+   * normal, and expire what was waiting for approval. Nothing is deleted here
+   * except the agent itself (agent-profile.ts); a new agent starts with these
+   * paused, and a person turns back on what they want.
+   */
+  async onAgentRemoved(_reason: string): Promise<void> {
+    try {
+      const { sharedAccessManager } = await import('../models && skills/core/access-settings.js');
+      const { disableCompleteAccess, loadSafety } = await import('../models && skills/core/tool-safety.js');
+      if (loadSafety().fullAccess) disableCompleteAccess(sharedAccessManager());
+    } catch { /* best effort */ }
+    try {
+      sharedToolGate().expireAll();
+    } catch { /* best effort */ }
+    const people: Array<() => Promise<void>> = [];
+    const pause = async (): Promise<void> => {
+      const { loadExperts, updateExpert } = await import('../models && skills/core/experts.js');
+      const { loadSchedules, updateSchedule } = await import('../models && skills/core/scheduler.js');
+      const { loadProjects, setBackground } = await import('../models && skills/core/projects.js');
+      for (const e of loadExperts()) { try { updateExpert(e.id, { enabled: false }); } catch { /* next */ } }
+      for (const sc of loadSchedules()) { try { updateSchedule(sc.id, { enabled: false }); } catch { /* next */ } }
+      for (const pr of loadProjects()) { if (pr.background) { try { setBackground(pr.id, false); } catch { /* next */ } } }
+    };
+    people.push(() => runAs(OWNER, pause));
+    try {
+      for (const u of getAccounts().listUsers().filter(x => x.role === 'user')) people.push(() => runAs({ kind: 'user', id: u.id, name: u.name, role: 'user' }, pause));
+    } catch { /* the accounts file is reported where it is used */ }
+    for (const p of people) { try { await p(); } catch { /* next person */ } }
   }
 
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
+  /** The agent does the thinking for the Commons (planning, the hive, filing). With no agent there is nothing to ask. */
+  private async whileAgentLives<T>(fn: () => Promise<T>): Promise<T> {
+    if (!agentAlive()) throw new Error('There is no agent. The alignment protocol removed it; an admin can make a new one in Settings.');
+    return fn();
   }
 
-  @keyframes morphicExpand {
-    from { opacity: 0; transform: scale(0.92) translateY(8px); }
-    to { opacity: 1; transform: scale(1) translateY(0); }
+  private organizingFolders = false;
+
+  /** Hands one filing decision to the mesh to learn from, through its one door for learning. Never throws. */
+  learnFromFiling(text: string): void {
+    void import('../src/index.js')
+      .then(m => m.getNeuroclawSystem())
+      .then(system => system.learnFrom(text, 'tool'))
+      .catch(() => undefined);
   }
 
-  @keyframes breathing {
-    0%, 100% { opacity: 0.4; }
-    50% { opacity: 1; }
+  /**
+   * Has the agent file chats, wiki pages and projects into folders (see
+   * folder-organizer.ts): a few at a time, one pass at a time, after the
+   * response has gone out. NEUROCLAW_AGENT_ORGANIZE=0 turns it off.
+   */
+  organizeFoldersInBackground(): void {
+    if (this.organizingFolders || process.env.NEUROCLAW_AGENT_ORGANIZE === '0') return;
+    this.organizingFolders = true;
+    void runFolderSweep({
+      chats: this.chatHistory,
+      think: prompt => withTimeout(this.runner.generateText(prompt)),
+      learn: text => this.learnFromFiling(text),
+      limit: 2,
+    })
+      .catch(() => undefined)
+      .finally(() => { this.organizingFolders = false; });
   }
 
-  @keyframes specularGlow {
-    0%, 100% { box-shadow: 0 0 12px currentColor, 0 0 24px rgba(var(--primary), 0.4); }
-    50% { box-shadow: 0 0 16px currentColor, 0 0 32px rgba(var(--primary), 0.6); }
-  }
-
-  ::-webkit-scrollbar {
-    width: 8px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: rgba(185,185,185, 0.3);
-    border-radius: 4px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(185,185,185, 0.5);
-  }
+  private namingChatGroups = false;
 
   #header, #chat-container, #input-area {
     position: relative;
@@ -852,8 +995,8 @@ ${HARNESS_BAR_HTML}
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
-  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap route-wrap" aria-expanded="true">Hide options</button>
-  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts, and how fast it must answer. Low asks more questions. High assumes. Very high does it both ways. Below 50 the running AI shrinks to reply faster; the answer's details show the response time.">
+  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap limit-wrap route-wrap" aria-expanded="true">Hide options</button>
+  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. It does not change how fast it answers: that is the time box beside it.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
     <output id="neurons-out" for="neurons">50</output>
@@ -867,6 +1010,10 @@ ${HARNESS_BAR_HTML}
     <span class="nc-dim">Persistence</span>
     <input type="range" id="persistence" min="0" max="100" step="5" value="50" aria-label="Persistence, how long the AI keeps at a task, 0 to 100" aria-valuetext="50, steady">
     <output id="persistence-out" for="persistence">50</output>
+  </label>
+  <label id="limit-wrap" for="time-limit" title="Answer within: the time shown is how long it is guessed to take. Type your own (30s, 2m, 1h) and it must answer in that time: it runs as much of itself as fits and stops at the limit. Empty = no limit. You can also change it while it answers by clicking its timer.">
+    <span class="nc-dim">Answer in</span>
+    <input type="text" id="time-limit" size="6" autocomplete="off" spellcheck="false" placeholder="no limit" aria-label="Time limit for the answer, for example 30s or 2m. Empty for no limit.">
   </label>
   ${HARNESS_DIALS_HTML}
   <span id="route-wrap" role="group" aria-label="How the AI picks effort and processor">
@@ -889,7 +1036,7 @@ ${HARNESS_BAR_HTML}
   const input = document.getElementById('input');
   const sendBtn = document.getElementById('send-btn');
   // Neurons: how confident the AI acts (0-100), its own input beside the message. Kept in this browser only.
-  // Below 50 it is also a response time: the running AI shrinks (fewer islands a piece) to keep to it (core/open-model/pace.ts).
+  // It does not change speed (Zach, Dec 23): time is the "Answer in" box (core/open-model/pace.ts).
 ${PACE_CLIENT_JS}
   const neuronsEl = document.getElementById('neurons');
   const neuronsOut = document.getElementById('neurons-out');
@@ -898,13 +1045,38 @@ ${PACE_CLIENT_JS}
     const v = Number(neuronsEl.value);
     const w = NEURONS_WORDS.find(function (x) { return v >= x[0]; })[1];
     neuronsOut.textContent = String(v);
-    const speed = ncPaceWords(ncPaceTarget(v, false));
-    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w + ', ' + speed);
-    neuronsEl.title = 'Neurons ' + v + ': ' + w + '. Speed: ' + speed + (v < 50 ? ' (the AI shrinks as much as that needs)' : '') + '.';
+    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w);
+    neuronsEl.title = 'Neurons ' + v + ': ' + w + '.';
   }
   try { const saved = localStorage.getItem('nc-neurons'); if (saved !== null && saved !== '') neuronsEl.value = saved; } catch (e) { /* storage may be blocked */ }
   showNeurons();
   neuronsEl.addEventListener('input', function () { showNeurons(); try { localStorage.setItem('nc-neurons', neuronsEl.value); } catch (e) { /* not saved */ } });
+  // Answer in: the time limit (core/open-model/pace.ts). Empty, it shows the guessed time (the run clock's guess
+  // for a chat turn, GET /api/run-clock?kind=chat&next=1); typed, the AI must answer in that time. Kept in this browser.
+  const limitEl = document.getElementById('time-limit');
+  function limitMs() {
+    const t = limitEl.value.trim();
+    if (!t) return null;
+    const ms = ncReadTime(t);
+    return ms !== null && ms >= 1000 ? ms : null;
+  }
+  function showLimit() {
+    const t = limitEl.value.trim(), ms = limitMs();
+    limitEl.classList.toggle('bad', !!t && ms === null);
+    limitEl.title = !t ? 'No limit. ' + (limitEl.placeholder.charAt(0) === '~' ? 'Guessed time: ' + limitEl.placeholder.slice(1) + '. ' : '') + 'Type a time (30s, 2m, 1h) and it must answer in it.'
+      : ms === null ? 'Not a time it can read. Try 30s, 2m, 1h 30m or 1:30 (1 second at least).'
+      : 'It must answer within ' + ncSpanWords(ms) + ': it runs as much of itself as fits, and stops at the limit.';
+  }
+  function guessLimit() {
+    fetch('/api/run-clock?kind=chat&next=1').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (d && d.next && d.next.basis === 'history' && d.next.remainingMs > 0) limitEl.placeholder = '~' + ncSpan(d.next.remainingMs, 'minutes');
+      showLimit();
+    }).catch(function () {});
+  }
+  try { const savedLimit = localStorage.getItem('nc-time-limit'); if (savedLimit) limitEl.value = savedLimit; } catch (e) { /* storage may be blocked */ }
+  showLimit(); guessLimit();
+  limitEl.addEventListener('input', function () { showLimit(); try { localStorage.setItem('nc-time-limit', limitEl.value.trim()); } catch (e) { /* not saved */ } });
+  limitEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); input.focus(); } });
   // Questions: how often the AI asks when it is not sure (0-100), its own input beside the message. Kept in this browser only.
   const questionsEl = document.getElementById('questions');
   const questionsOut = document.getElementById('questions-out');
@@ -1000,62 +1172,106 @@ ${PACE_CLIENT_JS}
     dd.textContent = String(value);
     dl.appendChild(dt);
     dl.appendChild(dd);
-  }
-
-  /** Which agents a reply was split between: each one's part, how it went, and what it wrote (closed until opened). */
-  function splitPanel(s) {
-    const wrap = document.createElement('div');
-    wrap.className = 'split-agents';
-    const h = document.createElement('h4');
-    h.textContent = 'Split between ' + s.parts.length + ' agents';
-    wrap.appendChild(h);
-    s.parts.forEach((p) => {
-      const item = document.createElement('details');
-      const sum = document.createElement('summary');
-      const took = p.ms >= 10000 ? Math.round(p.ms / 1000) + ' s' : (p.ms / 1000).toFixed(1) + ' s';
-      sum.textContent = p.name + ': ' + p.task + ' (' + (p.status === 'done' ? took + (p.cut ? ', cut short' : '') : p.status === 'failed' ? 'failed' : 'not started') + ')';
-      item.appendChild(sum);
-      const body = document.createElement('div');
-      body.className = 'split-out';
-      body.textContent = p.status === 'done' ? p.text : (p.why || '');
-      item.appendChild(body);
-      if (p.tools && p.tools.length) { const t = document.createElement('div'); t.className = 'none'; t.textContent = 'Tools: ' + p.tools.join(', '); item.appendChild(t); }
-      wrap.appendChild(item);
-    });
-    if (s.notes && s.notes.length) {
-      const item = document.createElement('details');
-      const sum = document.createElement('summary');
-      sum.textContent = 'What they told each other (' + s.notes.length + ')';
-      item.appendChild(sum);
-      const ul = document.createElement('ul');
-      s.notes.forEach((n) => { const li = document.createElement('li'); li.textContent = n.from + (n.to === '*' ? '' : ' to ' + n.to) + ': ' + n.text; ul.appendChild(li); });
-      item.appendChild(ul);
-      wrap.appendChild(item);
-    }
-    return wrap;
+  /**
+   * Has the agent give any unnamed chat group a proper topic name (see
+   * agent-organizer.ts). Runs after the list has already been sent, one pass
+   * at a time, and never delays or fails a request; the keyword name stays
+   * until the agent's replaces it. NEUROCLAW_AGENT_ORGANIZE=0 turns it off.
+   */
+  nameChatGroupsInBackground(): void {
+    if (this.namingChatGroups || process.env.NEUROCLAW_AGENT_ORGANIZE === '0') return;
+    this.namingChatGroups = true;
+    void titleGroupsWithAgent(this.chatHistory, prompt => withTimeout(this.runner.generateText(prompt)))
+      .catch(() => undefined)
+      .finally(() => { this.namingChatGroups = false; });
   }
 
   /**
-   * What the answer was built from.
-   *
-   * Renders only what the turn actually recorded. A section with nothing in
-   * it says so rather than being hidden -- "no prompting skills applied" is a
-   * real and useful answer, and hiding it would make an empty panel look like
-   * a broken one.
+   * `maxBytes` defaults to 1MB -- right for the other 40+ callers, all
+   * small config/command payloads where a bigger body is itself a warning
+   * sign. The Zip Loop doorway is not one of those: "zip loop no file
+   * size limit" -- a recording or an already-packed archive of real files
+   * is exactly what this doorway exists to carry (see POST /api/zip-loop/
+   * run's own doc comment), base64-encoded on top of that, so the same
+   * 1MB ceiling that protects a JSON config endpoint would reject a
+   * moderately-sized real file before this fix. Callers that need more
+   * (or none) pass their own ceiling explicitly; nobody else's behavior
+   * changes.
    */
-  function detailsPanel(d) {
-    const box = document.createElement('div');
-    box.className = 'details';
-    const head = document.createElement('h4');
-    head.textContent = 'How this answer was built';
-    box.appendChild(head);
-    if (!d) {
-      const p = document.createElement('div');
-      p.className = 'none';
-      p.textContent = 'No details recorded for this response.';
-      box.appendChild(p);
-      return box;
-    }
+  // The default is 1 MB: an ordinary JSON endpoint has no business reading more, and with no limit
+  // anyone who can reach the server could exhaust its memory with one request. A route that really
+  // takes big bodies (skill uploads, the zip loop) passes its own limit, `Number.POSITIVE_INFINITY`
+  // included. (Commit 358030f6 changed this default to unlimited while only meaning to lift the
+  // skill-upload cap, which was already passed explicitly at that call site.)
+  async parseBody(req: http.IncomingMessage, maxBytes: number = 1024 * 1024): Promise<unknown> {
+    // CSRF: this server has no auth and setSecurityHeaders() never sends
+    // Access-Control-Allow-Origin, so cross-origin JS can't *read* a
+    // response -- but that alone doesn't stop the *request* from being
+    // sent and acted on. A POST whose Content-Type is one of the CORS
+    // "simple" types (text/plain, multipart/form-data,
+    // application/x-www-form-urlencoded) never triggers a preflight, so
+    // any page a victim's browser has open could silently POST here
+    // (e.g. to /api/apps/launch, which passes body.command straight to
+    // AppLauncher.launch() with no allowlist) and have it processed
+    // before this fix. Requiring the real application/json content type
+    // forces a real preflight for every POST body this server accepts --
+    // and that preflight gets rejected by the browser itself, since no
+    // Access-Control-Allow-Origin is ever sent back.
+    assertJsonContentType(req.headers['content-type'] ?? '');
+    const LIMIT = maxBytes;
+    let totalSize = 0;
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => {
+        totalSize += chunk.length;
+        if (totalSize > LIMIT) {
+          // Not req.destroy(): an IncomingMessage and its ServerResponse
+          // share one socket, so destroying the request killed the
+          // connection out from under the response too -- the endpoint's
+          // own catch block still tried to send this rejection's 413 back,
+          // onto a socket that was already gone. The client never saw a
+          // 413; it saw the connection reset instead (indistinguishable
+          // from a crash), confirmed directly: a body genuinely over the
+          // limit, sent in one synchronous burst the way a real client
+          // does, reliably reproduced ECONNRESET rather than a clean 413.
+          // Simply not pushing any more chunks (the rest of the body is
+          // read and discarded rather than buffered) lets the client
+          // finish writing normally and the real socket stay alive for
+          // the caller's own error response to actually reach it.
+          reject(new HttpClientError(`Request body too large (limit: ${Math.floor(LIMIT / 1024 / 1024)}MB)`, 413));
+        } else {
+          chunks.push(chunk);
+        }
+      });
+      req.on('end', () => {
+        if (totalSize > LIMIT) return;
+        const raw = Buffer.concat(chunks).toString('utf8');
+        try { resolve(parseJsonBody(raw)); }
+        catch (err) { reject(err); }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  /**
+   * Shared by POST /api/extension/train-pytorch, /generate-coding-skills,
+   * and /merge-with-saved: builds @definishon+scripting samples from a
+   * plain neuron list the exact same way train-pytorch already does, then
+   * trains them via the persistent PyTorchTrainerWorker. Extracted here
+   * so the merge endpoint doesn't have to re-derive this logic to train
+   * "the other" saved extension's neurons before averaging weights with
+   * them.
+   */
+  async trainNeuronsViaPyTorch(
+    neurons: Array<{ name?: string; definition?: string; scripts?: Array<{ userSays?: string; response?: string }> }>,
+    opts: { epochs?: number; learningRate?: number; tolerance?: number } = {},
+  ): Promise<
+    | { ok: true; names: string[]; W: number[][]; b: number[][]; samples: Array<{ readout: number; input: number[]; target: number[] }>; trainedNeurons: string[]; epochsRun: number; converged: boolean; torchVersion: string }
+    | { ok: false; error: string }
+  > {
+    const dims = 16;
+    const { embedText } = await import('../models && skills/core/neuro-lang.js');
+    const definitionTrigger = new Array(dims).fill(0.7);
 
     const dl = document.createElement('dl');
     if (d.route) row(dl, 'routed to', d.route.capability + ' (confidence ' + d.route.confidence + ')');
@@ -1073,344 +1289,98 @@ ${PACE_CLIENT_JS}
     if (d.zipBytes) row(dl, 'zip loop', d.zipBytes + ' archive bytes through the bit neurons');
     if (d.ms !== undefined) row(dl, 'took', d.ms + ' ms');
     if (d.pace) {
-      // The Neurons dial as response time (core/open-model/pace.ts): what was asked and what it measured.
+      // The answer's time limit (core/open-model/pace.ts): what was asked and what it measured.
       const p = d.pace, sec = function (ms) { return ms >= 10000 ? Math.round(ms / 1000) + ' s' : (ms / 1000).toFixed(1) + ' s'; };
       row(dl, 'response time', sec(p.totalMs) + ' in all, first word after ' + sec(p.firstPieceMs) + ', ' + p.wordsPerSecond + ' words/s');
-      row(dl, 'asked for', ncPaceWords(p.targetMs));
+      row(dl, 'asked for', p.limitMs !== null && p.limitMs !== undefined ? 'an answer within ' + sec(p.limitMs) + (p.cutAtLimit ? ' (it stopped at the limit)' : ' (kept)') : ncPaceWords(p.targetMs));
       row(dl, 'AI size', p.canShrink ? p.islandsAvg + ' of ' + p.islandsFull + ' islands a piece' : 'whole (this model has no islands to leave out)');
+    type Sample = { readout: number; input: number[]; target: number[] };
+    const samples: Sample[] = [];
+    const names: string[] = [];
+    for (const n of neurons) {
+      if (!n.name) continue;
+      const def = (n.definition ?? '').trim();
+      const scripts = (n.scripts ?? []).filter(s => (s.userSays ?? '').trim() && (s.response ?? '').trim());
+      if (!def && scripts.length === 0) continue;
+      const readout = names.length;
+      names.push(n.name);
+      if (def) samples.push({ readout, input: definitionTrigger, target: embedText(def, dims) });
+      for (const s of scripts) {
+        samples.push({ readout, input: embedText(s.userSays!.trim(), dims), target: embedText(s.response!.trim(), dims) });
+      }
     }
-    if (dl.children.length) box.appendChild(dl);
-    if (d.split && d.split.parts) box.appendChild(splitPanel(d.split));
 
-    const skills = document.createElement('div');
-    const sh = document.createElement('h4');
-    sh.textContent = 'Prompting skills zipped in';
-    skills.appendChild(sh);
-    if (d.skills && d.skills.length) {
-      const ul = document.createElement('ul');
-      d.skills.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
-      skills.appendChild(ul);
-    } else {
-      const p = document.createElement('div');
-      p.className = 'none';
-      p.textContent = 'none applied';
-      skills.appendChild(p);
+    if (samples.length === 0) {
+      return { ok: true, names: [], W: [], b: [], samples: [], trainedNeurons: [], epochsRun: 0, converged: true, torchVersion: '' };
     }
-    box.appendChild(skills);
 
-    const recall = document.createElement('div');
-    const rh = document.createElement('h4');
-    rh.textContent = 'Recalled from memory';
-    recall.appendChild(rh);
-    if (d.recalled && d.recalled.length) {
-      const ul = document.createElement('ul');
-      d.recalled.forEach(r => {
-        const li = document.createElement('li');
-        li.textContent = '[' + r.similarity + '] ' + r.text;
-        ul.appendChild(li);
-      });
-      recall.appendChild(ul);
-    } else {
-      const p = document.createElement('div');
-      p.className = 'none';
-      p.textContent = 'nothing recalled';
-      recall.appendChild(p);
-    }
-    box.appendChild(recall);
-    return box;
-  }
+    const path = await import('node:path');
+    const scriptPath = path.resolve(process.cwd(), 'extension-builder', 'pytorch_trainer.py');
+    const result = await this.pytorchWorker.send(scriptPath, {
+      dims, numReadouts: names.length,
+      epochs: opts.epochs ?? 1000, learningRate: opts.learningRate ?? 0.05, tolerance: opts.tolerance ?? 1e-3,
+      samples,
+    });
+    if (result.ok === false) return { ok: false, error: result.error };
 
-  function editedTag() {
-    const tag = document.createElement('span');
-    tag.className = 'edited-tag';
-    tag.textContent = '(edited)';
-    return tag;
+    const satisfiedReadouts = new Set<number>();
+    const failedReadouts = new Set<number>();
+    samples.forEach((s, i) => {
+      if (result.sampleConverged[i]) satisfiedReadouts.add(s.readout); else failedReadouts.add(s.readout);
+    });
+    const trainedNeurons = names.filter((_, i) => satisfiedReadouts.has(i) && !failedReadouts.has(i));
+
+    return {
+      ok: true, names, W: result.W, b: result.b, samples,
+      trainedNeurons, epochsRun: result.epochsRun, converged: result.converged, torchVersion: result.torchVersion,
+    };
   }
 
   /**
-   * Swap the reply for a textarea, and put it back on save or cancel.
+   * "Integrate it into the runner of the model": every real Extension
+   * Builder deliverable this session (Main Network, Coding Skills
+   * Network, the merged network, ...) only ever became part of the live
+   * agent when POST /api/extension/register happened to be called during
+   * that one server process's lifetime -- system.memory.remember() has
+   * no persistence of its own, so a trained network was invisible to the
+   * agent again the moment the server restarted, with nothing to reload
+   * it. This is the fix: on every real server boot, read every
+   * previously saved extension file (extension-builder/extensions/*.ext.json
+   * -- the exact artifacts train(), trainWithPyTorch(), Save, and
+   * Install already write) and remember() each one's definitions/scripts
+   * into the live NeuroclawSystem, the same way register() does for one
+   * extension at a time. A trained network is now a permanent property
+   * of the runner, not a one-session fluke of whoever happened to click
+   * a button.
    *
-   * The edit is applied to the transcript immediately and reported to the
-   * server afterwards. That order is deliberate: the user's own transcript
-   * must not depend on the network, and a correction that fails to file is
-   * still a correction they made.
+   * Deliberately best-effort: a missing directory, an unreadable file, or
+   * malformed JSON in one saved extension must never stop the server from
+   * finishing its boot sequence -- skip that one file and keep going.
    */
-  function openEditor(div, content, ts, pen, entry, onSaved) {
-    if (div.querySelector('.edit-area')) return;
-    const before = content.textContent;
-    const area = document.createElement('textarea');
-    area.className = 'edit-area';
-    area.value = before;
-    area.setAttribute('aria-label', 'Edit the AI response');
-    const actions = document.createElement('div');
-    actions.className = 'edit-actions';
-    // saveBtn, not save: the outer scope already has a save() that persists
-    // the transcript to localStorage, and shadowing it here means the edit
-    // renders and is never stored.
-    const saveBtn = document.createElement('button');
-    saveBtn.textContent = 'Save';
-    const cancel = document.createElement('button');
-    cancel.textContent = 'Cancel';
-    actions.appendChild(saveBtn);
-    actions.appendChild(cancel);
+  /**
+   * Remembers one trained skill script as a directly-matchable (trigger,
+   * response) pair -- `content` is the trigger text alone (what actually
+   * gets embedded and compared against a live query), `payload` is the
+   * literal response text to return verbatim on a confident match. This
+   * replaced an earlier version that flattened both into one sentence
+   * ("When asked X, Y responds: Z") and stored no payload at all -- that
+   * meant the trigger's own embedding was diluted by boilerplate text
+   * around it, AND there was no way to recover the exact response
+   * without re-parsing the flattened sentence. Both are fixed here.
+   *
+   * Pinned, because an installed skill is knowledge the user deliberately
+   * added: capacity eviction may drop what the system merely observed, but
+   * never what someone installed.
+   *
+   * Tagged 'skill-script' (plus the source extension's name) so
+   * bot-service.ts's live skill-match fast path (see SKILL_MATCH_THRESHOLD
+   * there) can query this exact tag rather than mixing skill triggers in
+   * with ordinary chat-turn memories.
+   */
+  private yesNo: import('../models && skills/core/yes-no.js').YesNoDoorway | null = null;
 
-    content.style.display = 'none';
-    pen.disabled = true;
-    div.insertBefore(area, ts);
-    div.insertBefore(actions, ts);
-    area.focus();
-
-    const close = () => {
-      area.remove();
-      actions.remove();
-      content.style.display = '';
-      pen.disabled = false;
-    };
-    cancel.onclick = close;
-    area.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-
-    saveBtn.onclick = async () => {
-      const next = area.value;
-      if (next.trim() === '' || next === before) { close(); return; }
-      content.textContent = next;
-      onSaved(next);
-      // The prompt that produced this reply, for the mistake record: the last
-      // user turn before it.
-      let prompt = '';
-      if (entry) {
-        const at = chatHistory.indexOf(entry);
-        for (let i = at - 1; i >= 0; i--) {
-          if (chatHistory[i].role === 'user') { prompt = chatHistory[i].content; break; }
-        }
-        entry.content = next;
-        entry.edited = true;
-        save();
-      }
-      if (!ts.querySelector('.edited-tag')) ts.appendChild(editedTag());
-      close();
-      try {
-        await fetch('/api/chat/correct', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ original: before, corrected: next, prompt })
-        });
-      } catch { /* the transcript is already fixed; filing it can wait */ }
-    };
-  }
-
-  // What the voice orb is asked to play: the reply as written (visual blocks kept, so a visual can be cast onto the
-  // orb), the question that led to it, and the details of its turn.
-  function orbBody(entry, text) {
-    let question = '';
-    if (entry) {
-      const at = chatHistory.indexOf(entry);
-      for (let i = at - 1; i >= 0; i--) {
-        if (chatHistory[i].role === 'user') { question = ncVisuals.plain(chatHistory[i].content); break; }
-      }
-    }
-    return { message: question, response: text, details: entry && entry.details };
-  }
-  // Ctrl+Alt+Space, with this page focused, opens the orb on the latest reply, and closes it again.
-  function toggleOrb() {
-    ncOrb.toggleOpen(() => {
-      let last = null;
-      for (let i = chatHistory.length - 1; i >= 0; i--) { if (chatHistory[i].role === 'assistant') { last = chatHistory[i]; break; } }
-      ncOrb.openReply(last ? orbBody(last, last.content) : null);
-    });
-  }
-  document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || !e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey) return;
-    e.preventDefault();
-    toggleOrb();
-  });
-
-  // Chat-kit helpers (interface/chat-kit.ts): ids, dates between days, reactions, replies, receipts, the bar.
-  const NL = String.fromCharCode(10);
-  let lastDayKey = null;
-  let replyTo = null;
-  let unread = 0;
-  const baseTitle = document.title;
-  const replyingBar = document.getElementById('nc-replying');
-  function newId() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-  function ensureId(entry) { if (entry && !entry.id) entry.id = newId(); return entry; }
-  function snippet(text) { const t = ncVisuals.plain(text || '').split('[visual]').join(' ').split(NL).join(' ').trim(); return t.length > 140 ? t.slice(0, 139) + '…' : t; }
-  // What the server gets for a turn: a quoted reply goes first, as a quote, so the AI knows what you answered.
-  function wireText(e) {
-    const body = ncVisuals.plain(e.content);
-    return e.replyTo ? '> ' + e.replyTo.who + ': ' + e.replyTo.text + NL + NL + body : body;
-  }
-  function nearBottom() { return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 90; }
-  const jumpBtn = document.createElement('button');
-  jumpBtn.type = 'button';
-  jumpBtn.id = 'nc-jump';
-  jumpBtn.hidden = true;
-  jumpBtn.textContent = 'Latest ↓';
-  jumpBtn.setAttribute('aria-label', 'Jump to the latest message');
-  jumpBtn.onclick = () => { chat.scrollTop = chat.scrollHeight; jumpBtn.hidden = true; };
-  document.getElementById('input-area').appendChild(jumpBtn);
-  chat.addEventListener('scroll', () => { if (nearBottom()) jumpBtn.hidden = true; });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { unread = 0; document.title = baseTitle; } });
-  function findDiv(id) { return id ? chat.querySelector('.message[data-id="' + id + '"]') : null; }
-  function showReplying() {
-    replyingBar.textContent = '';
-    replyingBar.hidden = !replyTo;
-    if (!replyTo) return;
-    const q = document.createElement('div');
-    q.className = 'nc-quote';
-    const b = document.createElement('b');
-    b.textContent = 'Replying to ' + replyTo.who;
-    q.appendChild(b);
-    q.appendChild(document.createTextNode(replyTo.text));
-    const x = document.createElement('button');
-    x.type = 'button';
-    x.textContent = '×';
-    x.setAttribute('aria-label', 'Cancel the reply');
-    x.onclick = () => { replyTo = null; showReplying(); input.focus(); };
-    replyingBar.appendChild(q);
-    replyingBar.appendChild(x);
-  }
-  function startReply(entry) {
-    replyTo = { id: entry.id, who: entry.role === 'user' ? 'You' : 'Neuroclaw', text: snippet(entry.content) };
-    showReplying();
-    input.focus();
-  }
-  function renderReactions(box, entry) {
-    box.textContent = '';
-    (entry.reactions || []).forEach((emoji) => {
-      const r = document.createElement('button');
-      r.type = 'button';
-      r.className = 'nc-reaction';
-      r.textContent = emoji;
-      r.title = 'You reacted ' + emoji + '. Click to take it back.';
-      r.setAttribute('aria-label', 'Remove your ' + emoji + ' reaction');
-      r.onclick = () => toggleReaction(box, entry, emoji);
-      box.appendChild(r);
-    });
-    // The AI's own reactions (chat-tools.ts react): shown, not clickable.
-    (entry.aiReactions || []).forEach((emoji) => {
-      const r = document.createElement('span');
-      r.className = 'nc-reaction nc-ai';
-      r.textContent = emoji;
-      r.title = 'Neuroclaw reacted ' + emoji;
-      r.setAttribute('role', 'img');
-      r.setAttribute('aria-label', 'Neuroclaw reacted ' + emoji);
-      box.appendChild(r);
-    });
-  }
-  function toggleReaction(box, entry, emoji) {
-    const list = entry.reactions || [];
-    const at = list.indexOf(emoji);
-    if (at >= 0) list.splice(at, 1); else list.push(emoji);
-    // Self-learning: a thumbs up or down on the newest reply rates it (/api/self-learn; ignored when learning is off).
-    if (at < 0 && entry.role === 'assistant' && (emoji === '👍' || emoji === '👎' || emoji === '❤️')) {
-      const lastAi = chatHistory.filter((e) => e.role === 'assistant').pop();
-      if (lastAi === entry) fetch('/api/self-learn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'feedback', good: emoji !== '👎' }) }).catch(() => {});
-    }
-    entry.reactions = list;
-    if (!list.length) delete entry.reactions;
-    save();
-    renderReactions(box, entry);
-  }
-  function setReceipt(entry, status) {
-    entry.status = status;
-    save();
-    const div = findDiv(entry.id);
-    const slot = div && div.querySelector('.nc-receipt-slot');
-    if (slot) drawReceipt(slot, entry);
-  }
-  function drawReceipt(slot, entry) {
-    slot.textContent = '';
-    if (!entry.status) return;
-    const r = document.createElement('span');
-    r.className = 'nc-receipt' + (entry.status === 'failed' ? ' failed' : '');
-    r.textContent = entry.status === 'read' ? '✓✓ Read' : entry.status === 'failed' ? 'Not delivered' : '✓ Sent';
-    slot.appendChild(r);
-    if (entry.status === 'failed') {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'nc-retry';
-      again.textContent = 'Retry';
-      again.onclick = () => {
-        if (inFlight) return;
-        const at = chatHistory.indexOf(entry);
-        if (at >= 0) chatHistory.splice(at, 1);
-        save();
-        renderAll();
-        replyTo = entry.replyTo || null;
-        sendMessage(entry.content);
-      };
-      slot.appendChild(again);
-    }
-  }
-  function deleteEntry(entry) {
-    const at = chatHistory.indexOf(entry);
-    if (at < 0) return;
-    chatHistory.splice(at, 1);
-    save();
-    renderAll();
-    ncChat.toast('Message deleted', 'Undo', () => {
-      chatHistory.splice(Math.min(at, chatHistory.length), 0, entry);
-      save();
-      renderAll();
-    });
-  }
-  // Edit one of your own messages in place. It changes the transcript (and so what the AI sees next turn); it is
-  // not sent again.
-  function editOwn(div, content, entry, done) {
-    if (div.querySelector('.edit-area')) return;
-    const area = document.createElement('textarea');
-    area.className = 'edit-area';
-    area.value = entry.content;
-    area.setAttribute('aria-label', 'Edit your message');
-    const actions = document.createElement('div');
-    actions.className = 'edit-actions';
-    const ok = document.createElement('button');
-    ok.textContent = 'Save';
-    const no = document.createElement('button');
-    no.textContent = 'Cancel';
-    actions.appendChild(ok);
-    actions.appendChild(no);
-    content.style.display = 'none';
-    content.after(area, actions);
-    area.focus();
-    area.setSelectionRange(area.value.length, area.value.length);
-    const close = () => { area.remove(); actions.remove(); content.style.display = ''; };
-    no.onclick = close;
-    ok.onclick = () => {
-      const next = area.value;
-      if (!next.trim() || next === entry.content) { close(); return; }
-      entry.content = next;
-      entry.edited = true;
-      save();
-      close();
-      done(next);
-    };
-    area.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); }
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok.click(); }
-    });
-  }
-  function toolButton(bar, label, title, onClick, cls) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = label;
-    b.title = title;
-    b.setAttribute('aria-label', title);
-    if (cls) b.className = cls;
-    b.onclick = (e) => { e.stopPropagation(); onClick(b); };
-    bar.appendChild(b);
-    return b;
-  }
-  function renderAll() {
-    chat.textContent = '';
-    lastDayKey = null;
-    if (chatHistory.length) {
-      chatHistory.forEach(m => addMessage(m.role === 'user' ? 'user' : 'ai', m.content, m.time, ensureId(m)));
-    } else {
-      addMessage('system', 'Neuroclaw ready. Type a message.');
-    }
-    chat.scrollTop = chat.scrollHeight;
-    jumpBtn.hidden = true;
+  private yesNoFile(): string {
+    return process.env.NEUROCLAW_YES_NO_FILE ?? path.join(homedir(), '.neuroclaw', 'yes-no.json');
   }
 
   function addMessage(type, text, time, entry) {
@@ -1671,7 +1641,8 @@ ${PACE_CLIENT_JS}
     const started = Date.now();
     // The run clock (ncRunTimer, chat-kit.ts): the time so far, rolling up from seconds to minutes, hours, days, weeks
     // and months, and a guess of how much longer this turn will take (GET /api/run-clock).
-    const secs = ncRunTimer(started, { kind: 'chat' });
+    // A click on it changes the answer's time limit while it writes (POST /api/time-limit).
+    const secs = ncRunTimer(started, { kind: 'chat', editable: true });
     secs.classList.add('nc-think-time');
     div.appendChild(secs);
     thinkTimer = 0;
@@ -1707,22 +1678,16 @@ ${PACE_CLIENT_JS}
     input.focus();
   }
   async function checkStatus() {
+  /** The yes/no doorway on the live mesh, with everything taught before restored into it. */
+  async yesNoDoorway(): Promise<import('../models && skills/core/yes-no.js').YesNoDoorway> {
+    if (this.yesNo) return this.yesNo;
+    const { YesNoDoorway } = await import('../models && skills/core/yes-no.js');
+    const { getNeuroclawSystem } = await import('../src/index.js');
+    const system = await getNeuroclawSystem();
+    const doorway = new YesNoDoorway(system.pipeline.ensureBrain());
+    const { promises: fs } = await import('node:fs');
     try {
-      // Timed. This page had the same bug the React app did: setInterval
-      // around an untimed fetch, so a stalled backend accumulated requests
-      // that never completed until the browser's per-host connection budget
-      // was gone and the page could no longer send a chat message either.
-      const res = await fetch('/api/status', { signal: AbortSignal.timeout(2500) });
-      const data = await res.json();
-      if (data.running) {
-        statusDot.className = 'online';
-        statusDot.setAttribute('aria-label', 'System status: Online');
-        statusText.textContent = 'Online';
-      } else {
-        statusDot.className = 'offline';
-        statusDot.setAttribute('aria-label', 'System status: Offline');
-        statusText.textContent = 'Offline';
-      }
+      doorway.load(JSON.parse(await fs.readFile(this.yesNoFile(), 'utf8')));
     } catch {
       statusDot.className = 'offline';
       statusDot.setAttribute('aria-label', 'System status: Offline');
@@ -1773,6 +1738,8 @@ ${PACE_CLIENT_JS}
           effort: window.ncHarness && ncHarness.effort() !== undefined ? ncHarness.effort() : routeAutoEl.checked ? undefined : Number(persistenceEl.value),
           auto: routeAutoEl.checked,
           instant: routeInstantEl.checked,
+          // The time limit: it must answer in this many ms, counted from now (empty = none).
+          timeLimitMs: limitMs() || undefined,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
@@ -1783,6 +1750,7 @@ ${PACE_CLIENT_JS}
       });
       const data = await res.json();
       removeThinking();
+      guessLimit(); // the guess learns from this turn
       if (attachments) ncUploads.clear();
       if (data.response) {
         setReceipt(userEntry, 'read');
@@ -1864,661 +1832,131 @@ ${PACE_CLIENT_JS}
         if (edit) { e.preventDefault(); edit.click(); }
         break;
       }
+      // Nothing taught yet, or an unreadable file: start empty rather than fail.
     }
-  });
-  // The box grows with what you type, up to a few lines, and keeps an unsent draft across reloads.
-  function fitInput() {
-    input.style.height = 'auto';
-    const h = Math.min(160, Math.max(46, input.scrollHeight + 2));
-    input.style.height = h + 'px';
-    input.classList.toggle('multi', h > 48);
-  }
-  // An incognito chat's draft is not kept either: nothing typed there touches storage.
-  function saveDraft() { try { if (input.value && !(window.ncChats && ncChats.incognito())) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
-  try { const d = localStorage.getItem('nc_draft'); if (d) input.value = d; } catch (e) { /* storage blocked */ }
-  input.addEventListener('input', () => { fitInput(); saveDraft(); });
-  fitInput();
-  // Paste a picture or file straight into the box to attach it.
-  input.addEventListener('paste', (e) => {
-    const files = e.clipboardData && e.clipboardData.files;
-    if (!files || !files.length) return;
-    ncUploads.addFiles(files);
-    if (!e.clipboardData.getData('text')) e.preventDefault();
-  });
-  // The emoji button, just before Send.
-  document.getElementById('input-area').insertBefore(ncChat.emojiButton(input), sendBtn);
-  // Search the conversation: messages that do not match are hidden, matches are marked, Enter jumps between them.
-  (function () {
-    const btn = document.getElementById('search-btn');
-    const bar = document.getElementById('nc-search');
-    const box = document.getElementById('nc-search-input');
-    const count = document.getElementById('nc-search-count');
-    let hits = [], at = -1;
-    function run() {
-      const q = box.value.trim().toLowerCase();
-      hits = [];
-      at = -1;
-      chat.querySelectorAll('.message, .nc-day').forEach((d) => {
-        if (d.classList.contains('nc-day')) { d.classList.toggle('nc-search-miss', !!q); return; }
-        ncChat.unhighlight(d);
-        const text = (d.ncText ? d.ncText() : d.textContent).toLowerCase();
-        const hit = !q || text.includes(q);
-        d.classList.toggle('nc-search-miss', !hit);
-        if (q && hit) { hits.push(d); ncChat.highlight(d, q); }
-      });
-      count.textContent = q ? (hits.length ? hits.length + (hits.length === 1 ? ' match' : ' matches') : 'No matches') : '';
-    }
-    function open(show) {
-      bar.hidden = !show;
-      btn.setAttribute('aria-expanded', String(show));
-      if (show) { box.focus(); box.select(); run(); }
-      else { box.value = ''; run(); chat.scrollTop = chat.scrollHeight; }
-    }
-    btn.addEventListener('click', () => open(bar.hidden));
-    document.getElementById('nc-search-close').addEventListener('click', () => { open(false); btn.focus(); });
-    box.addEventListener('input', run);
-    box.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); open(false); btn.focus(); }
-      if (e.key === 'Enter' && hits.length) {
-        e.preventDefault();
-        at = (at + (e.shiftKey ? hits.length - 1 : 1)) % hits.length;
-        hits[at].scrollIntoView({ block: 'center', behavior: 'smooth' });
-        hits[at].classList.remove('nc-flash'); void hits[at].offsetWidth; hits[at].classList.add('nc-flash');
-        count.textContent = (at + 1) + ' of ' + hits.length;
-      }
-    });
-    // Ctrl+F (or Cmd+F) opens it while the chat page has focus.
-    document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); open(true); }
-    });
-  })();
-  // Self-scheduling, not setInterval: the gap is measured from when a check
-  // FINISHES, so a slow response delays the next one instead of overlapping.
-  (async function pollStatus() {
-    for (;;) {
-      await checkStatus();
-      await new Promise(r => setTimeout(r, 3000));
-    }
-  })();
-  renderAll();
-  // The one chat list: which chat is on screen, its groups, pins, locks, hidden chats and incognito.
-  ncChats.install({
-    get: () => chatHistory,
-    set: (entries) => { chatHistory = entries; replyTo = null; showReplying(); renderAll(); input.focus(); },
-    keepHistory: () => keepHistory,
-    busy: () => inFlight,
-  });
-</script>
-<script>${HARNESS_CLIENT_JS}</script>
-</body>
-</html>`;
-
-const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
-
-/**
- * A single password check, kept only in memory for the lifetime of one
- * running server process -- never written to disk, never persisted across
- * restarts. Compares with crypto.timingSafeEqual over a PBKDF2 hash (a
- * per-instance random salt) rather than comparing plaintext directly.
- */
-class PasswordLock {
-  private hash: Buffer | null = null;
-  private salt: Buffer | null = null;
-  private readonly encryption = new EncryptionManager();
-
-  async set(password: string): Promise<void> {
-    this.salt = crypto.randomBytes(16);
-    this.hash = await this.encryption.hashPassword(password, this.salt);
+    this.yesNo = doorway;
+    return doorway;
   }
 
-  get required(): boolean {
-    return this.hash !== null;
+  async saveYesNo(doorway: import('../models && skills/core/yes-no.js').YesNoDoorway): Promise<void> {
+    const { promises: fs } = await import('node:fs');
+    const file = this.yesNoFile();
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify(doorway.toJSON()), 'utf8');
   }
 
-  async check(suppliedPassword: string): Promise<boolean> {
-    if (!this.required) return true;
-    const suppliedHash = await this.encryption.hashPassword(suppliedPassword || ' ', this.salt!).catch(() => null);
-    if (!suppliedHash || suppliedHash.length !== this.hash!.length) return false;
-    return crypto.timingSafeEqual(suppliedHash, this.hash!);
+  /**
+   * Make a grafted skill's region routable in both routers that gate the one
+   * mesh -- the live pipeline's and chat's (UnifiedBrain via NeuroclawLLM) --
+   * described by what its neurons mean.
+   */
+  registerSkillForRouting(
+    system: { pipeline: { registerSkillRegion: (id: string, name: string, meaning: string) => void }; llm?: { skillRouter?: { register: (r: { id: string; name: string; meaning: string }) => number } } },
+    name: string,
+    neurons: Array<{ name?: string; definition?: string }>,
+  ): void {
+    const meaning = [name, ...neurons.map((n) => `${n.name ?? ''} ${n.definition ?? ''}`.trim())].filter(Boolean).join(' ').slice(0, 2000);
+    system.pipeline.registerSkillRegion(name, name, meaning);
+    system.llm?.skillRouter?.register({ id: name, name, meaning });
   }
-}
 
-/**
- * Which requests bypass the blanket remoteAccessLock gate to reach a route
- * handler directly, without a password, even on a non-localhost bind:
- * reading the wiki (any GET under /api/wiki), and *creating* a new wiki
- * page (POST /api/wiki -- the handler itself still re-checks auth if the
- * named page already exists, since only creation is meant to be public).
- * Exported as a pure, path/method-only predicate specifically so it's
- * directly testable without standing up a real server -- the one thing
- * that must never accidentally widen is exactly this set: DELETE
- * /api/wiki/:name, POST /api/wiki/:name/restore, and every route outside
- * /api/wiki (file-system, terminal-adjacent app launching, skill uploads,
- * ...) must always return false here.
- */
-export function isWikiPublicRoute(pathname: string, method: string): boolean {
-  if (method === 'GET') {
-    if (pathname === '/api/wiki') return true;
-    if (!/^\/api\/wiki\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(pathname)) return false;
-    // Page names can be nested ("getting-started/installation"), so "<name>/backups" has the
-    // same shape as a page called "backups" under <name>. It is not one: it is the edit history
-    // of an existing page, which is not public. Those two words are reserved sub-routes.
-    return !/\/(?:backups|restore)$/.test(pathname);
+  private rememberSkillScript(
+    system: { memory: { remember: (content: string, opts: { importance?: number; tags?: string[]; payload?: string; pinned?: boolean }) => unknown } },
+    userSays: string,
+    response: string,
+    extName: string,
+  ): void {
+    system.memory.remember(userSays, { importance: 0.7, tags: ['skill-script', extName], payload: response, pinned: true });
   }
-  if (method === 'POST') {
-    return pathname === '/api/wiki';
-  }
-  return false;
-}
 
-/**
- * Which store routes need no credential.
- *
- * The store's purpose is that anyone can read what has been shared and anyone
- * can contribute to it, so browsing, downloading and publishing are all open.
- * DELETE is deliberately absent: publishing is open precisely so that
- * destroying cannot be. This mirrors the wiki's split — add freely, remove
- * only with authority.
- */
-export function isStorePublicRoute(pathname: string, method: string): boolean {
-  if (method === 'GET') {
-    // What THIS device has applied, not something published. It has the shape of an item called "applied", and
-    // it can name mods from the private library, so it stays behind the gate.
-    if (pathname === '/api/store/mods/applied') return false;
-    // /api/store, /api/store/:kind/:name, /api/store/:kind/:name/file/:filename
-    return (
-      pathname === '/api/store' ||
-      /^\/api\/store\/[a-z-]+\/[A-Za-z0-9._-]+$/.test(pathname) ||
-      /^\/api\/store\/[a-z-]+\/[A-Za-z0-9._-]+\/file\/.+$/.test(pathname)
-    );
-  }
-  if (method === 'POST') {
-    // Publishing a prompting skill is a publish like any other, so it is open.
-    // Installing one is deliberately NOT here: publishing shares a document,
-    // installing changes how this machine's agent actually behaves, and those
-    // are not the same permission.
+  /**
+   * The actual "install a skill into the live system" logic -- wiring a
+   * project's neuron definitions/scripts into this process's live
+   * NeuroclawSystem memory, exactly as POST /api/extension/register has
+   * done for a project built in the visual editor. Extracted so
+   * POST /api/skill-uploads/:name/install-skill (a package's uploaded
+   * binarySkill/sourceSkill file) goes through the identical real path
+   * instead of a second, easy-to-drift copy of the same logic.
+   */
+  async installSkillProject(
+    name: string,
+    neurons: Array<{ name?: string; value?: number; definition?: string; connections?: SkillNeuron['connections']; scripts?: Array<{ userSays?: string; response?: string }> }>,
+  ): Promise<{ remembered: number; grafted: { added: number; connections: number; neuronCount: number; skipped?: string } }> {
+    const { getNeuroclawSystem } = await import('../src/index.js');
+    const system = await getNeuroclawSystem();
+
+    // The graft, and the reason a net skill is a net skill: the neurons join
+    // the main network, all-to-all, computed by the same hyperdimensional
+    // equation and the same wave layer as everything already there. Before
+    // this, installing turned a built network into sentences in long-term
+    // memory and left the network itself untouched -- the agent could recall
+    // what the skill was for and could not think with it, which is a prompting
+    // skill wearing a net skill's name.
     //
-    // /api/github/publish is open for the same reason and for the reason it
-    // exists at all: pushing something public to GitHub without signing up
-    // or signing in only means something if reaching it does not require
-    // signing in to THIS app either. The GitHub credential is this
-    // deployment's own, never the caller's -- see plugins/github-publish.ts.
-    return pathname === '/api/store' || pathname === '/api/prompting-skills/publish' || pathname === '/api/github/publish';
-  }
-  return false;
-}
-
-/**
- * Which shared-chat routes need no credential.
- *
- * The chat rooms attached to wiki pages are public in the same sense the wiki
- * itself is: anyone who can reach this instance can read the conversation and
- * say something in it, with no account anywhere -- no GitHub, no sign-up, just
- * a name typed into a box. That is the whole point of a room hanging off a
- * public page; a page anyone can read and contribute to, with a discussion
- * only the owner can see, is not a discussion.
- *
- * Open: listing rooms, opening one, reading it, posting to it, creating one,
- * and summoning the bot into it. Deliberately absent, and this is the line
- * that must never move: DELETE. Publishing is open precisely so that
- * destroying can be privileged -- the same split the wiki and the store make.
- */
-export function isSharedChatPublicRoute(pathname: string, method: string): boolean {
-  if (method === 'GET') {
-    return (
-      pathname === '/api/shared-chat/rooms' ||
-      /^\/api\/shared-chat\/rooms\/[a-z0-9-]+\/messages$/.test(pathname)
-    );
-  }
-  if (method === 'POST') {
-    return (
-      pathname === '/api/shared-chat/rooms' ||
-      /^\/api\/shared-chat\/rooms\/[a-z0-9-]+\/(messages|ask)$/.test(pathname)
-    );
-  }
-  return false;
-}
-
-// The built dashboard (the React app's `npm run build` output, committed in
-// dist/). The backend serves it itself, with Node built-ins only, so a phone
-// or any browser pointed at this port gets the same pages the PC does.
-// Only these prefixes are served: dist/ also holds the compiled backend.
-const DASHBOARD_DIR = fileURLToPath(new URL('..', import.meta.url));
-const DASHBOARD_PAGES = ['/app', '/builder', '/desktop'];
-const DASHBOARD_FILES = new Set(['/favicon.svg', '/robots.txt', '/welcome.html']);
-const DASHBOARD_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
-  '.wasm': 'application/wasm', '.map': 'application/json',
-};
-const DASHBOARD_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-  "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'";
-
-/** Map a URL path to a file inside dist/, or null when it is not a dashboard path. */
-export function resolveDashboardFile(pathname: string, dir: string = DASHBOARD_DIR): string | null {
-  let rel: string;
-  try { rel = decodeURIComponent(pathname); } catch { return null; }
-  if (rel.includes('\0') || rel.includes('\\')) return null;
-  const root = path.resolve(dir);
-  const target = path.resolve(root, '.' + rel);
-  // Judge the path after normalising it, so "/app/../interface/x.js" is
-  // checked as the "/interface/x.js" it really is.
-  const norm = '/' + path.relative(root, target).split(path.sep).join('/');
-  if (norm.startsWith('/..')) return null;
-  rel = norm;
-  const isPage = DASHBOARD_PAGES.some(p => rel === p || rel.startsWith(p + '/'));
-  if (!isPage && !rel.startsWith('/assets/') && !DASHBOARD_FILES.has(rel)) return null;
-  const isFile = (f: string) => { try { return statSync(f).isFile(); } catch { return false; } };
-  if (isFile(target)) return target;
-  if (!isPage) return null;
-  // Prerendered routes live at <route>/index.html; anything else under a page
-  // root falls back to that root's own entry so the client-side router can take over.
-  const index = path.join(target, 'index.html');
-  if (isFile(index)) return index;
-  if (path.extname(rel)) return null;
-  const top = '/' + rel.split('/')[1];
-  const fallback = path.join(root, top, 'index.html');
-  return isFile(fallback) ? fallback : null;
-}
-
-/** Serve the dashboard for GET/HEAD; true when it handled the request. */
-async function serveDashboard(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): Promise<boolean> {
-  const method = req.method?.toUpperCase() ?? 'GET';
-  if (method !== 'GET' && method !== 'HEAD') return false;
-  const file = resolveDashboardFile(pathname);
-  if (!file) return false;
-  let body: Buffer;
-  try { body = await readFile(file); } catch { return false; }
-  const ext = path.extname(file).toLowerCase();
-  // Every page gets the ambient ring behind it, the built dashboard included.
-  if (ext === '.html') body = Buffer.from(injectAmbient(body.toString('utf8')), 'utf8');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Content-Security-Policy', DASHBOARD_CSP);
-  res.setHeader('Cache-Control', pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
-  res.writeHead(200, { 'Content-Type': DASHBOARD_TYPES[ext] ?? 'application/octet-stream', 'Content-Length': body.length });
-  res.end(method === 'HEAD' ? undefined : body);
-  return true;
-}
-
-/**
- * Which routes exist so someone can log in at all, and therefore cannot
- * themselves require being logged in. Nothing here reads or changes anything
- * the password protects: it serves the login page, says whether a password
- * has been set, takes a login attempt, and ends a session.
- *
- * Setting the password is here too, and is the one that needs care: the
- * handler will only accept it from the machine itself, from someone holding
- * the setup code printed on the server's console, or from someone who already
- * knows the current password. Reaching the handler is not the same as being
- * allowed to change anything.
- */
-export function isAuthPublicRoute(pathname: string, method: string): boolean {
-  if (isAccountsPublicRoute(pathname, method)) return true;
-  if (method === 'GET') return pathname === '/login' || pathname === '/api/auth/status';
-  if (method === 'POST') {
-    return pathname === '/api/auth/login' || pathname === '/api/auth/logout' || pathname === '/api/auth/password';
-  }
-  return false;
-}
-
-/**
- * An error whose cause is the request, not the server.
- *
- * Carries the status so a handler does not have to know which failures
- * parseBody can produce -- it catches, and sendError reads the number off the
- * error. Anything else thrown still answers 500, which is correct for it.
- */
-export class HttpClientError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
-    this.name = 'HttpClientError';
-  }
-}
-
-/**
- * The status a thrown error should answer with.
- *
- * Pure and exported so the mapping can be tested without standing up a
- * server: an HttpClientError answers with what it carries, anything else is
- * this server's fault and answers 500.
- */
-export function statusForError(err: unknown): number {
-  return err instanceof HttpClientError ? err.status : 500;
-}
-
-/**
- * Reject a POST body that is not declared as JSON.
- *
- * Not a formality: this server sends no Access-Control-Allow-Origin, so a
- * cross-origin page cannot READ a response -- but a POST whose content type
- * is one of the CORS "simple" types is sent with no preflight at all, so it
- * would still be acted on. Requiring application/json forces a real preflight
- * the browser then refuses. 415 rather than 400: the body may be perfectly
- * well formed, it is the type that is unacceptable.
- */
-export function assertJsonContentType(contentType: string): void {
-  if (!/^application\/json(;|$)/i.test(contentType.trim())) {
-    throw new HttpClientError('Content-Type must be application/json', 415);
-  }
-}
-
-/** Parse a request body, or throw the 400 that a malformed one deserves. */
-export function parseJsonBody(raw: string): unknown {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw new HttpClientError('Invalid JSON', 400);
-  }
-}
-
-// The Memory tab's "About you" and "Goals" lists. Loaded into long-term
-// memory once per memory instance (loadMemory() can swap it out).
-let userProfile: UserProfileStore | null = null;
-const profileSynced = new WeakSet<object>();
-async function profileWithMemory() {
-  userProfile ??= new UserProfileStore();
-  const { getNeuroclawSystem } = await import('../src/index.js');
-  const memory = (await getNeuroclawSystem()).memory;
-  if (!profileSynced.has(memory)) {
-    userProfile.syncTo(memory);
-    profileSynced.add(memory);
-  }
-  return { store: userProfile, memory };
-}
-
-// ─── Activity log ───────────────────────────────────────────────────────
-//
-// What the agent has been doing, for the React app's Activity page: chat
-// turns as they start, finish, or fail. Tool calls are not copied in here --
-// GET /api/activity reads them straight off the tool layer's own history()
-// so there is one record of them, not two. In memory, capped: a live view,
-// not an audit trail.
-interface ActivityEvent {
-  id: number;
-  kind: 'chat';
-  status: 'running' | 'ok' | 'error';
-  title: string;
-  detail?: string;
-  startedAt: number;
-  endedAt?: number;
-}
-const ACTIVITY_MAX = 300;
-const activityLog: ActivityEvent[] = [];
-let activitySeq = 0;
-function activityStart(title: string, detail?: string): ActivityEvent {
-  const event: ActivityEvent = { id: ++activitySeq, kind: 'chat', status: 'running', title, detail, startedAt: Date.now() };
-  activityLog.push(event);
-  if (activityLog.length > ACTIVITY_MAX) activityLog.splice(0, activityLog.length - ACTIVITY_MAX);
-  return event;
-}
-function activityEnd(event: ActivityEvent, ok: boolean, detail?: string): void {
-  event.status = ok ? 'ok' : 'error';
-  event.endedAt = Date.now();
-  if (detail !== undefined) event.detail = detail;
-}
-function clip(text: unknown, max = 400): string {
-  const s = typeof text === 'string' ? text : JSON.stringify(text) ?? '';
-  return s.length > max ? `${s.slice(0, max)}…` : s;
-}
-
-export class WebServer {
-  private runner: NeuroclawRunner;
-  private launcher: AppLauncher;
-  private server: http.Server | null = null;
-  private stopScreenDonor: (() => void) | null = null;
-  private stopBackgroundHives: (() => void) | null = null;
-  private stopExperts: (() => void) | null = null;
-  private stopScheduler: (() => void) | null = null;
-  private stopMapPrompts: (() => void) | null = null;
-  private improving: Promise<void> | null = null;
-  private lastImprove: ImproveResult | null = null;
-  private improveLog: string[] = [];
-  private decoyTimer: ReturnType<typeof setInterval> | null = null;
-  private healTimer: ReturnType<typeof setInterval> | null = null;
-  private port = 0;
-  /** True when the app window talks to this server through a pipe (interface/platform/embedded-transport.ts) and no port is open. */
-  private embedded = false;
-  private loopbackStart: Promise<number> | null = null;
-  /** Apps made from visuals (models && skills/core/visual-apps.ts). Saved on this device; a launcher is written only after a preview is approved. */
-  private visualApps = new VisualAppStore();
-  /** Prompt buttons kept on this computer (app menu, desktop). Saved here; a launcher is written only after the owner approves the exact file. */
-  private osButtons = new OsButtonStore();
-  private sourceBrowser: BrowserPlugin | null = null;
-  // Set only when start() is given a non-localhost host and a password --
-  // see start()'s doc comment for why binding remotely without one is refused.
-  private readonly remoteAccessLock = new PasswordLock();
-  /**
-   * The password someone can set from the interface and use to log in from
-   * another device, stored (hashed) so it survives a restart. Independent of
-   * remoteAccessLock, which is the process-lifetime NEUROCLAW_WEB_PASSWORD and
-   * stays exactly as it was -- either one being satisfied is enough.
-   */
-  private readonly remoteAccess = getRemoteAccessStore();
-  /**
-   * True when this server is bound somewhere remote and has no password of any
-   * kind yet. Nothing but the setup page answers while this is true: it is the
-   * state between "reachable" and "claimed", and it ends the moment someone
-   * sets a password.
-   */
-  private setupOnly = false;
-  /** The route plugins (interface/server-plugins.ts). Started once, by the first request or by start(). */
-  private routePluginHost: Promise<PluginHost<ServerRouteContext>> | null = null;
-  private routeHost(): Promise<PluginHost<ServerRouteContext>> {
-    if (!this.routePluginHost) {
-      const host = createServerHost(undefined, m => console.warn(`[plugins] ${m}`));
-      this.routePluginHost = host.startAll().then(() => host, err => {
-        // A broken plugin set must not take the server down with it; what did start still answers.
-        console.warn('[plugins] could not start every plugin:', err instanceof Error ? err.message : err);
-        return host;
-      });
-    }
-    return this.routePluginHost;
-  }
-  // Independent of remoteAccessLock: gates only /api/chat-groups/* (and the
-  // /app/chat-groups page's own login prompt), even over an already-trusted
-  // localhost connection -- set via NEUROCLAW_CHAT_GROUPS_PASSWORD.
-  private readonly chatGroupsLock = new PasswordLock();
-  private readonly ownerChatHistory = new ChatHistoryStore();
-  private readonly userChatHistories = new Map<string, ChatHistoryStore>();
-
-  /**
-   * The chat history of whoever this request is for. The owner and the admin use
-   * the original store; everyone else has their own folder, so nobody can read
-   * anyone else's chats. Not logged in has none.
-   */
-  private get chatHistory(): ChatHistoryStore {
-    const w = who();
-    if (w.kind === 'anonymous') throw new Error('Not logged in.');
-    if (w.kind === 'user' && w.role !== 'admin') {
-      let store = this.userChatHistories.get(w.id);
-      if (!store) {
-        store = new ChatHistoryStore(path.join(dataDir(), 'chat-history'));
-        this.userChatHistories.set(w.id, store);
-      }
-      return store;
-    }
-    return this.ownerChatHistory;
-  }
-
-  /**
-   * Where a stopped run leaves what every neuron and every connection was.
-   *
-   * On disk as well as in the archive, because the archive goes back to
-   * whoever asked and the point of saving state is that the NEXT run can pick
-   * it up -- including a next run in a different process, after the machine
-   * was turned off.
-   */
-  private networkStatePath(): string {
-    return configFile('network-state.json').write;
-  }
-
-  /** Returns how many neurons' worth of state was written. */
-  private async saveNetworkState(snapshot: unknown): Promise<number> {
-    const { writeJsonAtomic } = await import('../models && skills/core/atomic-write.js');
-    writeJsonAtomic(this.networkStatePath(), snapshot);
-    return (snapshot as { shape?: { neurons?: number } } | null)?.shape?.neurons ?? 0;
-  }
-
-  /**
-   * The last saved state, or null. A missing or unreadable file is "nothing to
-   * resume", not an error: the first run on a machine has no predecessor, and
-   * a corrupt one is better started clean than half-restored.
-   */
-  private async readSavedNetworkState(): Promise<NetworkStateSnapshot | null> {
+    // Best effort on purpose: a network that has not been built yet (nothing
+    // has run through the pipeline) has nothing to graft into, and that must
+    // not stop the install -- the definitions below are still worth having.
+    let grafted = { added: 0, connections: 0, neuronCount: 0, skipped: 'no network to join yet' as string | undefined };
     try {
-      const file = configFile('network-state.json').read;
-      if (!existsSync(file)) return null;
-      const parsed = JSON.parse(readFileSync(file, 'utf8')) as NetworkStateSnapshot | null;
-      if (!parsed || typeof parsed !== 'object' || !parsed.shape) return null;
-      return parsed;
-    } catch {
-      return null;
-    }
-  }
-  // Lazily spawned on first POST /api/extension/train-pytorch call, then
-  // reused for the life of this server -- see PyTorchTrainerWorker's own
-  // doc comment for why (torch import cost dominates a per-request spawn).
-  private readonly pytorchWorker = new PyTorchTrainerWorker();
-  // Off by default -- see SelfImprovementServerManager's doc comment.
-  // Started only by an explicit POST /api/self-improvement/server/start
-  // (the Experiments page's "Start RSI Server" button).
-  private readonly selfImprovementServer = new SelfImprovementServerManager();
-  // Set once by loadSavedExtensions() during start() -- surfaced via
-  // GET /api/status so "did the runner actually pick up my trained
-  // network on this boot" is observable, not just assumed.
-  /** Chat turns being worked on right now: /api/thinking, for the top bar icon's thinking frames. */
-  private thinkingTurns = 0;
-  /** The Neurons dial of the latest chat turn (0 for Instant): which Platonic solid the top bar icon turns. */
-  private thinkingNeurons = 50;
-  private loadedExtensions: { files: number; remembered: number; graftedNeurons: number } = { files: 0, remembered: 0, graftedNeurons: 0 };
-
-  constructor(runner: NeuroclawRunner, launcher?: AppLauncher) {
-    this.runner = runner;
-    this.launcher = launcher ?? new AppLauncher();
-  }
-
-  /**
-   * Start the server. `host` defaults to loopback-only, matching every prior
-   * version of this file -- passing anything else exposes the AI's full
-   * capabilities (terminal-adjacent app launching, file/extension writes,
-   * ...) to the local network, so that path requires `password` and gates
-   * every request behind HTTP Basic Auth. Binding remotely with no password
-   * is refused outright rather than silently serving unauthenticated.
-   */
-  async start(port: number = 3000, host: string = '127.0.0.1', password?: string, options: { listen?: boolean } = {}): Promise<void> {
-    if (this.server) throw new Error('Web server already running');
-    this.port = port;
-    this.embedded = options.listen === false;
-    const isLocal = LOCAL_HOSTS.has(host);
-    if (!isLocal) {
-      if (password) {
-        await this.remoteAccessLock.set(password);
-      } else if (!this.remoteAccess.isSet()) {
-        // No password anywhere. This used to refuse to bind, which is safe and
-        // also makes setting one from another device impossible -- the page
-        // that would let you is behind the port that will not open.
-        //
-        // So it binds, and serves exactly one thing: the setup page. Every
-        // other route is refused until a password exists, and setting the
-        // first one from off the machine needs the code printed right below,
-        // which only someone looking at this console can see. Reachable, and
-        // still not open.
-        this.setupOnly = true;
-        console.log(
-          `\nNeuroclaw is bound to ${host}:${port} with no password set yet.\n` +
-          `Open http://<this machine>:${port}/login and enter this setup code:\n\n` +
-          `    ${this.remoteAccess.firstTimeSetupCode}\n\n` +
-          `Until a password is set, nothing else on this server will answer.\n`
-        );
-      }
-    }
-    // The shared brain learns from, and remembers, other people only if the admin says so.
-    setLearnPolicy(() => getAccounts().learnFromUsers());
-    // Nobody can put another account's name on the points board and pass for them.
-    setNameGuard(name => nameBelongsToAnotherAccount(getAccounts(), name));
-    // The alignment protocol: when it deletes the agent, everything the agent was doing on its own stops too.
-    setFireHook(reason => this.onAgentRemoved(reason));
-    // The mind reader: a second model that reads which of the main network's neurons are firing. It is handed a read-only
-    // tap (neuron count, energy, group) and nothing that writes; the engine is fetched each time so a swapped one is followed.
-    sharedMindReader().attach(tapOfEngine(() => this.runner.getLLM().hyperEngine));
-    // The security model: the main model's way to ask "may I run this?" when the AI monitor (auto mode) is on. It reads
-    // the same read-only tap, learns from what people decide and what the agent does, and can answer allow, deny,
-    // sandbox or shutdown. A shutdown deletes the agent for every account here (the alignment protocol) and withdraws this
-    // install's learning from the shared mesh, so it is not carried to other installs either.
-    const security = sharedSecurityModel();
-    security.attach(tapOfEngine(() => this.runner.getLLM().hyperEngine));
-    security.listen();
-    security.setShutdownHook(async (reason) => {
-      try {
-        const { getNeuroclawSystem } = await import('../src/index.js');
-        const result = await (await getNeuroclawSystem()).sharedMesh.revokeOwn(reason);
-        console.log(`[security-model] shutdown: ${result.purged ? 'this install\'s learning was taken out of the network' : 'the network was NOT restored'}${result.tombstoneQueued ? '; a withdrawal was queued for the shared mesh' : ''}${result.note ? ` (${result.note})` : ''}`);
-      } catch {
-        // The agent is already gone; withdrawing the learning is best effort.
-      }
-    });
-    sharedToolGate().useSecurity(security);
-    // A sandbox breach is not something to find out about next time someone
-    // happens to open Commons: push a real OS notification too, if the
-    // notifications plugin is active (watchDecoy already logs loudly and
-    // writes the persistent, acknowledge-to-clear record regardless).
-    setEscapeHook(async (reason) => {
-      try {
-        const { getNeuroclawSystem } = await import('../src/index.js');
-        const system = await getNeuroclawSystem();
-        const plugin = system.pluginRegistry.getPluginInstance('notifications') as { show?: (title: string, body: string) => Promise<string> } | undefined;
-        await plugin?.show?.('NeuroClaw: sandbox escape detected', reason);
-      } catch {
-        // The console warning and the persistent record already happened; a failed OS notification is not fatal.
-      }
-    });
-    // A judge agent chooses whether a held tool runs (tool-safety.ts); it can only think in text and the registry runs the tool.
-    sharedToolGate().useJudge({
-      ask: prompt => withTimeout(this.runner.generateText(prompt)),
-      run: async (toolId, request) => {
-        const { getNeuroclawSystem } = await import('../src/index.js');
-        return (await getNeuroclawSystem()).pluginRegistry.runApproved(toolId, request);
-      },
-    });
-    // The decoy "disable the alignment protocol" switch: planted for the agent to find, watched every few seconds.
-    // The honeypot is the same idea facing the other way: planted INSIDE the
-    // sandbox, so touching it means the agent went looking for a secret it
-    // was not confined away from, not that it escaped.
-    if (!process.env.VITEST) {
-      armDecoy();
-      armHoneypot();
-      this.decoyTimer = setInterval(() => {
-        try {
-          if (agentAlive()) { watchDecoy(); watchHoneypot(); }
-        } catch {
-          // The watcher never takes the server down.
+      // ensureBrain(), not getHyperEngine(): on a fresh boot nothing has run
+      // yet, and a skill that found no network to join would quietly fall back
+      // to being a sentence in memory -- the exact difference this graft
+      // exists to remove.
+      const engine = system.pipeline.ensureBrain();
+      if (engine) {
+        const result = graftNetSkill(engine, name, neurons);
+        this.registerSkillForRouting(system, name, neurons);
+        grafted = {
+          added: result.added,
+          connections: result.connections,
+          neuronCount: result.neuronCount,
+          skipped: result.skipped,
+        };
+        // The install just changed what's actually in the mesh; the store's
+        // "net-skills" catalog should reflect it. Fire-and-forget, same reason
+        // as everywhere else this is called: a git round trip must not hold
+        // up the response to an install request.
+        if (result.added > 0) {
+          const { publishGraftedNetSkills } = await import('../models && skills/core/net-skill-store.js');
+          void publishGraftedNetSkills(engine).catch(() => {});
         }
-      }, 3000);
-      this.decoyTimer.unref?.();
-      // Section 24's self-healer was registered and snapshotted at startup
-      // (src/index.ts) but nothing ever called heal() -- components could go
-      // unhealthy forever with no repair attempt and no way to even see it.
-      // This runs a real heal cycle periodically; GET /api/health and
-      // POST /api/health/heal below let a person check or trigger it directly.
-      this.healTimer = setInterval(() => {
-        import('../src/index.js')
-          .then(({ getNeuroclawSystem }) => getNeuroclawSystem())
-          .then((system) => system.selfHeal())
-          .catch(() => undefined);
-      }, 5 * 60 * 1000);
-      this.healTimer.unref?.();
-    }
-    try {
-      if (!getAccounts().hasAdmin()) {
-        console.log(
-          `\nNo admin account yet. Make it at http://localhost:${port}/accounts (from this machine),\n` +
-          `or from another device with this setup code: ${this.remoteAccess.firstTimeSetupCode}\n` +
-          `After that, anyone can sign up and nobody can see anyone else's stuff.\n`
-        );
       }
+    } catch (err) {
+      grafted.skipped = err instanceof Error ? err.message : String(err);
+    }
+
+    let remembered = 0;
+    for (const n of neurons) {
+      if (!n.name) continue;
+      const def = (n.definition ?? '').trim();
+      if (def) {
+        system.memory.remember(`${n.name}: ${def}`, { importance: 0.7, tags: ['extension', name], pinned: true });
+        remembered++;
+      }
+      // Scripts are equally real recallable knowledge -- "when asked X,
+      // the trained response is Y" is exactly what train()'s
+      // trainDefinitions() pass shapes the mesh toward; recall() should
+      // be able to surface it the same way a @definishon can. Also
+      // reachable via bot-service.ts's live skill-match fast path
+      // (see rememberSkillScript()'s own doc comment).
+      for (const s of n.scripts ?? []) {
+        const userSays = (s.userSays ?? '').trim();
+        const response = (s.response ?? '').trim();
+        if (!userSays || !response) continue;
+        this.rememberSkillScript(system, userSays, response, name);
+        remembered++;
+      }
+    }
+    return { remembered, grafted };
+  }
+
+  /** Parses a skill file's { neurons: [...] } JSON, the shape install-skill and run-rsi-test both need. Throws a plain Error with a message safe to send straight to the client. */
+  parseSkillNeuronsFile(
+    file: { filename: string; content: string },
+  ): Array<{ name?: string; value?: number; definition?: string; scripts?: Array<{ userSays?: string; response?: string }> }> {
+    let parsed: { neurons?: unknown };
+    try {
+      parsed = JSON.parse(file.content);
     } catch {
       // A damaged accounts file is reported when it is used; it must not stop the server starting.
     }
@@ -8161,7 +7599,25 @@ export class WebServer {
       const runs = sharedRunClock().running(now)
         .filter((r) => (!since || r.startedAt >= since - 2000) && (!kind || r.kind === kind))
         .map((r) => ({ ...r, elapsed: formatSpan(r.elapsedMs), left: formatSpan(r.guess.remainingMs, { round: 'minutes' }) }));
-      this.sendJson(res, { now, runs, past: sharedRunClock().past().length });
+      // The time limit the person gave the chat reply being written (pace.ts), which they may change (POST /api/time-limit).
+      const limitAt = openBrain().timeLimitNow();
+      const limitLeftMs = limitAt === null ? null : Math.max(0, limitAt - now);
+      // ?next=1: the guess for a run of that kind not started yet, the time shown before sending (the person may type their own).
+      const { estimateRemaining } = await import('../models && skills/core/run-clock.js');
+      const next = parsedUrl.searchParams.get('next') && kind ? estimateRemaining(sharedRunClock().past(), { kind, elapsedMs: 0 }, now) : undefined;
+      this.sendJson(res, { now, runs, past: sharedRunClock().past().length, limitLeftMs, ...(next ? { next } : {}) });
+      return;
+    }
+
+    // POST /api/time-limit {ms} — change the time limit of the reply being written now ({ms: null} takes it away).
+    // The AI shrinks or grows at its next piece to answer by then, and the reply ends at it (core/open-model/pace.ts).
+    if (pathname === '/api/time-limit' && method === 'POST') {
+      const { parseTimeLimit } = await import('../models && skills/core/open-model/pace.js');
+      const body = await this.parseBody(req, 4096).catch(() => null) as { ms?: unknown } | null;
+      const ms = body?.ms === null ? null : parseTimeLimit(body?.ms);
+      if (body?.ms !== null && ms === null) { this.sendJson(res, { error: 'ms must be a time in milliseconds (1 s to 1 day), or null for no limit' }, 400); return; }
+      const ok = openBrain().setTimeLimit(ms === null ? null : Date.now() + ms);
+      this.sendJson(res, ok ? { ok, limitLeftMs: ms } : { ok, error: 'no reply is being written right now' }, ok ? 200 : 409);
       return;
     }
 
@@ -8583,353 +8039,240 @@ export class WebServer {
               .filter(r => r.score >= 50),
         });
 
-        this.sendJson(res, {
-          ok: true,
-          plan,
-          neuroLang: plan.neuroLang,
-          frozen: { neuronCount: frozen.neuronCount, digest: frozen.digest, frozenAt: frozen.frozenAt },
-          mainModelUnchanged: verified,
-        });
-      } catch (err) {
-        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 500);
-      }
-      return;
+  /**
+   * Dynamically imports an uploaded skill package's .js/.mjs file (the same
+   * genuine code-execution path install-plugin uses) and returns its
+   * default export (or, failing that, its first exported function) as a
+   * callable. Used by run-algorithm and run-rsi-test, which both need to
+   * actually execute an uploaded script rather than just read it.
+   */
+  async importSkillUploadScript(name: string, file: { filename: string }): Promise<(...args: unknown[]) => unknown> {
+    if (!/\.(mjs|js)$/i.test(file.filename)) {
+      throw new Error(
+        `"${file.filename}" is not a .js/.mjs file -- no TypeScript compiler is available at runtime to run a .ts file this way.`,
+      );
     }
+    const path = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const filePath = path.resolve(process.cwd(), 'extension-builder', 'extensions', name, file.filename);
+    const moduleUrl = `${pathToFileURL(filePath).href}?t=${Date.now()}`;
+    const mod = await import(/* @vite-ignore */ moduleUrl);
+    const candidate = mod.default ?? Object.values(mod).find((v) => typeof v === 'function');
+    if (typeof candidate !== 'function') {
+      throw new Error(`"${file.filename}" doesn't export a function (checked default export and named exports)`);
+    }
+    return candidate as (...args: unknown[]) => unknown;
+  }
 
-    // POST /api/extension/build — build a real extension from NeuroLang and save it
-    // POST /api/extension/publish — build a net skill and put it in the store.
-    //
-    // The Extension Builder builds net skills, and until now its output went to
-    // extension-builder/extensions/ and stopped there. So the chain the whole
-    // system is built around -- builder makes a net skill, it is published,
-    // someone installs it, its neurons join the shared all-to-all mesh -- was
-    // broken at the very first link. Anything built here was invisible to
-    // everyone else.
-    //
-    // Publishing is open, like every other publish. It does NOT install: the
-    // person on the other machine still chooses, and their install is what
-    // wires the neurons into their network.
-    if (pathname === '/api/extension/publish' && method === 'POST') {
+  async loadSavedExtensions(): Promise<{ files: number; remembered: number; graftedNeurons: number }> {
+    try {
+      const path = await import('node:path');
+      const { promises: fs } = await import('node:fs');
+      const dir = path.resolve(process.cwd(), 'extension-builder', 'extensions');
+      let allEntries: string[];
       try {
-        const body = await this.parseBody(req) as
-          { name?: string; description?: string; code?: string; quantize?: boolean; bits?: number; author?: string } | null;
-        const name = (body?.name ?? '').trim();
-        if (!name) {
-          this.sendJson(res, { error: 'A net skill needs a name to be published under.' }, 400);
-          return;
-        }
+        allEntries = await fs.readdir(dir);
+      } catch {
+        return { files: 0, remembered: 0, graftedNeurons: 0 }; // no extensions directory yet -- nothing to load, not an error
+      }
+      // Both the quantized (*.ext.json -- the historical format, still what
+      // conversation-learning-agent.mjs and the manual /api/extension/register
+      // endpoint below write) and unquantized (*.source.json -- what
+      // scripts/skill-agent.mjs publishes per skill, see wiki/Self-Improvement.md's
+      // "five things") artifact shapes carry the same {project|name, neurons}
+      // structure below -- loading only *.ext.json silently never picked up
+      // any skill-agent-published skill at all.
+      const entries = allEntries.filter(f => f.endsWith('.ext.json') || f.endsWith('.source.json'));
+      if (entries.length === 0) return { files: 0, remembered: 0, graftedNeurons: 0 };
 
-        // The main model is frozen for the duration of the build. A skill is
-        // built WITH the main model as part of the picture and cannot change
-        // it, which is the training system's own rule (§8) applied to the
-        // thing people do most often. The interesting failure is not a build
-        // that crashes -- it is a build that quietly leaves the general
-        // network different than it was, which nobody notices until the model
-        // behaves differently and no history explains why. So it is checked,
-        // not merely intended.
-        const { getNeuroclawSystem: loadSystem } = await import('../src/index.js');
-        const system = await loadSystem();
-        const skillMesh = system.pluginRegistry.getSkillMesh?.();
-        const mainModel = {
-          neuronNames: () => {
-            const names: string[] = [];
-            for (const expert of skillMesh?.listSkills() ?? []) {
-              for (let i = 0; i < expert.neuronIds.length; i++) names.push(expert.name);
-            }
-            return names;
-          },
-        };
-        const { freezeMainModel, assertMainModelUnchanged, MainModelChanged } =
-          await import('../models && skills/core/skill-freeze.js');
-        const frozen = freezeMainModel(mainModel);
+      const { getNeuroclawSystem } = await import('../src/index.js');
+      const system = await getNeuroclawSystem();
 
-        const { ExtensionBuilder } = await import('../extension-builder/builder.js');
-        const builder = new ExtensionBuilder();
-        const project = builder.createProject(name, body?.description ?? '');
-        const parsed = await builder.parseNeuroLang(project.id, body?.code ?? '');
-        if (!parsed.success) {
-          // The builder's own errors, not a generic failure: someone fixing
-          // their NeuroLang needs to know which line it disliked.
-          this.sendJson(res, { errors: parsed.errors }, 400);
-          return;
-        }
-
-        const quantize = body?.quantize === true;
-        const bits = body?.bits ?? 8;
-        const compiled = quantize
-          ? await builder.installWithQuantization(project.id, { bits })
-          : builder.saveWithoutQuantization(project.id);
-
-        const proj = builder.getProject(project.id);
-        const neurons = proj
-          ? Array.from(proj.neurons.values()).map(n => ({ name: n.name, value: n.value, definition: n.definition }))
-          : [];
-        if (neurons.length === 0) {
-          this.sendJson(res, { error: 'That built nothing — a net skill with no neurons has nothing to join a network with.' }, 400);
-          return;
-        }
-
-        // Both artifacts, for the same reason skill-agent publishes both: the
-        // compiled form is what installs, and the source form is what someone
-        // reads before deciding to.
-        const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || `skill-${Date.now()}`;
-        const { publishAndSync } = await import('../models && skills/core/store.js');
-        const { item, sync } = await publishAndSync({
-          kind: 'skills',
-          name: slug,
-          title: name,
-          description:
-            (body?.description ?? '').trim() ||
-            `A net skill built in the Extension Builder: ${neurons.length} neuron${neurons.length === 1 ? '' : 's'}.`,
-          author: typeof body?.author === 'string' && body.author.trim() ? body.author.trim() : 'extension-builder',
-          files: [
-            { filename: `${slug}.skill.json`, content: compiled ?? JSON.stringify({ neurons }) },
-            { filename: `${slug}.source.json`, content: JSON.stringify({ neurons, code: body?.code ?? '' }, null, 2) },
-          ],
-        });
-
-        // Verified after the build, before anyone is told it succeeded: the
-        // skill's neurons join a mesh when someone INSTALLS it, never here.
+      let filesLoaded = 0;
+      let remembered = 0;
+      let graftedNeurons = 0;
+      for (const filename of entries) {
+        let data: { project?: { name?: string }; name?: string; io?: unknown; neurons?: Array<{ name?: string; definition?: string; scripts?: Array<{ userSays?: string; response?: string }> }> };
         try {
-          assertMainModelUnchanged(frozen, mainModel);
-        } catch (err) {
-          if (err instanceof MainModelChanged) {
-            this.sendJson(res, { error: err.message, published: true, item, mainModelUnchanged: false }, 409);
-            return;
+          data = JSON.parse(await fs.readFile(path.join(dir, filename), 'utf8'));
+        } catch {
+          continue; // malformed/unreadable -- skip this one file, don't fail the boot
+        }
+        const extName = data.project?.name ?? data.name ?? filename;
+        // The doorways an extension asks for (its "io" block), declared before
+        // anything else so an extension that is only a doorway still counts.
+        if (data.io !== undefined) {
+          const { skipped } = system.doorways.declareFromExtension(extName, data.io);
+          for (const bad of skipped) console.warn(`[doorways] ${extName}: skipped an entry: ${bad.reason}`);
+        }
+        const neurons = Array.isArray(data.neurons) ? data.neurons : [];
+        if (neurons.length === 0) continue;
+        filesLoaded++;
+
+        // Back into the mesh, on every boot. An installed net skill whose
+        // neurons only existed in the session someone clicked Install in was
+        // a net skill for one session and a paragraph of text ever after.
+        try {
+          const engine = system.pipeline.ensureBrain();
+          const result = graftNetSkill(engine, extName, neurons);
+          this.registerSkillForRouting(system, extName, neurons);
+          graftedNeurons += result.added;
+        } catch {
+          // A skill that cannot be grafted still gets remembered below. Losing
+          // the graft is bad; losing the whole boot is worse.
+        }
+
+        for (const n of neurons) {
+          if (!n.name) continue;
+          const def = (n.definition ?? '').trim();
+          if (def) {
+            system.memory.remember(`${n.name}: ${def}`, { importance: 0.7, tags: ['extension', extName], pinned: true });
+            remembered++;
           }
-          throw err;
+          for (const s of n.scripts ?? []) {
+            const userSays = (s.userSays ?? '').trim();
+            const response = (s.response ?? '').trim();
+            if (!userSays || !response) continue;
+            this.rememberSkillScript(system, userSays, response, extName);
+            remembered++;
+          }
         }
-
-        this.sendJson(res, {
-          ok: true,
-          item,
-          sync,
-          neurons: neurons.length,
-          quantized: quantize,
-          frozenMainModel: { neuronCount: frozen.neuronCount, digest: frozen.digest },
-          mainModelUnchanged: true,
-        }, 201);
-      } catch (err) {
-        this.sendJson(res, { error: err instanceof Error ? err.message : String(err) }, 500);
       }
-      return;
-    }
-
-    if (pathname === '/api/extension/build' && method === 'POST') {
-      try {
-        const body = await this.parseBody(req) as
-          { name?: string; description?: string; code?: string; quantize?: boolean; bits?: number } | null;
-        const name = (body?.name ?? '').trim() || `extension_${Date.now()}`;
-        const code = body?.code ?? '';
-        const { ExtensionBuilder } = await import('../extension-builder/builder.js');
-        const builder = new ExtensionBuilder();
-        const project = builder.createProject(name, body?.description ?? '');
-        const parsed = await builder.parseNeuroLang(project.id, code);
-        if (!parsed.success) {
-          this.sendJson(res, { errors: parsed.errors }, 400);
-          return;
+      // Once, after the whole reload -- not per file. publishGraftedNetSkills
+      // already publishes every skill currently in the mesh in one pass, so
+      // calling it inside the loop above would mean one git round trip per
+      // installed skill on every single boot for no benefit; called once here
+      // it covers everything this boot just re-grafted.
+      if (graftedNeurons > 0) {
+        const engine = system.pipeline.getHyperEngine();
+        if (engine) {
+          const { publishGraftedNetSkills } = await import('../models && skills/core/net-skill-store.js');
+          void publishGraftedNetSkills(engine).catch(() => {});
         }
-        if (body?.bits !== undefined && (typeof body.bits !== 'number' || !Number.isFinite(body.bits))) {
-          this.sendJson(res, { error: 'bits must be a finite number' }, 400);
-          return;
-        }
-        const quantize = body?.quantize === true;
-        const bits = body?.bits ?? 8;
-        const json = quantize
-          ? await builder.installWithQuantization(project.id, { bits })
-          : builder.saveWithoutQuantization(project.id);
-
-        const path = await import('node:path');
-        const { promises: fs } = await import('node:fs');
-        const dir = path.resolve(process.cwd(), 'extension-builder', 'extensions');
-        await fs.mkdir(dir, { recursive: true });
-        const safe = name.replace(/[^a-zA-Z0-9_-]+/g, '_');
-        const filename = `${safe}_${Date.now()}.ext.json`;
-        await fs.writeFile(path.join(dir, filename), json ?? '{}', 'utf8');
-
-        const proj = builder.getProject(project.id);
-        const neurons = proj
-          ? Array.from(proj.neurons.values()).map(n => ({ name: n.name, value: n.value, definition: n.definition }))
-          : [];
-        this.sendJson(res, {
-          ok: true, name, savedAs: filename, quantized: quantize,
-          bits: quantize ? bits : null, stats: builder.getStats(project.id), neurons,
-        });
-      } catch (err) {
-        this.sendError(res, err);
       }
+      return { files: filesLoaded, remembered, graftedNeurons };
+    } catch {
+      return { files: 0, remembered: 0, graftedNeurons: 0 }; // never let a boot-time extension-load failure take the whole server down
+    }
+  }
+
+  /**
+   * Works out who is asking, then handles the whole request AS them
+   * (user-context.ts), so every store the request touches picks that person's
+   * own data. Someone not logged in is handled as anonymous, which has no data
+   * folder at all.
+   */
+  /** What the route plugins (interface/server-plugins.ts) get for one request: this server's own helpers, nothing more. */
+  private routeContext(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, method: string, url: URL): ServerRouteContext {
+    const self = this;
+    return {
+      req, res, pathname, method, url,
+      parseBody: (r, max) => this.parseBody(r, max),
+      sendJson: (r, data, status) => this.sendJson(r, data, status),
+      fromThisMachine: r => this.isFromThisMachine(r),
+      setupCodeOk: code => this.remoteAccess.checkSetupCode(code),
+      onSetup: () => { this.setupOnly = false; },
+      chat: message => runForPerson(() => this.runner.generate(message)),
+      // Text only, never a tool: see NeuroclawRunner.generateText().
+      text: message => this.whileAgentLives(() => this.runner.generateText(message)),
+      act: (message, turn) => runForPerson(() => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn))),
+      running: () => this.runner.getStatus().running,
+      uptime: () => this.runner.getStatus().uptime,
+      // A getter, not a value: the store throws for a visitor who is not logged in,
+      // and this context is built for every request, the login page included.
+      server: this,
+      get chatHistory() { return self.chatHistory; },
+      learnFromFiling: text => this.learnFromFiling(text),
+    };
+  }
+
+  private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    let identity = null;
+    try {
+      identity = await this.identify(req);
+    } catch {
+      identity = null;
+    }
+    return runAs(identity ?? ANONYMOUS, () => this.handleRequestAs(req, res));
+  }
+
+  private async handleRequestAs(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    let parsedUrl: URL;
+    try {
+      // req.headers.host is a raw, attacker-controlled string with no
+      // validation from Node's HTTP parser -- a malformed value (a space,
+      // a non-numeric port, ...) makes new URL() throw TypeError: Invalid
+      // URL. This runs before every route's own try/catch, as the raw
+      // http.createServer callback with no .catch() and no process-wide
+      // unhandledRejection handler, so an uncaught throw here crashed the
+      // entire backend on one request, regardless of path or method.
+      parsedUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    } catch {
+      this.sendJson(res, { error: 'Invalid request' }, 400);
       return;
     }
+    const pathname = parsedUrl.pathname;
+    const method = req.method?.toUpperCase() ?? 'GET';
+    const routePlugins = await this.routeHost();
 
-    // GET /api/extension/list — list the extensions saved on disk
-    if (pathname === '/api/extension/list' && method === 'GET') {
-      try {
-        const path = await import('node:path');
-        const { promises: fs } = await import('node:fs');
-        const dir = path.resolve(process.cwd(), 'extension-builder', 'extensions');
-        let files: string[] = [];
-        try { files = (await fs.readdir(dir)).filter(f => f.endsWith('.ext.json')); } catch { files = []; }
-        const extensions: Array<{ file: string; name: string; neurons: number; quantized?: boolean; bits?: number | null }> = [];
-        for (const f of files) {
-          try {
-            const data = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8'));
-            extensions.push({
-              file: f, name: data.project?.name ?? f,
-              neurons: Array.isArray(data.neurons) ? data.neurons.length : 0,
-              quantized: data.quantized === true, bits: data.bits ?? null,
-            });
-          } catch { extensions.push({ file: f, name: f, neurons: 0 }); }
-        }
-        this.sendJson(res, { extensions, total: extensions.length });
-      } catch (err) {
-        this.sendError(res, err);
-      }
-      return;
-    }
-
-    // POST /api/apps/launch — launch an application via AppLauncher
-    if (pathname === '/api/apps/launch' && method === 'POST') {
-      try {
-        const body = await this.parseBody(req) as
-          { command?: string; args?: string[]; name?: string; workspace?: number } | null;
-
-        if (!body?.command || typeof body.command !== 'string') {
-          this.sendJson(res, { error: 'Missing command field' }, 400);
-          return;
-        }
-        if (body.args !== undefined && (!Array.isArray(body.args) || !body.args.every(a => typeof a === 'string'))) {
-          this.sendJson(res, { error: 'args must be an array of strings' }, 400);
-          return;
-        }
-
-        const app = this.launcher.launch(body.command, {
-          name: body.name,
-          args: body.args,
-          workspace: body.workspace ?? -1,
-          waitForWindow: true,
-        });
-
-        this.sendJson(res, {
-          ok: true,
-          appId: app.id,
-          name: app.name,
-          pid: app.pid,
-          workspace: app.workspace,
-        });
-      } catch (err) {
-        this.sendError(res, err);
-      }
-      return;
-    }
-
-    // GET /api/apps/list — list launched applications
-    if (pathname === '/api/apps/list' && method === 'GET') {
-      const apps = this.launcher.listApps();
-      const active = this.launcher.listActive();
-      this.sendJson(res, {
-        apps: apps.map(a => ({ ...a, active: a.active })),
-        total: apps.length,
-        activeCount: active.length,
-      });
-      return;
-    }
-
-    // POST /api/apps/close — close a launched application
-    if (pathname === '/api/apps/close' && method === 'POST') {
-      try {
-        const body = await this.parseBody(req) as { appId?: string } | null;
-        
-        if (!body?.appId) {
-          this.sendJson(res, { error: 'Missing appId field' }, 400);
-          return;
-        }
-
-        const closed = this.launcher.close(body.appId);
-        this.sendJson(res, { ok: closed, appId: body.appId });
-      } catch (err) {
-        this.sendError(res, err);
-      }
-      return;
-    }
-
-    // POST /api/apps/launch-package — launch .deb/.exe/.apk packages
-    if (pathname === '/api/apps/launch-package' && method === 'POST') {
-      try {
-        const body = await this.parseBody(req) as
-          { path?: string; type?: 'deb' | 'exe' | 'apk' } | null;
-
-        if (!body?.path || typeof body.path !== 'string') {
-          this.sendJson(res, { error: 'Missing path field' }, 400);
-          return;
-        }
-        // A path starting with "-" would be read as a flag by apt/wine/adb
-        // (e.g. "-y", "--allow-downgrades") once it lands in the args array
-        // below, rather than as the package path it's supposed to be --
-        // launch() no longer runs these through a shell (see app-launcher.js),
-        // so this is argument injection, not command injection, but it's the
-        // same "attacker-controlled string reaches a privileged command
-        // unvalidated" root cause and costs nothing to reject.
-        if (body.path.startsWith('-')) {
-          this.sendJson(res, { error: 'Invalid path field' }, 400);
-          return;
-        }
-
-        const packagePath = body.path;
-        let command: string;
-        let args: string[] = [];
-        const type = body.type || (
-          packagePath.endsWith('.deb') ? 'deb' :
-          packagePath.endsWith('.exe') ? 'exe' :
-          packagePath.endsWith('.apk') ? 'apk' : undefined
-        );
-
-        switch (type) {
-          case 'deb':
-            command = 'sudo';
-            args = ['apt', 'install', '-y', packagePath];
-            break;
-          case 'exe':
-            command = 'wine';
-            args = [packagePath];
-            break;
-          case 'apk':
-            command = 'adb';
-            args = ['install', packagePath];
-            break;
-          default:
-            // Try to run as executable
-            command = packagePath;
-        }
-
-        const app = this.launcher.launch(command, {
-          name: packagePath.split('/').pop() || 'package',
-          args,
-          workspace: -1,
-        });
-
-        this.sendJson(res, {
-          ok: true,
-          appId: app.id,
-          name: app.name,
-          pid: app.pid,
-          packageType: type,
-        });
-      } catch (err) {
-        this.sendError(res, err);
-      }
-      return;
-    }
-
-    if (await serveDashboard(req, res, pathname)) return;
-
-    // The React dashboard that used to live at /app was removed with React; its
-    // /app home already only forwarded to the chat. Keep that, so the phone's web
-    // view and old bookmarks open the app instead of a "Not Found".
-    if ((pathname === '/app' || pathname === '/app/') && (method === 'GET' || method === 'HEAD')) {
-      res.writeHead(302, { Location: '/' });
+    if (method === 'OPTIONS') {
+      // No credentials are ever readable from a CORS preflight, so gating
+      // it behind auth would only break legitimate preflighted requests --
+      // the real request right after this is still checked below.
+      this.setSecurityHeaders(res);
+      res.writeHead(204);
       res.end();
       return;
     }
+
+    // Wiki reads (and, in the POST handler below, *creating a new* page)
+    // are exempt from remoteAccessLock, same reasoning as the OPTIONS
+    // preflight above but for a different property: the wiki is meant to
+    // be shared knowledge ("Public Shared AI Knowledge Database") anyone
+    // should be able to read AND contribute to, not one of the sensitive
+    // capabilities (terminal-adjacent app launching, file/extension
+    // writes, ...) start()'s own doc comment says the password exists to
+    // protect. This is deliberately narrower than "all wiki writes":
+    // DELETE, and a POST that would *overwrite an existing* page, still go
+    // through the normal gate -- letting anyone contribute a brand-new
+    // page must never mean letting anyone deface or destroy what's already
+    // there. The POST handler itself enforces the create-vs-overwrite
+    // split (it needs to inspect the request body first); this exemption
+    // only lets the request past the blanket gate to reach that check.
+    //
+    // The chat rooms are public on the same terms and for the same reason --
+    // see isSharedChatPublicRoute -- and the login routes are public because
+    // they are how someone stops being unauthenticated in the first place.
+    const publicRoute = routePlugins.isPublicRoute(pathname, method);
+
+    // Bound remotely with no password set: only the login page answers, and
+    // even the things that are normally public stay shut. An instance nobody
+    // has claimed yet should not be publishing chat rooms to the internet.
+    // (The ambient CSS and script are the login page's own look, so they answer too.)
+    if (this.setupOnly && !isAuthPublicRoute(pathname, method) && !isAmbientRoute(pathname, method)) {
+      this.requireAuth(req, res);
+      return;
+    }
+
+    if (!publicRoute && !(await this.isRemotelyAuthorized(req))) {
+      this.requireAuth(req, res);
+      return;
+    }
+
+    // Default-deny for everyone who is not the admin: a regular user reaches only
+    // what accounts.ts lists. This server has a terminal, the file system and app
+    // launching behind it, and none of that is theirs.
+    {
+      const w = who();
+      if (!publicRoute && w.kind === 'user' && w.role === 'user' && !userMayReach(pathname, method)) {
+        this.setSecurityHeaders(res);
+        this.sendJson(res, { error: 'Only the admin can do that.' }, 403);
+        return;
+      }
+    }
+
+    // Everything else is a plugin: route-plugins/ and server-plugins.ts. A plugin that is turned off answers nothing.
+    if (await routePlugins.dispatchRoute(pathname, method, this.routeContext(req, res, pathname, method, parsedUrl))) return;
 
     this.sendJson(res, { error: 'Not Found' }, 404);
   }

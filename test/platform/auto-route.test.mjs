@@ -245,6 +245,10 @@ test('only a real true turns a switch on, and instant brings auto with it', () =
   assert.deepEqual(A.parseAutoRoute({ auto: true, instant: false, optimize: true, effort: '70' }), { auto: true, instant: false, optimize: true, effort: 70, questions: null });
   assert.deepEqual(A.parseAutoRoute({ auto: 'true', instant: 1, optimize: 'yes' }), { auto: false, instant: false, optimize: false, effort: null, questions: null });
   assert.equal(A.parseAutoRoute({ instant: true }).auto, true);
+  // the person's time limit (pace.ts) becomes when the answer must be done, counted from now
+  const t0 = Date.now(), at = A.parseAutoRoute({ timeLimitMs: 30000 }).timeLimitAt;
+  assert.ok(at >= t0 + 30000 && at <= Date.now() + 30000, String(at));
+  assert.equal(A.parseAutoRoute({ timeLimitMs: 'soon' }).timeLimitAt, undefined);
   for (const junk of [null, undefined, 'x', 5, []]) assert.equal(A.parseAutoRoute(junk).auto, false);
 });
 

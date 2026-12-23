@@ -3,7 +3,7 @@
  * One real improvement a day (Zach, Dec 23: "one improvement per day on GitHub"). Run by
  * .github/workflows/daily-improvement.yml on a GitHub machine with the real Kimi (Moonlight 16B), or by hand:
  *
- *   node scripts/daily-improve.mjs [--date YYYY-MM-DD] [--page Name.md] [--hours 4] [--max-pieces 3000]
+ *   node scripts/daily-improve.mjs [--slot YYYY-MM-DDTHH] [--page Name.md] [--hours 4] [--max-pieces 3000]
  *   bun scripts/daily-improve.mjs ...          (the same, from the TypeScript sources)
  *
  * What one day does:
@@ -53,12 +53,23 @@ export function paragraphs(text) {
   return text.replace(/\r/g, '').split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.length >= 40);
 }
 
-/** Today's page: the first page (by name) not yet kept, starting at the day's place in the list so a failing page is not retried every day. */
-export function pickPage(pages, keptPages, date) {
+/** Hours between runs (Zach, Dec 23: "make one improvement per 6 hours"). */
+export const SLOT_HOURS = 6;
+
+/** A run's slot: its UTC date and the start hour of its 6-hour block, as "YYYY-MM-DDTHH" (00, 06, 12 or 18). */
+export function slotOf(when = new Date()) {
+  const d = new Date(when);
+  const h = Math.floor(d.getUTCHours() / SLOT_HOURS) * SLOT_HOURS;
+  return `${d.toISOString().slice(0, 10)}T${String(h).padStart(2, '0')}`;
+}
+
+/** This run's page: one not yet kept, starting at the slot's place in the list so a failing page is not retried every run. */
+export function pickPage(pages, keptPages, slot) {
   const left = pages.filter((p) => !keptPages.includes(p));
   if (left.length === 0) return null;
-  const day = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
-  return left[((day % left.length) + left.length) % left.length];
+  const at = Date.parse(/T\d\d$/.test(slot) ? `${slot}:00:00Z` : `${slot}T00:00:00Z`);
+  const n = Math.floor(at / (SLOT_HOURS * 3600e3));
+  return left[((n % left.length) + left.length) % left.length];
 }
 
 /** The verdict on paired per-piece losses (without, with): gain, its standard error, and whether it clears the bar. */
@@ -78,7 +89,7 @@ function arg(name, fallback) {
 }
 
 async function main() {
-  const date = arg('date', new Date().toISOString().slice(0, 10));
+  const date = arg('slot', arg('date', slotOf()));
   const hours = Number(arg('hours', '4'));
   const maxPieces = Number(arg('max-pieces', '3000'));
   const deadline = Date.now() + hours * 3600e3;
@@ -197,7 +208,7 @@ async function main() {
 
   function finish(r) {
     const lines = [
-      `# Daily improvement ${r.date}`,
+      `# Improvement ${r.date}`,
       '',
       r.kept ? `**Kept.** Kimi (${r.modelId}) learned \`${r.page}\` and got better on text it never saw.` : `**No improvement today.** ${r.why[0].toUpperCase()}${r.why.slice(1)}.`,
       '',
