@@ -70,7 +70,7 @@ export const chatHistoryRoutes: ServerPlugin = {
               case 'lock': t = store.lockChat(id, code ?? ''); break;
               case 'unlock': t = store.unlockChat(id, code ?? ''); break;
               case 'icon':
-                if (body.icon !== null && !isChatIcon(body.icon)) { server.sendJson(res, { error: 'No such icon.' }, 400); return; }
+                if (body.icon !== null && !isChatIcon(body.icon)) { server.sendJson(res, { error: 'No such icon.' }, 400); return true; }
                 t = store.setIcon(id, body.icon as string | null);
                 break;
               case 'delete': {
