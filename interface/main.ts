@@ -15,6 +15,7 @@ import { NeuroclawRunner } from "./runner.js";
 import { runForPerson } from "../models && skills/core/ai-lane.js";
 import { WebServer } from "./web-server.js";
 import { splitWish } from "../models && skills/core/split-chat.js";
+import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 
 // Initialize the learning system at startup (loads published net-skills)
@@ -324,41 +325,70 @@ async function startChat(): Promise<number> {
   return code;
 }
 
+/** One way to start NeuroClaw: `node dist/interface/main.js <mode>`. */
+export interface ModePlugin extends HubPlugin {
+  readonly kind: 'command';
+  readonly description: string;
+  /** `argv` is what follows the mode. Does its own exiting, as each mode always did. */
+  start(argv: string[]): void;
+}
+
+const exitWith = (work: Promise<number>, failed: string): void => {
+  work.then(code => process.exit(code), err => { console.error(failed, err); process.exit(1); });
+};
+
+const workbenchMode = (mode: 'run' | 'tui' | 'wb', description: string): ModePlugin => ({
+  id: `mode.${mode}`, name: mode, kind: 'command', description,
+  start: argv => exitWith(startWorkbench(mode, argv), 'The workbench failed:'),
+});
+
+/** Every way to start the app, one plugin each. `cli` is what runs when no mode, or an unknown one, is given. */
+export const modePlugins: ModePlugin[] = [
+  { id: 'mode.chat', name: 'chat', kind: 'command', description: 'The terminal chat.', start: () => exitWith(startChat(), 'The chat failed:') },
+  workbenchMode('run', 'One prompt, one answer.'),
+  workbenchMode('tui', 'The terminal interface.'),
+  workbenchMode('wb', 'Sessions, checkpoints, tool servers, bundles and usage.'),
+  {
+    id: 'mode.embedded', name: 'embedded', kind: 'command', description: 'The app window\'s engine: no port, requests on stdin.',
+    start: () => { startEmbedded().catch(err => { console.error('Failed to start the engine:', err); process.exit(1); }); },
+  },
+  {
+    id: 'mode.web', name: 'web', kind: 'command', description: 'The HTTP server.',
+    start: ([portArg]) => {
+      const port = Number(portArg) || 7861;
+      const host = process.env.NEUROCLAW_WEB_HOST || '127.0.0.1';
+      startWeb(port)
+        .then(() => console.log(`Neuroclaw HTTP backend listening on http://${host}:${port}`))
+        .catch(err => {
+          // EADDRINUSE is common and self-explanatory once you know the
+          // cause: `npm run dev` and `npm run server` both default to the
+          // same backend port (7861), so leaving one running and starting
+          // the other collides -- a real report from running exactly that.
+          // The raw Node stack trace this used to print didn't say why;
+          // this does.
+          if (err && err.code === 'EADDRINUSE') {
+            console.error(
+              `Failed to start web backend: port ${port} is already in use.\n` +
+              `This usually means another Neuroclaw backend is already running -- ` +
+              `check for an existing 'bun run dev' or 'bun run RSI' in another ` +
+              `terminal, or pass a different port: node dist/interface/main.js web <port>.`
+            );
+          } else {
+            console.error('Failed to start web backend:', err);
+          }
+          process.exit(1);
+        });
+    },
+  },
+  {
+    id: 'mode.cli', name: 'cli', kind: 'command', description: 'The command line.',
+    start: () => { bootstrap().then(cli => cli.startInteractive()).catch(err => { console.error('Failed to start Neuroclaw:', err); process.exit(1); }); },
+  },
+];
+
 if (isEntryPoint()) {
-  const [mode, portArg] = process.argv.slice(2);
-  if (mode === 'chat') {
-    startChat().then(code => process.exit(code), err => { console.error('The chat failed:', err); process.exit(1); });
-  } else if (mode === 'run' || mode === 'tui' || mode === 'wb') {
-    startWorkbench(mode, process.argv.slice(3)).then(code => process.exit(code), err => { console.error('The workbench failed:', err); process.exit(1); });
-  } else if (mode === 'embedded') {
-    startEmbedded().catch(err => { console.error('Failed to start the engine:', err); process.exit(1); });
-  } else if (mode === 'web') {
-    const port = Number(portArg) || 7861;
-    const host = process.env.NEUROCLAW_WEB_HOST || '127.0.0.1';
-    startWeb(port)
-      .then(() => console.log(`Neuroclaw HTTP backend listening on http://${host}:${port}`))
-      .catch(err => {
-        // EADDRINUSE is common and self-explanatory once you know the
-        // cause: `npm run dev` and `npm run server` both default to the
-        // same backend port (7861), so leaving one running and starting
-        // the other collides -- a real report from running exactly that.
-        // The raw Node stack trace this used to print didn't say why;
-        // this does.
-        if (err && err.code === 'EADDRINUSE') {
-          console.error(
-            `Failed to start web backend: port ${port} is already in use.\n` +
-            `This usually means another Neuroclaw backend is already running -- ` +
-            `check for an existing 'bun run dev' or 'bun run RSI' in another ` +
-            `terminal, or pass a different port: node dist/interface/main.js web <port>.`
-          );
-        } else {
-          console.error('Failed to start web backend:', err);
-        }
-        process.exit(1);
-      });
-  } else {
-    bootstrap()
-      .then(cli => cli.startInteractive())
-      .catch(err => { console.error('Failed to start Neuroclaw:', err); process.exit(1); });
-  }
+  const [mode, ...argv] = process.argv.slice(2);
+  const modes = new PluginHub();
+  for (const m of modePlugins) modes.register(m);
+  modes.resolve<ModePlugin>('command', modes.get('command', `mode.${mode}`) ? `mode.${mode}` : 'mode.cli').start(argv);
 }

@@ -25,6 +25,8 @@
 
 export type PluginActor = "owner" | "agent" | "system";
 
+export type PluginPhase = "boot" | "request";
+
 export type PluginState = "registered" | "starting" | "running" | "stopping" | "stopped" | "failed";
 
 /** One HTTP route group a plugin owns. `C` is whatever context the server builds per request. */
@@ -37,6 +39,8 @@ export interface PluginRoute<C = unknown> {
    * plugin is running, so turning a plugin off closes its open doors too.
    */
   isPublic?(pathname: string, method: string): boolean;
+  /** True for a route that looks at requests it may not answer (a lock, a catch-all). Not answering is then not worth a warning. */
+  passes?: boolean;
   /** Handle the request. Return true if it was answered, false to let the next route try. */
   handle(ctx: C): Promise<boolean> | boolean;
 }
@@ -60,6 +64,13 @@ export interface KernelPlugin<C = unknown> {
   provides?: string[];
   /** Only the owner may stop it. See the note at the top of this file. */
   guarded?: boolean;
+  /**
+   * When it starts: "request" (the default) with the first request, "boot" when the app itself starts. startAll(phase)
+   * starts one phase; startAll() starts everything.
+   */
+  phase?: PluginPhase;
+  /** The app must not run without it: if it cannot start, startAll() stops there and throws its error. */
+  critical?: boolean;
   /** Lower starts first among plugins with no dependency between them. Default 100. */
   order?: number;
   /** HTTP routes this plugin owns, served only while it is running. */
@@ -71,6 +82,7 @@ export interface KernelPlugin<C = unknown> {
 
 export interface PluginStatus {
   id: string;
+  phase: PluginPhase;
   version: string;
   description: string;
   state: PluginState;
@@ -97,6 +109,8 @@ interface Entry<C> {
   plugin: KernelPlugin<C>;
   state: PluginState;
   error?: string;
+  /** What start() threw, kept for a critical plugin. */
+  cause?: unknown;
   services: Record<string, unknown>;
 }
 
@@ -138,11 +152,13 @@ export class PluginHost<C = unknown> {
   // ── starting and stopping ────────────────────────────────────────────
 
   /** Start every enabled plugin, dependencies first. One plugin failing never stops the others. */
-  async startAll(): Promise<void> {
-    const order = this.startOrder();
+  async startAll(phase?: PluginPhase): Promise<void> {
+    const order = this.startOrder().filter(id => !phase || (this.entries.get(id)!.plugin.phase ?? "request") === phase);
     for (const id of order) {
       if (!this.isEnabled(id)) { this.setState(id, "stopped"); continue; }
       await this.startOne(id);
+      const e = this.entries.get(id)!;
+      if (e.plugin.critical && e.state === "failed") throw e.cause ?? new Error(e.error ?? `"${id}" did not start`);
     }
   }
 
@@ -194,6 +210,8 @@ export class PluginHost<C = unknown> {
     const entry = this.entries.get(id);
     if (!entry) return { ok: false, reason: `No plugin called "${id}".` };
     const toStop = [id, ...this.dependentsOf(id)];
+    const vital = toStop.find(x => this.entries.get(x)!.plugin.critical);
+    if (vital) return { ok: false, reason: `the app cannot run without "${vital}", so it cannot be turned off.` };
     if (actor !== "owner") {
       const guarded = toStop.find(x => this.entries.get(x)!.plugin.guarded);
       if (guarded) {
@@ -230,6 +248,7 @@ export class PluginHost<C = unknown> {
   status(): PluginStatus[] {
     return [...this.entries.values()].map(e => ({
       id: e.plugin.id,
+      phase: e.plugin.phase ?? "request",
       version: e.plugin.version ?? "1.0.0",
       description: e.plugin.description ?? "",
       state: e.state,
@@ -272,7 +291,7 @@ export class PluginHost<C = unknown> {
       try { matched = route.match(pathname, method); } catch { matched = false; }
       if (!matched) continue;
       if (await route.handle(ctx)) return true;
-      this.logger(`route of "${pluginId}" matched ${method} ${pathname} but did not answer`);
+      if (!route.passes) this.logger(`route of "${pluginId}" matched ${method} ${pathname} but did not answer`);
     }
     return false;
   }
@@ -304,6 +323,8 @@ export class PluginHost<C = unknown> {
       this.setState(id, "running");
     } catch (err) {
       entry.services = {};
+      entry.cause = err;
+      this.logger(`"${id}" did not start: ${err instanceof Error ? err.message : String(err)}`);
       this.setState(id, "failed", err instanceof Error ? err.message : String(err));
     }
   }
