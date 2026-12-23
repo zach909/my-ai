@@ -36,6 +36,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
+import { AttentionPool, attentionThreads, sharedFloats, toShared } from "./attention-pool.js";
 import { islandDir, matrixShape, readMatrixFileInto, readMatrixInto, readVector } from "./text-weights.js";
 import { sample, type GenerateResult, type SampleOptions } from "./model.js";
 import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
@@ -161,6 +162,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   private readonly dir: string;
   private readonly kernel: Kernel;
   private readonly pool: MatmulPool;
+  /** MLA attention's own threads (attention-pool.ts): the heads of every piece, spread over the cores. */
+  readonly attention: AttentionPool;
   private readonly I8: Int8Array;
   private readonly F: Float32Array;
   private readonly layers: Layer[] = [];
@@ -274,6 +277,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     this.F = new Float32Array(this.kernel.memory.buffer);
     this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind !== "javascript", threads, this.kernel.kind);
     this.threads = this.pool.threads;
+    this.attention = new AttentionPool(c.kdaLayers.size < c.layers ? attentionThreads(this.threads) : 1);
 
     const into = (m: Mat, name: string, rowOffset = 0) => {
       const [rows, cols] = matrixShape(dir, name);
@@ -313,7 +317,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
         const r = into(a.inProj, `${b}self_attn.q_proj.weight`, 0);
         into(a.inProj, `${b}self_attn.kv_a_proj_with_mqa.weight`, r);
         into(a.o, `${b}self_attn.o_proj.weight`);
-        attn = { kind: "mla", inProj: a.inProj, o: a.o, kvANorm: vec(`${b}self_attn.kv_a_layernorm.weight`), kvB: floats(`${b}self_attn.kv_b_proj.weight`), lat: new Float32Array(0), rot: new Float32Array(0) };
+        attn = { kind: "mla", inProj: a.inProj, o: a.o, kvANorm: vec(`${b}self_attn.kv_a_layernorm.weight`), kvB: toShared(floats(`${b}self_attn.kv_b_proj.weight`)), lat: new Float32Array(0), rot: new Float32Array(0) };
       }
       let dense: Layer["dense"] = null, shared: Layer["shared"] = null, router: Float32Array | null = null, routerBias: Float32Array | null = null;
       if (p.dense) {
@@ -344,7 +348,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
-  close(): void { this.pool.close(); }
+  close(): void { this.pool.close(); this.attention.close(); }
   get memoryBytes(): number { return this.kernel.memory.buffer.byteLength; }
 
   /** A conversation in Kimi Linear's turn format, ready for the reply. */
@@ -399,34 +403,17 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return this.outRows(down, inputs.length);
   }
 
-  /**
-   * Slots holding islands `es` of layer `l`, together. The ones not in a slot yet are read at the same time, one
-   * file a core (pool.ts loadFiles), instead of one after the other on this thread: reading and unpacking islands
-   * is most of what Kimi does on a machine that cannot keep them all, and it used to leave the other cores idle.
-   * NEUROCLAW_ISLAND_LOAD=serial reads them one by one as before (same bytes either way).
-   */
-  private islandsInto(l: number, es: number[]): Array<{ gateUp: Mat; down: Mat }> {
-    const out: Array<{ gateUp: Mat; down: Mat; key: string; used: number }> = [];
-    const missing: Array<{ e: number; at: number }> = [];
-    es.forEach((e, at) => {
-      const slot = this.slots.find((s) => s.key === `${l}.${e}`);
-      if (slot) { this.islandStats.hits++; slot.used = ++this.clock; out[at] = slot; }
-      else missing.push({ e, at });
-    });
-    if (missing.length === 0) return out;
-    const ffn = this.config.expertFfn, cols = this.config.dim;
-    const buf = this.kernel.memory.buffer;
-    const tasks: Array<{ file: string; q: number; qLen: number; s: number }> = [];
-    const fresh: Array<{ key: string; parts: Uint8Array[] }> = [];
-    for (const { e, at } of missing) {
-      // least recently used first out, never one this call already holds (each holder was just marked used)
-      const slot = this.slots.reduce((a, b) => (b.used < a.used ? b : a));
-      const key = `${l}.${e}`;
-      slot.key = key;
-      slot.used = ++this.clock;
-      out[at] = slot;
-      this.islandStats.loads++;
+  /** A slot holding island `e` of layer `l`, read from disk if it is not already in one. */
+  private island(l: number, e: number): { gateUp: Mat; down: Mat } {
+    const key = `${l}.${e}`;
+    let slot = this.slots.find((s) => s.key === key);
+    if (slot) this.islandStats.hits++;
+    else {
+      slot = this.slots.reduce((a, b) => (b.used < a.used ? b : a));
+      const dir = islandDir(this.dir, l, e);
       const { gateUp, down } = slot;
+      const ffn = this.config.expertFfn, cols = this.config.dim;
+      const buf = this.kernel.memory.buffer;
       // the slot's bytes, in one fixed order: gateUp weights, gateUp scales, down weights, down scales
       const parts = [
         new Uint8Array(buf, gateUp.w, 2 * ffn * cols), new Uint8Array(buf, gateUp.s, (2 * ffn * cols / GROUP) * 4),
@@ -434,42 +421,36 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       ];
       const kept = this.ram.get(key);
       if (kept) {
-        let p = 0;
-        for (const part of parts) { part.set(kept.subarray(p, p + part.length)); p += part.length; }
+        let at = 0;
+        for (const p of parts) { p.set(kept.subarray(at, at + p.length)); at += p.length; }
         this.islandStats.fromRam++;
-        continue;
+      } else {
+        const view = (m: Mat, row: number, rows: number, c: number) => [new Int8Array(buf, m.w + row * c, rows * c), new Float32Array(buf, m.s + (row * c / GROUP) * 4, (rows * c) / GROUP)] as const;
+        readMatrixFileInto(path.join(dir, "gate.txt"), ...view(gateUp, 0, ffn, cols));
+        readMatrixFileInto(path.join(dir, "up.txt"), ...view(gateUp, ffn, ffn, cols));
+        readMatrixFileInto(path.join(dir, "down.txt"), ...view(down, 0, cols, ffn));
+        const size = parts.reduce((a, p) => a + p.length, 0);
+        if (size <= this.ramLeft) {
+          const copy = new Uint8Array(size);
+          let at = 0;
+          for (const p of parts) { copy.set(p, at); at += p.length; }
+          this.ram.set(key, copy);
+          this.ramLeft -= size;
+        }
       }
-      const dir = islandDir(this.dir, l, e);
-      tasks.push(
-        { file: path.join(dir, "gate.txt"), q: gateUp.w, qLen: ffn * cols, s: gateUp.s },
-        { file: path.join(dir, "up.txt"), q: gateUp.w + ffn * cols, qLen: ffn * cols, s: gateUp.s + (ffn * cols / GROUP) * 4 },
-        { file: path.join(dir, "down.txt"), q: down.w, qLen: cols * ffn, s: down.s },
-      );
-      fresh.push({ key, parts });
+      slot.key = key;
+      this.islandStats.loads++;
     }
-    if (process.env.NEUROCLAW_ISLAND_LOAD === "serial") {
-      for (const t of tasks) readMatrixFileInto(t.file, new Int8Array(buf, t.q, t.qLen), new Float32Array(buf, t.s, t.qLen / GROUP));
-    } else {
-      this.pool.loadFiles(tasks);
-    }
-    for (const { key, parts } of fresh) {
-      const size = parts.reduce((a, p) => a + p.length, 0);
-      if (size > this.ramLeft) continue;
-      const copy = new Uint8Array(size);
-      let p = 0;
-      for (const part of parts) { copy.set(part, p); p += part.length; }
-      this.ram.set(key, copy);
-      this.ramLeft -= size;
-    }
-    return out;
+    slot.used = ++this.clock;
+    return slot;
   }
 
   private ensureMla(L: MlaCache, upTo: number): void {
     const c = this.config;
     if (L.lat.length >= upTo * c.kvLora) return;
     const size = Math.min(this.maxContext, Math.max(upTo, 256, (L.lat.length / c.kvLora) * 2));
-    const lat = new Float32Array(size * c.kvLora); lat.set(L.lat);
-    const rot = new Float32Array(size * c.qkRope); rot.set(L.rot);
+    const lat = sharedFloats(size * c.kvLora); lat.set(L.lat);
+    const rot = sharedFloats(size * c.qkRope); rot.set(L.rot);
     L.lat = lat; L.rot = rot;
   }
 
@@ -573,58 +554,27 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     this.mm(L.inProj, n);
     const rows = this.outRows(L.inProj, n);
     const scale = 1 / Math.sqrt(qHead);
-    const outs: Float32Array[] = [];
-    const per = nope + vh; // kv_b rows per head: key half then value half
+    // First every piece's own latent and rope key go into its cache (they depend only on its own inProj output), then
+    // the heads, which only read positions up to their own piece: the same numbers as doing piece by piece, but now
+    // all (piece, head) pairs can be worked out at once, on every core (attention-pool.ts).
+    const pos = new Int32Array(n), lats: Float32Array[] = [], rots: Float32Array[] = [];
     for (let t = 0; t < n; t++) {
-      const r = rows[t], pos = rowPos ? rowPos[t] : start + t;
+      const r = rows[t];
+      pos[t] = rowPos ? rowPos[t] : start + t;
       const M: MlaCache = caches ? caches[t] : L;
-      this.rmsnorm(M.lat, r, L.kvANorm, qDim, pos * lora, lora);
+      // the helpers read the caches in place, so they live in shared memory (a restored memory snapshot does not yet)
+      M.lat = toShared(M.lat); M.rot = toShared(M.rot);
+      this.rmsnorm(M.lat, r, L.kvANorm, qDim, pos[t] * lora, lora);
       if (this.ropeFreq) {
         // Rotate each pair (2i, 2i+1) of the rope part by pos * freq[i]: the same
         // dot products as Moonshot's de-interleave then rotate_half.
-        this.rotate(r, qDim + lora, pos);
-        for (let h = 0; h < H; h++) this.rotate(r, h * qHead + nope, pos);
+        this.rotate(r, qDim + lora, pos[t]);
+        for (let h = 0; h < H; h++) this.rotate(r, h * qHead + nope, pos[t]);
       }
-      M.rot.set(r.subarray(qDim + lora, qDim + lora + rope), pos * rope);
-      const o = new Float32Array(H * vh);
-      const qLat = new Float32Array(lora);
-      const ctx = new Float32Array(lora);
-      const scores = new Float32Array(pos + 1);
-      for (let h = 0; h < H; h++) {
-        // fold the key half of kv_b into the query: qLat = W_k^T q_nope
-        qLat.fill(0);
-        for (let d = 0; d < nope; d++) {
-          const qv = r[h * qHead + d];
-          const wr = (h * per + d) * lora;
-          for (let j = 0; j < lora; j++) qLat[j] += L.kvB[wr + j] * qv;
-        }
-        let max = -Infinity;
-        for (let p = 0; p <= pos; p++) {
-          let s = 0;
-          const lo = p * lora, ro = p * rope;
-          for (let j = 0; j < lora; j++) s += qLat[j] * M.lat[lo + j];
-          for (let j = 0; j < rope; j++) s += r[h * qHead + nope + j] * M.rot[ro + j];
-          s *= scale;
-          scores[p] = s;
-          if (s > max) max = s;
-        }
-        let sum = 0;
-        for (let p = 0; p <= pos; p++) { scores[p] = Math.exp(scores[p] - max); sum += scores[p]; }
-        ctx.fill(0);
-        for (let p = 0; p <= pos; p++) {
-          const w = scores[p] / sum, lo = p * lora;
-          for (let j = 0; j < lora; j++) ctx[j] += w * M.lat[lo + j];
-        }
-        // the value half of kv_b on the mixed latent
-        for (let d = 0; d < vh; d++) {
-          const wr = (h * per + nope + d) * lora;
-          let s = 0;
-          for (let j = 0; j < lora; j++) s += L.kvB[wr + j] * ctx[j];
-          o[h * vh + d] = s;
-        }
-      }
-      outs.push(o);
+      M.rot.set(r.subarray(qDim + lora, qDim + lora + rope), pos[t] * rope);
+      lats.push(M.lat); rots.push(M.rot);
     }
+    const outs = this.attention.mla({ H, nope, rope, vh, lora, kvB: L.kvB, pos, lat: lats, rot: rots, scale }, rows);
     outs.forEach((o, t) => this.quantizeRow(o, t, H * vh));
     this.mm(L.o, n);
     return this.outRows(L.o, n);
@@ -679,16 +629,10 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       if (!picks.has(e)) picks.set(e, []);
       picks.get(e)!.push([t, routed.weights[t][i]]);
     }));
-    // the islands this layer needs, read together before they run (as many at once as there are slots)
-    const all = [...picks];
-    for (let from = 0; from < all.length; from += this.slots.length) {
-      const part = all.slice(from, from + this.slots.length);
-      const held = this.islandsInto(l, part.map(([e]) => e));
-      part.forEach(([, who], k) => {
-        const isl = held[k];
-        const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
-        who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
-      });
+    for (const [e, who] of picks) {
+      const isl = this.island(l, e);
+      const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
+      who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
     }
     if (L.shared) {
       const res = this.swiglu(L.shared.gateUp, L.shared.down, normed);

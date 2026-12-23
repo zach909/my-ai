@@ -229,6 +229,29 @@ test("the small Kimi's runner gives the same scores as Moonshot's float forward 
   } finally { model.close(); }
 });
 
+test('attention spread over helper threads gives exactly the same numbers as on one thread (attention-pool.ts)', async () => {
+  const dir = path.join(work, 'q8');
+  const r = rng(11);
+  const long = Array.from({ length: 180 }, () => Math.floor(r() * 280));
+  const run = (threads) => {
+    process.env.NEUROCLAW_ATTENTION_THREADS = String(threads);
+    process.env.NEUROCLAW_ATTENTION_MIN_WORK = '1';
+    const m = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+    try {
+      const a = m.logitsAfter(long, 32), b = m.logitsAfter(long, 7);
+      const g = m.generate(long.slice(0, 120), { maxTokens: 6, temperature: 0 });
+      return { a, b, ids: g.ids ?? g.text, threads: m.attention.threads, stats: { ...m.attention.stats } };
+    } finally { m.close(); delete process.env.NEUROCLAW_ATTENTION_THREADS; delete process.env.NEUROCLAW_ATTENTION_MIN_WORK; }
+  };
+  const one = run(1), four = run(4);
+  assert.equal(one.threads, 1);
+  assert.equal(four.threads, 4);
+  assert.ok(four.stats.byHelpers > 0, `the helpers did some heads: ${JSON.stringify(four.stats)}`);
+  assert.deepEqual(Array.from(four.a), Array.from(one.a));
+  assert.deepEqual(Array.from(four.b), Array.from(one.b));
+  assert.deepEqual(four.ids, one.ids);
+});
+
 test('islands kept in ordinary memory give exactly the same numbers as islands read from their files', async () => {
   const dir = path.join(work, 'q8');
   const run = (ramMB) => {

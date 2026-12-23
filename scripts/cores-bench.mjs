@@ -56,4 +56,5 @@ console.log(`reply: ${JSON.stringify(g.text.trim())}`);
 console.log(`prompt ${prompt.length} pieces in ${(g.prefillMs / 1000).toFixed(1)} s, ${g.newTokens} reply pieces at ${(g.newTokens / Math.max(0.001, g.decodeMs / 1000)).toFixed(2)}/s`);
 console.log(`wall ${wall.toFixed(1)} s, CPU ${cpuS.toFixed(1)} s -> cores used ${(cpuS / wall).toFixed(2)} of ${model.threads}`);
 console.log(`islands: ${s.loads - before.loads} read (${s.fromRam - before.fromRam} from the RAM copy), ${s.hits - before.hits} already in a slot`);
+console.log(`peak memory ${(process.resourceUsage().maxRSS / 2 ** 20).toFixed(2)} GB`);
 model.close();
