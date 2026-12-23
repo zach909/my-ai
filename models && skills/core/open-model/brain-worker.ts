@@ -8,6 +8,8 @@
  *               { type: "chat-many", id, items: [{ id, turns, options }] }   several AIs' replies written together (batch-decode.ts);
  *                                                                    "text"/"done" come per item id, then "done" for id
  *               { type: "score", id, text }
+ *               { type: "predict-next", id, reply, options }         what the person says next, read on from the reply just written (core/bun-loop.ts);
+ *                                                                    null when that conversation is not the one held any more
  *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
  *               { type: "netskills", id }                          list them
  *               { type: "netskill-switch", id, name, enabled }
@@ -59,6 +61,8 @@ const pastDue = (id: number, deadline: number | undefined): boolean => {
 };
 let model: OpenModel | null = null;
 let modelDir = "";
+/** The reply the held conversation ends with, and how many pieces were held then ("predict-next" reads on from it). */
+let held: { reply: string; pieces: number } | null = null;
 
 function skillList() {
   return model ? (model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info, opened: s.opened ?? 0 })) : [];
@@ -88,12 +92,25 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       return;
     }
     if (!model) throw new Error("open model is not loaded");
+    // Anything that reads something else leaves another conversation held.
+    if (msg.type !== "predict-next" && msg.type !== "netskills") held = null;
     if (msg.type === "chat-many") {
       chatMany(msg.id!, msg.items as Array<{ id: number; turns: ChatTurn[]; options?: Record<string, unknown> }>);
       return;
     }
     if (msg.type === "chat") {
       chatOne(msg.id!, msg.turns as ChatTurn[], (msg.options ?? {}) as Record<string, unknown>);
+      return;
+    }
+    if (msg.type === "predict-next") {
+      const o = (msg.options ?? {}) as SampleOptions & { deadline?: number };
+      const mine = held !== null && held.reply !== "" && String(msg.reply ?? "").startsWith(held.reply) && model.heldPieces === held.pieces;
+      const r = !mine ? null : model.lookAhead({
+        maxTokens: o.maxTokens ?? 24, temperature: o.temperature ?? 0,
+        shouldStop: () => Atomics.load(cancel, 0) === msg.id || (typeof o.deadline === "number" && Date.now() > o.deadline),
+      });
+      // A guess cut off part way (the person wrote, or the time was up) is no guess.
+      parentPort!.postMessage({ type: "done", id: msg.id, result: r && { ...r, text: cleanReply(r.text) } });
       return;
     }
     if (msg.type === "score") {
@@ -218,8 +235,10 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
     // The person's time limit: the AI shrinks to keep to it (pace.ts) and the reply ends at it (shouldStop).
     deadlineAt: limitFor(id),
   });
-  parentPort!.postMessage({ type: "done", id, result: { ...result, text: finish(result.text) } });
-  if (remember) rememberAfterChat(turnsIn, finish(result.text));
+  const reply = finish(result.text);
+  held = remember && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
+  parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply } });
+  if (remember) rememberAfterChat(turnsIn, reply);
 }
 
 /**

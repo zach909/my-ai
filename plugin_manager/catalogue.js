@@ -424,7 +424,7 @@ export const CATALOGUE = [
       'models && skills/core/agent-organizer.ts', 'models && skills/core/agent-profile.ts',
       'models && skills/core/agent-workspace.ts', 'models && skills/core/ai-lane.ts',
       'models && skills/core/auto-continue.ts', 'models && skills/core/auto-route.ts',
-      'models && skills/core/bun-commands.ts', 'models && skills/core/coding-jobs.ts',
+      'models && skills/core/bun-commands.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/coding-jobs.ts',
       'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts',
       'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess.ts',
       'models && skills/core/run-clock.ts', 'models && skills/core/scheduler.ts',

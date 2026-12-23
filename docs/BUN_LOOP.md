@@ -1,0 +1,46 @@
+# The Bun command loop's folders
+
+The Zip Loop packs a turn into an archive with a folder for each kind of thing. The Bun command loop (the default,
+`models && skills/core/runtime.ts`) has the same folders now, as plain text files in memory
+(`models && skills/core/bun-loop.ts`). Nothing is packed and nothing goes to disk.
+
+## What happens for one message
+
+1. **`prompting-skills/`** The skills the page sent with the message, and up to 3 the person installed that fit it.
+2. **`net-skills/`** The net skills on Kimi that were awake while it wrote the reply.
+3. **`neurons/`, `effort/`, `questions/`, `memory/`** The dials, and remembered notes that may help.
+4. **`plugins/in/`, `plugins/out/`, `plugins/error/`** Every command the AI ran: what went in, and what came back.
+   `plugins/last/` holds the commands of the message before this one, so the AI knows what it did.
+5. **`prompt/prompt.txt`** What was asked.
+6. **`response/reply.md`** The reply.
+7. **`prediction/next-message.md`** Kimi's guess at what the person says next. When the next message comes,
+   `prediction/outcome.json` holds how close the guess was.
+
+The folders are what the model reads, not a copy made for show. `systemText()` and `askText()` build the instructions
+and the prompt from the files, so a plugin that changes a file changes what the model is told. With no installed skill
+and no commands last time, the model reads exactly what it read before the folders existed.
+
+## The guess
+
+After a reply to a person, the step `brain.predict` lets the model read on from the conversation it still holds, for at
+most 24 pieces and 60 seconds. This does not read the chat again. It goes ahead of the AI's own background thinking,
+which waits up to 1.5 seconds after a reply for it, and it stops the moment a message comes in. The conversation is put
+back exactly as it was, so the next reply is the same with or without it. A guess that was cut off is thrown away.
+`NEUROCLAW_PREDICT_NEXT=off` turns it off.
+
+## Where to see them
+
+- The three dots on a reply list the folders of that turn.
+- **Zip** on a reply downloads them, next to the reply, its formats and the prompts to send next.
+- `POST /api/chat/folders` with `{ "message", "response" }` gives `{ "files": [{ "path", "text" }] }`.
+
+A turn is found only by its exact message and reply, never as "the last one", so one chat's commands cannot show up in
+another. The last 16 turns are kept until the app closes. A reply keeps its own copy in the chat, without the guess once
+the turn is gone. The AI's own background thinking is not kept.
+
+## What it does not do
+
+- Kimi runs commands by itself only with `NEUROCLAW_AGENT_TOOLS=1`. Without it, `plugins/in` and `plugins/out` hold what
+  the app's own plugins ran for the message.
+- The built-in prompting skills are not put in: they describe steps of the agent's own loop, not something to tell a model.
+- With `NEUROCLAW_ZIP_LOOP=on` the Zip Loop packs its own archive and makes its own prediction, as before.

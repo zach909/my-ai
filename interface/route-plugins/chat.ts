@@ -21,8 +21,23 @@ import { sharedWakeHub } from '../workbench/wake-hooks.js';
 import { sourceSkillsFor } from '../sources.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
+import { BUN_FOLDERS, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
+import { cleanAppLines } from '../../models && skills/core/open-model/open-brain.js';
 import type { TurnMade } from '../runner.js';
 import type { ServerPlugin } from '../server-plugins.js';
+
+/** The Bun turn (core/bun-loop.ts) behind a reply the page shows, while it is still in memory. */
+const turnBehind = (message: unknown, response: unknown): BunTurn | null =>
+  typeof message === 'string' && typeof response === 'string' ? sharedBunLoop().find(plainText(message), cleanAppLines(response)) : null;
+/** The open model's guess at what comes after that reply, for the reply zip's prediction/ folder. */
+const guessBehind = (message: unknown, response: unknown): { predicted: string; source: 'model' } | null => {
+  const predicted = turnBehind(message, response)?.read(GUESS_FILE);
+  return predicted ? { predicted, source: 'model' } : null;
+};
+/** The folders the page keeps with a reply. What the page has already (the reply, the calls) or cannot have yet (the guess) is left out. */
+const keptFolders = (t: BunTurn): Array<{ path: string; text: string }> => t.files()
+  .filter(f => ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction].some(d => f.path.startsWith(d)))
+  .slice(0, 24).map(f => ({ path: f.path, text: f.text.slice(0, 1000) }));
 
 export const chatRoutes: ServerPlugin = {
   id: 'chat-routes',
@@ -125,6 +140,8 @@ export const chatRoutes: ServerPlugin = {
           let autoRoute: RouteSummary | undefined;
           // Who really wrote the reply and what ran for it (runner.ts whoMade).
           let made: TurnMade | undefined;
+          // The folders of the turn (core/bun-loop.ts): skills, commands in and out, the prompt, the reply.
+          let folders: BunTurn | undefined;
           // The system's own turn details are kept from turn to turn: only new ones belong to this reply.
           let detailsBefore: unknown;
           try { detailsBefore = (await (await import('../../src/index.js')).getNeuroclawSystem()).lastTurnDetails; } catch { /* no details then */ }
@@ -141,7 +158,7 @@ export const chatRoutes: ServerPlugin = {
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}) }));
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}) }));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             throw err;
@@ -163,6 +180,7 @@ export const chatRoutes: ServerPlugin = {
             const base = (details && typeof details === 'object' ? details : {}) as { toolCalls?: unknown[] };
             details = { ...base, madeBy: { writer: made.writer, model: made.model }, toolCalls: [...(Array.isArray(base.toolCalls) ? base.toolCalls : []), ...made.calls] };
           }
+          if (folders) details = { ...(details && typeof details === 'object' ? details as object : {}), folders: keptFolders(folders) };
           // The routing decision rides in the same panel as the rest of "how this answer was built".
           if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
           // Which agents did what, for the same panel.
@@ -243,18 +261,33 @@ export const chatRoutes: ServerPlugin = {
         return true;
       },
     },
+    // POST /api/chat/folders — the folders behind one reply (core/bun-loop.ts), with the guess at the next message once
+    // it is made and its score once that message came: { message, response } -> { files: [{ path, text }] }. Found only by
+    // the exact message and reply, so it answers nobody who does not have both. Empty when the turn is no longer kept.
+    {
+      match: (pathname, method) => pathname === '/api/chat/folders' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; response?: unknown } | null;
+          server.sendJson(res, { files: turnBehind(body?.message, body?.response)?.files() ?? [] });
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
     // POST /api/chat/bundle — one reply as a zip: response/, plugins/ and prompts/ (see interface/response-bundle.ts).
     // Takes what the page already has ({ message?, response, details? }); it runs nothing and asks the mesh nothing.
     {
       match: (pathname, method) => pathname === '/api/chat/bundle' && method === 'POST',
       handle: async ({ server, req, res }) => {
         try {
-          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; prediction?: unknown; actualNext?: unknown } | null;
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; asked?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; prediction?: unknown; actualNext?: unknown } | null;
           if (!body || typeof body.response !== 'string' || !body.response) {
             server.sendJson(res, { error: 'Send { "response": "<what the agent said>" }.' }, 400);
             return true;
           }
-          const zip = buildResponseBundle({ message: body.message, response: body.response, details: body.details, definitions: body.definitions, edits: body.edits, prediction: body.prediction ?? (typeof body.actualNext === 'string' && body.actualNext.trim() ? null : await server.currentNextMessageGuess()), actualNext: body.actualNext });
+          const zip = buildResponseBundle({ message: body.message, response: body.response, details: body.details, definitions: body.definitions, edits: body.edits, prediction: body.prediction ?? guessBehind(body.asked ?? body.message, body.response) ?? (typeof body.actualNext === 'string' && body.actualNext.trim() ? null : await server.currentNextMessageGuess()), actualNext: body.actualNext });
           server.setSecurityHeaders(res);
           res.writeHead(200, {
             'Content-Type': 'application/zip',

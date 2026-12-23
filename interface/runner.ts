@@ -14,8 +14,10 @@ import { loopLearner } from "./workbench/learnables.js";
 import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
-import { openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
+import { cleanAppLines, openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
 import { pluginOf, setToolZipRedactor } from "../models && skills/core/tool-zip.js";
+import { REPLY_FILE, inTurn, sharedBunLoop, type BunTurn } from "../models && skills/core/bun-loop.js";
+import { personWaiting } from "../models && skills/core/ai-lane.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
 import { redactSecrets } from "./workbench/passwords.js";
@@ -53,6 +55,8 @@ export interface EngineTurn {
   onSplit?: (r: SplitResult) => void;
   /** Called with who really wrote the reply and which plugins and tools ran for it. */
   onMade?: (made: TurnMade) => void;
+  /** Called with the turn's folders (core/bun-loop.ts) once the reply is in them. */
+  onFolders?: (turn: BunTurn) => void;
 }
 
 /** One plugin or tool that really ran for a reply: what went in and what came out, cut to MADE_TEXT_CHARS, saved passwords blanked. */
@@ -172,7 +176,8 @@ export class NeuroclawRunner extends EventEmitter {
    */
   async generateText(prompt: string): Promise<string> {
     if (!this.running) await this.start();
-    return this.llm.generate(prompt, {});
+    // Its own thinking: folders of its own, forgotten when it is done, so nothing of it lands in a person's turn.
+    return inTurn(sharedBunLoop().open(false), () => this.llm.generate(prompt, {}));
   }
 
   async generate(
@@ -201,16 +206,22 @@ export class NeuroclawRunner extends EventEmitter {
     const turnOpts = opts?.onMade ? { ...opts, onSplit: (r: SplitResult) => { split = r; opts.onSplit?.(r); } } : opts;
     // Every step from here on is a loop plugin (interface/runner-plugins.ts): listen, THORNS, tool plugins, auto
     // route, chooser, brain, remember. `this.plugins` lists them, turns them on and off, and takes new ones.
-    const turn = await this.plugins.run({
+    // The whole turn runs in its own folders (core/bun-loop.ts): every command a step runs is written into them.
+    const folders = sharedBunLoop().open(personWaiting());
+    folders.asked = request;
+    folders.fill({ prompt: request, promptingSkills });
+    const turn = await inTurn(folders, () => this.plugins.run({
       prompt, request, parts,
       memoryContext, promptingSkills, neurons, effort, questions, autoCall, opts: turnOpts,
       sendPrompt: parts ? request : prompt,
       sendEffort: effort,
       sendQuestions: questions,
       remember: true,
-    });
+    }));
     this.lastTrace = turn.trace;
     if (turn.answer === null) throw new Error('No runner plugin answered (runner.brain always does; was it replaced by one that does not?).');
+    folders.write(REPLY_FILE, cleanAppLines(turn.answer));
+    opts?.onFolders?.(folders);
     opts?.onMade?.(this.whoMade(turn.answeredBy, turn.answer, request, split));
     return turn.answer;
   }

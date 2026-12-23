@@ -14,6 +14,7 @@
 
 import { sharedRunClock } from "./run-clock.js";
 import { think } from "./thinking-stream.js";
+import { FILE_CHARS, currentTurn } from "./bun-loop.js";
 
 export interface BunCommand {
   /** Where the command belongs: "agent" for the harness's own tools, a plugin, or mcp-<server>. */
@@ -56,10 +57,10 @@ function strip(x: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, y]) => [k, SECRET_KEY.test(k) ? "[left out]" : strip(y, depth + 1)]));
 }
 
-function asText(v: unknown): string {
+function asText(v: unknown, max = COMMAND_CHARS): string {
   let s: string;
   try { s = typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(strip(v)); } catch { s = String(v); }
-  return redactor(s ?? "").slice(0, COMMAND_CHARS);
+  return redactor(s ?? "").slice(0, max);
 }
 
 /** A value as it would be typed in code: bare keys, and text with line breaks as a backtick block. */
@@ -155,6 +156,8 @@ export class BunCommandLog {
       seq: ++this.lastSeq,
     };
     this.items.push(entry);
+    // The turn it belongs to keeps it in its folders: plugins/in and plugins/out (bun-loop.ts).
+    if (this === shared) currentTurn()?.command({ plugin: entry.plugin, command: entry.command, input: asText(c.input, FILE_CHARS), output: asText(c.output, FILE_CHARS), ok: entry.ok });
     if (this === shared) think({ kind: "command", source: "bun-commands", title: `${entry.plugin}/${entry.command} -> ${entry.ok ? "ok" : "failed"}${entry.ms !== null ? ` (${entry.ms} ms)` : ""}`, detail: entry.output ? `in: ${entry.input}\nout: ${entry.output}` : entry.input, data: { state: entry.ok ? "ok" : "failed", ms: entry.ms } });
     if (this.items.length > MAX_COMMANDS) this.items = this.items.slice(-MAX_COMMANDS);
     return entry;

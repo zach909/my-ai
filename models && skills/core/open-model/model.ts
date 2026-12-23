@@ -738,6 +738,18 @@ export class OpenModel implements BatchModel<OpenSequence> {
     return generateMany(this, prompts, options, sample);
   }
 
+  /** How many pieces of conversation are held now (changes when anything else is read). */
+  get heldPieces(): number { return this.cached.length; }
+
+  /** What the person says next, read on from the conversation held right after a reply (kimi-model.ts lookAhead). */
+  lookAhead(o: SampleOptions = {}): GenerateResult | null {
+    const start = this.pieces.idOf("<|im_start|>"), end = this.pieces.idOf("<|im_end|>"), cached = this.cached.slice();
+    if (!cached.length || start < 0 || end < 0) return null;
+    const next = [...cached, end, ...this.pieces.encode("\n"), start, ...this.pieces.encode("user\n")];
+    if (next.length + (o.maxTokens ?? 512) > this.maxContext) return null;
+    try { return this.generate(next, o); } finally { this.cached = cached; }
+  }
+
   /** Continue from the piece ids `prompt` until an end marker, the length limit or shouldStop(). */
   generate(prompt: number[], o: SampleOptions = {}): GenerateResult {
     const maxTokens = o.maxTokens ?? 512;
