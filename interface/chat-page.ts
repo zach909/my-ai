@@ -357,7 +357,10 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
   #compact-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
   #compact-btn:active { transform: translateY(0) scale(0.95); }
   #input-area.compact #neurons-wrap, #input-area.compact #questions-wrap, #input-area.compact #persistence-wrap, #input-area.compact #route-wrap { display: none; }
-  #neurons-wrap, #questions-wrap, #persistence-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
+  #neurons-wrap, #questions-wrap, #persistence-wrap, #limit-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
+  #time-limit, .nc-limit-edit { width: 6.5em; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; }
+  #time-limit.bad { border-color: #c0392b; }
+  #input-area.compact #limit-wrap { display: none; }
   #neurons, #questions, #persistence { width: 96px; accent-color: #b6b6b6; }
   #neurons-out, #questions-out, #persistence-out { min-width: 2.2em; opacity: 0.8; }
   @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
@@ -530,8 +533,8 @@ ${HARNESS_BAR_HTML}
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
-  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap route-wrap" aria-expanded="true">Hide options</button>
-  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts, and how fast it must answer. Low asks more questions. High assumes. Very high does it both ways. Below 50 the running AI shrinks to reply faster; the answer's details show the response time.">
+  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap limit-wrap route-wrap" aria-expanded="true">Hide options</button>
+  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. It does not change how fast it answers: that is the time box beside it.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
     <output id="neurons-out" for="neurons">50</output>
@@ -545,6 +548,10 @@ ${HARNESS_BAR_HTML}
     <span class="nc-dim">Persistence</span>
     <input type="range" id="persistence" min="0" max="100" step="5" value="50" aria-label="Persistence, how long the AI keeps at a task, 0 to 100" aria-valuetext="50, steady">
     <output id="persistence-out" for="persistence">50</output>
+  </label>
+  <label id="limit-wrap" for="time-limit" title="Answer within: the time shown is how long it is guessed to take. Type your own (30s, 2m, 1h) and it must answer in that time: it runs as much of itself as fits and stops at the limit. Empty = no limit. You can also change it while it answers by clicking its timer.">
+    <span class="nc-dim">Answer in</span>
+    <input type="text" id="time-limit" size="6" autocomplete="off" spellcheck="false" placeholder="no limit" aria-label="Time limit for the answer, for example 30s or 2m. Empty for no limit.">
   </label>
   ${HARNESS_DIALS_HTML}
   <span id="route-wrap" role="group" aria-label="How the AI picks effort and processor">
@@ -567,7 +574,7 @@ ${HARNESS_BAR_HTML}
   const input = document.getElementById('input');
   const sendBtn = document.getElementById('send-btn');
   // Neurons: how confident the AI acts (0-100), its own input beside the message. Kept in this browser only.
-  // Below 50 it is also a response time: the running AI shrinks (fewer islands a piece) to keep to it (core/open-model/pace.ts).
+  // It does not change speed (Zach, Dec 23): time is the "Answer in" box (core/open-model/pace.ts).
 ${PACE_CLIENT_JS}
   const neuronsEl = document.getElementById('neurons');
   const neuronsOut = document.getElementById('neurons-out');
@@ -576,13 +583,38 @@ ${PACE_CLIENT_JS}
     const v = Number(neuronsEl.value);
     const w = NEURONS_WORDS.find(function (x) { return v >= x[0]; })[1];
     neuronsOut.textContent = String(v);
-    const speed = ncPaceWords(ncPaceTarget(v, false));
-    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w + ', ' + speed);
-    neuronsEl.title = 'Neurons ' + v + ': ' + w + '. Speed: ' + speed + (v < 50 ? ' (the AI shrinks as much as that needs)' : '') + '.';
+    neuronsEl.setAttribute('aria-valuetext', v + ', ' + w);
+    neuronsEl.title = 'Neurons ' + v + ': ' + w + '.';
   }
   try { const saved = localStorage.getItem('nc-neurons'); if (saved !== null && saved !== '') neuronsEl.value = saved; } catch (e) { /* storage may be blocked */ }
   showNeurons();
   neuronsEl.addEventListener('input', function () { showNeurons(); try { localStorage.setItem('nc-neurons', neuronsEl.value); } catch (e) { /* not saved */ } });
+  // Answer in: the time limit (core/open-model/pace.ts). Empty, it shows the guessed time (the run clock's guess
+  // for a chat turn, GET /api/run-clock?kind=chat&next=1); typed, the AI must answer in that time. Kept in this browser.
+  const limitEl = document.getElementById('time-limit');
+  function limitMs() {
+    const t = limitEl.value.trim();
+    if (!t) return null;
+    const ms = ncReadTime(t);
+    return ms !== null && ms >= 1000 ? ms : null;
+  }
+  function showLimit() {
+    const t = limitEl.value.trim(), ms = limitMs();
+    limitEl.classList.toggle('bad', !!t && ms === null);
+    limitEl.title = !t ? 'No limit. ' + (limitEl.placeholder.charAt(0) === '~' ? 'Guessed time: ' + limitEl.placeholder.slice(1) + '. ' : '') + 'Type a time (30s, 2m, 1h) and it must answer in it.'
+      : ms === null ? 'Not a time it can read. Try 30s, 2m, 1h 30m or 1:30 (1 second at least).'
+      : 'It must answer within ' + ncSpanWords(ms) + ': it runs as much of itself as fits, and stops at the limit.';
+  }
+  function guessLimit() {
+    fetch('/api/run-clock?kind=chat&next=1').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (d && d.next && d.next.basis === 'history' && d.next.remainingMs > 0) limitEl.placeholder = '~' + ncSpan(d.next.remainingMs, 'minutes');
+      showLimit();
+    }).catch(function () {});
+  }
+  try { const savedLimit = localStorage.getItem('nc-time-limit'); if (savedLimit) limitEl.value = savedLimit; } catch (e) { /* storage may be blocked */ }
+  showLimit(); guessLimit();
+  limitEl.addEventListener('input', function () { showLimit(); try { localStorage.setItem('nc-time-limit', limitEl.value.trim()); } catch (e) { /* not saved */ } });
+  limitEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); input.focus(); } });
   // Questions: how often the AI asks when it is not sure (0-100), its own input beside the message. Kept in this browser only.
   const questionsEl = document.getElementById('questions');
   const questionsOut = document.getElementById('questions-out');
@@ -753,10 +785,10 @@ ${PACE_CLIENT_JS}
     if (d.zipBytes) row(dl, 'zip loop', d.zipBytes + ' archive bytes through the bit neurons');
     if (d.ms !== undefined) row(dl, 'took', d.ms + ' ms');
     if (d.pace) {
-      // The Neurons dial as response time (core/open-model/pace.ts): what was asked and what it measured.
+      // The answer's time limit (core/open-model/pace.ts): what was asked and what it measured.
       const p = d.pace, sec = function (ms) { return ms >= 10000 ? Math.round(ms / 1000) + ' s' : (ms / 1000).toFixed(1) + ' s'; };
       row(dl, 'response time', sec(p.totalMs) + ' in all, first word after ' + sec(p.firstPieceMs) + ', ' + p.wordsPerSecond + ' words/s');
-      row(dl, 'asked for', ncPaceWords(p.targetMs));
+      row(dl, 'asked for', p.limitMs !== null && p.limitMs !== undefined ? 'an answer within ' + sec(p.limitMs) + (p.cutAtLimit ? ' (it stopped at the limit)' : ' (kept)') : ncPaceWords(p.targetMs));
       row(dl, 'AI size', p.canShrink ? p.islandsAvg + ' of ' + p.islandsFull + ' islands a piece' : 'whole (this model has no islands to leave out)');
     }
     if (dl.children.length) box.appendChild(dl);
@@ -1351,7 +1383,8 @@ ${PACE_CLIENT_JS}
     const started = Date.now();
     // The run clock (ncRunTimer, chat-kit.ts): the time so far, rolling up from seconds to minutes, hours, days, weeks
     // and months, and a guess of how much longer this turn will take (GET /api/run-clock).
-    const secs = ncRunTimer(started, { kind: 'chat' });
+    // A click on it changes the answer's time limit while it writes (POST /api/time-limit).
+    const secs = ncRunTimer(started, { kind: 'chat', editable: true });
     secs.classList.add('nc-think-time');
     div.appendChild(secs);
     thinkTimer = 0;
@@ -1453,6 +1486,8 @@ ${PACE_CLIENT_JS}
           effort: window.ncHarness && ncHarness.effort() !== undefined ? ncHarness.effort() : routeAutoEl.checked ? undefined : Number(persistenceEl.value),
           auto: routeAutoEl.checked,
           instant: routeInstantEl.checked,
+          // The time limit: it must answer in this many ms, counted from now (empty = none).
+          timeLimitMs: limitMs() || undefined,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
@@ -1463,6 +1498,7 @@ ${PACE_CLIENT_JS}
       });
       const data = await res.json();
       removeThinking();
+      guessLimit(); // the guess learns from this turn
       if (attachments) ncUploads.clear();
       if (data.response) {
         setReceipt(userEntry, 'read');

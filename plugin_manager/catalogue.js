@@ -563,7 +563,7 @@ export const CATALOGUE = [
     id: 'training',
     what: 'Curricula and trainers.',
     files: [
-      'training/*', 'training_data/*',
+      'daily-improvement/*', 'training/*', 'training_data/*',
     ],
   },
   {
