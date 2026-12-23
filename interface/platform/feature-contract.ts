@@ -79,6 +79,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/forever-guess.test.mjs')],
   },
   {
+    id: 'task-net', title: 'Tasks from what you say', description: 'The prompt optimizer as a small network that runs by itself in the background, like the always-on mapper. Once your chats are quiet it reads what you said, finds the jobs left open ("I still need to find out which bike to get"), writes each as a clear prompt and puts it on the AI\'s task list with Accept / Not now. Your answers teach it. At most 6 tasks a day and 3 waiting; incognito, hidden and locked chats are never read. On by default: the switch is in the quiet dot\'s panel, or NEUROCLAW_TASK_NET=0.',
+    implementation: ['models && skills/core/task-net.ts', 'models && skills/core/task-net-data.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/autonomy.ts', 'interface/harness-ui.ts', 'interface/boot-plugins.ts', 'interface/route-plugins/autonomy.ts'],
+    routes: ['GET /api/autonomy', 'POST /api/autonomy'],
+    needs: ENGINE, tests: [n('test/platform/task-net.test.mjs')],
+  },
+  {
     id: 'agent-autonomy', title: 'Ideas, texting and autonomy', description: 'The harness beyond answering: KOS tools (apps, AI OS layers, Agent Bridge plans, read-only kos commands); texting (the AI reacts, replies to a message, sends more than one message); Ideas (three things you might say next, tap to use, thumbs feed the watcher); an agenda the AI keeps for itself with chained follow-up tasks; a small watcher network that scores what happens (and the calendar and unread mail) against what you want; invisible triggers planted in the always-on mapper; three levels (ask, auto check by the security model, full control); a stop switch; an audit log behind a quiet dot (Ctrl+Alt+L) with a daily digest; behaviour profiles (work, chill) by time or app; and snapshots that grow a recent memory into the open model\'s weights. Autonomy is off by default: NEUROCLAW_AUTONOMY=1.',
     implementation: ['interface/workbench/kos-tools.ts', 'interface/workbench/chat-tools.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/dial-profiles.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'interface/route-plugins/autonomy.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/harness-tuning.ts', 'models && skills/core/open-model/open-brain.ts'],
     routes: ['POST /api/chat/ideas', 'GET /api/autonomy', 'POST /api/autonomy', 'GET /api/dials/profiles', 'POST /api/dials/profiles'],
