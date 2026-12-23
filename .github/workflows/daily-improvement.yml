@@ -1,20 +1,25 @@
-name: Daily improvement
+name: Improvement every 6 hours
 
-# One real improvement a day (Zach, Dec 23: "one improvement per day on GitHub").
+# One real improvement every 6 hours (Zach, Dec 23: "one improvement per day on GitHub",
+# then "make one improvement per 6 hours").
 # Gets the real Kimi (Moonlight 16B) from this repo's release the way the app does,
-# puts back every skill earlier days kept, and lets Kimi learn one wiki page as a
+# puts back every skill earlier runs kept, and lets Kimi learn one wiki page as a
 # new net skill (scripts/daily-improve.mjs). The skill is kept only if it beats Kimi
 # without it on paragraphs it never trained on, by more than twice the standard
-# error, and the checked questions do not get worse. The bar is never lowered: a day
-# without a win posts "no improvement today" with the scores.
+# error, and the checked questions do not get worse. The bar is never lowered: a run
+# without a win posts "no improvement" with the scores.
 #
-# Kept: the skill (numbers only) and the report go on branch daily/<date>, onto
-# beta, and into a pull request to main that a person merges. Never pushed to main.
-# Every day's report is also a comment on the "Daily improvement log" issue.
+# Each run has a slot: its UTC date and 6-hour block (2026-12-24T06). Kept: the skill
+# (numbers only) and the report go on branch daily/<slot>, onto beta, and into a pull
+# request to main that a person merges. Never pushed to main. Every run's report is
+# also a comment on the "Daily improvement log" issue.
 #
-# The first run is watched: a push to claude/daily-improvement-run (or by hand). The daily
-# schedule is added once that run has been looked at.
+# The first watched run (Dec 23) took 45 minutes in all and kept a skill. Runs never
+# overlap (concurrency below). GitHub runs a schedule only from main, so it starts
+# once this file is merged there.
 on:
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       hours:
