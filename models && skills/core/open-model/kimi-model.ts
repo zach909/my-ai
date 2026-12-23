@@ -37,6 +37,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MAX_LOADS, MatmulPool } from "./pool.js";
+import { AttentionPool, attentionThreads, sharedFloats, toShared } from "./attention-pool.js";
 import { slotCacheFits, slotParts, slotSize } from "./island-loader.js";
 import { matrixShape, readMatrixInto, readVector } from "./text-weights.js";
 import { sample, type GenerateResult, type SampleOptions } from "./model.js";
@@ -185,6 +186,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   private readonly dir: string;
   private readonly kernel: Kernel;
   private readonly pool: MatmulPool;
+  /** MLA attention's own threads (attention-pool.ts): the heads of every piece, spread over the cores. */
+  readonly attention: AttentionPool;
   private readonly I8: Int8Array;
   private readonly F: Float32Array;
   private readonly layers: Layer[] = [];
@@ -325,6 +328,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     this.F = new Float32Array(this.kernel.memory.buffer);
     this.pool = new MatmulPool(this.kernel.memory, shared && this.kernel.kind !== "javascript", threads, this.kernel.kind, { dir, ffn: c.expertFfn, cols: c.dim });
     this.threads = this.pool.threads;
+    this.attention = new AttentionPool(c.kdaLayers.size < c.layers ? attentionThreads(this.threads) : 1);
 
     const into = (m: Mat, name: string, rowOffset = 0) => {
       const [rows, cols] = matrixShape(dir, name);
@@ -364,7 +368,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
         const r = into(a.inProj, `${b}self_attn.q_proj.weight`, 0);
         into(a.inProj, `${b}self_attn.kv_a_proj_with_mqa.weight`, r);
         into(a.o, `${b}self_attn.o_proj.weight`);
-        attn = { kind: "mla", inProj: a.inProj, o: a.o, kvANorm: vec(`${b}self_attn.kv_a_layernorm.weight`), kvB: floats(`${b}self_attn.kv_b_proj.weight`), lat: new Float32Array(0), rot: new Float32Array(0) };
+        attn = { kind: "mla", inProj: a.inProj, o: a.o, kvANorm: vec(`${b}self_attn.kv_a_layernorm.weight`), kvB: toShared(floats(`${b}self_attn.kv_b_proj.weight`)), lat: new Float32Array(0), rot: new Float32Array(0) };
       }
       let dense: Layer["dense"] = null, shared: Layer["shared"] = null, router: Float32Array | null = null, routerBias: Float32Array | null = null;
       if (p.dense) {
@@ -395,7 +399,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
-  close(): void { this.pool.close(); }
+  close(): void { this.pool.close(); this.attention.close(); }
   get memoryBytes(): number { return this.kernel.memory.buffer.byteLength; }
 
   /** A conversation in Kimi Linear's turn format, ready for the reply. */
@@ -543,8 +547,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const c = this.config;
     if (L.lat.length >= upTo * c.kvLora) return;
     const size = Math.min(this.maxContext, Math.max(upTo, 256, (L.lat.length / c.kvLora) * 2));
-    const lat = new Float32Array(size * c.kvLora); lat.set(L.lat);
-    const rot = new Float32Array(size * c.qkRope); rot.set(L.rot);
+    const lat = sharedFloats(size * c.kvLora); lat.set(L.lat);
+    const rot = sharedFloats(size * c.qkRope); rot.set(L.rot);
     L.lat = lat; L.rot = rot;
   }
 
@@ -648,58 +652,27 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     this.mm(L.inProj, n);
     const rows = this.outRows(L.inProj, n);
     const scale = 1 / Math.sqrt(qHead);
-    const outs: Float32Array[] = [];
-    const per = nope + vh; // kv_b rows per head: key half then value half
+    // First every piece's own latent and rope key go into its cache (they depend only on its own inProj output), then
+    // the heads, which only read positions up to their own piece: the same numbers as doing piece by piece, but now
+    // all (piece, head) pairs can be worked out at once, on every core (attention-pool.ts).
+    const pos = new Int32Array(n), lats: Float32Array[] = [], rots: Float32Array[] = [];
     for (let t = 0; t < n; t++) {
-      const r = rows[t], pos = rowPos ? rowPos[t] : start + t;
+      const r = rows[t];
+      pos[t] = rowPos ? rowPos[t] : start + t;
       const M: MlaCache = caches ? caches[t] : L;
-      this.rmsnorm(M.lat, r, L.kvANorm, qDim, pos * lora, lora);
+      // the helpers read the caches in place, so they live in shared memory (a restored memory snapshot does not yet)
+      M.lat = toShared(M.lat); M.rot = toShared(M.rot);
+      this.rmsnorm(M.lat, r, L.kvANorm, qDim, pos[t] * lora, lora);
       if (this.ropeFreq) {
         // Rotate each pair (2i, 2i+1) of the rope part by pos * freq[i]: the same
         // dot products as Moonshot's de-interleave then rotate_half.
-        this.rotate(r, qDim + lora, pos);
-        for (let h = 0; h < H; h++) this.rotate(r, h * qHead + nope, pos);
+        this.rotate(r, qDim + lora, pos[t]);
+        for (let h = 0; h < H; h++) this.rotate(r, h * qHead + nope, pos[t]);
       }
-      M.rot.set(r.subarray(qDim + lora, qDim + lora + rope), pos * rope);
-      const o = new Float32Array(H * vh);
-      const qLat = new Float32Array(lora);
-      const ctx = new Float32Array(lora);
-      const scores = new Float32Array(pos + 1);
-      for (let h = 0; h < H; h++) {
-        // fold the key half of kv_b into the query: qLat = W_k^T q_nope
-        qLat.fill(0);
-        for (let d = 0; d < nope; d++) {
-          const qv = r[h * qHead + d];
-          const wr = (h * per + d) * lora;
-          for (let j = 0; j < lora; j++) qLat[j] += L.kvB[wr + j] * qv;
-        }
-        let max = -Infinity;
-        for (let p = 0; p <= pos; p++) {
-          let s = 0;
-          const lo = p * lora, ro = p * rope;
-          for (let j = 0; j < lora; j++) s += qLat[j] * M.lat[lo + j];
-          for (let j = 0; j < rope; j++) s += r[h * qHead + nope + j] * M.rot[ro + j];
-          s *= scale;
-          scores[p] = s;
-          if (s > max) max = s;
-        }
-        let sum = 0;
-        for (let p = 0; p <= pos; p++) { scores[p] = Math.exp(scores[p] - max); sum += scores[p]; }
-        ctx.fill(0);
-        for (let p = 0; p <= pos; p++) {
-          const w = scores[p] / sum, lo = p * lora;
-          for (let j = 0; j < lora; j++) ctx[j] += w * M.lat[lo + j];
-        }
-        // the value half of kv_b on the mixed latent
-        for (let d = 0; d < vh; d++) {
-          const wr = (h * per + nope + d) * lora;
-          let s = 0;
-          for (let j = 0; j < lora; j++) s += L.kvB[wr + j] * ctx[j];
-          o[h * vh + d] = s;
-        }
-      }
-      outs.push(o);
+      M.rot.set(r.subarray(qDim + lora, qDim + lora + rope), pos[t] * rope);
+      lats.push(M.lat); rots.push(M.rot);
     }
+    const outs = this.attention.mla({ H, nope, rope, vh, lora, kvB: L.kvB, pos, lat: lats, rot: rots, scale }, rows);
     outs.forEach((o, t) => this.quantizeRow(o, t, H * vh));
     this.mm(L.o, n);
     return this.outRows(L.o, n);
