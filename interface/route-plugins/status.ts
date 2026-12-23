@@ -107,7 +107,27 @@ export const statusRoutes: ServerPlugin = {
         const runs = sharedRunClock().running(now)
           .filter((r) => (!since || r.startedAt >= since - 2000) && (!kind || r.kind === kind))
           .map((r) => ({ ...r, elapsed: formatSpan(r.elapsedMs), left: formatSpan(r.guess.remainingMs, { round: 'minutes' }) }));
-        server.sendJson(res, { now, runs, past: sharedRunClock().past().length });
+        // The time limit the person gave the chat reply being written (pace.ts), which they may change (POST /api/time-limit).
+        const limitAt = openBrain().timeLimitNow();
+        const limitLeftMs = limitAt === null ? null : Math.max(0, limitAt - now);
+        // ?next=1: the guess for a run of that kind not started yet, the time shown before sending (the person may type their own).
+        const { estimateRemaining } = await import('../../models && skills/core/run-clock.js');
+        const next = parsedUrl.searchParams.get('next') && kind ? estimateRemaining(sharedRunClock().past(), { kind, elapsedMs: 0 }, now) : undefined;
+        server.sendJson(res, { now, runs, past: sharedRunClock().past().length, limitLeftMs, ...(next ? { next } : {}) });
+        return true;
+      },
+    },
+    // POST /api/time-limit {ms} — change the time limit of the reply being written now ({ms: null} takes it away).
+    // The AI shrinks or grows at its next piece to answer by then, and the reply ends at it (core/open-model/pace.ts).
+    {
+      match: (pathname, method) => pathname === '/api/time-limit' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        const { parseTimeLimit } = await import('../../models && skills/core/open-model/pace.js');
+        const body = await server.parseBody(req, 4096).catch(() => null) as { ms?: unknown } | null;
+        const ms = body?.ms === null ? null : parseTimeLimit(body?.ms);
+        if (body?.ms !== null && ms === null) { server.sendJson(res, { error: 'ms must be a time in milliseconds (1 s to 1 day), or null for no limit' }, 400); return true; }
+        const ok = openBrain().setTimeLimit(ms === null ? null : Date.now() + ms);
+        server.sendJson(res, ok ? { ok, limitLeftMs: ms } : { ok, error: 'no reply is being written right now' }, ok ? 200 : 409);
         return true;
       },
     },
