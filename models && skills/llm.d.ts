@@ -29,6 +29,8 @@ export interface GenerateOptions {
     temperature: number;
     /** Relevant prior conversation turns to ground the response in (Section 7). */
     memoryContext: string[];
+    /** What the open model has (its live plugins, core/open-model/self-knowledge.ts), told to it in its system prompt. */
+    about: string;
     /** Extra rules for the open model's system prompt (a workbench turn's agent rules and project instructions). */
     system: string;
     /**

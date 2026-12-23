@@ -499,6 +499,9 @@ export class NeuroclawLLM {
             "You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing.",
             "Answer in plain text unless the person asks for code or a format.",
         ];
+        // What it has: its live plugins and how they run (core/open-model/self-knowledge.ts, made by the runner's brain step).
+        if (typeof options.about === "string" && options.about.trim())
+            system.push(options.about.trim());
         // A workbench turn (the terminal interface) sends its agent's rules and the project's instructions here, as
         // rules, instead of pasted in front of the question where the model took them for the question itself.
         if (typeof options.system === "string" && options.system.trim())
