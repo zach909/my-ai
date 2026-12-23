@@ -32,9 +32,9 @@ legal tunes without trying them, build the i-th one from its number, and visit a
 order (a Feistel permutation, cycle-walked into range):
 
 ```bash
-npm run train:echo -- tunes --domain music --level 1 --shuffle --seed 7 --limit 10   # 3,895 legal tunes, random order, no repeats
-npm run train:echo -- tunes --domain art --level 2                                    # all 36, in order
-npm run train:echo -- samples --domain chips --task label --level 1 --count 3         # JSON lines, bytes in hex
+bun run train:echo tunes --domain music --level 1 --shuffle --seed 7 --limit 10   # 3,895 legal tunes, random order, no repeats
+bun run train:echo tunes --domain art --level 2                                    # all 36, in order
+bun run train:echo samples --domain chips --task label --level 1 --count 3         # JSON lines, bytes in hex
 ```
 
 The dice (`walk.random`) pick uniformly among legal tunes; `walk.shuffled` guarantees coverage. Small levels can be
@@ -103,4 +103,4 @@ nothing blocks the builder's other training until this layer passes.
 | `neuron-loop.mjs` | a ring of neurons with one-hot feedback |
 | `run.mjs` | command line: `plan`, `tunes`, `samples` |
 
-Tests: `node --test test/training/echo.test.mjs` (also part of `npm run test:training`).
+Tests: `node --test test/training/echo.test.mjs` (also part of `bun run test:training`).

@@ -37,7 +37,7 @@
  *           float16 step and float16 minimum per 32: value = min + code*step.
  * mx4g32, q4g32 and q2g64 are turned into q8g32 when loaded (readMatrixFileInto).
  */
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { GROUP } from "./kernel.js";
 import { readGguf, readTensorF32, elementCount, type GgufFile } from "./gguf.js";
@@ -311,12 +311,23 @@ export function readIsland(dir: string): IslandInfo {
 }
 
 /** The header of a tensor file plus where its values start. */
-function parseHeader(buf: Buffer): { header: Record<string, string>; valuesAt: number } {
+/**
+ * With `ranges`, a header line whose key is listed there is not turned into a string: its value's byte range
+ * goes in ranges instead (the scales line of an island file is half a megabyte, read again every time the island is).
+ */
+function parseHeader(buf: Buffer, ranges?: Record<string, [number, number]>): { header: Record<string, string>; valuesAt: number } {
   const header: Record<string, string> = {};
   let pos = 0;
   for (let i = 0; i < 16; i++) {
     const nl = buf.indexOf(10, pos);
     if (nl < 0) throw new Error("tensor file ends inside its header");
+    if (ranges && i > 0) {
+      const sp = buf.indexOf(32, pos);
+      if (sp > 0 && sp < nl) {
+        const key = buf.toString("latin1", pos, sp);
+        if (key in ranges) { ranges[key] = [sp + 1, nl]; pos = nl + 1; continue; }
+      }
+    }
     const line = buf.toString("latin1", pos, nl);
     pos = nl + 1;
     if (i === 0) {
@@ -373,22 +384,25 @@ export function readMatrixInto(dir: string, name: string, q: Int8Array, scales: 
 /** readMatrixInto for a file anywhere (an expert's gate.txt, up.txt, down.txt). */
 export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Array): [number, number] {
   const name = path.basename(file);
-  const buf = readFileSync(file);
-  const { header, valuesAt } = parseHeader(buf);
+  const buf = readFileReused(file);
+  const ranges: Record<string, [number, number]> = { scales: [-1, -1] };
+  const { header, valuesAt } = parseHeader(buf, ranges);
   const enc = header.encoding;
   if (enc !== "q8g32" && enc !== "mx4g32" && enc !== "q2g64" && enc !== "q4g32") throw new Error(`${name}: expected a matrix, got ${enc}`);
   const [rows, cols] = header.shape.split(" ").map(Number);
   if (q.length < rows * cols || scales.length < (rows * cols) / GROUP) throw new Error(`${name}: target too small`);
-  const sb = Buffer.from(header.scales, "base64");
+  const sb = decodeScales(buf, ranges.scales);
   const rowBytes = enc === "q8g32" ? cols : enc === "mx4g32" || enc === "q4g32" ? cols / 2 : cols / 4;
   const wantScales = enc === "q8g32" ? (rows * cols / GROUP) * 4 : enc === "mx4g32" ? rows * cols / 32 : enc === "q4g32" ? (rows * cols / 32) * 4 : (rows * cols / 64) * 4;
   if (sb.length !== wantScales) throw new Error(`${name}: scales line has the wrong length`);
-  const raw = enc === "q8g32" ? Buffer.from(q.buffer, q.byteOffset, rows * cols) : Buffer.alloc(rows * rowBytes);
+  const raw = enc === "q8g32" ? Buffer.from(q.buffer, q.byteOffset, rows * cols) : scratchBytes(rows * rowBytes);
   let pos = valuesAt;
   for (let r = 0; r < rows; r++) {
     let nl = buf.indexOf(10, pos);
     if (nl < 0) nl = buf.length;
-    const written = raw.write(buf.toString("latin1", pos, nl), r * rowBytes, rowBytes, "base64");
+    // straight from the file's bytes into place, no string a row (the old way left gigabytes of garbage behind)
+    let written = decodeBase64Into(buf, pos, nl, raw, r * rowBytes, rowBytes);
+    if (written < 0) written = raw.write(buf.toString("latin1", pos, nl), r * rowBytes, rowBytes, "base64");
     if (written !== rowBytes) throw new Error(`${name}: row ${r} has ${written} bytes, expected ${rowBytes}`);
     pos = nl + 1;
   }
@@ -444,6 +458,86 @@ export function readMatrixFileInto(file: string, q: Int8Array, scales: Float32Ar
     }
   }
   return [rows, cols];
+}
+
+// One read buffer and one unpacking buffer per thread, reused for every file: islands are read again and again while
+// the AI writes, and a fresh buffer each time was garbage the collector got to late (gigabytes on a 14 GB machine).
+let fileBuf = Buffer.alloc(0);
+let scratch = Buffer.alloc(0);
+
+/** The whole file, in this thread's reused buffer (valid until the next call). */
+function readFileReused(file: string): Buffer {
+  const fd = openSync(file, "r");
+  try {
+    const size = fstatSync(fd).size;
+    // a big one-off file (the word table, read once at start) is not kept around afterwards
+    if (size > 64 * 2 ** 20) return readFileSync(file);
+    if (fileBuf.length < size) fileBuf = Buffer.allocUnsafe(Math.max(size, Math.floor(fileBuf.length * 1.25)));
+    let got = 0;
+    while (got < size) {
+      const n = readSync(fd, fileBuf, got, size - got, got);
+      if (n <= 0) break;
+      got += n;
+    }
+    return fileBuf.subarray(0, got);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+let scaleScratch = Buffer.alloc(0);
+/** The scales line, decoded into this thread's reused buffer (or the old way, if it is unusual). */
+function decodeScales(buf: Buffer, [from, to]: [number, number]): Buffer {
+  if (from < 0) return Buffer.alloc(0);
+  const most = Math.ceil(((to - from) * 3) / 4);
+  if (scaleScratch.length < most) scaleScratch = Buffer.allocUnsafe(Math.max(most, Math.floor(scaleScratch.length * 1.25)));
+  const n = decodeBase64Into(buf, from, to, scaleScratch, 0, most);
+  return n >= 0 ? scaleScratch.subarray(0, n) : Buffer.from(buf.toString("latin1", from, to), "base64");
+}
+
+function scratchBytes(n: number): Buffer {
+  if (n > 64 * 2 ** 20) return Buffer.alloc(n);
+  if (scratch.length < n) scratch = Buffer.allocUnsafe(Math.max(n, Math.floor(scratch.length * 1.25)));
+  return scratch;
+}
+
+const B64 = (() => {
+  const t = new Int16Array(256).fill(-1);
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (let i = 0; i < 64; i++) t[abc.charCodeAt(i)] = i;
+  t["-".charCodeAt(0)] = 62; t["_".charCodeAt(0)] = 63; // the URL-safe letters, which Buffer's decoder also takes
+  return t;
+})();
+
+/**
+ * Base64 bytes src[from, to) decoded into out at `at`, at most `max` bytes. The byte count, or -1 for anything
+ * unusual (a character outside the alphabet, padding in the middle), and then the caller decodes that row the old
+ * way, so the result is always what Buffer's own decoder gives.
+ */
+export function decodeBase64Into(src: Uint8Array, from: number, to: number, out: Uint8Array, at: number, max: number): number {
+  let end = to;
+  if (end > from && src[end - 1] === 13) end--; // a Windows line end
+  while (end > from && src[end - 1] === 61) end--; // "=" padding
+  const n = end - from;
+  if (n % 4 === 1) return -1;
+  const bytes = Math.floor((n * 3) / 4);
+  if (bytes > max) return -1;
+  let o = at, i = from;
+  for (const stop = from + n - (n % 4); i < stop; i += 4) {
+    const a = B64[src[i]], b = B64[src[i + 1]], c = B64[src[i + 2]], d = B64[src[i + 3]];
+    if ((a | b | c | d) < 0) return -1;
+    const v = (a << 18) | (b << 12) | (c << 6) | d;
+    out[o++] = v >> 16; out[o++] = (v >> 8) & 255; out[o++] = v & 255;
+  }
+  const left = n % 4;
+  if (left) {
+    const a = B64[src[i]], b = B64[src[i + 1]], c = left === 3 ? B64[src[i + 2]] : 0;
+    if ((a | b | c) < 0) return -1;
+    const v = (a << 18) | (b << 12) | (c << 6);
+    out[o++] = v >> 16;
+    if (left === 3) out[o++] = (v >> 8) & 255;
+  }
+  return o - at;
 }
 
 let halves: Float64Array | null = null;

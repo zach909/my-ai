@@ -51,6 +51,9 @@ export function isWikiPublicRoute(pathname: string, method: string): boolean {
  */
 export function isStorePublicRoute(pathname: string, method: string): boolean {
   if (method === 'GET') {
+    // What THIS device has applied, not something published. It has the shape of an item called "applied", and
+    // it can name mods from the private library, so it stays behind the gate.
+    if (pathname === '/api/store/mods/applied') return false;
     // /api/store, /api/store/:kind/:name, /api/store/:kind/:name/file/:filename
     return (
       pathname === '/api/store' ||

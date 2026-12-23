@@ -363,6 +363,8 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
   @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
   /* Auto routing: Auto picks effort, where to answer and how much of the network runs; Instant answers fast; Optimize tidies the prompt. */
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
+  .split-agents summary { cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
+  .split-agents .split-out { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 8px; padding: 10px 14px; border-radius: 18px; background: rgba(244,244,244,.07); }
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
@@ -549,6 +551,7 @@ ${HARNESS_BAR_HTML}
     <label class="route-opt" for="route-auto" title="Auto: for each message it picks how hard to try, whether to answer on this device or a bigger computer, and how much of its network to run."><input type="checkbox" id="route-auto" checked><span>Auto</span></label>
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
     <label class="route-opt" for="route-optimize" title="Optimize prompt: tidy the message before it is sent (filler and repeats out, nothing added). Not used with Instant."><input type="checkbox" id="route-optimize"><span>Optimize prompt</span></label>
+    <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
   </span>
   <button id="send-btn">Send</button>
 </div>
@@ -611,6 +614,7 @@ ${PACE_CLIENT_JS}
   const routeAutoEl = document.getElementById('route-auto');
   const routeInstantEl = document.getElementById('route-instant');
   const routeOptimizeEl = document.getElementById('route-optimize');
+  const routeSplitEl = document.getElementById('route-split');
   function loadRoute(el, key, fallback) {
     let v = fallback;
     try { const saved = localStorage.getItem(key); if (saved === '1' || saved === '0') v = saved === '1'; } catch (e) { /* storage may be blocked */ }
@@ -622,6 +626,7 @@ ${PACE_CLIENT_JS}
     if (routeInstantEl.checked) routeAutoEl.checked = true;
     routeAutoEl.disabled = routeInstantEl.checked;
     routeOptimizeEl.disabled = routeInstantEl.checked;
+    routeSplitEl.disabled = routeInstantEl.checked;
     // With Auto on the AI picks how often to ask, so the slider is not used.
     questionsEl.disabled = routeAutoEl.checked;
     document.getElementById('questions-wrap').style.opacity = routeAutoEl.checked ? '0.4' : '';
@@ -638,6 +643,7 @@ ${PACE_CLIENT_JS}
   loadRoute(routeAutoEl, 'nc-route-auto', true);
   loadRoute(routeInstantEl, 'nc-route-instant', false);
   loadRoute(routeOptimizeEl, 'nc-route-optimize', false);
+  loadRoute(routeSplitEl, 'nc-route-split', false);
   showRoute();
   const clearBtn = document.getElementById('clear-btn');
   const statusDot = document.getElementById('status-dot');
@@ -672,6 +678,39 @@ ${PACE_CLIENT_JS}
     dd.textContent = String(value);
     dl.appendChild(dt);
     dl.appendChild(dd);
+  }
+
+  /** Which agents a reply was split between: each one's part, how it went, and what it wrote (closed until opened). */
+  function splitPanel(s) {
+    const wrap = document.createElement('div');
+    wrap.className = 'split-agents';
+    const h = document.createElement('h4');
+    h.textContent = 'Split between ' + s.parts.length + ' agents';
+    wrap.appendChild(h);
+    s.parts.forEach((p) => {
+      const item = document.createElement('details');
+      const sum = document.createElement('summary');
+      const took = p.ms >= 10000 ? Math.round(p.ms / 1000) + ' s' : (p.ms / 1000).toFixed(1) + ' s';
+      sum.textContent = p.name + ': ' + p.task + ' (' + (p.status === 'done' ? took + (p.cut ? ', cut short' : '') : p.status === 'failed' ? 'failed' : 'not started') + ')';
+      item.appendChild(sum);
+      const body = document.createElement('div');
+      body.className = 'split-out';
+      body.textContent = p.status === 'done' ? p.text : (p.why || '');
+      item.appendChild(body);
+      if (p.tools && p.tools.length) { const t = document.createElement('div'); t.className = 'none'; t.textContent = 'Tools: ' + p.tools.join(', '); item.appendChild(t); }
+      wrap.appendChild(item);
+    });
+    if (s.notes && s.notes.length) {
+      const item = document.createElement('details');
+      const sum = document.createElement('summary');
+      sum.textContent = 'What they told each other (' + s.notes.length + ')';
+      item.appendChild(sum);
+      const ul = document.createElement('ul');
+      s.notes.forEach((n) => { const li = document.createElement('li'); li.textContent = n.from + (n.to === '*' ? '' : ' to ' + n.to) + ': ' + n.text; ul.appendChild(li); });
+      item.appendChild(ul);
+      wrap.appendChild(item);
+    }
+    return wrap;
   }
 
   /**
@@ -719,6 +758,7 @@ ${PACE_CLIENT_JS}
       row(dl, 'AI size', p.canShrink ? p.islandsAvg + ' of ' + p.islandsFull + ' islands a piece' : 'whole (this model has no islands to leave out)');
     }
     if (dl.children.length) box.appendChild(dl);
+    if (d.split && d.split.parts) box.appendChild(splitPanel(d.split));
 
     const skills = document.createElement('div');
     const sh = document.createElement('h4');
@@ -1123,6 +1163,8 @@ ${PACE_CLIENT_JS}
     } else if (hasButtons) ncButtons.render(content, proseWithButtons, (prompt) => sendMessage(prompt));
     else if (!hasVisual && type === 'user') { content.className = 'nc-body'; ncChat.linkify(content, text); }
     else if (!hasVisual && type === 'ai' && ncChat.hasLink(text)) ncChat.linkify(content, text);
+    // The reply's own line breaks are kept: without them code, lists and the parts of a split run into one line.
+    if (type === 'ai') content.style.whiteSpace = 'pre-wrap';
     div.appendChild(content);
     if (hasVisual) ncVisuals.attach(div, text);
     div.ncText = () => current;
@@ -1317,12 +1359,12 @@ ${PACE_CLIENT_JS}
     said.textContent = 'Neuroclaw is thinking';
     div.appendChild(said);
     // The commands it runs while it thinks (agent tools, plugins), played in under the word as they happen.
-    const cmds = ncThinkCommands(started, { onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
+    const cmds = ncThinkCommands(started, { level, onChange: () => { if (nearBottom()) chat.scrollTop = chat.scrollHeight; } });
     div.appendChild(cmds);
     thinkCmds = cmds;
     // The rolling thinking view (ncThinkingRoll, chat-kit.ts): command neurons, Bun commands, zip content before
     // compression and Kimi's bytes, rolling in as they happen. Collapsible; it stops with the bubble.
-    const roll = ncThinkingRoll({ since: started, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
+    const roll = ncThinkingRoll({ since: started, level, open: localStorage.getItem('nc_thinking_roll') !== 'closed' });
     roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
     div.appendChild(roll);
     thinkRoll = roll;
@@ -1410,6 +1452,7 @@ ${PACE_CLIENT_JS}
           auto: routeAutoEl.checked,
           instant: routeInstantEl.checked,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
+          split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
           attachments,
           history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})),

@@ -19,6 +19,8 @@ import { readFileSync } from 'node:fs';
 import { resolvePrediction, scorePrediction } from '../response-prediction.js';
 import { sharedWakeHub } from '../workbench/wake-hooks.js';
 import { sourceSkillsFor } from '../sources.js';
+import { runForPerson } from '../../models && skills/core/ai-lane.js';
+import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const chatRoutes: ServerPlugin = {
@@ -43,7 +45,7 @@ export const chatRoutes: ServerPlugin = {
         let clockRun: number | undefined; let clockOk = false;
         try {
           const body = await server.parseBody(req) as
-            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
           // A visual panel on the page reports something: the turn is built here from the validated event, not
           // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
           // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
@@ -57,6 +59,10 @@ export const chatRoutes: ServerPlugin = {
           let message = visualEvent
             ? visualEventMessage(visualEvent)
             : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
+          // Several agents on this message (core/split-chat.ts): asked for in words, or the Split switch is on and it holds
+          // several asks. Read from the typed words only, so an attached file cannot ask for it.
+          const split = !visualEvent && typeof message === 'string' ? splitWish(message, body?.split === true) : null;
+          let splitRun: SplitResult | undefined;
           // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
           // their names and sizes, ride in this turn.
           if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
@@ -84,7 +90,7 @@ export const chatRoutes: ServerPlugin = {
               const turns = Array.isArray(body?.history)
                 ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
                 : [];
-              const response = await server.runner.generateIncognito(message, turns);
+              const response = await runForPerson(() => server.runner.generateIncognito(message, turns));
               server.sendJson(res, { response, incognito: true, timestamp: Date.now() });
             } catch (err) {
               const status = (err as { status?: number }).status === 503 ? 503 : 500;
@@ -123,12 +129,13 @@ export const chatRoutes: ServerPlugin = {
             if (typeof message === 'string') {
               try {
                 const { getNeuroclawSystem } = await import('../../src/index.js');
-                taskTurn = await (await getNeuroclawSystem()).taskTurn(message);
+                taskTurn = await runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message));
               } catch { taskTurn = null; /* never fail the chat for it */ }
             }
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-            response = taskTurn ? taskTurn.text : await server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
-              { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } });
+            response = taskTurn ? taskTurn.text : await runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+              { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
+              split ? { split, onSplit: (r) => { splitRun = r; } } : undefined));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             throw err;
@@ -146,6 +153,8 @@ export const chatRoutes: ServerPlugin = {
           } catch { /* the details are not the answer; never fail the reply for them */ }
           // The routing decision rides in the same panel as the rest of "how this answer was built".
           if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
+          // Which agents did what, for the same panel.
+          if (splitRun) details = { ...(details && typeof details === 'object' ? details as object : {}), split: { ...splitRun, text: undefined, parts: splitRun.parts.map(p => ({ ...p, text: p.text.slice(0, 4000) })) } };
           // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
           const paceNow = server.runner.lastPace();
           const pace = paceNow && paceNow !== paceBefore ? paceNow : null;
@@ -363,7 +372,7 @@ export const chatRoutes: ServerPlugin = {
           const activity = activityStart(`Chat: ${clip(message, 80)}`, clip(message));
           let response: Awaited<ReturnType<typeof bot.processMessage>>;
           try {
-            response = await bot.processMessage(message);
+            response = await runForPerson(() => bot.processMessage(message));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             throw err;

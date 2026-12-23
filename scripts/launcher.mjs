@@ -161,7 +161,7 @@ function parseCookies(header) {
 }
 
 function serverCommand() {
-  return `cd ${JSON.stringify(ROOT).replace(/^"|"$/g, "'")} && npm run RSI`;
+  return `cd ${JSON.stringify(ROOT).replace(/^"|"$/g, "'")} && bun run RSI`;
 }
 
 /** Resolves once something accepts a TCP connection on `host:port`. */

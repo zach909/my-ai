@@ -111,9 +111,9 @@ Each benchmark reports:
 
 ```bash
 node scripts/build-backend.mjs
-npm run bench:math                    # one exam: fresh random problems, the arithmetic mesh is taught then examined
-npm run test:model-change             # run it only if the model code changed a lot since the last test
-npm run watch:model                   # stay running; test whenever a big change has settled
+bun run bench:math                    # one exam: fresh random problems, the arithmetic mesh is taught then examined
+bun run test:model-change             # run it only if the model code changed a lot since the last test
+bun run watch:model                   # stay running; test whenever a big change has settled
 ```
 
 The exam is randomly generated, so the AI cannot pass it by remembering it:
@@ -126,6 +126,6 @@ The exam is randomly generated, so the AI cannot pass it by remembering it:
 - **Replay.** `--seed N` replays a seed; `--recipe report.json` replays a whole earlier exam and changes nothing.
 - **Your own solver.** `--solver path/to/solver.mjs`, a module whose default export is `({ train, T, seed, dist }) => ({ name, solve(problem) })`. `solve` returns a number, or `null` for "no answer".
 
-`scripts/model-change-test.mjs` is the trigger. "The model" is `asi_core/`, `models && skills/`, `model && skills manager/` and `training/`. A change is big at 20 changed lines (`--min-lines`), counting uncommitted edits, and small edits add up. It rebuilds the backend first so the exam never measures a stale `dist/`, runs the exam, saves the anchor score with the git state to `.neuroclaw/mutating-tests/history.jsonl`, and reports a regression only when the anchor score falls below the median of the last 5 runs by more than chance (about 2.5 standard errors). `npm test` runs it too.
+`scripts/model-change-test.mjs` is the trigger. "The model" is `asi_core/`, `models && skills/`, `model && skills manager/` and `training/`. A change is big at 20 changed lines (`--min-lines`), counting uncommitted edits, and small edits add up. It rebuilds the backend first so the exam never measures a stale `dist/`, runs the exam, saves the anchor score with the git state to `.neuroclaw/mutating-tests/history.jsonl`, and reports a regression only when the anchor score falls below the median of the last 5 runs by more than chance (about 2.5 standard errors). `bun run test` runs it too.
 
 It is not hooked into git commits or pushes: `.githooks/` and `.claude/settings.json` are guard files only the owner may edit.

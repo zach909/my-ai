@@ -16,7 +16,7 @@ owner's hand-drawn circle of fifths (majors outside with their sharps and flats,
 | 2 | `notes of F#m=`, `V in Am harm=` → `E`, `Em in G=` → `vi` |
 | 3 | `I-vi-IV-V in D=`, transpose a progression, `key of G C D=` (G or Em both right), `after V in C=` (C or Am), `write 4 chords in A=` (judged by the rules) |
 
-It is the trainer's `music:theory` track (`npm run train:auto -- --tracks 'music*'`). To hand it to any other model, or
+It is the trainer's `music:theory` track (`bun run train:auto --tracks 'music*'`). To hand it to any other model, or
 the trainer's inbox, write it out as `{q, a, why}` lines:
 
 ```bash
@@ -34,7 +34,7 @@ it as the step before a talking skill. The mesh writes every answer, and the rul
 the rules cannot check).
 
 ```bash
-npm run train:auto -- --senses --tracks 'senses*,music:theory' --size large --steps 600 --no-stop --dir ~/.neuroclaw/music-skill
+bun run train:auto --senses --tracks 'senses*,music:theory' --size large --steps 600 --no-stop --dir ~/.neuroclaw/music-skill
 node training/music/skill.mjs --dir ~/.neuroclaw/music-skill "rel minor of A="    # {"answer":"F#m","status":"checked"}
 node training/music/skill.mjs --dir ~/.neuroclaw/music-skill --exam               # held-out (sealed test) questions, per form
 ```

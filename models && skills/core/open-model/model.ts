@@ -20,7 +20,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, quantizeRows, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
-import { PacedRun, SizePacer, type PaceReport } from "./pace.js";
+import { PacedRun, SizePacer, islandsFloor, type PaceReport } from "./pace.js";
 import { altOn, altParam, altStub } from "../alt-components.js";
 import { sampleMinP } from "../alt/min-p.js";
 import { attendedPositions } from "../alt/sink-window.js";
@@ -649,7 +649,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
   pacer(): SizePacer | null {
     const k = this.config.expertsUsed;
     if (!(this.config.experts > 0 && k > 1)) return null;
-    return (this.sizePacer ??= new SizePacer(k, 1));
+    return (this.sizePacer ??= new SizePacer(k, islandsFloor(k)));
   }
 
   /**

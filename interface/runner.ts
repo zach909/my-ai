@@ -14,11 +14,13 @@ import { loopLearner } from "./workbench/learnables.js";
 import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
-import { openBrain } from "../models && skills/core/open-model/open-brain.js";
+import { openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
 import { setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
 import { redactSecrets } from "./workbench/passwords.js";
+import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
+import { splitTool, splitTurn } from "./workbench/split-turn.js";
 import type { AutoRouteContext, AutoRouteRequest, RouteSummary } from "../models && skills/core/auto-route.js";
 
 /** Auto routing for one message: the switches, and where to report what it decided (per call, so two chats never share a result). */
@@ -45,6 +47,10 @@ export interface EngineTurn {
    * hiveGenerate) so a multi-agent discussion has a bounded cost.
    */
   deadlineMs?: number;
+  /** A person's message that may be split between several agents (core/split-chat.ts splitWish). Left out: never. */
+  split?: SplitWish | null;
+  /** Called when the reply came from several agents. */
+  onSplit?: (r: SplitResult) => void;
 }
 
 export class NeuroclawRunner extends EventEmitter {
@@ -126,10 +132,12 @@ export class NeuroclawRunner extends EventEmitter {
     setToolZipRedactor((t) => redactSecrets(t));
     setBunCommandRedactor((t) => redactSecrets(t));
     setThinkingRedactor((t) => redactSecrets(t));
-    llm.setToolLoop?.((req) => chatToolTurn(req, {
+    const harness = {
       workbench: () => sharedWorkbenchService().get(),
       plugins: () => pluginAccessFrom(this.pluginRegistry),
-    }));
+    };
+    llm.setToolLoop?.((req) => chatToolTurn(req, { ...harness, chatTools: (r) => { const t = splitTool(r, harness); return t ? [t] : []; } }));
+    llm.setSplitLoop?.((req) => splitTurn(req, harness));
   }
 
   /**
@@ -206,6 +214,7 @@ export class NeuroclawRunner extends EventEmitter {
     const run = await brain.chat([{ role: 'system', content: system }, ...turns, { role: 'user', content: message }], {
       maxTokens: 768,
       incognito: true,
+      deadlineMs: personTimeLeft(),
       ...(opts.onText ? { onText: opts.onText } : {}),
     });
     return run.text.trim() || '(no reply)';

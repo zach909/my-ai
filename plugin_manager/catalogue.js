@@ -117,6 +117,7 @@ export const CATALOGUE = [
     what: 'Points, projects, the hive and sharing in the server.',
     off: 'its route plugin in /api/plugin-host',
     files: [
+      'interface/private-library-routes.ts', 'interface/store-activation.ts',
       'interface/commons-page.ts', 'interface/commons-routes.ts', 'interface/hive-page.ts',
       'interface/sharing-page.ts', 'interface/corona-routes.ts',
     ],
@@ -172,6 +173,7 @@ export const CATALOGUE = [
     what: 'The agent\'s tools, sessions, permissions, hooks and tool servers.',
     off: 'NEUROCLAW_AGENT_TOOLS, workbench-routes',
     files: [
+      'interface/workbench/split-turn.ts', 'interface/workbench/browser-bridge.ts', 'interface/browser-routes.ts',
       'interface/workbench/agent-executor.ts', 'interface/workbench/agent-tools.ts', 'interface/workbench/agents.ts',
       'interface/workbench/autonomy.ts', 'interface/workbench/bundles.ts', 'interface/workbench/chat-tools.ts',
       'interface/workbench/checkpoints.ts', 'interface/workbench/cli.ts', 'interface/workbench/commands.ts',
@@ -340,6 +342,7 @@ export const CATALOGUE = [
     id: 'ai-chat',
     what: 'Chats: history, groups, archive, attachments, shared chats.',
     files: [
+      'models && skills/core/split-chat.ts',
       'models && skills/core/chat-archive.ts', 'models && skills/core/chat-attachments.ts',
       'models && skills/core/chat-group.ts', 'models && skills/core/chat-history-store.ts',
       'models && skills/core/chat-organizer.ts', 'models && skills/core/shared-chat-store.ts',
@@ -462,6 +465,7 @@ export const CATALOGUE = [
     id: 'ai-store',
     what: 'The Store and the wiki.',
     files: [
+      'models && skills/core/private-library.ts', 'models && skills/core/private-shelf.ts',
       'models && skills/core/market.ts', 'models && skills/core/store-autonomy.ts',
       'models && skills/core/store-fetch.ts', 'models && skills/core/store-install.ts',
       'models && skills/core/store-offload.ts', 'models && skills/core/store-sync.ts',

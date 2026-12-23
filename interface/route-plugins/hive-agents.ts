@@ -1,5 +1,6 @@
 /** Plugin "hive-agents-routes". The hive agents drawn behind every page. */
 import { hiveAgentsOverview } from '../../models && skills/core/project-hive.js';
+import { splitAgentsNow } from '../../models && skills/core/split-chat.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const hiveAgentsRoutes: ServerPlugin = {
@@ -12,7 +13,8 @@ export const hiveAgentsRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/hive-agents' && method === 'GET',
       handle: async ({ server, res }) => {
-        server.sendJson(res, { agents: hiveAgentsOverview() });
+        // Agents a chat is split between right now (core/split-chat.ts) are drawn the same way while they work.
+        server.sendJson(res, { agents: [...hiveAgentsOverview(), ...splitAgentsNow().map(a => ({ ...a, projectId: 'chat', working: true }))] });
         return true;
       },
     },

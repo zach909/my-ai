@@ -15,6 +15,7 @@ import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonStore } from '../models && skills/core/os-buttons.js';
 import { VisualAppStore } from '../models && skills/core/visual-apps.js';
 import { configFile } from './platform/app-paths.js';
+import { runForPerson } from '../models && skills/core/ai-lane.js';
 import { createServerHost, type ServerRouteContext } from './server-plugins.js';
 import { sendBody } from './http-compress.js';
 import { HttpClientError, assertJsonContentType, isAuthPublicRoute, parseJsonBody, statusForError } from './server-kit.js';
@@ -1385,10 +1386,10 @@ export class WebServer {
       fromThisMachine: r => this.isFromThisMachine(r),
       setupCodeOk: code => this.remoteAccess.checkSetupCode(code),
       onSetup: () => { this.setupOnly = false; },
-      chat: message => this.runner.generate(message),
+      chat: message => runForPerson(() => this.runner.generate(message)),
       // Text only, never a tool: see NeuroclawRunner.generateText().
       text: message => this.whileAgentLives(() => this.runner.generateText(message)),
-      act: (message, turn) => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn)),
+      act: (message, turn) => runForPerson(() => this.whileAgentLives(() => this.runner.generate(message, undefined, undefined, undefined, undefined, undefined, undefined, turn))),
       running: () => this.runner.getStatus().running,
       uptime: () => this.runner.getStatus().uptime,
       // A getter, not a value: the store throws for a visitor who is not logged in,

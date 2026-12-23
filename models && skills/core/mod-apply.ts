@@ -42,6 +42,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { assertSafeName, readItem, readItemFile, type StoreItem } from "./store.js";
 import { fetchItemFile } from "./store-fetch.js";
+import { privateShelf } from "./private-shelf.js";
 import { markUsed } from "./store-usage.js";
 import { writeFileAtomic, writeJsonAtomic } from "./atomic-write.js";
 
@@ -104,6 +105,8 @@ export interface AppliedRecord {
   appliedVersion: string;
   appliedAt: number;
   files: AppliedFileRecord[];
+  /** Set when the mod came from this person's private library rather than the public store. */
+  private?: true;
 }
 
 function sha256(buf: Buffer): string {
@@ -149,9 +152,10 @@ export interface ApplyResult {
  * was really there before", or reverting after two applies would only ever
  * undo the second one.
  */
-export async function applyMod(name: string): Promise<ApplyResult> {
-  const item = readItem(MOD_KIND, name);
-  if (!item) throw new ModApplyError(`There is no published mod "${name}" to apply.`);
+export async function applyMod(name: string, opts: { private?: boolean } = {}): Promise<ApplyResult> {
+  const shelf = opts.private ? privateShelf() : undefined;
+  const item = readItem(MOD_KIND, name, shelf);
+  if (!item) throw new ModApplyError(`There is no ${shelf ? "private" : "published"} mod "${name}" to apply.`);
   if (item.files.length === 0) throw new ModApplyError(`"${name}" has no files to apply.`);
 
   const dir = backupDir(name);
@@ -167,7 +171,11 @@ export async function applyMod(name: string): Promise<ApplyResult> {
   for (const entry of item.files) {
     const target = resolveTarget(entry.filename);
 
-    let buf = readItemFile(MOD_KIND, item.name, entry.filename);
+    let buf = readItemFile(MOD_KIND, item.name, entry.filename, shelf);
+    if (!buf && shelf) {
+      missing.push({ filename: entry.filename, reason: "it is not in the private library any more" });
+      continue;
+    }
     if (!buf) {
       try {
         buf = (await fetchItemFile(MOD_KIND, item.name, entry.filename)).buf;
@@ -232,6 +240,7 @@ export async function applyMod(name: string): Promise<ApplyResult> {
     appliedVersion: item.updatedAt,
     appliedAt: Date.now(),
     files: backups,
+    ...(shelf ? { private: true as const } : {}),
   };
   mkdirSync(dir, { recursive: true });
   writeJsonAtomic(path.join(dir, RECORD), record);
@@ -281,7 +290,7 @@ export function appliedChangedFiles(record: AppliedRecord, published: StoreItem)
 export function outdatedAppliedMods(): Array<{ record: AppliedRecord; published: StoreItem; changed: string[] }> {
   const out: Array<{ record: AppliedRecord; published: StoreItem; changed: string[] }> = [];
   for (const record of listAppliedMods()) {
-    const published = readItem(MOD_KIND, record.name);
+    const published = readItem(MOD_KIND, record.name, record.private ? privateShelf() : undefined);
     if (!published) continue;
     const changed = appliedChangedFiles(record, published);
     if (changed.length > 0) out.push({ record, published, changed });
