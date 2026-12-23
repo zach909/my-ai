@@ -9,7 +9,7 @@
  * Usage: node scripts/check-plugins.mjs
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -17,10 +17,10 @@ const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Folders where a plugin must name its files one by one. */
 const NAMED = ['interface/', 'interface/platform/', 'interface/workbench/', 'models && skills/', 'models && skills/core/', 'plugin_manager/', 'plugins/', 'src/'];
 
-/** Every file git has or would add. */
+/** Every file git has or would add. A link counts even when what it points to is not installed yet (.bin/). */
 export function repoFiles(root) {
   return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-    .split('\0').filter(f => f && existsSync(path.join(root, f)));
+    .split('\0').filter(f => f && lstatSync(path.join(root, f), { throwIfNoEntry: false }));
 }
 
 /** What is wrong with a list of files and a catalogue. */
