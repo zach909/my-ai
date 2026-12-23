@@ -21,7 +21,7 @@ const git = (...a) => execFileSync('git', a, { stdio: ['ignore', 'pipe', 'inheri
 
 /** The branch name for a day, and a refusal for anything that would land on main or master. */
 export function dayBranch(date) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`bad date ${date}`);
+  if (!/^\d{4}-\d{2}-\d{2}(T\d{2})?$/.test(date)) throw new Error(`bad slot ${date}`);
   return `daily/${date}`;
 }
 
@@ -39,7 +39,7 @@ async function main() {
   const day = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const repo = process.env.REPO;
   if (!repo || !process.env.GH_TOKEN) throw new Error('needs REPO and GH_TOKEN');
-  const date = day.report.match(/(\d{4}-\d{2}-\d{2})\.md$/)[1];
+  const date = day.report.match(/(\d{4}-\d{2}-\d{2}(?:T\d{2})?)\.md$/)[1];
   const report = readFileSync(day.report, 'utf8');
   let link = '';
 
@@ -61,7 +61,7 @@ async function main() {
     git('checkout', '-q', '-B', branch, 'origin/main');
     putBack();
     git('add', '--', ...files);
-    git('commit', '-q', '-m', `Daily improvement ${date}: Kimi learned ${day.page}\n\n${report}`);
+    git('commit', '-q', '-m', `Improvement ${date}: Kimi learned ${day.page}\n\n${report}`);
     git('push', 'origin', `HEAD:refs/heads/${branch}`);
     // the same files onto beta, where the next day starts from (beta is made from main if it is not there yet)
     git('checkout', '-q', '-B', 'beta-daily', hasBeta ? 'origin/beta' : 'origin/main');
@@ -70,7 +70,7 @@ async function main() {
     git('commit', '-q', '-m', `Daily improvement ${date} (from ${branch})`);
     git('push', 'origin', 'HEAD:refs/heads/beta');
     const pr = await gh('POST', `/repos/${repo}/pulls`, {
-      title: `Daily improvement ${date}: Kimi learned ${day.page}`,
+      title: `Improvement ${date}: Kimi learned ${day.page}`,
       head: branch, base: 'main',
       body: `${report}\nMade by the daily improvement job. Nothing merges by itself: a person decides.`,
     });
