@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { paceTarget, paceWords, SizePacer, PacedRun, paceLine, PACE_CLIENT_JS } = await import(path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model', 'pace.js'));
+const { paceTarget, paceWords, SizePacer, PacedRun, paceLine, PACE_CLIENT_JS, islandsFloor } = await import(path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model', 'pace.js'));
 
 test('the dial maps to a time: whole AI from 50 up, faster the lower it goes, Instant as fast as it goes', () => {
   assert.equal(paceTarget(null), null);
@@ -68,4 +68,11 @@ test('a paced run sets the islands before each piece and hands the whole AI back
   dense.piece();
   const d = dense.end();
   assert.equal(d.canShrink, false);
+});
+
+test('the AI never shrinks below half its islands (below that real Moonlight answered wrong or garbled)', () => {
+  assert.equal(islandsFloor(6), 3);
+  assert.equal(islandsFloor(8), 4);
+  assert.equal(islandsFloor(2), 1);
+  assert.equal(islandsFloor(1), 1);
 });

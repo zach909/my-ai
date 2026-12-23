@@ -304,8 +304,7 @@ async function startChat(): Promise<number> {
         const task = await (await getNeuroclawSystem()).taskTurn(message);
         if (task) return { text: task.text };
       } catch { /* never fail the chat for it */ }
-      const text = await runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: splitWish(message) });
-      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText }));
+      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: splitWish(message) }));
       const run = runner.lastToolRun();
       const chat = run?.chat;
       return { text, texting: chat && (chat.reactions.length || chat.replyTo !== null || chat.messages.length || chat.ideas.length) ? chat : null };
