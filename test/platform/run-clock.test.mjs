@@ -138,6 +138,9 @@ test('the timer shows in the chat bubble, the popup, the terminal chat and the a
   assert.match(CHAT_KIT_CLIENT_JS, /\/api\/time-limit/);
   assert.match(web, /pathname === '\/api\/time-limit'/);
   assert.match(web, /pathname === '\/api\/run-clock'/);
+  const web = readFileSync(path.join(ROOT, 'interface', 'chat-page.ts'), 'utf8');
+  assert.match(web, /ncRunTimer\(started, \{ kind: 'chat' \}\)/);
+  assert.match(readFileSync(path.join(ROOT, 'interface', 'route-plugins', 'status.ts'), 'utf8'), /pathname === '\/api\/run-clock'/);
   assert.match(readFileSync(path.join(ROOT, 'interface', 'harness-ui.ts'), 'utf8'), /ncRunTimer\(0, \{ kind: 'task' \}\)/);
   assert.match(readFileSync(path.join(ROOT, 'interface', 'chat-terminal.ts'), 'utf8'), /formatSpan\(ms\)/);
 });

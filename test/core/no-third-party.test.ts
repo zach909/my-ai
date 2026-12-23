@@ -6,9 +6,9 @@ const rules = (file: string, text: string): string[] => scanFile(file, text).map
 
 describe('the no-third-party lock', () => {
   // The owner accepted the findings the scan reported on 2026-12-06 as the baseline (AGENTS.md, "Accepted
-  // baseline"): 540. Nothing new may be added, so the count may go down but never up. Lower this number when
-  // findings are removed; only the owner may raise it.
-  const ACCEPTED_BASELINE = 540
+  // baseline"): 540, and raised it to 547 on 2026-12-23, the count main already had. Nothing new may be added, so the
+  // count may go down but never up. Lower this number when findings are removed; only the owner may raise it.
+  const ACCEPTED_BASELINE = 547
 
   it('finds nothing third-party in the repo beyond the accepted baseline, and the count never rises', () => {
     const found = scanRepo().map((v: { file: string; line: number; message: string }) => `${v.file}:${v.line} ${v.message}`)

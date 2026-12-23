@@ -924,11 +924,9 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     // only what differs is read again: agents splitting one chat share the start of their conversations.
     const rowsOnly = this.layers.every((L) => L.attn.kind === "mla");
     if ((same < this.cached.length && !rowsOnly) || same < base.length) { this.restoreMemory(); same = base.length; }
+    // The kept state after the instructions is used only when it reaches further than what already matches.
     const open = this.openingLength(ids);
-    if (same < this.cached.length || same < base.length) {
-      if (open && open > base.length && this.restoreOpening(ids.slice(0, open))) same = open;
-      else { this.restoreMemory(); same = base.length; }
-    } else if (same === 0 && open && this.restoreOpening(ids.slice(0, open))) same = open;
+    if (open > same && this.restoreOpening(ids.slice(0, open))) same = open;
     this.cached = ids.slice(0, same);
     let logits: Float32Array | null = null;
     for (let i = same; i < ids.length;) {
@@ -944,15 +942,18 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   }
 
   /**
-   * How many pieces the conversation's opening is: the instructions (the system turn), the same for every chat until
-   * they change. 0 when there are none, or nothing comes after them.
+   * How many pieces the conversation's opening is: the instructions (the system turn) and the marks that begin the next
+   * turn, up to its first word: the same for every chat until the instructions change. 0 when there are none, or nothing
+   * comes after them.
    */
   private openingLength(ids: number[]): number {
     if (!openingsOn()) return 0;
     const start = this.memory?.ids.length ?? 0;
     if (ids[start] !== this.pieces.idOf("<|im_system|>")) return 0;
     const end = ids.indexOf(this.pieces.idOf("<|im_end|>"), start);
-    return end > start && end + 1 < ids.length ? end + 1 : 0;
+    if (end <= start || end + 1 >= ids.length) return 0;
+    const words = ids.indexOf(this.pieces.idOf("<|im_middle|>"), end) + 1;
+    return words > 0 && words < ids.length ? words : end + 1;
   }
 
   /** What the state after an opening depends on besides its pieces: a kept state made under other settings is never used. */
