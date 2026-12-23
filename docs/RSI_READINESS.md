@@ -41,6 +41,8 @@ Each stage prints one `[rsi] <stage>` line and is also an `rsi-stage` event in t
 8. **scoreboard**: every attempt, rewarded or not, is written to the scoreboard history.
 9. **publish**: a reward is pushed to `beta` (`NEUROCLAW_SELF_IMPROVE_TARGET_BRANCH`) and broadcast to configured
    peers. Dry run: skipped. `main` and `master` are always refused.
+   Every pull request that merges into `main` is merged into `beta` too (`.github/workflows/beta-from-main.yml`), so
+   `beta` is always `main` plus what RSI added. A merge conflict fails that run and leaves `beta` as it was.
 
 ## Watch it think
 
