@@ -193,6 +193,27 @@ export async function settle(prompt: string, used: Map<string, 'value' | 'candid
   return out;
 }
 
+/** The ids with saved evidence, also those whose part has not registered itself since the app started. */
+export function storedLearnables(): string[] { return Object.keys(storeFor().read().items); }
+
+/**
+ * Put a value on trial now, instead of after WEAK_AFTER weak tasks: what the round review (round-review.ts) learned from
+ * one round. The trial itself is the same as every other: side by side with the current value, AB_MIN tasks each,
+ * kept only if strictly better. False when there is already a trial, the owner froze it, or the value is not allowed.
+ */
+export function proposeNow(id: string, value: unknown, why: string, env?: NodeJS.ProcessEnv): boolean {
+  const l = registry.get(id);
+  if (!on(env) || !l) return false;
+  let next: unknown;
+  try { next = l.check(value); } catch { return false; }
+  return storeFor().update(f => {
+    const st = f.items[id] ??= { value: l.initial, uses: 0, ok: 0, cost: 0, sinceDecision: 0, fails: [], history: [] };
+    if (st.frozen || st.candidate || JSON.stringify(st.value) === JSON.stringify(next)) return false;
+    st.candidate = { value: next, uses: 0, ok: 0, cost: 0, base: { uses: 0, ok: 0, cost: 0 }, why: why.slice(0, 200) };
+    return true;
+  });
+}
+
 /** Lines of guidance from the routes: tools and plugins that worked, or kept failing, for requests like this one. */
 export function routeGuide(prompt: string, store: LearnableStore = storeFor()): string {
   const words = requestWords(prompt);

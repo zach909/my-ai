@@ -287,7 +287,7 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
   return ms > 0 ? { deadline: Date.now() + ms } : {};
 };
 
-type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void; /** Stops this reply, and only this one (the person pressed stop). */ signal?: AbortSignal };
 
 /** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
 interface Job {
@@ -531,6 +531,8 @@ export class OpenBrain {
   chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const ai = currentAi();
+    const { signal, ...asked } = options;
+    options = asked;
     if (parallelAiOn()) {
       return new Promise<ChatResult>((resolve, reject) => {
         this.waiting.push({ turns, options, ai, resolve, reject });
@@ -541,6 +543,10 @@ export class OpenBrain {
     // The time a person's reply may take includes waiting its turn; background work is timed from when it starts.
     const due = personWaiting() ? withDeadline(deadlineMs) : null;
     const run = (id: number) => {
+      // Stopped before its turn came: nothing is read or written.
+      if (signal?.aborted) return Promise.resolve<ChatResult>({ text: "", promptTokens: 0, reusedTokens: 0, newTokens: 0, prefillMs: 0, decodeMs: 0, stoppedBy: "stopped" });
+      const stop = () => Atomics.store(this.cancel, 0, id);
+      signal?.addEventListener("abort", stop, { once: true });
       this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
       // A person's reply may be given a time limit, also while it writes (setTimeLimit).
       if (personWaiting() || typeof timeLimitAt === "number") { this.limit[1] = typeof timeLimitAt === "number" ? timeLimitAt : 0; this.limit[0] = id; }
@@ -549,7 +555,7 @@ export class OpenBrain {
         turns,
         // the clock starts when the reply starts, not while it waits its turn behind another
         options: { ...rest, ...(due ?? withDeadline(deadlineMs)) },
-      }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => this.writing.delete(id));
+      }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => { this.writing.delete(id); signal?.removeEventListener("abort", stop); });
     };
     // A reply whose words are already being shown is not started again.
     return this.enqueue(run, { stops: !onText });

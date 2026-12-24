@@ -222,8 +222,9 @@ export const BUILTIN_RULES: PermissionConfig = {
   // overkill harness's own (harness-max.ts): a scratchpad / wait / ask_user / tool_search, arithmetic, the clock, and
   // read-only git run without a shell (anything that writes is refused before it runs). browse is the browser
   // extension's tools (browser-bridge.ts): the extension itself asks the person before each action, by their approval
-  // mode and site list in its side panel, so asking here too would ask twice; a deny rule here still wins.
-  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git'],
+  // mode and site list in its side panel, so asking here too would ask twice; a deny rule here still wins. skill reads
+  // a skill's instructions (skill-files.ts); what they make the agent do is judged step by step like anything else.
+  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git', 'skill'],
   ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*'],
   // A secrets file is never read or written without a person saying so.
   deny: [],

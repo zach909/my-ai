@@ -42,3 +42,8 @@ export function personWaitedMs(): number {
   const since = waiting.getStore();
   return since === undefined ? 0 : Date.now() - since;
 }
+
+/** Run `fn` as work nobody waits for, also when it starts from a person's own turn (what follows on a reply). */
+export function runBehind<T>(fn: () => T): T {
+  return waiting.exit(fn);
+}

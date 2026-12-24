@@ -56,6 +56,10 @@ export interface ToolContext {
   asked?: { question: string; options: string[] };
   /** Where a person can answer at once (the terminal): ask_user waits for it. Null = nobody there; the job then ends with the question. */
   askUser?(question: string, options: string[]): Promise<string | null>;
+  /** Aborted when the person stops the job, so a command that is running is stopped too. */
+  signal?: AbortSignal;
+  /** Sub-agents that work while this job goes on (background-agents.ts). */
+  background?: import('./background-agents.js').BackgroundAgents;
   /** Set by the tool loop when tool search is on: load the full description of tools only listed by name. */
   loadTools?(query: string): string;
 }
@@ -99,7 +103,7 @@ export function resolvePath(root: string, p: unknown): string {
 /** The target a rule sees: relative inside the workspace (so `edit(src/**)` matches), absolute outside it. */
 export const targetOf = (root: string, abs: string): string => (isInside(root, abs) ? relPosix(root, abs) || '.' : abs);
 
-/** Run one tool body through the workbench door and turn a refusal into the tool's answer. */
+/** Run one tool body through the workbench door and turn a refusal into the tool's answer (tool-loop.ts HELD reads the words of a refusal). */
 export async function guarded(ctx: ToolContext, req: ToolRequest, fn: () => Promise<string> | string): Promise<string> {
   const out = await ctx.runTool<string>({ ...req, agent: req.agent ?? ctx.agent }, fn);
   const notes = out.notes.length ? `\n\n${out.notes.join('\n')}` : '';
@@ -179,20 +183,23 @@ export function htmlToText(html: string): string {
 
 // ── the shell ──
 
-export function runShell(command: string, cwd: string, timeoutMs: number): Promise<string> {
+export function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve) => {
     const child = spawn('/bin/bash', ['-c', command], { cwd, env: { ...process.env, PAGER: 'cat', GIT_PAGER: 'cat', TERM: 'dumb' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let out = '', cut = false, timedOut = false;
     const add = (b: Buffer) => { if (out.length < MAX_BASH_OUTPUT) out += b.toString('utf8'); else cut = true; };
     child.stdout.on('data', add);
     child.stderr.on('data', add);
-    const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, timeoutMs);
+    const kill = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
+    const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
+    signal?.addEventListener('abort', kill, { once: true });
     child.on('error', (e) => { clearTimeout(timer); resolve(`Could not start the shell: ${e.message}`); });
-    child.on('close', (code, signal) => {
+    child.on('close', (code, ended) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', kill);
       let text = out.length > MAX_BASH_OUTPUT ? out.slice(0, MAX_BASH_OUTPUT) : out;
       if (cut || out.length > MAX_BASH_OUTPUT) text += `\n[output cut at ${MAX_BASH_OUTPUT} characters]`;
-      const tail = timedOut ? `[stopped after ${Math.round(timeoutMs / 1000)} s]` : signal ? `[ended by ${signal}]` : `[exit code ${code}]`;
+      const tail = timedOut ? `[stopped after ${Math.round(timeoutMs / 1000)} s]` : ended ? `[ended by ${ended}]` : `[exit code ${code}]`;
       resolve(`${text.trimEnd()}\n${tail}`.trim());
     });
   });
@@ -345,7 +352,7 @@ export const BASH: AgentTool = {
     const ms = Math.min(MAX_BASH_MS, Math.max(1000, Math.floor(num(a.timeout_ms, DEFAULT_BASH_MS))));
     // With the forever guesser on, a command that runs forever (a server, a watcher, tail -f) is left running as a job and the AI keeps going.
     if (foreverGuessOn()) return guarded(ctx, { tool: 'bash', target: command }, async () => (await runWithForeverGuess(command, ctx.root, ms)).text);
-    return guarded(ctx, { tool: 'bash', target: command }, () => runShell(command, ctx.root, ms));
+    return guarded(ctx, { tool: 'bash', target: command }, () => runShell(command, ctx.root, ms, ctx.signal));
   },
 };
 

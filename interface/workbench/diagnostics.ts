@@ -18,7 +18,7 @@ import { execLimited } from './hooks.js';
 import { JsonRpcPeer } from './jsonrpc.js';
 import { PROJECT_DIR, workbenchRoot, confine, relPosix } from './paths.js';
 import { TrustStore } from './trust.js';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export type Severity = 'error' | 'warning' | 'info' | 'hint';
 export interface Diagnostic { file: string; line: number; column: number; severity: Severity; message: string; source: string }
@@ -72,6 +72,9 @@ export async function builtinDiagnostics(root: string, file: string, timeoutMs =
 
 export interface LspServerDef { command: string[]; extensions: string[] }
 
+export type LspQuestion = 'definition' | 'references' | 'hover' | 'implementation';
+export interface CodePlace { file: string; line: number; column: number }
+
 class LspSession {
   peer: JsonRpcPeer;
   private child;
@@ -113,6 +116,13 @@ class LspSession {
     return (this.diags.get(uri) ?? []).map(x => ({ ...x, file: relPosix(this.root, abs) }));
   }
 
+  /** Ask about the name at one place (1-based line and column): what the server knows about it. */
+  async ask(method: LspQuestion, abs: string, text: string, line: number, column: number): Promise<unknown> {
+    await this.check(abs, text, 300);   // the server must have the file as it is now
+    const at = { textDocument: { uri: pathToFileURL(abs).toString() }, position: { line: line - 1, character: column - 1 } };
+    return this.peer.request(`textDocument/${method}`, method === 'references' ? { ...at, context: { includeDeclaration: true } } : at, 15_000);
+  }
+
   close(): void { this.peer.close(); try { this.child.kill(); } catch { /* gone */ } }
 }
 
@@ -149,6 +159,37 @@ export class DiagnosticsService {
       } catch (e) { this.notes.push(`Language server ${name}: ${(e as Error).message}`); this.sessions.get(name)?.close(); this.sessions.delete(name); }
     }
     return out;
+  }
+
+  /**
+   * What a language server says about the name at one place, or null when none covers this kind of file or it does not
+   * answer. Places outside the project are left out.
+   */
+  async lookup(method: LspQuestion, file: string, line: number, column: number): Promise<{ places: CodePlace[]; text: string } | null> {
+    const abs = confine(this.opts.root, file);
+    if (!abs || !existsSync(abs)) return null;
+    const ext = path.extname(abs).toLowerCase();
+    for (const [name, def] of Object.entries(this.servers())) {
+      if (!Array.isArray(def.command) || !def.command.length || !def.extensions?.map(e => e.toLowerCase()).includes(ext)) continue;
+      try {
+        let s = this.sessions.get(name);
+        if (!s || s.peer.isClosed) { s = new LspSession(this.opts.root, name, def); await s.start(); this.sessions.set(name, s); }
+        const r: any = await s.ask(method, abs, readFileSync(abs, 'utf8'), line, column);
+        if (method === 'hover') {
+          const c = r?.contents;
+          const text = (Array.isArray(c) ? c : [c]).map((x: any) => (typeof x === 'string' ? x : x?.value ?? '')).join('\n').trim();
+          return { places: [], text: text.slice(0, 4000) };
+        }
+        const places = (Array.isArray(r) ? r : r ? [r] : []).slice(0, 200).flatMap((x: any): CodePlace[] => {
+          const uri = x.uri ?? x.targetUri, range = x.range ?? x.targetSelectionRange;
+          let p: string; try { p = fileURLToPath(uri); } catch { return []; }
+          const inside = confine(this.opts.root, p);
+          return inside ? [{ file: relPosix(this.opts.root, inside), line: (range?.start?.line ?? 0) + 1, column: (range?.start?.character ?? 0) + 1 }] : [];
+        });
+        return { places, text: '' };
+      } catch (e) { this.notes.push(`Language server ${name}: ${(e as Error).message}`); }
+    }
+    return null;
   }
 
   closeAll(): void { for (const s of this.sessions.values()) s.close(); this.sessions.clear(); }

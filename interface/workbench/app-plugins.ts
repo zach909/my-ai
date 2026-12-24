@@ -9,6 +9,7 @@
  * A plugin here can never take the app down: one that fails, is slow or answers nonsense is skipped, the failure is
  * kept as a new case for it, and it is switched off when its trial goes badly. The autonomy stop switch stops them all.
  */
+import { reportPart } from '../../plugin_manager/observe.js';
 import { isKilled } from './autonomy.js';
 import { runJsInSandbox } from './sandbox.js';
 import { LearnedStore, aiPluginsOn, matchScore, recordPluginUse, type AppPluginKind, type LearnedPlugin } from './self-learn.js';
@@ -28,6 +29,7 @@ async function call(p: LearnedPlugin, input: unknown, valid: (v: unknown) => boo
   const r = await runJsInSandbox(p.code, input, { timeoutMs, label: `plugin ${p.name}` });
   const error = !r.ok ? r.error ?? 'it failed' : valid(r.value) ? null : 'its answer was not of the right kind';
   // A computer that cannot sandbox did not run it at all: that says nothing about the plugin.
+  if (!r.run.refused) reportPart({ kind: 'plugin', id: p.name, ok: error === null, ms: r.run.ms ?? 0, ...(error === null ? {} : { detail: error }) });
   if (!r.run.refused) recordPluginUse(store, p.name, error === null, input, error ?? undefined);
   return error === null ? { ok: true, value: r.value } : { ok: false, error };
 }
