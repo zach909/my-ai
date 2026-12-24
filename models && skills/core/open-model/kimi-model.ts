@@ -753,7 +753,9 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const atOnce = Math.max(1, Math.min(MAX_LOADS, this.slots.length >> 1));
     let ready: Slot[] = [];
     for (let i = 0; i < todo.length; i++) {
-      if (i % atOnce === 0) { this.checkStop(); ready = this.islandsReady(l, todo.slice(i, i + atOnce).map(([e]) => e)); }
+      // asked before every island (a time limit may end the reply while it reads a long message): at most one island late
+      this.checkStop();
+      if (i % atOnce === 0) ready = this.islandsReady(l, todo.slice(i, i + atOnce).map(([e]) => e));
       const isl = ready[i % atOnce], who = todo[i][1];
       const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
       who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
@@ -947,7 +949,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     if ((same < this.cached.length && !rowsOnly) || same < base.length) { this.restoreMemory(); same = base.length; }
     // The kept state after the instructions is used only when it reaches further than what already matches.
     const open = this.openingLength(ids);
-    if (open > same && this.restoreOpening(ids.slice(0, open))) same = open;
+    if (open > same && (this.restoreOpening(ids.slice(0, open), null) || (this.islandsNow !== null && this.restoreOpening(ids.slice(0, open), this.islandsNow)))) same = open;
     this.cached = ids.slice(0, same);
     let logits: Float32Array | null = null;
     for (let i = same; i < ids.length;) {
@@ -957,7 +959,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       logits = this.forward(chunk, i, end >= ids.length);
       this.cached.push(...chunk);
       i = end;
-      if (i === open) this.saveOpening(ids.slice(0, open));
+      if (i === open) this.saveOpening(ids.slice(0, open), this.islandsNow);
     }
     return { logits: logits!, reused: same - base.length };
   }
@@ -977,11 +979,15 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return words > 0 && words < ids.length ? words : end + 1;
   }
 
-  /** What the state after an opening depends on besides its pieces: a kept state made under other settings is never used. */
-  private openingKey(ids: number[]): string {
+  /**
+   * What the state after an opening depends on besides its pieces: a kept state made under other settings is never
+   * used. `islands`: the islands a time limit left on when it was read (pace.ts), null for the whole AI. A reply
+   * starts from the whole AI's reading when there is one (also a shrunk reply), else from one read at its own size.
+   */
+  private openingKey(ids: number[], islands: number | null = null): string {
     const skills = this.netSkills.filter((s) => s.enabled && s.side === "in").map((s) => JSON.stringify((s as { info?: unknown }).info ?? "in"));
     const h = createHash("sha256");
-    h.update(JSON.stringify([this.config.name, this.config.layers, this.config.dim, [...this.islandsOff].sort(), skills, this.net?.lines ?? "fixed", this.meaningMap ? "meanings" : "", this.islandsNow, ids]));
+    h.update(JSON.stringify([this.config.name, this.config.layers, this.config.dim, [...this.islandsOff].sort(), skills, this.net?.lines ?? "fixed", this.meaningMap ? "meanings" : "", ...(islands === null ? [] : [islands]), ids]));
     return h.digest("hex").slice(0, 32);
   }
 
@@ -1001,8 +1007,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    * its own few pieces and not the whole instructions again, also after a restart. The numbers are the exact ones
    * reading them again would give. The newest OPENINGS_KEPT stay.
    */
-  private saveOpening(ids: number[]): void {
-    const dir = path.join(this.dir, "openings"), file = path.join(dir, `${this.openingKey(ids)}.bin`), tmp = `${file}.${process.pid}.tmp`;
+  private saveOpening(ids: number[], islands: number | null = null): void {
+    const dir = path.join(this.dir, "openings"), file = path.join(dir, `${this.openingKey(ids, islands)}.bin`), tmp = `${file}.${process.pid}.tmp`;
     try {
       const parts = this.openingParts(ids.length).map((p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength));
       mkdirSync(dir, { recursive: true });
@@ -1015,8 +1021,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
-  private restoreOpening(ids: number[]): boolean {
-    const file = path.join(this.dir, "openings", `${this.openingKey(ids)}.bin`);
+  private restoreOpening(ids: number[], islands: number | null = null): boolean {
+    const file = path.join(this.dir, "openings", `${this.openingKey(ids, islands)}.bin`);
     try {
       if (!existsSync(file)) return false;
       const b = readFileSync(file), parts = this.openingParts(ids.length);
