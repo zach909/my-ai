@@ -55,7 +55,7 @@ remove_owned_file() {
   if [ -L "$file" ]; then
     local target
     target="$(readlink "$file" 2>/dev/null || true)"
-    case "$target" in "$ROOT"/*) run rm -f -- "$file"; echo "Removed $file";; *) echo "Kept unrelated link: $file";; esac
+    case "$target" in "$ROOT"/*|"$marker") run rm -f -- "$file"; echo "Removed $file";; *) echo "Kept unrelated link: $file";; esac
   elif [ -f "$file" ] && grep -Fq -- "$marker" "$file"; then
     run rm -f -- "$file"
     echo "Removed $file"
