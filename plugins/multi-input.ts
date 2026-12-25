@@ -245,9 +245,8 @@ export class MultiInputPlugin extends BasePlugin {
       const device = this._getVirtualDevice("mouse", msg.deviceId);
       return this._simulateMotion(validX, validY, device.masterId);
     }
-    if (typeof key !== "string" || key.length > 32) {
-      throw new Error("Security Error: Key must be a string.");
-    }
+    if (typeof key !== "string") throw new Error("Security Error: Key must be a string.");
+    if (key.length > 32) throw new Error("Security Error: Key exceeds maximum length limit of 32 characters.");
     const device = this._getVirtualDevice("keyboard", msg.deviceId);
     return this._simulateKey(key, device.masterId);
   }
@@ -264,9 +263,8 @@ export class MultiInputPlugin extends BasePlugin {
 
   private async _virtualType(msg: Record<string, unknown>): Promise<unknown> {
     const value = msg.text;
-    if (typeof value !== "string" || !value || value.trim().length === 0) {
-      throw new Error("Security Error: Text must be a string.");
-    }
+    if (typeof value !== "string") throw new Error("Security Error: Text must be a string.");
+    if (!value || value.trim().length === 0) throw new Error("Security Error: Text cannot be empty.");
     if (value.length > 1000) throw new Error("Security Error: Text exceeds maximum length limit of 1000 characters.");
     const device = this._getVirtualDevice("keyboard", msg.deviceId);
     await this._simulateKey(value, device.masterId);
