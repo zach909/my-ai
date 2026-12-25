@@ -49,6 +49,7 @@ and the permissions each OS prompts for.
 | Agent tool harness | yes | yes | yes | yes | yes | yes |
 | Wake hooks | yes | yes | yes | yes | yes | yes |
 | Forever guesser for commands | yes | yes | yes | yes | yes | yes |
+| Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
@@ -68,6 +69,7 @@ and the permissions each OS prompts for.
 | RSI harness and thinking view | yes | yes | yes | yes | yes | yes |
 | Open brain | yes | yes | yes | no | partly | partly |
 | Skills | yes | yes | yes | yes | yes | yes |
+| Every AI as a net skill | yes | yes | yes | yes | yes | yes |
 | App skills (the auto skill maker reads each app's commands) | yes | yes | yes | yes | yes | yes |
 | Plugins | yes | yes | yes | yes | yes | yes |
 | Extensions | yes | yes | yes | yes | yes | yes |

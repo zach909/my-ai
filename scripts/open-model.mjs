@@ -46,6 +46,8 @@
  *        Teach the thinking skill (thinking-skill.ts) when to think first. NEUROCLAW_KIMI_THINK=auto uses it.
  *   bun scripts/open-model.mjs translator-skills [in|out] [--cache file.json]
  *        Teach the input and output translators (translator-skills.ts); each is installed only if it helps.
+ *   bun scripts/open-model.mjs ai-skills [<name> on|off]      every AI in the repo as a net skill: list them, switch one
+ *   bun scripts/open-model.mjs ai-connect <name>              teach the model to use one's answers (kept only if it helps)
  *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
  *   bun scripts/open-model.mjs research-skill [train.tsv held.tsv]   teach the research skill (when to look things up)
  *        on Kimi's own states; each line "look<TAB>question" or "answer<TAB>question". Writes
@@ -474,6 +476,27 @@ if (cmd === 'status') {
   const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
   model.setIsland(Number(m[1]), Number(m[2]), mode === 'on');
   console.log(`island ${which} is ${mode}; switched off now: ${model.islandsSwitchedOff.join(', ') || 'none'}`);
+  model.close();
+  process.exit(0);
+} else if (cmd === 'ai-skills') {
+  const A = await loadCore('ai-skills');
+  const [name, mode] = args;
+  if (name) {
+    if (!['on', 'off'].includes(mode)) { console.error('usage: ai-skills [<name> on|off]'); process.exit(2); }
+    const r = A.switchAiSkill(name, mode === 'on');
+    console.log(r.ok ? `${name} is ${mode}` : r.why);
+    process.exit(r.ok ? 0 : 1);
+  }
+  const choice = chosenModel();
+  for (const s of A.listAiSkills(choice ? (await load('ai-connect')).connectedAiSkills(choice.dir) : [])) console.log(`${s.name.padEnd(14)} ${s.state.padEnd(10)} ${s.about}${s.note ? ` ${s.note}` : ''}`);
+} else if (cmd === 'ai-connect') {
+  const choice = chosenModel();
+  if (!choice || !args[0]) { console.error('usage: ai-connect <name>'); process.exit(2); }
+  const { isModelFolder } = await load('text-weights');
+  const model = isModelFolder(choice.dir) ? new (await load('model')).OpenModel(choice.dir, {}) : new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  (await load('net-skills')).attachNetSkills(model, choice.dir);
+  const r = await (await load('ai-connect')).connectAiSkill(model, choice.dir, args[0], { log });
+  console.log(r.kept ? `${args[0]} is connected` : `connecting ${args[0]} did not help: not kept`);
   model.close();
   process.exit(0);
 } else if (cmd === 'skill-switch') {

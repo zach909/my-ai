@@ -11,6 +11,7 @@ import { portsRoutes } from './ports.js';
 import { doorwaysRoutes } from './doorways.js';
 import { liveRoutes } from './live.js';
 import { netSkillsRoutes } from './net-skills.js';
+import { aiSkillsRoutes } from './ai-skills.js';
 import { accessRoutes } from './access.js';
 import { workspacesRoutes } from './workspaces.js';
 import { inputDevicesRoutes } from './input-devices.js';
@@ -71,6 +72,7 @@ export const routePlugins: ServerPlugin[] = [
   doorwaysRoutes,
   liveRoutes,
   netSkillsRoutes,
+  aiSkillsRoutes,
   accessRoutes,
   workspacesRoutes,
   inputDevicesRoutes,

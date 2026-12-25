@@ -1266,7 +1266,10 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       if (i === target) g -= 1;
       if (Math.abs(g) < 1e-6) continue;
       const w = this.output.w + i * dim, sOff = (this.output.s / 4) + i * ng;
-      for (let k = 0; k < dim; k++) dn[k] += g * I8[w + k] * F[sOff + ((k / GROUP) | 0)];
+      for (let q = 0, k = 0; q < ng; q++) {
+        const gs = g * F[sOff + q];
+        for (const end = k + GROUP; k < end; k++) dn[k] += gs * I8[w + k];
+      }
     }
     let ss = 0;
     for (let k = 0; k < dim; k++) ss += h[k] * h[k];

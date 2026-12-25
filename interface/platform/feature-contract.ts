@@ -50,9 +50,9 @@ const ENGINE: CapabilityId[][] = [['localEngine'], ['remoteEngine']];
 export const FEATURES: Feature[] = [
   {
     id: 'chat', title: 'Chat', description: 'Talk to the agent; the open model writes the replies on Bun commands (text in, commands run by Bun), and the OneBrain mesh runs on every message. The bit-level Zip Loop is behind NEUROCLAW_ZIP_LOOP=on.',
-    implementation: ['interface/web-server.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/os-buttons.ts', 'interface/route-plugins/pages.ts', 'interface/route-plugins/status.ts', 'interface/chat-page.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
-    routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /pill', 'GET /api/status'],
-    needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
+    implementation: ['interface/web-server.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/os-buttons.ts', 'interface/route-plugins/pages.ts', 'interface/route-plugins/status.ts', 'interface/chat-page.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
+    routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/bundle/message', 'POST /api/chat/commands', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /pill', 'GET /api/status'],
+    needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), n('test/platform/message-zip.test.mjs'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
   },
   {
     id: 'workbench', title: 'Coding-agent workbench', description: 'Agent modes (build, plan, general, explore) and Markdown sub-agents; slash commands; allow/ask/deny permission rules in layers; lifecycle hooks and formatters; checkpoints with undo, redo and rewind; sessions you can resume, fork, search and share; hierarchical instruction files and auto-memory; context compaction; sub-agents, teams and a shared task list; tool servers (stdio, http, sse); live diagnostics; per-agent routing to the project\'s own engines; offline mode; bundles; headless mode and a terminal interface. Nothing here is third-party code: protocols and parsers are written in this project.',
@@ -77,6 +77,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/forever-guess.ts', 'models && skills/core/forever-guess-data.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/agent-tools.ts', 'plugins/terminal.ts'],
     routes: [],
     needs: ENGINE, tests: [n('test/platform/forever-guess.test.mjs')],
+  },
+  {
+    id: 'search-database', title: 'Search database at low Neurons', description: 'With the Neurons dial under 50 a question is searched for first in the wiki, your own topic notes and the replies that opened earlier chats. When the search is sure the answer is there in milliseconds, with where it came from, and the AI does not run; otherwise, or when you ask the same again, the AI answers. Hidden, locked and incognito chats are never read. Off: runner.search-database in /api/loop-plugins.',
+    implementation: ['models && skills/core/search-database.ts', 'interface/runner-plugins.ts', 'interface/route-plugins/chat.ts'],
+    routes: ['POST /api/chat', 'POST /api/loop-plugins'],
+    needs: ENGINE, tests: [n('test/platform/search-database.test.mjs')],
   },
   {
     id: 'task-net', title: 'Tasks from what you say', description: 'The prompt optimizer as a small network that runs by itself in the background, like the always-on mapper. Once your chats are quiet it reads what you said, finds the jobs left open ("I still need to find out which bike to get"), writes each as a clear prompt and puts it on the AI\'s task list with Accept / Not now. Your answers teach it. At most 6 tasks a day and 3 waiting; incognito, hidden and locked chats are never read. On by default: the switch is in the quiet dot\'s panel, or NEUROCLAW_TASK_NET=0.',
@@ -191,6 +197,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/net-skill-mesh.ts', 'models && skills/core/prompting-skill-store.ts'],
     routes: ['GET /api/net-skills', 'POST /api/net-skills/switch', 'GET /api/prompting-skills', 'POST /api/prompting-skills/install'],
     needs: ENGINE, tests: [v('test/core/net-skill-store.test.ts'), v('test/core/prompting-skills.test.ts')],
+  },
+  {
+    id: 'ai-skills', title: 'Every AI as a net skill', description: 'One list of every AI in the repo. Each has a switch, and those with lessons can be connected to Kimi: their answers go into its last state through a small added network, kept only when Kimi\'s held-out replies get better because of them.',
+    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'scripts/open-model.mjs'],
+    routes: ['GET /net-skills', 'GET /api/ai-skills', 'POST /api/ai-skills'],
+    needs: ENGINE, tests: [n('test/platform/ai-skills.test.mjs')],
   },
   {
     id: 'app-skills', title: 'App skills (the auto skill maker reads each app\'s commands)', description: 'For one named app, reads its commands (a command-line app\'s --help, or a graphical app\'s declared actions) and publishes a wiki page with a short entry per command; the AI is handed that page when it looks for a skill for the app.',
