@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { codeRoot, dataRoot } from '../platform/app-paths.js';
+import { aiSkillOn } from '../../models && skills/core/ai-skill-switch.js';
 import type { AgentTool } from './agent-tools.js';
 
 export const musicSkillOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test(env.NEUROCLAW_MUSIC_SKILL ?? '');
@@ -38,7 +39,7 @@ export function describeAnswer(q: string, r: ReturnType<Skill['ask']>): string {
 }
 
 export function musicTools(env: NodeJS.ProcessEnv = process.env, deps: { load?: typeof load } = {}): AgentTool[] {
-  if (!musicSkillOn(env)) return [];
+  if (!musicSkillOn(env) || !aiSkillOn('music')) return [];
   const dir = musicSkillDir(env);
   if (!deps.load && !existsSync(path.join(dir, 'model.json'))) return [];
   const get = deps.load ?? load;

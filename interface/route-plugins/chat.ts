@@ -1,5 +1,5 @@
 /** Plugin "chat-routes". The chat: a message in, a reply out, ideas, corrections, reply bundles, the voice orb and attachments. */
-import { ZipError, readZip } from '../../models && skills/core/zip-archive.js';
+import { ZipError, readZip, writeZip } from '../../models && skills/core/zip-archive.js';
 import { activityEnd, activityStart, clip, profileWithMemory } from '../server-kit.js';
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
@@ -7,6 +7,7 @@ import { buildAttachmentNote, isBatchId } from '../uploads.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from '../response-bundle.js';
 import { dataDir, isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { hasChatActions, ideasFor } from '../workbench/chat-tools.js';
+import { commandViews, messageFiles } from '../message-bundle.js';
 import { openModelLoop } from '../workbench/agent-executor.js';
 import { orbMedia } from '../voice-orb.js';
 import { parseAutoRoute, type RouteSummary } from '../../models && skills/core/auto-route.js';
@@ -295,6 +296,51 @@ export const chatRoutes: ServerPlugin = {
             'Content-Length': zip.length,
           });
           res.end(zip);
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/bundle/message — one of the person's own messages as a zip (interface/message-bundle.ts): the message,
+    // what the AI was given with it, and the guess made at it before it came. { message, asked?, reply?, folders?, before?,
+    // prediction?, at?, status?, edited? }; `reply` is the answer to it, `before` the { message, response } just before it.
+    // With view: true the files come back as { files: [{ path, text }] } for the page to show. Runs nothing.
+    {
+      match: (pathname, method) => pathname === '/api/chat/bundle/message' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; asked?: unknown; reply?: unknown; folders?: unknown; before?: { message?: unknown; response?: unknown }; prediction?: unknown; at?: unknown; status?: unknown; edited?: unknown; view?: unknown } | null;
+          if (!body || typeof body.message !== 'string' || !body.message) {
+            server.sendJson(res, { error: 'Send { "message": "<what you wrote>" }.' }, 400);
+            return true;
+          }
+          // The kept turn has each folder whole; the page's copy is cut short, and is used once the turn is gone.
+          const files = messageFiles({
+            message: body.message, asked: body.asked,
+            folders: turnBehind(body.asked ?? body.message, body.reply)?.files() ?? body.folders,
+            prediction: guessBehind(body.before?.message, body.before?.response) ?? body.prediction,
+            at: body.at, status: body.status, edited: body.edited,
+          });
+          if (body.view === true) { server.sendJson(res, { files }); return true; }
+          const zip = writeZip(files.map(f => ({ name: f.path, data: Buffer.from(f.text, 'utf8') })));
+          server.setSecurityHeaders(res);
+          res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="neuroclaw-message.zip"', 'Content-Length': zip.length });
+          res.end(zip);
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/commands — the Bun commands behind one reply, as code, for the "Bun commands" button next to Zip:
+    // { details } (what the page keeps with the reply) -> { commands: [{ name, icon, code, output, ok }] }. Runs nothing.
+    {
+      match: (pathname, method) => pathname === '/api/chat/commands' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { details?: unknown } | null;
+          server.sendJson(res, { commands: commandViews(body?.details) });
         } catch (err) {
           server.sendError(res, err);
         }

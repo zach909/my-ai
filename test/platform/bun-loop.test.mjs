@@ -61,12 +61,15 @@ test('a turn keeps each kind of thing in its folder, in the zip loop\'s order', 
 test('the model reads its instructions from the folders: a changed file changes them', () => {
   const t = new B.BunLoop().open();
   t.fill({ prompt: 'hi', promptingSkills: [{ title: 'Plan', description: 'Plan first.' }], neurons: 'N', effort: 'E', questions: null, notes: ['likes tea'] });
-  assert.deepEqual(t.systemText(), ['Instruction: Plan: Plan first.', 'N', 'E', 'Things you remember that may help:\n- likes tea']);
-  assert.equal(t.askText(), 'hi', 'nothing extra: exactly what was typed');
+  // Only what stays the same between messages is in the instructions; Effort (Auto picks it per message) and the
+  // remembered notes go with the message, so the kept state of the instructions fits the next message too.
+  assert.deepEqual(t.systemText(), ['Instruction: Plan: Plan first.', 'N']);
+  assert.equal(t.askText(), 'For this message: E\n\nThings you remember that may help:\n- likes tea\n\nhi');
   t.write('prompting-skills/Plan/SKILL.txt', 'Plan: Rhyme.');
   t.remove('memory/notes.txt');
   assert.deepEqual(t.systemText().slice(0, 1), ['Instruction: Plan: Rhyme.']);
-  assert.equal(t.systemText().length, 3);
+  assert.equal(t.systemText().length, 2);
+  assert.equal(t.askText(), 'For this message: E\n\nhi');
   // A skill for this message only goes beside it, so the kept state of the instructions still fits the next message.
   t.fill({ prompt: 'write a poem', promptingSkills: [{ name: 'poems', title: 'Poems', description: 'Rhyme.', beside: true }] });
   assert.deepEqual(t.systemText(), []);

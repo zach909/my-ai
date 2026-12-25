@@ -266,7 +266,8 @@ export class PacedRun {
       cutAtLimit: at !== null && !this.done && now >= at - 5,
       islandsFull: this.pacer?.full ?? 0,
       islandsMin: this.pacer?.min ?? 0,
-      islandsAvg: this.pieces ? Math.round((this.islandSum / this.pieces) * 10) / 10 : (this.pacer?.full ?? 0),
+      // stopped while still reading the message: the islands it was reading with
+      islandsAvg: this.pieces ? Math.round((this.islandSum / this.pieces) * 10) / 10 : this.islands,
       firstPieceMs: this.firstAt ? this.firstAt - this.t0 : now - this.t0,
       msPerPiece: Math.round(writing * 10) / 10,
       wordsPerSecond: writing > 0 ? Math.round((1000 / writing) * 0.75 * 100) / 100 : 0,

@@ -57,6 +57,8 @@ export const THINK_ICONS = {
   'neuron-code': { frames: ['⟨ ⟩', '⟨/⟩', '⟨ ⟩', '⟨·⟩'], ms: 200, verb: 'writing neuron code' },
   'island-switch': { frames: ['◯', '◉'], ms: 220, verb: 'switching an island' },
   'skill-switch': { frames: ['○', '●'], ms: 220, verb: 'switching a skill' },
+  'ai-skills': { frames: ['○ ○', '● ○', '● ●', '○ ●'], ms: 200, verb: 'looking at every AI' },
+  'ai-connect': { frames: ['○  ●', '○─ ●', '○──●'], ms: 170, verb: 'connecting an AI to Kimi' },
   // the other Bun scripts
   'kimi-doc': { frames: ['✎   ', '✎·  ', '✎·· ', '✎···'], ms: 200, verb: 'Kimi is writing the document' },
   'zip-kimi': { frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'], ms: 90, verb: 'getting Kimi for the zip loop' },

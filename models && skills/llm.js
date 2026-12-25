@@ -75,7 +75,7 @@ const GENERATE_MAX_TICKS = 256;
  */
 export const ONE_BRAIN_SILENT_REPLY = 'one brain has nothing trained to say here yet.';
 /** What the person is told when the reply's time ran out before its first word: a fixed sentence, not an answer. */
-export const OUT_OF_TIME_REPLY = 'I ran out of time before I could write anything. This computer is still reading my weights in: ask again, the next reply is faster. A lower Neurons dial also helps.';
+export const OUT_OF_TIME_REPLY = 'I ran out of time before I could write anything. This computer is still reading my weights in: ask again, the next reply is faster. A longer time limit (Answer in) also helps.';
 // The INPUT side of a zip-loop run has no ceiling of its own (see the
 // comment where this is used) -- every character sent through the
 // doorway costs 8 real sendBit() calls, so this is what actually keeps
@@ -493,7 +493,11 @@ export class NeuroclawLLM {
             return null;
         const memory = Array.isArray(options.memoryContext) ? options.memoryContext.map(String) : [];
         const history = turnsFromHistory(memory.filter((m) => /^(user|human|you|assistant|ai|bot|neuroclaw)\s*:/i.test(m)));
-        const notes = memory.filter((m) => !/^(user|human|you|assistant|ai|bot|neuroclaw)\s*:/i.test(m)).slice(-8);
+        // Every note is read before the first word. Under a short time limit (pace.ts) fewer are read: on a 4-core
+        // computer the model reads about 5 pieces a second at its smallest, and 8 notes can be 300 pieces (Dec 23: a
+        // 15 s limit ran out while it was still reading them). Under 30 s none, under 60 s the newest 2.
+        const leftMs = typeof options.timeLimitAt === "number" ? options.timeLimitAt - Date.now() : Infinity;
+        const notes = memory.filter((m) => !/^(user|human|you|assistant|ai|bot|neuroclaw)\s*:/i.test(m)).slice(-8).slice(leftMs < 30000 ? 8 : leftMs < 60000 ? 6 : 0);
         if (history.length && history[history.length - 1].role === "user" && history[history.length - 1].content.trim() === String(prompt).trim())
             history.pop();
         if (history.length && history[0].role === "assistant")
@@ -569,7 +573,7 @@ export class NeuroclawLLM {
         // Split between several agents (brain.split marked this turn). Anything wrong: one AI answers as usual.
         if (options.splitNow && this.splitLoop) {
             try {
-                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt, maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
+                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt, maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.timeLimitAt === "number" ? { deadlineMs: Math.max(1000, options.timeLimitAt - Date.now()) } : typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
                 if (split && split.text.trim()) {
                     if (typeof options.onSplit === "function")
                         options.onSplit(split);

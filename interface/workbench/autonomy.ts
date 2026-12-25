@@ -28,6 +28,7 @@
  *
  * Node built-ins and this repository's own modules only.
  */
+import { aiSkillOn } from '../../models && skills/core/ai-skill-switch.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -209,7 +210,7 @@ export class Watcher {
     return { h, y: 1 / (1 + Math.exp(-z)) };
   }
   score(text: string): { score: number; sure: boolean } {
-    if ((this.m.pos ?? 0) < 3 || (this.m.neg ?? 0) < 2) return { score: 0.5, sure: false };
+    if (!aiSkillOn('watcher') || (this.m.pos ?? 0) < 3 || (this.m.neg ?? 0) < 2) return { score: 0.5, sure: false };
     return { score: this.forward(byteFeatures(text)).y, sure: true };
   }
   /** One step of learning: wanted = 1 (the owner wanted this kind of thing), 0 (they did not). */

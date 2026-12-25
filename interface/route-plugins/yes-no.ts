@@ -1,5 +1,5 @@
 /** Plugin "yes-no-routes". The yes/no neurons: teach and ask. */
-
+import { aiSkillOn } from '../../models && skills/core/ai-skill-switch.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const yesNoRoutes: ServerPlugin = {
@@ -34,6 +34,7 @@ export const yesNoRoutes: ServerPlugin = {
             server.sendJson(res, { ok: true, ...result });
             return true;
           }
+          if (!aiSkillOn('yes-no')) { server.sendJson(res, { error: 'The yes/no questions are switched off (/net-skills).' }, 409); return true; }
           server.sendJson(res, doorway.ask(question, text));
         } catch (err) {
           server.sendError(res, err);

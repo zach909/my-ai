@@ -13,6 +13,7 @@
  *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
  *               { type: "netskills", id }                          list them
  *               { type: "netskill-switch", id, name, enabled }
+ *               { type: "ai-connect", id, name }                   connect one of the repo's own AIs to Kimi (ai-connect.ts)
  *               { type: "shared-receive", id, model }                skills others shared on GitHub, checked here first
  *               { type: "research-check", id, question }             the research skill: does this need looking up?
  *               { type: "feature-tools", id, text, names }         the feature net skills pick the tools to offer (feature-skills.ts)
@@ -45,6 +46,7 @@ const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
 };
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
+import { connectAiSkill, hearAiSkills } from "./ai-connect.js";
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -165,6 +167,15 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       parentPort!.postMessage({ type: "done", id: msg.id, result: { ok, skills: skillList() } });
       return;
     }
+    if (msg.type === "ai-connect") {
+      const id = msg.id!, kimi = (model as unknown) instanceof KimiLinearModel ? (model as unknown as KimiLinearModel) : null;
+      if (kimi) kimi.stopAsked = () => Atomics.load(cancel, 0) === id;
+      connectAiSkill(model, modelDir, msg.name as string, { log: (line) => parentPort!.postMessage({ type: "text", id, text: line + "\n" }) })
+        .then((result) => parentPort!.postMessage({ type: "done", id, result }))
+        .catch((err) => parentPort!.postMessage({ type: "error", id, message: err instanceof Error ? err.message : String(err) }))
+        .finally(() => { if (kimi) kimi.stopAsked = null; });
+      return;
+    }
     if (msg.type === "netskill-make") {
       const lines: string[] = [];
       // It can take an hour on a slow computer: it steps aside when a person writes (open-brain.ts enqueue).
@@ -189,9 +200,14 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
   }
 });
 
-/** One reply (the "chat" message). */
-function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknown>): void {
+/** One reply (the "chat" message). What the repo's own AIs say about it (options.answers) is heard for this reply only. */
+function chatOne(id: number, turns: ChatTurn[], { answers, ...options }: Record<string, unknown>): void {
   if (!model) throw new Error("open model is not loaded");
+  hearAiSkills(model, answers as Record<string, number[]> | undefined);
+  try { writeReply(model, id, turns, options); } finally { hearAiSkills(model, null); }
+}
+
+function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: Record<string, unknown>): void {
   const o = options as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
@@ -250,7 +266,8 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
   if (!model) throw new Error("open model is not loaded");
   const m = model as unknown as { generateMany?: OpenModel["generateMany"]; chatIds?: (t: ChatTurn[]) => number[] };
   const zip = model instanceof KimiLinearModel && translatorOn(modelDir);
-  if (zip || !m.generateMany || items.length === 1) {
+  // Each reply has its own AIs' answers, and a batch shares the skills, so replies that have some are written one by one.
+  if (zip || !m.generateMany || items.length === 1 || items.some((it) => it.options?.answers)) {
     for (const it of items) {
       try { chatOne(it.id, it.turns, it.options ?? {}); }
       catch (err) { parentPort!.postMessage({ type: "error", id: it.id, message: err instanceof Error ? err.message : String(err) }); }
