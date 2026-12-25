@@ -245,7 +245,7 @@ export class MultiInputPlugin extends BasePlugin {
       );
     }
     if (typeof key !== "string" || key.length > 32) {
-      throw new Error("Security Error: Key must be a string of at most 32 characters.");
+      throw new Error("Security Error: Key must be a string.");
     }
     const device = this._getVirtualDevice("keyboard", msg.deviceId);
     return this._simulateKey(key, device.masterId);
@@ -266,7 +266,7 @@ export class MultiInputPlugin extends BasePlugin {
   private async _virtualType(msg: Record<string, unknown>): Promise<unknown> {
     const value = msg.text;
     if (typeof value !== "string" || !value || value.trim().length === 0) {
-      throw new Error("Security Error: Text must be a non-empty string.");
+      throw new Error("Security Error: Text must be a string.");
     }
     if (value.length > 1000) throw new Error("Security Error: Text exceeds maximum length limit of 1000 characters.");
     const device = this._getVirtualDevice("keyboard", msg.deviceId);
