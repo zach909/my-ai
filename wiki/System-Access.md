@@ -21,19 +21,15 @@ access.getMultiDesktop();          // -> MultiDesktopManager, see below
 
 ## Multiple desktops, keyboards, and mice
 
-**File**: `interface/multi-desktop.ts` — `MultiDesktopManager`
+All of these run on **the same physical computer**. They are not separate machines.
 
-```typescript
-const mdm = access.getMultiDesktop();
-mdm.isGnomeAvailable();          // gsettings probe, real local command, no external call
-mdm.hasXinput();  mdm.hasUinput();
-mdm.createAiVirtualPointer();    // xinput create-master — the AI's own mouse
-mdm.createAiVirtualKeyboard();   // the AI's own keyboard
-mdm.getAiWorkspace();  mdm.focusAiDesktop();
-mdm.listDesktops();  mdm.getDesktopCount();
-```
+`interface/multi-desktop.ts` is the canonical manager. It creates named desktop sessions and, when a supported Linux workspace backend is reachable, provisions a corresponding OS workspace. Without that backend it reports a simulated session rather than claiming a real isolated desktop.
 
-Virtual desktop management is genuinely powered by GNOME's own tooling — `gsettings` for workspace count, `xinput create-master` for a second, independent pointer/keyboard pair. This is a real local-command implementation, not a simulation: `isExtensionAvailable()` / `isGnomeAvailable()` / `hasXinput()` / `hasUinput()` probe the actual host before anything claims multi-desktop or virtual-input support is present, so the system degrades honestly (reports unavailable) on a host without GNOME or `xinput`/`uinput`, exactly like the plugin-availability pattern elsewhere in the project (see [[Plugins]]).
+The manager can create multiple separately identified virtual mouse pointers and keyboards. On Linux/X11, each creation requests an XInput master device pair and records the correct master ID by matching the device's name and type in `xinput list`. The X11 client sends events through XTEST 2.2's device-specific input field. If XTEST 2.2 or a real XInput master is unavailable, the action fails closed; it does not send events through the user's ordinary mouse or keyboard.
+
+The user's physical devices are never floated or disabled to make the AI's devices appear independent. Wayland-native, Windows, and macOS input-device isolation are not implemented by this backend and must be reported as unsupported rather than simulated.
+
+See [[Multi-Input]] for the command list, API examples, platform limits, and tests.
 
 ## Why this matters
 
