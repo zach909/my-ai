@@ -107,6 +107,19 @@ export class SessionStore {
     return out.sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
+  /** The sessions written to after `since`, with when. Only those are read. */
+  changedSince(since: number): Array<{ header: SessionHeader; messages: SessionMessage[]; at: number }> {
+    let names: string[] = [];
+    try { names = readdirSync(this.dir).filter(n => n.endsWith('.jsonl')); } catch { return []; }
+    return names.flatMap(n => {
+      try {
+        const at = statSync(path.join(this.dir, n)).mtimeMs;
+        const s = at > since ? this.get(n.slice(0, -6)) : null;
+        return s ? [{ ...s, at }] : [];
+      } catch { return []; }
+    });
+  }
+
   private lastTouched(id: string): string | null { try { return statSync(this.file(id)).mtime.toISOString(); } catch { return null; } }
 
   search(query: string, limit = 20, budgetMs = 1500): Array<{ id: string; title: string; snippet: string }> {

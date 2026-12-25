@@ -26,8 +26,6 @@ export const TASK_DIM = 8192;
 export const TASK_HIDDEN = 24;
 /** The "is a job left open" neuron has to be at least this sure. High on purpose: a wrong suggestion costs attention. */
 export const JOB_SURE = 0.8;
-const OUTS = 1 + JOB_KINDS.length;
-
 /** The sentence as the net reads it: tidied, lower case, numbers as 0, padded so its first and last bytes count. */
 function netText(s: string): string {
   return `^ ${s.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\d+/g, "0").replace(/\s+/g, " ").trim().slice(0, 400)} $`;
@@ -51,68 +49,73 @@ export function taskFeatures(s: string): Map<number, number> {
   return f;
 }
 
-export interface JobGuess { job: boolean; kind: JobKind; /** How sure it is that a job is left open, 0 to 1. */ p: number }
-export type Lesson = [text: string, label: Label, weight?: number];
+export interface NetGuess<K extends string> { job: boolean; kind: K; /** How sure it is that a job is left open, 0 to 1. */ p: number }
+export type JobGuess = NetGuess<JobKind>;
+export type NetLesson<K extends string> = [text: string, label: K | "none", weight?: number];
+export type Lesson = NetLesson<JobKind>;
 
 const sigmoid = (z: number): number => 1 / (1 + Math.exp(-z));
 
-export class TaskNet {
+/** One yes/no neuron for "is a job left open", and one for each kind of job. The task net's, and the prompt net's (prompt-net.ts). */
+export class SentenceNet<K extends string> {
   private readonly w1: Float64Array[];
   private readonly b1 = new Float64Array(TASK_HIDDEN);
   private readonly w2: Float64Array[];
-  private readonly b2 = new Float64Array(OUTS);
+  private readonly b2: Float64Array;
+  private readonly outs: number;
 
-  constructor(seed = 0x7a5c) {
+  constructor(readonly kinds: readonly K[], seed = 0x7a5c, private readonly sure = JOB_SURE) {
+    this.outs = 1 + kinds.length;
+    this.b2 = new Float64Array(this.outs);
     // A fixed seed: the same lessons give the same net everywhere.
     let s = seed >>> 0;
     const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s / 0x100000000 - 0.5) * 0.3; };
     this.w1 = Array.from({ length: TASK_HIDDEN }, () => Float64Array.from({ length: TASK_DIM }, rnd));
-    this.w2 = Array.from({ length: OUTS }, () => Float64Array.from({ length: TASK_HIDDEN }, rnd));
+    this.w2 = Array.from({ length: this.outs }, () => Float64Array.from({ length: TASK_HIDDEN }, rnd));
   }
 
   private forward(f: Map<number, number>): { h: Float64Array; y: Float64Array } {
-    const h = new Float64Array(TASK_HIDDEN), y = new Float64Array(OUTS);
+    const h = new Float64Array(TASK_HIDDEN), y = new Float64Array(this.outs);
     for (let j = 0; j < TASK_HIDDEN; j++) { let z = this.b1[j]; const row = this.w1[j]; for (const [k, v] of f) z += row[k] * v; h[j] = Math.tanh(z); }
-    for (let o = 0; o < OUTS; o++) { let z = this.b2[o]; for (let j = 0; j < TASK_HIDDEN; j++) z += this.w2[o][j] * h[j]; y[o] = sigmoid(z); }
+    for (let o = 0; o < this.outs; o++) { let z = this.b2[o]; for (let j = 0; j < TASK_HIDDEN; j++) z += this.w2[o][j] * h[j]; y[o] = sigmoid(z); }
     return { h, y };
   }
 
-  private step(f: Map<number, number>, label: Label, rate: number): void {
+  private step(f: Map<number, number>, label: K | "none", rate: number): void {
     const { h, y } = this.forward(f);
-    const g = new Float64Array(OUTS);
+    const g = new Float64Array(this.outs);
     g[0] = y[0] - (label === "none" ? 0 : 1);
     // The kind neurons learn only from jobs: "none" says nothing about which kind it would have been.
-    if (label !== "none") JOB_KINDS.forEach((k, i) => { g[i + 1] = y[i + 1] - (k === label ? 1 : 0); });
+    if (label !== "none") this.kinds.forEach((k, i) => { g[i + 1] = y[i + 1] - (k === label ? 1 : 0); });
     for (let j = 0; j < TASK_HIDDEN; j++) {
       let back = 0;
-      for (let o = 0; o < OUTS; o++) back += g[o] * this.w2[o][j];
+      for (let o = 0; o < this.outs; o++) back += g[o] * this.w2[o][j];
       const gh = back * (1 - h[j] * h[j]);
-      for (let o = 0; o < OUTS; o++) this.w2[o][j] -= rate * g[o] * h[j];
+      for (let o = 0; o < this.outs; o++) this.w2[o][j] -= rate * g[o] * h[j];
       this.b1[j] -= rate * gh;
       const row = this.w1[j];
       for (const [k, v] of f) row[k] -= rate * gh * v;
     }
-    for (let o = 0; o < OUTS; o++) this.b2[o] -= rate * g[o];
+    for (let o = 0; o < this.outs; o++) this.b2[o] -= rate * g[o];
   }
 
-  guess(text: string): JobGuess {
+  guess(text: string): NetGuess<K> {
     // A question is answered right there; it leaves nothing open.
-    if (/\?\s*$/.test(text)) return { job: false, kind: "research", p: 0 };
+    if (/\?\s*$/.test(text)) return { job: false, kind: this.kinds[0], p: 0 };
     const { y } = this.forward(taskFeatures(text));
     let best = 0;
-    for (let i = 1; i < JOB_KINDS.length; i++) if (y[i + 1] > y[best + 1]) best = i;
-    return { job: y[0] >= JOB_SURE, kind: JOB_KINDS[best], p: y[0] };
+    for (let i = 1; i < this.kinds.length; i++) if (y[i + 1] > y[best + 1]) best = i;
+    return { job: y[0] >= this.sure, kind: this.kinds[best], p: y[0] };
   }
 
   /** How many of these it gets right: job or not, and the kind of job. */
-  right(items: ReadonlyArray<readonly [string, Label, number?]>): number {
+  right(items: ReadonlyArray<readonly [string, K | "none", number?]>): number {
     return items.filter(([t, l]) => { const g = this.guess(t); return l === "none" ? !g.job : g.job && g.kind === l; }).length;
   }
 
-  /** A net trained on the seed and these extra lessons. Gives way to other work every 40 sentences, so a running server never stalls on it. */
-  static async trained(extra: Lesson[] = [], rounds = 25): Promise<TaskNet> {
-    const net = new TaskNet();
-    const items = [...TASK_SEED as Lesson[], ...extra].map(([t, l, w]) => ({ f: taskFeatures(t), l, w: w ?? 1 }));
+  /** Learns these lessons. Gives way to other work every 40 sentences, so a running server never stalls on it. */
+  async train(lessons: ReadonlyArray<NetLesson<K>>, rounds = 25): Promise<this> {
+    const items = lessons.map(([t, l, w]) => ({ f: taskFeatures(t), l, w: w ?? 1 }));
     const order = items.map((_, i) => i);
     let s = 0x2545f491;
     for (let e = 0; e < rounds; e++) {
@@ -120,11 +123,19 @@ export class TaskNet {
       const rate = 0.4 * (1 - e / (rounds + 5));
       for (let n = 0; n < order.length; n++) {
         const it = items[order[n]];
-        for (let r = 0; r < it.w; r++) net.step(it.f, it.l, rate);
+        for (let r = 0; r < it.w; r++) this.step(it.f, it.l, rate);
         if (n % 40 === 39) await new Promise<void>((done) => setImmediate(done));
       }
     }
-    return net;
+    return this;
+  }
+}
+
+export class TaskNet extends SentenceNet<JobKind> {
+  constructor(seed?: number) { super(JOB_KINDS, seed); }
+  /** A net trained on the seed and these extra lessons. */
+  static trained(extra: Lesson[] = [], rounds = 25): Promise<TaskNet> {
+    return new TaskNet().train([...TASK_SEED as Lesson[], ...extra], rounds);
   }
 }
 

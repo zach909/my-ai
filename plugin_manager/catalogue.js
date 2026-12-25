@@ -175,6 +175,7 @@ export const CATALOGUE = [
     files: [
       'interface/workbench/split-turn.ts', 'interface/workbench/browser-bridge.ts', 'interface/browser-routes.ts',
       'interface/workbench/agent-executor.ts', 'interface/workbench/agent-tools.ts', 'interface/workbench/agents.ts',
+      'interface/workbench/agent-prompter.ts', 'interface/workbench/net-rounds.ts',
       'interface/workbench/autonomy.ts', 'interface/workbench/bundles.ts', 'interface/workbench/chat-tools.ts',
       'interface/workbench/checkpoints.ts', 'interface/workbench/cli.ts', 'interface/workbench/commands.ts',
       'interface/workbench/compaction.ts', 'interface/workbench/context-cleaner.ts',
@@ -427,7 +428,7 @@ export const CATALOGUE = [
       'models && skills/core/auto-continue.ts', 'models && skills/core/auto-route.ts',
       'models && skills/core/bun-commands.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/coding-jobs.ts',
       'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts',
-      'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
+      'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/prompt-net-data.ts', 'models && skills/core/prompt-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
       'models && skills/core/run-clock.ts', 'models && skills/core/scheduler.ts',
       'models && skills/core/script-runner.ts', 'models && skills/core/tool-neurons.ts',
       'models && skills/core/tool-router.ts', 'models && skills/core/tool-selector.ts',
