@@ -1197,11 +1197,11 @@ test('the app\'s own path with NEUROCLAW_COMMAND_IO=on: the reply, the words sho
     }
   }
   if (saved === undefined) delete process.env.CORONA_DATA_DIR; else process.env.CORONA_DATA_DIR = saved;
+});
+
 // ── memory, the thinking loop and the translators as net skills (memory-skill.ts, thinking-skill.ts, translator-skills.ts) ──
 
 const chatOf = (model, q, a) => { const ask = model.chatIds([{ role: 'user', content: q }]); return { ask, ids: [...ask, ...model.pieces.encode(a), model.config.eosIds[0]] }; };
-
-});
 
 test('the memory skill: neurons written in one go bring a remembered reply back, stay out of other talk, and are forgotten exactly', async () => {
   const M = await import(dist('models && skills/core/open-model/memory-skill.js'));

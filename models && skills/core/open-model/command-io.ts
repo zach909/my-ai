@@ -47,7 +47,7 @@ const call = (name: string, input: unknown): string => `${name}(${JSON.stringify
 /** What the model is told about the code it reads and writes. The same for every message, so its state is kept. */
 export const COMMAND_RULES = [
   "// Everything here is command code. hear(...) is what the person said, result(...) is what a command gave back.",
-  "// You write only commands, one on each line. say(\"text\") sends text to the person; \\n inside it is a new line.",
+  "// You write only commands, one on each line. say(\"text\") sends text to the person; it can have many lines, and a \" inside it is written \\\".",
   "// The text is your whole answer, as long and complete as it needs to be: work a problem out in it step by step, and put code in it when code is asked for.",
   "// Example: hear(\"What is the capital of Italy?\")",
   "// You write: say(\"The capital of Italy is Rome.\")",
@@ -215,7 +215,9 @@ export class CommandGate {
           if (s.isKey) s.mode = "colon"; else this.closeValue(s);
           return true;
         }
-        if (b < 0x20) return false;
+        // A line break or tab may be typed as it is, as in a backtick string: held to \n, the real Kimi ended an answer at
+        // "Here is the function:" because the empty line it wanted next was not allowed (Dec 25).
+        if (b < 0x20) return !s.isKey && (b === NEWLINE || b === 0x09);
         if (b !== SPACE) s.said = true;
         return true;
       case "escape":
@@ -334,6 +336,9 @@ function stringEnd(text: string, at: number): number {
   return -1;
 }
 
+/** Line breaks and tabs typed as they are inside strings, written the way JSON has them. */
+const plainBreaks = (code: string): string => code.replace(/"(?:[^"\\]|\\[^])*"/g, (s) => s.replace(/\n/g, "\\n").replace(/\t/g, "\\t"));
+
 /** An unfinished string's text: whole characters only, a half-written escape left off. */
 function openString(raw: string): string {
   let body = raw;
@@ -343,7 +348,7 @@ function openString(raw: string): string {
     if (i + len > body.length) { body = body.slice(0, i); break; }
     i += len - 1;
   }
-  try { return JSON.parse(`"${body}"`) as string; } catch { return ""; }
+  try { return JSON.parse(plainBreaks(`"${body}"`)) as string; } catch { return ""; }
 }
 
 /** Reads a program the gate let through. Text that is not command code gives no commands and no words. */
@@ -371,7 +376,7 @@ export function readProgram(source: string, speaking: ReadonlySet<string> = new 
     }
     if (end < 0) { cut = true; break; }
     const inner = source.slice(from, end).trim();
-    try { calls.push({ name, arguments: inner ? JSON.parse(inner) : {} }); } catch { cut = true; break; }
+    try { calls.push({ name, arguments: inner ? JSON.parse(plainBreaks(inner)) : {} }); } catch { cut = true; break; }
     i = end + 1;
   }
   return { calls, text: said.filter((s) => s.trim()).join("\n\n"), cut };

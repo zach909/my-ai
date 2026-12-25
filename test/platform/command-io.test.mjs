@@ -28,10 +28,11 @@ test('the gate lets whole commands through and nothing else', () => {
   for (const ok of [
     'say("hi")', 'say("a \\"quoted\\" word\\nand \\u00e9 é 🙂")', 'bash()', 'read_file({})',
     'read_file({"path": "a.txt", "limit": 20, "deep": [1, -2.5e3, true, null, {"x": []}]})',
+    'say("Here:\n\n\tx = 1\n")', 'read_file({"text":"one\ntwo"})',
     'read_files({"paths":["a","b"]})\nsay("done")',
   ]) assert.ok(passes(ok), ok);
   for (const [text, stopsAt] of [
-    ['Hello there', 0], ['say(hi)', 4], ['say("")', 5], ['say("  ")', 7], ['say("hi") and more', 9], ['say("a\nb")', 6],
+    ['Hello there', 0], ['say(hi)', 4], ['say("")', 5], ['say("  ")', 7], ['say("hi") and more', 9], ['read_file({"a\nb":1})', 13],
     ['read_file("a.txt")', 10], ['read_file({path:1})', 11], ['read_file({"a":01})', 16], ['delete_all({})', 0],
     ['read_file({"a":1,})', 17], ['say("a\\x")', 7], ['say({"text":"x"})', 4], ['\nsay("x")', 0], ['read_file({  "a":1})', 12],
   ]) assert.equal(through(text).taken, stopsAt, text);
@@ -103,6 +104,7 @@ test('reading a reply: words, commands, one cut off part way, and plain text tha
   assert.deepEqual(p, { calls: [{ name: 'read_file', arguments: { path: 'a (1).txt' } }, { name: 'say', arguments: { text: 'One.\nTwo.' } }, { name: 'say', arguments: { text: 'Three.' } }], text: 'One.\nTwo.\n\nThree.', cut: false });
   assert.deepEqual(C.readProgram('say("It is \\u00'), { calls: [], text: 'It is ', cut: true });
   assert.deepEqual(C.readProgram('bash({"command":"rm'), { calls: [], text: '', cut: true });
+  assert.deepEqual(C.readProgram('read_file({"text":"1\n\t\\"2\\""})\nsay("Here:\n\nx\\ny")'), { calls: [{ name: 'read_file', arguments: { text: '1\n\t"2"' } }, { name: 'say', arguments: { text: 'Here:\n\nx\ny' } }], text: 'Here:\n\nx\ny', cut: false });
   assert.deepEqual(C.readProgram('Hello there'), { calls: [], text: '', cut: true });
 });
 
