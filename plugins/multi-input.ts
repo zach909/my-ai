@@ -155,8 +155,14 @@ export class MultiInputPlugin extends BasePlugin {
     const device = kind === "mouse"
       ? this.desktopManager.createVirtualPointer(name)
       : this.desktopManager.createVirtualKeyboard(name);
-    return { created: true, device, backend: this.desktopManager.hasXinput() ? "xinput-master" : "registry-only",
-      isolation: "device registry only; independent OS-level event injection is not yet guaranteed" };
+    if (kind === "mouse" && this.virtualPointerId === null) this.virtualPointerId = device.id;
+    if (kind === "keyboard" && this.virtualKeyboardId === null) this.virtualKeyboardId = device.id;
+    return {
+      created: true, device,
+      backend: device.masterId !== undefined ? "xinput-master" : "registry-only",
+      independentInput: device.masterId !== undefined,
+      limitation: device.masterId === undefined ? "No XInput master was created; input actions will fail closed." : undefined
+    };
   }
 
   private async _destroyNamedVirtualDevice(msg: Record<string, unknown>): Promise<unknown> {
@@ -170,31 +176,38 @@ export class MultiInputPlugin extends BasePlugin {
   private async _createManagedDesktop(msg: Record<string, unknown>): Promise<unknown> {
     const name = typeof msg.name === "string" ? msg.name : "";
     const owner = typeof msg.ownerId === "string" ? msg.ownerId : "ai";
-    const desktop = this.desktopManager.createManagedDesktop(name, owner);
-    return { desktop, backing: "simulated-session-until-an-OS-workspace-backend-is-provisioned" };
+    const desktop = await this.desktopManager.createManagedDesktop(name, owner);
+    return {
+      desktop,
+      backing: this.desktopManager.hasRealWorkspaces() ? "os-workspace-on-this-device" : "simulated-session",
+      workspaceBackend: this.desktopManager.getDesktopLabel()
+    };
   }
 
   private async _activateManagedDesktop(msg: Record<string, unknown>): Promise<unknown> {
     const id = this._validateWorkspace(msg.desktopId);
-    const activated = this.desktopManager.activateManagedDesktop(id);
-    return { activated, desktopId: id };
+    const activated = await this.desktopManager.activateManagedDesktop(id);
+    return { activated, desktopId: id, currentDesktop: this.desktopManager.getCurrentDesktop() };
   }
 
   private async _destroyVirtualDevices(): Promise<unknown> {
-    if (this.virtualPointerId !== null) {
-      this.desktopManager.removeVirtualDevice(this.virtualPointerId);
-      this.virtualPointerId = null;
-    }
-    if (this.virtualKeyboardId !== null) {
-      this.desktopManager.removeVirtualDevice(this.virtualKeyboardId);
-      this.virtualKeyboardId = null;
-    }
-    return { destroyed: true };
+    const devices = this.desktopManager.getVirtualDevices();
+    for (const device of devices) this.desktopManager.removeVirtualDevice(device.id);
+    this.virtualPointerId = null;
+    this.virtualKeyboardId = null;
+    return { destroyed: true, count: devices.length };
   }
 
   private async _isolateInput(): Promise<unknown> {
-    const ok = this.desktopManager.isolateAiInput();
-    return { isolated: ok, method: ok ? "xinput" : "none" };
+    const devices = this.desktopManager.getVirtualDevices();
+    const ready = devices.length > 0 && devices.every(device => device.masterId !== undefined);
+    return {
+      isolated: ready,
+      method: "independent-xinput-master-devices",
+      physicalDevicesChanged: false,
+      message: ready ? "AI input uses separate virtual master devices; user devices remain untouched."
+        : "Create independently addressable XInput master devices first. Physical user devices were not modified."
+    };
   }
 
   private async _restoreInput(): Promise<unknown> {
