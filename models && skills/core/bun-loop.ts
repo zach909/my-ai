@@ -19,6 +19,7 @@
  *   prediction/next-message.md          the guess at what the person says next
  *   prediction/outcome.json             the last guess, scored against what they really said
  *   response/reply.md                   the reply
+ *   response/commands.txt               the command code the model wrote it in (NEUROCLAW_COMMAND_IO=on)
  *
  * These are not a copy made for show. The model's instructions are read FROM the files (systemText, askText), so a
  * plugin that changes a file changes what the model reads; the commands write themselves in as they run (bun-commands.ts); and the next turn of the same conversation picks up the last turn's commands and scores its guess.
@@ -58,6 +59,8 @@ const ORDER: string[] = [
 
 export const PROMPT_FILE = `${BUN_FOLDERS.prompt}prompt.txt`;
 export const REPLY_FILE = `${BUN_FOLDERS.response}reply.md`;
+/** The command code the model wrote for this reply, as it wrote it (open-model/command-io.ts, NEUROCLAW_COMMAND_IO=on). */
+export const CODE_FILE = `${BUN_FOLDERS.response}commands.txt`;
 export const GUESS_FILE = `${BUN_FOLDERS.prediction}next-message.md`;
 export const OUTCOME_FILE = `${BUN_FOLDERS.prediction}outcome.json`;
 const NOTES_FILE = `${BUN_FOLDERS.memory}notes.txt`;

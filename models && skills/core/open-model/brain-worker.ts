@@ -32,6 +32,7 @@ import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator
 import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
 import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
 import { loopFor } from "./loop-skill.js";
+import { CommandGate, HEAR, SAY, commandIoOn, commandTurns, kimiBytesOn, readProgram, sayStream, type Gated } from "./command-io.js";
 import { loadResearchSkill, questionStates } from "./research-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
 import { applyReplyEdits, liveEditOn, EDIT_RULES } from "../live-unzip.js";
@@ -59,6 +60,20 @@ const pastDue = (id: number, deadline: number | undefined): boolean => {
   const now = Date.now(), at = limitFor(id)();
   return (typeof deadline === "number" && now > deadline) || (at !== null && now >= at);
 };
+/** How many single bytes a piece is worth, about: a limit in pieces becomes this many times longer in bytes. */
+const BYTES_A_PIECE = 4;
+/** What one reply in command code needs (command-io.ts): the gate that lets only command code out. */
+function gated(names: string[]): Gated {
+  return { gate: new CommandGate(names), ...(kimiBytesOn() ? { only: new Set(model!.pieces.bytePieces) } : {}) };
+}
+const inPieces = (n: number): number => (kimiBytesOn() ? n * BYTES_A_PIECE : n);
+/** The pieces of a conversation written as command code. */
+function commandIds(turns: ChatTurn[]): number[] {
+  const own = (model as unknown as { chatIds?: (t: ChatTurn[], bytes?: boolean) => number[] }).chatIds;
+  const code = commandTurns(turns);
+  return own ? own.call(model, code, kimiBytesOn()) : chatIds(model!.pieces, code, { bytes: kimiBytesOn() });
+}
+
 let model: OpenModel | null = null;
 let modelDir = "";
 /** The reply the held conversation ends with, and how many pieces were held then ("predict-next" reads on from it). */
@@ -105,12 +120,14 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (msg.type === "predict-next") {
       const o = (msg.options ?? {}) as SampleOptions & { deadline?: number };
       const mine = held !== null && held.reply !== "" && String(msg.reply ?? "").startsWith(held.reply) && model.heldPieces === held.pieces;
+      // In command code a guess is hear("..."): what the person's next message would come in as.
+      const code = commandIoOn();
       const r = !mine ? null : model.lookAhead({
-        maxTokens: o.maxTokens ?? 24, temperature: o.temperature ?? 0,
+        maxTokens: code ? inPieces((o.maxTokens ?? 24) + 6) : o.maxTokens ?? 24, ...(code ? { gated: gated([HEAR]) } : {}), temperature: o.temperature ?? 0,
         shouldStop: () => Atomics.load(cancel, 0) === msg.id || (typeof o.deadline === "number" && Date.now() > o.deadline),
       });
       // A guess cut off part way (the person wrote, or the time was up) is no guess.
-      parentPort!.postMessage({ type: "done", id: msg.id, result: r && { ...r, text: cleanReply(r.text) } });
+      parentPort!.postMessage({ type: "done", id: msg.id, result: r && { ...r, text: code ? readProgram(r.text).text : cleanReply(r.text) } });
       return;
     }
     if (msg.type === "score") {
@@ -196,6 +213,27 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
   delete o.incognito;
+  // Command code is the only way in and out (command-io.ts, NEUROCLAW_COMMAND_IO=on). It takes the place of the two
+  // paths below: there is no thinking text beside the commands, and nothing else hands words to Kimi or takes them.
+  if (commandIoOn()) {
+    const { commands, ...rest } = o as typeof o & { commands?: string[] };
+    const say = sayStream((text) => parentPort!.postMessage({ type: "text", id, text }));
+    const result = model.generate(commandIds(turnsIn), {
+      ...rest,
+      maxTokens: inPieces(o.maxTokens ?? 512),
+      gated: gated([SAY, ...(commands ?? [])]),
+      loop: undefined, // the loop skill stops on Kimi's state alone and could end in the middle of a command
+      onText: say,
+      shouldStop: () => Atomics.load(cancel, 0) === id || pastDue(id, o.deadline),
+      deadlineAt: limitFor(id),
+    });
+    const program = readProgram(result.text);
+    const reply = program.text.trim();
+    held = remember && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
+    parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply, source: result.text, calls: program.calls, cut: program.cut } });
+    if (remember) rememberAfterChat(turnsIn, reply);
+    return;
+  }
   // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
   // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
   // below (the same answers); the thinking skill still takes this path, where its two passes are written.
@@ -249,7 +287,8 @@ function chatOne(id: number, turnsIn: ChatTurn[], options: Record<string, unknow
 function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[]; options?: Record<string, unknown> }>): void {
   if (!model) throw new Error("open model is not loaded");
   const m = model as unknown as { generateMany?: OpenModel["generateMany"]; chatIds?: (t: ChatTurn[]) => number[] };
-  const zip = model instanceof KimiLinearModel && translatorOn(modelDir);
+  const code = commandIoOn();
+  const zip = !code && model instanceof KimiLinearModel && translatorOn(modelDir);
   if (zip || !m.generateMany || items.length === 1) {
     for (const it of items) {
       try { chatOne(it.id, it.turns, it.options ?? {}); }
@@ -258,30 +297,34 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
     parentPort!.postMessage({ type: "done", id: batchId, result: { together: 1 } });
     return;
   }
-  const loop = loopFor(modelDir);
+  const loop = code ? undefined : loopFor(modelDir);
   const prompts: number[][] = [];
   const opts: SampleOptions[] = [];
   const remember: boolean[] = [];
   for (const it of items) {
-    const o = { ...(it.options ?? {}) } as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
+    const o = { ...(it.options ?? {}) } as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean; commands?: string[] };
     remember.push(o.incognito !== true);
     delete o.incognito;
     const turns = withEditRules(it.turns);
-    prompts.push(m.chatIds ? m.chatIds.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think }));
+    const names = [SAY, ...(o.commands ?? [])];
+    delete o.commands;
+    prompts.push(code ? commandIds(it.turns) : m.chatIds ? m.chatIds.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think }));
     const deadline = o.deadline;
     delete o.deadline;
     delete o.think;
     opts.push({
       ...o,
       loop,
-      onText: (text) => parentPort!.postMessage({ type: "text", id: it.id, text }),
+      ...(code ? { gated: gated(names), maxTokens: inPieces(o.maxTokens ?? 512) } : {}),
+      onText: code ? sayStream((text) => parentPort!.postMessage({ type: "text", id: it.id, text })) : (text) => parentPort!.postMessage({ type: "text", id: it.id, text }),
       shouldStop: () => Atomics.load(cancel, 0) === it.id || (typeof deadline === "number" && Date.now() > deadline),
     });
   }
   const results = m.generateMany(prompts, opts);
   results.forEach((r, i) => {
-    const text = finish(r.text);
-    parentPort!.postMessage({ type: "done", id: items[i].id, result: { ...r, text, together: items.length } });
+    const program = code ? readProgram(r.text) : null;
+    const text = program ? program.text.trim() : finish(r.text);
+    parentPort!.postMessage({ type: "done", id: items[i].id, result: { ...r, text, ...(program ? { source: r.text, calls: program.calls, cut: program.cut } : {}), together: items.length } });
     if (remember[i]) rememberAfterChat(items[i].turns, text);
   });
   parentPort!.postMessage({ type: "done", id: batchId, result: { together: items.length } });

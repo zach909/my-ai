@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { dist } from './helpers.mjs';
@@ -1125,4 +1125,76 @@ test('looking ahead for the next message costs only its own words and leaves the
       assert.deepEqual(Array.from(m.logitsAfter(more)), Array.from(plain.logitsAfter(more)));
     } finally { m.close(); plain.close(); }
   }
+});
+
+test('command code is the only way out, whatever Kimi would rather write: one AI, several at once, looking ahead, and in single bytes', async () => {
+  const { CommandGate, commandTurns, readProgram } = await import(dist('models && skills/core/open-model/command-io.js'));
+  for (const kind of ['q8', 'linear']) {
+    const m = new KimiLinearModel(path.join(work, kind), { threads: 1, cacheMB: 0 });
+    try {
+      const turns = commandTurns([{ role: 'system', content: 'Be kind.' }, { role: 'user', content: 'hi é' }]);
+      const only = new Set(m.pieces.bytePieces);
+      assert.equal(only.size, 256);
+      const spelled = m.chatIds(turns, true);
+      assert.ok(spelled.every((id) => only.has(id) || m.pieces.isMarker(id)), 'every character goes in as its bytes');
+      assert.equal(m.pieces.decode(spelled), m.pieces.decode(m.chatIds(turns)), 'the same text either way');
+      const isCode = (text, names) => {
+        const g = new CommandGate(names);
+        g.take(Buffer.from(text, 'utf8'));
+        const p = readProgram(text);
+        assert.equal(p.cut, !g.canEnd() , text);
+        return p;
+      };
+      // Random weights would write noise; through the gate it can only be the start of a program.
+      for (const bytes of [false, true]) for (let seed = 1; seed <= 6; seed++) {
+        const names = ['say', 'read_file'];
+        const r = m.generate(m.chatIds(turns, bytes), { maxTokens: 120, temperature: seed % 2 ? 0.9 : 0, topK: 40, seed, gated: { gate: new CommandGate(names), ...(bytes ? { only } : {}) } });
+        assert.ok(r.text.length > 0);
+        isCode(r.text, names);
+        // (a letter cut in half by the length limit reads back as a mark of another length)
+        if (bytes && !r.text.endsWith('\ufffd')) assert.equal(r.newTokens, Buffer.byteLength(r.text), 'one piece a byte');
+        assert.ok(!r.text.slice(0, -1).includes('\ufffd'), 'whole letters only');
+      }
+      const many = m.generateMany([m.chatIds(turns), m.chatIds(turns)], [1, 2].map((seed) => ({ maxTokens: 30, seed, gated: { gate: new CommandGate(['say']) } })));
+      for (const r of many) assert.ok(isCode(r.text, ['say']) && r.text.startsWith('say("'.slice(0, r.text.length)));
+      m.generate(m.chatIds(turns), { maxTokens: 6, temperature: 0, gated: { gate: new CommandGate(['say']) } });
+      const guess = m.lookAhead({ maxTokens: 12, temperature: 0, gated: { gate: new CommandGate(['hear']) } });
+      assert.ok(guess.text.startsWith('hear("'), guess.text);
+    } finally { m.close(); }
+  }
+});
+
+test('the app\'s own path with NEUROCLAW_COMMAND_IO=on: the reply, the words shown while it writes, and the turn all come from the code', async () => {
+  const { OpenBrain } = await import(dist('models && skills/core/open-model/open-brain.js'));
+  const { runForPerson } = await import(dist('models && skills/core/ai-lane.js'));
+  const { CommandGate, readProgram } = await import(dist('models && skills/core/open-model/command-io.js'));
+  const L = await import(dist('models && skills/core/bun-loop.js'));
+  const { sharedBunCommands } = await import(dist('models && skills/core/bun-commands.js'));
+  const turns = [{ role: 'user', content: 'hi' }];
+  const home = path.join(work, 'home'), saved = process.env.CORONA_DATA_DIR;
+  mkdirSync(path.join(home, 'open-models'), { recursive: true });
+  symlinkSync(path.join(work, 'q8'), path.join(home, 'open-models', 'moonlight-16b'));
+  process.env.CORONA_DATA_DIR = home;
+  for (const [bytes, parallel] of [['off', '0'], ['on', '0'], ['off', '1']]) {
+    process.env.NEUROCLAW_COMMAND_IO = 'on'; process.env.NEUROCLAW_KIMI_BYTES = bytes; process.env.NEUROCLAW_PARALLEL_AI = parallel; process.env.NEUROCLAW_SHARED_SKILLS = 'off';
+    const brain = new OpenBrain();
+    try {
+      assert.ok(await brain.prepare({ allowDownload: false }), brain.getStatus().detail);
+      sharedBunCommands().clear();
+      const turn = L.sharedBunLoop().open();
+      let shown = '';
+      const r = await runForPerson(() => L.inTurn(turn, () => brain.chat(turns, { maxTokens: 40, temperature: 0.8, topK: 40, seed: 3, onText: (t) => { shown += t; } })));
+      new CommandGate(['say']).take(Buffer.from(r.source, 'utf8'));
+      assert.ok(r.source.startsWith('say("'));
+      const p = readProgram(r.source);
+      assert.equal(r.text, p.text.trim());
+      assert.ok(shown && r.text.startsWith(shown.trim()) && r.text.length - shown.trim().length <= 2, 'shown as it was written (a last letter of several bytes waits for the next piece)');
+      assert.equal(turn.read(L.CODE_FILE), r.source);
+      assert.deepEqual(sharedBunCommands().recent().map((c) => c.command), p.calls.map(() => 'say'));
+    } finally {
+      await brain.close();
+      for (const k of ['NEUROCLAW_COMMAND_IO', 'NEUROCLAW_KIMI_BYTES', 'NEUROCLAW_PARALLEL_AI', 'NEUROCLAW_SHARED_SKILLS']) delete process.env[k];
+    }
+  }
+  if (saved === undefined) delete process.env.CORONA_DATA_DIR; else process.env.CORONA_DATA_DIR = saved;
 });

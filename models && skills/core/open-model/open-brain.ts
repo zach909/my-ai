@@ -40,7 +40,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { isModelFolder } from "./text-weights.js";
-import type { ChatTurn } from "./chat-format.js";
+import type { ChatTurn, ToolCall } from "./chat-format.js";
+import { SAY } from "./command-io.js";
+import { CODE_FILE, currentTurn } from "../bun-loop.js";
+import { sharedBunCommands } from "../bun-commands.js";
 import { researchSkillOn } from "./research-skill.js";
 
 export interface CatalogEntry {
@@ -287,7 +290,10 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
   return ms > 0 ? { deadline: Date.now() + ms } : {};
 };
 
-type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+type ChatOptions = {
+  /** The commands the reply may use besides say() (command-io.ts; only with NEUROCLAW_COMMAND_IO=on). */
+  commands?: string[];
+  paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
 
 /** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
 interface Job {
@@ -528,7 +534,19 @@ export class OpenBrain {
   }
 
   /** A reply to the conversation. Throws if the model is not ready. */
-  chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
+  async chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
+    const mine = currentTurn(), person = personWaiting(), t0 = Date.now();
+    const r = await this.write(turns, options);
+    // Command code (command-io.ts): what the model wrote stays with the turn as it wrote it, and what it said is a
+    // command like any other. The other commands are written down by the tool loop, which runs them.
+    if (r.source !== undefined && mine && person) {
+      mine.write(CODE_FILE, [mine.read(CODE_FILE), r.source].filter(Boolean).join("\n"));
+      for (const c of r.calls ?? []) if (c.name === SAY) sharedBunCommands().record({ plugin: "kimi", command: SAY, input: c.arguments, output: (c.arguments as { text: string }).text, ms: Date.now() - t0 });
+    }
+    return r;
+  }
+
+  private write(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const ai = currentAi();
     if (parallelAiOn()) {
@@ -824,6 +842,10 @@ export interface ChatResult {
   prefillMs: number;
   decodeMs: number;
   stoppedBy: "end" | "length" | "stopped";
+  /** With NEUROCLAW_COMMAND_IO=on (command-io.ts): the command code the model wrote, its commands, and whether the last one was cut off. */
+  source?: string;
+  calls?: ToolCall[];
+  cut?: boolean;
   /** What the reply measured against the Neurons dial's time (pace.ts). */
   pace?: import("./pace.js").PaceReport;
 }

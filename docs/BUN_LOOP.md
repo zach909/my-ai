@@ -12,7 +12,7 @@ The Zip Loop packs a turn into an archive with a folder for each kind of thing. 
 4. **`plugins/in/`, `plugins/out/`, `plugins/error/`** Every command the AI ran: what went in, and what came back.
    `plugins/last/` holds the commands of the message before this one, so the AI knows what it did.
 5. **`prompt/prompt.txt`** What was asked.
-6. **`response/reply.md`** The reply.
+6. **`response/reply.md`** The reply. With command code on, `response/commands.txt` is the code it was written in.
 7. **`prediction/next-message.md`** Kimi's guess at what the person says next. When the next message comes,
    `prediction/outcome.json` holds how close the guess was.
 
@@ -27,6 +27,40 @@ most 24 pieces and 60 seconds. This does not read the chat again. It goes ahead 
 which waits up to 1.5 seconds after a reply for it, and it stops the moment a message comes in. The conversation is put
 back exactly as it was, so the next reply is the same with or without it. A guess that was cut off is thrown away.
 `NEUROCLAW_PREDICT_NEXT=off` turns it off.
+
+## Command code: the only way in and out
+
+Owner, 2026-12-25: "bun command code is the only out or in put from ai". With `NEUROCLAW_COMMAND_IO=on` the open model
+reads and writes nothing but command code (`models && skills/core/open-model/command-io.ts`).
+
+What it reads:
+
+    rules("You are NeuroClaw ...")
+    hear("what is in plan.txt?")
+    read_file({"path":"plan.txt"})
+    result("buy milk")
+
+What it writes:
+
+    say("Your plan says: buy milk.")
+
+- **Out.** A gate follows the reply byte by byte. A piece that would not leave a valid program of the commands on offer
+  is not picked, so plain text cannot come out. Plain text is never wrapped in `say()` afterwards.
+- **In.** What a person, a file or a web page said is a quoted string in the code, so it cannot pass for a command.
+- **Running.** `say` speaks to the person. Every other command runs through the agent tool loop, with its approvals, so
+  Kimi has others only with `NEUROCLAW_AGENT_TOOLS=1`. The code is read by our own parser and never given to an interpreter.
+- **Seeing it.** `response/commands.txt` in the turn's folders holds the code as the model wrote it, and `say` is in the
+  command log with the rest.
+- With it on, the thinking skill, the loop skill and the zip translator's own path are not used for chat replies.
+
+**No tokenizer.** `NEUROCLAW_KIMI_BYTES=on` (with the switch above) lets the model read and write only single bytes. Its
+word table has a row for each of the 256 bytes, and only those rows are used. Nothing cuts text into words. The turn
+markers are the only pieces that are not bytes.
+
+RESULTS_HERE
+
+What does not go through it: the mesh (it reads raw bits through the Zip Loop, and answers only while no open model is
+loaded), and the learned yes/no neurons, which read the model's state and write no words.
 
 ## Where to see them
 

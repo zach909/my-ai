@@ -20,6 +20,7 @@
  * model is told so.
  */
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { forToolLoop } from '../../models && skills/core/open-model/command-io.js';
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { HOLD_SCORE, type ToolGate } from '../../models && skills/core/tool-safety.js';
 import { BUILTIN_TOOLS, foreverJobTools, mcpTool, toolsForAgent, type AgentTool, type ToolContext } from './agent-tools.js';
@@ -65,7 +66,10 @@ export interface PluginAccess { list(): Array<{ id: string; description: string 
 export function openModelLoop(): LoopModel | null {
   const brain = openBrain();
   if (!brain.ready) return null;
-  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens, ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}) })).text;
+  return async (turns, opts) => {
+    const r = await brain.chat(turns, { maxTokens: opts.maxTokens, ...(opts.commands ? { commands: opts.commands } : {}), ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}) });
+    return forToolLoop(r.text, r.calls);
+  };
 }
 
 /**

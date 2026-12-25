@@ -15,6 +15,7 @@ import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { cleanAppLines, openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
+import { commandIoOn } from "../models && skills/core/open-model/command-io.js";
 import { pluginOf, setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { REPLY_FILE, inTurn, sharedBunLoop, type BunTurn } from "../models && skills/core/bun-loop.js";
 import { personWaiting } from "../models && skills/core/ai-lane.js";
@@ -259,7 +260,7 @@ export class NeuroclawRunner extends EventEmitter {
       .map(h => ({ role: h.role as 'user' | 'assistant', content: h.content.slice(0, 8000) }));
     if (turns.length && turns[turns.length - 1].role === 'user' && turns[turns.length - 1].content.trim() === message.trim()) turns.pop();
     while (turns.length && turns[0].role === 'assistant') turns.shift();
-    const system = 'You are NeuroClaw, a personal AI that runs locally on its owner\'s own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing. Answer in plain text unless the person asks for code or a format. This chat is incognito: it is kept only in memory and forgotten when it is closed.';
+    const system = `You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing. ${commandIoOn() ? 'What you say is' : 'Answer in'} plain text unless the person asks for code or a format. This chat is incognito: it is kept only in memory and forgotten when it is closed.`;
     const run = await brain.chat([{ role: 'system', content: system }, ...turns, { role: 'user', content: message }], {
       maxTokens: 768,
       incognito: true,

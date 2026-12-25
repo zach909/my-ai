@@ -45,6 +45,7 @@ import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
 import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { pickGated } from "./command-io.js";
 import { PacedRun, SizePacer, islandsFloor } from "./pace.js";
 import { kimiNetOn, loadKimiNet, type KimiNet } from "./kimi-net.js";
 
@@ -403,8 +404,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   get memoryBytes(): number { return this.kernel.memory.buffer.byteLength; }
 
   /** A conversation in Kimi Linear's turn format, ready for the reply. */
-  chatIds(turns: ChatTurn[]): number[] {
-    return kimiLinearChatIds(this.pieces, turns);
+  chatIds(turns: ChatTurn[], bytes = false): number[] {
+    return kimiLinearChatIds(this.pieces, turns, bytes);
   }
 
   /** How many pieces of conversation are held now (changes when anything else is read). */
@@ -418,7 +419,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    */
   lookAhead(o: SampleOptions = {}): GenerateResult | null {
     const mark = (m: string) => this.pieces.idOf(m), cached = this.cached.slice();
-    const next = [...cached.slice(this.memory?.ids.length ?? 0), mark("<|im_end|>"), mark("<|im_user|>"), ...this.pieces.encode("user"), mark("<|im_middle|>")];
+    const next = [...cached.slice(this.memory?.ids.length ?? 0), mark("<|im_end|>"), mark("<|im_user|>"), ...(o.gated?.only ? this.pieces.encodeBytes("user") : this.pieces.encode("user")), mark("<|im_middle|>")];
     if (!cached.length || next.some((id) => id < 0) || cached.length + 8 + (o.maxTokens ?? 512) > this.maxContext) return null;
     const kda = this.layers.map((L) => (L.attn.kind === "kda" ? { state: L.attn.state.slice(), convHist: L.attn.convHist.slice() } : null));
     try { return this.generate(next, o); }
@@ -1359,7 +1360,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const eos = new Set(this.config.eosIds);
     for (let step = 0; step < maxTokens; step++) {
       if (o.shouldStop?.()) { stoppedBy = "stopped"; break; }
-      const next = this.chooseNext(logits, out, rng, o);
+      const pick = (p: SampleOptions) => this.chooseNext(logits, out, rng, p);
+      const next = o.gated ? pickGated(o.gated, logits, o, eos, (id) => this.pieces.decodeBytes([id]), (id) => this.pieces.isMarker(id), pick) : pick(o);
       if (eos.has(next)) { stoppedBy = "end"; break; }
       out.push(next);
       if (o.onText) {

@@ -20,6 +20,7 @@ import { checkArgs, parseToolCalls, toolsPrompt } from './tool-protocol.js';
 import { ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
 import { cleanTurns, contextBudget, contextCleanOn, reportLine } from './context-cleaner.js';
 import { redactSecrets } from './passwords.js';
+import { commandIoOn } from '../../models && skills/core/open-model/command-io.js';
 import { harnessConfig, type HarnessConfig } from './harness-config.js';
 import { commandIcon } from '../../models && skills/core/bun-commands.js';
 import { sharedBunCommands } from '../../models && skills/core/bun-commands.js';
@@ -28,8 +29,8 @@ import {
   jobTimeLimitMs, modelRetries, parallelOn, planFirstOn, repairCall, repairOn, searchTools, sleep, toolSearchOn, verifyOn,
 } from './harness-max.js';
 
-/** deadlineMs: what is left of the job's time; a model that can stop part way through a reply should stop by then. */
-export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number }) => Promise<string>;
+/** commands: the tools this reply may call (command-io.ts holds the model to them); none for a last answer. deadlineMs: what is left of the job's time; a model that can stop part way through a reply should stop by then. */
+export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number; commands?: string[] }) => Promise<string>;
 
 export interface ToolStep {
   tool: string;
@@ -113,6 +114,15 @@ export const AGENT_GUIDE = [
   'When the job is finished, answer the person in plain words without any tool call, and say what you did.',
 ].join('\n');
 
+/** The same guide when the model writes command code (core/open-model/command-io.ts). */
+export const COMMAND_GUIDE = [
+  'You can act, not just talk: write a command, and what it gave back comes to you as result(...). Then run more commands or answer with say.',
+  'Use a command whenever the answer depends on files, the web or memory. Look before you change: read a file before editing it.',
+  'Do not invent results. If a result says [not done], tell the person why or try another way.',
+  'If no command fits a step and make_tool is offered, make the tool you need, then use it.',
+  'When the job is finished, write only say("...") with the answer and what you did.',
+].join('\n');
+
 function cut(text: string, max: number): string {
   if (text.length <= max) return text;
   const head = Math.floor(max * 0.7), tail = max - head;
@@ -139,7 +149,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     if (pick) { const keep = new Set(pick); offered = tools.filter(t => keep.has(t.name)); picking = true; }
   }
   const planFirst = o.planFirst ?? planFirstOn();
-  const guide = [AGENT_GUIDE, ...(planFirst && byName.has('todo_write') ? [PLAN_FIRST_GUIDE] : []), ...(cfg.guide ?? [])].join('\n');
+  const guide = [commandIoOn() ? COMMAND_GUIDE : AGENT_GUIDE, ...(planFirst && byName.has('todo_write') ? [PLAN_FIRST_GUIDE] : []), ...(cfg.guide ?? [])].join('\n');
   /**
    * Tool search: with a long tool list only the core tools are written out; the rest are one line each, and the model
    * loads the ones it needs with tool_search. A call to a listed tool still runs even before it is loaded.
@@ -281,11 +291,12 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   const done = (r: LoopResult): LoopResult => { log.add('end', { stoppedBy: r.stoppedBy, text: r.text.slice(0, 4000), steps: r.steps.length, ms: Date.now() - started }); return r; };
 
   /** One model call, tried again (backing off) when it throws: a busy engine or a dropped worker is often gone a moment later. */
-  const ask = async (): Promise<string> => {
+  const ask = async (withTools = true): Promise<string> => {
     for (let attempt = 0; ; attempt++) {
       // The job's time limit also bounds each reply: one reply of 1024 pieces could otherwise outlast the whole job.
       const left = maxMs > 0 ? Math.max(1000, maxMs - (Date.now() - started)) : undefined;
-      try { return await o.model(turns, left === undefined ? { maxTokens } : { maxTokens, deadlineMs: left }); }
+      const commands = withTools ? [...byName.keys()] : [];
+      try { return await o.model(turns, { maxTokens, commands, ...(left === undefined ? {} : { deadlineMs: left }) }); }
       catch (e) {
         log.add('model-error', { attempt, error: (e as Error).message });
         if (attempt >= retries || o.shouldStop?.() || (maxMs > 0 && Date.now() - started > maxMs)) throw e;
@@ -338,7 +349,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     turns.push({ role: 'user', content: why === 'max-steps' ? `You have used all ${maxSteps} tool steps. Do not call any more tools. Answer now with what you found and what is left to do.` : `The time for this job (${Math.round(maxMs / 1000)} s) is up. Do not call any more tools. Answer now with what you found and what is left to do.` });
     const fallback = why === 'max-steps' ? 'I ran out of tool steps before finishing.' : 'I ran out of time before finishing.';
     try {
-      const last = parseToolCalls(await ask(), byName.keys());
+      const last = parseToolCalls(await ask(false), byName.keys());
       return done({ text: last.text || lastText || fallback, steps, stoppedBy: why, todos: o.ctx.todos });
     } catch (e) {
       return done({ text: `${fallback} (${(e as Error).message})`, steps, stoppedBy: why, todos: o.ctx.todos });

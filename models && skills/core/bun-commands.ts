@@ -200,7 +200,7 @@ export const COMMAND_ICONS: Record<string, string> = {
   // Planning, reasoning, memory and collaboration
   todo_write: "📋", plan: "🗺️", think: "🧠", reason: "💭",
   remember: "🧠", recall: "💭", agent: "🤖", delegate: "👥",
-  dispatch: "🧩", use_plugin: "🧩", make_tool: "🛠️", message: "💬", notify: "🔔",
+  dispatch: "🧩", use_plugin: "🧩", make_tool: "🛠️", message: "💬", say: "💬", notify: "🔔",
   // Document/navigation commands
   "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
   // The rest of the agent tools (workbench/*), so none is left with the plain glyph
