@@ -189,6 +189,7 @@ export class X11 {
   private setupDone = false;
   private atomCache = new Map<string, number>();
   private xtest: number | null | undefined;
+  private xtestDeviceSupport: boolean | null = null;
   setup!: X11Setup;
   /** Called with each raw 32-byte event, for windows this connection created. */
   onEvent: ((event: Buffer) => void) | null = null;
@@ -810,6 +811,24 @@ export class X11 {
     const major = await this.xtestOpcode();
     if (!Number.isInteger(deviceId) || deviceId < 0 || deviceId > 255) {
       throw new X11Error("XTEST device id must be an integer between 0 and 255.");
+    }
+    if (deviceId !== 0) {
+      if (this.xtestDeviceSupport === null) {
+        try {
+          const version = Buffer.alloc(4);
+          version[0] = 2;
+          version.writeUInt16LE(2, 2);
+          const reply = await this.request(this.frame(major, 0, version)); // XTEST QueryVersion
+          const majorVersion = reply[8];
+          const minorVersion = reply.readUInt16LE(10);
+          this.xtestDeviceSupport = majorVersion > 2 || (majorVersion === 2 && minorVersion >= 2);
+        } catch {
+          this.xtestDeviceSupport = false;
+        }
+      }
+      if (!this.xtestDeviceSupport) {
+        throw new X11Error("This X server does not support XTEST 2.2 device-specific input; refusing to fall back to the user's core input devices.");
+      }
     }
     const body = Buffer.alloc(32);
     body[0] = type;
