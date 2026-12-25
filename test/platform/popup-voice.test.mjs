@@ -151,12 +151,15 @@ test('over the server: search actions open pages and apps, and nothing outside t
 
 test('over the server: taught by voice, a wake phrase opens the popup; off means the microphone is closed', { timeout: 90_000 }, async () => {
   const v = (body) => api(srv.url, '/api/voice-skill', body ? { method: 'POST', body } : {});
+  await api(srv.url, '/api/popup/database', { method: 'POST', body: { asks: ['wifi password'], answer: 'blue-otter-42' } });
   assert.equal((await v()).json.on, false); assert.equal((await v()).json.listening, false, 'off to begin with');
   const teach = async (phrase, does, seed) => { const t = v({ teach: phrase, does }); await sleep(500); play(phrase, seed); return t; };
   for (let i = 0; i < 3; i++) { const r = await teach('hey assistant', 'wake', i); assert.equal(r.status, 200, r.text); }
   for (let i = 0; i < 3; i++) assert.equal((await teach('open settings', 'page:/settings', 40 + i)).status, 200);
   const st = (await v()).json;
   assert.deepEqual(st.phrases.map((p) => [p.say, p.ready]), [['hey assistant', true], ['open settings', true]]);
+  // Words it types: a word, one that asks, one that takes the last word out.
+  for (const [w, does, seed] of [['wifi password', 'type', 60], ['nothing', 'send', 70], ['banana', 'undo', 80]]) for (let i = 0; i < 3; i++) assert.equal((await teach(w, does, seed + i)).status, 200);
   assert.equal(st.listening, false, 'the microphone closes after a recording');
   assert.equal((await v({ on: true })).json.listening, true);
   const opened = () => (existsSync(path.join(home, 'opened.txt')) ? readFileSync(path.join(home, 'opened.txt'), 'utf8').split('\n').filter((l) => l === 'popup --open').length : 0);
@@ -172,7 +175,14 @@ test('over the server: taught by voice, a wake phrase opens the popup; off means
       await pg.emulate({ width: 360, height: 300, mobile: false, scale: 2 }); await pg.goto(`${srv.url}/pill`);
       await pg.waitFor('/Heard "hey assistant"/.test(document.getElementById("hint").textContent)');
       if (process.env.SHOTS) await pg.screenshot(path.join(process.env.SHOTS, 'woken.png'));
-      play('open settings', 888);
+      const box = 'document.getElementById("ask").value';
+      play('wifi password', 901); await pg.waitFor(`${box} === 'wifi password'`);
+      if (process.env.SHOTS) { await sleep(400); await pg.screenshot(path.join(process.env.SHOTS, 'typed-by-voice.png')); }
+      await sleep(900); play('wifi password', 902); await pg.waitFor(`${box} === 'wifi password wifi password'`);
+      await sleep(900); play('banana', 903); await pg.waitFor(`${box} === 'wifi password'`);
+      await sleep(900); play('nothing', 904); await pg.waitFor('/From your database/.test(document.getElementById("hint").textContent)', 20_000);
+      assert.equal(await pg.eval('document.getElementById("say").textContent'), 'blue-otter-42', 'asked by voice, answered');
+      await sleep(900); play('open settings', 888);
       await pg.waitFor('document.getElementById("stage").classList.contains("bye")', 10_000);
       assert.deepEqual(pg.errors, []);
     } finally { await pg.close(); }
@@ -182,6 +192,7 @@ test('over the server: taught by voice, a wake phrase opens the popup; off means
 });
 
 test('in the popup: the list fits, arrows pick, Escape goes back, an entry is shown', { skip, timeout: 60_000 }, async () => {
+  for (const e of (await api(srv.url, '/api/popup/database')).json.entries) await api(srv.url, `/api/popup/database?id=${e.id}`, { method: 'DELETE' });
   await api(srv.url, '/api/popup/database', { method: 'POST', body: { asks: ['wifi password'], answer: '<b>blue-otter-42</b>' } });
   const pg = await browser.newPage();
   const key = (k) => pg.eval(`document.getElementById('ask').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true })); true`);

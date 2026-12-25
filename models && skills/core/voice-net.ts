@@ -1,7 +1,7 @@
 /**
  * The voice net skill: a small neural network that knows a handful of short phrases in one person's voice.
  *
- * It is not speech to text (AGENTS.md: no Whisper, no recogniser). It cannot write down what was said. It learns the
+ * It is not speech to text (AGENTS.md: no Whisper, no recogniser). It cannot write down words nobody taught it. It learns the
  * phrases it is taught, from a few recordings of each, and answers one question about a sound: which of my phrases was
  * that, or none of them? "Hey assistant" opening the popup is one of those phrases.
  *

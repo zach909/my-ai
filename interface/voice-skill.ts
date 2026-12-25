@@ -12,19 +12,24 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { aiSkillOn } from '../models && skills/core/ai-skill-switch.js';
 import { findOnPath } from '../models && skills/core/app-catalog.js';
 import { writeJsonAtomic } from '../models && skills/core/atomic-write.js';
 import { baseDir } from '../models && skills/core/user-context.js';
 import { MAX_RECORDINGS, MIN_RECORDINGS, Segmenter, recognise, soundPrint, train, type SoundPrint, type VoiceNet, type VoicePhrase } from '../models && skills/core/voice-net.js';
 
-/** What a phrase does: opens the popup, or runs one of the popup's actions (popup-actions.ts) while it is open. */
+/**
+ * What a phrase does: opens the popup, or, while it is open, runs one of its actions (popup-actions.ts), writes its own
+ * words into the box (`type`), asks what is in the box (`send`) or takes the last word out again (`undo`).
+ */
 interface Phrase extends VoicePhrase { say: string; does: string }
 interface Data { version: 1; on: boolean; phrases: Phrase[]; others: SoundPrint[]; net: VoiceNet | null }
 export interface LastHeard { seq: number; at: number; id: string; say: string; does: string; confidence: number }
 
 export const WAKE = 'wake';
+const DOES = /^(?:wake|type|send|undo|(?:entry|page|app):.{1,200})$/;
 export const SUGGESTED_WAKE = ['hey assistant', 'AI', 'agent'];
-const MAX_PHRASES = 30; const MAX_OTHERS = 20;
+const MAX_PHRASES = 60; const KEPT_HEARD = 20; const MAX_OTHERS = 20;
 const TEACH_MS = 8000; const WAKE_REST_MS = 3000; const RETRY_MS = [2000, 5000, 15_000, 60_000];
 
 export class VoiceSkillError extends Error {}
@@ -52,6 +57,8 @@ export class VoiceSkill {
   private retry: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   private last: LastHeard | null = null;
+  /** The last few phrases heard, so a popup that asks twice a second misses none. */
+  private heard: LastHeard[] = [];
   private lastPrint: SoundPrint | null = null;
   private lastSound: { at: number; known: boolean } | null = null;
   private seq = 0; private wokeAt = 0;
@@ -78,7 +85,7 @@ export class VoiceSkill {
       on: this.d.on, listening: !!this.mic, error: this.error, recorder: micCommand()?.[0] ?? null,
       minRecordings: MIN_RECORDINGS, maxRecordings: MAX_RECORDINGS, suggested: SUGGESTED_WAKE,
       phrases: this.d.phrases.map(p => ({ id: p.id, say: p.say, does: p.does, recordings: p.prints.length, ready: !!this.d.net?.ids.includes(p.id) })),
-      last: this.last, lastSound: this.lastSound, now: Date.now(),
+      last: this.last, heard: this.heard, lastSound: this.lastSound, now: Date.now(),
     };
   }
 
@@ -98,7 +105,7 @@ export class VoiceSkill {
   async teach(say: unknown, does: unknown): Promise<{ recordings: number; ready: boolean }> {
     const name = typeof say === 'string' ? say.replace(/\s+/g, ' ').trim() : '';
     if (!name || name.length > 60) throw new VoiceSkillError('Give the phrase a name of 1 to 60 characters.');
-    if (typeof does !== 'string' || !(does === WAKE || /^(entry|page|app):.{1,200}$/.test(does))) throw new VoiceSkillError('Say what the phrase should do.');
+    if (typeof does !== 'string' || !DOES.test(does)) throw new VoiceSkillError('Say what the phrase should do.');
     if (this.teaching) throw new VoiceSkillError('Already listening for a recording.');
     const had = this.d.phrases.find(p => p.say.toLowerCase() === name.toLowerCase());
     if (had && had.does !== does) throw new VoiceSkillError(`"${had.say}" already does something else. Forget it first.`);
@@ -135,7 +142,7 @@ export class VoiceSkill {
     if (!this.lastPrint) return false;
     this.d.others.push(this.lastPrint);
     if (this.d.others.length > MAX_OTHERS) this.d.others.shift();
-    this.lastPrint = null; this.last = null;
+    this.lastPrint = null; this.last = null; this.heard.pop();
     await this.learn();
     return true;
   }
@@ -154,13 +161,14 @@ export class VoiceSkill {
     const print = soundPrint(samples);
     if (this.teaching) { const t = this.teaching; this.teaching = null; t(print); return; }
     const net = this.d.net;
-    if (!net || !this.d.on) return;
+    if (!net || !this.d.on || !aiSkillOn('voice')) return;
     const h = recognise(net, this.d.phrases, print, this.d.others);
     const p = h.id ? this.d.phrases.find(x => x.id === h.id) : undefined;
     this.lastSound = { at: Date.now(), known: !!p };
     if (!p) return;
     this.lastPrint = print;
     this.last = { seq: ++this.seq, at: Date.now(), id: p.id, say: p.say, does: p.does, confidence: h.confidence };
+    this.heard = [...this.heard, this.last].slice(-KEPT_HEARD);
     if (p.does === WAKE && Date.now() - this.wokeAt > WAKE_REST_MS) {
       this.wokeAt = Date.now();
       this.error = this.o.onWake() ?? '';

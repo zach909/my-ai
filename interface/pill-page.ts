@@ -169,6 +169,21 @@ ${CHAT_KIT_CSS}
   document.getElementById('row').appendChild(ncChat.emojiButton(ask, { onPick: rearm }));
   // The voice skill: say what woke the popup (with a way to correct it), then run any taught phrase heard from now on.
   var seen = -1;
+  /* What one taught phrase does here: write its words, take the last ones out, ask, or run an action. */
+  var said = [];
+  function spoken(h) {
+    rearm();
+    if (h.does === 'wake') return;
+    if (h.does !== 'type' && h.does !== 'undo' && h.does !== 'send') { runAction(h.does, ''); return; }
+    if (h.does === 'send') { said = []; ask.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return; }
+    if (h.does === 'type') { ask.value = (ask.value.replace(/\\s+$/, '') + ' ' + h.say).trim(); said.push(h.say); }
+    else {
+      var gone = said.pop();
+      if (gone && ask.value.slice(-gone.length) === gone) ask.value = ask.value.slice(0, -gone.length).trim();
+      else ask.value = ask.value.trim().replace(/(^|\\s+)\\S+$/, '');
+    }
+    ask.dispatchEvent(new Event('input'));
+  }
   function listen(first) {
     fetch('/api/voice-skill').then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       if (!v || !v.on) return;
@@ -180,10 +195,9 @@ ${CHAT_KIT_CSS}
           var no = document.createElement('button'); no.type = 'button'; no.textContent = 'I did not say that';
           no.onclick = function () { post('/api/voice-skill', { notThat: true }).then(function () { hint.textContent = 'Learned.'; setTimeout(leave, 700); }).catch(leave); };
           hint.appendChild(no);
-        } else if (v.listening) hint.textContent = 'Listening. Type, or say a phrase you taught it.';
-      } else if (last && last.seq > seen) {
-        seen = last.seq;
-        if (last.does !== 'wake' && !busy) runAction(last.does, '');
+        } else if (v.listening) hint.textContent = 'Listening. Type, or say words you taught it.';
+      } else {
+        v.heard.filter(function (h) { return h.seq > seen; }).forEach(function (h) { seen = h.seq; if (!busy) spoken(h); });
       }
       setTimeout(listen, 500);
     }).catch(function () { /* no voice, the popup works the same */ });

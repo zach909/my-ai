@@ -43,11 +43,15 @@ export const POPUP_DATABASE_PAGE = String.raw`<!DOCTYPE html>
   </section>
   <section class="nc-glass panel">
     <h2>Voice</h2>
-    <div class="nc-dim note">A small neural net on this computer that learns your phrases from your own voice. Record each phrase at least 3 times. It knows only the phrases you teach it: it does not turn speech into text. No recordings are kept, only a print of each phrase's sound.</div>
+    <div class="nc-dim note">A small neural net on this computer that learns your phrases from your own voice. Record each phrase at least 3 times. It knows only the words and phrases you teach it. No recordings are kept, only a print of each phrase's sound.</div>
     <div class="line"><button class="nc-btn primary" id="listen"></button><span class="note" id="mic" role="status"></span></div>
     <h2>Phrases that open the popup</h2>
     <div id="wakes" class="list"></div>
     <div class="line"><input id="wake" class="nc-input grow" maxlength="60" placeholder="Another phrase, e.g. hey computer" aria-label="Another wake phrase"><button class="nc-btn" id="addwake">Record it</button></div>
+    <h2>Words it types for you</h2>
+    <div class="nc-dim note">With the popup open, say these with a short pause after each and they are written in the box. "Send" asks, "undo" takes the last one out.</div>
+    <div id="words" class="list"></div>
+    <div class="line"><input id="word" class="nc-input grow" maxlength="60" placeholder="A word or a whole sentence, e.g. what is the weather" aria-label="Words to type"><button class="nc-btn" id="addword">Record it</button></div>
     <h2>Phrases that run something in the open popup</h2>
     <div id="phrases" class="list"></div>
     <div class="nc-dim note">To add one, use "Record my voice" on an entry above, or pick one of these: <span id="quick" class="line" style="margin-top:8px"></span></div>
@@ -99,10 +103,11 @@ export const POPUP_DATABASE_PAGE = String.raw`<!DOCTYPE html>
     voice = v;
     $('listen').textContent = v.on ? 'Stop listening' : 'Start listening';
     drawMic();
-    var wakes = $('wakes'), rest = $('phrases'); wakes.textContent = ''; rest.textContent = '';
+    var wakes = $('wakes'), rest = $('phrases'), words = $('words'); words.textContent = ''; wakes.textContent = ''; rest.textContent = '';
     var taught = {};
-    v.phrases.forEach(function (p) { taught[p.say.toLowerCase()] = 1; (p.does === 'wake' ? wakes : rest).appendChild(phraseRow(p.say, p.does, p)); });
+    v.phrases.forEach(function (p) { taught[p.say.toLowerCase()] = 1; (p.does === 'wake' ? wakes : /^(type|send|undo)$/.test(p.does) ? words : rest).appendChild(phraseRow(p.say, p.does, p)); });
     v.suggested.forEach(function (s) { if (!taught[s.toLowerCase()]) wakes.appendChild(phraseRow(s, 'wake', null)); });
+    [['send', 'send'], ['undo', 'undo']].forEach(function (s) { if (!taught[s[0]]) words.appendChild(phraseRow(s[0], s[1], null)); });
     if (!rest.children.length) rest.appendChild(el('div', 'nc-dim note', 'None yet.'));
     var quick = $('quick'); quick.textContent = '';
     QUICK.forEach(function (q) { if (!taught[q[0]]) quick.appendChild(button(q[0], function () { record(q[0], q[1]); })); });
@@ -136,6 +141,7 @@ export const POPUP_DATABASE_PAGE = String.raw`<!DOCTYPE html>
   $('find').oninput = drawEntries;
   $('low').onchange = function () { call('POST', '/api/popup/database', { lowNeurons: $('low').value }).then(function (d) { db = d; $('low').value = d.lowNeurons; status('Saved.'); }).catch(fail); };
   $('listen').onclick = function () { call('POST', '/api/voice-skill', { on: !voice.on }).then(drawVoice).catch(fail); };
+  $('addword').onclick = function () { var s = $('word').value.trim(); if (!s) { status('Type the words first.', true); return; } $('word').value = ''; record(s, 'type'); };
   $('addwake').onclick = function () { var s = $('wake').value.trim(); if (!s) { status('Type the phrase first.', true); return; } $('wake').value = ''; record(s, 'wake'); };
   call('GET', '/api/popup/database').then(function (d) { db = d; $('low').value = d.lowNeurons; drawEntries(); }).catch(fail);
   loadVoice().catch(fail);

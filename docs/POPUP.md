@@ -15,8 +15,10 @@ File: `<data dir>/popup-database.json`. `models && skills/core/popup-database.ts
 **Voice net skill.** Off until you press "Start listening" on `/popup-database`.
 
 - Record "hey assistant", "AI", "agent" or your own phrase at least 3 times. A small network learns them (about a second).
+- **It types.** Teach words or whole sentences under "Words it types for you". With the popup open, say them with a short
+  pause after each and they are written in the box; "send" asks, "undo" takes the last one out. Up to 60 phrases in all.
 - Hearing one opens the popup. Other taught phrases run an action or an answer while the popup is open.
-- It is not speech to text: it knows only the phrases you taught it, in your voice. Say a phrase by itself, with a short
+- It writes only what you taught it, in your voice: a word it was never taught is not typed. No outside recogniser. Say a phrase by itself, with a short
   quiet before and after.
 - Woken by mistake? "I did not say that" in the popup teaches it that sound is not a phrase. Short words like "AI" are the
   easiest to mistake.
