@@ -332,7 +332,7 @@ export const CATALOGUE = [
     what: 'What the AI remembers: long-term, working, topics, chat and prompt memory.',
     files: [
       'models && skills/core/long-term-memory.ts', 'models && skills/core/memory-folders.ts',
-      'models && skills/core/working-memory.ts', 'models && skills/core/prompt-memory.ts',
+      'models && skills/core/search-database.ts', 'models && skills/core/working-memory.ts', 'models && skills/core/prompt-memory.ts',
       'models && skills/core/context-compressor.ts', 'models && skills/core/context-replay.ts',
       'models && skills/core/thread-context.ts', 'models && skills/core/user-context.ts',
       'models && skills/core/user-profile-store.ts', 'models && skills/core/folder-tree.ts',

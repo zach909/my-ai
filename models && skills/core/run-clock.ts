@@ -200,6 +200,8 @@ export class RunClock {
     this.add(rec);
     return rec;
   }
+  /** Ends a run without writing it down: the AI did not run, so its time says nothing about the next one. */
+  forget(id: number | undefined): void { if (id !== undefined) this.live.delete(id); }
   /** Adds a finished run to the history (and the file). */
   add(rec: RunRecord): void {
     const h = this.load();

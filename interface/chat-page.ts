@@ -545,7 +545,7 @@ ${HARNESS_BAR_HTML}
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap limit-wrap route-wrap" aria-expanded="true">Hide options</button>
-  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. It does not change how fast it answers: that is the time box beside it.">
+  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. Under 50 it first searches the wiki, your notes and earlier replies, and answers at once when it finds it. Otherwise it does not change how fast it answers: that is the time box beside it.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
     <output id="neurons-out" for="neurons">50</output>
@@ -596,7 +596,7 @@ ${PACE_CLIENT_JS}
     const w = NEURONS_WORDS.find(function (x) { return v >= x[0]; })[1];
     neuronsOut.textContent = String(v);
     neuronsEl.setAttribute('aria-valuetext', v + ', ' + w);
-    neuronsEl.title = 'Neurons ' + v + ': ' + w + '.';
+    neuronsEl.title = 'Neurons ' + v + ': ' + w + '.' + (v < 50 ? ' Looks in the wiki, your notes and earlier replies first.' : '');
   }
   try { const saved = localStorage.getItem('nc-neurons'); if (saved !== null && saved !== '') neuronsEl.value = saved; } catch (e) { /* storage may be blocked */ }
   showNeurons();
@@ -962,7 +962,7 @@ ${PACE_CLIENT_JS}
     }
 
     const dl = document.createElement('dl');
-    if (d.madeBy) row(dl, 'written by', d.madeBy.writer === 'open-model' ? (d.madeBy.model || 'the open model') : d.madeBy.writer === 'plugin' ? 'a plugin, not the model' : d.madeBy.writer === 'mesh' ? 'OneBrain (the mesh)' : d.madeBy.writer === 'app' ? 'the app (a fixed sentence)' : 'the auto router');
+    if (d.madeBy) row(dl, 'written by', d.madeBy.writer === 'open-model' ? (d.madeBy.model || 'the open model') : d.madeBy.writer === 'search' ? 'found by search, not the model' : d.madeBy.writer === 'plugin' ? 'a plugin, not the model' : d.madeBy.writer === 'mesh' ? 'OneBrain (the mesh)' : d.madeBy.writer === 'app' ? 'the app (a fixed sentence)' : 'the auto router');
     if (d.toolCalls && d.toolCalls.length) row(dl, 'plugins and tools', d.toolCalls.map(c => c.plugin + '.' + c.tool + (c.ok ? '' : ' (failed)')).join(', '));
     if (d.route) row(dl, 'routed to', d.route.capability + ' (confidence ' + d.route.confidence + ')');
     if (d.autoRoute) {
