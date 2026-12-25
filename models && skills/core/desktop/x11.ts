@@ -806,8 +806,11 @@ export class X11 {
     }
   }
 
-  private async fakeInput(type: number, detail: number, x = 0, y = 0): Promise<void> {
+  private async fakeInput(type: number, detail: number, x = 0, y = 0, deviceId = 0): Promise<void> {
     const major = await this.xtestOpcode();
+    if (!Number.isInteger(deviceId) || deviceId < 0 || deviceId > 255) {
+      throw new X11Error("XTEST device id must be an integer between 0 and 255.");
+    }
     const body = Buffer.alloc(32);
     body[0] = type;
     body[1] = detail;
@@ -815,6 +818,9 @@ export class X11 {
     body.writeUInt32LE(type === 6 ? this.root : 0, 8);
     body.writeInt16LE(x, 20);
     body.writeInt16LE(y, 22);
+    // XTEST 2.2's deviceid field routes the event through an XInput device.
+    // Zero retains the legacy core-pointer/core-keyboard behaviour.
+    body[24] = deviceId;
     this.send(this.frame(major, 2, body)); // minor opcode 2 = FakeInput
   }
 
@@ -824,12 +830,27 @@ export class X11 {
     await this.sync();
   }
 
+  /** Move one XInput pointer master without moving the user's core pointer. */
+  async movePointerOnDevice(screenX: number, screenY: number, deviceId: number): Promise<void> {
+    await this.fakeInput(6, 0, Math.round(screenX), Math.round(screenY), deviceId);
+    await this.sync();
+  }
+
   /** Move the pointer to absolute screen coordinates and press/release a button. */
   async clickAt(screenX: number, screenY: number, button = 1): Promise<void> {
     if (!Number.isInteger(button) || button < 1 || button > 9) throw new X11Error(`"${button}" is not a mouse button.`);
     await this.fakeInput(6, 0, Math.round(screenX), Math.round(screenY)); // MotionNotify, absolute
     await this.fakeInput(4, button);
     await this.fakeInput(5, button);
+    await this.sync();
+  }
+
+  /** Click through one XInput pointer master, independently of the core pointer. */
+  async clickAtOnDevice(screenX: number, screenY: number, button: number, deviceId: number): Promise<void> {
+    if (!Number.isInteger(button) || button < 1 || button > 9) throw new X11Error(`"${button}" is not a mouse button.`);
+    await this.fakeInput(6, 0, Math.round(screenX), Math.round(screenY), deviceId);
+    await this.fakeInput(4, button, 0, 0, deviceId);
+    await this.fakeInput(5, button, 0, 0, deviceId);
     await this.sync();
   }
 
@@ -867,7 +888,7 @@ export class X11 {
    * for -- most non-Latin text, emoji -- is typed by temporarily binding an
    * unused keycode to it, then putting that keycode back.
    */
-  async typeText(text: string, delayMs = 12): Promise<void> {
+  async typeText(text: string, delayMs = 12, deviceId = 0): Promise<void> {
     const { perKeycode, syms } = await this.keyboardMapping();
     const first = this.setup.minKeycode;
     const find = (sym: number, column: number) => {
@@ -898,10 +919,10 @@ export class X11 {
         keycode = spare;
         remapped = true;
       }
-      if (shifted) await this.fakeInput(2, shift);
-      await this.fakeInput(2, keycode);
-      await this.fakeInput(3, keycode);
-      if (shifted) await this.fakeInput(3, shift);
+      if (shifted) await this.fakeInput(2, shift, 0, 0, deviceId);
+      await this.fakeInput(2, keycode, 0, 0, deviceId);
+      await this.fakeInput(3, keycode, 0, 0, deviceId);
+      if (shifted) await this.fakeInput(3, shift, 0, 0, deviceId);
       await this.sync();
       if (remapped) {
         await new Promise(r => setTimeout(r, 30));
