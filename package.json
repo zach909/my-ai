@@ -49,7 +49,8 @@
     "release:version": "node scripts/release/version.mjs",
     "release:extension": "node scripts/release/build-extension.mjs",
     "build:phone-brain": "node scripts/release/build-mobile-brain.mjs",
-    "rate": "node training/rating/run.mjs"
+    "rate": "node training/rating/run.mjs",
+    "uninstall": "bash scripts/uninstall.sh"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
