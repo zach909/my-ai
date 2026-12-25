@@ -32,6 +32,11 @@ back exactly as it was, so the next reply is the same with or without it. A gues
 
 - The three dots on a reply list the folders of that turn.
 - **Zip** on a reply downloads them, next to the reply, its formats and the prompts to send next.
+- **Zip** under your own message opens it in the chat: what you wrote, what was sent if that differs, the folders the AI
+  was given with it, and the AI's guess at it. **Download zip** inside saves it (`POST /api/chat/bundle/message`,
+  `interface/message-bundle.ts`).
+- **Bun commands**, next to every Zip button (your messages and the replies), lists the commands the AI ran for that
+  message as code, with what came back (`POST /api/chat/commands`).
 - `POST /api/chat/folders` with `{ "message", "response" }` gives `{ "files": [{ "path", "text" }] }`.
 
 A turn is found only by its exact message and reply, never as "the last one", so one chat's commands cannot show up in
