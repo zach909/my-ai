@@ -202,126 +202,92 @@ export class MultiInputPlugin extends BasePlugin {
     return { restored: ok, method: ok ? "xinput" : "none" };
   }
 
+  private _getVirtualDevice(kind: "mouse" | "keyboard", requestedId?: unknown): { id: string; masterId: number } {
+    const id = requestedId === undefined
+      ? (kind === "mouse" ? this.virtualPointerId : this.virtualKeyboardId)
+      : this._validateDeviceId(requestedId);
+    if (!id) throw new Error(`No virtual ${kind} selected. Create a virtual ${kind} first.`);
+    const device = this.desktopManager.getVirtualDevices().find(d => d.id === id && d.type === kind);
+    if (!device) throw new Error(`Virtual ${kind} "${id}" does not exist.`);
+    if (device.masterId === undefined) {
+      throw new Error(`Virtual ${kind} "${id}" is registry-only; no independent XInput master was created. Refusing to use the user's physical input device.`);
+    }
+    return { id: device.id, masterId: device.masterId };
+  }
+
   private async _releaseVirtualInput(msg: Record<string, unknown>): Promise<unknown> {
     const { x, y, button, key, releaseType, actionType } = msg;
     const kind = (releaseType || actionType) as string;
     if (typeof kind !== "string" || !["button", "motion", "key"].includes(kind)) {
       throw new Error("Security Error: Invalid or missing release type.");
     }
-
-    let validatedBtn: number | undefined;
-    let validatedX: number | undefined;
-    let validatedY: number | undefined;
-
     if (kind === "button") {
-      validatedBtn = this._validateButton(button);
-    } else if (kind === "motion") {
-      validatedX = this._validateCoordinate(x, "x");
-      validatedY = this._validateCoordinate(y, "y");
-    } else if (kind === "key") {
-      if (typeof key !== "string") {
-        throw new Error("Security Error: Key must be a string.");
-      }
-      if (key.length > 32) {
-        throw new Error("Security Error: Key exceeds maximum length limit of 32 characters.");
-      }
+      const device = this._getVirtualDevice("mouse", msg.deviceId);
+      return this._simulateButton(this._validateButton(button), "press", device.masterId);
     }
-
-    const virtualPointer = this.desktopManager.getVirtualDevices().find(d => d.type === 'mouse');
-    const virtualKeyboard = this.desktopManager.getVirtualDevices().find(d => d.type === 'keyboard');
-
-    if (!virtualPointer || !virtualKeyboard) {
-      return { error: "No virtual devices available. Call create-virtual-devices first." };
+    if (kind === "motion") {
+      const device = this._getVirtualDevice("mouse", msg.deviceId);
+      return this._simulateMotion(
+        this._validateCoordinate(x, "x"), this._validateCoordinate(y, "y"), device.masterId
+      );
     }
-
-    // Ensure we're on AI's workspace before injecting
-    this.desktopManager.focusAiDesktop();
-
-    switch (kind) {
-      case "button":
-        return this._simulateButton(validatedBtn!, "press");
-      case "motion":
-        return this._simulateMotion(validatedX!, validatedY!);
-      case "key":
-        return this._simulateKey(key as string);
+    if (typeof key !== "string" || key.length > 32) {
+      throw new Error("Security Error: Key must be a string of at most 32 characters.");
     }
+    const device = this._getVirtualDevice("keyboard", msg.deviceId);
+    return this._simulateKey(key, device.masterId);
   }
 
   private async _virtualClick(msg: Record<string, unknown>): Promise<unknown> {
-    const { button, x, y } = msg;
-    const btn = this._validateButton(button);
-    this.desktopManager.focusAiDesktop();
-    if (x !== undefined || y !== undefined) {
-      const validX = this._validateCoordinate(x, "x");
-      const validY = this._validateCoordinate(y, "y");
-      await this._simulateMotion(validX, validY);
+    const device = this._getVirtualDevice("mouse", msg.deviceId);
+    const btn = this._validateButton(msg.button);
+    if (msg.x !== undefined || msg.y !== undefined) {
+      const x = this._validateCoordinate(msg.x, "x");
+      const y = this._validateCoordinate(msg.y, "y");
+      await this._simulateMotion(x, y, device.masterId);
     }
-    await this._simulateButton(btn, "click");
-    return { clicked: true, button: btn };
+    await this._simulateButton(btn, "click", device.masterId);
+    return { clicked: true, button: btn, deviceId: device.id, masterId: device.masterId };
   }
 
   private async _virtualType(msg: Record<string, unknown>): Promise<unknown> {
-    const { text } = msg;
-    if (typeof text !== "string") {
-      throw new Error("Security Error: Text must be a string.");
+    const value = msg.text;
+    if (typeof value !== "string" || !value || value.trim().length === 0) {
+      throw new Error("Security Error: Text must be a non-empty string.");
     }
-    if (!text || text.trim().length === 0) {
-      throw new Error("Security Error: Text cannot be empty.");
-    }
-    if (text.length > 1000) {
-      throw new Error("Security Error: Text exceeds maximum length limit of 1000 characters.");
-    }
-    this.desktopManager.focusAiDesktop();
-    const chars = text.split("");
-    for (const ch of chars) {
-      await this._simulateKey(ch);
-    }
-    return { typed: text.length, text };
+    if (value.length > 1000) throw new Error("Security Error: Text exceeds maximum length limit of 1000 characters.");
+    const device = this._getVirtualDevice("keyboard", msg.deviceId);
+    await this._simulateKey(value, device.masterId);
+    return { typed: value.length, deviceId: device.id, masterId: device.masterId };
   }
 
   private async _virtualMoveTo(msg: Record<string, unknown>): Promise<unknown> {
-    const { x, y } = msg;
-    const validX = this._validateCoordinate(x, "x");
-    const validY = this._validateCoordinate(y, "y");
-    this.desktopManager.focusAiDesktop();
-    await this._simulateMotion(validX, validY);
-    return { moved: true, x: validX, y: validY };
+    const device = this._getVirtualDevice("mouse", msg.deviceId);
+    const x = this._validateCoordinate(msg.x, "x");
+    const y = this._validateCoordinate(msg.y, "y");
+    await this._simulateMotion(x, y, device.masterId);
+    return { moved: true, x, y, deviceId: device.id, masterId: device.masterId };
   }
 
-  private async _simulateButton(button: number, action: "press" | "release" | "click"): Promise<void> {
-    const btnArg = button === 3 ? 3 : button === 2 ? 2 : 1;
-    if (this.desktopManager.hasXinput()) {
-      const dev = this.desktopManager.getVirtualDevices().find(d => d.type === 'mouse');
-      if (dev && dev.masterId !== undefined) {
-        try {
-          execFileSync("xinput", ["click", String(dev.masterId), String(btnArg)], { timeout: 2000, stdio: "ignore" });
-        } catch { }
+  private async _simulateButton(
+    button: number, action: "press" | "release" | "click", masterId: number
+  ): Promise<void> {
+    await X11.with(async x => {
+      if (action === "click") {
+        await x.buttonOnDevice(button, true, masterId);
+        await x.buttonOnDevice(button, false, masterId);
+      } else {
+        await x.buttonOnDevice(button, action === "press", masterId);
       }
-    }
+    }, process.env.DISPLAY);
   }
 
-  private async _simulateMotion(x: number, y: number): Promise<void> {
-    if (this.desktopManager.hasXinput()) {
-      const dev = this.desktopManager.getVirtualDevices().find(d => d.type === 'mouse');
-      if (dev) {
-        try {
-          // The display's own protocol, not a helper program. The ":0" fallback
-          // is what this call always assumed.
-          await X11.with(c => c.movePointer(x, y), process.env.DISPLAY || ":0");
-        } catch { }
-      }
-    }
+  private async _simulateMotion(x: number, y: number, masterId: number): Promise<void> {
+    await X11.with(c => c.movePointerOnDevice(x, y, masterId), process.env.DISPLAY);
   }
 
-  private async _simulateKey(key: string): Promise<void> {
-    if (this.desktopManager.hasXinput()) {
-      try {
-        const safe = key.replace(/[^a-zA-Z0-9 ]/g, "").toLowerCase();
-        if (!safe) return;
-        if (safe.length > 32) return;
-        await X11.with(c => c.typeText(safe, 0), process.env.DISPLAY || ":0");
-      } catch { }
-    }
+  private async _simulateKey(key: string, masterId: number): Promise<void> {
+    await X11.with(c => c.typeText(key, 0, masterId), process.env.DISPLAY);
   }
 
   private async _bindDevice(msg: Record<string, unknown>): Promise<unknown> {
