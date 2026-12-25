@@ -28,6 +28,7 @@ import { CHAT_TOOLS, TEXTING_GUIDE, newChatActions, type ChatActions } from './c
 import { AutonomyLoop, autonomyOn, autonomyTools, isKilled, recentWants, sharedAutonomy, type AgendaTask, type Checker } from './autonomy.js';
 import { sharedWakeHub, wakeHookTools, wakeHooksOn } from './wake-hooks.js';
 import { activeProfile, dialsFor, loadProfiles } from './dial-profiles.js';
+import { withoutBlankFiles } from './blank-files.js';
 import { CLEAN_CONTEXT, CONTEXT_TOOLS } from './context-cleaner.js';
 import { passwordTools } from './passwords.js';
 import { musicTools } from './music-tool.js';
@@ -288,7 +289,8 @@ export function toolLoopExecutor(fallback: Executor, deps: HarnessDeps): Executo
     const wb = deps.workbench();
     const plugins = deps.plugins?.() ?? null;
     const tools = await toolsFor(call.agent, wb, plugins);
-    const ctx = contextFor(call, wb, wb?.root ?? process.cwd(), plugins);
+    // A sub-agent has no session: its prompt is the model's words, not the person's.
+    const ctx: ToolContext = { ...contextFor(call, wb, wb?.root ?? process.cwd(), plugins), ...(call.session ? { request: call.prompt } : {}) };
     useLearnModel(() => model);
     const run = learnScope(call.prompt, () => { const h = learnedHarness(); return runToolLoop({
       model, system: withLearnedGuide(call.system, call.prompt), history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: h.pick ? openModelPicker() : undefined, config: h.config,
@@ -347,7 +349,7 @@ export async function chatToolTurn(
   const opened = !wb.checkpoints.open;
   if (opened) wb.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
-    const ctx = { ...contextFor(call, wb, wb.root, plugins), chat };
+    const ctx = { ...contextFor(call, wb, wb.root, plugins), request: req.prompt, chat };
     const run = learnScope(req.prompt, () => { const h = learnedHarness(); return runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: learnedSteps(stepsForEffort(req.effort)), pickTools: h.pick ? openModelPicker() : undefined, config: h.config }); });
     const result = await run.result;
     selfExtendAfter(req.prompt, result, model, ctx, () => tools.map(t => t.name));
@@ -367,7 +369,8 @@ export function pluginAccessFrom(registry: {
 }): PluginAccess {
   return {
     list: () => registry.listActivePlugins().map(p => ({ id: p.id, description: String(p.description ?? p.name ?? '').slice(0, 120) })),
-    run: (id, request) => registry.runTool(id, request),
+    // The request is the model's wording, so a file it names is not one the person asked for.
+    run: (id, request) => withoutBlankFiles(() => registry.runTool(id, request)),
   };
 }
 

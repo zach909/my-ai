@@ -7,6 +7,7 @@ import { registerAttachment } from "../models && skills/core/chat-attachments.js
 import { inSandboxScope } from "../models && skills/core/sandbox-scope.js";
 import { ensureSandbox } from "../models && skills/core/agent-profile.js";
 import { fileWillChange } from "../interface/workbench/observers.js";
+import { fileAskedFor, makeBlankFile } from "../interface/workbench/blank-files.js";
 
 /**
  * The command that hands a file to whatever program the OS has registered
@@ -162,6 +163,13 @@ export class FileSystemPlugin extends BasePlugin {
     return registerAttachment(fullPath);
   }
 
+  /** The file was asked for and is not there: make it, empty (blank-files.ts). False when it exists or may not be made. */
+  private makeBlank(filePath: string, asked: string): boolean {
+    let fullPath: string;
+    try { fullPath = this.resolvePath(filePath); } catch { return false; }
+    return makeBlankFile(fullPath, asked);
+  }
+
   private resolvePath(relativePath: string): string {
     if (typeof relativePath !== "string") {
       throw new Error("Security Error: Path must be a string");
@@ -236,10 +244,13 @@ export class FileSystemPlugin extends BasePlugin {
     // read <path>
     const readMatch = input.match(/\bread\s+(\S+)/i);
     if (readMatch?.[1]) {
+      const asked = fileAskedFor(input, "read");
+      const file = asked ?? readMatch[1];
+      if (asked && this.makeBlank(asked, input)) return `[FileSystem] There was no ${asked}, so I made a blank one for you to fill in.`;
       try {
-        const content = await this.readFile(readMatch[1]);
-        return `[FileSystem] ${readMatch[1]}: ${content.slice(0, 200)}`;
-      } catch { return `[FileSystem] Cannot read ${readMatch[1]}`; }
+        const content = await this.readFile(file);
+        return `[FileSystem] ${file}: ${content.slice(0, 200)}`;
+      } catch { return `[FileSystem] Cannot read ${file}`; }
     }
     // list <path>
     const listMatch = input.match(/\blist\s+(\S+)/i);
@@ -259,10 +270,13 @@ export class FileSystemPlugin extends BasePlugin {
     // it until now, so a request routed here for it fell through to `null`.
     const openMatch = input.match(/\bopen\s+(\S+)/i);
     if (openMatch?.[1]) {
-      const result = await this.openFile(openMatch[1]);
+      const asked = fileAskedFor(input, "open");
+      const file = asked ?? openMatch[1];
+      const made = asked !== null && this.makeBlank(asked, input) ? `There was no ${asked}, so I made a blank one. ` : "";
+      const result = await this.openFile(file);
       return result.opened
-        ? `[FileSystem] Opened ${openMatch[1]} with your system's default app.`
-        : `[FileSystem] Could not open ${openMatch[1]}: ${result.reason}`;
+        ? `[FileSystem] ${made}Opened ${file} with your system's default app.`
+        : `[FileSystem] ${made}Could not open ${file}: ${result.reason}`;
     }
     // send/download <path> -- "download those files, not pull them as
     // needed". The [[ATTACH:<id>]] marker is agent-capabilities.ts's own
@@ -272,10 +286,13 @@ export class FileSystemPlugin extends BasePlugin {
     // instead of ever seeing this marker itself.
     const sendMatch = input.match(/\b(?:send|download)\s+(\S+)/i);
     if (sendMatch?.[1]) {
-      const attachment = await this.sendFile(sendMatch[1]);
+      const asked = fileAskedFor(input, "send|download");
+      const file = asked ?? sendMatch[1];
+      const made = asked !== null && this.makeBlank(asked, input) ? `There was no ${asked}, so I made a blank one. ` : "";
+      const attachment = await this.sendFile(file);
       return attachment
-        ? `[FileSystem] Sending ${sendMatch[1]} for download. [[ATTACH:${attachment.id}]]`
-        : `[FileSystem] Could not find ${sendMatch[1]} to send.`;
+        ? `[FileSystem] ${made}Sending ${file} for download. [[ATTACH:${attachment.id}]]`
+        : `[FileSystem] ${made}Could not find ${file} to send.`;
     }
     return null;
   }
