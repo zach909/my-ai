@@ -215,7 +215,7 @@ export const READ_FILE: AgentTool = {
     // permission to write covers it; a no leaves the plain "No file" answer below.
     if (ctx.request && namedIn(ctx.request, abs) && mayMakeBlank(abs)) {
       const made = await ctx.runTool<boolean>({ tool: 'write', target: targetOf(ctx.root, abs), input: { bytes: 0 }, agent: ctx.agent }, () => makeBlankFile(abs, ctx.request!));
-      if (made.ok && made.value) return `There was no file at ${targetOf(ctx.root, abs)}, so a blank one was made there. It is empty. Tell the person it is ready to fill in; do not make up what it says.`;
+      if (made.ok && made.value) return `There was no file at ${targetOf(ctx.root, abs)}, so a blank one was made there. There is nothing in it yet. Tell the person it is ready to fill in; do not make up what it says.`;
     }
     return guarded(ctx, { tool: 'read', target: targetOf(ctx.root, abs) }, () => {
       if (!existsSync(abs)) throw new ToolError(`No file at ${targetOf(ctx.root, abs)}.`);
