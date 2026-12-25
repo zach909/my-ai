@@ -53,6 +53,14 @@ describe('the avatar page', () => {
     expect(injectAmbient(page)).toBe(page)
   })
 
+  it('draws an animated assistant face inside the existing ring character', () => {
+    expect(AVATAR_HTML).toContain('id="expression"');
+    expect(AVATAR_HTML).toContain('function drawExpression(now)');
+    expect(AVATAR_HTML).toContain("expressionMode = 'speaking'");
+    expect(AVATAR_HTML).toContain('clamp(170px, 31vmin, 270px)');
+    expect(AVATAR_HTML).toContain('prefers-reduced-motion: reduce');
+  })
+
   it('sends sound as raw bytes and has no speech-to-text in it', () => {
     expect(AVATAR_HTML).toContain('/api/doorways/send')
     expect(AVATAR_HTML).not.toMatch(/SpeechRecognition|webkitSpeechRecognition|whisper|vosk/i)
