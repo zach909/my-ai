@@ -220,6 +220,8 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         }
       } finally { kimi.stopAsked = outer; attachSkills(); }
       parentPort!.postMessage({ type: "done", id: msg.id, result: { neurons, forgot, notes: memory.notes.length, ...(stop() ? { stoppedBy: "stopped" } : {}) } });
+      return;
+    }
     if (msg.type === "ai-connect") {
       const id = msg.id!, kimi = (model as unknown) instanceof KimiLinearModel ? (model as unknown as KimiLinearModel) : null;
       if (kimi) kimi.stopAsked = () => Atomics.load(cancel, 0) === id;

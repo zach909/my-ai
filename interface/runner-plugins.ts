@@ -112,9 +112,15 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
         const md = host.multiDesktop();
         try {
           const ws = await md.initAiWorkspace();
-          md.createAiVirtualPointer();
-          md.createAiVirtualKeyboard();
-          host.emit("boot", { phase: "multi-desktop", message: `AI workspace ${ws}, virtual input devices ready` });
+          const pointer = md.createAiVirtualPointer();
+          const keyboard = md.createAiVirtualKeyboard();
+          const inputReady = pointer.masterId !== undefined && keyboard.masterId !== undefined;
+          host.emit("boot", {
+            phase: "multi-desktop",
+            message: inputReady
+              ? `AI workspace ${ws}; independent virtual mouse and keyboard ready`
+              : `AI workspace ${ws}; virtual input registry created, but independent XInput devices are unavailable`
+          });
         } catch (e) {
           host.emit("boot", { phase: "multi-desktop", message: `Multi-desktop: ${e}` });
         }
