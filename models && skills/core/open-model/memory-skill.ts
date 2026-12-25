@@ -19,15 +19,15 @@
  * read there. They are the person's own words: this skill is never shared (shared-learning.ts sends only trained
  * net skills, by name).
  *
- * Off unless NEUROCLAW_MEMORY_SKILL=on. The other memory, kimi-memory.ts, keeps a snapshot of Kimi's state after
- * reading its notes; that one costs context, this one does not.
+ * On by default. Set NEUROCLAW_MEMORY_SKILL=off to disable it. The other memory, kimi-memory.ts, keeps a snapshot
+ * of Kimi's state after reading its notes; that one costs context, this one does not.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ChatTurn } from "./chat-format.js";
 import { GENERAL_TEXT, netSkillsDir } from "./net-skills.js";
 
-export function memorySkillOn(): boolean { return /^(1|on|true|yes)$/i.test((process.env.NEUROCLAW_MEMORY_SKILL ?? "").trim()); }
+export function memorySkillOn(): boolean { return !/^(0|off|false|no)$/i.test((process.env.NEUROCLAW_MEMORY_SKILL ?? "on").trim()); }
 export function memorySkillFile(modelDir: string): string { return path.join(netSkillsDir(modelDir), "memory", "memory.txt"); }
 
 /** What the skill needs from Kimi (kimi-model.ts). */
