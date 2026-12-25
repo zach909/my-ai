@@ -42,6 +42,7 @@ NeuroClaw must never need a web browser. When the app is turned on, it does not 
   - a tool the AI can use: a file in `plugins/`;
   - a terminal command: `cliCommands` in `interface/cli.ts`; a way to start the app: `modePlugins` in `interface/main.ts`.
 - **Every file belongs to exactly one plugin** in `plugin_manager/catalogue.js`. A new file in the app's code folders needs its own line there.
+- **Every AI is a net skill** (owner, 2026-12-23). Anything new that learns gets an entry in `models && skills/core/ai-skills.ts`, with a switch (`docs/AI_SKILLS.md`, `test/platform/ai-skills.test.mjs`).
 - **Making something a plugin does not change what it does.** Same answers, same order, same permissions.
 - **The AI makes plugins too** (`make_plugin`, `docs/AI_PLUGINS.md`): when something is missing or goes wrong it writes one, the sandbox tests it, and it is installed at once. These always run in the sandbox. Do not give them files, the network or a way past a permission.
 - **Enforced:** `node scripts/check-plugins.mjs` (also `npm run check:plugins`, part of `npm run lint`, a step in CI, and `test/platform/everything-plugin.test.mjs`) fails on a file with no plugin or two, an address handled in `web-server.ts`, a route plugin that is not in the index, and a part made in the AI's constructor. Fix the code; do not loosen the check.

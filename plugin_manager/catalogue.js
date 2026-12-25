@@ -308,6 +308,7 @@ export const CATALOGUE = [
     id: 'ai-net-skills',
     what: 'Net skills: small networks grafted on for one job.',
     files: [
+      'models && skills/core/ai-skill-switch.ts', 'models && skills/core/ai-skills.ts',
       'models && skills/core/net-search.ts', 'models && skills/core/net-skill-accuracy.ts',
       'models && skills/core/net-skill-graft.ts', 'models && skills/core/net-skill-mesh.ts',
       'models && skills/core/net-skill-router.ts', 'models && skills/core/net-skill-store.ts',
@@ -426,7 +427,7 @@ export const CATALOGUE = [
       'models && skills/core/auto-continue.ts', 'models && skills/core/auto-route.ts',
       'models && skills/core/bun-commands.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/coding-jobs.ts',
       'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts',
-      'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess.ts',
+      'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
       'models && skills/core/run-clock.ts', 'models && skills/core/scheduler.ts',
       'models && skills/core/script-runner.ts', 'models && skills/core/tool-neurons.ts',
       'models && skills/core/tool-router.ts', 'models && skills/core/tool-selector.ts',

@@ -30,6 +30,8 @@
  *   NEUROCLAW_MODEL_STORE          auto | ssd | ram: where the model is downloaded to (Settings > AI model)
  *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
  */
+import { readAiSkills } from "../ai-skills.js";
+import { connectedAiSkills, type ConnectResult } from "./ai-connect.js";
 import { currentAi, personWaitedMs, personWaiting } from "../ai-lane.js";
 import { configFile } from "../../../interface/platform/app-paths.js";
 import { MAX_BATCH } from "./batch-decode.js";
@@ -287,7 +289,9 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
   return ms > 0 ? { deadline: Date.now() + ms } : {};
 };
 
-type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void;
+  /** What the repo's own AIs say about this message (core/ai-skills.ts), by name, for the ones connected to Kimi. Those that can read the message fill in by themselves. */
+  answers?: Record<string, number[]> };
 
 /** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
 interface Job {
@@ -529,6 +533,14 @@ export class OpenBrain {
 
   /** A reply to the conversation. Throws if the model is not ready. */
   chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
+    const connected = this.ready && this.choice ? connectedAiSkills(this.choice.dir) : [];
+    const said = [...turns].reverse().find((t) => t.role === "user")?.content;
+    if (!connected.length || !said) return this.write(turns, options);
+    return readAiSkills(said, connected.filter((n) => !options.answers?.[n]))
+      .then((read) => { const answers = { ...read, ...options.answers }; return this.write(turns, { ...options, answers: Object.keys(answers).length ? answers : undefined }); });
+  }
+
+  private write(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const ai = currentAi();
     if (parallelAiOn()) {
@@ -667,6 +679,15 @@ export class OpenBrain {
   growFeatureSkill(tool: { name: string; description: string; examples: string[] }): Promise<{ grew: boolean; skill: string }> {
     if (!this.ready) return Promise.reject(new Error("open model is not ready"));
     return this.call({ type: "feature-grow", name: tool.name, about: tool.description, examples: tool.examples });
+  }
+
+  /** The repo's own AIs connected to this model as net skills. */
+  connectedAis(): string[] { return this.choice ? connectedAiSkills(this.choice.dir) : []; }
+
+  /** Connect one of them (ai-connect.ts): learned in the background, kept only if replies get better because of it. */
+  connectAi(name: string, onLog?: (t: string) => void): Promise<ConnectResult> {
+    if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
+    return this.enqueue(() => this.call<ConnectResult>({ type: "ai-connect", name }, onLog), { stops: true, background: true });
   }
 
   netSkills(): Promise<Array<Record<string, unknown>>> {

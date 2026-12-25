@@ -68,6 +68,7 @@ and the permissions each OS prompts for.
 | RSI harness and thinking view | yes | yes | yes | yes | yes | yes |
 | Open brain | yes | yes | yes | no | partly | partly |
 | Skills | yes | yes | yes | yes | yes | yes |
+| Every AI as a net skill | yes | yes | yes | yes | yes | yes |
 | App skills (the auto skill maker reads each app's commands) | yes | yes | yes | yes | yes | yes |
 | Plugins | yes | yes | yes | yes | yes | yes |
 | Extensions | yes | yes | yes | yes | yes | yes |

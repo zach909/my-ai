@@ -33,6 +33,11 @@
  * is why both live at the end of the model: training an island deep inside
  * would need the whole model run backwards, which is not done here.
  *
+ * One of the repo's own small AIs can be a net skill too (core/ai-skills.ts,
+ * ai-connect.ts): then the skill reads that AI's answer next to Kimi's state
+ * (`own` more inputs), and it is shut whenever the AI has nothing to say about
+ * the message, so replies that do not concern it are untouched bit for bit.
+ *
  * On disk: <model>/net-skills/<name>/skill.txt (name, on/off, sizes, scores)
  * and w1.txt, b1.txt, w2.txt, gate.txt as decimal text.
  */
@@ -40,15 +45,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import path from "node:path";
 import type { OpenModel } from "./model.js";
 import { chatIds, type ChatTurn } from "./chat-format.js";
-
-/** A conversation in the model's own turn format (Kimi models carry their own). */
-function turnIds(model: OpenModel, turns: ChatTurn[]): number[] {
-  const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
-  return own ? own.call(model, turns) : chatIds(model.pieces, turns);
-}
 import { writeMatrix, FORMAT_LINE } from "./text-weights.js";
 
 const GATE_OFF = 0.02;
+
+/** A conversation in the model's own turn format (Kimi models carry their own). */
+export function turnIds(model: OpenModel, turns: ChatTurn[]): number[] {
+  const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
+  return own ? own.call(model, turns) : chatIds(model.pieces, turns);
+}
 
 /**
  * Ordinary text a skill must leave alone. Half of it is trained on (where the
@@ -92,10 +97,16 @@ export interface NetSkillInfo {
   about: string;
   /** Where it sits: after the input rows ("in") or after the last layer ("out", the default). */
   side?: "in" | "out";
+  /** For one of the repo's own AIs: how many answer neurons it has, read beside Kimi's state. 0 or missing: an ordinary skill. */
+  own?: number;
+  /** For one of the repo's own AIs: held-out loss with its answer replaced by its average one (what the skill does without the AI). */
+  flatLoss?: number;
 }
 
 export class NetSkill {
   info: NetSkillInfo;
+  /** What the AI behind this skill says about the message being answered; null (nothing to say) keeps the skill shut. */
+  answer: ArrayLike<number> | null = null;
   w1: Float32Array; b1: Float32Array; w2: Float32Array;
   /** The gate: one weight per input, then its bias. */
   g: Float32Array;
@@ -105,11 +116,12 @@ export class NetSkill {
   constructor(info: NetSkillInfo, seed = 1) {
     this.info = info;
     const { dim, hidden } = info;
-    this.w1 = new Float32Array(hidden * dim);
+    const ins = this.inputs;
+    this.w1 = new Float32Array(hidden * ins);
     this.b1 = new Float32Array(hidden);
     this.w2 = new Float32Array(dim * hidden);
-    this.g = new Float32Array(dim + 1);
-    this.g[dim] = -2; // starts mostly closed: training opens it where it helps
+    this.g = new Float32Array(ins + 1);
+    this.g[ins] = -2; // starts mostly closed: training opens it where it helps
     let a = seed >>> 0;
     const rand = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296 - 0.5; };
     const sc = 2 / Math.sqrt(dim);
@@ -117,29 +129,39 @@ export class NetSkill {
   }
 
   get enabled(): boolean { return this.info.enabled; }
+  /** How many numbers it reads: Kimi's state, then the answer of the AI behind it, if there is one. */
+  get inputs(): number { return this.info.dim + (this.info.own ?? 0); }
+  /** An AI's skill with no answer to read: it adds nothing. */
+  private get silent(): boolean { return !!this.info.own && this.answer?.length !== this.info.own; }
   get side(): "in" | "out" { return this.info.side ?? "out"; }
 
   private normed(x: Float32Array): Float32Array {
     let ss = 0;
     for (let i = 0; i < x.length; i++) ss += x[i] * x[i];
     const inv = 1 / Math.sqrt(ss / x.length + 1e-6);
-    const a = new Float32Array(x.length);
+    const a = new Float32Array(this.inputs);
     for (let i = 0; i < x.length; i++) a[i] = x[i] * inv;
+    // The AI's few answer neurons are made as loud as Kimi's whole state, or thousands of numbers would drown them.
+    const own = this.info.own ?? 0;
+    if (own && this.answer) {
+      const loud = Math.sqrt(x.length / own);
+      for (let i = 0; i < own; i++) a[x.length + i] = Math.max(-3, Math.min(3, this.answer[i])) * loud;
+    }
     return a;
   }
 
   /** Everything the forward pass computes, kept for training. */
   run(x: Float32Array): { a: Float32Array; u: Float32Array; r: Float32Array; o: Float32Array; gate: number } {
     const { dim, hidden } = this.info;
-    const a = this.normed(x);
-    let z = this.g[dim];
-    for (let i = 0; i < dim; i++) z += this.g[i] * a[i];
+    const a = this.normed(x), ins = this.inputs;
+    let z = this.g[ins];
+    for (let i = 0; i < ins; i++) z += this.g[i] * a[i];
     const gate = 1 / (1 + Math.exp(-z));
     const u = new Float32Array(hidden), r = new Float32Array(hidden), o = new Float32Array(dim);
     for (let j = 0; j < hidden; j++) {
       let s = this.b1[j];
-      const row = j * dim;
-      for (let i = 0; i < dim; i++) s += this.w1[row + i] * a[i];
+      const row = j * ins;
+      for (let i = 0; i < ins; i++) s += this.w1[row + i] * a[i];
       u[j] = s;
       r[j] = s / (1 + Math.exp(-s));
     }
@@ -154,10 +176,11 @@ export class NetSkill {
 
   /** Add this skill's answer into x (in place). */
   apply(x: Float32Array): void {
+    if (this.silent) return;
     const { dim } = this.info;
-    const a = this.normed(x);
-    let z = this.g[dim];
-    for (let i = 0; i < dim; i++) z += this.g[i] * a[i];
+    const a = this.normed(x), ins = this.inputs;
+    let z = this.g[ins];
+    for (let i = 0; i < ins; i++) z += this.g[i] * a[i];
     const gate = 1 / (1 + Math.exp(-z));
     if (gate < GATE_OFF) return;
     this.opened++;
@@ -197,12 +220,12 @@ export function saveNetSkill(modelDir: string, skill: NetSkill): string {
   const tmp = `${dir}.part`;
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
-  const { dim, hidden } = skill.info;
+  const { dim, hidden } = skill.info, ins = skill.inputs;
   writeFileSync(path.join(tmp, "skill.txt"), Object.entries(skill.info).map(([k, v]) => `${k} ${String(v).replace(/\n/g, " ")}`).join("\n") + "\n");
-  writeFileSync(path.join(tmp, "w1.txt"), vecText("w1", [hidden, dim], skill.w1));
+  writeFileSync(path.join(tmp, "w1.txt"), vecText("w1", [hidden, ins], skill.w1));
   writeFileSync(path.join(tmp, "b1.txt"), vecText("b1", [hidden], skill.b1));
   writeFileSync(path.join(tmp, "w2.txt"), vecText("w2", [dim, hidden], skill.w2));
-  writeFileSync(path.join(tmp, "gate.txt"), vecText("gate", [dim + 1], skill.g));
+  writeFileSync(path.join(tmp, "gate.txt"), vecText("gate", [ins + 1], skill.g));
   rmSync(dir, { recursive: true, force: true });
   renameSync(tmp, dir);
   return dir;
@@ -218,6 +241,7 @@ export function loadNetSkill(dir: string): NetSkill {
     name: raw.name, enabled: raw.enabled !== "false", dim: Number(raw.dim), hidden: Number(raw.hidden),
     baseLoss: Number(raw.baseLoss), skillLoss: Number(raw.skillLoss), rounds: Number(raw.rounds ?? 0), made: raw.made ?? "", about: raw.about ?? "",
     side: raw.side === "in" ? "in" : "out",
+    ...(Number(raw.own) > 0 ? { own: Number(raw.own), flatLoss: Number(raw.flatLoss) } : {}),
   };
   const s = new NetSkill(info);
   s.w1.set(readVec(path.join(dir, "w1.txt")));
@@ -297,6 +321,8 @@ export interface RepeatOptions {
   minGain?: number;
   log?: (s: string) => void;
   shouldStop?: () => boolean;
+  /** How to get the states of some pieces; the model reads them unless this says otherwise (states read before, say). */
+  states?: (ids: number[]) => Float32Array[];
 }
 
 export interface RepeatResult {
@@ -308,20 +334,21 @@ export interface RepeatResult {
 
 /**
  * A training example: plain text, or piece ids (a chat turn) where only the
- * pieces from `from` on are learned (the answer, not the question).
+ * pieces from `from` on are learned (the answer, not the question). `answer`:
+ * what the AI behind the skill says about it.
  */
-export type Example = string | { ids: number[]; from: number };
+export type Example = string | { ids: number[]; from: number; answer?: ArrayLike<number> };
 
-function examples(model: OpenModel, items: Example[]): Array<{ ids: number[]; from: number }> {
+function examples(model: OpenModel, items: Example[]): Array<{ ids: number[]; from: number; answer?: ArrayLike<number> }> {
   return items.map((t) => (typeof t === "string" ? { ids: model.pieces.encode(t), from: 1 } : t)).filter((e) => e.ids.length >= 2);
 }
 
 /** Positions of `items`: the state before the skill and the piece that follows. */
-function positions(model: OpenModel, items: Example[]): Array<{ h: Float32Array; target: number }> {
-  const out: Array<{ h: Float32Array; target: number }> = [];
-  for (const { ids, from } of examples(model, items)) {
-    const hs = model.hiddenStates(ids);
-    for (let i = Math.max(0, from - 1); i + 1 < ids.length; i++) out.push({ h: hs[i], target: ids[i + 1] });
+function positions(model: OpenModel, items: Example[], read = (ids: number[]) => model.hiddenStates(ids)): Array<{ h: Float32Array; target: number; answer: ArrayLike<number> | null }> {
+  const out: Array<{ h: Float32Array; target: number; answer: ArrayLike<number> | null }> = [];
+  for (const { ids, from, answer } of examples(model, items)) {
+    const hs = read(ids);
+    for (let i = Math.max(0, from - 1); i + 1 < ids.length; i++) out.push({ h: hs[i], target: ids[i + 1], answer: answer ?? null });
   }
   return out;
 }
@@ -340,20 +367,22 @@ function shuffle<T>(a: T[], seed: number): T[] {
  * Make a net skill from training text, train it in the repeat loop and
  * install it only if it beats the model without it on `heldOut`.
  */
-export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: string; about?: string; train: Example[]; heldOut: Example[]; hidden?: number; general?: string[] }, o: RepeatOptions = {}): RepeatResult & { skill: NetSkill | null; dir: string | null } {
+export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: string; about?: string; train: Example[]; heldOut: Example[]; hidden?: number; general?: Example[]; own?: number }, o: RepeatOptions = {}): RepeatResult & { skill: NetSkill | null; dir: string | null; /** What was trained, kept or not. */ trained: NetSkill } {
   const log = o.log ?? (() => {});
   const dim = model.config.dim;
-  const skill = new NetSkill({ name: spec.name, enabled: true, dim, hidden: spec.hidden ?? 64, baseLoss: 0, skillLoss: 0, rounds: 0, made: new Date().toISOString(), about: spec.about ?? "" });
+  const skill = new NetSkill({ name: spec.name, enabled: true, dim, hidden: spec.hidden ?? 64, baseLoss: 0, skillLoss: 0, rounds: 0, made: new Date().toISOString(), about: spec.about ?? "", ...(spec.own ? { own: spec.own } : {}) });
+  const ins = skill.inputs;
   // The states the skill will read: after the islands and every skill already installed.
   const general = spec.general ?? GENERAL_TEXT;
-  const train = [...positions(model, spec.train), ...positions(model, general.filter((_, i) => i % 2 === 0))];
-  const held = positions(model, spec.heldOut);
-  const heldGeneral = positions(model, general.filter((_, i) => i % 2 === 1));
+  const train = [...positions(model, spec.train, o.states), ...positions(model, general.filter((_, i) => i % 2 === 0), o.states)];
+  const held = positions(model, spec.heldOut, o.states);
+  const heldGeneral = positions(model, general.filter((_, i) => i % 2 === 1), o.states);
   if (train.length === 0 || held.length === 0) throw new Error("a net skill needs training text and held-out text");
   const lossOn = (ps: typeof held) => {
     let total = 0;
     for (const p of ps) {
       const x = p.h.slice();
+      skill.answer = p.answer;
       skill.apply(x);
       total += model.headLoss(x, p.target, false).loss;
     }
@@ -373,6 +402,7 @@ export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: s
     const { hidden } = skill.info;
     const [gw1, gb1, gw2, gg] = grads;
     for (const p of batch) {
+      skill.answer = p.answer;
       const f = skill.run(p.h);
       const x = p.h.slice();
       for (let i = 0; i < dim; i++) x[i] += f.gate * f.o[i];
@@ -381,8 +411,8 @@ export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: s
       let dGate = 0;
       for (let i = 0; i < dim; i++) dGate += dh![i] * f.o[i];
       const dz = dGate * f.gate * (1 - f.gate);
-      for (let i = 0; i < dim; i++) gg[i] += dz * f.a[i];
-      gg[dim] += dz;
+      for (let i = 0; i < ins; i++) gg[i] += dz * f.a[i];
+      gg[ins] += dz;
       const dr = new Float32Array(hidden);
       for (let i = 0; i < dim; i++) {
         const d = f.gate * dh![i];
@@ -395,8 +425,8 @@ export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: s
         const du = dr[j] * sg * (1 + f.u[j] * (1 - sg));
         if (du === 0) continue;
         gb1[j] += du;
-        const row = j * dim;
-        for (let i = 0; i < dim; i++) gw1[row + i] += du * f.a[i];
+        const row = j * ins;
+        for (let i = 0; i < ins; i++) gw1[row + i] += du * f.a[i];
       }
     }
     const inv = 1 / batch.length;
@@ -416,15 +446,25 @@ export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: s
   skill.info.baseLoss = baseLoss;
   skill.info.skillLoss = result.finalLoss;
   skill.info.rounds = result.rounds.length;
+  if (spec.own && result.kept) {
+    // The AI has to be what helps: with its answer replaced by the average one, the skill must do worse.
+    const mean = new Float32Array(spec.own);
+    const said = train.filter((p) => p.answer);
+    for (const p of said) for (let i = 0; i < mean.length; i++) mean[i] += p.answer![i] / said.length;
+    skill.info.flatLoss = lossOn(held.map((p) => ({ ...p, answer: mean })));
+    log(`with the AI's answer taken out: ${skill.info.flatLoss.toFixed(4)}`);
+    if (!(result.finalLoss < skill.info.flatLoss - (o.minGain ?? 1e-3))) result.kept = false;
+  }
+  skill.answer = null;
   if (!result.kept) {
-    log(`net skill "${spec.name}" did not beat the model without it (${baseLoss.toFixed(4)} -> ${result.finalLoss.toFixed(4)}): not installed`);
-    return { ...result, skill: null, dir: null };
+    log(`net skill "${spec.name}" did not beat the model without it${spec.own ? ", or not because of the AI behind it" : ""} (${baseLoss.toFixed(4)} -> ${result.finalLoss.toFixed(4)}): not installed`);
+    return { ...result, skill: null, dir: null, trained: skill };
   }
   const dir = saveNetSkill(modelDir, skill);
   model.netSkills = [...model.netSkills, skill];
   model.resetCache();
   log(`net skill "${spec.name}" installed: held-out ${baseLoss.toFixed(4)} -> ${result.finalLoss.toFixed(4)} nats per piece`);
-  return { ...result, skill, dir };
+  return { ...result, skill, dir, trained: skill };
 }
 
 /** The repeat loop itself: rounds of training, each kept only if held-out loss went down. */
