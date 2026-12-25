@@ -12,6 +12,8 @@
  *                                                                    null when that conversation is not the one held any more
  *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
  *               { type: "netskills", id }                          list them
+ *               { type: "memory-write", id, note }                 one note into the memory skill (memory-skill.ts)
+ *               { type: "memory-forget", id, note }                one note out of it again; no note: all of them
  *               { type: "netskill-switch", id, name, enabled }
  *               { type: "ai-connect", id, name }                   connect one of the repo's own AIs to Kimi (ai-connect.ts)
  *               { type: "shared-receive", id, model }                skills others shared on GitHub, checked here first
@@ -46,6 +48,8 @@ const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
 };
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
+import { forgetAll, loadMemorySkill, memorySkillOn, MemorySkill, remember, saveMemorySkill } from "./memory-skill.js";
+import { loadThinkingSkill, saveThinkingSkill, thinkingChooses } from "./thinking-skill.js";
 import { connectAiSkill, hearAiSkills } from "./ai-connect.js";
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -66,8 +70,38 @@ let modelDir = "";
 /** The reply the held conversation ends with, and how many pieces were held then ("predict-next" reads on from it). */
 let held: { reply: string; pieces: number } | null = null;
 
+/** Every net skill of the model: the trained ones, and before them the memory skill, so they read what it brings. */
+function attachSkills(): void {
+  attachNetSkills(model!, modelDir);
+  const kimi = model as unknown;
+  const memory = kimi instanceof KimiLinearModel && memorySkillOn() ? loadMemorySkill(modelDir, kimi) : null;
+  if (memory) model!.netSkills = [memory, ...model!.netSkills];
+}
+
+/** The memory and the thinking skill are switched in their own files. */
+function switchOwnSkill(name: string, on: boolean): boolean {
+  const s = name === "thinking" ? loadThinkingSkill(modelDir) : null;
+  if (s) { s.enabled = on; saveThinkingSkill(modelDir, s); return true; }
+  const kimi = model as unknown;
+  const m = name === "memory" && kimi instanceof KimiLinearModel ? loadMemorySkill(modelDir, kimi) : null;
+  if (m) { m.enabled = on; saveMemorySkill(modelDir, m); return true; }
+  return false;
+}
+
+/** The thinking skill (NEUROCLAW_KIMI_THINK=auto): should Kimi think before it answers this? */
+function thinkFirst(kimi: KimiLinearModel, turns: ChatTurn[], id: number, deadline: number | undefined): boolean {
+  // Someone who set a time limit wants the answer by then; thinking would take about half of it.
+  if (!thinkingChooses() || typeof deadline === "number" || limitFor(id)() !== null) return false;
+  const skill = loadThinkingSkill(modelDir);
+  if (!skill?.enabled || skill.w.length !== kimi.config.dim) return false;
+  const h = kimi.stateAfter(kimi.chatIds(flattenToolTurns(turns)), () => Atomics.load(cancel, 0) === id);
+  return h !== null && skill.opens(h);
+}
+
 function skillList() {
-  return model ? (model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info, opened: s.opened ?? 0 })) : [];
+  const t = modelDir ? loadThinkingSkill(modelDir) : null;
+  const thinking = t ? [{ name: "thinking", enabled: t.enabled, about: t.about, baseLoss: 0, skillLoss: 0, made: "", opened: 0 }] : [];
+  return model ? thinking.concat((model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info!, opened: s.opened ?? 0 }))) : [];
 }
 
 parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknown }) => {
@@ -84,7 +118,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       // A folder of Kimi's own files (config.json + tiktoken.model) runs on kimi-model.ts.
       model = isModelFolder(msg.dir as string) ? new OpenModel(msg.dir as string, o) : (new KimiLinearModel(msg.dir as string, o) as unknown as OpenModel);
       modelDir = msg.dir as string;
-      attachNetSkills(model, modelDir);
+      attachSkills();
       // Kimi's built-in memory snapshot (kimi-memory.ts; only with NEUROCLAW_KIMI_SNAPSHOT=on).
       const remembered = (model as unknown) instanceof KimiLinearModel ? openKimiMemory(model as unknown as KimiLinearModel, modelDir) : 0;
       parentPort!.postMessage({
@@ -162,9 +196,30 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       return;
     }
     if (msg.type === "netskill-switch") {
-      const ok = setNetSkillEnabled(modelDir, msg.name as string, msg.enabled as boolean);
-      attachNetSkills(model, modelDir);
+      const ok = switchOwnSkill(msg.name as string, msg.enabled as boolean) || setNetSkillEnabled(modelDir, msg.name as string, msg.enabled as boolean);
+      attachSkills();
       parentPort!.postMessage({ type: "done", id: msg.id, result: { ok, skills: skillList() } });
+      return;
+    }
+    if (msg.type === "memory-write" || msg.type === "memory-forget") {
+      const kimi = model as unknown;
+      if (!(kimi instanceof KimiLinearModel)) throw new Error("the memory skill needs Kimi");
+      const memory = loadMemorySkill(modelDir, kimi) ?? new MemorySkill(kimi.config.dim, (p) => kimi.pieceDirection(p));
+      const note = String(msg.note ?? "");
+      let neurons = 0, forgot = false;
+      const stop = () => Atomics.load(cancel, 0) === msg.id;
+      const outer = kimi.stopAsked;
+      try {
+        if (msg.type === "memory-forget") {
+          if (note) { forgot = memory.forget(note); if (forgot) saveMemorySkill(modelDir, memory); } else { forgetAll(modelDir); forgot = true; }
+        } else {
+          // Its keys are Kimi's own states: no skill after the last layer may be on while they are read.
+          kimi.netSkills = kimi.netSkills.filter((s) => s.side === "in");
+          kimi.stopAsked = stop;
+          neurons = remember(kimi, modelDir, memory, note, { shouldStop: stop });
+        }
+      } finally { kimi.stopAsked = outer; attachSkills(); }
+      parentPort!.postMessage({ type: "done", id: msg.id, result: { neurons, forgot, notes: memory.notes.length, ...(stop() ? { stoppedBy: "stopped" } : {}) } });
       return;
     }
     if (msg.type === "ai-connect") {
@@ -187,7 +242,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         log: (line) => { lines.push(line); parentPort!.postMessage({ type: "text", id: msg.id, text: line + "\n" }); },
       });
       } catch (err) {
-        attachNetSkills(model, modelDir); // the unfinished skill goes, the ones on disk stay
+        attachSkills(); // the unfinished skill goes, the ones on disk stay
         model.resetCache();
         throw err;
       } finally { if (kimi) kimi.stopAsked = null; }
@@ -212,10 +267,11 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
   delete o.incognito;
+  let choseToThink = false;
   // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
   // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
   // below (the same answers); the thinking skill still takes this path, where its two passes are written.
-  if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn())) {
+  if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn() || (choseToThink = thinkFirst(model, withEditRules(turnsIn), id, o.deadline)))) {
     const t0 = Date.now(), dec = new TextDecoder();
     let chunks = 0;
     const zk = openZipKimi(model, modelDir);
@@ -233,7 +289,8 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     let thoughts: string | undefined;
     const loop = ro.loop;
     let out: Uint8Array;
-    if (thinkingOn()) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
+    if (translatorOn(modelDir) && !thinkingOn()) choseToThink = thinkFirst(model, withEditRules(turnsIn), id, o.deadline);
+    if (thinkingOn() || choseToThink) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
     else out = zk.reply(prompt, ro);
     const text = new TextDecoder().decode(out);
     parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });

@@ -218,7 +218,8 @@ export class ChatHistoryStore {
       .filter((t): t is ChatThread => !!t && Array.isArray(t.messages) && t.hidden !== true && t.locked !== true);
   }
 
-  private fileTimes(): Array<{ id: string; at: number }> {
+  /** Each chat file and when it was written (milliseconds). */
+  fileTimes(): Array<{ id: string; at: number }> {
     if (!existsSync(this.rootDir)) return [];
     return readdirSync(this.rootDir).filter(n => n.endsWith(".json")).flatMap(n => {
       try { return [{ id: n.slice(0, -5), at: statSync(join(this.rootDir, n)).mtimeMs }]; } catch { return []; }

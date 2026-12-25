@@ -12,6 +12,7 @@ chain of plugins, run in order.
 |---|---|---|
 | 0 | `runner.multi-desktop` | at start: the AI's own workspace and virtual mouse and keyboard |
 | 10 | `runner.listen` | the message goes into the never-stopping loop's queue |
+| 16 | `runner.search-database` | Neurons under 50: the wiki, your notes and earlier replies, by search; may answer ([SEARCH_DATABASE.md](SEARCH_DATABASE.md)) |
 | 20 | `runner.thorns` | THORNS reads the intent from the request |
 | 30 | `runner.tool-plugins` | an active tool plugin may answer (`[Plugin] ...`) |
 | 35 | `runner.ai-steps` | a plugin the AI made for messages like this one may answer ([AI_PLUGINS.md](AI_PLUGINS.md)) |

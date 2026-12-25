@@ -59,7 +59,7 @@ export const chatRoutes: ServerPlugin = {
       handle: async ({ server, req, res, method }) => {
         server.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
         // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
-        let clockRun: number | undefined; let clockOk = false;
+        let clockRun: number | undefined; let clockOk = false; let found = false;
         try {
           const body = await server.parseBody(req) as
             { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
@@ -199,12 +199,13 @@ export const chatRoutes: ServerPlugin = {
           // The owner's own words teach the autonomy watcher what "wanted" looks like (autonomy.ts; only with autonomy on).
           if (autonomyOn() && isOwnerOrAdmin() && !visualEvent && typeof message === 'string') { try { teachWatcher(message, true); } catch { /* learning never fails a reply */ } }
           clockOk = true;
+          found = made?.writer === 'search';
           server.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
         } catch (err) {
           server.sendError(res, err);
         } finally {
           server.thinkingTurns = Math.max(0, server.thinkingTurns - 1);
-          if (clockRun !== undefined) { try { (await import('../../models && skills/core/run-clock.js')).sharedRunClock().end(clockRun, clockOk); } catch { /* best effort */ } }
+          if (clockRun !== undefined) { try { const clock = (await import('../../models && skills/core/run-clock.js')).sharedRunClock(); if (found) clock.forget(clockRun); else clock.end(clockRun, clockOk); } catch { /* best effort */ } }
         }
         return true;
       },

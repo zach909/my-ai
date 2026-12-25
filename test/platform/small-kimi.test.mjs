@@ -1126,3 +1126,143 @@ test('looking ahead for the next message costs only its own words and leaves the
     } finally { m.close(); plain.close(); }
   }
 });
+
+// ── memory, the thinking loop and the translators as net skills (memory-skill.ts, thinking-skill.ts, translator-skills.ts) ──
+
+const chatOf = (model, q, a) => { const ask = model.chatIds([{ role: 'user', content: q }]); return { ask, ids: [...ask, ...model.pieces.encode(a), model.config.eosIds[0]] }; };
+
+test('the memory skill: neurons written in one go bring a remembered reply back, stay out of other talk, and are forgotten exactly', async () => {
+  const M = await import(dist('models && skills/core/open-model/memory-skill.js'));
+  const dir = path.join(work, 'memory-model');
+  cpSync(path.join(work, 'linear'), dir, { recursive: true });
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  // The tiny Kimi has random weights and cannot write questions, so its writing is played; its states are its own.
+  const talk = [['What is my dog called?', 'Your dog is Rex.'], ['Do I have a dog?', 'A dog, Rex.']];
+  let turn = 0;
+  const kimi = {
+    config: model.config, pieces: model.pieces, chatIds: (t) => model.chatIds(t), hiddenStates: (ids) => model.hiddenStates(ids), pieceDirection: (id) => model.pieceDirection(id),
+    generate: () => { const t = talk[(turn >> 1) % talk.length]; return { text: t[turn++ % 2], stoppedBy: 'end' }; },
+  };
+  // Its random layers hardly tell one question from another, so the first letter is given and the memory carries on.
+  const ask = [...chatOf(model, ...talk[0]).ask, ...model.pieces.encode('Y')], rest = 'our dog is Rex.';
+  const before = model.generate(ask, { maxTokens: 24, temperature: 0 }).text;
+  assert.notEqual(before, rest);
+  const other = model.pieces.encode('The river is on the other side.');
+  const plain = Array.from(model.logitsAfter(other));
+
+  const memory = new M.MemorySkill(model.config.dim, (id) => model.pieceDirection(id));
+  model.netSkills = [memory];
+  assert.deepEqual(Array.from(model.logitsAfter(other)), plain, 'an empty memory changes nothing');
+  model.netSkills = [];
+  const n = M.remember(kimi, dir, memory, 'Your dog is called Rex.', { questions: 2 });
+  assert.ok(n > 10, `${n} neurons`);
+  model.netSkills = [memory];
+  model.resetCache();
+  assert.equal(model.generate(ask, { maxTokens: 40, temperature: 0 }).text, rest, 'the remembered reply comes back, to its end');
+  assert.ok(memory.opened > 0);
+  const many = model.generateMany([ask, ask], [{ maxTokens: 40, temperature: 0 }, { maxTokens: 40, temperature: 0 }]);
+  assert.deepEqual(many.map((r) => r.text), [rest, rest], 'also when several are written at once');
+
+  // Ordinary talk was used to set how alike is alike enough: no neuron opens on it.
+  model.netSkills = [];
+  const quiet = M.ORDINARY_CHATS.flatMap(([q, a]) => { const c = chatOf(model, q, a); return model.hiddenStates(c.ids.slice(0, -1)).slice(c.ask.length - 1); });
+  memory.opened = 0;
+  for (const h of quiet) { const x = h.slice(); memory.apply(x); assert.deepEqual(x, h); }
+  assert.equal(memory.opened, 0, 'it stays shut on ordinary chats');
+
+  // From its file, the same; switched off or forgotten, nothing is left of it.
+  const back = M.loadMemorySkill(dir, model);
+  assert.equal(back.notes[0].text, 'Your dog is called Rex.');
+  assert.equal(statSync(M.memorySkillFile(dir)).mode & 0o777, 0o600, 'only the person can read it');
+  model.netSkills = [back];
+  model.resetCache();
+  assert.equal(model.generate(ask, { maxTokens: 40, temperature: 0 }).text, rest);
+  back.enabled = false;
+  assert.equal(model.generate(ask, { maxTokens: 24, temperature: 0 }).text, before);
+  back.enabled = true;
+  assert.ok(back.forget('Your dog is called Rex.'));
+  assert.equal(model.generate(ask, { maxTokens: 24, temperature: 0 }).text, before, 'forgotten: exactly as it was');
+  assert.throws(() => M.MemorySkill.fromText('dim 64\nneuron 0.5 3 AAAA\n', () => new Float32Array(64)), /line 2/);
+  M.forgetAll(dir);
+  assert.equal(M.loadMemorySkill(dir, model), null);
+  const oldMemorySwitch = process.env.NEUROCLAW_MEMORY_SKILL;
+  delete process.env.NEUROCLAW_MEMORY_SKILL;
+  assert.equal(M.memorySkillOn(), true, 'on by default');
+  process.env.NEUROCLAW_MEMORY_SKILL = 'off';
+  assert.equal(M.memorySkillOn(), false, 'can be explicitly disabled');
+  if (oldMemorySwitch === undefined) delete process.env.NEUROCLAW_MEMORY_SKILL; else process.env.NEUROCLAW_MEMORY_SKILL = oldMemorySwitch;
+  model.close();
+});
+
+test('the thinking skill: one neuron learns which questions thinking helps with, and is installed only when that pays', async () => {
+  const T = await import(dist('models && skills/core/open-model/thinking-skill.js'));
+  const dir = path.join(work, 'linear');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const g = rng(3), word = () => String.fromCharCode(97 + Math.floor(g() * 26));
+  const lessons = Array.from({ length: 40 }, (_, i) => {
+    const hard = i % 2 === 0, q = `${word()}${word()} ${hard ? '17 x 24 =' : 'hello the'}`;
+    return { q, state: model.stateAfter(model.chatIds(T.oneTurn(q))), plainRight: !hard, thoughtRight: true };
+  });
+  const skill = T.teachThinking(lessons.slice(0, 28));
+  const s = T.scoreThinking(skill, lessons.slice(28));
+  assert.deepEqual([s.never, s.chosen, s.thoughts], [6, 12, 6]);
+  assert.ok(T.thinkingWorthIt(s));
+  assert.equal(T.thinkingWorthIt({ n: 12, never: 9, always: 9, chosen: 9, thoughts: 3 }), false, 'no more right answers: not installed');
+  assert.throws(() => T.teachThinking(lessons.filter((l) => l.plainRight)), /helped/);
+  T.saveThinkingSkill(dir, skill);
+  const back = T.loadThinkingSkill(dir);
+  for (const l of lessons) assert.equal(back.opens(l.state), skill.opens(l.state));
+  // Reading the message for the skill does not change the reply that follows.
+  const ids = model.chatIds(T.oneTurn(lessons[1].q));
+  model.resetCache();
+  const plain = model.generate(ids, { maxTokens: 8, temperature: 0 }).text;
+  model.resetCache();
+  model.stateAfter(ids);
+  assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
+  assert.equal(model.stateAfter(model.chatIds(T.oneTurn('another question')), () => true), null, 'stopped while reading');
+  assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
+  const oldThinkingSwitch = process.env.NEUROCLAW_KIMI_THINK;
+  delete process.env.NEUROCLAW_KIMI_THINK;
+  assert.equal(T.thinkingChooses(), true, 'automatic selection is on by default');
+  process.env.NEUROCLAW_KIMI_THINK = 'off';
+  assert.equal(T.thinkingChooses(), false, 'can be explicitly disabled');
+  if (oldThinkingSwitch === undefined) delete process.env.NEUROCLAW_KIMI_THINK; else process.env.NEUROCLAW_KIMI_THINK = oldThinkingSwitch;
+  rmSync(path.dirname(T.thinkingSkillFile(dir)), { recursive: true, force: true });
+  model.close();
+});
+
+test('the translators are net skills on Kimi’s two sides: shut without a command, installed only when unseen lessons get better', async () => {
+  const X = await import(dist('models && skills/core/open-model/translator-skills.js'));
+  const ns = await import(dist('models && skills/core/open-model/net-skills.js'));
+  const dir = path.join(work, 'translator-model');
+  cpSync(path.join(work, 'linear'), dir, { recursive: true });
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  assert.equal(X.heard('a "b"'), 'hear("a \\"b\\"")');
+  // An input neuron moves its own piece all the way to the other one, and leaves the rest alone bit for bit.
+  const [h, r] = ['(', 'u'].map((c) => model.pieces.encode(c)[0]);
+  const skill = X.movesToSkill(model, [{ from: h, to: r, much: 1 }]);
+  const x = model.inputRow(h), want = model.inputRow(r);
+  skill.apply(x);
+  assert.ok(x.every((v, i) => Math.abs(v - want[i]) < 0.02), 'the piece became the other one');
+  const z = model.inputRow(model.pieces.encode('z')[0]), z0 = z.slice();
+  skill.apply(z);
+  assert.deepEqual(z, z0);
+
+  const lessons = ['ab', 'cd', 'ef', 'gh', 'ij', 'kl', 'mn', 'op'].map((ask) => ({ ask, reply: 'on it' }));
+  const plainIds = model.chatIds([{ role: 'user', content: 'ab' }]);
+  const o = X.teachOutputTranslator(model, dir, lessons, { rounds: 4, passes: 6, lr: 0.01 });
+  assert.ok(o.kept, 'the output side learned to answer in a command');
+  assert.ok(o.finalLoss < o.baseLoss);
+  assert.equal(ns.listNetSkills(dir).length, 1);
+  const i = X.teachInputTranslator(model, dir, lessons, { guesses: 12 });
+  assert.ok(i.learnLoss <= i.learnBase, 'a guess that is worse is taken back');
+  assert.equal(i.kept, ns.listNetSkills(dir).some((s) => s.info.name === X.INPUT_TRANSLATOR && s.side === 'in'), 'on disk only when it was kept');
+  assert.equal(model.netSkills.length, i.kept ? 2 : 1);
+  // An untouched model beside it: with both switched off the scores are the same.
+  for (const s of ns.listNetSkills(dir)) ns.setNetSkillEnabled(dir, s.info.name, false);
+  ns.attachNetSkills(model, dir);
+  const clean = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
+  assert.deepEqual(Array.from(model.logitsAfter(plainIds)), Array.from(clean.logitsAfter(plainIds)));
+  clean.close();
+  model.close();
+});

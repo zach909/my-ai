@@ -44,6 +44,8 @@ import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
 import { workbenchRoot } from './paths.js';
 import { PROTECTED_WORDS } from './extensions.js';
 import { isKilled } from './autonomy.js';
+import { takeFilledFiles } from './blank-files.js';
+import { redactSecrets } from './passwords.js';
 import { runJsInSandbox, describeSandbox, type JsRun } from './sandbox.js';
 import type { AgentTool } from './agent-tools.js';
 import type { LoopModel, LoopResult } from './tool-loop.js';
@@ -526,6 +528,15 @@ async function learnAfterNow(prompt: string, r: LoopResult, deps: LearnAfterDeps
     }
     // a hard task that went well may leave a new skill
     if (success && hard(r) && !used.length) { const made = await maybeNewSkill(store, model, prompt, r); if (made) say(`learned a new skill from a hard task: ${made} (on trial)`); }
+  }
+  // a blank file the person has filled in since is an example of what that file should say (blank-files.ts)
+  for (const f of takeFilledFiles(deps.dataDir)) {
+    say(`learned from ${path.basename(f.path)}, which was blank and is now filled in`);
+    for (const n of recordExample(store, ['files'], f.asked, redactSecrets(f.text))) {
+      if (!deps.trainNet) continue;
+      const res = await trainNet(store, n, deps.trainNet);
+      say(`net skill for ${n}: ${res.installed ? 'installed' : 'not installed'} (${res.detail})`);
+    }
   }
   // what went well becomes examples; enough of them become a net skill
   if (success && used.length) {

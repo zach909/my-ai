@@ -76,6 +76,8 @@ export class MultiDesktopManager {
   /** The real workspace backend for this desktop, found once and shared. */
   private backendReady: Promise<WorkspaceBackend>;
   private backend: WorkspaceBackend | null = null;
+  /** Real OS workspace index for each session on this one physical machine. */
+  private workspaceIndices = new Map<string, number>();
   /** Real workspace index backing the 'ai' session, once initialized */
   private aiWorkspaceIndex: number = -1;
   /** Real workspace index the user was on when the AI workspace was made */
@@ -94,9 +96,19 @@ export class MultiDesktopManager {
     this.bindings = new Map();
     this.initializeDefaultSessions();
     this.checkSystemCapabilities();
-    this.backendReady = Promise.resolve(backend ?? pickWorkspaces()).then(b => {
+    this.backendReady = Promise.resolve(backend ?? pickWorkspaces()).then(async b => {
       this.backend = b;
-      if (b.kind !== 'none') b.list().then(l => { this.realCount = l.length; }, () => undefined);
+      if (b.kind !== 'none') {
+        try {
+          const workspaces = await b.list();
+          this.realCount = workspaces.length;
+          const current = workspaces.find(w => w.active)?.index ?? await b.current();
+          this.userWorkspaceIndex = current;
+          this.workspaceIndices.set('user', current);
+        } catch {
+          // Keep the backend capability visible; operations report their own failures.
+        }
+      }
       return b;
     });
   }
@@ -173,6 +185,8 @@ export class MultiDesktopManager {
       await this.onDesktop(async b => {
         this.userWorkspaceIndex = await b.current().catch(() => -1);
         this.aiWorkspaceIndex = await b.add('AI Desktop');
+        this.workspaceIndices.set('user', this.userWorkspaceIndex);
+        this.workspaceIndices.set('ai', this.aiWorkspaceIndex);
         this.realCount = (await b.list().catch(() => [])).length;
       });
     }
@@ -199,21 +213,101 @@ export class MultiDesktopManager {
     return this.createVirtualDevice('keyboard', 'AI Virtual Keyboard');
   }
 
+  /** Create another independently addressable virtual pointer in the registry. */
+  createVirtualPointer(name = "AI Virtual Pointer"): VirtualDevice {
+    return this.createVirtualDevice('mouse', name);
+  }
+
+  /** Create another independently addressable virtual keyboard in the registry. */
+  createVirtualKeyboard(name = "AI Virtual Keyboard"): VirtualDevice {
+    return this.createVirtualDevice('keyboard', name);
+  }
+
+  /** Remove exactly the requested virtual device. */
+  destroyVirtualDevice(deviceId: string): boolean {
+    return this.removeVirtualDevice(deviceId);
+  }
+
+  /** Create a session and provision a real OS workspace on this same computer when supported. */
+  async createManagedDesktop(name: string, ownerId = "ai"): Promise<DesktopSession> {
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80) throw new Error("Desktop name must be 1-80 characters.");
+    if (!/^[a-zA-Z0-9_. -]+$/.test(cleanName)) throw new Error("Desktop name contains unsupported characters.");
+    if (!ownerId || ownerId.length > 80) throw new Error("Invalid desktop owner.");
+    const backend = await this.backendReady;
+    const session = this.createSession(cleanName, ownerId);
+    if (backend.kind !== "none") {
+      try {
+        const index = await backend.add(cleanName);
+        this.workspaceIndices.set(session.id, index);
+        this.realCount = (await backend.list()).length;
+      } catch (error) {
+        this.sessions.delete(session.id);
+        throw new Error(`Could not create OS workspace for "${cleanName}": ${(error as Error).message}`);
+      }
+    }
+    return { ...session };
+  }
+
+  listManagedDesktops(): DesktopSession[] {
+    return this.listSessions().map(session => ({ ...session }));
+  }
+
+  async activateManagedDesktop(desktopId: string): Promise<boolean> {
+    const session = this.sessions.get(desktopId);
+    if (!session) return false;
+    const backend = await this.backendReady;
+    const workspace = this.workspaceIndices.get(desktopId);
+    if (backend.kind !== "none") {
+      if (workspace === undefined) return false;
+      await backend.switchTo(workspace);
+    }
+    return this.activateSession(desktopId);
+  }
+
   private createVirtualDevice(type: 'mouse' | 'keyboard', name: string): VirtualDevice {
-    const id = `virt_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80 || /[\r\n\0]/.test(cleanName)) {
+      throw new Error("Virtual device name must be 1-80 printable characters.");
+    }
+    const id = `virt_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     let masterId: number | undefined;
 
     if (this.xinputAvailable) {
+      const xinputName = `${cleanName} ${id.slice(-6)}`;
       try {
-        execSync(`xinput create-master "${name}" 2>/dev/null`, { encoding: 'utf8', timeout: 5000 });
-        const listing = execSync('xinput list --id-only 2>/dev/null', { encoding: 'utf8', timeout: 3000 });
-        const ids = listing.trim().split('\n').map(n => parseInt(n, 10)).filter(n => !isNaN(n));
-        if (ids.length > 0) masterId = Math.max(...ids);
-      } catch { /* fall back to simulated */ }
+        execFileSync("xinput", ["create-master", xinputName], { encoding: "utf8", timeout: 5000, stdio: "ignore" });
+        const listing = execFileSync("xinput", ["list", "--short"], { encoding: "utf8", timeout: 3000 });
+        const masterLabel = `${xinputName} ${type}`;
+        const line = listing.split("\n").find(entry =>
+          entry.includes(masterLabel) && entry.includes(`[master ${type}`)
+        );
+        const found = line?.match(/\bid=(\d+)\b/);
+        if (found) {
+          const parsed = Number(found[1]);
+          if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 255) masterId = parsed;
+        }
+        if (masterId === undefined) {
+          // The pair was created but could not be addressed safely. Remove the
+          // new master pair rather than retaining an unusable virtual device.
+          const created = listing.split("\n").filter(entry => entry.includes(xinputName) && entry.includes("[master "));
+          const firstId = created[0]?.match(/\bid=(\d+)\b/)?.[1];
+          if (firstId) {
+            try { execFileSync("xinput", ["remove-master", firstId], { timeout: 3000, stdio: "ignore" }); } catch { /* best effort */ }
+          }
+        }
+      } catch {
+        // Keep a registry-only device; callers must inspect masterId/backend
+        // and must never mistake this for OS-level independent input.
+      }
     }
 
-    const device: VirtualDevice = { id, type, name, created: Date.now(), ...(masterId !== undefined ? { masterId } : {}) };
+    const device: VirtualDevice = {
+      id, type, name: cleanName, created: Date.now(),
+      ...(masterId !== undefined ? { masterId } : {})
+    };
     this.virtualDevices.set(id, device);
+    this.inputDevices.set(id, { id, type, name: cleanName, assignedDesktop: 'ai' });
     this.assignDeviceToDevice(id, 'ai');
     return device;
   }
@@ -297,12 +391,12 @@ export class MultiDesktopManager {
     if (!/^[a-fA-F0-9xX]+$/.test(windowId)) {
       throw new Error('Security Error: Invalid windowId format');
     }
-    if (desktopId !== 'user' && desktopId !== 'ai') {
-      throw new Error('Security Error: Invalid desktopId');
+    if (!this.sessions.has(desktopId)) {
+      throw new Error('Security Error: Unknown desktopId');
     }
     if (!/^[a-zA-Z0-9_xX][a-zA-Z0-9_xX-]*$/.test(windowId)) return;
-    const index = desktopId === 'ai' ? this.aiWorkspaceIndex : this.userWorkspaceIndex;
-    if (index < 0) return;
+    const index = this.workspaceIndices.get(desktopId);
+    if (index === undefined) return;
     void this.onDesktop(b => b.moveWindow(windowId.trim(), index));
   }
 
@@ -316,7 +410,8 @@ export class MultiDesktopManager {
       throw new Error('Security Error: Invalid desktopId.');
     }
     const cur = this.currentDesktop;
-    const real = desktopId === 'ai' ? this.aiWorkspaceIndex : desktopId === 'user' ? this.userWorkspaceIndex : -1;
+    if (!this.sessions.has(desktopId)) throw new Error('Unknown desktop session.');
+    const real = this.workspaceIndices.get(desktopId) ?? -1;
     const run = () => {
       try {
         const proc = spawn(command, [], {
@@ -377,33 +472,21 @@ export class MultiDesktopManager {
         execFileSync("xinput", ["remove-master", String(dev.masterId)], { timeout: 3000, stdio: "ignore" });
       } catch { /* best effort */ }
     }
+    this.bindings.forEach((binding, key) => {
+      if (binding.deviceId === deviceId) this.bindings.delete(key);
+    });
+    this.inputDevices.delete(deviceId);
     return this.virtualDevices.delete(deviceId);
   }
 
   /**
-   * Isolate AI input — floats real physical devices off the core pointer/keyboard
-   * (via xinput) in addition to the simulated assignment bookkeeping.
+   * Verify AI input has its own virtual master devices.
+   * Never float, disable, or reassign the user's physical devices.
    */
   isolateAiInput(): boolean {
-    if (this.xinputAvailable) {
-      try {
-        const r = execSync('xinput list', { encoding: 'utf8', timeout: 3000 });
-        for (const line of r.split('\n')) {
-          const idMatch = line.match(/id=(\d+)/);
-          if (!idMatch) continue;
-          if (line.includes('XTEST') || line.includes('Virtual core')) continue;
-          const type = /slave\s+keyboard/.test(line) ? 'keyboard' : /slave\s+pointer/.test(line) ? 'pointer' : null;
-          if (!type) continue;
-          try {
-            execFileSync('xinput', ['float', idMatch[1]], { timeout: 2000, stdio: 'ignore' });
-            if (!this.floated.some(f => f.id === idMatch[1])) this.floated.push({ id: idMatch[1], type });
-          } catch { /* best effort */ }
-        }
-      } catch { /* fall through to simulated bookkeeping */ }
-    }
-    for (const [id] of this.virtualDevices) {
-      this.assignDeviceToDevice(id, 'ai');
-    }
+    const devices = Array.from(this.virtualDevices.values());
+    if (devices.length === 0 || devices.some(device => device.masterId === undefined)) return false;
+    for (const device of devices) this.assignDeviceToDevice(device.id, 'ai');
     return true;
   }
 
@@ -420,9 +503,8 @@ export class MultiDesktopManager {
       }
     }
     this.floated = [];
-    for (const device of this.inputDevices.values()) {
-      device.assignedDesktop = null;
-    }
+    // Virtual devices retain their explicit desktop assignment. Physical
+    // devices were never moved, so there is nothing to "restore" for them.
     return true;
   }
 
