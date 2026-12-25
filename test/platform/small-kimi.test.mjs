@@ -1185,7 +1185,12 @@ test('the memory skill: neurons written in one go bring a remembered reply back,
   assert.throws(() => M.MemorySkill.fromText('dim 64\nneuron 0.5 3 AAAA\n', () => new Float32Array(64)), /line 2/);
   M.forgetAll(dir);
   assert.equal(M.loadMemorySkill(dir, model), null);
-  const oldMemorySwitch = process.env.NEUROCLAW_MEMORY_SKILL;\n  delete process.env.NEUROCLAW_MEMORY_SKILL;\n  assert.equal(M.memorySkillOn(), true, 'on by default');\n  process.env.NEUROCLAW_MEMORY_SKILL = 'off';\n  assert.equal(M.memorySkillOn(), false, 'can be explicitly disabled');\n  if (oldMemorySwitch === undefined) delete process.env.NEUROCLAW_MEMORY_SKILL; else process.env.NEUROCLAW_MEMORY_SKILL = oldMemorySwitch;
+  const oldMemorySwitch = process.env.NEUROCLAW_MEMORY_SKILL;
+  delete process.env.NEUROCLAW_MEMORY_SKILL;
+  assert.equal(M.memorySkillOn(), true, 'on by default');
+  process.env.NEUROCLAW_MEMORY_SKILL = 'off';
+  assert.equal(M.memorySkillOn(), false, 'can be explicitly disabled');
+  if (oldMemorySwitch === undefined) delete process.env.NEUROCLAW_MEMORY_SKILL; else process.env.NEUROCLAW_MEMORY_SKILL = oldMemorySwitch;
   model.close();
 });
 
@@ -1216,7 +1221,12 @@ test('the thinking skill: one neuron learns which questions thinking helps with,
   assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
   assert.equal(model.stateAfter(model.chatIds(T.oneTurn('another question')), () => true), null, 'stopped while reading');
   assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
-  const oldThinkingSwitch = process.env.NEUROCLAW_KIMI_THINK;\n  delete process.env.NEUROCLAW_KIMI_THINK;\n  assert.equal(T.thinkingChooses(), true, 'automatic selection is on by default');\n  process.env.NEUROCLAW_KIMI_THINK = 'off';\n  assert.equal(T.thinkingChooses(), false, 'can be explicitly disabled');\n  if (oldThinkingSwitch === undefined) delete process.env.NEUROCLAW_KIMI_THINK; else process.env.NEUROCLAW_KIMI_THINK = oldThinkingSwitch;
+  const oldThinkingSwitch = process.env.NEUROCLAW_KIMI_THINK;
+  delete process.env.NEUROCLAW_KIMI_THINK;
+  assert.equal(T.thinkingChooses(), true, 'automatic selection is on by default');
+  process.env.NEUROCLAW_KIMI_THINK = 'off';
+  assert.equal(T.thinkingChooses(), false, 'can be explicitly disabled');
+  if (oldThinkingSwitch === undefined) delete process.env.NEUROCLAW_KIMI_THINK; else process.env.NEUROCLAW_KIMI_THINK = oldThinkingSwitch;
   rmSync(path.dirname(T.thinkingSkillFile(dir)), { recursive: true, force: true });
   model.close();
 });
