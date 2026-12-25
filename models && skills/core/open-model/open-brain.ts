@@ -30,6 +30,8 @@
  *   NEUROCLAW_MODEL_STORE          auto | ssd | ram: where the model is downloaded to (Settings > AI model)
  *   NEUROCLAW_OPEN_MODEL_CONTEXT   pieces of conversation kept (default 4096)
  */
+import { readAiSkills } from "../ai-skills.js";
+import { connectedAiSkills, type ConnectResult } from "./ai-connect.js";
 import { currentAi, personWaitedMs, personWaiting } from "../ai-lane.js";
 import { configFile } from "../../../interface/platform/app-paths.js";
 import { MAX_BATCH } from "./batch-decode.js";
@@ -45,6 +47,7 @@ import { SAY } from "./command-io.js";
 import { CODE_FILE, currentTurn } from "../bun-loop.js";
 import { sharedBunCommands } from "../bun-commands.js";
 import { researchSkillOn } from "./research-skill.js";
+import { memorySkillOn } from "./memory-skill.js";
 
 export interface CatalogEntry {
   id: string;
@@ -293,7 +296,9 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
 type ChatOptions = {
   /** The commands the reply may use besides say() (command-io.ts; only with NEUROCLAW_COMMAND_IO=on). */
   commands?: string[];
-  paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void };
+  paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void;
+  /** What the repo's own AIs say about this message (core/ai-skills.ts), by name, for the ones connected to Kimi. Those that can read the message fill in by themselves. */
+  answers?: Record<string, number[]> };
 
 /** One piece of work for the model's thread (OpenBrain.enqueue). `stops`: it may be stopped and started again. */
 interface Job {
@@ -536,7 +541,7 @@ export class OpenBrain {
   /** A reply to the conversation. Throws if the model is not ready. */
   async chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
     const mine = currentTurn(), person = personWaiting(), t0 = Date.now();
-    const r = await this.write(turns, options);
+    const r = await this.withAnswers(turns, options);
     // Command code (command-io.ts): what the model wrote stays with the turn as it wrote it, and what it said is a
     // command like any other. The other commands are written down by the tool loop, which runs them.
     if (r.source !== undefined && mine && person) {
@@ -544,6 +549,15 @@ export class OpenBrain {
       for (const c of r.calls ?? []) if (c.name === SAY) sharedBunCommands().record({ plugin: "kimi", command: SAY, input: c.arguments, output: (c.arguments as { text: string }).text, ms: Date.now() - t0 });
     }
     return r;
+  }
+
+  /** Writes the reply with what the repo's own connected AIs say about the message (core/ai-skills.ts). */
+  private withAnswers(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
+    const connected = this.ready && this.choice ? connectedAiSkills(this.choice.dir) : [];
+    const said = [...turns].reverse().find((t) => t.role === "user")?.content;
+    if (!connected.length || !said) return this.write(turns, options);
+    return readAiSkills(said, connected.filter((n) => !options.answers?.[n]))
+      .then((read) => { const answers = { ...read, ...options.answers }; return this.write(turns, { ...options, answers: Object.keys(answers).length ? answers : undefined }); });
   }
 
   private write(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
@@ -687,6 +701,15 @@ export class OpenBrain {
     return this.call({ type: "feature-grow", name: tool.name, about: tool.description, examples: tool.examples });
   }
 
+  /** The repo's own AIs connected to this model as net skills. */
+  connectedAis(): string[] { return this.choice ? connectedAiSkills(this.choice.dir) : []; }
+
+  /** Connect one of them (ai-connect.ts): learned in the background, kept only if replies get better because of it. */
+  connectAi(name: string, onLog?: (t: string) => void): Promise<ConnectResult> {
+    if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
+    return this.enqueue(() => this.call<ConnectResult>({ type: "ai-connect", name }, onLog), { stops: true, background: true });
+  }
+
   netSkills(): Promise<Array<Record<string, unknown>>> {
     if (!this.ready) return Promise.resolve([]);
     return this.call({ type: "netskills" });
@@ -729,6 +752,7 @@ export class OpenBrain {
     if (/^(0|off|false|no)$/i.test(process.env.NEUROCLAW_NET_SKILLS ?? "") || !this.choice) return null;
     const note = noteFromMessage(text);
     if (!note) return null;
+    if (memorySkillOn() && this.ready) { this.rememberNote(note); return note; }
     const file = path.join(this.choice.dir, "net-skill-notes.txt");
     try {
       mkdirSync(this.choice.dir, { recursive: true });
@@ -751,6 +775,35 @@ export class OpenBrain {
         .finally(() => { this.growing = false; });
     }
     return note;
+  }
+
+  /**
+   * One note into the memory skill (memory-skill.ts), in the background: neurons of its own, no training. Notes wait in
+   * a file beside the memory until they are written, so closing the app loses none.
+   */
+  private rememberNote(note: string): void {
+    const dir = path.join(this.choice!.dir, "net-skills", "memory"), file = path.join(dir, "waiting.txt");
+    const waiting = (): string[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((l) => l.trim()) : []);
+    try {
+      mkdirSync(dir, { recursive: true });
+      if (!waiting().includes(note)) appendFileSync(file, note.replace(/\n/g, " ") + "\n");
+    } catch { return; }
+    if (this.growing) return;
+    this.growing = true;
+    void (async () => {
+      for (let next = waiting()[0]; next; next = waiting()[0]) {
+        const r = await this.enqueue(() => this.call<{ neurons: number; stoppedBy?: string }>({ type: "memory-write", note: next }), { stops: true, background: true });
+        if (r.stoppedBy) throw new Error("stopped before it was done");
+        console.log(`[memory skill] ${r.neurons ? `remembered in ${r.neurons} neurons` : "nothing to remember in a note"}`);
+        writeFileSync(file, waiting().filter((l) => l !== next).map((l) => `${l}\n`).join(""));
+      }
+    })().catch((err) => console.warn(`[memory skill] not written, kept for later: ${(err as Error).message}`)).finally(() => { this.growing = false; });
+  }
+
+  /** Forget one note of the memory skill, or all of them. */
+  forgetNote(note = ""): Promise<{ forgot: boolean; notes: number }> {
+    if (!this.ready) return Promise.reject(new Error("open model is not ready"));
+    return this.enqueue(() => this.call({ type: "memory-forget", note }));
   }
 
   private snapping = false;

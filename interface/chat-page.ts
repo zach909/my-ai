@@ -370,6 +370,12 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
   .split-agents summary { cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
   .split-agents .split-out { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 8px; padding: 10px 14px; border-radius: 18px; background: rgba(244,244,244,.07); }
+  .panel-btn { opacity: 1; color: var(--text); }
+  .zip-view, .commands-view { cursor: default; }
+  .command-code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 11.5px; }
+  .zip-view .zip-save { margin-top: 8px; padding: 6px 14px; font: inherit; color: #d8d8d8; background: rgba(185,185,185,.16); border: 1px solid rgba(185,185,185,.5); border-radius: 999px; cursor: pointer; }
+  .zip-view .zip-save:hover { background: rgba(185,185,185,.28); }
+  @media (max-width: 600px) { .zip-view .zip-save { min-height: 44px; } }
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
@@ -539,7 +545,7 @@ ${HARNESS_BAR_HTML}
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap limit-wrap route-wrap" aria-expanded="true">Hide options</button>
-  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. It does not change how fast it answers: that is the time box beside it.">
+  <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. Under 50 it first searches the wiki, your notes and earlier replies, and answers at once when it finds it. Otherwise it does not change how fast it answers: that is the time box beside it.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
     <output id="neurons-out" for="neurons">50</output>
@@ -590,7 +596,7 @@ ${PACE_CLIENT_JS}
     const w = NEURONS_WORDS.find(function (x) { return v >= x[0]; })[1];
     neuronsOut.textContent = String(v);
     neuronsEl.setAttribute('aria-valuetext', v + ', ' + w);
-    neuronsEl.title = 'Neurons ' + v + ': ' + w + '.';
+    neuronsEl.title = 'Neurons ' + v + ': ' + w + '.' + (v < 50 ? ' Looks in the wiki, your notes and earlier replies first.' : '');
   }
   try { const saved = localStorage.getItem('nc-neurons'); if (saved !== null && saved !== '') neuronsEl.value = saved; } catch (e) { /* storage may be blocked */ }
   showNeurons();
@@ -795,6 +801,144 @@ ${PACE_CLIENT_JS}
     return wrap;
   }
 
+  /** Hands the browser window a file to save. */
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  /** The reply that answered your message, or null while there is none. */
+  function answerTo(entry) {
+    const at = chatHistory.indexOf(entry);
+    for (let i = at + 1; at >= 0 && i < chatHistory.length && chatHistory[i].role !== 'user'; i++) if (chatHistory[i].details) return chatHistory[i];
+    return null;
+  }
+
+  /** A button in the row under a message that opens a panel in the bubble, and closes it again. */
+  function panelButton(ts, div, label, title, cls, make) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dots-btn panel-btn';
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.setAttribute('aria-expanded', 'false');
+    b.onclick = () => {
+      const open = div.querySelector('.' + cls);
+      if (open) open.remove();
+      else {
+        const panel = make();
+        panel.classList.add('details', 'split-agents', cls);
+        panel.addEventListener('click', (e) => e.stopPropagation());
+        div.appendChild(panel);
+      }
+      b.setAttribute('aria-expanded', String(!open));
+    };
+    ts.appendChild(b);
+  }
+
+  /** The Bun commands the AI ran for one message, as code, with what came back. reply is the answer they were run for. */
+  function commandsPanel(reply) {
+    const box = document.createElement('div');
+    const head = document.createElement('h4');
+    head.textContent = 'Bun commands';
+    box.appendChild(head);
+    const list = document.createElement('div');
+    box.appendChild(list);
+    const say = (t) => { list.className = 'none'; list.textContent = t; };
+    if (!reply) { say('No reply to this message yet, so no commands to show.'); return box; }
+    say('Opening…');
+    fetch('/api/chat/commands', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ details: { toolCalls: (reply.details && reply.details.toolCalls) || [] } }) })
+      .then((r) => { if (!r.ok) throw new Error('no commands'); return r.json(); })
+      .then((d) => {
+        if (!d.commands.length) { say('The AI ran no Bun commands for this message. The reply was plain text.'); return; }
+        list.className = '';
+        list.textContent = '';
+        d.commands.forEach((c) => {
+          const item = document.createElement('details');
+          const sum = document.createElement('summary');
+          sum.textContent = c.icon + ' ' + c.name + (c.ok ? '' : ' (failed)');
+          item.appendChild(sum);
+          const code = document.createElement('div');
+          code.className = 'split-out command-code';
+          code.textContent = c.code.text + (c.code.cut ? ' …' : '');
+          item.appendChild(code);
+          if (c.output) {
+            const what = document.createElement('div'); what.className = 'none'; what.textContent = 'What came back';
+            const out = document.createElement('div'); out.className = 'split-out'; out.textContent = c.output;
+            item.appendChild(what); item.appendChild(out);
+          }
+          list.appendChild(item);
+        });
+      }).catch(() => say('The commands could not be opened. Close this and try again.'));
+    return box;
+  }
+
+  /**
+   * What the zip of one of your own messages is made from (interface/message-bundle.ts): the message, the folders kept
+   * with the reply to it, and the guess the reply before it carried.
+   */
+  function messageZipBody(entry, text) {
+    const at = chatHistory.indexOf(entry);
+    const reply = answerTo(entry);
+    let before = null;
+    for (let i = at - 1; i >= 0 && chatHistory[i].role !== 'user'; i--) if (chatHistory[i].details || chatHistory[i].prediction) { before = chatHistory[i]; break; }
+    return {
+      message: ncVisuals.plain(text), asked: wireText(entry),
+      reply: reply ? ncVisuals.plain(reply.content) : undefined, folders: reply ? reply.details.folders : undefined,
+      before: before ? { message: questionBefore(before, true), response: ncVisuals.plain(before.content) } : undefined,
+      prediction: (before && before.prediction) || undefined,
+      at: entry.at, status: entry.status, edited: !!entry.edited
+    };
+  }
+
+  /** The zip of your message, opened in the bubble: each file closed until clicked, and a button to download it all. */
+  function zipPanel(entry, text) {
+    const box = document.createElement('div');
+    const head = document.createElement('h4');
+    head.textContent = 'Zip of this message';
+    box.appendChild(head);
+    const list = document.createElement('div');
+    list.className = 'none';
+    list.textContent = 'Opening…';
+    box.appendChild(list);
+    const ask = (view) => fetch('/api/chat/bundle/message', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign(messageZipBody(entry, text), { view })) })
+      .then((r) => { if (!r.ok) throw new Error('no zip'); return r; });
+    ask(true).then((r) => r.json()).then((d) => {
+      list.className = '';
+      list.textContent = '';
+      d.files.forEach((f) => {
+        const item = document.createElement('details');
+        const sum = document.createElement('summary');
+        sum.textContent = f.path;
+        const body = document.createElement('div');
+        body.className = 'split-out';
+        body.textContent = f.text;
+        item.appendChild(sum);
+        item.appendChild(body);
+        list.appendChild(item);
+      });
+      const get = document.createElement('button');
+      get.type = 'button';
+      get.className = 'zip-save';
+      get.textContent = 'Download zip';
+      get.onclick = async () => {
+        get.disabled = true;
+        try { saveBlob(await (await ask(false)).blob(), 'neuroclaw-message.zip'); }
+        catch { get.textContent = 'Download failed'; setTimeout(() => { get.textContent = 'Download zip'; }, 2000); }
+        finally { get.disabled = false; }
+      };
+      box.appendChild(get);
+    }).catch(() => { list.textContent = 'The zip could not be opened. Close it and try again.'; });
+    return box;
+  }
+
   /**
    * What the answer was built from.
    *
@@ -818,7 +962,7 @@ ${PACE_CLIENT_JS}
     }
 
     const dl = document.createElement('dl');
-    if (d.madeBy) row(dl, 'written by', d.madeBy.writer === 'open-model' ? (d.madeBy.model || 'the open model') : d.madeBy.writer === 'plugin' ? 'a plugin, not the model' : d.madeBy.writer === 'mesh' ? 'OneBrain (the mesh)' : d.madeBy.writer === 'app' ? 'the app (a fixed sentence)' : 'the auto router');
+    if (d.madeBy) row(dl, 'written by', d.madeBy.writer === 'open-model' ? (d.madeBy.model || 'the open model') : d.madeBy.writer === 'search' ? 'found by search, not the model' : d.madeBy.writer === 'plugin' ? 'a plugin, not the model' : d.madeBy.writer === 'mesh' ? 'OneBrain (the mesh)' : d.madeBy.writer === 'app' ? 'the app (a fixed sentence)' : 'the auto router');
     if (d.toolCalls && d.toolCalls.length) row(dl, 'plugins and tools', d.toolCalls.map(c => c.plugin + '.' + c.tool + (c.ok ? '' : ' (failed)')).join(', '));
     if (d.route) row(dl, 'routed to', d.route.capability + ' (confidence ' + d.route.confidence + ')');
     if (d.autoRoute) {
@@ -1357,18 +1501,12 @@ ${PACE_CLIENT_JS}
             body: JSON.stringify({ message: question, asked: questionBefore(entry, true), response: ncVisuals.plain(current), details: entry && entry.details, prediction: (entry && entry.prediction) || undefined, actualNext })
           });
           if (!r.ok) throw new Error('no zip');
-          const url = URL.createObjectURL(await r.blob());
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = 'neuroclaw-reply.zip';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          saveBlob(await r.blob(), 'neuroclaw-reply.zip');
         } catch { zip.textContent = 'Zip failed'; setTimeout(() => { zip.textContent = 'Zip'; }, 2000); }
         finally { zip.disabled = false; }
       };
       ts.appendChild(zip);
+      if (entry) panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this reply', 'commands-view', () => commandsPanel(entry));
 
       // Orb, next to Zip: the reply's audio file (or the system voice) on a circle that swells with the volume.
       const orb = document.createElement('button');
@@ -1378,6 +1516,11 @@ ${PACE_CLIENT_JS}
       orb.setAttribute('aria-label', 'Play this reply on the voice orb');
       orb.onclick = () => ncOrb.openReply(orbBody(entry, current));
       ts.appendChild(orb);
+    }
+    if (type === 'user' && entry) {
+      // Zip, under your own message too: opens what is in it (interface/message-bundle.ts), with a download inside.
+      panelButton(ts, div, 'Zip', 'View this message as a zip', 'zip-view', () => zipPanel(entry, current));
+      panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this message', 'commands-view', () => commandsPanel(answerTo(entry)));
     }
     const stamp = document.createElement('span');
     stamp.textContent = time || new Date().toLocaleTimeString();

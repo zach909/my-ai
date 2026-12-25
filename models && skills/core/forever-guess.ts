@@ -25,6 +25,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { dataRoot } from "../../interface/platform/app-paths.js";
+import { aiSkillOn } from "./ai-skill-switch.js";
 import { FOREVER_SEED } from "./forever-guess-data.js";
 
 export function foreverGuessOn(): boolean {
@@ -325,7 +326,7 @@ export class ForeverGuesser {
       const r = ruleGuess(cmd);
       if (r) return { forever: r.forever, p: r.forever ? 0.97 : 0.03, source: "rule", why: r.why };
     }
-    if (!useNet) return { forever: false, p: 0.5, source: "rule", why: "no rule knows it" };
+    if (!useNet || !aiSkillOn("forever")) return { forever: false, p: 0.5, source: "rule", why: "no rule knows it" };
     const p = this.model().score(cmd);
     return { forever: p >= 0.5, p, source: "net", why: `the forever net is ${Math.round((p >= 0.5 ? p : 1 - p) * 100)}% sure it ${p >= 0.5 ? "keeps running (like the servers and watchers it has seen)" : "ends by itself"}` };
   }

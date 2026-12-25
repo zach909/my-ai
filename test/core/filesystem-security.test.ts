@@ -211,8 +211,8 @@ describe("FileSystemPlugin.sendFile / \"send <path>\" -- download without pullin
   });
 
   it("onMessage reports a clear failure, not a marker, for a file that isn't there", async () => {
-    const reply = await plugin.onMessage("send missing.txt") as string;
-    expect(reply).toBe("[FileSystem] Could not find missing.txt to send.");
+    const reply = await plugin.onMessage("send missing.png") as string;
+    expect(reply).toBe("[FileSystem] Could not find missing.png to send.");
     expect(reply).not.toContain("[[ATTACH:");
   });
 });

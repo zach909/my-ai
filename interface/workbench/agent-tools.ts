@@ -26,6 +26,7 @@ import path from 'node:path';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { searxngSearch } from '../../plugins/searxng.js';
 import { assertEgress } from './netguard.js';
+import { makeBlankFile, mayMakeBlank, namedIn } from './blank-files.js';
 import { isInside, relPosix } from './paths.js';
 import { globMatch } from './text-utils.js';
 import type { ToolSpec } from './tool-protocol.js';
@@ -38,6 +39,8 @@ import { jobOutput, jobStop, runWithForeverGuess } from './forever-jobs.js';
 /** What a tool can reach. The loop builds one per job; a test builds one with plain functions. */
 export interface ToolContext {
   root: string;
+  /** The person's own words for this job. Not set for a sub-agent or a task the agent gave itself. */
+  request?: string;
   runTool<T>(req: ToolRequest, fn: () => Promise<T> | T): Promise<ToolOutcome<T>>;
   subagents?(jobs: Array<{ agent: string; prompt: string }>): Promise<SubagentResult[]>;
   memory?: { remember(kind: MemoryKind, text: string): { ok: boolean; reason?: string }; recall(query: string, limit?: number): MemoryEntry[] };
@@ -208,6 +211,12 @@ export const READ_FILE: AgentTool = {
   parameters: obj({ path: { type: 'string', description: 'File path, relative to the workspace or absolute' }, offset: { type: 'integer', description: 'First line, from 1' }, limit: { type: 'integer', description: 'Most lines to return' } }, ['path']),
   async run(a, ctx) {
     const abs = resolvePath(ctx.root, a.path);
+    // The person asked for this file and it is not there: a blank one is made (blank-files.ts). It is a write, so the
+    // permission to write covers it; a no leaves the plain "No file" answer below.
+    if (ctx.request && namedIn(ctx.request, abs) && mayMakeBlank(abs)) {
+      const made = await ctx.runTool<boolean>({ tool: 'write', target: targetOf(ctx.root, abs), input: { bytes: 0 }, agent: ctx.agent }, () => makeBlankFile(abs, ctx.request!));
+      if (made.ok && made.value) return `There was no file at ${targetOf(ctx.root, abs)}, so a blank one was made there. It is empty. Tell the person it is ready to fill in; do not make up what it says.`;
+    }
     return guarded(ctx, { tool: 'read', target: targetOf(ctx.root, abs) }, () => {
       if (!existsSync(abs)) throw new ToolError(`No file at ${targetOf(ctx.root, abs)}.`);
       const st = statSync(abs);

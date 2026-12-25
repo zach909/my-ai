@@ -1139,6 +1139,18 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return out;
   }
 
+  /**
+   * The step in Kimi's final state that makes piece `id` one nat more likely against the rest, for a state whose
+   * numbers are 1 loud on average (the memory skill, memory-skill.ts, pushes along it).
+   */
+  pieceDirection(id: number): Float32Array {
+    const d = this.outputRow(id);
+    let ss = 0;
+    for (let i = 0; i < d.length; i++) { d[i] *= this.outNorm[i]; ss += d[i] * d[i]; }
+    for (let i = 0; i < d.length; i++) d[i] /= ss || 1;
+    return d;
+  }
+
   /** Number of word-table rows (pieces and markers). */
   get pieceCount(): number { return this.output.rows; }
 
@@ -1218,6 +1230,23 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
+  /**
+   * The state after reading a whole chat prompt, as the skills that decide something about it see it. The pieces stay
+   * read: writing the reply to the same prompt carries on from them. Null when `shouldStop` ended it.
+   */
+  stateAfter(prompt: number[], shouldStop?: () => boolean): Float32Array | null {
+    const outer = this.stopAsked;
+    this.stopAsked = shouldStop ?? outer;
+    try {
+      this.prefill(prompt);
+      return this.lastHidden!.slice();
+    } catch (err) {
+      if (!(err instanceof ReplyStopped)) throw err;
+      this.resetCache();
+      return null;
+    } finally { this.stopAsked = outer; }
+  }
+
   /** Loss of `target` after final state `h`, and its gradient with respect to h (net skills train through this). */
   headLoss(h: Float32Array, target: number, wantGrad = true): { loss: number; dh: Float32Array | null } {
     const c = this.config, dim = c.dim, F = this.F, I8 = this.I8, y0 = this.y / 4;
@@ -1238,7 +1267,10 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       if (i === target) g -= 1;
       if (Math.abs(g) < 1e-6) continue;
       const w = this.output.w + i * dim, sOff = (this.output.s / 4) + i * ng;
-      for (let k = 0; k < dim; k++) dn[k] += g * I8[w + k] * F[sOff + ((k / GROUP) | 0)];
+      for (let q = 0, k = 0; q < ng; q++) {
+        const gs = g * F[sOff + q];
+        for (const end = k + GROUP; k < end; k++) dn[k] += gs * I8[w + k];
+      }
     }
     let ss = 0;
     for (let k = 0; k < dim; k++) ss += h[k] * h[k];

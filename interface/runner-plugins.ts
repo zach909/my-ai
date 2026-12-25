@@ -6,6 +6,7 @@
  * same effects, so with every plugin on a reply is exactly what it was:
  *
  *   runner.listen          10  the message goes into the continuous loop's queue
+ *   runner.search-database 16  Neurons set low: the wiki, the person's notes and earlier replies, by search (may answer)
  *   runner.thorns          20  THORNS reads the intent
  *   runner.tool-plugins    30  an active tool plugin may take the message (answers "[Plugin] ...")
  *   runner.ai-steps        35  a plugin the AI made may answer (workbench/app-plugins.ts)
@@ -39,6 +40,7 @@ import { sharedToolZip } from "../models && skills/core/tool-zip.js";
 import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
+import { foundReply, searchDatabaseApplies, sharedSearchDatabase } from "../models && skills/core/search-database.js";
 import { configFile } from "./platform/app-paths.js";
 
 /** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
@@ -110,9 +112,15 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
         const md = host.multiDesktop();
         try {
           const ws = await md.initAiWorkspace();
-          md.createAiVirtualPointer();
-          md.createAiVirtualKeyboard();
-          host.emit("boot", { phase: "multi-desktop", message: `AI workspace ${ws}, virtual input devices ready` });
+          const pointer = md.createAiVirtualPointer();
+          const keyboard = md.createAiVirtualKeyboard();
+          const inputReady = pointer.masterId !== undefined && keyboard.masterId !== undefined;
+          host.emit("boot", {
+            phase: "multi-desktop",
+            message: inputReady
+              ? `AI workspace ${ws}; independent virtual mouse and keyboard ready`
+              : `AI workspace ${ws}; virtual input registry created, but independent XInput devices are unavailable`
+          });
         } catch (e) {
           host.emit("boot", { phase: "multi-desktop", message: `Multi-desktop: ${e}` });
         }
@@ -122,6 +130,23 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       id: "runner.listen", name: "Listen", order: 10,
       description: "Puts the message into the never-stopping loop's queue, marked as said by the person.",
       run(turn) { host.injectInput(turn.state.request, "user"); },
+    },
+    {
+      id: "runner.search-database", name: "Search database", order: 16,
+      description: "Neurons under 50: answers at once from the wiki, the person's notes and earlier replies when search is sure; else the AI answers.",
+      run(turn) {
+        const s = turn.state;
+        // A workbench turn (parts) or one for several agents is work to do, not something to look up.
+        if (!searchDatabaseApplies(s.neurons) || s.parts || forAgents(s)) return;
+        const turns = [...(s.memoryContext ?? [])];
+        if (turns[turns.length - 1] === `user: ${s.request}`) turns.pop(); // the page sends the message itself along too
+        try {
+          const found = sharedSearchDatabase().answer(s.request, turns);
+          if (!found) return;
+          s.remember = false; // nothing new was said: the loop has these words already
+          turn.answer = foundReply(found);
+        } catch { /* unreadable files: the AI answers */ }
+      },
     },
     {
       id: "runner.thorns", name: "Intent (THORNS)", order: 20,

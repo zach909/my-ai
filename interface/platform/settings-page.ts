@@ -450,6 +450,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
   function modules() {
     var links = [
       ['/accounts', 'Accounts', 'Admin and user accounts; each person keeps their own data.'],
+      ['/net-skills', 'Net skills', 'Every AI in NeuroClaw, each with its own switch.'],
       ['/commons', 'Commons', 'Points, leaderboard, projects and the hive.'],
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
