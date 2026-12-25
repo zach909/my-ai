@@ -41,9 +41,9 @@
  *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
  *   bun scripts/open-model.mjs skills                         list net skills
  *   bun scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
- *        The memory skill (memory-skill.ts): what it remembers, one note in, one note out. NEUROCLAW_MEMORY_SKILL=on uses it.
+ *        The memory skill (memory-skill.ts) is on by default; NEUROCLAW_MEMORY_SKILL=off disables it.
  *   bun scripts/open-model.mjs thinking-skill [--cache file.jsonl]
- *        Teach the thinking skill (thinking-skill.ts) when to think first. NEUROCLAW_KIMI_THINK=auto uses it.
+ *        Teach the thinking skill (thinking-skill.ts) when to think first; automatic selection is on by default, NEUROCLAW_KIMI_THINK=off disables it.
  *   bun scripts/open-model.mjs translator-skills [in|out] [--cache file.json]
  *        Teach the input and output translators (translator-skills.ts); each is installed only if it helps.
  *   bun scripts/open-model.mjs ai-skills [<name> on|off]      every AI in the repo as a net skill: list them, switch one
@@ -277,7 +277,7 @@ if (cmd === 'status') {
   if (what === 'add') console.log(`${M.remember(model, choice.dir, memory, note, { log })} neurons`);
   else if (what === 'forget') { const ok = memory.forget(note); if (ok) M.saveMemorySkill(choice.dir, memory); console.log(ok ? 'forgotten' : 'there is no such note'); }
   for (const n of memory.notes) console.log(`${String(n.neurons.length).padStart(4)} neurons  ${n.text}`);
-  console.log(`${memory.notes.length} notes; ${M.memorySkillOn() ? 'in use' : 'not in use until NEUROCLAW_MEMORY_SKILL=on'}`);
+  console.log(`${memory.notes.length} notes; ${M.memorySkillOn() ? 'in use' : 'disabled (NEUROCLAW_MEMORY_SKILL=off')}`);
   model.close();
   process.exit(0);
 } else if (cmd === 'thinking-skill') {
