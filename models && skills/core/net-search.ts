@@ -162,6 +162,8 @@ interface CachedStructure {
 }
 
 export class NetSearchEngine {
+  /** Whether the trained scorer ranks. The app points this at the net skill switch (ai-skills.ts); this file also runs on phones, where there is none. */
+  static scorerOn: () => boolean = () => true;
   private index = new Map<string, SearchableStructure>();
   // BOLT OPTIMIZATION: Cache tokenized representations, sets, and embeddings to eliminate redundant string parsing and memory allocations on search.
   private cached = new Map<string, CachedStructure>();
@@ -324,7 +326,7 @@ export class NetSearchEngine {
     if (q.length === 0) return [];
     const qSet = new Set(q);
     const qNorm = Math.sqrt(qSet.size);
-    const qEmb = this.embed(q);
+    const qEmb = this.embed(q), scorer = NetSearchEngine.scorerOn();
     const out: SearchResult[] = [];
     for (const item of this.cached.values()) {
       // BOLT OPTIMIZATION: Zero-allocation cosine calculation using pre-cached token sets
@@ -337,7 +339,7 @@ export class NetSearchEngine {
       const embSim = (qNorm === 0 || item.tokenSet.size === 0) ? 0 : overlap / (qNorm * Math.sqrt(item.tokenSet.size));
 
       // BOLT OPTIMIZATION: Zero-allocation scoreProduct using pre-cached embeddings
-      const trained = this.relevanceNet.scoreProduct(qEmb, item.embedding);
+      const trained = scorer ? this.relevanceNet.scoreProduct(qEmb, item.embedding) : 0;
       let assocBoost = 0;
       for (const t of q) assocBoost += this.assoc.get(t)?.get(item.s.name) ?? 0;
       const score = 0.5 * embSim + 0.5 * trained + assocBoost;
