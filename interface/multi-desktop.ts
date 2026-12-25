@@ -232,20 +232,48 @@ export class MultiDesktopManager {
   }
 
   private createVirtualDevice(type: 'mouse' | 'keyboard', name: string): VirtualDevice {
-    const id = `virt_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80 || /[\r\n\0]/.test(cleanName)) {
+      throw new Error("Virtual device name must be 1-80 printable characters.");
+    }
+    const id = `virt_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     let masterId: number | undefined;
 
     if (this.xinputAvailable) {
+      const xinputName = `${cleanName} ${id.slice(-6)}`;
       try {
-        execSync(`xinput create-master "${name}" 2>/dev/null`, { encoding: 'utf8', timeout: 5000 });
-        const listing = execSync('xinput list --id-only 2>/dev/null', { encoding: 'utf8', timeout: 3000 });
-        const ids = listing.trim().split('\n').map(n => parseInt(n, 10)).filter(n => !isNaN(n));
-        if (ids.length > 0) masterId = Math.max(...ids);
-      } catch { /* fall back to simulated */ }
+        execFileSync("xinput", ["create-master", xinputName], { encoding: "utf8", timeout: 5000, stdio: "ignore" });
+        const listing = execFileSync("xinput", ["list", "--short"], { encoding: "utf8", timeout: 3000 });
+        const masterLabel = `${xinputName} ${type}`;
+        const line = listing.split("\n").find(entry =>
+          entry.includes(masterLabel) && entry.includes(`[master ${type}`)
+        );
+        const found = line?.match(/\bid=(\d+)\b/);
+        if (found) {
+          const parsed = Number(found[1]);
+          if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 255) masterId = parsed;
+        }
+        if (masterId === undefined) {
+          // The pair was created but could not be addressed safely. Remove the
+          // new master pair rather than retaining an unusable virtual device.
+          const created = listing.split("\n").filter(entry => entry.includes(xinputName) && entry.includes("[master "));
+          const firstId = created[0]?.match(/\bid=(\d+)\b/)?.[1];
+          if (firstId) {
+            try { execFileSync("xinput", ["remove-master", firstId], { timeout: 3000, stdio: "ignore" }); } catch { /* best effort */ }
+          }
+        }
+      } catch {
+        // Keep a registry-only device; callers must inspect masterId/backend
+        // and must never mistake this for OS-level independent input.
+      }
     }
 
-    const device: VirtualDevice = { id, type, name, created: Date.now(), ...(masterId !== undefined ? { masterId } : {}) };
+    const device: VirtualDevice = {
+      id, type, name: cleanName, created: Date.now(),
+      ...(masterId !== undefined ? { masterId } : {})
+    };
     this.virtualDevices.set(id, device);
+    this.inputDevices.set(id, { id, type, name: cleanName, assignedDesktop: 'ai' });
     this.assignDeviceToDevice(id, 'ai');
     return device;
   }
@@ -409,6 +437,10 @@ export class MultiDesktopManager {
         execFileSync("xinput", ["remove-master", String(dev.masterId)], { timeout: 3000, stdio: "ignore" });
       } catch { /* best effort */ }
     }
+    this.bindings.forEach((binding, key) => {
+      if (binding.deviceId === deviceId) this.bindings.delete(key);
+    });
+    this.inputDevices.delete(deviceId);
     return this.virtualDevices.delete(deviceId);
   }
 
