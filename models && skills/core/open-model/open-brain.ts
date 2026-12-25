@@ -42,6 +42,7 @@ import { Worker } from "node:worker_threads";
 import { isModelFolder } from "./text-weights.js";
 import type { ChatTurn } from "./chat-format.js";
 import { researchSkillOn } from "./research-skill.js";
+import { memorySkillOn } from "./memory-skill.js";
 
 export interface CatalogEntry {
   id: string;
@@ -711,6 +712,7 @@ export class OpenBrain {
     if (/^(0|off|false|no)$/i.test(process.env.NEUROCLAW_NET_SKILLS ?? "") || !this.choice) return null;
     const note = noteFromMessage(text);
     if (!note) return null;
+    if (memorySkillOn() && this.ready) { this.rememberNote(note); return note; }
     const file = path.join(this.choice.dir, "net-skill-notes.txt");
     try {
       mkdirSync(this.choice.dir, { recursive: true });
@@ -733,6 +735,35 @@ export class OpenBrain {
         .finally(() => { this.growing = false; });
     }
     return note;
+  }
+
+  /**
+   * One note into the memory skill (memory-skill.ts), in the background: neurons of its own, no training. Notes wait in
+   * a file beside the memory until they are written, so closing the app loses none.
+   */
+  private rememberNote(note: string): void {
+    const dir = path.join(this.choice!.dir, "net-skills", "memory"), file = path.join(dir, "waiting.txt");
+    const waiting = (): string[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((l) => l.trim()) : []);
+    try {
+      mkdirSync(dir, { recursive: true });
+      if (!waiting().includes(note)) appendFileSync(file, note.replace(/\n/g, " ") + "\n");
+    } catch { return; }
+    if (this.growing) return;
+    this.growing = true;
+    void (async () => {
+      for (let next = waiting()[0]; next; next = waiting()[0]) {
+        const r = await this.enqueue(() => this.call<{ neurons: number; stoppedBy?: string }>({ type: "memory-write", note: next }), { stops: true, background: true });
+        if (r.stoppedBy) throw new Error("stopped before it was done");
+        console.log(`[memory skill] ${r.neurons ? `remembered in ${r.neurons} neurons` : "nothing to remember in a note"}`);
+        writeFileSync(file, waiting().filter((l) => l !== next).map((l) => `${l}\n`).join(""));
+      }
+    })().catch((err) => console.warn(`[memory skill] not written, kept for later: ${(err as Error).message}`)).finally(() => { this.growing = false; });
+  }
+
+  /** Forget one note of the memory skill, or all of them. */
+  forgetNote(note = ""): Promise<{ forgot: boolean; notes: number }> {
+    if (!this.ready) return Promise.reject(new Error("open model is not ready"));
+    return this.enqueue(() => this.call({ type: "memory-forget", note }));
   }
 
   private snapping = false;

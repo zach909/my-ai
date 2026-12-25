@@ -340,7 +340,7 @@ function shuffle<T>(a: T[], seed: number): T[] {
  * Make a net skill from training text, train it in the repeat loop and
  * install it only if it beats the model without it on `heldOut`.
  */
-export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: string; about?: string; train: Example[]; heldOut: Example[]; hidden?: number; general?: string[] }, o: RepeatOptions = {}): RepeatResult & { skill: NetSkill | null; dir: string | null } {
+export function makeNetSkill(model: OpenModel, modelDir: string, spec: { name: string; about?: string; train: Example[]; heldOut: Example[]; hidden?: number; general?: Example[] }, o: RepeatOptions = {}): RepeatResult & { skill: NetSkill | null; dir: string | null } {
   const log = o.log ?? (() => {});
   const dim = model.config.dim;
   const skill = new NetSkill({ name: spec.name, enabled: true, dim, hidden: spec.hidden ?? 64, baseLoss: 0, skillLoss: 0, rounds: 0, made: new Date().toISOString(), about: spec.about ?? "" });
