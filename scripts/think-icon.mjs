@@ -51,6 +51,8 @@ export const THINK_ICONS = {
   skills: { frames: ['○ ○ ○', '● ○ ○', '● ● ○', '● ● ●'], ms: 160, verb: 'listing net skills' },
   // the memory skill: a note being taken into the box where notes are kept
   memory: { frames: ['▫ ▭', ' ▫▭', '  ▣', '  ▭'], ms: 180, verb: 'looking through its memory' },
+  'thinking-skill': { frames: ['○   ', '○ · ', '○ ··', '○ · '], ms: 190, verb: 'teaching when to think first' },
+  'translator-skills': { frames: ['a→□', 'a⇢□', 'b→□', 'b⇢□'], ms: 170, verb: 'teaching the translators' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },
   'feature-skills': { frames: ['◆─◇─◇', '◇─◆─◇', '◇─◇─◆', '◇─◆─◇'], ms: 130, verb: 'teaching the features' },
