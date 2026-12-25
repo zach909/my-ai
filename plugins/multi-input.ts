@@ -23,6 +23,20 @@ export class MultiInputPlugin extends BasePlugin {
         return this._initAiDesktop(msg as Record<string, unknown>);
       case "create-virtual-devices":
         return this._createVirtualDevices();
+      case "create-mouse":
+        return this._createNamedVirtualDevice("mouse", msg);
+      case "create-keyboard":
+        return this._createNamedVirtualDevice("keyboard", msg);
+      case "destroy-device":
+        return this._destroyNamedVirtualDevice(msg);
+      case "list-devices":
+        return { devices: this.desktopManager.getVirtualDevices() };
+      case "create-desktop":
+        return this._createManagedDesktop(msg);
+      case "activate-desktop":
+        return this._activateManagedDesktop(msg);
+      case "list-desktops":
+        return { desktops: this.desktopManager.listManagedDesktops() };
       case "destroy-virtual-devices":
         return this._destroyVirtualDevices();
       case "isolate-input":
@@ -132,6 +146,38 @@ export class MultiInputPlugin extends BasePlugin {
       method: this.desktopManager.hasXinput() ? "xinput" :
               this.desktopManager.hasUinput() ? "uinput" : "simulated",
     };
+  }
+
+  private async _createNamedVirtualDevice(kind: "mouse" | "keyboard", msg: Record<string, unknown>): Promise<unknown> {
+    const rawName = msg.name;
+    const name = typeof rawName === "string" && rawName.trim() ? rawName.trim().slice(0, 80)
+      : kind === "mouse" ? "AI Virtual Mouse" : "AI Virtual Keyboard";
+    const device = kind === "mouse"
+      ? this.desktopManager.createVirtualPointer(name)
+      : this.desktopManager.createVirtualKeyboard(name);
+    return { created: true, device, backend: this.desktopManager.hasXinput() ? "xinput-master" : "registry-only",
+      isolation: "device registry only; independent OS-level event injection is not yet guaranteed" };
+  }
+
+  private async _destroyNamedVirtualDevice(msg: Record<string, unknown>): Promise<unknown> {
+    const id = this._validateDeviceId(msg.deviceId);
+    const destroyed = this.desktopManager.destroyVirtualDevice(id);
+    if (this.virtualPointerId === id) this.virtualPointerId = null;
+    if (this.virtualKeyboardId === id) this.virtualKeyboardId = null;
+    return { destroyed, deviceId: id };
+  }
+
+  private async _createManagedDesktop(msg: Record<string, unknown>): Promise<unknown> {
+    const name = typeof msg.name === "string" ? msg.name : "";
+    const owner = typeof msg.ownerId === "string" ? msg.ownerId : "ai";
+    const desktop = this.desktopManager.createManagedDesktop(name, owner);
+    return { desktop, backing: "simulated-session-until-an-OS-workspace-backend-is-provisioned" };
+  }
+
+  private async _activateManagedDesktop(msg: Record<string, unknown>): Promise<unknown> {
+    const id = this._validateWorkspace(msg.desktopId);
+    const activated = this.desktopManager.activateManagedDesktop(id);
+    return { activated, desktopId: id };
   }
 
   private async _destroyVirtualDevices(): Promise<unknown> {
