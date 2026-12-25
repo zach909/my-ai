@@ -18,7 +18,7 @@ import path from "node:path";
 import type { ChatTurn } from "./chat-format.js";
 import { netSkillsDir } from "./net-skills.js";
 
-export function thinkingChooses(): boolean { return !/^(0|off|false|no)$/i.test((process.env.NEUROCLAW_KIMI_THINK ?? "auto").trim()) && !/^(1|on|true|yes)$/i.test((process.env.NEUROCLAW_KIMI_THINK ?? "auto").trim()) ? true : /^(1|on|true|yes)$/i.test((process.env.NEUROCLAW_KIMI_THINK ?? "").trim()); }
+export function thinkingChooses(): boolean { return /^(auto)?$/i.test((process.env.NEUROCLAW_KIMI_THINK ?? "auto").trim()); }
 export function thinkingSkillFile(modelDir: string): string { return path.join(netSkillsDir(modelDir), "thinking", "thinking.txt"); }
 
 /** Kimi's state as the neuron reads it: length one, without the part all these states share. */
