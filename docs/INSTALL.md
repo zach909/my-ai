@@ -127,18 +127,19 @@ pip install -r requirements.txt
 
 ## Uninstall
 
-To remove the desktop shortcut:
+From the repository folder, run:
 
 ```bash
-# Linux
-rm ~/.local/share/applications/neuroclaw.desktop
-rm -rf ~/.local/share/icons/neuroclaw.*
-
-# macOS
-rm -rf /Applications/Neuroclaw.app
+bun run uninstall
 ```
 
-Then delete the Neuroclaw folder.
+Or run `./scripts/uninstall.sh` directly. The command asks for confirmation; use
+`bun run uninstall -- --yes` to skip the prompt, or add `--dry-run` to preview.
+
+It removes the desktop shortcut and this checkout's per-user `osai`, Atlas and
+KOS command links. It keeps the source checkout, downloaded model weights,
+settings, memory, Atlas data and the separately installed KOS files. To remove
+the source code as well, delete the repository folder yourself.
 
 ---
 
