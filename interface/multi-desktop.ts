@@ -199,6 +199,38 @@ export class MultiDesktopManager {
     return this.createVirtualDevice('keyboard', 'AI Virtual Keyboard');
   }
 
+  /** Create another independently addressable virtual pointer in the registry. */
+  createVirtualPointer(name = "AI Virtual Pointer"): VirtualDevice {
+    return this.createVirtualDevice('mouse', name);
+  }
+
+  /** Create another independently addressable virtual keyboard in the registry. */
+  createVirtualKeyboard(name = "AI Virtual Keyboard"): VirtualDevice {
+    return this.createVirtualDevice('keyboard', name);
+  }
+
+  /** Remove exactly the requested virtual device. */
+  destroyVirtualDevice(deviceId: string): boolean {
+    return this.removeVirtualDevice(deviceId);
+  }
+
+  /** Create a named managed desktop session. OS workspace provisioning is separate. */
+  createManagedDesktop(name: string, ownerId = "ai"): DesktopSession {
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80) throw new Error("Desktop name must be 1-80 characters.");
+    if (!/^[a-zA-Z0-9_. -]+$/.test(cleanName)) throw new Error("Desktop name contains unsupported characters.");
+    if (!ownerId || ownerId.length > 80) throw new Error("Invalid desktop owner.");
+    return this.createSession(cleanName, ownerId);
+  }
+
+  listManagedDesktops(): DesktopSession[] {
+    return this.listSessions().map(session => ({ ...session }));
+  }
+
+  activateManagedDesktop(desktopId: string): boolean {
+    return this.activateSession(desktopId);
+  }
+
   private createVirtualDevice(type: 'mouse' | 'keyboard', name: string): VirtualDevice {
     const id = `virt_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     let masterId: number | undefined;
