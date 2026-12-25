@@ -40,6 +40,12 @@
  *        --rebuild writes the built one back. NEUROCLAW_KIMI_NET=off runs the old fixed program.
  *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
  *   bun scripts/open-model.mjs skills                         list net skills
+ *   bun scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
+ *        The memory skill (memory-skill.ts): what it remembers, one note in, one note out. NEUROCLAW_MEMORY_SKILL=on uses it.
+ *   bun scripts/open-model.mjs thinking-skill [--cache file.jsonl]
+ *        Teach the thinking skill (thinking-skill.ts) when to think first. NEUROCLAW_KIMI_THINK=auto uses it.
+ *   bun scripts/open-model.mjs translator-skills [in|out] [--cache file.json]
+ *        Teach the input and output translators (translator-skills.ts); each is installed only if it helps.
  *   bun scripts/open-model.mjs ai-skills [<name> on|off]      every AI in the repo as a net skill: list them, switch one
  *   bun scripts/open-model.mjs ai-connect <name>              teach the model to use one's answers (kept only if it helps)
  *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
@@ -257,6 +263,67 @@ if (cmd === 'status') {
   const close = units.filter((u) => u.closeness !== undefined);
   console.log(`wrote ${f}: ${units.length} meanings joining ${units.reduce((a, u) => a + u.members.length, 0)} pieces; members are ${(close.reduce((a, u) => a + u.closeness, 0) / Math.max(1, close.length)).toFixed(2)} alike in Kimi's space on average (1 = the same)`);
   console.log('NEUROCLAW_MEANING_SPACE=on makes Kimi hear every piece as its meaning (off by default: it changes what Kimi reads)');
+  model.close();
+  process.exit(0);
+} else if (cmd === 'memory') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const M = await load('memory-skill');
+  const [what = 'list', note = ''] = args;
+  if (what === 'forget-all') { M.forgetAll(choice.dir); console.log('forgot everything'); process.exit(0); }
+  if (!['list', 'add', 'forget'].includes(what) || (what !== 'list' && !note)) { console.error('usage: memory [add "note" | forget "note" | forget-all]'); process.exit(2); }
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const memory = M.loadMemorySkill(choice.dir, model) ?? new M.MemorySkill(model.config.dim, (id) => model.pieceDirection(id));
+  if (what === 'add') console.log(`${M.remember(model, choice.dir, memory, note, { log })} neurons`);
+  else if (what === 'forget') { const ok = memory.forget(note); if (ok) M.saveMemorySkill(choice.dir, memory); console.log(ok ? 'forgotten' : 'there is no such note'); }
+  for (const n of memory.notes) console.log(`${String(n.neurons.length).padStart(4)} neurons  ${n.text}`);
+  console.log(`${memory.notes.length} notes; ${M.memorySkillOn() ? 'in use' : 'not in use until NEUROCLAW_MEMORY_SKILL=on'}`);
+  model.close();
+  process.exit(0);
+} else if (cmd === 'thinking-skill') {
+  // Ask Kimi each question straight away and after thinking, and teach one neuron which questions thinking helped.
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const { appendFileSync, existsSync: has } = await import('node:fs');
+  const T = await load('thinking-skill'), zt = await load('zip-translator'), th = await load('kimi-thinking');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const zk = new zt.MemoryZipKimi(model);
+  const cache = args.includes('--cache') ? args[args.indexOf('--cache') + 1] : null;
+  const done = new Map(cache && has(cache) ? readFileSync(cache, 'utf8').trim().split('\n').map((l) => { const r = JSON.parse(l); return [r.q, r]; }) : []);
+  const lessons = [];
+  for (const [q, right] of T.THINK_QUESTIONS) {
+    let r = done.get(q);
+    if (!r) {
+      const ids = model.chatIds(T.oneTurn(q));
+      const state = Array.from(model.stateAfter(ids));
+      const plain = model.generate(ids, { maxTokens: 40, temperature: 0 }).text;
+      const t = th.thinkThenReply((p, o) => zk.reply(p, { ...o, stop: [zt.CHAT_END] }), zt.chatBytes(T.oneTurn(q)), { maxBytes: 160, temperature: 0 });
+      r = { q, state, plain, thoughts: t.thoughts, thought: new TextDecoder().decode(t.answer) };
+      if (cache) appendFileSync(cache, JSON.stringify(r) + '\n');
+    }
+    const l = { state: Float32Array.from(r.state), plainRight: right.test(r.plain), thoughtRight: right.test(r.thought) };
+    lessons.push(l);
+    log(`${l.plainRight ? 'right' : 'wrong'} -> ${l.thoughtRight ? 'right' : 'wrong'}  ${q.slice(0, 70)}  ${JSON.stringify(r.plain.slice(0, 30))} / ${JSON.stringify(r.thought.slice(0, 30))}`);
+  }
+  const learn = lessons.filter((_, i) => i % 4 !== 3), held = lessons.filter((_, i) => i % 4 === 3);
+  const skill = T.teachThinking(learn), s = T.scoreThinking(skill, held);
+  skill.about = `held out, ${s.n} questions: ${s.never} right without thinking, ${s.always} always thinking, ${s.chosen} when it chooses (${s.thoughts} thought about)`;
+  console.log(skill.about);
+  console.log(T.thinkingWorthIt(s) ? `installed: ${T.saveThinkingSkill(choice.dir, skill)}` : 'not installed: it did not beat answering straight away');
+  model.close();
+  process.exit(0);
+} else if (cmd === 'translator-skills') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const X = await load('translator-skills'), ns = await load('net-skills');
+  const { existsSync: has, writeFileSync } = await import('node:fs');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  ns.attachNetSkills(model, choice.dir);
+  const cache = args.includes('--cache') ? args[args.indexOf('--cache') + 1] : null;
+  const lessons = cache && has(cache) ? JSON.parse(readFileSync(cache, 'utf8')) : X.translatorLessons(model, undefined, { log });
+  if (cache && !has(cache)) writeFileSync(cache, JSON.stringify(lessons, null, 1));
+  if (args[0] !== 'out') X.teachInputTranslator(model, choice.dir, lessons, { log });
+  if (args[0] !== 'in') X.teachOutputTranslator(model, choice.dir, lessons, { log });
   model.close();
   process.exit(0);
 } else if (cmd === 'loop-skill') {

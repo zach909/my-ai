@@ -1138,6 +1138,18 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return out;
   }
 
+  /**
+   * The step in Kimi's final state that makes piece `id` one nat more likely against the rest, for a state whose
+   * numbers are 1 loud on average (the memory skill, memory-skill.ts, pushes along it).
+   */
+  pieceDirection(id: number): Float32Array {
+    const d = this.outputRow(id);
+    let ss = 0;
+    for (let i = 0; i < d.length; i++) { d[i] *= this.outNorm[i]; ss += d[i] * d[i]; }
+    for (let i = 0; i < d.length; i++) d[i] /= ss || 1;
+    return d;
+  }
+
   /** Number of word-table rows (pieces and markers). */
   get pieceCount(): number { return this.output.rows; }
 
@@ -1215,6 +1227,23 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       this.capture = null;
       this.resetCache();
     }
+  }
+
+  /**
+   * The state after reading a whole chat prompt, as the skills that decide something about it see it. The pieces stay
+   * read: writing the reply to the same prompt carries on from them. Null when `shouldStop` ended it.
+   */
+  stateAfter(prompt: number[], shouldStop?: () => boolean): Float32Array | null {
+    const outer = this.stopAsked;
+    this.stopAsked = shouldStop ?? outer;
+    try {
+      this.prefill(prompt);
+      return this.lastHidden!.slice();
+    } catch (err) {
+      if (!(err instanceof ReplyStopped)) throw err;
+      this.resetCache();
+      return null;
+    } finally { this.stopAsked = outer; }
   }
 
   /** Loss of `target` after final state `h`, and its gradient with respect to h (net skills train through this). */
