@@ -103,7 +103,9 @@ function publish(dir, W) {
   const lines = [];
   for (let b = 0; b < 256; b++) lines.push(`${Buffer.from([b]).toString('base64')} ${b}`);
   for (const s of ['th', 'he', 'the', ' t', 'in', 'er', ' the', 'an', 're', 'on']) lines.push(`${Buffer.from(s).toString('base64')} ${lines.length}`);
-  writeFileSync(path.join(dir, 'tiktoken.model'), lines.join('\n') + '\n');
+  writeFileSync(path.join(dir, 'tiktoken.model'), lines.join('
+') + '
+');
   const added = {};
   for (const [t, id] of Object.entries(MARKERS)) added[id] = { content: t, special: true };
   writeFileSync(path.join(dir, 'tokenizer_config.json'), JSON.stringify({ added_tokens_decoder: added }));
@@ -513,7 +515,8 @@ test('a shared skill is numbers only, refused when changed or harmful, installed
     assert.ok(!/Rex|Elm|about you/.test(text), 'no words from the chat travel');
     assert.equal(readSharedSkill(text, { modelId: 'moonlight-16b', dim }).skill.w1.length, 8 * dim);
     assert.throws(() => readSharedSkill(text.replace(/^(w1 .)./m, (m, a) => a + (m.endsWith('A') ? 'B' : 'A'))), /hash/);
-    assert.throws(() => readSharedSkill(text + 'note hello\n'), /unexpected/);
+    assert.throws(() => readSharedSkill(text + 'note hello
+'), /unexpected/);
     assert.throws(() => readSharedSkill(text, { modelId: 'kimi-linear-48b' }), /made on/);
     // a harmful skill: its gate wide open and a huge push on every piece
     const loud = new NetSkill({ name: 'bad', enabled: true, dim, hidden: 8, baseLoss: 2, skillLoss: 1, rounds: 1, made: 'x', about: '' }, 5);
@@ -583,15 +586,19 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
   const teacher = { ids: (t) => table.encode(t), bytesOf: (id) => new Uint8Array(table.decodeBytes([id])) };
   const texts = ['the cat sat on the mat', 'there is a thing in the hall', 'one, two, three: then the end.', 'reading the rest of the theory', 'an hour later the rain came in'];
   const t = zt.trainTranslators(model, teacher, { texts, tablePasses: 40, textPasses: 40, statePasses: 20, lr: 3e-3 });
-  const agree = Number(/on ([\d.]+)% of bytes/.exec(t.report.join('\n'))[1]);
-  assert.ok(agree > 90, t.report.join('\n'));
+  const agree = Number(/on ([\d.]+)% of bytes/.exec(t.report.join('
+'))[1]);
+  assert.ok(agree > 90, t.report.join('
+'));
   const lastTable = t.report.filter((l) => l.startsWith('table pass')).at(-1);
   assert.ok(Number(/encoder error ([\d.]+)/.exec(lastTable)[1]) < 0.5, lastTable);
   const cmp = zt.compareWithPieces(model, teacher, t, texts);
-  if (process.env.SHOW_ZIP) console.log(t.report.join('\n'), cmp);
+  if (process.env.SHOW_ZIP) console.log(t.report.join('
+'), cmp);
   assert.ok(Number.isFinite(cmp.pieces) && Number.isFinite(cmp.zip), JSON.stringify(cmp));
   // saved as text, loaded back: the same numbers
-  zt.saveTranslators(dir, t, 'test\n');
+  zt.saveTranslators(dir, t, 'test
+');
   assert.ok(zt.hasTranslators(dir));
   const back = zt.loadTranslators(dir);
   const a = new zt.ZipKimi(model, t).score(texts[0]), b = new zt.ZipKimi(model, back).score(texts[0]);
@@ -709,21 +716,41 @@ test('Kimi writes a document it can move around in, saved as a plain file', asyn
   const { KimiDocument, writeDocument } = await import(dist('models && skills/core/open-model/kimi-document.js'));
   const file = path.join(work, 'doc', 'plan.md');
   const d = new KimiDocument(file);
-  let r = d.apply('# Plan\nwater the beans\nwater the beans\n@write pick tomatoes');
+  let r = d.apply('# Plan
+water the beans
+water the beans
+@write pick tomatoes');
   assert.deepEqual(d.lines, ['# Plan', 'water the beans', 'water the beans', 'pick tomatoes']);
-  r = d.apply('@goto 3\n@delete\n@find Plan\n@replace Plan => Garden plan\n@goto 2\n@write buy seeds\n@goto 99\n@frobnicate');
+  r = d.apply('@goto 3
+@delete
+@find Plan
+@replace Plan => Garden plan
+@goto 2
+@write buy seeds
+@goto 99
+@frobnicate');
   assert.deepEqual(d.lines, ['# Garden plan', 'buy seeds', 'water the beans', 'pick tomatoes']);
   assert.equal(r.errors.length, 2, r.errors.join('; '));
   assert.match(d.view(), />> cursor/);
   d.save();
-  assert.equal(readFileSync(file, 'utf8'), '# Garden plan\nbuy seeds\nwater the beans\npick tomatoes\n');
+  assert.equal(readFileSync(file, 'utf8'), '# Garden plan
+buy seeds
+water the beans
+pick tomatoes
+');
   // the loop: a writer that answers with commands; the file is saved after every step
-  const replies = ['# Notes\nfirst line', '@goto 2\n@write a line in between\n@done'];
+  const replies = ['# Notes
+first line', '@goto 2
+@write a line in between
+@done'];
   const seen = [];
   const out = writeDocument({ reply: (sys, user) => { seen.push(user); return replies.shift() ?? '@done'; } }, path.join(work, 'doc', 'notes.md'), 'notes');
   assert.ok(out.done);
   assert.equal(out.steps, 2);
-  assert.equal(readFileSync(path.join(work, 'doc', 'notes.md'), 'utf8'), '# Notes\na line in between\nfirst line\n');
+  assert.equal(readFileSync(path.join(work, 'doc', 'notes.md'), 'utf8'), '# Notes
+a line in between
+first line
+');
   assert.match(seen[1], /  2 first line/, 'Kimi sees the document with line numbers');
 });
 
@@ -886,7 +913,8 @@ test('the research skill: a neuron on Kimi’s state says when to look a questio
   });
   assert.match(note, /held up: Ice is less dense than water\. \[1\]\[2\]/);
   assert.match(note, /refuted: Ice is denser than water\. \[2\]/);
-  assert.match(note, /\[1\] https:\/\/a\.example\n\[2\] mem:1/);
+  assert.match(note, /\[1\] https:\/\/a\.example
+\[2\] mem:1/);
   assert.match(rs.findingsNote({ question: 'q', answer: null, conclusion: 'inconclusive', sources: [], hypotheses: [] }), /could not find it rather than guessing/);
   assert.deepEqual(rs.growNotes({ hypotheses: [{ statement: 'Ice is less dense than water.', outcome: 'supported' }, { statement: 'x', outcome: 'refuted' }] }), ['Ice is less dense than water.']);
   // the built-in teaching set: both kinds, held-out questions not in training
@@ -1017,7 +1045,8 @@ test('the network file is what the AI runs: an edit changes how it talks, a brok
   try {
     assert.equal(greedy.generate(ids, { maxTokens: 6, temperature: 1.5, seed: 9 }).text, fixed.generate(ids, { maxTokens: 6, temperature: 0 }).text);
   } finally { greedy.close(); fixed.close(); }
-  for (const broken of [text.replace('mid.0 <= add stream.0 att.0', 'mid.0 <= add stream.0 att.9'), text.replace('words <= read final', ''), text + 'x <= dense ffin.1 layer=1\n']) {
+  for (const broken of [text.replace('mid.0 <= add stream.0 att.0', 'mid.0 <= add stream.0 att.9'), text.replace('words <= read final', ''), text + 'x <= dense ffin.1 layer=1
+']) {
     writeFileSync(file, broken);
     const m = loadAs(dir, true);
     try {
@@ -1182,10 +1211,17 @@ test('the memory skill: neurons written in one go bring a remembered reply back,
   back.enabled = true;
   assert.ok(back.forget('Your dog is called Rex.'));
   assert.equal(model.generate(ask, { maxTokens: 24, temperature: 0 }).text, before, 'forgotten: exactly as it was');
-  assert.throws(() => M.MemorySkill.fromText('dim 64\nneuron 0.5 3 AAAA\n', () => new Float32Array(64)), /line 2/);
+  assert.throws(() => M.MemorySkill.fromText('dim 64
+neuron 0.5 3 AAAA
+', () => new Float32Array(64)), /line 2/);
   M.forgetAll(dir);
   assert.equal(M.loadMemorySkill(dir, model), null);
-  const oldMemorySwitch = process.env.NEUROCLAW_MEMORY_SKILL;\n  delete process.env.NEUROCLAW_MEMORY_SKILL;\n  assert.equal(M.memorySkillOn(), true, 'on by default');\n  process.env.NEUROCLAW_MEMORY_SKILL = 'off';\n  assert.equal(M.memorySkillOn(), false, 'can be explicitly disabled');\n  if (oldMemorySwitch === undefined) delete process.env.NEUROCLAW_MEMORY_SKILL; else process.env.NEUROCLAW_MEMORY_SKILL = oldMemorySwitch;
+  const oldMemorySwitch = process.env.NEUROCLAW_MEMORY_SKILL;
+  delete process.env.NEUROCLAW_MEMORY_SKILL;
+  assert.equal(M.memorySkillOn(), true, 'on by default');
+  process.env.NEUROCLAW_MEMORY_SKILL = 'off';
+  assert.equal(M.memorySkillOn(), false, 'can be explicitly disabled');
+  if (oldMemorySwitch === undefined) delete process.env.NEUROCLAW_MEMORY_SKILL; else process.env.NEUROCLAW_MEMORY_SKILL = oldMemorySwitch;
   model.close();
 });
 
@@ -1216,7 +1252,12 @@ test('the thinking skill: one neuron learns which questions thinking helps with,
   assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
   assert.equal(model.stateAfter(model.chatIds(T.oneTurn('another question')), () => true), null, 'stopped while reading');
   assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
-  const oldThinkingSwitch = process.env.NEUROCLAW_KIMI_THINK;\n  delete process.env.NEUROCLAW_KIMI_THINK;\n  assert.equal(T.thinkingChooses(), true, 'automatic selection is on by default');\n  process.env.NEUROCLAW_KIMI_THINK = 'off';\n  assert.equal(T.thinkingChooses(), false, 'can be explicitly disabled');\n  if (oldThinkingSwitch === undefined) delete process.env.NEUROCLAW_KIMI_THINK; else process.env.NEUROCLAW_KIMI_THINK = oldThinkingSwitch;
+  const oldThinkingSwitch = process.env.NEUROCLAW_KIMI_THINK;
+  delete process.env.NEUROCLAW_KIMI_THINK;
+  assert.equal(T.thinkingChooses(), true, 'automatic selection is on by default');
+  process.env.NEUROCLAW_KIMI_THINK = 'off';
+  assert.equal(T.thinkingChooses(), false, 'can be explicitly disabled');
+  if (oldThinkingSwitch === undefined) delete process.env.NEUROCLAW_KIMI_THINK; else process.env.NEUROCLAW_KIMI_THINK = oldThinkingSwitch;
   rmSync(path.dirname(T.thinkingSkillFile(dir)), { recursive: true, force: true });
   model.close();
 });
