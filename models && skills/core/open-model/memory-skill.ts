@@ -101,7 +101,7 @@ export class MemorySkill {
 
   /** As the list of net skills shows it. */
   get info() {
-    return { name: "memory", enabled: this.enabled, side: this.side, dim: this.dim, hidden: this.flat.length, baseLoss: 0, skillLoss: 0, made: this.notes.at(-1)?.made ?? "", about: `${this.notes.length} notes remembered, ${this.flat.length} neurons` };
+    return { name: "memory", enabled: this.enabled, side: this.side, dim: this.dim, hidden: this.flat.length, baseLoss: 0, skillLoss: 0, made: this.notes[this.notes.length - 1]?.made ?? "", about: `${this.notes.length} notes remembered, ${this.flat.length} neurons` };
   }
 
   /** A state as the keys see it. */
@@ -180,7 +180,7 @@ export class MemorySkill {
       } else if (key === "neuron") {
         const [least, next, k] = rest.split(" "), b = Buffer.from(k ?? "", "base64");
         if (b.length !== skill.dim || !skill.notes.length || !Number.isInteger(Number(next)) || !(Number(least) > 0)) throw bad();
-        skill.notes.at(-1)!.neurons.push({ least: Number(least), next: Number(next), key: new Int8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) });
+        skill.notes[skill.notes.length - 1]!.neurons.push({ least: Number(least), next: Number(next), key: new Int8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) });
       } else throw bad();
     });
     if (!skill) throw new Error("memory.txt is empty");
