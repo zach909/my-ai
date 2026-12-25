@@ -235,14 +235,15 @@ export class MultiInputPlugin extends BasePlugin {
       throw new Error("Security Error: Invalid or missing release type.");
     }
     if (kind === "button") {
+      const validatedButton = this._validateButton(button);
       const device = this._getVirtualDevice("mouse", msg.deviceId);
-      return this._simulateButton(this._validateButton(button), "press", device.masterId);
+      return this._simulateButton(validatedButton, "press", device.masterId);
     }
     if (kind === "motion") {
+      const validX = this._validateCoordinate(x, "x");
+      const validY = this._validateCoordinate(y, "y");
       const device = this._getVirtualDevice("mouse", msg.deviceId);
-      return this._simulateMotion(
-        this._validateCoordinate(x, "x"), this._validateCoordinate(y, "y"), device.masterId
-      );
+      return this._simulateMotion(validX, validY, device.masterId);
     }
     if (typeof key !== "string" || key.length > 32) {
       throw new Error("Security Error: Key must be a string.");
@@ -252,13 +253,11 @@ export class MultiInputPlugin extends BasePlugin {
   }
 
   private async _virtualClick(msg: Record<string, unknown>): Promise<unknown> {
-    const device = this._getVirtualDevice("mouse", msg.deviceId);
     const btn = this._validateButton(msg.button);
-    if (msg.x !== undefined || msg.y !== undefined) {
-      const x = this._validateCoordinate(msg.x, "x");
-      const y = this._validateCoordinate(msg.y, "y");
-      await this._simulateMotion(x, y, device.masterId);
-    }
+    const x = msg.x !== undefined || msg.y !== undefined ? this._validateCoordinate(msg.x, "x") : undefined;
+    const y = msg.x !== undefined || msg.y !== undefined ? this._validateCoordinate(msg.y, "y") : undefined;
+    const device = this._getVirtualDevice("mouse", msg.deviceId);
+    if (x !== undefined && y !== undefined) await this._simulateMotion(x, y, device.masterId);
     await this._simulateButton(btn, "click", device.masterId);
     return { clicked: true, button: btn, deviceId: device.id, masterId: device.masterId };
   }
@@ -275,9 +274,9 @@ export class MultiInputPlugin extends BasePlugin {
   }
 
   private async _virtualMoveTo(msg: Record<string, unknown>): Promise<unknown> {
-    const device = this._getVirtualDevice("mouse", msg.deviceId);
     const x = this._validateCoordinate(msg.x, "x");
     const y = this._validateCoordinate(msg.y, "y");
+    const device = this._getVirtualDevice("mouse", msg.deviceId);
     await this._simulateMotion(x, y, device.masterId);
     return { moved: true, x, y, deviceId: device.id, masterId: device.masterId };
   }
