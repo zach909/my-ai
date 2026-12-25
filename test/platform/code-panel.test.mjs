@@ -112,6 +112,8 @@ test('the first command of a turn opens the panel, the icon rolls along its code
   const pg = await openChat();
   try {
     assert.equal(await pg.eval('ncCodePanel.isOpen()'), false);
+    // The panel counts a command from up to a second before the turn as part of it, so let the test above's get older.
+    await sleep(1200);
     await pg.eval('addThinking(); true');
     await sleep(1000);
     assert.equal(await pg.eval('ncCodePanel.isOpen()'), false, 'nothing ran, nothing opens');
