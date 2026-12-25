@@ -21,6 +21,7 @@
  */
 
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
+import { SPEAK_CLIENT_JS } from './voices.js';
 import { LED_PILL_CSS, LED_PILL_JS } from './led-pill.js';
 
 export function pillPage(): string {
@@ -76,6 +77,7 @@ ${CHAT_KIT_CSS}
 </div>
 <script>${LED_PILL_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
+<script>${SPEAK_CLIENT_JS}</script>
 <script>
 (function () {
   var stage = document.getElementById('stage'), ask = document.getElementById('ask'), hint = document.getElementById('hint'), cmdsBox = document.getElementById('cmds');
@@ -85,7 +87,7 @@ ${CHAT_KIT_CSS}
     stage.classList.add('bye');
     setTimeout(function () { try { window.close(); } catch (e) { /* the launcher closes it too */ } }, 300);
   }
-  function rearm() { clearTimeout(idle); idle = setTimeout(function () { if (window.ncChat && ncChat.isOpen()) rearm(); else if (!busy) leave(); }, 25000); }
+  function rearm() { clearTimeout(idle); idle = setTimeout(function () { if (ncSpeak.on() || (window.ncChat && ncChat.isOpen())) rearm(); else if (!busy) leave(); }, 25000); }
   var listBox = document.getElementById('list'), sayBox = document.getElementById('say'), items = [], picked = -1, asked = 0, typing = 0;
   function post(url, body) { return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }); }
   function pick(i) {
@@ -103,11 +105,13 @@ ${CHAT_KIT_CSS}
     ask.setAttribute('aria-expanded', items.length ? 'true' : 'false');
     stage.classList.toggle('finding', items.length > 0 || !!sayBox.textContent);
   }
+  /* Reads a reply aloud when that is switched on (/voices). A window that may not play sound still shows the text. */
+  function aloud(text, extra) { ncSpeak.say(text, extra).catch(function () { hint.textContent = 'This window could not play the sound.'; }).then(rearm); }
   function tell(text) { sayBox.textContent = text || ''; show([]); }
-  function clearList() { asked++; clearTimeout(typing); tell(''); }
+  function clearList() { ncSpeak.stop(); asked++; clearTimeout(typing); tell(''); }
   function choose(it) {
     if (busy) return;
-    if (it.say) { asked++; tell(it.say); ask.focus(); return; }
+    if (it.say) { asked++; tell(it.say); aloud(it.say, { where: 'popup' }); ask.focus(); return; }
     runAction(it.id, ask.value);
   }
   function runAction(id, q) {
@@ -117,6 +121,7 @@ ${CHAT_KIT_CSS}
       hint.textContent = r.error || 'Enter to ask, arrows to pick, Esc to go back';
       if (r.close) { leave(); return; }
       if (r.items) { sayBox.textContent = ''; show(r.items); } else if (r.say) tell(r.say);
+      if (r.speak) aloud(r.speak, {}); else if (r.say) aloud(r.say, { where: 'popup' });
       ask.focus();
     }).catch(function () { hint.textContent = 'Could not reach NeuroClaw. Is it running?'; });
   }
@@ -158,6 +163,7 @@ ${CHAT_KIT_CSS}
       .then(function (d) {
         pill.busy(false);
         if (!d || !d.response) { hint.textContent = (d && d.error) || 'No reply.'; return; }
+        aloud(d.response, { where: 'popup' });
         if (d.details && d.details.madeBy && d.details.madeBy.writer === 'database') { hint.textContent = 'From your database.'; tell(d.response); return; }
         hint.textContent = 'Open the app (click the pill) for the full reply.';
         pill.say(d.response.replace(/[\`*#_>\\[\\]]/g, ''));

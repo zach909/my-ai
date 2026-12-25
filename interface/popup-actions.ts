@@ -3,6 +3,7 @@
  *
  *   entry:<id>        an answer from the popup database, shown in the popup
  *   page:</path>      one of NeuroClaw's own pages, in the main window
+ *   say:              says the typed words out loud (after "say" or "read aloud")
  *   app:<file>        a program installed on this computer (its .desktop file)
  *   search:chats|wiki|web   looks for the typed words there and lists what it finds
  *
@@ -19,11 +20,11 @@ import { searxngSearch } from '../plugins/searxng.js';
 import { showMainWindow } from './popup-window.js';
 
 export interface PopupItem { id?: string; kind: string; title: string; detail?: string; /** Shown when picked, for a search result. */ say?: string }
-export interface PopupResult { say?: string; items?: PopupItem[]; close?: boolean; error?: string }
+export interface PopupResult { say?: string; /** Spoken in the chosen voice. */ speak?: string; items?: PopupItem[]; close?: boolean; error?: string }
 
 const PAGES: Array<[string, string, string]> = [
   ['/', 'Open the chat', 'NeuroClaw'], ['/settings', 'Open settings', 'look, updates, permissions'], ['/store', 'Open the Store and wiki', 'skills, plugins, pages'],
-  ['/popup-database', 'Edit the popup database and voice', 'your answers, wake phrases'], ['/#autonomy', 'Open activity', 'what the AI is doing on its own'],
+  ['/popup-database', 'Edit the popup database and voice', 'your answers, wake phrases'], ['/voices', 'Pick a voice', 'read replies aloud, make your own voice'], ['/#autonomy', 'Open activity', 'what the AI is doing on its own'],
   ['/hive', 'Open the hive', 'net skills'], ['/commons', 'Open Commons', 'points and projects'], ['/editor', 'Open the editor', 'files'],
   ['/weights', 'Open the weights page', 'net maker'], ['/learn-task', 'Teach it a task', 'research and install a skill'], ['/sharing', 'Open sharing', 'compute and data'],
 ];
@@ -100,8 +101,12 @@ export function popupItems(typed: string): PopupItem[] {
   ].filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 5).map(x => x.item);
   const searches: PopupItem[] = q.length < 2 ? [] : ([['chats', 'Search my chats'], ['wiki', 'Search the wiki'], ['web', 'Search the web']] as const)
     .map(([w, title]) => ({ id: `search:${w}`, kind: 'search', title, detail: `for "${short(q, 40)}"` }));
+  const aloud = spokenPart(q);
+  if (aloud) doing.unshift({ id: 'say:', kind: 'say', title: `Say "${short(aloud, 40)}" out loud`, detail: 'in your chosen voice' });
   return [...entries, ...doing, ...searches];
 }
+
+const spokenPart = (q: string): string => /^(?:say|read aloud|speak)\s+(\S.*)$/is.exec(q)?.[1] ?? '';
 
 export interface RunContext { port: number; searchChats(q: string): Array<{ title: string; snippet: string }> }
 
@@ -112,6 +117,7 @@ export async function runPopupAction(id: string, typed: string, c: RunContext): 
     const e = sharedPopupDatabase().get(what);
     return e ? { say: e.answer } : { error: 'That answer is no longer in the database.' };
   }
+  if (kind === 'say') { const words = spokenPart(q); return words ? { say: words, speak: words } : { error: 'Type "say" and then the words.' }; }
   if (kind === 'page') {
     if (!PAGES.some(([p]) => p === what)) return { error: 'There is no such page.' };
     const problem = showMainWindow(c.port, what);

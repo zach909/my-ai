@@ -164,6 +164,15 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'voices',
+    what: 'The text to voice net skill: reads text aloud in a lot of voices.',
+    off: 'its two read-aloud switches on /voices, and "reader" in the list of AIs',
+    files: [
+      'interface/voices.ts', 'interface/voices-page.ts', 'models && skills/core/voice-box.ts', 'models && skills/core/reading-net.ts',
+      'models && skills/core/reading-net-weights.ts', 'models && skills/core/reading-words.ts',
+    ],
+  },
+  {
     id: 'app-launcher',
     what: 'Opening apps on this computer.',
     files: [

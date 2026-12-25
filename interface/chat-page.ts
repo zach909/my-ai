@@ -4,6 +4,7 @@ import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HE
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { ORB_CLIENT_JS, ORB_CSS } from './voice-orb.js';
+import { SPEAK_CLIENT_JS } from './voices.js';
 import { PACE_CLIENT_JS } from '../models && skills/core/open-model/pace.js';
 import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js';
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
@@ -575,6 +576,7 @@ ${HARNESS_BAR_HTML}
 </div>
 <script>${VISUAL_CLIENT_JS}</script>
 <script>${ORB_CLIENT_JS}</script>
+<script>${SPEAK_CLIENT_JS}</script>
 <script>${PROMPT_BUTTON_CLIENT_JS}</script>
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
@@ -1118,6 +1120,7 @@ ${PACE_CLIENT_JS}
   }
   // Ctrl+Alt+Space, with this page focused, opens the orb on the latest reply, and closes it again.
   function toggleOrb() {
+    ncSpeak.stop();
     ncOrb.toggleOpen(() => {
       let last = null;
       for (let i = chatHistory.length - 1; i >= 0; i--) { if (chatHistory[i].role === 'assistant') { last = chatHistory[i]; break; } }
@@ -1514,7 +1517,7 @@ ${PACE_CLIENT_JS}
       orb.textContent = 'Orb';
       orb.title = 'Hear this reply on the voice orb (Ctrl+Alt+Space)';
       orb.setAttribute('aria-label', 'Play this reply on the voice orb');
-      orb.onclick = () => ncOrb.openReply(orbBody(entry, current));
+      orb.onclick = () => { ncSpeak.stop(); ncOrb.openReply(orbBody(entry, current)); };
       ts.appendChild(orb);
     }
     if (type === 'user' && entry) {
@@ -1644,6 +1647,7 @@ ${PACE_CLIENT_JS}
     ncVisuals.setBusy(true);
     const at = Date.now();
     const time = new Date(at).toLocaleTimeString();
+    ncSpeak.stop();
     const userEntry = {role: 'user', content: msg, time, at, id: newId(), status: 'sent'};
     if (replyTo && !visualEvent) { userEntry.replyTo = replyTo; replyTo = null; showReplying(); }
     chatHistory.push(userEntry);
@@ -1705,6 +1709,7 @@ ${PACE_CLIENT_JS}
         if (tx && window.ncHarness) { const rt = ncHarness.replyFor(tx, userEntry); if (rt) entry.replyTo = rt; }
         chatHistory.push(entry);
         addMessage('ai', data.response, aiTime, entry);
+        ncSpeak.say(data.response, { where: 'chat' }).catch(() => {}); // only when reading aloud is on (/voices)
         save();
         if (window.ncHarness) ncHarness.afterReply(tx, userEntry);
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }

@@ -54,6 +54,7 @@ and the permissions each OS prompts for.
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Sandbox and self-learning plugins, skills and net skills | yes | yes | yes | yes | yes | yes |
 | Popup search actions, database and voice net skill | yes | yes | yes | yes | yes | yes |
+| Text to voice net skill with a lot of voices | yes | yes | yes | yes | yes | yes |
 | Text chat basics | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
 | Auto route (effort, where to answer, how much network) | yes | yes | yes | yes | yes | yes |

@@ -109,6 +109,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/popup-voice.test.mjs')],
   },
   {
+    id: 'voices', title: 'Text to voice net skill with a lot of voices', description: 'Reads text aloud in 46 built-in voices, any numbered voice, or voices you make with sliders on /voices. A small neural net learned how English spelling sounds; the voices are our own throat and mouth model, made on this computer with no recordings of anyone. It sounds like a machine and speaks English only. The chosen voice makes the sound file in a reply\'s zip and the voice orb, "say ..." in the Ctrl+Alt+Space popup says the words out loud, and two switches (off until turned on) read every reply aloud in the chat and in the popup.',
+    implementation: ['models && skills/core/voice-box.ts', 'models && skills/core/reading-net.ts', 'models && skills/core/reading-words.ts', 'interface/voices.ts', 'interface/voices-page.ts', 'interface/route-plugins/voices.ts', 'interface/response-audio.ts', 'interface/popup-actions.ts', 'interface/pill-page.ts', 'interface/chat-page.ts', 'native/host/gtk.rs'],
+    routes: ['GET /voices', 'GET /api/voices', 'POST /api/voices', 'POST /api/voices/say'],
+    needs: ENGINE, tests: [n('test/platform/voices.test.mjs'), v('test/core/response-audio.test.ts')],
+  },
+  {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a thinking icon while it replies (the ring turning round a glowing sphere; also in the top bar icon, and one per Bun command in the terminal), read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
     implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
     routes: [],
