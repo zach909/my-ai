@@ -873,6 +873,13 @@ export class X11 {
     await this.sync();
   }
 
+  /** Press or release a button on one XInput pointer master. */
+  async buttonOnDevice(button: number, pressed: boolean, deviceId: number): Promise<void> {
+    if (!Number.isInteger(button) || button < 1 || button > 9) throw new X11Error(`"${button}" is not a mouse button.`);
+    await this.fakeInput(pressed ? 4 : 5, button, 0, 0, deviceId);
+    await this.sync();
+  }
+
   async keyboardMapping(): Promise<{ perKeycode: number; syms: number[][] }> {
     const { minKeycode, maxKeycode } = this.setup;
     const count = maxKeycode - minKeycode + 1;
