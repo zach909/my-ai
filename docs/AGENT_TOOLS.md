@@ -39,6 +39,12 @@ Until the model is ready, or with the switch off, everything answers exactly as 
 | `use_plugin` | plugin | Any switched-on NeuroClaw plugin (desktop, email, notifications, ...) |
 | `mcp__<server>__<tool>` | `mcp:<server>:<tool>` | Tools from tool servers added with `neuroclaw wb mcp add` |
 
+**A file that is not there.** Ask for a text file by name and, if it does not exist, a blank one is made for you to fill
+in (`read_file` here; "read", "open" and "send" in the file plugin). Only files you named are made, never a path the model
+guessed, and the usual permission to write applies. Once you fill it in, self-learning (`NEUROCLAW_SELF_LEARN=on`) keeps
+what you asked and what the file says as a training example. `NEUROCLAW_BLANK_FILES=0` switches it off
+(`interface/workbench/blank-files.ts`).
+
 Read-only agents (plan, explore) are only offered the read, search and fetch tools, plus their task list and recall.
 
 ## Safety
