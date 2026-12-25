@@ -199,8 +199,7 @@ export class MultiInputPlugin extends BasePlugin {
   }
 
   private async _isolateInput(): Promise<unknown> {
-    const devices = this.desktopManager.getVirtualDevices();
-    const ready = devices.length > 0 && devices.every(device => device.masterId !== undefined);
+    const ready = this.desktopManager.isolateAiInput();
     return {
       isolated: ready,
       method: "independent-xinput-master-devices",
