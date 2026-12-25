@@ -5,7 +5,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT } from './helpers.mjs';
@@ -47,6 +48,18 @@ test('the popup is NeuroClaw\'s own window on /pill, not a browser', () => {
   const shape = L.windowShape(['--page', '/pill', '--size', '340x210', '--keep-above', '--title', 'NeuroClaw Popup']);
   assert.deepEqual(shape.hostArgs, ['--title', 'NeuroClaw Popup', '--page', '/pill', '--size', '340x210', '--keep-above']);
   assert.equal(shape.instance, 'launcher-pill', 'the popup does not count as the main window being open');
+});
+
+test('a line goes around the screen while the popup is open, and can be turned off', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'nc-line-'));
+  try {
+    const flags = (env = {}) => L.windowShape(L.popupArgs(dir, env)).hostArgs;
+    const plain = ['--title', 'NeuroClaw Popup', '--page', '/pill', '--size', '340x210', '--keep-above'];
+    assert.deepEqual(flags(), [...plain, '--screen-line'], 'on by default');
+    assert.deepEqual(flags({ NEUROCLAW_POPUP_LINE: '0' }), plain);
+    writeFileSync(path.join(dir, 'tray.json'), '{"popupLine":false}');
+    assert.deepEqual(flags(), plain, 'the switch in the menu bar icon');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the window can only be pointed at the app\'s own pages', () => {
