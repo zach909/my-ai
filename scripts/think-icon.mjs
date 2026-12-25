@@ -49,6 +49,8 @@ export const THINK_ICONS = {
   // Kimi's reply path as a network (net.txt): a signal passing through a small web of nodes
   net: { frames: ['●╶┬╴○', '○╶┼╴○', '○╶┴╴●', '○╶┼╴○'], ms: 140, verb: 'building Kimi\'s network' },
   skills: { frames: ['○ ○ ○', '● ○ ○', '● ● ○', '● ● ●'], ms: 160, verb: 'listing net skills' },
+  // the memory skill: a note being taken into the box where notes are kept
+  memory: { frames: ['▫ ▭', ' ▫▭', '  ▣', '  ▭'], ms: 180, verb: 'looking through its memory' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },
   'feature-skills': { frames: ['◆─◇─◇', '◇─◆─◇', '◇─◇─◆', '◇─◆─◇'], ms: 130, verb: 'teaching the features' },
