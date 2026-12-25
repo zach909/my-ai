@@ -503,9 +503,8 @@ export class MultiDesktopManager {
       }
     }
     this.floated = [];
-    for (const device of this.inputDevices.values()) {
-      device.assignedDesktop = null;
-    }
+    // Virtual devices retain their explicit desktop assignment. Physical
+    // devices were never moved, so there is nothing to "restore" for them.
     return true;
   }
 
