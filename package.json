@@ -50,7 +50,8 @@
     "release:extension": "node scripts/release/build-extension.mjs",
     "build:phone-brain": "node scripts/release/build-mobile-brain.mjs",
     "rate": "node training/rating/run.mjs",
-    "uninstall": "bash scripts/uninstall.sh"
+    "uninstall": "bash scripts/uninstall.sh",
+    "uninstall:neuroclaw": "bash scripts/uninstall.sh"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
