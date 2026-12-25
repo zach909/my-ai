@@ -79,6 +79,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/forever-guess.test.mjs')],
   },
   {
+    id: 'search-database', title: 'Search database at low Neurons', description: 'With the Neurons dial under 50 a question is searched for first in the wiki, your own topic notes and the replies that opened earlier chats. When the search is sure the answer is there in milliseconds, with where it came from, and the AI does not run; otherwise, or when you ask the same again, the AI answers. Hidden, locked and incognito chats are never read. Off: runner.search-database in /api/loop-plugins.',
+    implementation: ['models && skills/core/search-database.ts', 'interface/runner-plugins.ts', 'interface/route-plugins/chat.ts'],
+    routes: ['POST /api/chat', 'POST /api/loop-plugins'],
+    needs: ENGINE, tests: [n('test/platform/search-database.test.mjs')],
+  },
+  {
     id: 'task-net', title: 'Tasks from what you say', description: 'The prompt optimizer as a small network that runs by itself in the background, like the always-on mapper. Once your chats are quiet it reads what you said, finds the jobs left open ("I still need to find out which bike to get"), writes each as a clear prompt and puts it on the AI\'s task list with Accept / Not now. Your answers teach it. At most 6 tasks a day and 3 waiting; incognito, hidden and locked chats are never read. On by default: the switch is in the quiet dot\'s panel, or NEUROCLAW_TASK_NET=0.',
     implementation: ['models && skills/core/task-net.ts', 'models && skills/core/task-net-data.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/autonomy.ts', 'interface/harness-ui.ts', 'interface/boot-plugins.ts', 'interface/route-plugins/autonomy.ts'],
     routes: ['GET /api/autonomy', 'POST /api/autonomy'],
