@@ -480,29 +480,13 @@ export class MultiDesktopManager {
   }
 
   /**
-   * Isolate AI input — floats real physical devices off the core pointer/keyboard
-   * (via xinput) in addition to the simulated assignment bookkeeping.
+   * Verify AI input has its own virtual master devices.
+   * Never float, disable, or reassign the user's physical devices.
    */
   isolateAiInput(): boolean {
-    if (this.xinputAvailable) {
-      try {
-        const r = execSync('xinput list', { encoding: 'utf8', timeout: 3000 });
-        for (const line of r.split('\n')) {
-          const idMatch = line.match(/id=(\d+)/);
-          if (!idMatch) continue;
-          if (line.includes('XTEST') || line.includes('Virtual core')) continue;
-          const type = /slave\s+keyboard/.test(line) ? 'keyboard' : /slave\s+pointer/.test(line) ? 'pointer' : null;
-          if (!type) continue;
-          try {
-            execFileSync('xinput', ['float', idMatch[1]], { timeout: 2000, stdio: 'ignore' });
-            if (!this.floated.some(f => f.id === idMatch[1])) this.floated.push({ id: idMatch[1], type });
-          } catch { /* best effort */ }
-        }
-      } catch { /* fall through to simulated bookkeeping */ }
-    }
-    for (const [id] of this.virtualDevices) {
-      this.assignDeviceToDevice(id, 'ai');
-    }
+    const devices = Array.from(this.virtualDevices.values());
+    if (devices.length === 0 || devices.some(device => device.masterId === undefined)) return false;
+    for (const device of devices) this.assignDeviceToDevice(device.id, 'ai');
     return true;
   }
 
