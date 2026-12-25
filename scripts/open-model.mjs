@@ -277,7 +277,7 @@ if (cmd === 'status') {
   if (what === 'add') console.log(`${M.remember(model, choice.dir, memory, note, { log })} neurons`);
   else if (what === 'forget') { const ok = memory.forget(note); if (ok) M.saveMemorySkill(choice.dir, memory); console.log(ok ? 'forgotten' : 'there is no such note'); }
   for (const n of memory.notes) console.log(`${String(n.neurons.length).padStart(4)} neurons  ${n.text}`);
-  console.log(`${memory.notes.length} notes; ${M.memorySkillOn() ? 'in use' : 'disabled (NEUROCLAW_MEMORY_SKILL=off)')}`);
+  console.log(`${memory.notes.length} notes; ${M.memorySkillOn() ? 'in use' : 'disabled (NEUROCLAW_MEMORY_SKILL=off)'}`);
   model.close();
   process.exit(0);
 } else if (cmd === 'thinking-skill') {
