@@ -228,6 +228,7 @@ export function madeByText(details: unknown, plugins: PluginRecord[], hasGuess: 
   const by = isObj(details) && isObj(details.madeBy) ? details.madeBy : {};
   const model = typeof by.model === "string" && by.model ? ` (${clip(by.model.replace(/\s+/g, " "), 100)})` : "";
   const writer = by.writer === "open-model" ? `The open model${model} wrote it.`
+    : by.writer === "search" ? "The search database found it. No model wrote it for this message."
     : by.writer === "plugin" ? "A plugin wrote it. No model wrote any of it."
     : by.writer === "mesh" ? "OneBrain, the neural mesh, wrote it. The open model did not."
     : by.writer === "app" ? "The app did: it is a fixed sentence, because no model had an answer."

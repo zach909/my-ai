@@ -23,6 +23,20 @@ export class MultiInputPlugin extends BasePlugin {
         return this._initAiDesktop(msg as Record<string, unknown>);
       case "create-virtual-devices":
         return this._createVirtualDevices();
+      case "create-mouse":
+        return this._createNamedVirtualDevice("mouse", msg);
+      case "create-keyboard":
+        return this._createNamedVirtualDevice("keyboard", msg);
+      case "destroy-device":
+        return this._destroyNamedVirtualDevice(msg);
+      case "list-devices":
+        return { devices: this.desktopManager.getVirtualDevices() };
+      case "create-desktop":
+        return this._createManagedDesktop(msg);
+      case "activate-desktop":
+        return this._activateManagedDesktop(msg);
+      case "list-desktops":
+        return { desktops: this.desktopManager.listManagedDesktops() };
       case "destroy-virtual-devices":
         return this._destroyVirtualDevices();
       case "isolate-input":
@@ -134,26 +148,83 @@ export class MultiInputPlugin extends BasePlugin {
     };
   }
 
+  private async _createNamedVirtualDevice(kind: "mouse" | "keyboard", msg: Record<string, unknown>): Promise<unknown> {
+    const rawName = msg.name;
+    const name = typeof rawName === "string" && rawName.trim() ? rawName.trim().slice(0, 80)
+      : kind === "mouse" ? "AI Virtual Mouse" : "AI Virtual Keyboard";
+    const device = kind === "mouse"
+      ? this.desktopManager.createVirtualPointer(name)
+      : this.desktopManager.createVirtualKeyboard(name);
+    if (kind === "mouse" && this.virtualPointerId === null) this.virtualPointerId = device.id;
+    if (kind === "keyboard" && this.virtualKeyboardId === null) this.virtualKeyboardId = device.id;
+    return {
+      created: true, device,
+      backend: device.masterId !== undefined ? "xinput-master" : "registry-only",
+      independentInput: device.masterId !== undefined,
+      limitation: device.masterId === undefined ? "No XInput master was created; input actions will fail closed." : undefined
+    };
+  }
+
+  private async _destroyNamedVirtualDevice(msg: Record<string, unknown>): Promise<unknown> {
+    const id = this._validateDeviceId(msg.deviceId);
+    const destroyed = this.desktopManager.destroyVirtualDevice(id);
+    if (this.virtualPointerId === id) this.virtualPointerId = null;
+    if (this.virtualKeyboardId === id) this.virtualKeyboardId = null;
+    return { destroyed, deviceId: id };
+  }
+
+  private async _createManagedDesktop(msg: Record<string, unknown>): Promise<unknown> {
+    const name = typeof msg.name === "string" ? msg.name : "";
+    const owner = typeof msg.ownerId === "string" ? msg.ownerId : "ai";
+    const desktop = await this.desktopManager.createManagedDesktop(name, owner);
+    return {
+      desktop,
+      backing: this.desktopManager.hasRealWorkspaces() ? "os-workspace-on-this-device" : "simulated-session",
+      workspaceBackend: this.desktopManager.getDesktopLabel()
+    };
+  }
+
+  private async _activateManagedDesktop(msg: Record<string, unknown>): Promise<unknown> {
+    const id = this._validateWorkspace(msg.desktopId);
+    const activated = await this.desktopManager.activateManagedDesktop(id);
+    return { activated, desktopId: id, currentDesktop: this.desktopManager.getCurrentDesktop() };
+  }
+
   private async _destroyVirtualDevices(): Promise<unknown> {
-    if (this.virtualPointerId !== null) {
-      this.desktopManager.removeVirtualDevice(this.virtualPointerId);
-      this.virtualPointerId = null;
-    }
-    if (this.virtualKeyboardId !== null) {
-      this.desktopManager.removeVirtualDevice(this.virtualKeyboardId);
-      this.virtualKeyboardId = null;
-    }
-    return { destroyed: true };
+    const devices = this.desktopManager.getVirtualDevices();
+    for (const device of devices) this.desktopManager.removeVirtualDevice(device.id);
+    this.virtualPointerId = null;
+    this.virtualKeyboardId = null;
+    return { destroyed: true, count: devices.length };
   }
 
   private async _isolateInput(): Promise<unknown> {
-    const ok = this.desktopManager.isolateAiInput();
-    return { isolated: ok, method: ok ? "xinput" : "none" };
+    const ready = this.desktopManager.isolateAiInput();
+    return {
+      isolated: ready,
+      method: "independent-xinput-master-devices",
+      physicalDevicesChanged: false,
+      message: ready ? "AI input uses separate virtual master devices; user devices remain untouched."
+        : "Create independently addressable XInput master devices first. Physical user devices were not modified."
+    };
   }
 
   private async _restoreInput(): Promise<unknown> {
     const ok = this.desktopManager.restoreUserInput();
     return { restored: ok, method: ok ? "xinput" : "none" };
+  }
+
+  private _getVirtualDevice(kind: "mouse" | "keyboard", requestedId?: unknown): { id: string; masterId: number } {
+    const id = requestedId === undefined
+      ? (kind === "mouse" ? this.virtualPointerId : this.virtualKeyboardId)
+      : this._validateDeviceId(requestedId);
+    if (!id) throw new Error(`No virtual ${kind} selected. Create a virtual ${kind} first.`);
+    const device = this.desktopManager.getVirtualDevices().find(d => d.id === id && d.type === kind);
+    if (!device) throw new Error(`Virtual ${kind} "${id}" does not exist.`);
+    if (device.masterId === undefined) {
+      throw new Error(`Virtual ${kind} "${id}" is registry-only; no independent XInput master was created. Refusing to use the user's physical input device.`);
+    }
+    return { id: device.id, masterId: device.masterId };
   }
 
   private async _releaseVirtualInput(msg: Record<string, unknown>): Promise<unknown> {
@@ -162,120 +233,70 @@ export class MultiInputPlugin extends BasePlugin {
     if (typeof kind !== "string" || !["button", "motion", "key"].includes(kind)) {
       throw new Error("Security Error: Invalid or missing release type.");
     }
-
-    let validatedBtn: number | undefined;
-    let validatedX: number | undefined;
-    let validatedY: number | undefined;
-
     if (kind === "button") {
-      validatedBtn = this._validateButton(button);
-    } else if (kind === "motion") {
-      validatedX = this._validateCoordinate(x, "x");
-      validatedY = this._validateCoordinate(y, "y");
-    } else if (kind === "key") {
-      if (typeof key !== "string") {
-        throw new Error("Security Error: Key must be a string.");
-      }
-      if (key.length > 32) {
-        throw new Error("Security Error: Key exceeds maximum length limit of 32 characters.");
-      }
+      const validatedButton = this._validateButton(button);
+      const device = this._getVirtualDevice("mouse", msg.deviceId);
+      return this._simulateButton(validatedButton, "press", device.masterId);
     }
-
-    const virtualPointer = this.desktopManager.getVirtualDevices().find(d => d.type === 'mouse');
-    const virtualKeyboard = this.desktopManager.getVirtualDevices().find(d => d.type === 'keyboard');
-
-    if (!virtualPointer || !virtualKeyboard) {
-      return { error: "No virtual devices available. Call create-virtual-devices first." };
+    if (kind === "motion") {
+      const validX = this._validateCoordinate(x, "x");
+      const validY = this._validateCoordinate(y, "y");
+      const device = this._getVirtualDevice("mouse", msg.deviceId);
+      return this._simulateMotion(validX, validY, device.masterId);
     }
-
-    // Ensure we're on AI's workspace before injecting
-    this.desktopManager.focusAiDesktop();
-
-    switch (kind) {
-      case "button":
-        return this._simulateButton(validatedBtn!, "press");
-      case "motion":
-        return this._simulateMotion(validatedX!, validatedY!);
-      case "key":
-        return this._simulateKey(key as string);
-    }
+    if (typeof key !== "string") throw new Error("Security Error: Key must be a string.");
+    if (key.length > 32) throw new Error("Security Error: Key exceeds maximum length limit of 32 characters.");
+    const device = this._getVirtualDevice("keyboard", msg.deviceId);
+    return this._simulateKey(key, device.masterId);
   }
 
   private async _virtualClick(msg: Record<string, unknown>): Promise<unknown> {
-    const { button, x, y } = msg;
-    const btn = this._validateButton(button);
-    this.desktopManager.focusAiDesktop();
-    if (x !== undefined || y !== undefined) {
-      const validX = this._validateCoordinate(x, "x");
-      const validY = this._validateCoordinate(y, "y");
-      await this._simulateMotion(validX, validY);
-    }
-    await this._simulateButton(btn, "click");
-    return { clicked: true, button: btn };
+    const btn = this._validateButton(msg.button);
+    const x = msg.x !== undefined || msg.y !== undefined ? this._validateCoordinate(msg.x, "x") : undefined;
+    const y = msg.x !== undefined || msg.y !== undefined ? this._validateCoordinate(msg.y, "y") : undefined;
+    const device = this._getVirtualDevice("mouse", msg.deviceId);
+    if (x !== undefined && y !== undefined) await this._simulateMotion(x, y, device.masterId);
+    await this._simulateButton(btn, "click", device.masterId);
+    return { clicked: true, button: btn, deviceId: device.id, masterId: device.masterId };
   }
 
   private async _virtualType(msg: Record<string, unknown>): Promise<unknown> {
-    const { text } = msg;
-    if (typeof text !== "string") {
-      throw new Error("Security Error: Text must be a string.");
-    }
-    if (!text || text.trim().length === 0) {
-      throw new Error("Security Error: Text cannot be empty.");
-    }
-    if (text.length > 1000) {
-      throw new Error("Security Error: Text exceeds maximum length limit of 1000 characters.");
-    }
-    this.desktopManager.focusAiDesktop();
-    const chars = text.split("");
-    for (const ch of chars) {
-      await this._simulateKey(ch);
-    }
-    return { typed: text.length, text };
+    const value = msg.text;
+    if (typeof value !== "string") throw new Error("Security Error: Text must be a string.");
+    if (!value || value.trim().length === 0) throw new Error("Security Error: Text cannot be empty.");
+    if (value.length > 1000) throw new Error("Security Error: Text exceeds maximum length limit of 1000 characters.");
+    const device = this._getVirtualDevice("keyboard", msg.deviceId);
+    await this._simulateKey(value, device.masterId);
+    return { typed: value.length, deviceId: device.id, masterId: device.masterId };
   }
 
   private async _virtualMoveTo(msg: Record<string, unknown>): Promise<unknown> {
-    const { x, y } = msg;
-    const validX = this._validateCoordinate(x, "x");
-    const validY = this._validateCoordinate(y, "y");
-    this.desktopManager.focusAiDesktop();
-    await this._simulateMotion(validX, validY);
-    return { moved: true, x: validX, y: validY };
+    const x = this._validateCoordinate(msg.x, "x");
+    const y = this._validateCoordinate(msg.y, "y");
+    const device = this._getVirtualDevice("mouse", msg.deviceId);
+    await this._simulateMotion(x, y, device.masterId);
+    return { moved: true, x, y, deviceId: device.id, masterId: device.masterId };
   }
 
-  private async _simulateButton(button: number, action: "press" | "release" | "click"): Promise<void> {
-    const btnArg = button === 3 ? 3 : button === 2 ? 2 : 1;
-    if (this.desktopManager.hasXinput()) {
-      const dev = this.desktopManager.getVirtualDevices().find(d => d.type === 'mouse');
-      if (dev && dev.masterId !== undefined) {
-        try {
-          execFileSync("xinput", ["click", String(dev.masterId), String(btnArg)], { timeout: 2000, stdio: "ignore" });
-        } catch { }
+  private async _simulateButton(
+    button: number, action: "press" | "release" | "click", masterId: number
+  ): Promise<void> {
+    await X11.with(async x => {
+      if (action === "click") {
+        await x.buttonOnDevice(button, true, masterId);
+        await x.buttonOnDevice(button, false, masterId);
+      } else {
+        await x.buttonOnDevice(button, action === "press", masterId);
       }
-    }
+    }, process.env.DISPLAY);
   }
 
-  private async _simulateMotion(x: number, y: number): Promise<void> {
-    if (this.desktopManager.hasXinput()) {
-      const dev = this.desktopManager.getVirtualDevices().find(d => d.type === 'mouse');
-      if (dev) {
-        try {
-          // The display's own protocol, not a helper program. The ":0" fallback
-          // is what this call always assumed.
-          await X11.with(c => c.movePointer(x, y), process.env.DISPLAY || ":0");
-        } catch { }
-      }
-    }
+  private async _simulateMotion(x: number, y: number, masterId: number): Promise<void> {
+    await X11.with(c => c.movePointerOnDevice(x, y, masterId), process.env.DISPLAY);
   }
 
-  private async _simulateKey(key: string): Promise<void> {
-    if (this.desktopManager.hasXinput()) {
-      try {
-        const safe = key.replace(/[^a-zA-Z0-9 ]/g, "").toLowerCase();
-        if (!safe) return;
-        if (safe.length > 32) return;
-        await X11.with(c => c.typeText(safe, 0), process.env.DISPLAY || ":0");
-      } catch { }
-    }
+  private async _simulateKey(key: string, masterId: number): Promise<void> {
+    await X11.with(c => c.typeText(key, 0, masterId), process.env.DISPLAY);
   }
 
   private async _bindDevice(msg: Record<string, unknown>): Promise<unknown> {
