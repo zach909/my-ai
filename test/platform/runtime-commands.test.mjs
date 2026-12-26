@@ -137,19 +137,43 @@ test('reading outside the workspace asks, through a link too, and again for each
   assert.match(t, /Needs approval/); assert.doesNotMatch(t, /73 65 63/);
 });
 
-test('a real program is read into memory, described, held as a block and freed; a file address is found from a memory address', async (t) => {
+test('a real program: a file address is found from a memory address', async (t) => {
   if (process.platform !== 'linux') return t.skip('ELF');
-  const { root, run } = make();
+  const { run } = make();
   const exe = '/bin/ls', bytes = readFileSync(exe);
-  const out = await run('load_executable', { path: exe });
-  assert.match(out, /as block \d+/); assert.match(out, /ELF program/); assert.match(out, /machine code/);
-  const block = Number(/block (\d+)/.exec(out)[1]);
-  assert.match(await run('manage_memory', { action: 'status' }), new RegExp(`${block}\\. program /bin/ls`));
-  assert.match(await run('manage_memory', { action: 'free', block }), /No blocks held/);
   const info = await PF.readProgram(exe), code = info.segments.find((s) => s.flags.includes('x'));
   assert.ok(code && code.offset + code.fileSize <= bytes.length);
   const file = fileNo(await run('open_binary_stream', { path: exe }));
   assert.match(await run('move_cursor', { file, address: `0x${info.entry.toString(16)}` }), new RegExp(`cursor on byte ${info.entry - code.address + code.offset} `));
+});
+
+test('without Bun every engine command says so, and the rest still work', () => {
+  // An empty PATH and home, so no Bun is found whatever this computer has.
+  const empty = tempDir('rtc-nobun-');
+  dirs.push(empty);
+  writeFileSync(path.join(empty, 'a.ts'), 'export const a = 1;');
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const { RUNTIME_COMMANDS } = await import(${JSON.stringify(dist('interface/workbench/runtime-tools.js'))});
+    const ctx = { root: ${JSON.stringify(empty)}, todos: [], runTool: async (_r, fn) => ({ ok: true, verdict: { decision: 'allow', reason: '' }, value: await fn(), notes: [] }) };
+    const out = {};
+    for (const [name, args] of [['initialize_engine', {}], ['manage_memory', { action: 'status' }], ['parse_and_transpile', { path: 'a.ts' }], ['resolve_modules', { path: 'a.ts' }], ['handle_system_calls', { call: 'system' }], ['open_binary_stream', { path: 'a.ts' }]])
+      out[name] = await RUNTIME_COMMANDS.find((t) => t.name === name).run(args, ctx).catch((e) => '[not done] ' + e.message);
+    console.log(JSON.stringify(out)); process.exit(0);
+  `], { encoding: 'utf8', env: { ...process.env, PATH: empty, HOME: empty, USERPROFILE: empty, BUN_INSTALL: empty } });
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  for (const n of ['initialize_engine', 'manage_memory', 'parse_and_transpile', 'resolve_modules']) assert.match(out[n], /^\[not done\].*Bun was not found/, n);
+  assert.match(out.handle_system_calls, /processor threads/);
+  assert.match(out.open_binary_stream, /File \d+:/);
+});
+
+test('a real program is read into memory, described, held as a block and freed', async (t) => {
+  if (process.platform !== 'linux') return t.skip('ELF');
+  const { root, run } = make();
+  const out = await run('load_executable', { path: '/bin/ls' });
+  assert.match(out, /as block \d+/); assert.match(out, /ELF program/); assert.match(out, /machine code/);
+  const block = Number(/block (\d+)/.exec(out)[1]);
+  assert.match(await run('manage_memory', { action: 'status' }), new RegExp(`${block}\\. program /bin/ls`));
+  assert.match(await run('manage_memory', { action: 'free', block }), /No blocks held/);
   writeFileSync(path.join(root, 'not.txt'), 'just text');
   assert.match(await run('load_executable', { path: 'not.txt' }), /not a compiled program/);
 });
@@ -180,9 +204,12 @@ test('engine: starts, converts to bytecode without running anything, holds and f
   assert.match(await run('manage_memory', { action: 'status' }), /No blocks held/, 'a stopped engine starts again when needed');
 });
 
-test('an engine that dies or hangs is an error, not a crash, and one that is idle does not keep the app open', async () => {
+test('an engine that cannot start is an error, not a crash', async () => {
   await assert.rejects(new E.RuntimeEngine({ bun: null }).call('info'), /Bun was not found/);
   await assert.rejects(new E.RuntimeEngine({ bun: '/no/such/bun' }).call('info'), /could not start/);
+});
+
+test('an engine that dies or hangs is an error, not a crash, and one that is idle does not keep the app open', async () => {
   const e = new E.RuntimeEngine();
   const waiting = e.call('info'); e.stop();
   await assert.rejects(waiting, /stopped/);
