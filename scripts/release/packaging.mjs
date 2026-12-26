@@ -5,10 +5,9 @@
  */
 import { chmodSync, cpSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { APP_ID, APP_NAME, APP_SUMMARY, desktopEntry } from '../desktop-entry.mjs';
 
-export const APP_NAME = 'NeuroClaw';
-export const APP_ID = 'neuroclaw';
-export const APP_SUMMARY = 'Local-first AI agent: one engine on this computer, no account and no cloud required.';
+export { APP_ID, APP_NAME, APP_SUMMARY, desktopEntry };
 
 /** Chrome/Debian use different architecture names; artifacts and the manifest use x64 and arm64. */
 export const DEB_ARCH = { x64: 'amd64', arm64: 'arm64' };
@@ -25,24 +24,6 @@ export function normalizeModes(dir) {
     else chmodSync(p, 0o644);
   }
   chmodSync(dir, 0o755);
-}
-
-export function desktopEntry({ exec }) {
-  return [
-    '[Desktop Entry]',
-    'Type=Application',
-    'Version=1.0',
-    `Name=${APP_NAME}`,
-    `Comment=${APP_SUMMARY}`,
-    `Exec=${exec}`,
-    `Icon=${APP_ID}`,
-    'Terminal=false',
-    'Categories=Utility;Science;',
-    'Keywords=AI;agent;chat;assistant;',
-    'StartupNotification=false',
-    `StartupWMClass=${APP_ID}`,
-    '',
-  ].join('\n');
 }
 
 export const APP_URL = 'https://github.com/zach909/my-ai';
