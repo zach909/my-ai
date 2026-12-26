@@ -29,6 +29,16 @@ Of 12 messages about something else, 4 opened no note. The other 8 opened one or
 
 `open-model/thinking-skill.ts` provides a learned decision about whether a thinking pass should run before answering. The capability is enabled by default, but it only makes a learned decision when a trained thinking-skill file is present. Explicit time limits continue to skip the extra pass so the response can meet the requested deadline.
 
+Measured on the real Moonlight 16B, December 26, 48 questions with checkable answers:
+
+| | Right answers | Questions thought about |
+| --- | --- | --- |
+| Straight away | 36 of 48 | 0 |
+| Always thinking first | 46 of 48 | 48 |
+| The neuron choosing (each question scored by a neuron that never saw it) | 38 of 48 | 12 |
+
+Thinking put 11 answers right (arithmetic and small puzzles) and one wrong. The neuron did not learn when it is needed: letting it open more often gained about what picking questions at random would. So no thinking skill ships, and by default Kimi still answers straight away. `NEUROCLAW_KIMI_THINK=on` thinks before every reply. It writes up to 1200 more characters first, so a reply takes several times as long.
+
 ## Input and output translators
 
 `open-model/translator-skills.ts` trains two net skills. The input side maps command-shaped input toward representations Kimi learned; the output side maps model results into command-shaped output. A skill is kept only when held-out examples improve without harming ordinary text.

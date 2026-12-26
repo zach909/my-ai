@@ -296,7 +296,7 @@ if (cmd === 'status') {
     if (!r) {
       const ids = model.chatIds(T.oneTurn(q));
       const state = Array.from(model.stateAfter(ids));
-      const plain = model.generate(ids, { maxTokens: 40, temperature: 0 }).text;
+      const plain = model.generate(ids, { maxTokens: 250, temperature: 0 }).text;
       const t = th.thinkThenReply((p, o) => zk.reply(p, { ...o, stop: [zt.CHAT_END] }), zt.chatBytes(T.oneTurn(q)), { maxBytes: 160, temperature: 0 });
       r = { q, state, plain, thoughts: t.thoughts, thought: new TextDecoder().decode(t.answer) };
       if (cache) appendFileSync(cache, JSON.stringify(r) + '\n');
