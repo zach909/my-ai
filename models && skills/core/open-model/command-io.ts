@@ -53,7 +53,7 @@ const call = (name: string, input: unknown): string => `${name}(${JSON.stringify
 /**
  * Which backticks belong to a text. `word` and ``` blocks are part of it. A backtick with ")" after it that would open
  * a new `word` ends the text for sure. One that closes a `word` or stands in a block, as in "(like `this`)", is text,
- * unless the whole reply stops right there: small models leave the last backtick out.
+ * unless the whole reply stops right there: small models leave the last backtick out. One of a block's own three never does.
  */
 interface Ticks {
   /** The character before was a backslash that is not itself behind one: a backtick now is only a character. */
@@ -74,13 +74,13 @@ function tickStep(t: Ticks, code: number): boolean {
 }
 const surelyEnds = (t: Ticks): boolean => t.word && !t.block;
 
-/** Where the text of a say that starts at `from` ends (its closing backtick), or -1; `kept` when that backtick is also the last of a ``` block. */
-function textEnd(code: string, from: number): { at: number; kept: boolean } {
+/** Where the text of a say that starts at `from` ends (its closing backtick), or -1. */
+function textEnd(code: string, from: number): number {
   const t = noTicks();
   for (let i = from; i < code.length; i++) {
-    if (tickStep(t, code.charCodeAt(i)) && code[i + 1] === ")" && (surelyEnds(t) || i + 2 === code.length)) return { at: i, kept: t.run === 0 };
+    if (tickStep(t, code.charCodeAt(i)) && t.run && code[i + 1] === ")" && (surelyEnds(t) || i + 2 === code.length)) return i;
   }
-  return { at: -1, kept: false };
+  return -1;
 }
 const plainText = (code: string): string => code.replace(/(\\+)`/g, (_m, b: string) => `${b.slice(0, b.length >> 1)}\``);
 
@@ -88,7 +88,7 @@ const plainText = (code: string): string => code.replace(/(\\+)`/g, (_m, b: stri
 function speak(name: string, text: string): string {
   const safe = `${text}\``.replace(/\\+`/g, (m) => m.slice(0, -1) + m).slice(0, -1);
   // The line break stands for whatever follows: the text has to end where it ends, also in the middle of a turn.
-  const end = textEnd(`${safe}\`)\n`, 0), clear = end.at === safe.length && !end.kept;
+  const clear = textEnd(`${safe}\`)\n`, 0) === safe.length;
   return `${name}(\`${clear ? safe : safe.replace(/`/g, "\\`")}\`)`;
 }
 
@@ -150,6 +150,9 @@ interface GateState extends Ticks {
   speaks: boolean;
   /** Something other than white space has been said in it. */
   said: boolean;
+  /** The last thing said is a ":", and it is the byte before this one. */
+  colon: boolean;
+  colonNow: boolean;
   /** The last byte was a space between two parts (only one is allowed: a small model can write spaces for ever). */
   gap: boolean;
   /** Bytes still to come of a letter that takes more than one (é, 🙂). */
@@ -162,16 +165,23 @@ interface GateState extends Ticks {
   open: boolean;
 }
 
-const fresh = (): GateState => ({ mode: "start", token: "", stack: "", isKey: false, hexLeft: 0, ...noTicks(), open: false, speaks: false, said: false, gap: false, more: 0, lead: 0, whole: 0 });
+const fresh = (): GateState => ({ mode: "start", token: "", stack: "", isKey: false, hexLeft: 0, ...noTicks(), open: false, speaks: false, said: false, colon: false, colonNow: false, gap: false, more: 0, lead: 0, whole: 0 });
 
 /** Follows a reply byte by byte and knows whether it can still become a program of the offered commands. */
 export class CommandGate {
   private state = fresh();
   private readonly names: string[];
 
+  /**
+   * Only say to use. "Here is the function:" promises more, and then that has to come in the same say, so it cannot end at
+   * the colon (Kimi closed it there and wrote the code after it, where it is not a command).
+   */
+  private readonly onlySpeaks: boolean;
+
   /** `names`: the commands that may be written. `speaking`: those whose input is one string. `most`: commands in one reply. */
   constructor(names: Iterable<string> = [SAY], private readonly speaking: ReadonlySet<string> = new Set([SAY, HEAR]), private readonly most = 16) {
     this.names = [...new Set(names)].filter((n) => /^[A-Za-z_][\w.-]*$/.test(n));
+    this.onlySpeaks = this.names.every((n) => speaking.has(n));
     if (!this.names.length) throw new Error("the gate needs at least one command");
   }
 
@@ -180,8 +190,9 @@ export class CommandGate {
 
   /** What is left to write to close a say that has words in it, or null anywhere else. */
   closing(): string | null {
-    const rest = this.state.mode === "text" ? "`)" : this.state.mode === "tick" ? ")" : "";
-    return rest && this.state.said && this.allows(Buffer.from(rest)) ? rest : null;
+    const { mode, said } = this.state;
+    if (!said || (mode !== "text" && mode !== "tick")) return null;
+    return [...(mode === "tick" ? [")"] : []), "`)"].find((rest) => this.allows(Buffer.from(rest))) ?? null;
   }
 
   /** True when `bytes` can come next. */
@@ -196,6 +207,9 @@ export class CommandGate {
   take(bytes: Uint8Array): void {
     for (const b of bytes) if (!this.step(this.state, b)) throw new Error("not command code");
   }
+
+  /** The commands that may come now: no say right after a say (one holds it all, and Kimi said its answer again until the limit). */
+  private next(s: GateState): string[] { return s.whole && s.speaks ? this.names.filter((n) => !this.speaking.has(n)) : this.names; }
 
   private finish(s: GateState): boolean { s.mode = "end"; s.whole++; s.open = s.speaks && !surelyEnds(s); return true; }
 
@@ -218,6 +232,7 @@ export class CommandGate {
       s.gap = true;
       return true;
     }
+    const blank = s.gap;
     s.gap = false;
     const c = String.fromCharCode(b);
     switch (s.mode) {
@@ -228,14 +243,18 @@ export class CommandGate {
         return true;
       case "start":
       case "name": {
-        if (b === LPAREN && s.mode === "name" && this.names.includes(s.token)) {
+        // An empty line between two commands, or after the last: Kimi often closes with "`)" and two line breaks in one piece.
+        if (b === NEWLINE && s.mode === "start" && s.whole && !blank) { s.gap = true; return true; }
+        const names = this.next(s);
+        if (b === LPAREN && s.mode === "name" && names.includes(s.token)) {
           s.speaks = this.speaking.has(s.token);
           s.said = false;
+          s.colon = s.colonNow = false;
           s.mode = "arg";
           return true;
         }
         const t = (s.mode === "start" ? "" : s.token) + c;
-        if (!this.names.some((n) => n.startsWith(t))) return false;
+        if (!names.some((n) => n.startsWith(t))) return false;
         s.token = t;
         s.mode = "name";
         return true;
@@ -245,9 +264,12 @@ export class CommandGate {
         if (b === RPAREN) return this.finish(s);
         return b === LBRACE && this.openValue(s, b);
       case "tick":
+        // "```" and ")": the text's own closing backtick is still missing.
+        if (b === RPAREN && !s.run) return false;
+        if (b === RPAREN && s.colon && this.onlySpeaks) return false;
         if (b === RPAREN && (s.said || surelyEnds(s))) return s.said && this.finish(s);
-        // A backtick that would open a `word` has no "）" after it: Kimi, which also learned Chinese, meant ")" and wrote on for ever.
-        if (b === 0xef && surelyEnds(s)) return false;
+        // A backtick that would open a `word` has no space, line break or "）" after it: Kimi meant ")" and wrote on for ever.
+        if ((b === 0xef && (!s.run || surelyEnds(s))) || ((b === SPACE || b === NEWLINE) && surelyEnds(s))) return false;
         s.mode = "text";
         return this.step(s, b);
       case "text":
@@ -264,12 +286,15 @@ export class CommandGate {
           if (s.mode === "text") tickStep(s, b);
           s.lead = b;
           s.said = true;
+          s.colon = s.colonNow = false;
           return s.more > 0;
         }
         if (s.mode === "text") {
           if (b < 0x20 && b !== NEWLINE && b !== 0x09) return false;
-          if (tickStep(s, b)) { s.mode = "tick"; return true; }
-          if (b > SPACE && b !== TICK && b !== BACKSLASH) s.said = true;
+          const after = s.colonNow;
+          s.colonNow = b === COLON;
+          if (tickStep(s, b)) { s.mode = "tick"; return !(after && this.onlySpeaks); }
+          if (b > SPACE && b !== BACKSLASH) { s.said = true; s.colon = b === COLON; }
           return true;
         }
         if (b === BACKSLASH) { s.mode = "escape"; return true; }
@@ -417,7 +442,7 @@ export function readProgram(source: string, speaking: ReadonlySet<string> = new 
     const name = m[1], from = i + m[0].length;
     if (speaking.has(name)) {
       if (source[from] !== "`") { cut = true; break; }
-      const { at: end, kept } = textEnd(source, from + 1);
+      const end = textEnd(source, from + 1);
       if (end < 0) {
         // Cut off. An odd backtick at the very end is the closing one, with its ")" missing.
         const rest = source.slice(from + 1);
@@ -425,7 +450,7 @@ export function readProgram(source: string, speaking: ReadonlySet<string> = new 
         cut = true;
         break;
       }
-      const text = plainText(source.slice(from + 1, end + 1)).slice(0, kept ? undefined : -1);
+      const text = plainText(source.slice(from + 1, end + 1)).slice(0, -1);
       said.push(text);
       calls.push({ name, arguments: { text } });
       i = end + 2;

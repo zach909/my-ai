@@ -28,16 +28,18 @@ test('the gate lets whole commands through and nothing else', () => {
   for (const ok of [
     'say(`hi`)', 'say(`a "quoted" word\nand é 🙂`)', 'say(`Use `ls` (or `dir`) here.`)', 'say(`Here:\n```js\nf(`x`);\n````)', 'bash()', 'read_file({})',
     'read_file({"path": "a.txt", "limit": 20, "deep": [1, -2.5e3, true, null, {"x": []}]})',
-    'say(`Here:\n\n\tx = 1\n`)', 'say(`(like `this`)\nand on`)', 'say(`Here:\n```js\nlog(`x`)\nlog(`y`)\n```\nDone.`)', 'say(`See (`a`)', 'say(`a \\` b`)', 'say(`Hi`)\nsay(`you`)', 'read_file({"text":"one\ntwo"})',
+    'say(`Here:\n\n\tx = 1\n`)', 'say(`(like `this`)\nand on`)', 'say(`Here:\n```js\nlog(`x`)\nlog(`y`)\n```\nDone.`)', 'say(`See (`a`)', 'say(`a \\` b`)', 'say(`Hi`)\nbash()\nsay(`you`)', 'read_file({"text":"one\ntwo"})',
     'read_files({"paths":["a","b"]})\nsay(`done`)',
   ]) assert.ok(passes(ok), ok);
   for (const [text, stopsAt] of [
-    ['Hello there', 0], ['say(hi)', 4], ['say("hi")', 4], ['say(`hi`)\nand more', 10], ['say(`hi`) and', 9], ['say(`hi`）', 8], ['read_file({"a\nb":1})', 13],
+    ['Hello there', 0], ['say(hi)', 4], ['say("hi")', 4], ['say(`hi`)\nand more', 10], ['say(`hi`) and', 9], ['say(`hi`)\n\nsay(`hi`)', 11], ['bash()\n\n\n', 8], ['say(`hi`）', 8], ['say(`hi` )', 8], ['say(`Code:\n```js\nx\n```)', 22], ['read_file({"a\nb":1})', 13],
     ['read_file("a.txt")', 10], ['read_file({path:1})', 11], ['read_file({"a":01})', 16], ['delete_all({})', 0],
     ['read_file({"a":1,})', 17], ['say({"text":"x"})', 4], ['\nsay(`x`)', 0], ['read_file({"a":1}) and', 18], ['read_file({  "a":1})', 12],
   ]) assert.equal(through(text).taken, stopsAt, text);
   for (const half of ['', 'say', 'say(`hi', 'say(`hi`', 'say(``)', 'say(`  `)', 'say(`(`a`) b', 'read_file({"a":1}', 'say(`x`)\nba']) assert.equal(through(half).end, false, half);
   assert.ok(through('say(`x`)\n').end, 'a new line after a command may be the last thing');
+  assert.equal(through('say(`x`)\nsay', ['say']).taken, 9, 'with only say to use, one is all');
+  assert.ok(!passes('say(`Here is the code:`)', ['say']) && passes('say(`Let me look:`)\nbash()'), 'a colon promises more');
 });
 
 test('one piece with several bytes is judged whole, and judging it changes nothing', () => {
@@ -52,8 +54,8 @@ test('one piece with several bytes is judged whole, and judging it changes nothi
   letters.take(bytes('say(`'));
   letters.take(Uint8Array.from([0xc3]));
   assert.ok(!letters.allows(bytes('`')) && letters.allows(Uint8Array.from([0xa9])), 'half a letter has to be finished');
-  const most = new C.CommandGate(['say'], undefined, 2);
-  most.take(bytes('say(`1`)\nsay(`2`)'));
+  const most = new C.CommandGate(['bash'], undefined, 2);
+  most.take(bytes('bash()\nbash()'));
   assert.ok(most.canEnd() && !most.allows(bytes('\n')), 'at most that many commands');
 });
 
@@ -109,7 +111,6 @@ test('reading a reply: words, commands, one cut off part way, and plain text tha
   assert.deepEqual(C.readProgram('bash({"command":"rm'), { calls: [], text: '', cut: true });
   assert.deepEqual(C.readProgram('read_file({"text":"1\n\t\\"2\\""})\nsay(`Here:\n\nx\ny`)'), { calls: [{ name: 'read_file', arguments: { text: '1\n\t"2"' } }, { name: 'say', arguments: { text: 'Here:\n\nx\ny' } }], text: 'Here:\n\nx\ny', cut: false });
   assert.equal(C.readProgram('say(`Done.`').text, 'Done.');
-  assert.equal(C.readProgram('say(`Code:\n```js\nx\n```)').text, 'Code:\n```js\nx\n```', 'a code block whose last backtick also closed the text');
   assert.deepEqual(C.readProgram('Hello there'), { calls: [], text: '', cut: true });
 });
 
