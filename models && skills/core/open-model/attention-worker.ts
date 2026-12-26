@@ -5,6 +5,7 @@
 import { receiveMessageOnPort, workerData, type MessagePort } from "node:worker_threads";
 import { ACTRL } from "./attention-pool.js";
 import { MlaScratch, mlaHead, type MlaJob } from "./mla-heads.js";
+import { waitForJob } from "./pool.js";
 
 const { ctrl, port } = workerData as { ctrl: Int32Array; port: MessagePort };
 const scratch = new MlaScratch();
@@ -13,8 +14,7 @@ Atomics.add(ctrl, ACTRL.READY, 1);
 Atomics.notify(ctrl, ACTRL.READY);
 
 for (;;) {
-  Atomics.wait(ctrl, ACTRL.GEN, seen);
-  seen = Atomics.load(ctrl, ACTRL.GEN);
+  seen = waitForJob(ctrl, ACTRL.GEN, seen);
   if (Atomics.load(ctrl, ACTRL.STOP)) break;
   try {
     // The job was posted before the wake-up; it can take a moment to show on this side. Older ones (a wake-up this

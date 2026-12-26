@@ -83,7 +83,8 @@ test('texting: extra messages, a quoted reply, its reactions, and Ideas chips', 
   await pg.goto(srv.url + '/');
   await pg.eval('localStorage.clear()');
   await pg.goto(srv.url + '/');
-  await pg.waitFor('window.ncHarness');
+  // Until the chat list has loaded, the page still swaps in its first chat, which would clear these messages.
+  await pg.waitFor('window.ncHarness && window.ncChats && ncChats.current()');
   await pg.eval(`(() => {
     const u = { role: 'user', content: 'my cat knocked the plant over', time: '', at: Date.now(), id: newId() };
     chatHistory.push(u); addMessage('user', u.content, u.time, u);

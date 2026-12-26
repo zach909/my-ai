@@ -5,7 +5,7 @@
  */
 import { workerData } from "node:worker_threads";
 import { kernelOver, nativeSwiglu } from "./kernel.js";
-import { CTRL, OP, groupSlice, runLoads, slice, type IslandSource } from "./pool.js";
+import { CTRL, OP, groupSlice, runLoads, slice, waitForJob, type IslandSource } from "./pool.js";
 
 const { memory, ctrl, jobs, source, index, threads, kind } = workerData as { memory: WebAssembly.Memory; ctrl: Int32Array; jobs: Int32Array; source: IslandSource | null; index: number; threads: number; kind?: string };
 const matmul = kernelOver(memory, true, kind);
@@ -15,8 +15,7 @@ Atomics.add(ctrl, CTRL.READY, 1);
 Atomics.notify(ctrl, CTRL.READY);
 
 for (;;) {
-  Atomics.wait(ctrl, CTRL.GEN, seen);
-  seen = Atomics.load(ctrl, CTRL.GEN);
+  seen = waitForJob(ctrl, CTRL.GEN, seen);
   if (Atomics.load(ctrl, CTRL.STOP)) break;
   const a = CTRL.ARGS;
   // Offsets are stored as int32: read them back unsigned, or a memory past 2 GiB

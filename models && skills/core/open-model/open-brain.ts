@@ -296,7 +296,10 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
 type ChatOptions = {
   /** The commands the reply may use besides say() (command-io.ts; only with NEUROCLAW_COMMAND_IO=on). */
   commands?: string[];
-  paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void;
+  paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean;
+  /** What the person wrote, without anything the app put around it: the memory skill looks for its topic. Only their own chat has it. */
+  asked?: string;
+  onText?: (t: string) => void;
   /** What the repo's own AIs say about this message (core/ai-skills.ts), by name, for the ones connected to Kimi. Those that can read the message fill in by themselves. */
   answers?: Record<string, number[]> };
 

@@ -14,6 +14,8 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 export class ZipError extends Error {}
 
 export interface ZipEntry {
+  /** Written without compression (the first part of a LibreOffice file has to be). */
+  stored?: boolean;
   name: string;
   data: Buffer;
 }
@@ -70,7 +72,7 @@ export function writeZip(entries: ZipEntry[], when = new Date()): Buffer {
     if (name.length === 0 || name.length > 0xffff) throw new ZipError("Bad file name.");
     const crc = crc32(e.data);
     const deflated = deflateRawSync(e.data);
-    const useDeflate = deflated.length < e.data.length;
+    const useDeflate = !e.stored && deflated.length < e.data.length;
     const body = useDeflate ? deflated : e.data;
     const method = useDeflate ? 8 : 0;
     if (body.length > 0xfffffffe || e.data.length > 0xfffffffe) throw new ZipError("A file is too big for a plain zip.");
