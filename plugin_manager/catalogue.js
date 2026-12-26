@@ -176,7 +176,7 @@ export const CATALOGUE = [
       'interface/workbench/split-turn.ts', 'interface/workbench/browser-bridge.ts', 'interface/browser-routes.ts',
       'interface/workbench/agent-executor.ts', 'interface/workbench/agent-tools.ts', 'interface/workbench/agents.ts',
       'interface/workbench/autonomy.ts', 'interface/workbench/bundles.ts', 'interface/workbench/chat-tools.ts',
-      'interface/workbench/blank-files.ts', 'interface/workbench/checkpoints.ts', 'interface/workbench/cli.ts', 'interface/workbench/commands.ts',
+      'interface/workbench/blank-files.ts', 'interface/workbench/blank-kinds.ts', 'interface/workbench/checkpoints.ts', 'interface/workbench/cli.ts', 'interface/workbench/commands.ts',
       'interface/workbench/compaction.ts', 'interface/workbench/context-cleaner.ts',
       'interface/workbench/diagnostics.ts', 'interface/workbench/dial-profiles.ts', 'interface/workbench/diff.ts',
       'interface/workbench/extensions.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/gate-bridge.ts',
