@@ -12,8 +12,9 @@
  *      answers. Only the answer is streamed to the person.
  * The thoughts are returned with the reply, so they can be read.
  *
- * Off unless NEUROCLAW_KIMI_THINK=on: it takes about twice as long, and it is
- * not yet measured whether Moonlight's answers get better with it.
+ * Off unless NEUROCLAW_KIMI_THINK=on, because a reply takes several times as
+ * long. On 48 questions with checkable answers the real Moonlight got 46 right
+ * with it and 36 without (docs/NET_SKILL_PARTS.md).
  */
 
 export function thinkingOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_KIMI_THINK ?? ""); }

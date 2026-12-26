@@ -27,6 +27,10 @@
  * skill of its own (grow), which starts untaught and so always awake (its
  * tool is always offered) until the next teaching run gives it a gate.
  *
+ * A skill can also wake by examples (ExampleNeurons): one neuron for each request it was shown, nothing trained. On the
+ * real Moonlight that found 83 of 103 needed skills in requests never seen, the trained gates 61 (Dec 26, 29 skills).
+ * Teaching tries both and keeps the better one.
+ *
  * Taught by the repeat loop (`bun scripts/open-model.mjs feature-skills`):
  * passes over requests, keeping the round that scores best on requests it did
  * not train on, then the whole thing is scored on requests held out from all
@@ -138,10 +142,46 @@ export function byteFeatures(text: string, size = 2048): Float32Array {
 
 export interface SkillRow extends FeatureDef { threshold: number; taught: boolean }
 
+/** One example neuron: opens on requests like the one it was made from. `skills` empty: an ordinary message, which keeps the others shut. */
+export interface ExampleNeuron { skills: string[]; key: Int8Array }
+/**
+ * The other way a skill can wake: one neuron for each example instead of one trained gate. A gate has thousands of
+ * weights to learn from a handful of examples; an example neuron has none. A skill's answer is the mean of its
+ * MOST_ALIKE closest neurons, and it wakes when that is OPENS_AT or more and within NEAR_BEST of the best skill's.
+ * The three numbers were chosen by cross-validation on the teaching requests, never on the held-out ones.
+ */
+export interface ExampleNeurons { /** Where in the input the part they read starts (the mean state). */ from: number; mean: Float32Array; list: ExampleNeuron[] }
+const MOST_ALIKE = 3, OPENS_AT = 0.25, NEAR_BEST = 0.06, MOST_AWAKE = 3;
+
+/** The input as the example neurons see it: what all requests share is taken away, and only the direction counts. */
+function towards(f: Float32Array, from: number, mean: Float32Array): Float32Array {
+  const u = new Float32Array(mean.length);
+  let ss = 0;
+  for (let i = 0; i < u.length; i++) { u[i] = f[from + i] - mean[i]; ss += u[i] * u[i]; }
+  const k = 1 / Math.sqrt(ss + 1e-12);
+  for (let i = 0; i < u.length; i++) u[i] *= k;
+  return u;
+}
+
+export function exampleNeurons(data: Array<{ f: Float32Array; skills: string[] }>, from: number): ExampleNeurons {
+  const mean = new Float32Array(data[0].f.length - from);
+  for (const d of data) for (let i = 0; i < mean.length; i++) mean[i] += d.f[from + i] / data.length;
+  return {
+    from, mean, list: data.map((d) => {
+      const u = towards(d.f, from, mean);
+      let max = 1e-12;
+      for (const x of u) max = Math.max(max, Math.abs(x));
+      return { skills: d.skills, key: Int8Array.from(u, (x) => Math.round((x / max) * 127)) };
+    }),
+  };
+}
+
 export class FeatureSkills {
   /** w: one row of input weights per skill; c: skill-to-skill connections (row = listener). */
   /** The layer of the model the skills read (0 = its final state). */
   layer = 0;
+  /** Set when the example neurons did better than the trained gates in teaching: then they decide who wakes. */
+  examples: ExampleNeurons | null = null;
   constructor(public skills: SkillRow[], public inputs: number, public w: Float32Array[], public b: Float32Array, public c: Float32Array[], public source = "kimi") {}
 
   static blank(defs: FeatureDef[], inputs: number, source = "kimi"): FeatureSkills {
@@ -172,8 +212,25 @@ export class FeatureSkills {
 
   /** The skills that wake for this input. */
   wake(f: Float32Array): string[] {
+    if (this.examples) return this.wakeByExamples(this.examples, f);
     const p = this.probs(f);
     return this.skills.filter((s, i) => p[i] >= s.threshold).map((s) => s.name);
+  }
+
+  private wakeByExamples(ex: ExampleNeurons, f: Float32Array): string[] {
+    const u = towards(f, ex.from, ex.mean), likeness = new Map<string, number[]>();
+    for (const n of ex.list) {
+      let s = 0, ss = 0;
+      for (let i = 0; i < u.length; i++) { s += n.key[i] * u[i]; ss += n.key[i] * n.key[i]; }
+      s /= Math.sqrt(ss || 1);
+      for (const name of n.skills.length ? n.skills : [""]) likeness.set(name, [...(likeness.get(name) ?? []), s]);
+    }
+    const answers = [...likeness].map(([name, all]) => {
+      const top = all.sort((a, b) => b - a).slice(0, MOST_ALIKE);
+      return { name, z: top.reduce((a, b) => a + b, 0) / top.length };
+    }).sort((a, b) => b.z - a.z);
+    const awake = new Set(answers.filter((a) => a.z >= OPENS_AT && a.z >= answers[0].z - NEAR_BEST).slice(0, MOST_AWAKE).map((a) => a.name));
+    return this.skills.filter((s) => !s.taught || awake.has(s.name)).map((s) => s.name);
   }
 
   /** Add a skill (a new feature, or a tool the AI made): untaught, so awake until taught. Connected to every other with weight 0. */
@@ -208,6 +265,10 @@ export class FeatureSkills {
       lines.push(`skill ${s.name}`, `about ${s.about}`, `tools ${s.tools.join(" ")}`, `taught ${s.taught}`, `threshold ${+s.threshold.toFixed(4)}`, `bias ${+this.b[i].toPrecision(6)}`,
         `connect ${row(this.c[i])}`, `weights ${row(this.w[i])}`);
     });
+    if (this.examples) {
+      lines.push(`examples ${this.examples.list.length}`, `examples-from ${this.examples.from}`, `examples-mean ${row(this.examples.mean)}`);
+      for (const n of this.examples.list) lines.push(`example ${n.skills.join("+") || "-"} ${n.key.join(" ")}`);
+    }
     return lines.filter(Boolean).join("\n") + "\n";
   }
 
@@ -227,7 +288,7 @@ export class FeatureSkills {
       c.push(cr);
     };
     for (const l of lines) {
-      if (l.startsWith("#") || !l.trim()) continue;
+      if (l.startsWith("#") || l.startsWith("example") || !l.trim()) continue;
       const i = l.indexOf(" "), k = i < 0 ? l : l.slice(0, i), v = i < 0 ? "" : l.slice(i + 1);
       if (k === "skill") { flush(); cur = { skill: v }; } else if (cur) cur[k] = v;
     }
@@ -236,6 +297,15 @@ export class FeatureSkills {
     const fixed = c.map((r) => { const o = new Float32Array(n); o.set(r.subarray(0, n)); return o; });
     const fs = new FeatureSkills(skills, inputs, w, Float32Array.from(b), fixed, head("source") || "kimi");
     fs.layer = Number(head("layer")) || 0;
+    if (head("examples")) {
+      const mean = nums(head("examples-mean"));
+      const list = lines.filter((l) => l.startsWith("example ")).map((l) => {
+        const [, names, ...key] = l.trim().split(" ");
+        return { skills: names === "-" ? [] : names.split("+"), key: Int8Array.from(key, Number) };
+      });
+      if (list.length !== Number(head("examples")) || list.some((n) => n.key.length !== mean.length)) throw new Error("the feature skills file is damaged");
+      fs.examples = { from: Number(head("examples-from")), mean, list };
+    }
     return fs;
   }
 }
@@ -299,7 +369,7 @@ function value(r: FeatureReport): number {
   return r.found / Math.max(1, r.needed) + r.exact / Math.max(1, r.requests) - 2 * r.extra / Math.max(1, r.chances);
 }
 
-export interface TeachOptions { rounds?: number; passes?: number; rate?: number; l2?: number; log?: (s: string) => void; seed?: number }
+export interface TeachOptions { /** Try example neurons as well, reading the input from here on (the mean state's half); the better way is kept. */ examplesFrom?: number; rounds?: number; passes?: number; rate?: number; l2?: number; log?: (s: string) => void; seed?: number }
 
 /**
  * Teach every skill and the connections between them, together (they grow
@@ -311,6 +381,7 @@ export function teachFeatureSkills(defs: FeatureDef[], train: Labelled[], o: Tea
   const inputs = train[0].f.length;
   const fs = start && start.inputs === inputs ? start : FeatureSkills.blank(defs, inputs);
   for (const d of defs) fs.grow(d);
+  fs.examples = null; // the gates are taught and scored first
   const n = fs.skills.length;
   const fit = train.filter((_, i) => i % 5 !== 4), pick = train.filter((_, i) => i % 5 === 4);
   // Positives are rare (one or two skills of sixteen per request), so they weigh more.
@@ -396,7 +467,14 @@ export function teachFeatureSkills(defs: FeatureDef[], train: Labelled[], o: Tea
     }
     s.threshold = bestT;
   });
-  return { skills: fs, check: scoreFeatureSkills(fs, checkOn) };
+  const gates = scoreFeatureSkills(fs, checkOn);
+  if (o.examplesFrom === undefined) return { skills: fs, check: gates };
+  fs.examples = exampleNeurons(fit, o.examplesFrom);
+  const examples = scoreFeatureSkills(fs, checkOn), better = value(examples) > value(gates);
+  o.log?.(`one neuron an example: check ${reportLine(examples)}; trained gates: ${reportLine(gates)}; ${better ? "the example neurons are" : "the gates are"} kept`);
+  // Nothing is trained in them, so the requests they were checked on join them.
+  fs.examples = better ? exampleNeurons(train, o.examplesFrom) : null;
+  return { skills: fs, check: better ? examples : gates };
 }
 
 /** The skills on top of a model, when the flag is on and they have been taught: which tools to offer for a request. */

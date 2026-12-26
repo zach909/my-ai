@@ -53,6 +53,26 @@ test('skills taught on a model\'s state wake for what they were taught, stay shu
   assert.equal(back.c[i][i], 0);
 });
 
+test('one neuron an example: kept only when it beats the trained gates, survives the text file, and plain talk stays shut', () => {
+  const defs = ['red', 'blue'].map((name) => ({ name, tools: [`use_${name}`], about: name }));
+  // Each skill's requests come in several unlike groups, two of each: too many directions for a gate, easy for a neuron an example.
+  let seed = 7;
+  const rand = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff - 0.5; };
+  const groups = Array.from({ length: 12 }, (_, g) => ({ skills: [['red'], ['blue'], []][g % 3], at: Array.from({ length: 48 }, rand) }));
+  const make = (per) => Array.from({ length: per }, () => groups.map((g) => ({ skills: g.skills, f: Float32Array.from([...Array.from({ length: 8 }, rand), ...g.at.map((x) => x + 0.3 * rand())]) }))).flat();
+  const train = make(4), unseen = make(3);
+  const { skills } = F.teachFeatureSkills(defs, train, { examplesFrom: 8, rounds: 1, passes: 1 });
+  assert.equal(skills.examples?.list.length, train.length);
+  const r = F.scoreFeatureSkills(skills, unseen);
+  assert.equal(r.found, r.needed);
+  assert.equal(r.extra, 0);
+  const back = F.FeatureSkills.fromText(skills.toText());
+  for (const d of unseen) assert.deepEqual(back.wake(d.f), skills.wake(d.f));
+  back.grow({ name: 'made', tools: ['made'], about: 'a new tool' });
+  assert.ok(back.wake(unseen[0].f).includes('made'), 'an untaught skill stays awake');
+  assert.equal(F.teachFeatureSkills(defs, train, { rounds: 1, passes: 1 }).skills.examples, null, 'not tried unless asked for');
+});
+
 test('a made tool grows an untaught skill that is always awake; tools no skill owns are always offered', () => {
   const fs = F.FeatureSkills.blank(F.FEATURES.slice(0, 2), 8);
   fs.skills.forEach((s) => { s.taught = true; });

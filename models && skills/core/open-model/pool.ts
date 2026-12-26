@@ -47,6 +47,26 @@ export function runLoads(jobs: Int32Array, count: number, buf: ArrayBufferLike, 
   }
 }
 
+/**
+ * A helper thread's sleep until the next job: returns the new job number. A thread can wake with no new job there
+ * (the system may do that at any time); doing the old job again would report "done" twice and leave the main thread
+ * waiting forever, so it goes back to sleep instead.
+ */
+export function waitForJob(ctrl: Int32Array, gen: number, seen: number): number {
+  let now = Atomics.load(ctrl, gen);
+  while (now === seen) { Atomics.wait(ctrl, gen, seen); now = Atomics.load(ctrl, gen); }
+  return now;
+}
+
+/** The main thread's wait until every helper is done. A wake-up can get lost, so the helpers are woken again every 50 ms (one that is working does not notice). */
+export function waitForHelpers(ctrl: Int32Array, pending: number, gen: number): void {
+  for (;;) {
+    const left = Atomics.load(ctrl, pending);
+    if (left <= 0) return;
+    if (Atomics.wait(ctrl, pending, left, 50) === "timed-out") Atomics.notify(ctrl, gen);
+  }
+}
+
 export class MatmulPool {
   readonly threads: number;
   private readonly ctrl: Int32Array | null;
@@ -101,11 +121,7 @@ export class MatmulPool {
     const [r0, r1] = slice(rows, 0, this.threads);
     const ng = cols / 32;
     this.local(w + r0 * cols, s + r0 * ng * 4, xq, xs, y + r0 * 4, r1 - r0, cols, ntok, rows);
-    for (;;) {
-      const p = Atomics.load(ctrl, CTRL.PENDING);
-      if (p === 0) break;
-      Atomics.wait(ctrl, CTRL.PENDING, p, 50);
-    }
+    waitForHelpers(ctrl, CTRL.PENDING, CTRL.GEN);
   }
 
   /**
@@ -127,11 +143,7 @@ export class MatmulPool {
     Atomics.notify(ctrl, CTRL.GEN);
     const [i0, i1] = groupSlice(ffn, 0, this.threads);
     if (i1 > i0) run(w, s, xq, xs, ffn, cols, ntok, aq, as, i0, i1);
-    for (;;) {
-      const p = Atomics.load(ctrl, CTRL.PENDING);
-      if (p === 0) break;
-      Atomics.wait(ctrl, CTRL.PENDING, p, 50);
-    }
+    waitForHelpers(ctrl, CTRL.PENDING, CTRL.GEN);
   }
 
   /**
@@ -157,11 +169,7 @@ export class MatmulPool {
       Atomics.add(ctrl, CTRL.GEN, 1);
       Atomics.notify(ctrl, CTRL.GEN);
       runLoads(jobs, part.length, this.memory.buffer, src);
-      for (;;) {
-        const p = Atomics.load(ctrl, CTRL.PENDING);
-        if (p === 0) break;
-        Atomics.wait(ctrl, CTRL.PENDING, p, 50);
-      }
+      waitForHelpers(ctrl, CTRL.PENDING, CTRL.GEN);
       part.forEach((j, i) => {
         const how = jobs[JOB.FIRST + i * JOB.SIZE + 6];
         if (how === LOADED.CACHE) got.cache++;

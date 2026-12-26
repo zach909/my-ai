@@ -1138,18 +1138,6 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return out;
   }
 
-  /**
-   * The step in Kimi's final state that makes piece `id` one nat more likely against the rest, for a state whose
-   * numbers are 1 loud on average (the memory skill, memory-skill.ts, pushes along it).
-   */
-  pieceDirection(id: number): Float32Array {
-    const d = this.outputRow(id);
-    let ss = 0;
-    for (let i = 0; i < d.length; i++) { d[i] *= this.outNorm[i]; ss += d[i] * d[i]; }
-    for (let i = 0; i < d.length; i++) d[i] /= ss || 1;
-    return d;
-  }
-
   /** Number of word-table rows (pieces and markers). */
   get pieceCount(): number { return this.output.rows; }
 
@@ -1350,6 +1338,9 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     swap();
     try { return fn(); } finally { swap(); }
   }
+
+  /** Do some reading of something else, and have the chat that is held back afterwards, exactly as it was. */
+  aside<T>(fn: () => T): T { return this.withSequence(this.newSequence(), fn); }
 
   prefillSequence(seq: KimiSequence, prompt: number[]): { logits: Float32Array; reused: number } {
     return this.withSequence(seq, () => this.prefill(prompt));
