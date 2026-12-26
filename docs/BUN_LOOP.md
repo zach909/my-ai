@@ -45,10 +45,11 @@ What it writes:
     say(`Your plan says: buy milk.`)
 
 - **Out.** A gate follows the reply byte by byte. A piece that would not leave a valid program of the commands on offer
-  is not picked, so plain text cannot come out. Plain text is never wrapped in `say()` afterwards.
-- **In.** What a person, a file or a web page said is a backtick string in the code. It can hold lines, quotes and code,
-  and ends only at a backtick and `)` that close a line; such a pair inside the text gets a backslash. So nothing they
-  said can pass for a command.
+  is not picked, so plain text cannot come out. Plain text is never wrapped in `say()` afterwards. When the model wants
+  to stop in the middle of a `say`, the gate has it write the closing marks first.
+- **In.** What a person, a file or a web page said is a backtick string in the code. It can hold lines, quotes and code
+  with backticks of its own; where it would not be clear which backtick ends it, its own get a backslash. So nothing
+  they said can pass for a command.
 - **Running.** `say` speaks to the person. Every other command runs through the agent tool loop, with its approvals, so
   Kimi has others only with `NEUROCLAW_AGENT_TOOLS=1`. The code is read by our own parser and never given to an interpreter.
 - **Seeing it.** `response/commands.txt` in the turn's folders holds the code as the model wrote it, and `say` is in the
@@ -59,7 +60,25 @@ What it writes:
 word table has a row for each of the 256 bytes, and only those rows are used. Nothing cuts text into words. The turn
 markers are the only pieces that are not bytes. `=in` or `=out` does this only for what it reads, or what it writes.
 
-RESULTS_HERE
+Measured on the real Moonlight 16B (2026-12-26, temperature 0, at most 160 pieces an answer, checked by reading them):
+
+| Questions | Plain, as today | Command code |
+| --- | --- | --- |
+| 12 fresh ones, not used while improving the gate | 12 right | 12 right |
+| 22 the gate was improved on (some answered by an earlier version of it) | 20 right | 20 right |
+
+| Single bytes (easy questions) | Right |
+| --- | --- |
+| in and out | 0 of 5, noise |
+| in only | 3 of 6, whole sentences, but it read Australia as Austria |
+| out only | 0 of 6, noise |
+
+So command code answers as well as plain text on these 34 questions, at about the same speed. Three things had to be right
+for that: text in backticks (in JSON quotes the model stopped before its code), one `say` for the whole answer, and closing
+the `say` when the model wants to stop. A few dozen questions cannot show a small difference. Single bytes make the answers
+much worse, because the model learned to read and write longer pieces.
+
+Both switches are off by default.
 
 What does not go through it: the mesh (it reads raw bits through the Zip Loop, and answers only while no open model is
 loaded), and the learned yes/no neurons, which read the model's state and write no words.
