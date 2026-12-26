@@ -294,7 +294,7 @@ const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => 
 };
 
 type ChatOptions = {
-  /** The commands the reply may use besides say() (command-io.ts; only with NEUROCLAW_COMMAND_IO=on). */
+  /** The commands the reply may use besides say() (command-io.ts; not with NEUROCLAW_COMMAND_IO=off). */
   commands?: string[];
   paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean;
   /** What the person wrote, without anything the app put around it: the memory skill looks for its topic. Only their own chat has it. */
@@ -898,7 +898,7 @@ export interface ChatResult {
   prefillMs: number;
   decodeMs: number;
   stoppedBy: "end" | "length" | "stopped";
-  /** With NEUROCLAW_COMMAND_IO=on (command-io.ts): the command code the model wrote, its commands, and whether the last one was cut off. */
+  /** In command code (command-io.ts, the default): the command code the model wrote, its commands, and whether the last one was cut off. */
   source?: string;
   calls?: ToolCall[];
   cut?: boolean;

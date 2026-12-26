@@ -1295,7 +1295,9 @@ test('a chat in the app is reminded of what the memory skill opened, and an inco
     hiddenStatesAfter: (...a) => model.hiddenStatesAfter(...a), generate: () => ({ text: asked, stoppedBy: 'end' }),
   }, dir, memory, note, { questions: 1 });
   const turns = [{ role: 'user', content: asked }];
-  const plain = model.chatIds(turns).length, reminded = model.chatIds(M.remindOf(turns, [note])).length;
+  const { commandTurns } = await import(dist('models && skills/core/open-model/command-io.js'));
+  const inCommands = (t) => model.chatIds(commandTurns(t)).length;
+  const plain = inCommands(turns), reminded = inCommands(M.remindOf(turns, [note]));
   assert.ok(reminded > plain);
   model.close();
 

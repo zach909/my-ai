@@ -30,8 +30,10 @@ back exactly as it was, so the next reply is the same with or without it. A gues
 
 ## Command code: the only way in and out
 
-Owner, 2026-12-25: "bun command code is the only out or in put from ai". With `NEUROCLAW_COMMAND_IO=on` the open model
-reads and writes nothing but command code (`models && skills/core/open-model/command-io.ts`).
+Owner, 2026-12-25: "bun command code is the only out or in put from ai", and the day after: "Use bun comamds". The open
+model reads and writes nothing but command code (`models && skills/core/open-model/command-io.ts`). This is the default.
+`NEUROCLAW_COMMAND_IO=off` goes back to plain text. The Zip Loop (`NEUROCLAW_ZIP_LOOP=on`) and always-think
+(`NEUROCLAW_KIMI_THINK=on`) write in ways of their own, so whoever switches one on gets it, unless this is set to `on`.
 
 What it reads:
 
@@ -54,7 +56,7 @@ What it writes:
   Kimi has others only with `NEUROCLAW_AGENT_TOOLS=1`. The code is read by our own parser and never given to an interpreter.
 - **Seeing it.** `response/commands.txt` in the turn's folders holds the code as the model wrote it, and `say` is in the
   command log with the rest.
-- With it on, the thinking skill, the loop skill and the zip translator's own path are not used for chat replies.
+- With it on, the thinking skill that chooses for itself, the loop skill and the zip translator's own path are not used for chat replies.
 
 **No tokenizer.** `NEUROCLAW_KIMI_BYTES=on` (with the switch above) lets the model read and write only single bytes. Its
 word table has a row for each of the 256 bytes, and only those rows are used. Nothing cuts text into words. The turn
@@ -78,7 +80,7 @@ for that: text in backticks (in JSON quotes the model stopped before its code), 
 the `say` when the model wants to stop. A few dozen questions cannot show a small difference. Single bytes make the answers
 much worse, because the model learned to read and write longer pieces.
 
-Both switches are off by default.
+Command code is on by default. Single bytes are off.
 
 What does not go through it: the mesh (it reads raw bits through the Zip Loop, and answers only while no open model is
 loaded), and the learned yes/no neurons, which read the model's state and write no words.

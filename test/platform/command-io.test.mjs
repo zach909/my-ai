@@ -170,16 +170,24 @@ test('the tool loop in command code: commands are listed as they are written, ru
     assert.equal(over.r.text, 'All I have.');
     assert.deepEqual(over.seen.at(-1).commands, [], 'out of steps: only say() is left');
   } finally { delete process.env.NEUROCLAW_COMMAND_IO; }
-  assert.match(toolsPrompt([tool]), /<tools>/);
-  const off = await loop(['say(`x`)']);
-  assert.ok(off.seen[0].system.includes(AGENT_GUIDE));
+  process.env.NEUROCLAW_COMMAND_IO = 'off';
+  try {
+    assert.match(toolsPrompt([tool]), /<tools>/);
+    const off = await loop(['say(`x`)']);
+    assert.ok(off.seen[0].system.includes(AGENT_GUIDE));
+  } finally { delete process.env.NEUROCLAW_COMMAND_IO; }
   assert.deepEqual(parseToolCalls(C.forToolLoop('Look.', [{ name: 'say', arguments: { text: 'Look.' } }, { name: 'read_file', arguments: { path: 'a' } }]), ['read_file']), { text: 'Look.', calls: [{ name: 'read_file', arguments: { path: 'a' } }], broken: [] });
 });
 
-test('off unless switched on; single bytes only together with command code', () => {
-  assert.equal(C.commandIoOn({}), false);
+test('on unless switched off or another way of writing was chosen; single bytes only together with command code', () => {
+  assert.equal(C.commandIoOn({}), true);
+  assert.equal(C.commandIoOn({ NEUROCLAW_COMMAND_IO: 'off' }), false);
+  for (const other of [{ NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_KIMI_THINK: 'on' }]) {
+    assert.equal(C.commandIoOn(other), false);
+    assert.equal(C.commandIoOn({ ...other, NEUROCLAW_COMMAND_IO: 'on' }), true);
+  }
   assert.equal(C.commandIoOn({ NEUROCLAW_COMMAND_IO: 'on' }), true);
-  assert.equal(C.kimiBytesOn('in', { NEUROCLAW_KIMI_BYTES: 'on' }), false);
+  assert.equal(C.kimiBytesOn('in', { NEUROCLAW_KIMI_BYTES: 'on', NEUROCLAW_COMMAND_IO: 'off' }), false);
   const sides = (v) => ['in', 'out'].filter((s) => C.kimiBytesOn(s, { NEUROCLAW_KIMI_BYTES: v, NEUROCLAW_COMMAND_IO: 'on' }));
   assert.deepEqual(['on', 'in', 'out', 'off'].map(sides), [['in', 'out'], ['in'], ['out'], []]);
 });

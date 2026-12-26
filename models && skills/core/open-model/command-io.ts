@@ -28,14 +28,23 @@
  * that stand for a single byte. Nothing cuts text into words or joins bytes
  * into longer pieces; only the turn markers are not bytes.
  *
- * Both are off by default until they are shown not to make the answers worse.
+ * Command code is on by default: it answered as well as plain text on the real Kimi (docs/BUN_LOOP.md). Single bytes are
+ * off, because they made the answers much worse.
  * Node built-ins and this repository's own modules only.
  */
 import type { ChatTurn, ToolCall } from "./chat-format.js";
+import { zipLoopOn } from "../runtime.js";
 
 const on = (v: string | undefined): boolean => /^(1|on|true|yes)$/i.test((v ?? "").trim());
-/** NEUROCLAW_COMMAND_IO=on: the model reads and writes command code only. */
-export const commandIoOn = (env: NodeJS.ProcessEnv = process.env): boolean => on(env.NEUROCLAW_COMMAND_IO);
+/**
+ * Command code is how the model reads and writes by default (owner, 2026-12-26: "Use bun comamds"). NEUROCLAW_COMMAND_IO=off
+ * goes back to plain text. Someone who switched on the Zip Loop or always-think gets those, unless this is set to on:
+ * they write in ways of their own.
+ */
+export const commandIoOn = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  const set = (env.NEUROCLAW_COMMAND_IO ?? "").trim();
+  return set ? on(set) : !zipLoopOn(env) && !on(env.NEUROCLAW_KIMI_THINK);
+};
 /**
  * NEUROCLAW_KIMI_BYTES=on: the model reads and writes single bytes, no piece table; =in or =out: only what it reads, or
  * only what it writes. Part of command code, so it needs that on.

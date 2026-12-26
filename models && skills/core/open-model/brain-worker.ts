@@ -289,7 +289,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
   delete o.incognito;
-  // Command code is the only way in and out (command-io.ts, NEUROCLAW_COMMAND_IO=on). It takes the place of the two
+  // Command code is the only way in and out (command-io.ts; NEUROCLAW_COMMAND_IO=off for plain text). It takes the place of the two
   // paths below: there is no thinking text beside the commands, and nothing else hands words to Kimi or takes them.
   if (commandIoOn()) {
     const { commands, ...rest } = o as typeof o & { commands?: string[] };
@@ -305,7 +305,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     });
     const program = readProgram(result.text);
     const reply = program.text.trim();
-    held = remember && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
+    held = remember && reply && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
     parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply, source: result.text, calls: program.calls, cut: program.cut } });
     if (remember) rememberAfterChat(turnsIn, reply);
     return;
