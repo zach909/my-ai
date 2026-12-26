@@ -48,7 +48,7 @@ const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
 };
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
-import { forgetAll, loadMemorySkill, memorySkillOn, MemorySkill, remember, saveMemorySkill } from "./memory-skill.js";
+import { forgetAll, loadMemorySkill, memorySkillOn, MemorySkill, remember, remindOf, saveMemorySkill } from "./memory-skill.js";
 import { loadThinkingSkill, saveThinkingSkill, thinkingChooses } from "./thinking-skill.js";
 import { connectAiSkill, hearAiSkills } from "./ai-connect.js";
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -70,20 +70,26 @@ let modelDir = "";
 /** The reply the held conversation ends with, and how many pieces were held then ("predict-next" reads on from it). */
 let held: { reply: string; pieces: number } | null = null;
 
-/** Every net skill of the model: the trained ones, and before them the memory skill, so they read what it brings. */
+/** The memory skill of the loaded Kimi (memory-skill.ts), when there is one and it is not turned off. */
+let memory: MemorySkill | null = null;
 function attachSkills(): void {
   attachNetSkills(model!, modelDir);
+  memory = (model as unknown) instanceof KimiLinearModel && memorySkillOn() ? loadMemorySkill(modelDir, model!.config.dim) : null;
+}
+
+/** The chat as Kimi hears it: next to the last message, what the memory skill opened on the person's words (`asked`; the app's own questions have none). */
+function withMemory(turns: ChatTurn[], asked: unknown): ChatTurn[] {
   const kimi = model as unknown;
-  const memory = kimi instanceof KimiLinearModel && memorySkillOn() ? loadMemorySkill(modelDir, kimi) : null;
-  if (memory) model!.netSkills = [memory, ...model!.netSkills];
+  if (!memory || typeof asked !== "string" || !(kimi instanceof KimiLinearModel)) return turns;
+  try { return remindOf(turns, memory.recall(kimi, asked)); }
+  catch (err) { console.warn(`[memory skill] not asked: ${(err as Error).message}`); return turns; }
 }
 
 /** The memory and the thinking skill are switched in their own files. */
 function switchOwnSkill(name: string, on: boolean): boolean {
   const s = name === "thinking" ? loadThinkingSkill(modelDir) : null;
   if (s) { s.enabled = on; saveThinkingSkill(modelDir, s); return true; }
-  const kimi = model as unknown;
-  const m = name === "memory" && kimi instanceof KimiLinearModel ? loadMemorySkill(modelDir, kimi) : null;
+  const m = name === "memory" ? loadMemorySkill(modelDir, model!.config.dim) : null;
   if (m) { m.enabled = on; saveMemorySkill(modelDir, m); return true; }
   return false;
 }
@@ -100,8 +106,9 @@ function thinkFirst(kimi: KimiLinearModel, turns: ChatTurn[], id: number, deadli
 
 function skillList() {
   const t = modelDir ? loadThinkingSkill(modelDir) : null;
-  const thinking = t ? [{ name: "thinking", enabled: t.enabled, about: t.about, baseLoss: 0, skillLoss: 0, made: "", opened: 0 }] : [];
-  return model ? thinking.concat((model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info!, opened: s.opened ?? 0 }))) : [];
+  const thinking: Array<{ name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string; opened: number }> = t ? [{ name: "thinking", enabled: t.enabled, about: t.about, baseLoss: 0, skillLoss: 0, made: "", opened: 0 }] : [];
+  const own = memory ? [...thinking, { ...memory.info, opened: memory.opened }] : thinking;
+  return model ? own.concat((model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info!, opened: s.opened ?? 0 }))) : [];
 }
 
 parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknown }) => {
@@ -204,7 +211,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (msg.type === "memory-write" || msg.type === "memory-forget") {
       const kimi = model as unknown;
       if (!(kimi instanceof KimiLinearModel)) throw new Error("the memory skill needs Kimi");
-      const memory = loadMemorySkill(modelDir, kimi) ?? new MemorySkill(kimi.config.dim, (p) => kimi.pieceDirection(p));
+      const memory = loadMemorySkill(modelDir, kimi.config.dim) ?? new MemorySkill(kimi.config.dim);
       const note = String(msg.note ?? "");
       let neurons = 0, forgot = false;
       const stop = () => Atomics.load(cancel, 0) === msg.id;
@@ -213,8 +220,6 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
         if (msg.type === "memory-forget") {
           if (note) { forgot = memory.forget(note); if (forgot) saveMemorySkill(modelDir, memory); } else { forgetAll(modelDir); forgot = true; }
         } else {
-          // Its keys are Kimi's own states: no skill after the last layer may be on while they are read.
-          kimi.netSkills = kimi.netSkills.filter((s) => s.side === "in");
           kimi.stopAsked = stop;
           neurons = remember(kimi, modelDir, memory, note, { shouldStop: stop });
         }
@@ -267,15 +272,16 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
   delete o.incognito;
+  const heardTurns = withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn);
   let choseToThink = false;
   // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
   // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
   // below (the same answers); the thinking skill still takes this path, where its two passes are written.
-  if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn() || (choseToThink = thinkFirst(model, withEditRules(turnsIn), id, o.deadline)))) {
+  if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn() || (choseToThink = thinkFirst(model, heardTurns, id, o.deadline)))) {
     const t0 = Date.now(), dec = new TextDecoder();
     let chunks = 0;
     const zk = openZipKimi(model, modelDir);
-    const prompt = chatBytes(flattenToolTurns(withEditRules(turnsIn)));
+    const prompt = chatBytes(flattenToolTurns(heardTurns));
     const ro = {
       maxBytes: (o.maxTokens ?? 300) * 4,
       temperature: o.temperature,
@@ -289,7 +295,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     let thoughts: string | undefined;
     const loop = ro.loop;
     let out: Uint8Array;
-    if (translatorOn(modelDir) && !thinkingOn()) choseToThink = thinkFirst(model, withEditRules(turnsIn), id, o.deadline);
+    if (translatorOn(modelDir) && !thinkingOn()) choseToThink = thinkFirst(model, heardTurns, id, o.deadline);
     if (thinkingOn() || choseToThink) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
     else out = zk.reply(prompt, ro);
     const text = new TextDecoder().decode(out);
@@ -298,7 +304,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     return;
   }
   const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;
-  const turns = withEditRules(turnsIn);
+  const turns = heardTurns;
   const ids = own ? own.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think });
   const result = model.generate(ids, {
     ...o,
@@ -340,7 +346,7 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
     const o = { ...(it.options ?? {}) } as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean };
     remember.push(o.incognito !== true);
     delete o.incognito;
-    const turns = withEditRules(it.turns);
+    const turns = withEditRules(remember[remember.length - 1] ? withMemory(it.turns, it.options?.asked) : it.turns);
     prompts.push(m.chatIds ? m.chatIds.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think }));
     const deadline = o.deadline;
     delete o.deadline;

@@ -273,10 +273,10 @@ if (cmd === 'status') {
   if (what === 'forget-all') { M.forgetAll(choice.dir); console.log('forgot everything'); process.exit(0); }
   if (!['list', 'add', 'forget'].includes(what) || (what !== 'list' && !note)) { console.error('usage: memory [add "note" | forget "note" | forget-all]'); process.exit(2); }
   const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
-  const memory = M.loadMemorySkill(choice.dir, model) ?? new M.MemorySkill(model.config.dim, (id) => model.pieceDirection(id));
+  const memory = M.loadMemorySkill(choice.dir, model.config.dim) ?? new M.MemorySkill(model.config.dim);
   if (what === 'add') console.log(`${M.remember(model, choice.dir, memory, note, { log })} neurons`);
   else if (what === 'forget') { const ok = memory.forget(note); if (ok) M.saveMemorySkill(choice.dir, memory); console.log(ok ? 'forgotten' : 'there is no such note'); }
-  for (const n of memory.notes) console.log(`${String(n.neurons.length).padStart(4)} neurons  ${n.text}`);
+  for (const n of memory.notes) console.log(`${String(n.keys.length).padStart(4)} neurons  ${n.text}`);
   console.log(`${memory.notes.length} notes; ${M.memorySkillOn() ? 'in use' : 'disabled (NEUROCLAW_MEMORY_SKILL=off)'}`);
   model.close();
   process.exit(0);
@@ -296,7 +296,7 @@ if (cmd === 'status') {
     if (!r) {
       const ids = model.chatIds(T.oneTurn(q));
       const state = Array.from(model.stateAfter(ids));
-      const plain = model.generate(ids, { maxTokens: 40, temperature: 0 }).text;
+      const plain = model.generate(ids, { maxTokens: 250, temperature: 0 }).text;
       const t = th.thinkThenReply((p, o) => zk.reply(p, { ...o, stop: [zt.CHAT_END] }), zt.chatBytes(T.oneTurn(q)), { maxBytes: 160, temperature: 0 });
       r = { q, state, plain, thoughts: t.thoughts, thought: new TextDecoder().decode(t.answer) };
       if (cache) appendFileSync(cache, JSON.stringify(r) + '\n');
@@ -437,10 +437,10 @@ if (cmd === 'status') {
   const kTrain = train.map(kimiFeatures), kHeld = heldOut.map(kimiFeatures);
   if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache));
   log(`read ${train.length + heldOut.length} requests in ${((Date.now() - t0) / 60000).toFixed(1)} min`);
-  const k = F.teachFeatureSkills(defs, kTrain, { log });
+  const k = F.teachFeatureSkills(defs, kTrain, { log, examplesFrom: kTrain[0].f.length / 2 });
   k.skills.layer = layer;
   const byte = (e) => ({ f: F.byteFeatures(e.text), skills: e.skills, text: e.text });
-  const b = F.teachFeatureSkills(defs, train.map(byte), {});
+  const b = F.teachFeatureSkills(defs, train.map(byte), { examplesFrom: 0 });
   const kr = F.scoreFeatureSkills(k.skills, kHeld), br = F.scoreFeatureSkills(b.skills, heldOut.map(byte));
   console.log(`held out, ${heldOut.length} requests the skills never trained on:`);
   console.log(`  on ${choice.id}'s state: ${F.reportLine(kr)}`);

@@ -4,11 +4,11 @@
  *
  * They are ordinary net skills (net-skills.ts), one on each side of Kimi:
  *
- *   input-translator    after the word table, before the first layer. What comes in as a Bun command, hear("hi"),
+ *   input-translator    after the word table, before the first layer. What comes in as a Bun command, hear(`hi`),
  *                       is turned toward what Kimi learned to read. One neuron a word: it opens on one piece of the
  *                       command and moves it toward a piece Kimi knows from chats.
  *   output-translator   after the last layer, before the word scores. What Kimi wants to say comes out as a Bun
- *                       command, say("Hello!"), and only when it was spoken to in one.
+ *                       command, say(`Hello!`), and only when it was spoken to in one.
  *
  * There is no new tokenizer: both work on Kimi's own numbers. The output side learns by gradient like every net skill.
  * The input side cannot (that would mean running Kimi backwards), so it learns by guess and check: guess a change,
@@ -25,9 +25,13 @@ import { GENERAL_TEXT, NetSkill, makeNetSkill, saveNetSkill, type Example, type 
 export const INPUT_TRANSLATOR = "input-translator";
 export const OUTPUT_TRANSLATOR = "output-translator";
 
-/** A message as the command Kimi hears, and a reply as the command it says. */
-export const heard = (text: string): string => `hear(${JSON.stringify(text)})`;
-export const said = (text: string): string => `say(${JSON.stringify(text)})`;
+/**
+ * A message as the command Kimi hears, and a reply as the command it says. The text sits in backticks, not in quotes:
+ * after a quote the real Kimi stopped before it got to its code. A backtick of the text itself gets a backslash.
+ */
+const speak = (name: string, text: string): string => `${name}(\`${`${text}\``.replace(/\\+`/g, (m) => m.slice(0, -1) + m).slice(0, -1).replace(/`/g, "\\`")}\`)`;
+export const heard = (text: string): string => speak("hear", text);
+export const said = (text: string): string => speak("say", text);
 
 /** Questions the translators learn on; Kimi answers them itself, so they learn to translate and not what to say. */
 export const TRANSLATOR_ASKS = [
@@ -74,7 +78,8 @@ export function teachOutputTranslator(kimi: KimiLinearModel, modelDir: string, l
     const r = makeNetSkill(model, modelDir, {
       name: OUTPUT_TRANSLATOR, about: "spoken to in a Bun command, Kimi answers in one", hidden: o.hidden ?? 32,
       train: learn.map((l) => chat(kimi, heard(l.ask), said(l.reply))), heldOut: held.map((l) => chat(kimi, heard(l.ask), said(l.reply))), general,
-    }, o);
+      // Small steps: at the usual 1e-3 every round on the real Moonlight made ordinary chat worse and was refused.
+    }, { lr: 1e-4, passes: 1, rounds: 8, patience: 3, ...o });
     if (r.skill) model.netSkills = [...saved.filter((s) => (s as { info?: { name: string } }).info?.name !== OUTPUT_TRANSLATOR), r.skill];
     else model.netSkills = saved;
     return r;

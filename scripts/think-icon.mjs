@@ -68,6 +68,9 @@ export const THINK_ICONS = {
   'island-switch': { frames: ['◯', '◉'], ms: 220, verb: 'switching an island' },
   'skill-switch': { frames: ['○', '●'], ms: 220, verb: 'switching a skill' },
   'ai-skills': { frames: ['○ ○', '● ○', '● ●', '○ ●'], ms: 200, verb: 'looking at every AI' },
+  memory: { frames: ['▫▫▫', '▪▫▫', '▪▪▫', '▪▪▪'], ms: 200, verb: 'remembering' },
+  'thinking-skill': { frames: ['◔', '◑', '◕', '●'], ms: 220, verb: 'teaching when to think first' },
+  'translator-skills': { frames: ['a→▢', 'a↔▢', 'a←▢'], ms: 200, verb: 'teaching the translators' },
   'ai-connect': { frames: ['○  ●', '○─ ●', '○──●'], ms: 170, verb: 'connecting an AI to Kimi' },
   // the other Bun scripts
   'kimi-doc': { frames: ['✎   ', '✎·  ', '✎·· ', '✎···'], ms: 200, verb: 'Kimi is writing the document' },
