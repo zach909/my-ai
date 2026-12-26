@@ -48,7 +48,7 @@ const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
 };
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
-import { forgetAll, loadMemorySkill, memorySkillOn, MemorySkill, remember, saveMemorySkill } from "./memory-skill.js";
+import { forgetAll, loadMemorySkill, memorySkillOn, MemorySkill, remember, remindOf, saveMemorySkill } from "./memory-skill.js";
 import { loadThinkingSkill, saveThinkingSkill, thinkingChooses } from "./thinking-skill.js";
 import { connectAiSkill, hearAiSkills } from "./ai-connect.js";
 import { appendFileSync, mkdirSync } from "node:fs";

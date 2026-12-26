@@ -1210,6 +1210,39 @@ test('the memory skill: a note opens on what the message is about, everything el
   model.close();
 });
 
+test('a chat in the app is reminded of what the memory skill opened, and an incognito one is not', async () => {
+  const M = await import(dist('models && skills/core/open-model/memory-skill.js'));
+  const { Worker } = await import('node:worker_threads');
+  const dir = path.join(work, 'memory-app');
+  cpSync(path.join(work, 'linear'), dir, { recursive: true });
+  const asked = 'What is my dog called?', note = 'Your dog is called Rex.';
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const memory = new M.MemorySkill(model.config.dim);
+  M.remember({
+    config: model.config, layerCount: model.layerCount, pieces: model.pieces, chatIds: (t) => model.chatIds(t), aside: (f) => model.aside(f),
+    hiddenStatesAfter: (...a) => model.hiddenStatesAfter(...a), generate: () => ({ text: asked, stoppedBy: 'end' }),
+  }, dir, memory, note, { questions: 1 });
+  const turns = [{ role: 'user', content: asked }];
+  const plain = model.chatIds(turns).length, reminded = model.chatIds(M.remindOf(turns, [note])).length;
+  assert.ok(reminded > plain);
+  model.close();
+
+  // The worker the app itself runs Kimi in (open-brain.ts), so what sits between the chat and the skill is tested too.
+  const worker = new Worker(new URL(dist('models && skills/core/open-model/brain-worker.js')), { workerData: { cancel: new Int32Array(new SharedArrayBuffer(4)) } });
+  const answer = (msg, type) => new Promise((resolve, reject) => {
+    const hear = (m) => { if (m.type === type || m.type === 'error') { worker.off('message', hear); m.type === 'error' ? reject(new Error(m.message)) : resolve(m); } };
+    worker.on('message', hear);
+    worker.postMessage(msg);
+  });
+  try {
+    await answer({ type: 'load', dir, threads: 1 }, 'loaded');
+    const pieces = async (id, options) => (await answer({ type: 'chat', id, turns, options: { maxTokens: 2, temperature: 0, ...options } }, 'done')).result.promptTokens;
+    assert.equal(await pieces(1, {}), plain, "the app's own questions are not reminded");
+    assert.equal(await pieces(2, { asked }), reminded);
+    assert.equal(await pieces(3, { asked, incognito: true }), plain);
+  } finally { await worker.terminate(); }
+});
+
 test('the thinking skill: one neuron learns which questions thinking helps with, and is installed only when that pays', async () => {
   const T = await import(dist('models && skills/core/open-model/thinking-skill.js'));
   const dir = path.join(work, 'linear');

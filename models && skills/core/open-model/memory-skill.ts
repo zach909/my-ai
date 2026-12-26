@@ -217,7 +217,7 @@ export interface RememberOptions {
 }
 
 /** Words long enough to mean something, by their first five letters ("peanut" and "peanuts" are one). */
-const stems = (t: string): string[] => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2).map((w) => w.slice(0, 5));
+const stems = (t: string): string[] => ((t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) as string[]).filter((w) => w.length > 2).map((w) => w.slice(0, 5));
 
 /**
  * Whether a question is one the note answers: a question about the person, that does not already hold what the note
