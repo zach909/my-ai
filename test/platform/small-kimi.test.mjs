@@ -1149,66 +1149,64 @@ test('looking ahead for the next message costs only its own words and leaves the
 
 const chatOf = (model, q, a) => { const ask = model.chatIds([{ role: 'user', content: q }]); return { ask, ids: [...ask, ...model.pieces.encode(a), model.config.eosIds[0]] }; };
 
-test('the memory skill: neurons written in one go bring a remembered reply back, stay out of other talk, and are forgotten exactly', async () => {
+test('the memory skill: a note opens on what the message is about, everything else is untouched, and it is forgotten exactly', async () => {
   const M = await import(dist('models && skills/core/open-model/memory-skill.js'));
   const dir = path.join(work, 'memory-model');
-  cpSync(path.join(work, 'linear'), dir, { recursive: true });
-  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  mkdirSync(dir, { recursive: true });
+  const model = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
   // The tiny Kimi has random weights and cannot write questions, so its writing is played; its states are its own.
-  const talk = [['What is my dog called?', 'Your dog is Rex.'], ['Do I have a dog?', 'A dog, Rex.']];
+  const note = 'Your dog is called Rex.', asks = ['What is my dog called?', 'How did you know my dog is Rex?', 'What is the name of my dog?', 'dogs?'];
   let turn = 0;
   const kimi = {
-    config: model.config, pieces: model.pieces, chatIds: (t) => model.chatIds(t), hiddenStates: (ids) => model.hiddenStates(ids), pieceDirection: (id) => model.pieceDirection(id),
-    generate: () => { const t = talk[(turn >> 1) % talk.length]; return { text: t[turn++ % 2], stoppedBy: 'end' }; },
+    config: model.config, layerCount: model.layerCount, pieces: model.pieces, chatIds: (t) => model.chatIds(t), aside: (f) => model.aside(f),
+    hiddenStatesAfter: (...a) => model.hiddenStatesAfter(...a), generate: () => ({ text: asks[turn++ % asks.length], stoppedBy: 'end' }),
   };
-  // Its random layers hardly tell one question from another, so the first letter is given and the memory carries on.
-  const ask = [...chatOf(model, ...talk[0]).ask, ...model.pieces.encode('Y')], rest = 'our dog is Rex.';
-  const before = model.generate(ask, { maxTokens: 24, temperature: 0 }).text;
-  assert.notEqual(before, rest);
-  const other = model.pieces.encode('The river is on the other side.');
-  const plain = Array.from(model.logitsAfter(other));
+  assert.deepEqual(M.questionsFor(kimi, note, { questions: 3 }), [asks[0], asks[2]], 'a question that already says it, or is not about the person, is left out');
+  const memory = new M.MemorySkill(model.config.dim);
+  assert.deepEqual(memory.recall(kimi, asks[0]), [], 'an empty memory never opens');
+  assert.equal(M.remember(kimi, dir, memory, note, { questions: 2 }), 3, 'one neuron for the note and one for each question');
+  assert.deepEqual(memory.recall(kimi, asks[0]), [note]);
+  assert.deepEqual(memory.recall(kimi, 'x'.repeat(5000)), [], 'a long text is not a question about the person');
 
-  const memory = new M.MemorySkill(model.config.dim, (id) => model.pieceDirection(id));
-  model.netSkills = [memory];
-  assert.deepEqual(Array.from(model.logitsAfter(other)), plain, 'an empty memory changes nothing');
-  model.netSkills = [];
-  const n = M.remember(kimi, dir, memory, 'Your dog is called Rex.', { questions: 2 });
-  assert.ok(n > 10, `${n} neurons`);
-  model.netSkills = [memory];
+  // Shut, the chat is the very same one; open, only the last message has the note next to it.
+  const turns = [{ role: 'user', content: 'one' }, { role: 'assistant', content: 'two' }, { role: 'user', content: 'three' }];
+  assert.equal(M.remindOf(turns, []), turns);
+  const heard = M.remindOf(turns, [note]);
+  assert.deepEqual(heard.slice(0, 2), turns.slice(0, 2));
+  assert.ok(heard[2].content.includes(`- ${note}`) && heard[2].content.endsWith('\n\nthree'));
+
+  // Looking something up in the memory leaves the chat that is held as it was, on a running-state (KDA) model too.
+  const ids = model.chatIds(turns);
+  const plain = model.generate(ids, { maxTokens: 6, temperature: 0 });
+  const pieces = model.heldPieces;
+  memory.recall(kimi, asks[0]);
+  assert.equal(model.heldPieces, pieces);
+  const on = [...ids, ...model.pieces.encode(plain.text), 17, 44];
+  const after = model.generate(on, { maxTokens: 6, temperature: 0 }).text;
   model.resetCache();
-  assert.equal(model.generate(ask, { maxTokens: 40, temperature: 0 }).text, rest, 'the remembered reply comes back, to its end');
-  assert.ok(memory.opened > 0);
-  const many = model.generateMany([ask, ask], [{ maxTokens: 40, temperature: 0 }, { maxTokens: 40, temperature: 0 }]);
-  assert.deepEqual(many.map((r) => r.text), [rest, rest], 'also when several are written at once');
+  assert.equal(after, model.generate(on, { maxTokens: 6, temperature: 0 }).text);
 
-  // Ordinary talk was used to set how alike is alike enough: no neuron opens on it.
-  model.netSkills = [];
-  const quiet = M.ORDINARY_CHATS.flatMap(([q, a]) => { const c = chatOf(model, q, a); return model.hiddenStates(c.ids.slice(0, -1)).slice(c.ask.length - 1); });
-  memory.opened = 0;
-  for (const h of quiet) { const x = h.slice(); memory.apply(x); assert.deepEqual(x, h); }
-  assert.equal(memory.opened, 0, 'it stays shut on ordinary chats');
-
-  // From its file, the same; switched off or forgotten, nothing is left of it.
-  const back = M.loadMemorySkill(dir, model);
-  assert.equal(back.notes[0].text, 'Your dog is called Rex.');
+  // From its file, the same; switched off or forgotten, nothing opens.
+  const back = M.loadMemorySkill(dir, model.config.dim);
+  assert.deepEqual(back.recall(kimi, asks[0]), [note]);
   assert.equal(statSync(M.memorySkillFile(dir)).mode & 0o777, 0o600, 'only the person can read it');
-  model.netSkills = [back];
-  model.resetCache();
-  assert.equal(model.generate(ask, { maxTokens: 40, temperature: 0 }).text, rest);
   back.enabled = false;
-  assert.equal(model.generate(ask, { maxTokens: 24, temperature: 0 }).text, before);
+  assert.deepEqual(back.recall(kimi, asks[0]), []);
   back.enabled = true;
-  assert.ok(back.forget('Your dog is called Rex.'));
-  assert.equal(model.generate(ask, { maxTokens: 24, temperature: 0 }).text, before, 'forgotten: exactly as it was');
-  assert.throws(() => M.MemorySkill.fromText('dim 64\nneuron 0.5 3 AAAA\n', () => new Float32Array(64)), /line 2/);
+  assert.ok(back.forget(note));
+  assert.deepEqual(back.recall(kimi, asks[0]), []);
+  assert.throws(() => M.MemorySkill.fromText('version 2\ndim 64\nnote 2026-12-25 a\nneuron AAAA\n'), /line 4/);
+
+  // A file of the first version keeps its notes, and the next note gives them neurons.
+  const old = M.MemorySkill.fromText(`dim ${model.config.dim}\nenabled true\nmean AAAA\nnote 2026-12-25 ${note}\nneuron 0.45 3 AAAA\n`);
+  assert.deepEqual([old.notes.length, old.neurons, old.recall(kimi, asks[0]).length], [1, 0, 0]);
+  M.remember(kimi, dir, old, 'You like tea.', { questions: 1 });
+  assert.ok(old.recall(kimi, asks[0]).includes(note));
   M.forgetAll(dir);
-  assert.equal(M.loadMemorySkill(dir, model), null);
-  const oldMemorySwitch = process.env.NEUROCLAW_MEMORY_SKILL;
-  delete process.env.NEUROCLAW_MEMORY_SKILL;
+  assert.equal(M.loadMemorySkill(dir, model.config.dim), null);
   assert.equal(M.memorySkillOn(), true, 'on by default');
   process.env.NEUROCLAW_MEMORY_SKILL = 'off';
-  assert.equal(M.memorySkillOn(), false, 'can be explicitly disabled');
-  if (oldMemorySwitch === undefined) delete process.env.NEUROCLAW_MEMORY_SKILL; else process.env.NEUROCLAW_MEMORY_SKILL = oldMemorySwitch;
+  try { assert.equal(M.memorySkillOn(), false, 'can be switched off'); } finally { delete process.env.NEUROCLAW_MEMORY_SKILL; }
   model.close();
 });
 

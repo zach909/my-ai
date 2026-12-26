@@ -4,14 +4,26 @@ The memory and thinking capabilities are enabled by default. Each can be disable
 
 | Skill | Where it sits | Default behavior | Disable or manage |
 | --- | --- | --- | --- |
-| `memory` | after the last layer, first in line | on; writes notes as neurons without training | `NEUROCLAW_MEMORY_SKILL=off` |
+| `memory` | reads the state a third of the way up; reminds Kimi beside the message | on; writes notes as neurons without training | `NEUROCLAW_MEMORY_SKILL=off` |
 | `thinking` | reads the last state after your message | automatic selection when a trained skill is present | `NEUROCLAW_KIMI_THINK=off` |
 | `input-translator` | after the word table, before the first layer | enabled after training is accepted | `bun scripts/open-model.mjs skill-switch input-translator off` |
 | `output-translator` | after the last layer | enabled after training is accepted | `bun scripts/open-model.mjs skill-switch output-translator off` |
 
 ## Memory
 
-`open-model/memory-skill.ts` stores a fact as its corresponding neurons in one operation; it does not train the model. Forgetting a note deletes exactly the neurons created for that note. Notes are stored under `<model>/net-skills/memory/memory.txt` and are not shared as trained skills.
+`open-model/memory-skill.ts` writes a fact as neurons in one go; it does not train the model. Each note gets one neuron for itself and one for each question it answers. They read Kimi's state a third of the way up (layer 9 of Moonlight's 27), about 0.7 seconds a message. When a message is about a note, its neuron opens and Kimi is reminded of that note beside the message, at most two at a time. Kimi decides whether the note answers the question. With every neuron shut, the reply is the one Kimi gives without a memory. Forgetting a note deletes exactly its neurons. Notes are stored under `<model>/net-skills/memory/memory.txt` and are not shared as trained skills.
+
+Measured on the real Moonlight 16B, December 26: facts told once, then asked for in different words.
+
+| | First version | Now |
+| --- | --- | --- |
+| Facts recalled | 1 of 8 | 11 of 16 |
+| The first 8 facts (the layer and the opening were chosen on these) | 1 of 8 | 7 of 8 |
+| The last 8 facts (never looked at before) | not asked | 4 of 8 |
+
+The five it missed had their note shut, for example "should I order the steak?" for a vegetarian. Kimi then answered as if it had never been told, and for one it made up a story (how the scar happened).
+
+Of 12 messages about something else, 4 opened no note. The other 8 opened one or two that were not needed. No reply gave a remembered fact as the answer to the wrong question, but two mentioned one without need ("teal is a great" kitchen color), and it made up a cat name ("Whiskers") that is in no note. The first version pushed the remembered words into Kimi's last state, and called the cat by the dog's name.
 
 ## Thinking
 
