@@ -138,6 +138,11 @@ test('picking through the gate: the best piece that is still command code, the e
   const stops = new C.CommandGate(['say']);
   const wantsEnd = () => { const l = Float32Array.from([1, 2, 3, 4, 0, 0, 9]); return table[C.pickGated({ gate: stops }, l, {}, eos, from, () => false, best(l))]; };
   assert.equal([1, 2, 3, 4, 5].map(wantsEnd).join(''), 'say(`Hi`)<end>');
+  // The same when it closes right after a code block and leaves the say's own backtick out.
+  const blockEnd = new C.CommandGate(['say']);
+  blockEnd.take(bytes('say(`Code:\n```\nx\n```'));
+  const ends = [')', '`)', ' '], scores = Float32Array.from([9, 1, 5]);
+  assert.equal(ends[C.pickGated({ gate: blockEnd }, scores, {}, new Set(), (id) => bytes(ends[id]), () => false, best(scores))], '`)');
   // With only single bytes allowed, a longer piece is out even when it fits.
   const bytesGate = new C.CommandGate(['say']);
   const logits = Float32Array.from([9, 1, 8]);

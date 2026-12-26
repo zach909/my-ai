@@ -195,6 +195,9 @@ export class CommandGate {
     return [...(mode === "tick" ? [")"] : []), "`)"].find((rest) => this.allows(Buffer.from(rest))) ?? null;
   }
 
+  /** "```" and now ")": the say is meant to end here, with its own backtick left out. */
+  meansClose(bytes: Uint8Array): boolean { return this.state.mode === "tick" && !this.state.run && !this.state.block && bytes[0] === RPAREN; }
+
   /** True when `bytes` can come next. */
   allows(bytes: Uint8Array): boolean {
     if (!bytes.length) return false;
@@ -396,7 +399,7 @@ export function pickGated<O extends { repeatPenalty?: number }>(
     // The repeat penalty changes the scores in place, so it is applied on the first pick only.
     const id = pick(t ? { ...o, repeatPenalty: 1 } : o);
     if (logits[id] !== -Infinity && ok(id)) return took(id);
-    const rest = t === 0 && eos.has(id) ? g.gate.closing() : null;
+    const rest = t === 0 && (eos.has(id) || (!isMarker(id) && g.gate.meansClose(bytesOf(id)))) ? g.gate.closing() : null;
     if (rest) {
       const close = [rest, rest[0]].map((c) => bestOf((i) => !isMarker(i) && (!g.only || g.only.has(i)) && Buffer.from(bytesOf(i)).toString("latin1") === c)).find((i) => i >= 0);
       if (close !== undefined) return took(close);
