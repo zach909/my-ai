@@ -88,7 +88,7 @@ export const CATALOGUE = [
       'interface/platform/adapters.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/ai-os.ts',
       'interface/platform/app-paths.ts', 'interface/platform/builder-page.ts',
       'interface/platform/desktop-shortcuts.ts', 'interface/platform/embedded-transport.ts',
-      'interface/platform/feature-contract.ts', 'interface/platform/icon.ts', 'interface/platform/kos-apps.ts',
+      'interface/platform/feature-contract.ts', 'interface/platform/icon.ts', 'interface/platform/browser-icon.ts', 'interface/platform/kos-apps.ts',
       'interface/platform/os-commands.ts', 'interface/platform/pwa.ts', 'interface/platform/release-manifest.ts',
       'interface/platform/routes.ts', 'interface/platform/self-improvement-page.ts',
       'interface/platform/settings-page.ts', 'interface/platform/settings-store.ts',
