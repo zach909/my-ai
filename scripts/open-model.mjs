@@ -418,7 +418,7 @@ if (cmd === 'status') {
   const madeFile = path.join(path.dirname(F.featureSkillsFile(choice.dir)), 'made-tools.jsonl');
   const made = existsSync(madeFile) ? readFileSync(madeFile, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : [];
   const defs = F.defsWithMadeTools(made);
-  const { train, heldOut } = F.splitExamples([...F.FEATURE_EXAMPLES, ...F.madeToolExamples(made)]);
+  const { train, heldOut } = F.splitExamples([...F.featureExamples(), ...F.madeToolExamples(made)]);
   const cache = cacheFile && existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
   const layer = F.featureLayer(model);
   if (cache.__layer !== undefined && cache.__layer !== layer) { log(`the cache was read at layer ${cache.__layer}; starting again`); for (const k of Object.keys(cache)) delete cache[k]; }

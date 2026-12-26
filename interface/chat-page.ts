@@ -863,7 +863,10 @@ ${PACE_CLIENT_JS}
         d.commands.forEach((c) => {
           const item = document.createElement('details');
           const sum = document.createElement('summary');
-          sum.textContent = c.icon + ' ' + c.name + (c.ok ? '' : ' (failed)');
+          const pic = ncCmdIcon(c.glyph, 15);
+          pic.style.cssText = 'display:inline-block;vertical-align:-2px;margin-right:6px';
+          sum.appendChild(pic);
+          sum.appendChild(document.createTextNode(c.name + (c.ok ? '' : ' (failed)')));
           item.appendChild(sum);
           const code = document.createElement('div');
           code.className = 'split-out command-code';
