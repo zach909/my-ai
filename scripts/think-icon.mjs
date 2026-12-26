@@ -48,6 +48,12 @@ export const THINK_ICONS = {
   skill: { frames: ['●─○─○', '○─●─○', '○─○─●', '○─●─○'], ms: 150, verb: 'growing a net skill' },
   // Kimi's reply path as a network (net.txt): a signal passing through a small web of nodes
   net: { frames: ['●╶┬╴○', '○╶┼╴○', '○╶┴╴●', '○╶┼╴○'], ms: 140, verb: 'building Kimi\'s network' },
+  // remembering: a note slotted into a row and kept
+  memory: { frames: ['▫▫▫', '▪▫▫', '▪▪▫', '▪▪▪', '▪▪▫', '▪▫▫'], ms: 160, verb: 'looking through its memory' },
+  // thinking before answering: a thought going round before it is said
+  'thinking-skill': { frames: ['◌ ·', '◍ ·', '● ·', '● ›'], ms: 170, verb: 'learning when to think first' },
+  // translating: a word passing between two sides
+  'translator-skills': { frames: ['«· »', '«·›»', '« ·»', '«‹·»'], ms: 160, verb: 'teaching the translators' },
   skills: { frames: ['○ ○ ○', '● ○ ○', '● ● ○', '● ● ●'], ms: 160, verb: 'listing net skills' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },

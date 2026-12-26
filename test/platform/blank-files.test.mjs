@@ -43,10 +43,10 @@ test('a file that is there is never touched', async () => {
   assert.ok(!existsSync(path.join(root, 'nowhere.txt')), 'a broken link is not written through');
 });
 
-test('ordinary sentences, pictures, links and paths outside the folder make nothing', async () => {
+test('ordinary sentences, videos, links and paths outside the folder make nothing', async () => {
   const { p, root } = plugin();
   const { readdirSync } = await import('node:fs');
-  for (const m of ['read the news', 'send photo.png', 'read https://example.com/a.txt', 'read example.com', 'read ../out.txt', 'read ~/x.txt', 'read /tmp/blank-files-never.txt']) await p.onMessage(m);
+  for (const m of ['read the news', 'send film.mp4', 'read https://example.com/a.txt', 'read example.com', 'read ../out.txt', 'read ~/x.txt', 'read /tmp/blank-files-never.txt']) await p.onMessage(m);
   assert.deepEqual(readdirSync(root), []);
   assert.ok(!existsSync(path.join(root, '..', 'out.txt')));
 });
@@ -111,4 +111,19 @@ test('twelve filled-in files are taught to the model as a net skill', async () =
   const taught = [];
   await S.learnAfter('hello', { text: 'ok', steps: [], stoppedBy: 'answer' }, { env: { NEUROCLAW_SELF_LEARN: 'on' }, dataDir: dir, store: new S.LearnedStore(dir), trainNet: async (name, notes) => { taught.push([name, notes.length]); return { installed: true, detail: 'test' }; } });
   assert.deepEqual(taught, [['learned_files', S.NET_MIN]]);
+});
+
+test('the blank file is of the kind asked for, and is a real one', async () => {
+  const { p, root } = plugin();
+  const { decodePng, decodeBmp } = await import(dist('models && skills/core/format-image.js'));
+  const { readZip } = await import(dist('models && skills/core/zip-archive.js'));
+  const get = async (n) => { assert.match(await p.onMessage(`send me ${n}`), /made a blank one\. Sending/, n); return readFileSync(path.join(root, n)); };
+  for (const img of [decodePng(await get('photo.png')), decodeBmp(await get('photo.bmp'))]) assert.ok(img.width === 1024 && img.rgb.every(v => v === 255), 'white');
+  const starts = { 'a.jpg': 'ffd8ff', 'a.gif': '474946383961', 'a.pdf': '255044462d', 'a.wav': '52494646', 'a.rtf': '7b5c727466', 'a.svg': '3c737667' };
+  for (const [n, hex] of Object.entries(starts)) assert.ok((await get(n)).toString('hex').startsWith(hex), n);
+  const parts = { 'a.docx': 'word/document.xml', 'a.xlsx': 'xl/worksheets/sheet1.xml', 'a.pptx': 'ppt/slides/slide1.xml', 'a.odt': 'content.xml', 'a.ods': 'content.xml', 'a.odp': 'content.xml' };
+  for (const [n, part] of Object.entries(parts)) assert.ok(readZip(await get(n)).some(e => e.name === part), n);
+  for (const n of ['a.odt', 'a.ods', 'a.odp']) assert.equal(readFileSync(path.join(root, n)).toString('latin1', 30, 46), 'mimetypeapplicat', `${n} names its kind, uncompressed`);
+  assert.equal(readZip(await get('a.zip')).length, 0);
+  assert.ok(!B.blankFiles().some(b => b.path === path.join(root, 'photo.png')), 'a picture is not kept as something to learn words from');
 });
