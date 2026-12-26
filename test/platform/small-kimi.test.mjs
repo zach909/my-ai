@@ -1286,7 +1286,8 @@ test('the translators are net skills on Kimi’s two sides: shut without a comma
   const dir = path.join(work, 'translator-model');
   cpSync(path.join(work, 'linear'), dir, { recursive: true });
   const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
-  assert.equal(X.heard('a "b"'), 'hear("a \\"b\\"")');
+  assert.equal(X.heard('a "b"'), 'hear(`a "b"`)');
+  assert.equal(X.said('use `ls` \\'), 'say(`use \\`ls\\` \\\\`)', 'nothing in the text can close it');
   // An input neuron moves its own piece all the way to the other one, and leaves the rest alone bit for bit.
   const [h, r] = ['(', 'u'].map((c) => model.pieces.encode(c)[0]);
   const skill = X.movesToSkill(model, [{ from: h, to: r, much: 1 }]);
