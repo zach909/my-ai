@@ -35,18 +35,20 @@ reads and writes nothing but command code (`models && skills/core/open-model/com
 
 What it reads:
 
-    rules("You are NeuroClaw ...")
-    hear("what is in plan.txt?")
+    rules(`You are NeuroClaw ...`)
+    hear(`what is in plan.txt?`)
     read_file({"path":"plan.txt"})
-    result("buy milk")
+    result(`buy milk`)
 
 What it writes:
 
-    say("Your plan says: buy milk.")
+    say(`Your plan says: buy milk.`)
 
 - **Out.** A gate follows the reply byte by byte. A piece that would not leave a valid program of the commands on offer
   is not picked, so plain text cannot come out. Plain text is never wrapped in `say()` afterwards.
-- **In.** What a person, a file or a web page said is a quoted string in the code, so it cannot pass for a command.
+- **In.** What a person, a file or a web page said is a backtick string in the code. It can hold lines, quotes and code,
+  and ends only at a backtick and `)` that close a line; such a pair inside the text gets a backslash. So nothing they
+  said can pass for a command.
 - **Running.** `say` speaks to the person. Every other command runs through the agent tool loop, with its approvals, so
   Kimi has others only with `NEUROCLAW_AGENT_TOOLS=1`. The code is read by our own parser and never given to an interpreter.
 - **Seeing it.** `response/commands.txt` in the turn's folders holds the code as the model wrote it, and `say` is in the
@@ -55,7 +57,7 @@ What it writes:
 
 **No tokenizer.** `NEUROCLAW_KIMI_BYTES=on` (with the switch above) lets the model read and write only single bytes. Its
 word table has a row for each of the 256 bytes, and only those rows are used. Nothing cuts text into words. The turn
-markers are the only pieces that are not bytes.
+markers are the only pieces that are not bytes. `=in` or `=out` does this only for what it reads, or what it writes.
 
 RESULTS_HERE
 

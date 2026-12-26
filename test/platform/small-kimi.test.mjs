@@ -1156,10 +1156,10 @@ test('command code is the only way out, whatever Kimi would rather write: one AI
         assert.ok(!r.text.slice(0, -1).includes('\ufffd'), 'whole letters only');
       }
       const many = m.generateMany([m.chatIds(turns), m.chatIds(turns)], [1, 2].map((seed) => ({ maxTokens: 30, seed, gated: { gate: new CommandGate(['say']) } })));
-      for (const r of many) assert.ok(isCode(r.text, ['say']) && r.text.startsWith('say("'.slice(0, r.text.length)));
+      for (const r of many) assert.ok(isCode(r.text, ['say']) && r.text.startsWith('say(`'.slice(0, r.text.length)));
       m.generate(m.chatIds(turns), { maxTokens: 6, temperature: 0, gated: { gate: new CommandGate(['say']) } });
       const guess = m.lookAhead({ maxTokens: 12, temperature: 0, gated: { gate: new CommandGate(['hear']) } });
-      assert.ok(guess.text.startsWith('hear("'), guess.text);
+      assert.ok(guess.text.startsWith('hear(`'), guess.text);
     } finally { m.close(); }
   }
 });
@@ -1185,7 +1185,7 @@ test('the app\'s own path with NEUROCLAW_COMMAND_IO=on: the reply, the words sho
       let shown = '';
       const r = await runForPerson(() => L.inTurn(turn, () => brain.chat(turns, { maxTokens: 40, temperature: 0.8, topK: 40, seed: 3, onText: (t) => { shown += t; } })));
       new CommandGate(['say']).take(Buffer.from(r.source, 'utf8'));
-      assert.ok(r.source.startsWith('say("'));
+      assert.ok(r.source.startsWith('say(`'));
       const p = readProgram(r.source);
       assert.equal(r.text, p.text.trim());
       assert.ok(shown && r.text.startsWith(shown.trim()) && r.text.length - shown.trim().length <= 2, 'shown as it was written (a last letter of several bytes waits for the next piece)');

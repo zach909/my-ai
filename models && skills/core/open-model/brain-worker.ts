@@ -70,14 +70,14 @@ const pastDue = (id: number, deadline: number | undefined): boolean => {
 const BYTES_A_PIECE = 4;
 /** What one reply in command code needs (command-io.ts): the gate that lets only command code out. */
 function gated(names: string[]): Gated {
-  return { gate: new CommandGate(names), ...(kimiBytesOn() ? { only: new Set(model!.pieces.bytePieces) } : {}) };
+  return { gate: new CommandGate(names), ...(kimiBytesOn("out") ? { only: new Set(model!.pieces.bytePieces) } : {}) };
 }
-const inPieces = (n: number): number => (kimiBytesOn() ? n * BYTES_A_PIECE : n);
+const inPieces = (n: number): number => (kimiBytesOn("out") ? n * BYTES_A_PIECE : n);
 /** The pieces of a conversation written as command code. */
 function commandIds(turns: ChatTurn[]): number[] {
   const own = (model as unknown as { chatIds?: (t: ChatTurn[], bytes?: boolean) => number[] }).chatIds;
   const code = commandTurns(turns);
-  return own ? own.call(model, code, kimiBytesOn()) : chatIds(model!.pieces, code, { bytes: kimiBytesOn() });
+  return own ? own.call(model, code, kimiBytesOn("in")) : chatIds(model!.pieces, code, { bytes: kimiBytesOn("in") });
 }
 
 let model: OpenModel | null = null;
@@ -156,7 +156,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     if (msg.type === "predict-next") {
       const o = (msg.options ?? {}) as SampleOptions & { deadline?: number };
       const mine = held !== null && held.reply !== "" && String(msg.reply ?? "").startsWith(held.reply) && model.heldPieces === held.pieces;
-      // In command code a guess is hear("..."): what the person's next message would come in as.
+      // In command code a guess is hear(`...`): what the person's next message would come in as.
       const code = commandIoOn();
       const r = !mine ? null : model.lookAhead({
         maxTokens: code ? inPieces((o.maxTokens ?? 24) + 6) : o.maxTokens ?? 24, ...(code ? { gated: gated([HEAR]) } : {}), temperature: o.temperature ?? 0,

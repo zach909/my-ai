@@ -120,7 +120,7 @@ export const COMMAND_GUIDE = [
   'Use a command whenever the answer depends on files, the web or memory. Look before you change: read a file before editing it.',
   'Do not invent results. If a result says [not done], tell the person why or try another way.',
   'If no command fits a step and make_tool is offered, make the tool you need, then use it.',
-  'When the job is finished, write only say("...") with the answer and what you did.',
+  'When the job is finished, write only say(`...`) with the answer and what you did.',
 ].join('\n');
 
 function cut(text: string, max: number): string {

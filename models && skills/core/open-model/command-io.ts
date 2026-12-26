@@ -3,19 +3,21 @@
  * (owner, 2026-12-25: "bun command code is the only out or in put from ai").
  *
  * In:   every turn the model reads is written as command code.
- *         rules("You are NeuroClaw ...")      what the app tells it
- *         hear("hi")                          what the person said
- *         say("Hello!")                       what it said before
+ *         rules(`You are NeuroClaw ...`)      what the app tells it
+ *         hear(`hi`)                          what the person said
+ *         say(`Hello!`)                       what it said before
  *         read_file({"path":"plan.txt"})      a command it ran before
- *         result("buy milk")                  what came back
+ *         result(`buy milk`)                  what came back
  * Out:  the model writes command code and cannot write anything else. While it
  *       writes, CommandGate says which pieces keep the text a valid program of
  *       the commands it was offered; the others are not picked (pickGated).
- *       Plain text is never turned into say() afterwards: say("...") is what
+ *       Plain text is never turned into say() afterwards: say(`...`) is what
  *       the model itself wrote.
  *
- * What a person or a file said is a quoted string in the code, so nothing in it
- * can pass for a command or a turn.
+ * Text is a backtick string, so it can have lines, quotes and code in it. It
+ * ends at the first backtick and ")" that close a line; a pair like that which
+ * belongs to the text has a backslash in front. So nothing a person or a file
+ * said can pass for a command or a turn.
  *
  * The code is read by the parser below and never given to an interpreter. A
  * command other than say() runs only through the agent tool loop
@@ -34,25 +36,30 @@ import type { ChatTurn, ToolCall } from "./chat-format.js";
 const on = (v: string | undefined): boolean => /^(1|on|true|yes)$/i.test((v ?? "").trim());
 /** NEUROCLAW_COMMAND_IO=on: the model reads and writes command code only. */
 export const commandIoOn = (env: NodeJS.ProcessEnv = process.env): boolean => on(env.NEUROCLAW_COMMAND_IO);
-/** NEUROCLAW_KIMI_BYTES=on: the model reads and writes single bytes, no piece table. Part of command code, so it needs that on. */
-export const kimiBytesOn = (env: NodeJS.ProcessEnv = process.env): boolean => commandIoOn(env) && on(env.NEUROCLAW_KIMI_BYTES);
+/**
+ * NEUROCLAW_KIMI_BYTES=on: the model reads and writes single bytes, no piece table; =in or =out: only what it reads, or
+ * only what it writes. Part of command code, so it needs that on.
+ */
+export const kimiBytesOn = (side: "in" | "out", env: NodeJS.ProcessEnv = process.env): boolean =>
+  commandIoOn(env) && (on(env.NEUROCLAW_KIMI_BYTES) || (env.NEUROCLAW_KIMI_BYTES ?? "").trim().toLowerCase() === side);
 
-/** The command that speaks to the person. Its input is one string; every other command takes an object. */
+/** The command that speaks to the person. Its input is one text; every other command takes an object. */
 export const SAY = "say";
 /** The command the person's words come in as (and the one a guess at their next message is written in). */
 export const HEAR = "hear";
 
 const call = (name: string, input: unknown): string => `${name}(${JSON.stringify(input)})`;
+/** A backtick and ")" at the end of a line: what closes a text. */
+const LINE_END = /`\)(?=\n|$)/g;
+/** A command whose input is text, as a backtick string (a backslash at the very end would hide the closing backtick). */
+const speak = (name: string, text: string): string => `${name}(\`${text.replace(LINE_END, "\\`)")}${text.endsWith("\\") ? " " : ""}\`)`;
 
 /** What the model is told about the code it reads and writes. The same for every message, so its state is kept. */
 export const COMMAND_RULES = [
-  "// Everything here is command code. hear(...) is what the person said, result(...) is what a command gave back.",
-  "// You write only commands, one on each line. say(\"text\") sends text to the person; it can have many lines, and a \" inside it is written \\\".",
-  "// The text is your whole answer, as long and complete as it needs to be: work a problem out in it step by step, and put code in it when code is asked for.",
-  "// Example: hear(\"What is the capital of Italy?\")",
-  "// You write: say(\"The capital of Italy is Rome.\")",
-  "// Example: hear(\"A pen costs $2. What do 3 pens and a $4 book cost?\")",
-  "// You write: say(\"Three pens cost 3 x $2 = $6.\\nWith the $4 book that is $6 + $4 = $10.\")",
+  "// Everything here is command code. hear(`...`) is what the person said, result(`...`) is what a command gave back.",
+  "// You write only commands. say(`text`) sends text to the person. The text is your whole answer, as long and complete as it needs to be, and code goes inside it too.",
+  "// Example: hear(`What is the capital of Italy?`)",
+  "// You write: say(`The capital of Italy is Rome.`)",
 ].join("\n");
 
 /** The conversation as command code, in the turns the model was trained on. */
@@ -61,12 +68,12 @@ export function commandTurns(turns: ChatTurn[]): ChatTurn[] {
   const all: ChatTurn[] = turns[0]?.role === "system" ? turns : [{ role: "system", content: "" }, ...turns];
   for (const t of all) {
     if (t.role === "system") {
-      out.push({ role: "system", content: [t.content.trim() ? call("rules", t.content) : "", COMMAND_RULES].filter(Boolean).join("\n") });
+      out.push({ role: "system", content: [t.content.trim() ? speak("rules", t.content) : "", COMMAND_RULES].filter(Boolean).join("\n") });
     } else if (t.role === "assistant") {
-      const lines = [...(t.content ? [call(SAY, t.content)] : []), ...(t.toolCalls ?? []).map((c) => call(c.name, c.arguments ?? {}))];
+      const lines = [...(t.content ? [speak(SAY, t.content)] : []), ...(t.toolCalls ?? []).map((c) => call(c.name, c.arguments ?? {}))];
       out.push({ role: "assistant", content: lines.join("\n") });
     } else {
-      const line = call(t.role === "tool" ? "result" : HEAR, t.content);
+      const line = speak(t.role === "tool" ? "result" : HEAR, t.content);
       const prev = out[out.length - 1];
       // Results that follow one another are one turn, a line each.
       if (t.role === "tool" && prev?.role === "user" && prev.content.startsWith("result(")) prev.content += `\n${line}`;
@@ -78,7 +85,7 @@ export function commandTurns(turns: ChatTurn[]): ChatTurn[] {
 
 // ---- the gate: which text is (the start of) a program ---------------------
 
-const LBRACE = 0x7b, RBRACE = 0x7d, LBRACK = 0x5b, RBRACK = 0x5d, QUOTE = 0x22, BACKSLASH = 0x5c, COMMA = 0x2c, COLON = 0x3a, SPACE = 0x20, NEWLINE = 0x0a, LPAREN = 0x28, RPAREN = 0x29;
+const LBRACE = 0x7b, RBRACE = 0x7d, LBRACK = 0x5b, RBRACK = 0x5d, QUOTE = 0x22, BACKSLASH = 0x5c, COMMA = 0x2c, COLON = 0x3a, SPACE = 0x20, TICK = 0x60, NEWLINE = 0x0a, LPAREN = 0x28, RPAREN = 0x29;
 const NUMBER_PREFIX = /^-?(0|[1-9]\d*)?(?:(?<=\d)\.\d*)?(?:(?<=\d)[eE][+-]?\d*)?$/;
 const NUMBER_WHOLE = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
 const WORDS = ["true", "false", "null"];
@@ -88,9 +95,9 @@ const isHex = (b: number) => isDigit(b) || (b >= 0x41 && b <= 0x46) || (b >= 0x6
 /**
  * start: a command's name begins. name: inside it. arg: just after the "(".
  * value / firstItem: a value (or "]"). key / firstKey: a key (or "}"). colon, after: between them.
- * string, escape, hex: inside quotes. number, word: inside one. close: the ")" is due. end: a whole command was written.
+ * text, tick: inside a say, tick right after a backtick in it. string, escape, hex: inside quotes. number, word: inside one. close: the ")" is due. end: a whole command was written.
  */
-type Mode = "start" | "name" | "arg" | "value" | "firstItem" | "key" | "firstKey" | "colon" | "after" | "string" | "escape" | "hex" | "number" | "word" | "close" | "end";
+type Mode = "start" | "name" | "arg" | "value" | "firstItem" | "key" | "firstKey" | "colon" | "after" | "text" | "tick" | "string" | "escape" | "hex" | "number" | "word" | "close" | "end";
 
 interface GateState {
   mode: Mode;
@@ -101,7 +108,9 @@ interface GateState {
   /** The string being written is an object's key. */
   isKey: boolean;
   hexLeft: number;
-  /** The command being written is say (or hear): its input is one string. */
+  /** The byte before was a backslash (inside a say). */
+  slash: boolean;
+  /** The command being written is say (or hear): its input is one text. */
   speaks: boolean;
   /** Something other than white space has been said in it. */
   said: boolean;
@@ -111,16 +120,16 @@ interface GateState {
   more: number;
   /** The first byte of that letter while its second is due: some seconds are not letters at all. */
   lead: number;
+  /** Commands finished so far. */
+  whole: number;
 }
 
-const fresh = (): GateState => ({ mode: "start", token: "", stack: "", isKey: false, hexLeft: 0, speaks: false, said: false, gap: false, more: 0, lead: 0 });
+const fresh = (): GateState => ({ mode: "start", token: "", stack: "", isKey: false, hexLeft: 0, slash: false, speaks: false, said: false, gap: false, more: 0, lead: 0, whole: 0 });
 
 /** Follows a reply byte by byte and knows whether it can still become a program of the offered commands. */
 export class CommandGate {
   private state = fresh();
   private readonly names: string[];
-  /** Commands finished so far. */
-  private whole = 0;
 
   /** `names`: the commands that may be written. `speaking`: those whose input is one string. `most`: commands in one reply. */
   constructor(names: Iterable<string> = [SAY], private readonly speaking: ReadonlySet<string> = new Set([SAY, HEAR]), private readonly most = 16) {
@@ -129,27 +138,22 @@ export class CommandGate {
   }
 
   /** True when the reply may stop here: at least one command, and none half written. */
-  canEnd(): boolean { return this.whole > 0 && (this.state.mode === "end" || this.state.mode === "start"); }
+  canEnd(): boolean { return this.state.whole > 0 && (this.state.mode === "end" || this.state.mode === "start"); }
 
   /** True when `bytes` can come next. */
   allows(bytes: Uint8Array): boolean {
     if (!bytes.length) return false;
     const s = { ...this.state };
-    let whole = this.whole;
-    for (const b of bytes) {
-      if (!this.step(s, b, whole)) return false;
-      if (s.mode === "end" && b === RPAREN) whole++;
-    }
+    for (const b of bytes) if (!this.step(s, b)) return false;
     return true;
   }
 
   /** `bytes` came next. */
   take(bytes: Uint8Array): void {
-    for (const b of bytes) {
-      if (!this.step(this.state, b, this.whole)) throw new Error("not command code");
-      if (this.state.mode === "end" && b === RPAREN) this.whole++;
-    }
+    for (const b of bytes) if (!this.step(this.state, b)) throw new Error("not command code");
   }
+
+  private finish(s: GateState): boolean { s.mode = "end"; s.whole++; return true; }
 
   private closeValue(s: GateState): void { s.mode = s.stack ? "after" : "close"; }
 
@@ -164,7 +168,7 @@ export class CommandGate {
   }
 
   /** One byte. Changes `s`; false when the byte cannot come here. */
-  private step(s: GateState, b: number, whole: number): boolean {
+  private step(s: GateState, b: number): boolean {
     if (b === SPACE && ["value", "firstItem", "key", "firstKey", "colon", "after"].includes(s.mode)) {
       if (s.gap) return false;
       s.gap = true;
@@ -174,7 +178,9 @@ export class CommandGate {
     const c = String.fromCharCode(b);
     switch (s.mode) {
       case "end":
-        if (b !== NEWLINE || whole >= this.most) return false;
+        // "(like `this`) and more": the pair did not close a line, so it was part of the text.
+        if (b !== NEWLINE && s.speaks) { s.whole--; s.mode = "text"; s.slash = false; return this.step(s, b); }
+        if (b !== NEWLINE || s.whole >= this.most) return false;
         s.mode = "start";
         return true;
       case "start":
@@ -192,9 +198,14 @@ export class CommandGate {
         return true;
       }
       case "arg":
-        if (s.speaks) { if (b !== QUOTE) return false; s.mode = "string"; s.isKey = false; return true; }
-        if (b === RPAREN) { s.mode = "end"; return true; }
+        if (s.speaks) { if (b !== TICK) return false; s.mode = "text"; s.slash = false; return true; }
+        if (b === RPAREN) return this.finish(s);
         return b === LBRACE && this.openValue(s, b);
+      case "tick":
+        if (b === RPAREN && s.said) return this.finish(s);
+        s.mode = "text";
+        return this.step(s, b);
+      case "text":
       case "string":
         if (s.more) {
           const low = s.lead === 0xe0 ? 0xa0 : s.lead === 0xf0 ? 0x90 : 0x80, high = s.lead === 0xed ? 0x9f : s.lead === 0xf4 ? 0x8f : 0xbf;
@@ -205,25 +216,29 @@ export class CommandGate {
         }
         if (b >= 0x80) {
           s.more = b >= 0xc2 && b < 0xe0 ? 1 : b >= 0xe0 && b < 0xf0 ? 2 : b >= 0xf0 && b < 0xf5 ? 3 : 0;
+          s.slash = false;
           s.lead = b;
           s.said = true;
           return s.more > 0;
         }
+        if (s.mode === "text") {
+          if (b < 0x20 && b !== NEWLINE && b !== 0x09) return false;
+          if (b === TICK && !s.slash) { s.mode = "tick"; return true; }
+          s.slash = b === BACKSLASH;
+          if (b > SPACE && b !== TICK && b !== BACKSLASH) s.said = true;
+          return true;
+        }
         if (b === BACKSLASH) { s.mode = "escape"; return true; }
         if (b === QUOTE) {
-          if (s.speaks && !s.said) return false;
           if (s.isKey) s.mode = "colon"; else this.closeValue(s);
           return true;
         }
-        // A line break or tab may be typed as it is, as in a backtick string: held to \n, the real Kimi ended an answer at
-        // "Here is the function:" because the empty line it wanted next was not allowed (Dec 25).
+        // A line break or tab may be typed as it is.
         if (b < 0x20) return !s.isKey && (b === NEWLINE || b === 0x09);
-        if (b !== SPACE) s.said = true;
         return true;
       case "escape":
-        if (c === "u") { s.mode = "hex"; s.hexLeft = 4; s.said = true; return true; }
+        if (c === "u") { s.mode = "hex"; s.hexLeft = 4; return true; }
         if (!"\"\\/bfnrt".includes(c)) return false;
-        if ("\"\\/".includes(c)) s.said = true;
         s.mode = "string";
         return true;
       case "hex":
@@ -250,12 +265,12 @@ export class CommandGate {
         if (NUMBER_PREFIX.test(s.token + c)) { s.token += c; return true; }
         if (!NUMBER_WHOLE.test(s.token)) return false;
         this.closeValue(s);
-        return this.step(s, b, whole);
+        return this.step(s, b);
       case "word":
         if (WORDS.some((w) => w.startsWith(s.token + c))) { s.token += c; return true; }
         if (!WORDS.includes(s.token)) return false;
         this.closeValue(s);
-        return this.step(s, b, whole);
+        return this.step(s, b);
       case "after": {
         const inObject = s.stack.endsWith("{");
         if (b === COMMA) { s.mode = inObject ? "key" : "value"; return true; }
@@ -265,9 +280,7 @@ export class CommandGate {
         return true;
       }
       case "close":
-        if (b !== RPAREN) return false;
-        s.mode = "end";
-        return true;
+        return b === RPAREN && this.finish(s);
     }
   }
 }
@@ -339,17 +352,12 @@ function stringEnd(text: string, at: number): number {
 /** Line breaks and tabs typed as they are inside strings, written the way JSON has them. */
 const plainBreaks = (code: string): string => code.replace(/"(?:[^"\\]|\\[^])*"/g, (s) => s.replace(/\n/g, "\\n").replace(/\t/g, "\\t"));
 
-/** An unfinished string's text: whole characters only, a half-written escape left off. */
-function openString(raw: string): string {
-  let body = raw;
-  for (let i = 0; i < body.length; i++) {
-    if (body[i] !== "\\") continue;
-    const len = body[i + 1] === "u" ? 6 : 2;
-    if (i + len > body.length) { body = body.slice(0, i); break; }
-    i += len - 1;
-  }
-  try { return JSON.parse(plainBreaks(`"${body}"`)) as string; } catch { return ""; }
+/** Where the text of a say ends: the first backtick and ")" that close a line with no backslash before them, or -1. */
+function textEnd(code: string, from: number): number {
+  for (const m of code.slice(from).matchAll(LINE_END)) if (!m.index || code[from + m.index - 1] !== "\\") return from + m.index;
+  return -1;
 }
+const plainText = (code: string): string => code.replace(/\\`\)(?=\n|$)/g, "`)");
 
 /** Reads a program the gate let through. Text that is not command code gives no commands and no words. */
 export function readProgram(source: string, speaking: ReadonlySet<string> = new Set([SAY, HEAR])): Program {
@@ -361,11 +369,18 @@ export function readProgram(source: string, speaking: ReadonlySet<string> = new 
     if (!m) { cut = true; break; }
     const name = m[1], from = i + m[0].length;
     if (speaking.has(name)) {
-      const end = source[from] === '"' ? stringEnd(source, from) : -1;
-      if (end < 0) { if (source[from] === '"') said.push(openString(source.slice(from + 1))); cut = true; break; }
-      const text = openString(source.slice(from + 1, end));
+      if (source[from] !== "`") { cut = true; break; }
+      const end = textEnd(source, from + 1);
+      if (end < 0) {
+        // Cut off. An odd backtick at the very end is the closing one, with its ")" missing.
+        const rest = source.slice(from + 1);
+        said.push(plainText(rest.endsWith("`") && rest.split("`").length % 2 === 0 ? rest.slice(0, -1) : rest));
+        cut = true;
+        break;
+      }
+      // "```)" is a code block's own last line with the closing backtick left out: the block keeps its three.
+      const text = plainText(source.slice(from + 1, end)) + (/(^|\n)``$/.test(source.slice(from + 1, end)) ? "`" : "");
       said.push(text);
-      if (source[end + 1] !== ")") { cut = true; break; }
       calls.push({ name, arguments: { text } });
       i = end + 2;
       continue;
@@ -382,14 +397,14 @@ export function readProgram(source: string, speaking: ReadonlySet<string> = new 
   return { calls, text: said.filter((s) => s.trim()).join("\n\n"), cut };
 }
 
-/** Hands on the words inside say("...") as they are written: feed it the code as it comes, it gives back the new words. */
+/** Hands on the words inside say(`...`) as they are written: feed it the code as it comes, it gives back the new words. */
 export function sayStream(onText: (text: string) => void): (code: string) => void {
   let source = "", given = "";
   return (code) => {
     source += code;
-    let now = readProgram(source).text;
-    // Half of a two-part character (an emoji written as \uD83D\uDE00) waits for its other half.
-    if (/[\uD800-\uDBFF]$/.test(now)) now = now.slice(0, -1);
+    const p = readProgram(source);
+    // Backticks and a backslash at the end may turn out to be the end of the text, so they wait for what follows.
+    const now = p.cut ? p.text.replace(/[\\`]+$/, "") : p.text;
     if (now.length > given.length && now.startsWith(given)) { onText(now.slice(given.length)); given = now; }
   };
 }
