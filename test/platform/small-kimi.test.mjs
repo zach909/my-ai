@@ -11,6 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { dist } from './helpers.mjs';
@@ -573,6 +574,23 @@ test('the thread pool gives the same answer past 2 GiB with every kernel (it hun
   }
   assert.ok(got.wasm.some((v) => v !== 0));
   assert.deepEqual(got.native, got.wasm);
+});
+
+test('helpers woken with no new job do not leave the thread pool waiting forever', () => {
+  // Run apart, with a time limit: before the fix this never came back.
+  const script = `
+    import { Worker } from 'node:worker_threads';
+    const { MatmulPool, CTRL } = await import(${JSON.stringify(dist('models && skills/core/open-model/pool.js'))});
+    const pool = new MatmulPool(new WebAssembly.Memory({ initial: 64, maximum: 64, shared: true }), true, 4, 'wasm-simd');
+    new Worker("const { workerData: c } = require('node:worker_threads'); for (;;) { Atomics.notify(c, " + CTRL.GEN + "); for (let i = 0; i < 2000; i++); }", { eval: true, workerData: pool.ctrl });
+    await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 5000; i++) pool.matmul(0, 1 << 20, 1 << 21, (1 << 21) + 4096, 3 << 20, 512, 256, 1);
+    console.log('finished');
+    process.exit(0);`;
+  const file = path.join(work, 'wake.mjs');
+  writeFileSync(file, script);
+  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 90_000 });
+  assert.equal(r.stdout.trim(), 'finished', r.stderr);
 });
 
 test('Kimi on the zip loop: bytes in, bytes out, translators learned from the piece table and saved as text', async () => {
