@@ -43,6 +43,17 @@ Thinking put 11 answers right (arithmetic and small puzzles) and one wrong. The 
 
 `open-model/translator-skills.ts` trains two net skills. The input side maps command-shaped input toward representations Kimi learned; the output side maps model results into command-shaped output. A skill is kept only when held-out examples improve without harming ordinary text.
 
+Measured on the real Moonlight 16B, December 26, 16 questions it never saw, asked as hear(`...`):
+
+| | Answered as say(`...`) | Right answers |
+| --- | --- | --- |
+| Without the output translator | 0 of 16 | 16 of 16 |
+| With it (taught on 24 lessons, about 15 minutes in the cloud) | 14 of 16 | 16 of 16 |
+
+Asked plainly, Kimi still answers plainly and right 16 of 16 times with it; 9 of the 16 replies are the same to the letter, the others are worded a little differently.
+
+The input translator was not taught. Kimi already gives the right answer to every question that comes in as a command, so there was nothing for it to win. `translator-skills out` teaches only the output side.
+
 ## Bun command loop and tokenizer boundary
 
 The Bun command loop is the default command/tool execution path. It replaces the optional Zip Loop as the command-execution loop; it does **not** replace Kimi's model tokenizer. Kimi's transformer was trained with a fixed vocabulary and requires token IDs at its embedding and output layers. The piece table therefore remains the model's text-to-token interface. Removing it would require a different model architecture and compatible weights, not a runtime switch.
