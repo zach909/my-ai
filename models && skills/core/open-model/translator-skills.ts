@@ -78,7 +78,8 @@ export function teachOutputTranslator(kimi: KimiLinearModel, modelDir: string, l
     const r = makeNetSkill(model, modelDir, {
       name: OUTPUT_TRANSLATOR, about: "spoken to in a Bun command, Kimi answers in one", hidden: o.hidden ?? 32,
       train: learn.map((l) => chat(kimi, heard(l.ask), said(l.reply))), heldOut: held.map((l) => chat(kimi, heard(l.ask), said(l.reply))), general,
-    }, o);
+      // Small steps: at the usual 1e-3 every round on the real Moonlight made ordinary chat worse and was refused.
+    }, { lr: 1e-4, passes: 1, rounds: 8, patience: 3, ...o });
     if (r.skill) model.netSkills = [...saved.filter((s) => (s as { info?: { name: string } }).info?.name !== OUTPUT_TRANSLATOR), r.skill];
     else model.netSkills = saved;
     return r;
