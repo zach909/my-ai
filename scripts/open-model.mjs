@@ -437,10 +437,10 @@ if (cmd === 'status') {
   const kTrain = train.map(kimiFeatures), kHeld = heldOut.map(kimiFeatures);
   if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache));
   log(`read ${train.length + heldOut.length} requests in ${((Date.now() - t0) / 60000).toFixed(1)} min`);
-  const k = F.teachFeatureSkills(defs, kTrain, { log });
+  const k = F.teachFeatureSkills(defs, kTrain, { log, examplesFrom: kTrain[0].f.length / 2 });
   k.skills.layer = layer;
   const byte = (e) => ({ f: F.byteFeatures(e.text), skills: e.skills, text: e.text });
-  const b = F.teachFeatureSkills(defs, train.map(byte), {});
+  const b = F.teachFeatureSkills(defs, train.map(byte), { examplesFrom: 0 });
   const kr = F.scoreFeatureSkills(k.skills, kHeld), br = F.scoreFeatureSkills(b.skills, heldOut.map(byte));
   console.log(`held out, ${heldOut.length} requests the skills never trained on:`);
   console.log(`  on ${choice.id}'s state: ${F.reportLine(kr)}`);
