@@ -66,8 +66,11 @@ Measured on the real Moonlight 16B (2026-12-26, temperature 0, at most 160 piece
 
 | Questions | Plain, as today | Command code |
 | --- | --- | --- |
-| 12 fresh ones, not used while improving the gate | 12 right | 12 right |
-| 22 the gate was improved on (some answered by an earlier version of it) | 20 right | 20 right |
+| 12 ordinary ones | 12 right | 12 right |
+| 12 sums, "reply with only the number" | 11 right | 11 right |
+| 8 small jobs of the app (naming chats, RUN or DENY, filing, JSON) | 7 right | 8 right |
+| 5 jobs with file tools | 3 right | 5 right |
+| 22 ordinary ones, with an earlier note to the model and gate | 20 right | 20 right |
 
 | Single bytes (easy questions) | Right |
 | --- | --- |
@@ -75,9 +78,11 @@ Measured on the real Moonlight 16B (2026-12-26, temperature 0, at most 160 piece
 | in only | 3 of 6, whole sentences, but it read Australia as Austria |
 | out only | 0 of 6, noise |
 
-So command code answers as well as plain text on these 34 questions, at about the same speed. Three things had to be right
-for that: text in backticks (in JSON quotes the model stopped before its code), one `say` for the whole answer, and closing
-the `say` when the model wants to stop. A few dozen questions cannot show a small difference. Single bytes make the answers
+So command code answers as well as plain text on these questions, at about the same speed. Four things had to be right for
+that: text in backticks (in JSON quotes the model stopped before its code), one `say` for the whole answer, closing the
+`say` when the model wants to stop, and the note that explains the commands (`COMMAND_RULES`): with another wording 12 of 16
+sums were right instead of 13, and 14 in plain text. A few dozen questions cannot show a small difference. In both ways the
+model sometimes wrote to a file nobody asked it to change; in the app a write goes through the approvals. Single bytes make the answers
 much worse, because the model learned to read and write longer pieces.
 
 Command code is on by default. Single bytes are off.

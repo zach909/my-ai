@@ -103,10 +103,10 @@ function speak(name: string, text: string): string {
 
 /** What the model is told about the code it reads and writes. The same for every message, so its state is kept. */
 export const COMMAND_RULES = [
-  "// Everything here is command code. hear(`...`) is what the person said, result(`...`) is what a command gave back.",
-  "// You write only commands. say(`text`) sends text to the person. The text is your whole answer, as long and complete as it needs to be, and code goes inside it too.",
-  "// Example: hear(`What is the capital of Italy?`)",
-  "// You write: say(`The capital of Italy is Rome.`)",
+  "// hear(`...`) is what the person said, result(`...`) is what a command gave back.",
+  // Both examples are needed: with one full sentence as the only one, the real Kimi got sums wrong that it does in plain text.
+  "// You write only commands. say(`text`) sends your whole answer to the person, in the form they asked for.",
+  "// hear(`What is 5 + 4? Reply with only the number.`) gets say(`9`). hear(`Explain tides.`) gets say(`...`) with a full explanation.",
 ].join("\n");
 
 /** The conversation as command code, in the turns the model was trained on. */
