@@ -290,7 +290,7 @@ async function startChat(): Promise<number> {
     // the mesh writes the reply through its doorway while the open model is not ready.
     const via = zipLoopOn() ? 'the Zip Loop' : 'Bun commands';
     if (openBrain().ready) return `Replies come from the open model (${st.model}) on ${via}; the mesh runs on every message too.`;
-    if (st.state === 'off') return 'Replies come from the mesh: the open model is turned off (NEUROCLAW_OPEN_MODEL=off).';
+    if (st.state === 'off') return 'Replies come from your own network only. It has not learned to hold a conversation yet; Settings > General > AI model switches to Kimi.';
     return `Replies come from the mesh until the open model is ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 80)}` : ''}); then on ${via}.`;
   };
   const code = await runChatTerminal({

@@ -35,7 +35,7 @@ export const GROUP = 32;
 
 // ---- a tiny WebAssembly writer -------------------------------------------
 
-function uleb(n: number): number[] {
+export function uleb(n: number): number[] {
   const out: number[] = [];
   do {
     let b = n & 0x7f;
@@ -45,7 +45,7 @@ function uleb(n: number): number[] {
   } while (n !== 0);
   return out;
 }
-function sleb(n: number): number[] {
+export function sleb(n: number): number[] {
   const out: number[] = [];
   for (;;) {
     const b = n & 0x7f;
@@ -54,13 +54,13 @@ function sleb(n: number): number[] {
     out.push(b | 0x80);
   }
 }
-function section(id: number, body: number[]): number[] {
+export function section(id: number, body: number[]): number[] {
   return [id, ...uleb(body.length), ...body];
 }
-function vec(items: number[][]): number[] {
+export function vec(items: number[][]): number[] {
   return [...uleb(items.length), ...items.flat()];
 }
-function name(s: string): number[] {
+export function name(s: string): number[] {
   const b = [...Buffer.from(s, "utf8")];
   return [...uleb(b.length), ...b];
 }

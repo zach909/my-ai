@@ -11,7 +11,7 @@ import { DOCUMENT_COMMANDS, SharedDocument, type LoopCommand, type LoopView } fr
 /** One moment of a loop: what it sees, and the command that comes next. */
 export interface LoopMoment { view: LoopView; command: string; input: Record<string, unknown>; /** Which job it is part of. */ job: number }
 /** A whole job: where it starts, and where the document, the cursor and what was said must be at the end. */
-export interface LoopJob { job: string; text: string; row: number; want: string; end: { row: number; col: number }; said: string[]; commands: string[] }
+export interface LoopJob { job: string; text: string; row: number; /** The character it starts at; left out: the first. */ col?: number; want: string; end: { row: number; col: number }; said: string[]; commands: string[] }
 
 type Random = () => number;
 export function randomFrom(seed: number): Random {
@@ -130,7 +130,7 @@ export function loopJobs(count: number, o: { seed?: number; held?: boolean } = {
     const real = { seed, doc, said }, all: Do[] = [...goals.flatMap((g) => g.then), ["done"]];
     for (const [c, input = {}] of all) {
       const cmd = byName.get(c)!;
-      rows.push({ view: { seed, job, did: did.slice(), file: doc.view(seed), ring: DOCUMENT_COMMANDS }, command: c, input, job: jobs.length });
+      rows.push({ view: { seed, job, did: did.slice(), file: doc.view(seed), line: doc.lines[doc.at(seed).row] ?? "", ring: DOCUMENT_COMMANDS }, command: c, input, job: jobs.length });
       const result = cmd.run(real, input) as string;
       did.push({ code: cmd.input === "none" ? `${c}()` : `${c}(${JSON.stringify(cmd.input === "text" ? input.text : input)})`, ok: true, result });
     }

@@ -27,6 +27,7 @@ const { OpenModel } = await load('model');
 const { KimiLinearModel } = await load('kimi-model');
 const { isModelFolder } = await load('text-weights');
 const { chatIds } = await load('chat-format');
+process.env.NEUROCLAW_OPEN_MODEL ??= 'kimi-best'; // Asked for by running this; in the app your own network answers unless Kimi is chosen.
 const { chosenModel } = await load('open-brain');
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
