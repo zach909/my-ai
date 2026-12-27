@@ -192,7 +192,7 @@ test('the chat page: add people, write from every side, and only /go asks the AI
     await pg.waitFor(`document.querySelectorAll('.message[data-id]').length === ${n}`);
     assert.equal(await side(), 'Sam');
     assert.equal(await pg.eval(`document.querySelectorAll('.ncp-side').length`), 4);
-    assert.ok(await pg.eval(`[...document.querySelectorAll('.ncc-ghead span')].some((s) => s.textContent === 'Several people')`));
+    assert.ok(await pg.eval(`[...document.querySelectorAll('.ncc-ghead span')].some((s) => s.textContent === 'Not grouped yet')`), 'it is in the one chat list, like any chat');
 
     // Removing Sam leaves Robo as an AI of its own; the messages keep the name.
     await pg.click('#ncp-edit');

@@ -439,8 +439,7 @@ window.ncChats = (function () {
         ['Hide all', 'Hide every chat in this group', function () { everyone(ids, 'hide'); }],
       ], true);
     });
-    group('Several people', server.filter(function (c) { return c.people && !c.pinned && !c.hidden && !c.locked; }), 'chat');
-    group('Not grouped yet', server.filter(function (c) { return !c.people && !c.pinned && !c.hidden && !c.locked && !c.group; }), 'chat');
+    group('Not grouped yet', server.filter(function (c) { return !c.pinned && !c.hidden && !c.locked && !c.group; }), 'chat');
     group('Locked', server.filter(function (c) { return c.locked && !c.hidden && !c.pinned; }), 'chat');
     if (showHidden) group('Hidden', server.filter(function (c) { return c.hidden; }), 'chat');
     if (!listEl.children.length) {
