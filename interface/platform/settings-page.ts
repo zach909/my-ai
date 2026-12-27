@@ -181,6 +181,17 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       h('option', { value: 'auto', text: 'Automatic' }), h('option', { value: 'ssd', text: 'SSD only' }), h('option', { value: 'ram', text: 'RAM only, nothing on the SSD' }));
     store.value = st.model.store;
     store.addEventListener('change', async function () { var prev = st.model.store; try { await save({ model: { store: store.value } }); } catch (e) { store.value = prev; say(e.message, 'err'); } });
+    // One place for what of this computer the AI may use (models && skills/core/hardware-flags.ts).
+    var hw = await api('/api/hardware').catch(function () { return null; });
+    var hwNames = { auto: 'Automatic', off: 'Off' };
+    function hwRow(name, label, help, options, unit) {
+      var sel = h('select', { class: 'nc-input', id: 'hw-' + name, 'aria-label': label }, options.map(function (v) { return h('option', { value: v, text: hwNames[v] || v + unit }); }));
+      sel.value = st.hardware[name];
+      sel.addEventListener('change', async function () { var prev = st.hardware[name], one = {}; one[name] = sel.value; try { await save({ hardware: one }); } catch (e) { sel.value = prev; say(e.message, 'err'); } });
+      if (hw && hw.from[name] === 'NEUROCLAW_HARDWARE') help += ' Right now the --hardware flag or NEUROCLAW_HARDWARE decides this, not the choice here.';
+      return setting(label, help, sel, 'hw-' + name);
+    }
+    var hwFound = !hw ? '' : 'This computer: ' + hw.cpu.model + ', ' + hw.cpu.threads + ' CPU threads. ' + (hw.gpus.length ? 'GPU: ' + hw.gpus.map(function (g) { return g.name; }).join(', ') + '.' : 'No GPU found.') + (hw.npus.length ? ' NPU found.' : ' No NPU found.') + (hw.tpus.length ? ' TPU found.' : ' No TPU found.');
     panel.replaceChildren(
       h('h2', { text: 'General' }),
       h('p', { class: 'nc-dim', text: 'These apply to every device that uses this server.' }),
@@ -192,7 +203,13 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
         return save({ chat: { keepLocalHistory: v } }).then(function () { try { localStorage.setItem('nc_keep_hist', v ? '1' : '0'); if (!v) localStorage.removeItem('nc_hist'); } catch (e) { /* storage blocked */ } });
       }, 'Remember chats'), 'keepLocalHistory'),
       h('h3', { text: 'AI model' }),
-      setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store')
+      setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store'),
+      h('h3', { text: 'Hardware' }),
+      h('p', { class: 'nc-dim', id: 'hw-found', text: hwFound + ' Changes here take effect the next time the app starts.' }),
+      hwRow('cpu', 'CPU threads', 'How many CPU threads the AI uses. Automatic: all of them, at most 8. Fewer leaves more for your other programs.', ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], ''),
+      hwRow('gpu', 'GPU', 'The AI has no GPU, NPU or TPU code yet, so it runs on the CPU either way. Off makes the Python quantizer ignore an NVIDIA card too.', ['auto', 'off'], ''),
+      hwRow('ram', 'Memory for loaded parts', 'Keeps parts of the AI in memory so they are not read from the SSD again. This is on top of what the AI itself needs.', ['auto', 'off', '1024', '2048', '4096', '8192'], ' MB'),
+      hwRow('native', 'Fast CPU code', 'The code made for this kind of CPU. Off uses slower general code with the same answers.', ['auto', 'off'], '')
     );
   }
 

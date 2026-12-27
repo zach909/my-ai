@@ -28,12 +28,14 @@
  */
 
 import { runQuietlyIfAsked } from './quiet.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
 import { spawn } from 'node:child_process'
 import { printDiagnostics } from './system-diagnostics.mjs'
 import { tunedEnv } from './process-tuning.mjs'
 import { DEFAULT_PEER_PORT } from './peer-sync.mjs'
 import { spawnAwait } from './spawn-utils.mjs'
 // --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
+takeHardwareFlag(); // --hardware=cpu=6,gpu=off: what of this computer the AI may use
 await runQuietlyIfAsked({ name: 'RSI', self: import.meta.url });
 
 const ROOT = process.cwd()

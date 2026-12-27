@@ -6,6 +6,7 @@
 //!
 //! Exports:
 //!   kind() -> "native-avx2" | "native-neon-dot" | "native"
+//!   setMeshThreads(n): the most threads hyperRows and the others may use
 //!   matmul(mem: Uint8Array, w, s, xq, xs, y, rows, cols, ntok, ystride)
 //!     the q8 matmul over `mem` (a view of the model's WebAssembly memory),
 //!     every pointer a byte offset into it, exactly as kernel.ts takes them.
@@ -60,6 +61,14 @@ unsafe extern "C" fn js_kind(env: Env, _info: CallbackInfo) -> Value {
     let mut out = ptr::null_mut();
     napi_create_string_utf8(env, k.as_ptr() as *const c_char, k.len(), &mut out);
     out
+}
+
+unsafe extern "C" fn js_set_mesh_threads(env: Env, info: CallbackInfo) -> Value {
+    let mut a = Args::new(env, info, 1);
+    let n = a.size(0);
+    if let Some(e) = a.done() { return e; }
+    hyper::set_max_threads(n);
+    ptr::null_mut()
 }
 
 unsafe extern "C" fn js_matmul(env: Env, info: CallbackInfo) -> Value {
@@ -333,6 +342,7 @@ unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
 #[no_mangle]
 pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Value {
     export(env, exports, "kind", js_kind);
+    export(env, exports, "setMeshThreads", js_set_mesh_threads);
     export(env, exports, "matmul", js_matmul);
     export(env, exports, "swigluQ8", js_swiglu_q8);
     export(env, exports, "hyperRows", js_hyper_rows);
