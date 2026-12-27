@@ -11,6 +11,8 @@
  *              them back into view, and asks for the chat lock code once one has been chosen.
  *   Locked     the title and messages are encrypted on disk with a key made from the chat lock code
  *              (AES-256-GCM, scrypt). Opening one asks for the code. A whole group can be locked at once.
+ *   People     several people in it, written for from anybody's side (people-chat.ts); saved with the messages, and kept
+ *              out of the groups, search and everything the AI reads, because its lines may be made up.
  *   Icon       a small drawing in front of the title (chat-icons.ts): chosen from the title until its owner picks one.
  *   Incognito  kept only in this page's memory: never sent to /api/chats, never in localStorage, and answered by the
  *              open model with no learning, memory, tools or logs (runner.generateIncognito). Closing or reloading
@@ -119,9 +121,9 @@ export const CHAT_LIST_BANNER_HTML = `<div id="ncc-banner" role="status" hidden>
 export const CHAT_LIST_CLIENT_JS = `${CHAT_ICONS_CLIENT_JS}
 window.ncChats = (function () {
   var listEl, findEl, incogEl, panel, toggleBtn, banner, showHiddenBtn, forgetBtn;
-  var api = null;              // what the page gives install(): get(), set(entries), keepHistory(), busy()
+  var api = null;              // what the page gives install(): get(), set(entries, people), people(), keepHistory(), busy()
   var chats = [];              // summaries from the server
-  var ram = [];                // incognito chats: { id, title, entries, updatedAt } -- this page's memory only
+  var ram = [];                // incognito chats: { id, title, entries, people, updatedAt } -- this page's memory only
   var current = null;          // { id, incognito, locked }
   var code = null;             // the chat lock code, in this page's memory only, once typed
   var lockCodeSet = false;
@@ -233,9 +235,9 @@ window.ncChats = (function () {
     saveTimer = null;
     if (!current || current.incognito || !api) return;
     var entries = api.get();
-    if (!entries.length && !chats.some(function (c) { return c.id === current.id; })) return;
+    if (!entries.length && !api.people() && !chats.some(function (c) { return c.id === current.id; })) return;
     var id = current.id;
-    call('PUT', '/api/chats/' + encodeURIComponent(id), { messages: toWire(entries) }).then(function (j) {
+    call('PUT', '/api/chats/' + encodeURIComponent(id), { messages: toWire(entries), people: api.people() }).then(function (j) {
       if (j.__status !== 200) { if (j.lock) note(j.error); return; }
       var known = chats.some(function (c) { return c.id === id; });
       if (!known) refresh();
@@ -247,7 +249,7 @@ window.ncChats = (function () {
     if (!current) return;
     if (current.incognito) {
       var r = ram.find(function (c) { return c.id === current.id; });
-      if (r) { r.entries = api.get(); r.title = titleOf(r.entries); r.updatedAt = Date.now(); render(); }
+      if (r) { r.entries = api.get(); r.people = api.people(); r.title = titleOf(r.entries); r.updatedAt = Date.now(); render(); }
       return;
     }
     if (saveTimer) clearTimeout(saveTimer);
@@ -255,7 +257,7 @@ window.ncChats = (function () {
   }
   function flush() { if (saveTimer) { clearTimeout(saveTimer); saveNow(); } }
 
-  function setCurrent(c, entries) {
+  function setCurrent(c, entries, people) {
     current = c;
     try { if (!c.incognito) localStorage.setItem('nc_chat_current', c.id); } catch (e) { /* not kept */ }
     document.body.classList.toggle('ncc-incognito', !!c.incognito);
@@ -264,7 +266,7 @@ window.ncChats = (function () {
     banner.textContent = c.incognito
       ? 'Incognito: this chat is only in this page\\u2019s memory. Nothing is saved, learned or remembered, and it is gone when you close or reload the page.'
       : c.locked ? 'Locked chat: encrypted on disk with your chat lock code.' : '';
-    api.set(entries);
+    api.set(entries, people || null);
     render();
   }
   function startNew(incognito) {
@@ -280,13 +282,13 @@ window.ncChats = (function () {
     if (current && current.id === id) { closeOnSmallScreens(); return; }
     flush();
     var r = ram.find(function (c) { return c.id === id; });
-    if (r) { setCurrent({ id: id, incognito: true, locked: false }, r.entries); closeOnSmallScreens(); return; }
+    if (r) { setCurrent({ id: id, incognito: true, locked: false }, r.entries, r.people); closeOnSmallScreens(); return; }
     var s = chats.find(function (c) { return c.id === id; });
     var go = function () {
       return call('GET', '/api/chats/' + encodeURIComponent(id)).then(function (j) {
         if (j.__status !== 200 || !j.chat) { if (j.lock) { code = null; } note(j.error || 'That chat could not be opened.'); return; }
         if (j.chat.locked) chats = chats.map(function (c) { return c.id === id ? Object.assign({}, c, { title: j.chat.title }) : c; });
-        setCurrent({ id: id, incognito: false, locked: !!j.chat.locked }, fromWire(j.chat.messages));
+        setCurrent({ id: id, incognito: false, locked: !!j.chat.locked }, fromWire(j.chat.messages), j.chat.people);
         closeOnSmallScreens();
       });
     };
@@ -308,7 +310,7 @@ window.ncChats = (function () {
       return call('POST', '/api/chats/' + encodeURIComponent(id), Object.assign({ action: action }, extra)).then(function (j) {
         if (j.__status !== 200) { if (j.lock && j.__status === 403) code = null; note(j.error || 'That did not work.'); return; }
         if (action === 'delete' && current && current.id === id) startNew(false);
-        if (current && current.id === id && (action === 'lock' || action === 'unlock')) { current.locked = action === 'lock'; setCurrent(current, api.get()); }
+        if (current && current.id === id && (action === 'lock' || action === 'unlock')) { current.locked = action === 'lock'; setCurrent(current, api.get(), api.people()); }
         if (action === 'hide' && current && current.id === id) note('Hidden. It stays out of the list, search and the AI\\u2019s groups until you show hidden chats.');
         return refresh();
       });
@@ -344,6 +346,7 @@ window.ncChats = (function () {
     if (c.pinned) marks.push(['\\ud83d\\udccc', 'Pinned']);
     if (c.locked) marks.push(['\\ud83d\\udd12', 'Locked']);
     if (c.hidden) marks.push(['\\ud83d\\ude48', 'Hidden']);
+    if (c.people) marks.push(['\\ud83d\\udc65', (c.people.people ? c.people.people.length : c.people) + ' people']);
     if (kind === 'ram') marks.push(['\\ud83d\\udd76\\ufe0f', 'Incognito']);
     marks.forEach(function (m) { var s = document.createElement('span'); s.className = 'ncc-badge'; s.textContent = m[0]; s.title = m[1]; s.setAttribute('aria-label', m[1]); b.appendChild(s); });
     b.setAttribute('aria-current', current && current.id === c.id ? 'true' : 'false');
@@ -436,7 +439,8 @@ window.ncChats = (function () {
         ['Hide all', 'Hide every chat in this group', function () { everyone(ids, 'hide'); }],
       ], true);
     });
-    group('Not grouped yet', server.filter(function (c) { return !c.pinned && !c.hidden && !c.locked && !c.group; }), 'chat');
+    group('Several people', server.filter(function (c) { return c.people && !c.pinned && !c.hidden && !c.locked; }), 'chat');
+    group('Not grouped yet', server.filter(function (c) { return !c.people && !c.pinned && !c.hidden && !c.locked && !c.group; }), 'chat');
     group('Locked', server.filter(function (c) { return c.locked && !c.hidden && !c.pinned; }), 'chat');
     if (showHidden) group('Hidden', server.filter(function (c) { return c.hidden; }), 'chat');
     if (!listEl.children.length) {
@@ -475,7 +479,7 @@ window.ncChats = (function () {
     incogEl.onchange = function () {
       if (api.busy()) { incogEl.checked = !!(current && current.incognito); return; }
       if (incogEl.checked) {
-        if (current && !current.incognito && !api.get().length && !chats.some(function (c) { return c.id === current.id; })) { ram.unshift({ id: current.id, title: 'New chat', entries: [], updatedAt: Date.now() }); setCurrent({ id: current.id, incognito: true, locked: false }, []); }
+        if (current && !current.incognito && !api.get().length && !chats.some(function (c) { return c.id === current.id; })) { ram.unshift({ id: current.id, title: 'New chat', entries: [], people: api.people(), updatedAt: Date.now() }); setCurrent({ id: current.id, incognito: true, locked: false }, [], api.people()); }
         else startNew(true);
       } else if (current && current.incognito) {
         startNew(false);
