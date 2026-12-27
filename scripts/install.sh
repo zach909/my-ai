@@ -280,25 +280,9 @@ create_linux_shortcut() {
         ICON_PATH="$HOME/.local/share/icons/neuroclaw.png"
     else
         ICON_PATH="$HOME/.local/share/icons/neuroclaw.svg"
-        echo -e "    ${GRAY}→ Creating modern app icon...${NC}"
-        # Create a modern gradient-style SVG icon
-        cat > "$HOME/.local/share/icons/neuroclaw.svg" << 'SVG_ICON'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <defs>
-    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#3B82F6;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#8B5CF6;stop-opacity:1" />
-    </linearGradient>
-  </defs>
-  <rect width="100" height="100" rx="20" fill="url(#grad1)"/>
-  <circle cx="50" cy="45" r="18" fill="white" opacity="0.9"/>
-  <circle cx="35" cy="65" r="12" fill="white" opacity="0.7"/>
-  <circle cx="65" cy="65" r="12" fill="white" opacity="0.7"/>
-  <line x1="50" y1="63" x2="35" y2="53" stroke="white" stroke-width="3" stroke-linecap="round"/>
-  <line x1="50" y1="63" x2="65" y2="53" stroke="white" stroke-width="3" stroke-linecap="round"/>
-  <line x1="35" y1="65" x2="65" y2="65" stroke="white" stroke-width="3" stroke-linecap="round"/>
-</svg>
-SVG_ICON
+        echo -e "    ${GRAY}→ Using the logo as the app icon...${NC}"
+        # The app's own logo, the silver ring (its icon could not be drawn: no build yet).
+        cp "$INSTALL_DIR/public/icon.svg" "$HOME/.local/share/icons/neuroclaw.svg"
     fi
     
     # Create modern desktop entry

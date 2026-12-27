@@ -91,6 +91,7 @@ and the permissions each OS prompts for.
 | Phone sync | no | no | no | no | yes | yes |
 | Phone apps | no | no | no | no | yes | yes |
 | Desktop app (launcher and installers) | yes | yes | yes | no | no | no |
+| App icon and app menu entry | no | yes | no | no | no | no |
 | Menu bar icon | no | partly | no | no | no | no |
 | AI OS mode (start with the computer) | partly | partly | partly | no | no | no |
 | Default digital assistant (Android) | no | no | no | no | partly | no |
