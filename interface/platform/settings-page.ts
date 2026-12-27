@@ -185,6 +185,17 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     brain.value = st.model.brain;
     brain.addEventListener('change', async function () { var prev = st.model.brain; try { await save({ model: { brain: brain.value } }); } catch (e) { brain.value = prev; say(e.message, 'err'); } });
     store.addEventListener('change', async function () { var prev = st.model.store; try { await save({ model: { store: store.value } }); } catch (e) { store.value = prev; say(e.message, 'err'); } });
+    // One place for what of this computer the AI may use (models && skills/core/hardware-flags.ts).
+    var hw = await api('/api/hardware').catch(function () { return null; });
+    var hwNames = { auto: 'Automatic', off: 'Off' };
+    function hwRow(name, label, help, options, unit) {
+      var sel = h('select', { class: 'nc-input', id: 'hw-' + name, 'aria-label': label }, options.map(function (v) { return h('option', { value: v, text: hwNames[v] || v + unit }); }));
+      sel.value = st.hardware[name];
+      sel.addEventListener('change', async function () { var prev = st.hardware[name], one = {}; one[name] = sel.value; try { await save({ hardware: one }); } catch (e) { sel.value = prev; say(e.message, 'err'); } });
+      if (hw && hw.from[name] === 'NEUROCLAW_HARDWARE') help += ' Right now the --hardware flag or NEUROCLAW_HARDWARE decides this, not the choice here.';
+      return setting(label, help, sel, 'hw-' + name);
+    }
+    var hwFound = !hw ? '' : 'This computer: ' + hw.cpu.model + ', ' + hw.cpu.threads + ' CPU threads. ' + (hw.gpus.length ? 'GPU: ' + hw.gpus.map(function (g) { return g.name; }).join(', ') + '.' : 'No GPU found.') + (hw.npus.length ? ' NPU found.' : ' No NPU found.') + (hw.tpus.length ? ' TPU found.' : ' No TPU found.');
     panel.replaceChildren(
       h('h2', { text: 'General' }),
       h('p', { class: 'nc-dim', text: 'These apply to every device that uses this server.' }),
@@ -198,6 +209,13 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       h('h3', { text: 'AI model' }),
       setting('Who answers', 'Your own network reads raw bytes, with no tokens, but it has not learned to hold a conversation yet. Kimi can, and uses its own word table; it is downloaded the first time. Takes effect the next time the app starts.', brain, 'brain'),
       setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store')
+      setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store'),
+      h('h3', { text: 'Hardware' }),
+      h('p', { class: 'nc-dim', id: 'hw-found', text: hwFound + ' Changes here take effect the next time the app starts.' }),
+      hwRow('cpu', 'CPU threads', 'How many CPU threads the AI uses. Automatic: all of them, at most 8. Fewer leaves more for your other programs.', ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], ''),
+      hwRow('gpu', 'GPU', 'The AI has no GPU, NPU or TPU code yet, so it runs on the CPU either way. Off makes the Python quantizer ignore an NVIDIA card too.', ['auto', 'off'], ''),
+      hwRow('ram', 'Memory for loaded parts', 'Keeps parts of the AI in memory so they are not read from the SSD again. This is on top of what the AI itself needs.', ['auto', 'off', '1024', '2048', '4096', '8192'], ' MB'),
+      hwRow('native', 'Fast CPU code', 'The code made for this kind of CPU. Off uses slower general code with the same answers.', ['auto', 'off'], '')
     );
   }
 
@@ -462,6 +480,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/commons', 'Commons', 'Points, leaderboard, projects and the hive.'],
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
+      ['/reality', 'Reality', 'A map of every galaxy down to every particle, that you can run.'],
       ['/database', 'Databases', 'Tables of your own data, kept on this computer. The AI can use them too.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
       ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']

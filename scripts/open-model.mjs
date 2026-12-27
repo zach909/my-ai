@@ -66,6 +66,10 @@
  *   bun scripts/open-model.mjs loops <file> "job" ["job" ...]
  *        Several loops in one text file at once, a seed (run1, run2 ...) and a job each.
  *
+ *   bun scripts/open-model.mjs hardware
+ *        This computer's CPU, GPUs, NPUs and TPUs, and the hardware switches. --hardware=cpu=6,gpu=off,ram=4096,native=off on any
+ *        command here sets them for that run (`models && skills/core/hardware-flags.ts`).
+ *
  * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
  * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
  */
@@ -73,8 +77,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startThinking } from './think-icon.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+takeHardwareFlag();
 // The thinking icon for this command, on the terminal's last line while it works (think-icon.mjs).
 await startThinking(process.argv[2] || 'status');
 const isBun = typeof globalThis.Bun !== 'undefined';
@@ -99,6 +105,15 @@ if (cmd === 'status') {
   console.log(`chosen: ${choice ? `${choice.id} (${choice.dir})` : 'off'}`);
   for (const e of CATALOG) console.log(`  ${e.id.padEnd(12)} ${e.title}, ${e.licence}. ${e.about}`);
   console.log(`state: ${JSON.stringify(new OpenBrain(choice).getStatus())}`);
+} else if (cmd === 'hardware') {
+  const { hardwareReport, HARDWARE_SWITCHES } = await load('../hardware-flags');
+  const r = hardwareReport();
+  console.log(`CPU: ${r.cpu.model}, ${r.cpu.threads} threads`);
+  console.log(`GPU: ${r.gpus.length ? r.gpus.map((g, i) => `${i}: ${g.name}, driver ${g.driver}${g.vramMB ? `, ${g.vramMB} MB` : ''}`).join('; ') : 'none found'}`);
+  for (const [kind, chips] of [['NPU', r.npus], ['TPU', r.tpus]]) console.log(`${kind}: ${chips.map((c) => `${c.name}, driver ${c.driver}`).join('; ') || 'none found'}`);
+  for (const s of HARDWARE_SWITCHES) console.log(`  ${s.padEnd(7)} ${String(r.flags[s] === null ? 'auto' : r.flags[s] === false || (s === 'ram' && r.flags[s] === 0) ? 'off' : r.flags[s]).padEnd(6)} (${r.from[s]})`);
+  for (const p of r.problems) console.log(`  left out ${p}`);
+  console.log(r.note);
 } else if (cmd === 'fetch') {
   if (args[0]) process.env.NEUROCLAW_OPEN_MODEL = args[0];
   const brain = new OpenBrain(chosenModel());

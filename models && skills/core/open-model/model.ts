@@ -15,6 +15,7 @@ import { cpus } from "node:os";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
+import { modelThreads } from "../hardware-flags.js";
 import { PieceTable } from "./tokenizer.js";
 import { existsSync, readdirSync } from "node:fs";
 import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, quantizeRows, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
@@ -159,7 +160,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
     // room for MAX_BATCH rows of scores, so several AIs writing at once (batch-decode.ts) share the output matrix too
     this.y = take(Math.max(PREFILL_CHUNK * maxRows, MAX_BATCH * output.rows) * 4);
 
-    const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
+    const threads = Math.max(1, Math.min(opts.threads ?? modelThreads() ?? Math.min(8, cpus().length || 1), 16));
     const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";
     this.kernel = createKernel(top, { forceJs: opts.forceJs, wasm: opts.wasm, shared });
     this.kernelKind = this.kernel.kind;

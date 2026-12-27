@@ -26,6 +26,7 @@ import { format } from 'node:util';
 export const THINK_ICONS = {
   // looking around: a quarter-lit circle turning
   status: { frames: ['◐', '◓', '◑', '◒'], ms: 140, verb: 'checking the AI' },
+  hardware: { frames: ['╺[▪]╸', '╸[▫]╺'], ms: 200, verb: 'looking at this computer' },
   // downloading: dots falling into a filling tray
   fetch: { frames: ['⡀', '⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'], ms: 120, verb: 'downloading the model' },
   get: { frames: ['⠁', '⠂', '⠄', '⡀', '⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿', '⣀'], ms: 110, verb: 'getting the AI' },

@@ -17,6 +17,7 @@
  *
  * Closing the window stops the engine. Pass `--rebuild` to force the window program to be rebuilt, and `--terminal`
  * (or `npm run app:terminal`) to skip the window and use the app's chat in the terminal (interface/chat-terminal.ts).
+ * `--hardware=cpu=6,gpu=off,ram=4096,native=off` says what of this computer the AI may use (scripts/hardware-flag.mjs).
  * Other flags go to the launcher.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -26,10 +27,12 @@ import { spawnAwait } from './spawn-utils.mjs';
 import { buildWindowHost, hostFileName } from './build-window-host.mjs';
 import { dropSudo } from './sudo-drop.mjs';
 import { runQuietlyIfAsked } from './quiet.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // `sudo npm run app`: start again as the person who typed sudo, before anything is built or written (no root-owned files).
 dropSudo(fileURLToPath(import.meta.url));
+takeHardwareFlag();
 const rebuild = process.argv.includes('--rebuild');
 const terminal = process.argv.includes('--terminal');
 const passThrough = process.argv.slice(2).filter((a) => a !== '--rebuild');

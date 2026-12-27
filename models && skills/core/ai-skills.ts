@@ -209,7 +209,7 @@ const BY_HAND = "Runs only from its own command.";
 
 export const AI_SKILLS: AiSkill[] = [
   { name: "kimi", title: "Kimi", hears: "message", base: true, about: "The model that writes the replies. Its own islands are skills already (open-model.mjs island-switch). A smaller open model stands in for it when it is not here.",
-    code: [C + "open-model/kimi-model.ts", C + "open-model/model.ts", C + "open-model/net-skills.ts", C + "open-model/zip-translator.ts"] },
+    code: [C + "open-model/kimi-model.ts", C + "open-model/model.ts", C + "open-model/net-skills.ts", C + "open-model/grow-skill.ts", C + "open-model/zip-translator.ts"] },
   { name: "mesh", title: "OneBrain mesh", hears: "message", base: true, about: "The all-connected network that runs beside Kimi on every message, and that skills are grafted into.",
     code: [C + "onebrain.ts", C + "elastic-grad.ts", C + "quantum-pqc.ts", "models && skills/trainer.ts", "training/trainer/model.mjs"] },
   { name: "mind-reader", title: "Mind reader", hears: "own", about: "Watches which neurons fire and judges whether the network behaves like itself.", code: [C + "mind-reader.ts"],
