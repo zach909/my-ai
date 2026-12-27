@@ -45,7 +45,7 @@ export const THINK_ICONS = {
   // sending: an arrow leaving
   share: { frames: ['·  ', '·→ ', '· →', '·  '], ms: 170, verb: 'sharing a skill' },
   // growing a skill: a signal running along three neurons
-  skill: { frames: ['●─○─○', '○─●─○', '○─○─●', '○─●─○'], ms: 150, verb: 'growing a net skill' },
+  skill: { frames: ['Y···', '·N··', '··N·', '···Y'], ms: 150, verb: 'growing a net skill' },
   // Kimi's reply path as a network (net.txt): a signal passing through a small web of nodes
   net: { frames: ['●╶┬╴○', '○╶┼╴○', '○╶┴╴●', '○╶┼╴○'], ms: 140, verb: 'building Kimi\'s network' },
   // remembering: a note slotted into a row and kept
@@ -61,6 +61,8 @@ export const THINK_ICONS = {
   'translator-skills': { frames: ['a→□', 'a⇢□', 'b→□', 'b⇢□'], ms: 170, verb: 'teaching the translators' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },
+  'loop-neurons': { frames: ['yes··', '·no··', '··no·', '··yes'], ms: 130, verb: 'teaching the command neurons' },
+  loops: { frames: ['↻1 ·2', '·1 ↻2', '↺1 ·2', '·1 ↺2'], ms: 160, verb: 'going round the commands' },
   'feature-skills': { frames: ['◆─◇─◇', '◇─◆─◇', '◇─◇─◆', '◇─◆─◇'], ms: 130, verb: 'teaching the features' },
   'loop-skill': { frames: ['↻', '↺'], ms: 260, verb: 'teaching the loop skill' },
   meanings: { frames: ['◇', '◈', '◆', '◈'], ms: 160, verb: 'finding shared meanings' },
