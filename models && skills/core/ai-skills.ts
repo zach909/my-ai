@@ -238,6 +238,7 @@ export const AI_SKILLS: AiSkill[] = [
   { name: "echo-loop", title: "Echo loop", hears: "own", about: "Says back the byte it just saw.", code: ["training/echo/neuron-loop.mjs"] },
   { name: "sound-video", title: "Sound and video tasks", hears: "own", about: "Notes and tunes from sound, color and motion from video.", code: ["training/tasks/learn.mjs"] },
   { name: "key-finder", title: "Key finder", hears: "own", about: "The key of a piece of music, and what kind of sound a clip is.", code: ["training/knowledge/musicmodel.mjs", "training/knowledge/audio.mjs"] },
+  { name: "kos-apps", title: "KOS apps", hears: "own", about: "Draws an app's next screen from the last one and the key pressed, one network per app, with none of the app's code.", code: ["training/kos-apps/world.mjs"] },
 ];
 
 NetSearchEngine.scorerOn = () => aiSkillOn("net-search");

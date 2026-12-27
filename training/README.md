@@ -12,6 +12,7 @@ Everything that is only for training lives here, apart from the product code.
 | [`simulation/`](simulation/README.md) | A Minecraft-like physical world where AIs live together. Harm to another AI is punished, kindness is never punished, and the AIs build a society (farms, walls, courts, jail). Written from scratch with Node built-ins. |
 | [`physics/`](physics/README.md) | A blank flat plane with gravity and friction, and a four-legged creature that learns to walk to goal markers and turn. Plain physics, no rules about people. Its own solver, neural network and evolution-strategies learner; Node built-ins only. |
 | [`lab/`](lab/README.md) | A virtual laboratory where an AI investigates a world it cannot see into: five benches with hidden constants, noisy readings, a budget and a clock, datasheet safety ratings that break equipment if ignored, and a score for recovering the constants and predicting new cases. Scripted baselines included. Node built-ins only. |
+| [`kos-apps/`](kos-apps/README.md) | Turns an app into an AI: records a KOS app being used, teaches a small network to draw the next screen from the last one and the key, and examines it on sessions it never saw. The converted app runs with none of the app's code. `bun run train:kos`. |
 
 Run it:
 
