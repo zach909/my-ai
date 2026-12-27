@@ -30,6 +30,7 @@ test('a name is read out of the reply, and anything that is not one is refused',
     ['The name of this chat is: Fixing the printer', 'Fixing the printer'],
     ["Sam's birthday", "Sam's birthday"],
     ['I/O port errors', 'I/O port errors'],
+    ['sea-poem', 'Sea poem'], ['python_memory_csv', 'Python memory csv'], ['YouTube', 'YouTube'], ['Self-raising flour swap', 'Self-raising flour swap'],
   ]) assert.equal(T.readName(reply), name);
   for (const bad of [null, '', '...', "I'm sorry, I cannot do that", 'Sure, here is a name for you', 'New chat', 'You should let the dough rest for four to six hours at room temperature', 'x'.repeat(80)]) assert.equal(T.readName(bad), null, String(bad));
 });
@@ -73,7 +74,7 @@ test('the model is never shown a locked, hidden or several-people chat, to name 
   for (const id of ['c-lock', 'c-hide', 'c-people', 'c-lock2']) store.saveChat(id, words);
   store.saveChat('c-people', words, null, { on: true, side: 'me', people: [{ id: 'me', name: 'You', ai: 'none' }, { id: 'sam', name: 'Sam', ai: 'none' }] });
   store.lockChat('c-lock', 'tulip-42'); store.lockChat('c-lock2', 'tulip-42'); store.setHidden('c-hide', true);
-  const ask = asked('YES');
+  const ask = asked('same');
   await T.nameChats(store, ask, { now: later });
   assert.equal(await T.mergeAlikeChats(store, ask, { now: later }), null);
   assert.equal(ask.calls.length, 0);
@@ -91,8 +92,8 @@ test('chats about the same thing become one, and come apart again exactly as the
   store.saveChat('c-b', say('sourdough bread still dense after longer proofing', 'Check the starter.'));
   store.saveChat('c-trip', say('plan a weekend trip to the mountains', 'Two days.'));
   const [a, b] = [store.loadThread('c-a'), store.loadThread('c-b')];
-  assert.equal(await T.mergeAlikeChats(store, asked('YES')), null, 'not while they are recent');
-  const id = await T.mergeAlikeChats(store, asked('Yes.'), { now: later });
+  assert.equal(await T.mergeAlikeChats(store, asked('same')), null, 'not while they are recent');
+  const id = await T.mergeAlikeChats(store, asked('Same.'), { now: later });
   assert.ok(id);
   assert.deepEqual(store.listChats().map((c) => c.id).sort(), ['c-trip', id].sort());
   assert.deepEqual(texts(store.loadThread(id)), [...texts(a), ...texts(b)], 'oldest first, nothing lost');
@@ -104,7 +105,7 @@ test('chats about the same thing become one, and come apart again exactly as the
   assert.equal(keepApart, true);
   assert.deepEqual(back, a);
   assert.deepEqual(texts(store.loadThread(id)), ['it worked']);
-  const ask = asked('YES');
+  const ask = asked('same');
   assert.equal(await T.mergeAlikeChats(store, ask, { now: later }), null);
   assert.equal(ask.calls.length, 0, 'taken apart by a person: never merged by itself again');
   // By hand still works, and with nothing written since, taking it apart leaves only the originals.
@@ -116,13 +117,13 @@ test('chats about the same thing become one, and come apart again exactly as the
 test('a no is remembered; pinned chats and chats somebody named are left alone', inStore(async (store) => {
   store.saveChat('c-a', say('python script reads a csv file slowly', 'Use a buffer.'));
   store.saveChat('c-b', say('python script reads a csv file with wrong dates', 'Set the format.'));
-  const no = asked('NO, these are different');
+  const no = asked('different, not the same');
   assert.equal(await T.mergeAlikeChats(store, no, { now: later }), null);
   assert.equal(await T.mergeAlikeChats(store, no, { now: later }), null);
   assert.equal(no.calls.length, 1);
   store.saveChat('c-c', say('python script reads a csv file and stops', 'Look at the log.'));
   store.setPinned('c-a', true); store.renameChat('c-b', 'Dates');
-  assert.equal(await T.mergeAlikeChats(store, asked('YES'), { now: later }), null);
+  assert.equal(await T.mergeAlikeChats(store, asked('same'), { now: later }), null);
 }));
 
 test('merging into a merged chat adds to it; locking seals the originals too; export and import keep them', inStore(async (store, dir) => {
