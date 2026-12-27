@@ -30,6 +30,7 @@ const base = isBun ? path.join(ROOT, 'models && skills', 'core', 'open-model') :
 const ext = isBun ? '.ts' : '.js';
 if (!existsSync(path.join(base, `kimi-model${ext}`))) { console.error('Build first (node scripts/build-backend.mjs), or run this with bun.'); process.exit(1); }
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
+process.env.NEUROCLAW_OPEN_MODEL ??= 'kimi-best'; // Asked for by running this; in the app your own network answers unless Kimi is chosen.
 const { chosenModel } = await load('open-brain');
 const { isModelFolder } = await load('text-weights');
 const choice = chosenModel();
