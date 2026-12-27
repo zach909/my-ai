@@ -17,6 +17,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { ChatTurn, ToolCall } from '../../models && skills/core/open-model/chat-format.js';
 import { checkArgs, parseToolCalls, toolsPrompt } from './tool-protocol.js';
+import { stopSignal } from '../../models && skills/core/ai-lane.js';
 import { ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
 import { cleanTurns, contextBudget, contextCleanOn, reportLine } from './context-cleaner.js';
 import { redactSecrets } from './passwords.js';
@@ -290,6 +291,9 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   log.add('start', { prompt: o.prompt.slice(0, 4000), tools: offered.map(t => t.name), deferred: deferred.map(t => t.name), maxSteps, maxMs });
   const done = (r: LoopResult): LoopResult => { log.add('end', { stoppedBy: r.stoppedBy, text: r.text.slice(0, 4000), steps: r.steps.length, ms: Date.now() - started }); return r; };
 
+  /** The caller ended it, or the person typed /stop (core/chat-stop.ts). */
+  const stopAsked = (): boolean => o.shouldStop?.() === true || stopSignal()?.aborted === true;
+
   /** One model call, tried again (backing off) when it throws: a busy engine or a dropped worker is often gone a moment later. */
   const ask = async (withTools = true): Promise<string> => {
     for (let attempt = 0; ; attempt++) {
@@ -299,7 +303,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       try { return await o.model(turns, { maxTokens, commands, ...(left === undefined ? {} : { deadlineMs: left }) }); }
       catch (e) {
         log.add('model-error', { attempt, error: (e as Error).message });
-        if (attempt >= retries || o.shouldStop?.() || (maxMs > 0 && Date.now() - started > maxMs)) throw e;
+        if (attempt >= retries || stopAsked() || (maxMs > 0 && Date.now() - started > maxMs)) throw e;
         await sleep(retryMs * 2 ** attempt);
       }
     }
@@ -357,7 +361,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   };
 
   for (let step = 1; ; step++) {
-    if (o.shouldStop?.()) return done({ text: 'Stopped.', steps, stoppedBy: 'stopped', todos: o.ctx.todos });
+    if (stopAsked()) return done({ text: 'Stopped.', steps, stoppedBy: 'stopped', todos: o.ctx.todos });
     let reply: string;
     try {
       o.onEvent?.({ type: 'model', step });

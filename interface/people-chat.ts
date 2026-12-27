@@ -101,6 +101,7 @@ export const PEOPLE_HTML = `
  *   on(), side()            whether sending only adds to the chat, and whose side you are on
  *   from()                  the `from` of a message typed now; role() its role ('assistant' on an AI's side)
  *   readGo(text)            null when it is not /go; { ais: [person] } or { error }
+ *   readStop(text)          whether it is /stop
  *   made(entry)             a message typed here from somebody else's side
  *   dress(div, entry)       puts the name on a message and the message on its side
  */
@@ -146,6 +147,7 @@ window.ncPeople = (function () {
     if (p) return { ais: [p] };
     return { error: 'No AI here is called that. Type /go, /go all, or /go and one of: ' + ais.map(function (q) { return q.name; }).join(', ') };
   }
+  function readStop(text) { return /^\\/stop$/i.test(String(text).trim()); }
   function dress(div, entry) {
     var show = on() || made(entry);
     var by = div.querySelector(':scope > .ncp-by');
@@ -193,7 +195,7 @@ window.ncPeople = (function () {
     var you = s.id === '${ME}' && s.name === 'You';
     var next = aisOf(s)[0];
     $('ncp-hint').textContent = (you ? 'You are on your own side.' : 'You are ' + s.name + '. Swipe back to be yourself.')
-      + ' Sending only adds to the chat. ' + (next ? '/go makes ' + next.name + ' write.' : 'There is no AI here for /go.');
+      + ' Sending only adds to the chat. ' + (next ? '/go makes ' + next.name + ' write, /stop ends it.' : 'There is no AI here for /go.');
     api.hint(!on() ? null : you ? 'Type a message, or /go' : 'Write as ' + s.name + ', or /go');
     api.relook();
   }
@@ -346,6 +348,7 @@ window.ncPeople = (function () {
     from: function () { return { id: side().id, name: side().name, hand: true }; },
     role: function () { return side().ai === 'none' ? 'user' : 'assistant'; },
     readGo: readGo,
+    readStop: readStop,
     made: made,
     dress: dress
   };
