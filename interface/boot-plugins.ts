@@ -251,9 +251,9 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
       description: 'Gets the open model ready in the background.',
       order: 120,
       start: async () => {
-        // The open model (core/open-model/open-brain.ts): load it, downloading and converting the weights
+        // The open model (core/open-model/open-brain.ts), only when it was chosen (Settings > General > AI model): load it, downloading and converting the weights
         // the first time, in the background. Chat answers through the mesh until it is ready.
-        // NEUROCLAW_OPEN_MODEL=off turns it off; NEUROCLAW_OPEN_MODEL_DOWNLOAD=0 never downloads by itself.
+        // NEUROCLAW_OPEN_MODEL_DOWNLOAD=0 never downloads by itself.
         if (!process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
           void openBrain().prepare({ log: (line) => console.log(`[open model] ${line}`) });
         }

@@ -36,13 +36,23 @@ give is that neither waits for the other to finish.
 
 ## Who says yes or no
 
-**On Kimi** (`core/open-model/loop-neurons.ts`). Kimi reads the job, what the loop did and the document around its cursor.
-Its state a third of the way up goes to 14 neurons, one a command. They hold each other down, so at most one says yes. When
-the command needs words, Kimi writes them through the gate. Without taught neurons, or with "Command neurons" switched off
-on the Skills page, Kimi writes the whole command itself.
+**On your own network** (`core/loop-net.ts`), the default since "use only your own network" (December 27, 2026). No Kimi and
+no tokens: the raw bytes of the job, of what the loop did and of the line it is on go in. Two small meshes read them, one from
+the front and one from the back. There is a neuron for each command and one more for "unsure". They hold each other down, so
+at most one says yes. The network does not make words up: for a command that needs words, two neurons point at where they
+begin and end in the job, and those bytes are copied. When "unsure" wins, when none says yes, or when a command could not be
+done, the loop stops.
 
-Teach them on your own copy: `bun scripts/open-model.mjs loop-neurons`. The lessons are made by code
-(`loop-neurons-data.ts`); the weights are saved as text in `net-skills/loops/neurons.txt` and are not in the repository.
+It has 141,000 weights, kept as text in `core/loop-net.txt`. A step takes about 10 ms. Its lessons are made by code from this
+repository's wiki (`core/loop-net-lessons.ts`). Teach it further with `bun scripts/loop-net.mjs teach --minutes 30`, score it
+with `bun scripts/loop-net.mjs measure`.
+
+**On Kimi** (`core/open-model/loop-neurons.ts`), when Kimi is chosen in Settings. Kimi reads the job, what the loop did and the
+document around its cursor, and its own answer is begun with the loop's seed. Its state at that point goes to 14 neurons, one a
+command, which start as Kimi's own word weights for that command. When the command needs words, Kimi writes them through the
+gate. Without taught neurons, or with "Command neurons" switched off on the Skills page, Kimi writes the whole command itself.
+Teach them on your own copy: `bun scripts/open-model.mjs loop-neurons`; the weights are saved in `net-skills/loops/neurons.txt`
+and are not in the repository.
 
 **On the mesh** (`plugins/command-neurons.ts`, `meshBrain` in `core/command-loop.ts`). Each of the 14 commands and each of the
 agent's 14 built-in commands has a neuron, and one pair hears what came back. A zip loop's seed is its lane (`zip2` is the
@@ -52,15 +62,48 @@ that fires by itself is held for approval in Settings > Safety.
 
 ## Using it
 
-- In chat, with the agent tools on: the AI has the tool `work_in_places`, with a file and 1 to 6 jobs. It asks the same
-  permissions as reading and editing a file, writes the file once at the end, and undo puts it back.
-- In a terminal: `bun scripts/open-model.mjs loops list.txt "Delete the line about milk." "Add \"salt\" at the end."`
+With `NEUROCLAW_COMMAND_LOOPS=on`:
 
-## Results on the real Kimi
+- In chat, on your own network: `In list.txt: delete the milk line; add "buy bread" at the end`. Each job, one on a line or
+  parted by `;`, gets a loop and a seed of its own. The file is looked for in the workspace. You are asked once before it is
+  written, and undo puts it back.
+- With Kimi and the agent tools on, Kimi has the tool `work_in_places`, with a file and 1 to 6 jobs. Same permissions.
+- In a terminal, without the switch: `bun scripts/loop-net.mjs list.txt "Delete the line about milk." "Add \"salt\" at the end."`,
+  or `bun scripts/open-model.mjs loops ...` for Kimi.
 
-Being measured; nothing here is claimed yet.
+## Results
+
+Measured December 27, 2026. A job is right when the whole document, what was said and, for moves, the cursor end up exactly
+as they should.
+
+**Your own network**, whole jobs from start to end:
+
+| | right |
+|---|---|
+| wordings it was taught, documents and words it never saw | 987 of 1000 (3 more stopped unsure, 10 did something else) |
+| wordings it was never taught (`Erase`, `Append`, `Climb` ...) | 9 of 91 (80 more stopped unsure, 2 did something else) |
+
+So it does not guess what a word means that no lesson has: it stops. More wordings are added in `core/loop-net-lessons.ts`. A
+first network, taught on fewer wordings and without the "unsure" neuron, got 11 of the 91 and did something wrong in most of the
+others. Taught for 40 minutes on 4 cores, about a million lessons.
+
+It knows only what its lessons say: small jobs in one text file, in English. It does not hold a conversation.
+
+**Neurons on the real Kimi** (Moonlight 16B), single moments of jobs with wordings and documents never taught:
+
+| | the right neuron first | a wrong yes |
+|---|---|---|
+| Kimi's state a third of the way up, 324 lessons | 126 of 292 | 39 with longer teaching |
+| Kimi's state where it is about to write, not taught | 11 of 26 | 8 |
+| the same, taught on 112 lessons | 21 of 26 | 2 |
+
+The last two rows are from the first 26 moments only: the reading was stopped there when Kimi was switched off as the default.
+So they are a rough guide. They also cannot be set beside the table above, which counts whole jobs of several moments. Letting
+Kimi write every command itself was not measured on whole jobs.
 
 ## Where things are
 
-`core/command-loop.ts` (ring, seeds, document, loops), `core/open-model/loop-neurons.ts` and `loop-neurons-data.ts`,
-`interface/workbench/loop-tools.ts`, `plugins/command-neurons.ts`. Tests: `test/platform/command-loop.test.mjs`.
+`core/command-loop.ts` (ring, seeds, document, loops), `core/loop-net.ts`, `loop-net-lessons.ts` and `loop-net-kernel.ts` (your
+own network, its lessons, quicker sums for teaching), `scripts/loop-net.mjs`, `core/open-model/loop-neurons.ts` and `loop-neurons-data.ts`,
+`interface/workbench/loop-tools.ts`, `plugins/command-neurons.ts`. Tests: `test/platform/command-loop.test.mjs`,
+`test/platform/loop-net.test.mjs`.

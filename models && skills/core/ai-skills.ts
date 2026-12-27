@@ -209,13 +209,14 @@ const BY_HAND = "Runs only from its own command.";
 
 export const AI_SKILLS: AiSkill[] = [
   { name: "kimi", title: "Kimi", hears: "message", base: true, about: "The model that writes the replies. Its own islands are skills already (open-model.mjs island-switch). A smaller open model stands in for it when it is not here.",
-    code: [C + "open-model/kimi-model.ts", C + "open-model/model.ts", C + "open-model/net-skills.ts", C + "open-model/zip-translator.ts"] },
+    code: [C + "open-model/kimi-model.ts", C + "open-model/model.ts", C + "open-model/net-skills.ts", C + "open-model/grow-skill.ts", C + "open-model/zip-translator.ts"] },
   { name: "mesh", title: "OneBrain mesh", hears: "message", base: true, about: "The all-connected network that runs beside Kimi on every message, and that skills are grafted into.",
     code: [C + "onebrain.ts", C + "elastic-grad.ts", C + "quantum-pqc.ts", "models && skills/trainer.ts", "training/trainer/model.mjs"] },
   { name: "mind-reader", title: "Mind reader", hears: "own", about: "Watches which neurons fire and judges whether the network behaves like itself.", code: [C + "mind-reader.ts"],
     locked: "It guards the AI, so it cannot be switched off here and its verdict never goes to the AI it watches." },
   { name: "features", title: "Feature picker", hears: "message", flag: "NEUROCLAW_FEATURE_SKILLS", about: "Which tools a request needs. Neurons on Kimi's own state.", code: [C + "open-model/feature-skills.ts"], off: "Every tool is offered." },
   { name: "command-loop", title: "Command neurons", hears: "own", flag: "NEUROCLAW_COMMAND_LOOPS", about: "Yes or no at each command of a loop that works in a document. Neurons on Kimi's own state.", code: [C + "open-model/loop-neurons.ts"], off: "Kimi writes each command itself." },
+  { name: "loop-net", title: "Own command neurons", hears: "own", flag: "NEUROCLAW_COMMAND_LOOPS", about: "Yes or no at each command of a loop that works in a document, from the raw bytes, without Kimi.", code: [C + "loop-net.ts", C + "loop-net-lessons.ts"], off: "Jobs in a file need Kimi." },
   { name: "loop", title: "Reply loop", hears: "own", flag: "NEUROCLAW_LOOP_SKILL", about: "When a reply is finished. Neurons on Kimi's own state.", code: [C + "open-model/loop-skill.ts"], off: "Kimi's own end mark stops the reply." },
   { name: "research", title: "Research", hears: "message", flag: "NEUROCLAW_RESEARCH_SKILL", about: "Whether a question needs looking up. A neuron on Kimi's own state.", code: [C + "open-model/research-skill.ts"], off: "Kimi answers without looking things up." },
   { name: "forever", title: "Forever guesser", hears: "message", flag: "NEUROCLAW_FOREVER_GUESS", about: "Whether a shell command ends by itself or keeps running.", code: [C + "forever-guess.ts"], off: "Only its rules and past runs guess.",

@@ -33,7 +33,10 @@ import type { MultiDesktopManager } from "./multi-desktop.js";
 import type { Speaker } from "../models && skills/core/neuro-lang.js";
 import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
 import { answerWithAppPlugin, editWithAppPlugins } from "./workbench/app-plugins.js";
-import { agentToolsOn } from "./workbench/agent-executor.js";
+import { agentToolsOn, contextFor } from "./workbench/agent-executor.js";
+import { sharedWorkbenchService } from "./workbench/service.js";
+import { commandLoopsOn } from "../models && skills/core/command-loop.js";
+import { aiSkillOn } from "../models && skills/core/ai-skill-switch.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { selfKnowledge } from "../models && skills/core/open-model/self-knowledge.js";
 import { sharedToolZip } from "../models && skills/core/tool-zip.js";
@@ -154,6 +157,18 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       async run(turn) {
         turn.state.thorns = await host.llm.thinkAbout(turn.state.request);
         host.emit("thought", turn.state.thorns);
+      },
+    },
+    {
+      id: "runner.file-jobs", name: "Jobs in a file", order: 25,
+      description: "Without Kimi, NEUROCLAW_COMMAND_LOOPS=on: \"In list.txt: delete the milk line; add salt\" is done by NeuroClaw's own network, one command loop a job.",
+      async run(turn) {
+        const s = turn.state, wb = commandLoopsOn() && !openBrain().ready && aiSkillOn("loop-net") ? sharedWorkbenchService().get() : null;
+        if (!wb || s.parts) return;
+        const { ownFileJobs } = await import("./workbench/loop-tools.js");
+        const agent = "build", call = { agent: { name: agent }, runTool: (req: Parameters<typeof wb.runTool>[0], fn: () => Promise<string>) => wb.runTool({ ...req, agent }, fn), subagents: async () => [] };
+        const answer = await ownFileJobs(s.request, contextFor(call as unknown as Parameters<typeof contextFor>[0], wb, wb.root));
+        if (answer !== null) turn.answer = answer;
       },
     },
     {

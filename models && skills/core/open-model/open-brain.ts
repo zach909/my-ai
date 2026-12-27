@@ -23,8 +23,9 @@
  * answers the way it always did.
  *
  * Settings (environment):
- *   NEUROCLAW_OPEN_MODEL           off | kimi-best (default: the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
+ *   NEUROCLAW_OPEN_MODEL           off (default: only NeuroClaw's own network answers; Settings > General > AI model changes it) | kimi-best (the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
  *   NEUROCLAW_OPEN_MODEL_DOWNLOAD  0 = never download by itself (use the fetch command)
+ *   NEUROCLAW_HARDWARE             cpu=,gpu=,ram=,native=: what of this computer the AI uses, in one place (../hardware-flags.ts)
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
  *   NEUROCLAW_REPLY_TIMEOUT_MS     longest a reply may take, counted from when the person asked (default 5 minutes)
  *   NEUROCLAW_MODEL_STORE          auto | ssd | ram: where the model is downloaded to (Settings > AI model)
@@ -34,6 +35,7 @@ import { readAiSkills } from "../ai-skills.js";
 import { connectedAiSkills, type ConnectResult } from "./ai-connect.js";
 import { currentAi, personWaitedMs, personWaiting, stopSignal } from "../ai-lane.js";
 import { configFile } from "../../../interface/platform/app-paths.js";
+import { modelThreads } from "../hardware-flags.js";
 import { MAX_BATCH } from "./batch-decode.js";
 import { RAM_DISK, inRam } from "./island-loader.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, createWriteStream, writeFileSync } from "node:fs";
@@ -171,11 +173,19 @@ export function kimiDownloaded(): boolean {
 }
 
 /**
- * The configured model: null when turned off. With nothing configured, Kimi
- * is the AI once its weights are downloaded; before that, the small model.
+ * Who answers when NEUROCLAW_OPEN_MODEL says nothing (Zach, Dec 27: "Use only your own network", so no tokens anywhere):
+ * NeuroClaw's own network, unless Kimi was chosen in Settings > General > AI model.
  */
+export function chosenBrain(): "own" | "kimi" {
+  try {
+    const s = JSON.parse(readFileSync(configFile("settings.json").read, "utf8")) as { model?: { brain?: unknown } };
+    return s.model?.brain === "kimi" ? "kimi" : "own";
+  } catch { return "own"; }
+}
+
+/** The configured open model: null when only NeuroClaw's own network answers (the default). */
 export function chosenModel(): { id: string; dir: string; entry: CatalogEntry | null } | null {
-  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiLinearReady() ? KIMI_LINEAR : smallKimiReady() ? SMALL_KIMI : kimiDownloaded() && KIMI_RUNS ? KIMI_ID : KIMI_BEST)).trim();
+  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (chosenBrain() === "own" ? "off" : kimiDownloaded() && KIMI_RUNS ? KIMI_ID : KIMI_BEST)).trim();
   if (/^(off|0|false|no|none|mesh)$/i.test(raw)) return null;
   if (/^kimi-?best$/i.test(raw) || raw === "") return bestKimiChoice();
   if (/^(moonlight|small-?kimi)/i.test(raw)) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
@@ -407,7 +417,7 @@ export class OpenBrain {
     }
     this.choice = choice;
     this.status = !choice
-      ? { state: "off", model: null, detail: "turned off (NEUROCLAW_OPEN_MODEL=off)" }
+      ? { state: "off", model: null, detail: "only NeuroClaw's own network answers (Settings > General > AI model)" }
       : { state: "missing", model: choice.id, detail: isModelFolder(choice.dir) ? "weights on disk, not loaded yet" : "weights not downloaded yet" };
   }
 
@@ -510,7 +520,7 @@ export class OpenBrain {
         }
         this.status = { state: "loading", model: choice.id, detail: "loading the weights" };
         log(this.status.detail);
-        const threads = Number(process.env.NEUROCLAW_OPEN_MODEL_THREADS) || undefined;
+        const threads = modelThreads();
         const maxContext = Number(process.env.NEUROCLAW_OPEN_MODEL_CONTEXT) || undefined;
         const info = await this.call<Record<string, unknown>>({ type: "load", dir: choice.dir, threads, maxContext });
         this.status = { state: "ready", model: choice.id, detail: "ready", info };
