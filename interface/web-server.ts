@@ -950,10 +950,14 @@ export class WebServer {
    * One question to the open model alone: no mesh, no plugin, no tool, no memory. Null when it is not loaded, so
    * nothing is ever named by anything less.
    */
-  readonly askForTidy: AskModel = async (system, question, maxTokens) => {
+  readonly askForTidy: AskModel = async (system, question, maxTokens, examples = []) => {
     const brain = openBrain();
     if (!brain.ready) return null;
-    const run = await brain.chat([{ role: 'system', content: system }, { role: 'user', content: question }], { maxTokens, temperature: 0, incognito: true, deadlineMs: 10 * 60_000 });
+    const run = await brain.chat([
+      { role: 'system', content: system },
+      ...examples.flatMap(e => [{ role: 'user' as const, content: e.question }, { role: 'assistant' as const, content: e.answer }]),
+      { role: 'user', content: question },
+    ], { maxTokens, temperature: 0, incognito: true, deadlineMs: 10 * 60_000 });
     return cleanAppLines(run.text);
   };
 
