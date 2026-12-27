@@ -547,6 +547,14 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'reality',
+    what: 'The mapper\'s map of every galaxy down to every particle: the chat commands, the page and its shared wiki pages.',
+    off: 'plugin registry: /api/plugins (the commands); reality-routes in /api/plugin-host (the page)',
+    files: [
+      'models && skills/core/reality.ts', 'plugins/reality.ts', 'interface/reality-page.ts',
+    ],
+  },
+  {
     id: 'python-brain',
     what: 'The Python mesh and its tests.',
     files: [

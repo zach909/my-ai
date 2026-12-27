@@ -457,6 +457,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/commons', 'Commons', 'Points, leaderboard, projects and the hive.'],
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
+      ['/reality', 'Reality', 'A map of every galaxy down to every particle, that you can run.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
       ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
     ];

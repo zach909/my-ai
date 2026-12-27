@@ -241,6 +241,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/wiki-security.test.ts')],
   },
   {
+    id: 'reality', title: 'Reality', description: 'The mapper\'s map of every galaxy down to every particle. Any place can be simulated; each run that passes its check makes the next one harder, and when a level is too big fewer dots stand in for the rest. How far a place has got can go on the shared wiki. Needs Python 3.',
+    implementation: ['atlas/reality.py', 'models && skills/core/reality.ts', 'plugins/reality.ts', 'interface/route-plugins/reality.ts', 'interface/reality-page.ts'],
+    routes: ['GET /reality', 'GET /api/reality', 'GET /api/reality/places', 'POST /api/reality/run', 'POST /api/reality/share'],
+    needs: ENGINE, tests: [n('test/platform/reality.test.mjs')],
+  },
+  {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
     implementation: ['plugins/searxng.ts', 'plugins/research.ts'],
     routes: [],
