@@ -26,6 +26,9 @@ started runs to its end, but no new one follows.
 An AI answers as itself, knows who everybody is and whose AI it is, and reads the whole chat, attached text files
 included. "Answer in" still limits its time. The other dials only shape ordinary replies, so they are hidden.
 
+You can keep writing, and change sides, while an AI writes. Its answer goes above what you added meanwhile, the next AI
+reads it all, and a `/go` sent meanwhile runs after it.
+
 Press **People** again for an ordinary chat, where the AI answers what you send. The people are kept.
 
 ## What is different about such a chat
