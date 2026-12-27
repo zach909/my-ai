@@ -27,7 +27,7 @@ export const REALITY_PAGE = String.raw`<!DOCTYPE html>
   .two { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
   @media (min-width:900px) { .two { grid-template-columns:minmax(0,3fr) minmax(0,2fr); } }
   .card { padding:20px; min-width:0; }
-  .view.nc-glass { position:relative; padding:0; background:#0b0b0b; backdrop-filter:none; -webkit-backdrop-filter:none; overflow:hidden; aspect-ratio:1/1; max-height:640px; width:100%; }
+  .view.nc-glass { position:relative; padding:0; overflow:hidden; aspect-ratio:1/1; max-height:640px; width:100%; }
   @media (min-width:900px) { .view { aspect-ratio:auto; height:100%; min-height:460px; } }
   canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:pan-y; cursor:grab; }
   .hint { position:absolute; inset:0; display:grid; place-items:center; text-align:center; padding:30px; pointer-events:none; }

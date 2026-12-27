@@ -29,6 +29,8 @@ const TOP = 400;
 const LOOK_MS = 20_000;
 const RUN_MS = 180_000;
 const SHARED_MS = 60_000;
+/** How long a run waits for the shared wiki before it goes on with what it already knows. */
+const ASK_MS = 5_000;
 
 export interface SharedPlace { path: string; page: string; title: string; level: number }
 export interface RealityRun { path: string; place: string; level: number; top: number; passed: boolean; similar: boolean; best: number; next: number; say: string; [k: string]: unknown }
@@ -97,7 +99,12 @@ export async function sharedPlaces(ask = true): Promise<SharedPlace[]> {
   return [...here, ...remote.places.filter(p => !names.has(p.page))].sort((a, b) => b.level - a.level || a.title.localeCompare(b.title));
 }
 
-const sharedLevel = async (address: string): Promise<number> => (await sharedPlaces(false)).find(p => p.path === address)?.level ?? 0;
+/** The furthest level anyone shared for a place. A slow or missing connection does not hold a run up. */
+async function sharedLevel(address: string): Promise<number> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<SharedPlace[]>((done, fail) => { timer = setTimeout(() => sharedPlaces(false).then(done, fail), ASK_MS); });
+  try { return (await Promise.race([sharedPlaces(), late])).find(p => p.path === address)?.level ?? 0; } finally { clearTimeout(timer); }
+}
 
 let running = false;
 

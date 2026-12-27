@@ -1,7 +1,8 @@
 /** The map of reality in the running app: the page, its API, the chat commands and the shared wiki pages. The physics is tested in tests/atlas/test_reality.py. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { api, browserSkip, dist, removeDir, startServer, tempDir } from './helpers.mjs';
 import { Browser } from './browser.mjs';
@@ -43,6 +44,22 @@ test('a run carries on from a page that is further, and does not replace it', as
   assert.equal((await post('/api/wiki', { name: 'reality-galaxy-0-star-0', title: 'Reality: Sun', content })).status, 201);
   assert.match((await post('/api/reality/share', { path: 'sun' })).json.say, /already further, at level 9/);
   assert.equal((await post('/api/reality/run', { path: 'sun', power: 'quick' })).json.level, 10);
+});
+
+test('the very first run of a fresh start already carries on from what other computers shared', async () => {
+  const there = tempDir('nc-reality-wiki-'), here = tempDir('nc-reality-clone-');
+  try {
+    const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' });
+    const { DEFAULT_STORE_BRANCH } = await import(dist('models && skills/core/store-sync.js'));
+    git(there, 'init', '-q', '-b', DEFAULT_STORE_BRANCH);
+    mkdirSync(path.join(there, 'store/wiki'), { recursive: true });
+    writeFileSync(path.join(there, 'store/wiki/reality-galaxy-0-star-0.md'), readFileSync(path.join(srv.cwd, 'store', 'wiki', 'reality-galaxy-0-star-0.md')));
+    git(there, 'add', '-A'); git(there, 'commit', '-q', '-m', 'pages');
+    git(here, 'init', '-q'); git(here, 'remote', 'add', 'origin', there);
+    const script = `const { run } = await import(${JSON.stringify(dist('models && skills/core/reality.js'))}); console.log('level=' + (await run('sun', 'quick')).level); process.exit(0);`;
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: here, encoding: 'utf8', env: { ...process.env, NEUROCLAW_ATLAS_HOME: path.join(here, 'atlas-home') } });
+    assert.match(out, /level=10/);
+  } finally { removeDir(there); removeDir(here); }
 });
 
 test('two runs at once are refused, and so is a made-up power', async () => {
