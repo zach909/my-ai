@@ -334,6 +334,16 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
   };
 }
 
+/** NeuroClaw's name and icon in the dock and the app menu, for a copy no package installed (scripts/desktop-entry.mjs). */
+async function nameInDock(home) {
+  try {
+    const { syncDesktopEntry } = await import(pathToFileURL(path.join(HERE, 'desktop-entry.mjs')).href);
+    const { renderIconPng } = await import(pathToFileURL(path.join(home, 'dist', 'interface', 'platform', 'icon.js')).href);
+    const appHome = process.env.NEUROCLAW_APP_HOME ? path.resolve(process.env.NEUROCLAW_APP_HOME) : null;
+    syncDesktopEntry({ node: process.execPath, launcher: fileURLToPath(import.meta.url), appHome, renderIcon: renderIconPng, log });
+  } catch (e) { log(`app menu entry: not available (${e.message})`); }
+}
+
 /** The app window: the engine on a pipe, the window as a native program, this process in between. */
 async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = windowShape([]) }) {
   const T = await import(pathToFileURL(path.join(home, 'dist', 'interface', 'platform', 'embedded-transport.js')).href);
@@ -362,6 +372,8 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     if (!exe && TERMINAL_FALLBACK) { log('No window program for this system: using the terminal interface instead (no browser).'); return 'terminal'; }
     if (!exe && process.platform === 'win32') { log('No native window for Windows yet: opening the app in Edge or Chrome\'s app window over the loopback server.'); return 'legacy'; }
     if (!exe) return fatalWindow('This copy of NeuroClaw has no window program for this system, so it cannot open its window.', logFile);
+    // Before the window opens, so the dock knows its name and icon from the first moment.
+    if (process.platform === 'linux') await nameInDock(home);
     host = spawn(exe, shape.hostArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: false });
     host.on('error', (e) => { if (!TERMINAL_FALLBACK) fatalWindow(`The window could not be started: ${e.message}`, logFile); });
     hostIn = host.stdin; hostOut = host.stdout;

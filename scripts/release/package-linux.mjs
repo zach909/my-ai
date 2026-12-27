@@ -18,9 +18,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, readd
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_ID, APP_NAME, APP_SUMMARY, APP_URL, DEB_ARCH, artifactName, copyTree, desktopEntry, metainfo, normalizeModes, writeFile } from './packaging.mjs';
+import { ICON_SIZES } from '../desktop-entry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ICON_SIZES = [48, 128, 256, 512];
 
 function dirSizeKb(dir) {
   let n = 0;

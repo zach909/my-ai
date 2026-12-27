@@ -91,7 +91,7 @@ export async function handlePlatformRoutes(ctx: PlatformRouteContext): Promise<b
       }
       case '/app-icon-192.png':
       case '/app-icon-512.png': {
-        const png = renderIconPng(pathname.includes('192') ? 192 : 512);
+        const png = renderIconPng(pathname.includes('192') ? 192 : 512, /[?&]maskable=1(&|$)/.test(req.url ?? ''));
         res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length, 'Cache-Control': 'public, max-age=86400' });
         res.end(head ? undefined : png);
         return true;
