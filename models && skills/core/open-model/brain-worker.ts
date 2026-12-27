@@ -42,6 +42,8 @@ import { applyReplyEdits, liveEditOn, EDIT_RULES } from "../live-unzip.js";
 
 /** With NEUROCLAW_LIVE_EDIT=on the AI may change what it already wrote (live-unzip.ts LiveReply); the reply sent has its edits made. */
 const finish = (text: string): string => (liveEditOn() ? applyReplyEdits(cleanReply(text)) : cleanReply(text));
+/** The same for the words of a reply in command code. */
+const edited = (text: string): string => (liveEditOn() ? applyReplyEdits(text) : text).trim();
 const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
   if (!liveEditOn()) return turns;
   const i = turns.findIndex((t) => t.role === "system");
@@ -294,7 +296,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   if (commandIoOn()) {
     const { commands, ...rest } = o as typeof o & { commands?: string[] };
     const say = sayStream((text) => parentPort!.postMessage({ type: "text", id, text }));
-    const result = model.generate(commandIds(remember ? withMemory(turnsIn, options.asked) : turnsIn), {
+    const result = model.generate(commandIds(withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn)), {
       ...rest,
       maxTokens: inPieces(o.maxTokens ?? 512),
       gated: gated([SAY, ...(commands ?? [])]),
@@ -304,7 +306,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
       deadlineAt: limitFor(id),
     });
     const program = readProgram(result.text);
-    const reply = program.text.trim();
+    const reply = edited(program.text);
     held = remember && reply && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
     parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply, source: result.text, calls: program.calls, cut: program.cut } });
     if (remember) rememberAfterChat(turnsIn, reply);
@@ -389,7 +391,7 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
     const turns = withEditRules(mine);
     const names = [SAY, ...(o.commands ?? [])];
     delete o.commands;
-    prompts.push(code ? commandIds(mine) : m.chatIds ? m.chatIds.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think }));
+    prompts.push(code ? commandIds(turns) : m.chatIds ? m.chatIds.call(model, flattenToolTurns(turns)) : chatIds(model.pieces, turns, { think: o.think }));
     const deadline = o.deadline;
     delete o.deadline;
     delete o.think;
@@ -404,7 +406,7 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
   const results = m.generateMany(prompts, opts);
   results.forEach((r, i) => {
     const program = code ? readProgram(r.text) : null;
-    const text = program ? program.text.trim() : finish(r.text);
+    const text = program ? edited(program.text) : finish(r.text);
     parentPort!.postMessage({ type: "done", id: items[i].id, result: { ...r, text, ...(program ? { source: r.text, calls: program.calls, cut: program.cut } : {}), together: items.length } });
     if (remember[i]) rememberAfterChat(items[i].turns, text);
   });

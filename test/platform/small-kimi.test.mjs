@@ -1214,6 +1214,17 @@ test('the app\'s own path with NEUROCLAW_COMMAND_IO=on: the reply, the words sho
       for (const k of ['NEUROCLAW_COMMAND_IO', 'NEUROCLAW_KIMI_BYTES', 'NEUROCLAW_PARALLEL_AI', 'NEUROCLAW_SHARED_SKILLS']) delete process.env[k];
     }
   }
+  // With live edits on, how to edit is part of what it reads, in command code too.
+  const read = {};
+  for (const live of ['off', 'on']) {
+    process.env.NEUROCLAW_LIVE_EDIT = live; process.env.NEUROCLAW_SHARED_SKILLS = 'off';
+    const brain = new OpenBrain();
+    try {
+      assert.ok(await brain.prepare({ allowDownload: false }));
+      read[live] = (await brain.chat(turns, { maxTokens: 6, temperature: 0 })).promptTokens;
+    } finally { await brain.close(); delete process.env.NEUROCLAW_LIVE_EDIT; delete process.env.NEUROCLAW_SHARED_SKILLS; }
+  }
+  assert.ok(read.on > read.off + 50, `${read.off} pieces without, ${read.on} with`);
   if (saved === undefined) delete process.env.CORONA_DATA_DIR; else process.env.CORONA_DATA_DIR = saved;
 });
 

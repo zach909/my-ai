@@ -179,6 +179,16 @@ test('the tool loop in command code: commands are listed as they are written, ru
   assert.deepEqual(parseToolCalls(C.forToolLoop('Look.', [{ name: 'say', arguments: { text: 'Look.' } }, { name: 'read_file', arguments: { path: 'a' } }]), ['read_file']), { text: 'Look.', calls: [{ name: 'read_file', arguments: { path: 'a' } }], broken: [] });
 });
 
+test('no tool can be made under the names the AI and the person speak with', async () => {
+  const { checkToolSpec } = await import(dist('interface/workbench/extensions.js'));
+  const { LEARN_NAME } = await import(dist('interface/workbench/self-learn.js'));
+  for (const name of ['say', 'hear']) {
+    assert.throws(() => checkToolSpec({ name, description: 'Says a thing aloud.' }), /not say or hear/);
+    assert.equal(LEARN_NAME.test(name), false);
+  }
+  for (const name of ['say_aloud', 'hearing', 'essay']) assert.ok(LEARN_NAME.test(name), name);
+});
+
 test('on unless switched off or another way of writing was chosen; single bytes only together with command code', () => {
   assert.equal(C.commandIoOn({}), true);
   assert.equal(C.commandIoOn({ NEUROCLAW_COMMAND_IO: 'off' }), false);
