@@ -49,12 +49,15 @@ and the permissions each OS prompts for.
 | Agent tool harness | yes | yes | yes | yes | yes | yes |
 | Wake hooks | yes | yes | yes | yes | yes | yes |
 | Forever guesser for commands | yes | yes | yes | yes | yes | yes |
+| Runtime and file commands | yes | yes | yes | yes | yes | yes |
+| Command loops with a seed | yes | yes | yes | yes | yes | yes |
 | Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Sandbox and self-learning plugins, skills and net skills | yes | yes | yes | yes | yes | yes |
 | Text chat basics | yes | yes | yes | yes | yes | yes |
+| Send while the AI works | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
 | Auto route (effort, where to answer, how much network) | yes | yes | yes | yes | yes | yes |
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
@@ -62,6 +65,7 @@ and the permissions each OS prompts for.
 | Chat history | yes | yes | yes | yes | yes | yes |
 | Split one chat between several agents | yes | yes | yes | yes | yes | yes |
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
+| Several people in one chat | yes | yes | yes | yes | yes | yes |
 | Memory | yes | yes | yes | yes | yes | yes |
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |
@@ -77,6 +81,7 @@ and the permissions each OS prompts for.
 | Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
 | Reality | yes | yes | yes | yes | yes | yes |
+| Databases | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
 | Computer access | yes | yes | yes | no | partly | partly |
@@ -91,6 +96,7 @@ and the permissions each OS prompts for.
 | Phone sync | no | no | no | no | yes | yes |
 | Phone apps | no | no | no | no | yes | yes |
 | Desktop app (launcher and installers) | yes | yes | yes | no | no | no |
+| App icon and app menu entry | no | yes | no | no | no | no |
 | Menu bar icon | no | partly | no | no | no | no |
 | AI OS mode (start with the computer) | partly | partly | partly | no | no | no |
 | Default digital assistant (Android) | no | no | no | no | partly | no |

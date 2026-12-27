@@ -67,6 +67,8 @@ export interface ToolSpec {
   args: string[];
   optionalArgs?: string[];
   capability?: string;
+  /** Results of this tool come back on a pair of input neurons of its own instead of the plugin's shared pair. */
+  ownInput?: boolean;
 }
 
 export interface ToolCallEvent {
@@ -102,11 +104,15 @@ export interface ToolNeuron {
   key: string;
   neuronId: number;
   spec: ToolSpec;
+  /** Its own input pair (ToolSpec.ownInput); without one, results use the plugin's. */
+  channel?: ResultChannel;
 }
 
 /** A plugin's own input doorway: the pair of neurons its results arrive on. */
 export interface ResultChannel {
   plugin: string;
+  /** Set when the pair belongs to one tool of the plugin rather than to all of them. */
+  tool?: string;
   bit0In: number;
   bit1In: number;
 }
@@ -248,7 +254,7 @@ export interface ToolNeuronStats {
 }
 
 /** Neurons already given to a plugin, per engine: attaching twice must not keep growing the network. */
-const allocations = new WeakMap<HyperDimensionalEngine, Map<string, { tools: Record<string, number>; channel: ResultChannel }>>();
+const allocations = new WeakMap<HyperDimensionalEngine, Map<string, { tools: Record<string, number>; channel: ResultChannel | null; own: Record<string, ResultChannel> }>>();
 
 function allocationsFor(engine: HyperDimensionalEngine) {
   let map = allocations.get(engine);
@@ -325,7 +331,8 @@ export class ToolNeuronLayer {
 
   /**
    * Give a plugin its neurons: one output neuron per tool, and a result
-   * channel of two input neurons. Then listen to every call it makes.
+   * channel of two input neurons (one for the plugin, plus one for each tool
+   * that asks for its own). Then listen to every call it makes.
    *
    * Idempotent per engine: attaching the same plugin to the same network
    * again reuses the neurons it already has.
@@ -338,7 +345,9 @@ export class ToolNeuronLayer {
     let allocation = known.get(plugin);
 
     if (!allocation) {
-      const needed = specs.length + 2;
+      const own = specs.filter(spec => spec.ownInput);
+      const shared = own.length < specs.length || specs.length === 0;
+      const needed = specs.length + 2 * own.length + (shared ? 2 : 0);
       if (this.engine.getNeuronCount() + needed > MAX_MESH_NEURONS) {
         return {
           plugin,
@@ -363,16 +372,21 @@ export class ToolNeuronLayer {
         this.engine.setWaveSignature(id, wave.frequency, wave.phase);
         this.engine.setNeuronGroup(id, toolOutputGroup(plugin));
       });
-      const channel: ResultChannel = { plugin, bit0In: ids[specs.length], bit1In: ids[specs.length + 1] };
+      let next = specs.length;
       // Perfect enemies, exactly like the chat doorway's 1 and 0 -- but on a
       // frequency of their own, so a result and a prompt arriving together
       // are two different waves in the pool rather than one.
-      const frequency = waveForMeaning(`${plugin} results`).frequency;
-      this.engine.setWaveSignature(channel.bit0In, frequency, 0);
-      this.engine.setWaveSignature(channel.bit1In, frequency, Math.PI);
-      this.engine.setNeuronGroup(channel.bit0In, toolInputGroup(plugin));
-      this.engine.setNeuronGroup(channel.bit1In, toolInputGroup(plugin));
-      allocation = { tools, channel };
+      const pair = (tool?: string): ResultChannel => {
+        const channel: ResultChannel = { plugin, ...(tool ? { tool } : {}), bit0In: ids[next++], bit1In: ids[next++] };
+        const frequency = waveForMeaning(`${tool ? `${plugin}.${tool}` : plugin} results`).frequency;
+        this.engine.setWaveSignature(channel.bit0In, frequency, 0);
+        this.engine.setWaveSignature(channel.bit1In, frequency, Math.PI);
+        this.engine.setNeuronGroup(channel.bit0In, toolInputGroup(plugin));
+        this.engine.setNeuronGroup(channel.bit1In, toolInputGroup(plugin));
+        return channel;
+      };
+      const channel = shared ? pair() : null;
+      allocation = { tools, channel, own: Object.fromEntries(own.map(spec => [spec.name, pair(spec.name)])) };
       known.set(plugin, allocation);
     }
 
@@ -380,14 +394,14 @@ export class ToolNeuronLayer {
       const neuronId = allocation.tools[spec.name];
       if (neuronId === undefined) continue;
       const key = `${plugin}.${spec.name}`;
-      this.neurons.set(key, { plugin, tool: spec.name, key, neuronId, spec });
+      this.neurons.set(key, { plugin, tool: spec.name, key, neuronId, spec, channel: allocation.own[spec.name] });
     }
-    this.channels.set(plugin, allocation.channel);
+    if (allocation.channel) this.channels.set(plugin, allocation.channel);
     if (!this.sources.has(plugin)) {
       this.sources.set(plugin, source);
       this.unsubscribe.push(source.onToolCall(event => this.record(event)));
     }
-    return { plugin, tools: { ...allocation.tools }, channel: { ...allocation.channel }, added };
+    return { plugin, tools: { ...allocation.tools }, channel: allocation.channel && { ...allocation.channel }, added };
   }
 
   /** Stop watching the network and the plugins. The neurons stay -- they are part of the network now. */
@@ -398,10 +412,10 @@ export class ToolNeuronLayer {
   }
 
   /** Every tool neuron and result channel, for showing what the network's outputs and inputs are. */
-  layout(): { tools: Array<Omit<ToolNeuron, "spec"> & { description: string }>; channels: ResultChannel[] } {
+  layout(): { tools: Array<Omit<ToolNeuron, "spec" | "channel"> & { description: string }>; channels: ResultChannel[] } {
     return {
-      tools: [...this.neurons.values()].map(({ spec, ...rest }) => ({ ...rest, description: spec.description })),
-      channels: [...this.channels.values()].map(c => ({ ...c })),
+      tools: [...this.neurons.values()].map(({ spec, channel: _own, ...rest }) => ({ ...rest, description: spec.description })),
+      channels: [...this.channels.values(), ...[...this.neurons.values()].flatMap(n => n.channel ?? [])].map(c => ({ ...c })),
     };
   }
 
@@ -409,8 +423,9 @@ export class ToolNeuronLayer {
     return this.neurons.get(`${plugin}.${tool}`)?.neuronId;
   }
 
-  channelFor(plugin: string): ResultChannel | undefined {
-    const channel = this.channels.get(plugin);
+  /** The pair a tool's results come back on; without a tool, the plugin's shared pair. */
+  channelFor(plugin: string, tool?: string): ResultChannel | undefined {
+    const channel = (tool ? this.neurons.get(`${plugin}.${tool}`)?.channel : undefined) ?? this.channels.get(plugin);
     return channel ? { ...channel } : undefined;
   }
 
@@ -616,7 +631,7 @@ export class ToolNeuronLayer {
    */
   private record(event: ToolCallEvent): void {
     const neuron = this.neurons.get(`${event.plugin}.${event.tool}`);
-    const channel = this.channels.get(event.plugin);
+    const channel = neuron?.channel ?? this.channels.get(event.plugin);
     this.calls.push(event);
     think({ kind: "neuron-call", source: "tool-neurons", title: `${event.origin === "network" ? "network" : event.origin} command ${event.plugin}.${event.tool}${neuron ? ` (neuron #${neuron.neuronId})` : ""}`, detail: (() => { try { return JSON.stringify({ args: event.args, ok: event.ok, result: event.result, error: event.error }); } catch { return ""; } })(), data: { plugin: event.plugin, tool: event.tool, origin: event.origin, ok: event.ok, neuronId: neuron?.neuronId } });
     if (this.calls.length > HISTORY_LIMIT) this.calls.splice(0, this.calls.length - HISTORY_LIMIT);

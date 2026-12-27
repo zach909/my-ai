@@ -458,6 +458,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
       ['/reality', 'Reality', 'A map of every galaxy down to every particle, that you can run.'],
+      ['/database', 'Databases', 'Tables of your own data, kept on this computer. The AI can use them too.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
       ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
     ];

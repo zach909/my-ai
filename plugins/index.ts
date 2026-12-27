@@ -26,6 +26,7 @@ import { CodingExtension } from "./extensions/coding.js";
 import { ImageExtension, VideoExtension, GameExtension, SelfHealExtension, SkillMakerExtension, PluginMakerExtension, UniversalLanguageSkill } from "./extensions/index.js";
 import { ResearchPlugin } from "./research.js";
 import { WikiPlugin } from "./wiki.js";
+import { DatabasePlugin } from "./database.js";
 import { MemoryTopicsPlugin } from "./memory-topics.js";
 import { TerminalPlugin } from "./terminal.js";
 import { DesktopPlugin } from "./desktop.js";
@@ -40,6 +41,10 @@ import { RealityPlugin } from "./reality.js";
 import { ScriptsPlugin } from "./scripts.js";
 import { LinuxPermissionToolsPlugin } from "./linux-permission-plugin.js";
 import { OsCommandsPlugin } from "./os-commands.js";
+import { RuntimeCommandsPlugin } from "./runtime-commands.js";
+import { CommandNeuronsPlugin } from "./command-neurons.js";
+import { COMMAND_NEURONS, commandLoopsOn } from "../models && skills/core/command-loop.js";
+import { runtimeCommandsOn } from "../interface/workbench/runtime-tools.js";
 import type { BasePlugin } from "../plugin_manager/sdk.js";
 
 export { LocationPlugin } from "./location.js";
@@ -68,6 +73,7 @@ export { CodingExtension } from "./extensions/coding.js";
 export { ImageExtension, VideoExtension, GameExtension, SelfHealExtension, SkillMakerExtension, PluginMakerExtension, UniversalLanguageSkill } from "./extensions/index.js";
 export { ResearchPlugin } from "./research.js";
 export { WikiPlugin } from "./wiki.js";
+export { DatabasePlugin } from "./database.js";
 export { MemoryTopicsPlugin } from "./memory-topics.js";
 export { TerminalPlugin } from "./terminal.js";
 export { DesktopPlugin } from "./desktop.js";
@@ -127,6 +133,7 @@ export function createPluginInstance(
   if (lower.includes("language") || lower.includes("universal-language")) return new UniversalLanguageSkill(definition, sharedMesh);
   if (lower === "research") return new ResearchPlugin(definition);
   if (lower === "wiki") return new WikiPlugin(definition);
+  if (lower === "database") return new DatabasePlugin(definition);
   if (lower === "memory-topics" || lower === "memory topics") return new MemoryTopicsPlugin(definition);
   if (lower === "terminal") return new TerminalPlugin(definition);
   if (lower === "tools") return new ToolsPlugin(definition);
@@ -140,6 +147,8 @@ export function createPluginInstance(
   if (lower === "scripts") return new ScriptsPlugin(definition);
   if (lower === "linux permission tools" || lower === "linux-permission-tools") return new LinuxPermissionToolsPlugin(definition);
   if (lower === "os commands" || lower === "os-commands") return new OsCommandsPlugin(definition);
+  if (lower === "command neurons" || lower === COMMAND_NEURONS) return new CommandNeuronsPlugin(definition);
+  if (lower === "runtime commands" || lower === "runtime-commands") return new RuntimeCommandsPlugin(definition);
   throw new Error(`Unknown plugin: ${name}`);
 }
 
@@ -176,6 +185,8 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   "universal-language-skill": { id: "universal-language-skill", name: "Universal Language Skill", type: "skill-expert", capabilities: ["language-support", "code-detection", "neuron-clusters"] },
   research: { id: "research", name: "Research", type: "api-connection", capabilities: ["memory-search", "drive-search", "web-search"] },
   wiki: { id: "wiki", name: "Wiki", type: "api-connection", capabilities: ["wiki"] },
+  // Tables of rows the person and the AI keep together, in SQLite files in the data folder (models && skills/core/databases.ts).
+  database: { id: "database", name: "Database", type: "api-connection", capabilities: ["database", "tables", "sql"], description: 'Tables of data the person keeps. Request "database help" lists the commands.' },
   // Memory as a tree of topic folders with notes in them, which the agent files into, updates and searches itself.
   "memory-topics": { id: "memory-topics", name: "Memory Topics", type: "api-connection", capabilities: ["memory-topics", "memory-search"] },
   // Already referenced as a dispatch candidate in plugin_manager/registry.ts's
@@ -216,6 +227,10 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   scripts: { id: "scripts", name: "Scripts", type: "api-connection", capabilities: ["scripts", "script"] },
   // The deepest AI OS layer, native on Linux, Windows and macOS (interface/platform/os-commands.ts).
   "os-commands": { id: "os-commands", name: "OS Commands", type: "api-connection", capabilities: ["os-commands", "services", "processes", "system-info"] },
+  // Zach's 13 runtime and file commands, each with its own neurons. Not there at all unless NEUROCLAW_RUNTIME_COMMANDS=on.
+  ...(runtimeCommandsOn() ? { "runtime-commands": { id: "runtime-commands", name: "Runtime Commands", type: "api-connection" as const, capabilities: ["runtime", "binary-files"] } } : {}),
+  // A neuron for every document command and every built-in agent command. Not there unless NEUROCLAW_COMMAND_LOOPS=on.
+  ...(commandLoopsOn() ? { [COMMAND_NEURONS]: { id: COMMAND_NEURONS, name: "Command Neurons", type: "api-connection" as const, capabilities: ["command-neurons"] } } : {}),
   "linux-permission-tools": { id: "linux-permission-tools", name: "Linux Permission Tools", type: "api-connection", capabilities: ["linux-permissions", "linux-file-read", "linux-file-write", "linux-chmod", "linux-acl-read", "linux-acl-write", "linux-service-control", "linux-selinux-context-read", "linux-apparmor-status-read", "lennox-admin-controls", "lennox-ordering", "lennox-inventory", "lennox-pricing-visibility", "lennox-warranty-returns"] },
 };
 

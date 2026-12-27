@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Write the app icon (the coral cord around the glowing sphere, drawn by
- * interface/platform/icon.ts) as PNG files for the places that need real files:
- * the Chrome extension, and the packaging of every desktop platform.
+ * Write the browser icon (a silver browser window with the ring inside, drawn by
+ * interface/platform/browser-icon.ts) as the PNG files the Chrome extension needs.
+ * The desktop packages render the app icon themselves (interface/platform/icon.ts).
  *
  *   node scripts/release/make-icons.mjs [--check]
  *
@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { renderIconPng } = await import(pathToFileURL(path.join(ROOT, 'dist', 'interface', 'platform', 'icon.js')).href);
+const { renderBrowserIconPng } = await import(pathToFileURL(path.join(ROOT, 'dist', 'interface', 'platform', 'browser-icon.js')).href);
 
 export const EXTENSION_ICONS = [16, 32, 48, 128].map((s) => ({ file: `browser-extension/icons/icon-${s}.png`, size: s }));
 
@@ -39,7 +39,7 @@ const same = (a, b) => { try { return pixels(a).equals(pixels(b)); } catch { ret
 const check = process.argv.includes('--check');
 let bad = 0;
 for (const { file, size } of EXTENSION_ICONS) {
-  const want = renderIconPng(size);
+  const want = renderBrowserIconPng(size);
   const abs = path.join(ROOT, file);
   if (check) {
     if (!existsSync(abs) || !same(readFileSync(abs), want)) { console.error(`stale icon: ${file}`); bad++; }

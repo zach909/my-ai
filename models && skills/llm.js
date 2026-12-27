@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAi, personWaiting } from "./core/ai-lane.js";
+import { currentAi, personWaiting, stopSignal } from "./core/ai-lane.js";
 import { GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
 import { zipLoopOn } from "./core/runtime.js";
 import { neuronsText } from "./core/neurons.js";
@@ -24,6 +24,7 @@ import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { commandIoOn } from "./core/open-model/command-io.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -524,7 +525,7 @@ export class NeuroclawLLM {
         const asked = turn.asked;
         const system = [
             "You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing.",
-            "Answer in plain text unless the person asks for code or a format.",
+            commandIoOn() ? "What you say is plain text unless the person asks for code or a format." : "Answer in plain text unless the person asks for code or a format.",
         ];
         // What it has: its live plugins and how they run (core/open-model/self-knowledge.ts, made by the runner's brain step).
         if (typeof options.about === "string" && options.about.trim())
@@ -574,7 +575,7 @@ export class NeuroclawLLM {
         if (options.splitNow && this.splitLoop) {
             try {
                 const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt, maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.timeLimitAt === "number" ? { deadlineMs: Math.max(1000, options.timeLimitAt - Date.now()) } : typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
-                if (split && split.text.trim()) {
+                if (split && split.text.trim() && !stopSignal()?.aborted) {
                     if (typeof options.onSplit === "function")
                         options.onSplit(split);
                     brain.noticeTurn?.(asked, split.text.trim());
@@ -588,7 +589,7 @@ export class NeuroclawLLM {
         if (this.toolLoop) {
             try {
                 const looped = await this.toolLoop({ system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1536 : 1024, effort: typeof options.effort === "number" ? options.effort : null, questions: typeof options.questions === "number" ? options.questions : null });
-                if (looped && looped.text.trim()) {
+                if (looped && looped.text.trim() && !stopSignal()?.aborted) {
                     this.lastToolRun = looped.result;
                     // Each tool call is a Bun command, already written down as text by the tool loop as it ran
                     // (workbench/tool-loop.ts -> core/bun-commands.ts, so the thinking pop-ups saw it live); with the Zip Loop on
@@ -1055,6 +1056,8 @@ function addBrainPlugins(chain, llm) {
             id: "brain.zip-loop", name: "Zip Loop", order: 60, required: true,
             description: "OneBrain writes the reply through its own Zip Loop doorway (prompt, prompting skills and dials in; output/ read back). Silent: a fixed sentence says so.",
             async run(turn) {
+                // The person stopped the reply (core/chat-stop.ts): nothing answers in its place, and nothing is learned from it.
+                stopSignal()?.throwIfAborted();
                 // Bun commands are the default runtime (core/runtime.ts, owner 2026-12-18): with the open model answering,
                 // nothing goes through the doorway unless NEUROCLAW_ZIP_LOOP=on. Only while the open model is not ready
                 // (or is turned off) does the mesh write the reply through it, on either runtime: it is the mesh's only
@@ -1076,6 +1079,7 @@ function addBrainPlugins(chain, llm) {
                 // Kept so the tool-neuron layer can read a fired tool's arguments
                 // (plugins/<plugin>/<tool>.json) from what the network actually wrote.
                 llm.lastZipLoopOutput = oneBrainRun.tree ?? null;
+                stopSignal()?.throwIfAborted();
                 const oneBrainOutput = Object.entries(oneBrainRun.tree?.files ?? {})
                     .filter(([path]) => path.startsWith(ZIP_FOLDERS.output))
                     .map(([, content]) => content)
