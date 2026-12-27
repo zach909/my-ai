@@ -7,15 +7,15 @@
  *   starts small   GROW_FROM neurons, or the installed skill of the same name: that one is extended, not made again.
  *   doubles        after every round that helped: 4, 8, 16 ... Growth is non-linear: it speeds up as long as it pays.
  *                  The first growth that does not pay is taken back, and it goes on learning with what it has.
- *   where it hurts each new neuron is born looking at one thing the skill still gets most wrong: its input weights are
- *                  Kimi's own state there, a direction in the 2,048 dimensions every island and skill shares. Its
- *                  output weights start at 0, so being born changes nothing.
+ *   new neurons    look in random directions and have nothing to say yet, so being born changes nothing. (Pointing each
+ *                  one at something the skill still gets wrong, bornFrom, did worse; it is kept to compare with.)
  *   prunes         at the end, neurons the held-out text does not miss are dropped.
  *
- * Every step is judged on held-out text; the size it ends with is the smallest it was seen to do best at.
- * docs/GROWING_SKILLS.md says what was measured on the real model and what is only an idea.
+ * Every step is judged on held-out text. docs/GROWING_SKILLS.md says what was measured on the real model and what is
+ * only an idea.
  *
- * Off unless NEUROCLAW_GROW_SKILLS=on.
+ * Off unless NEUROCLAW_GROW_SKILLS=on: on the real Moonlight a new skill that grows ties with a fixed one, and
+ * extending a skill does worse than learning it again.
  */
 import { NetSkill, type RepeatResult } from "./net-skills.js";
 
