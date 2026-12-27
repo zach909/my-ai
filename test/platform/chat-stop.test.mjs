@@ -128,16 +128,17 @@ test('the chat page: /stop ends /go all and an ordinary reply, and is never a me
     await enter('/stop');
     await toast('Nothing is running');
 
-    // An ordinary reply. What is typed meanwhile stays in the box.
+    // An ordinary reply. What is sent meanwhile waits; /stop ends the reply, and the waiting message gets its turn.
     await enter('tell me a story');
     await pg.waitFor('document.getElementById("thinking-indicator")');
-    assert.equal(await pg.eval(`document.getElementById('input').placeholder`), 'Type /stop to end it');
+    assert.equal(await pg.eval(`document.getElementById('input').placeholder`), 'Type your next message, or /stop');
     await enter('and another');
-    await toast('/stop');
-    assert.equal(await pg.eval(`document.getElementById('input').value`), 'and another');
+    await enter('/stop');
+    await pg.waitFor('ncAsked.length === 3');
+    assert.deepEqual(await texts(), ['tell me a story', 'Half a rep', 'and another']);
     await enter('/stop');
     await idle();
-    assert.deepEqual(await texts(), ['tell me a story', 'Half a rep']);
+    assert.deepEqual(await texts(), ['tell me a story', 'Half a rep', 'and another', 'Half a rep']);
     assert.equal(await pg.eval(`[...document.querySelectorAll('.timestamp span')].some((s) => s.textContent === 'stopped')`), true);
     assert.equal(await pg.eval(`document.getElementById('input').placeholder`), 'Type a message...');
     assert.equal(await pg.eval('ncAsked[0].turn === ncAsked[1].turn'), true);
@@ -154,8 +155,8 @@ test('the chat page: /stop ends /go all and an ordinary reply, and is never a me
     await enter('/STOP ');
     await idle();
     await sleep(100);
-    assert.deepEqual(await urls(), ['/api/chat', '/api/chat/stop', '/api/chat/go', '/api/chat/stop']);
-    assert.deepEqual(await texts(), ['tell me a story', 'Half a rep']);
+    assert.deepEqual(await urls(), ['/api/chat', '/api/chat/stop', '/api/chat', '/api/chat/stop', '/api/chat/go', '/api/chat/stop']);
+    assert.deepEqual(await texts(), ['tell me a story', 'Half a rep', 'and another', 'Half a rep']);
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });

@@ -197,8 +197,7 @@ export const HARNESS_CLIENT_JS = `
     (tx.messages || []).forEach((m) => {
       const at = Date.now();
       const e = { role: 'assistant', content: m, time: new Date(at).toLocaleTimeString(), at, id: newId() };
-      chatHistory.push(e);
-      addMessage('ai', m, e.time, e);
+      placeReply(e);
     });
   }
   function replyFor(tx, userEntry) {
@@ -256,7 +255,8 @@ export const HARNESS_CLIENT_JS = `
   function afterReply(tx, userEntry) {
     if (tx) applyReactions(tx, userEntry);
     if (tx && tx.ideas && tx.ideas.length) showIdeas(tx.ideas);
-    else if (ideasAuto.checked) fetchIdeas();
+    // Not when another message is waiting: its answer comes first.
+    else if (ideasAuto.checked && !chatHistory.some((e) => e.status === 'waiting')) fetchIdeas();
     else ideasList.textContent = '';
     save();
     refreshAutonomy();
