@@ -19,6 +19,7 @@ import type { ChatTurn, ToolCall } from '../../models && skills/core/open-model/
 import { checkArgs, parseToolCalls, toolsPrompt } from './tool-protocol.js';
 import { stopSignal } from '../../models && skills/core/ai-lane.js';
 import { ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
+import { drawOutOn } from '../../models && skills/core/open-model/draw-out.js';
 import { cleanTurns, contextBudget, contextCleanOn, reportLine } from './context-cleaner.js';
 import { redactSecrets } from './passwords.js';
 import { commandIoOn } from '../../models && skills/core/open-model/command-io.js';
@@ -198,7 +199,8 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     return fresh.map(t => t.name);
   };
   // The context cleaner takes out what only takes up room before the model reads the history (context-cleaner.ts).
-  const history = o.history && contextCleanOn() ? cleanTurns(o.history).turns : (o.history ?? []);
+  // With draw-out.ts on, old turns are not folded into a summary: the model writes out what it holds of them itself.
+  const history = o.history && contextCleanOn() ? cleanTurns(o.history, { fold: !drawOutOn() }).turns : (o.history ?? []);
   const turns: ChatTurn[] = [{ role: 'system', content: system }, ...history, { role: 'user', content: o.prompt }];
   const steps: ToolStep[] = [];
   const recent: string[] = [];

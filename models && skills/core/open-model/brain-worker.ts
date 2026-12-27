@@ -10,6 +10,8 @@
  *               { type: "score", id, text }
  *               { type: "predict-next", id, reply, options }         what the person says next, read on from the reply just written (core/bun-loop.ts);
  *                                                                    null when that conversation is not the one held any more
+ *               { type: "draw-out", id, reply, options }             the old part of that conversation, written out by the model that holds it, to go in
+ *                                                                    instead of it from the next message on (draw-out.ts); null when that is not cheaper
  *               { type: "netskill-make", id, name, about, notes }   the model makes a net skill from notes
  *               { type: "netskills", id }                          list them
  *               { type: "memory-write", id, note }                 one note into the memory skill (memory-skill.ts)
@@ -41,6 +43,7 @@ import { aiSkillOn } from "../ai-skill-switch.js";
 import { CommandGate, HEAR, SAY, commandIoOn, commandTurns, kimiBytesOn, readProgram, sayStream, type Gated } from "./command-io.js";
 import { loadResearchSkill, questionStates } from "./research-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
+import { DRAWN_PIECES, DRAW_ASK, DrawnOut, drawOutOn, fitTurns, oldTurns, wholeDrawing, worthDrawing } from "./draw-out.js";
 import { applyReplyEdits, liveEditOn, EDIT_RULES } from "../live-unzip.js";
 
 /** With NEUROCLAW_LIVE_EDIT=on the AI may change what it already wrote (live-unzip.ts LiveReply); the reply sent has its edits made. */
@@ -89,6 +92,64 @@ let model: OpenModel | null = null;
 let modelDir = "";
 /** The reply the held conversation ends with, and how many pieces were held then ("predict-next" reads on from it). */
 let held: { reply: string; pieces: number } | null = null;
+
+/** What was drawn out of long conversations (draw-out.ts, NEUROCLAW_DRAW_OUT=on), and what the sum about the next one needs. */
+let drawnOut = new DrawnOut();
+/** The held conversation as it came in, with the reply it ends with. */
+let heldTurns: ChatTurn[] = [];
+const seen = { readMs: 0, writeMs: 0, rereads: 0, share: 0.3, covers: 0 };
+
+/** How many pieces a conversation is when it goes in. */
+function piecesOf(turns: ChatTurn[]): number {
+  return (commandIoOn() ? commandIds(turns) : (model as unknown as KimiLinearModel).chatIds(flattenToolTurns(turns))).length;
+}
+const roomFor = (maxTokens: number): number => model!.maxContext - ((model as unknown as KimiLinearModel).memoryIds?.length ?? 0) - inPieces(maxTokens) - 160; // (the memory skill's notes go beside the message)
+
+/** The conversation as Kimi gets it: what was drawn out where the old turns were, and never more than fits. */
+function withDrawn(turns: ChatTurn[], maxTokens: number): { turns: ChatTurn[]; covers: number } {
+  if (!drawOutOn() || !((model as unknown) instanceof KimiLinearModel)) return { turns, covers: 0 };
+  const d = drawnOut.apply(turns);
+  return { turns: fitTurns(d.turns, roomFor(maxTokens), piecesOf, d.covers > 0), covers: d.covers };
+}
+
+/** After a reply: how fast this computer reads and writes, and whether the old turns had to be read again. */
+function noticeCost(turns: ChatTurn[], covers: number, reply: string, r: { promptTokens: number; reusedTokens: number; newTokens: number; prefillMs: number; decodeMs: number }): void {
+  if (!drawOutOn()) return;
+  heldTurns = [...turns, { role: "assistant", content: reply }];
+  const read = r.promptTokens - r.reusedTokens;
+  if (read >= 16) seen.readMs = r.prefillMs / read;
+  if (r.newTokens >= 4) seen.writeMs = r.decodeMs / r.newTokens;
+  // The first message after a drawing reads what came out: that is part of its price already.
+  if (turns.length > 4 && covers === seen.covers) seen.rereads = 0.8 * seen.rereads + (read > r.promptTokens / 2 ? 0.2 : 0);
+  seen.covers = covers;
+}
+
+/** Kimi writes out the conversation it holds, when that is cheaper than keeping its old turns as they are. */
+function drawHeld(shouldStop: () => boolean): { covers: number; before: number; after: number; text: string; ms: number; stoppedBy: string } | null {
+  const kimi = model as unknown;
+  if (!drawOutOn() || !(kimi instanceof KimiLinearModel) || kimiBytesOn("out") || !seen.readMs || !seen.writeMs) return null;
+  const n = heldTurns[0]?.role === "system" ? 1 : 0, covers = oldTurns(heldTurns.slice(n));
+  if (!covers) return null;
+  const now = drawnOut.apply(heldTurns).turns, tail = [...heldTurns.slice(0, n), ...heldTurns.slice(n + covers)];
+  const rest = piecesOf(tail), old = piecesOf(now) - rest;
+  const growth = (rest - piecesOf(heldTurns.slice(0, n))) / Math.max(1, tail.filter((t) => t.role === "user").length);
+  if (!worthDrawing({ ...seen, old, rest, growth, room: roomFor(512), drawn: Math.min(DRAWN_PIECES, Math.ceil(old * seen.share)) }).worth) return null;
+  const t0 = Date.now(), code = commandIoOn();
+  const ask: ChatTurn[] = [{ role: "system", content: "" }, { role: "user", content: DRAW_ASK }];
+  const ids = code ? commandIds(ask) : kimi.chatIds(ask);
+  // From the end of the instructions on: the mark that closes the reply held now, the question, and the start of an answer.
+  const r = kimi.readOn(ids.slice(ids.indexOf(kimi.pieces.idOf("<|im_end|>"))), { maxTokens: DRAWN_PIECES, temperature: 0, ...(code ? { gated: gated([SAY]) } : {}), shouldStop });
+  if (!r) return null;
+  const said = (code ? readProgram(r.text).text : cleanReply(r.text)).trim(), text = said && wholeDrawing(heldTurns.slice(n, n + covers), said);
+  const after = piecesOf([{ role: "assistant", content: text }]) - piecesOf([]);
+  const done = { covers, before: old, after, text, ms: Date.now() - t0, stoppedBy: r.stoppedBy };
+  if (r.stoppedBy === "stopped") return done;
+  seen.share = Math.min(1, after / old);
+  // Cut off at the limit, or no shorter than what it stands for: the old turns stay as they are.
+  if (r.stoppedBy !== "end" || !text || after >= old) return null;
+  drawnOut.keep(heldTurns, covers, text);
+  return done;
+}
 
 /** The memory skill of the loaded Kimi (memory-skill.ts), when there is one and it is not turned off. */
 let memory: MemorySkill | null = null;
@@ -146,6 +207,8 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       model = isModelFolder(msg.dir as string) ? new OpenModel(msg.dir as string, o) : (new KimiLinearModel(msg.dir as string, o) as unknown as OpenModel);
       modelDir = msg.dir as string;
       attachSkills();
+      drawnOut = new DrawnOut();
+      Object.assign(seen, { readMs: 0, writeMs: 0, rereads: 0, share: 0.3, covers: 0 });
       // Kimi's built-in memory snapshot (kimi-memory.ts; only with NEUROCLAW_KIMI_SNAPSHOT=on).
       const remembered = (model as unknown) instanceof KimiLinearModel ? openKimiMemory(model as unknown as KimiLinearModel, modelDir) : 0;
       parentPort!.postMessage({
@@ -156,7 +219,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
     }
     if (!model) throw new Error("open model is not loaded");
     // Anything that reads something else leaves another conversation held.
-    if (msg.type !== "predict-next" && msg.type !== "netskills") held = null;
+    if (msg.type !== "predict-next" && msg.type !== "draw-out" && msg.type !== "netskills") { held = null; heldTurns = []; }
     if (msg.type === "chat-many") {
       chatMany(msg.id!, msg.items as Array<{ id: number; turns: ChatTurn[]; options?: Record<string, unknown> }>);
       return;
@@ -165,9 +228,13 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       chatOne(msg.id!, msg.turns as ChatTurn[], (msg.options ?? {}) as Record<string, unknown>);
       return;
     }
+    const mine = held !== null && held.reply !== "" && String(msg.reply ?? "").startsWith(held.reply) && model.heldPieces === held.pieces;
+    if (msg.type === "draw-out") {
+      parentPort!.postMessage({ type: "done", id: msg.id, result: mine ? drawHeld(() => Atomics.load(cancel, 0) === msg.id) : null });
+      return;
+    }
     if (msg.type === "predict-next") {
       const o = (msg.options ?? {}) as SampleOptions & { deadline?: number };
-      const mine = held !== null && held.reply !== "" && String(msg.reply ?? "").startsWith(held.reply) && model.heldPieces === held.pieces;
       // In command code a guess is hear(`...`): what the person's next message would come in as.
       const code = commandIoOn();
       const r = !mine ? null : model.lookAhead({
@@ -312,6 +379,8 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
   delete o.incognito;
+  const asItCame = turnsIn, short = remember ? withDrawn(turnsIn, o.maxTokens ?? 512) : { turns: turnsIn, covers: 0 };
+  turnsIn = short.turns;
   // Command code is the only way in and out (command-io.ts; NEUROCLAW_COMMAND_IO=off for plain text). It takes the place of the two
   // paths below: there is no thinking text beside the commands, and nothing else hands words to Kimi or takes them.
   if (commandIoOn()) {
@@ -329,6 +398,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     const program = readProgram(result.text);
     const reply = edited(program.text);
     held = remember && reply && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
+    if (held) noticeCost(asItCame, short.covers, reply, result);
     parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply, source: result.text, calls: program.calls, cut: program.cut } });
     if (remember) rememberAfterChat(turnsIn, reply);
     return;
@@ -377,6 +447,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   });
   const reply = finish(result.text);
   held = remember && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
+  if (held) noticeCost(asItCame, short.covers, reply, result);
   parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply } });
   if (remember) rememberAfterChat(turnsIn, reply);
 }
@@ -408,7 +479,7 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
     const o = { ...(it.options ?? {}) } as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean; commands?: string[] };
     remember.push(o.incognito !== true);
     delete o.incognito;
-    const mine = remember[remember.length - 1] ? withMemory(it.turns, it.options?.asked) : it.turns;
+    const mine = remember[remember.length - 1] ? withMemory(withDrawn(it.turns, o.maxTokens ?? 512).turns, it.options?.asked) : it.turns;
     const turns = withEditRules(mine);
     const names = [SAY, ...(o.commands ?? [])];
     delete o.commands;

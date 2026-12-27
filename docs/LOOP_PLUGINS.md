@@ -42,6 +42,7 @@ chain of plugins, run in order.
 | after 150 | `brain.memory` | every 5th reply becomes a memory extension in OneBrain |
 | after 160 | `brain.grounding` | the related memory used, under the reply |
 | after 170 | `brain.predict` | the open model guesses the person's next message in the background ([BUN_LOOP.md](BUN_LOOP.md)) |
+| after 175 | `brain.draw-out` | with `NEUROCLAW_DRAW_OUT=on`, the open model writes out the old part of a long chat, and that goes in instead of it ([DRAW_OUT.md](DRAW_OUT.md)) |
 
 A runner's brain chain lives in the runner's hub, so `runner.hub.list("loop")` is the whole AI.
 
