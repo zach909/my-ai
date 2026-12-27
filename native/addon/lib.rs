@@ -13,9 +13,9 @@
 //!     the fused island half (native/fused.rs): gate and up rows i0..i1 dotted
 //!     with the input, silu(gate)*up, quantized to 8 bits into aq/as; offsets
 //!     into `mem` like matmul. i0, i1 multiples of 32 (a thread's slice).
-//!   addRows(mem, w, s, g: Float32Array, out: Float32Array)
+//!   addRows(mem, w, s, g: Float32Array, out: Float32Array, count)
 //!     the way back through the output layer (native/grad.rs); w and s offsets
-//!     into `mem` like matmul, a row for each number in g.
+//!     into `mem` like matmul; g and out hold `count` sums one after the other.
 //!   hyperRows(...), numericUpdate(...), ojaLearn(...)
 //!     the two hot loops of HyperDimensionalEngine.settle() (native/hyper.rs);
 //!     arguments as in native-kernels.ts, every array checked for type and size.
@@ -327,23 +327,28 @@ unsafe extern "C" fn js_swiglu_q8(env: Env, info: CallbackInfo) -> Value {
 }
 
 unsafe extern "C" fn js_add_rows(env: Env, info: CallbackInfo) -> Value {
-    // (mem, w, s, g, out)
-    let mut a = Args::new(env, info, 5);
+    // (mem, w, s, g, out, count)
+    let mut a = Args::new(env, info, 6);
     let mem: &mut [u8] = a.array(0, UINT8, 0);
     let (w, s) = (a.size(1), a.size(2));
     let g: &mut [f32] = a.array(3, FLOAT32, 0);
     let out: &mut [f32] = a.array(4, FLOAT32, 0);
+    let count = a.size(5);
     if let Some(e) = a.done() {
         return e;
     }
+    if count == 0 || g.len() % count != 0 || out.len() % count != 0 {
+        return throw(env, "addRows: g and out must each hold `count` rows of one length");
+    }
+    let (rows, cols) = (g.len() / count, out.len() / count);
     let len = mem.len();
     let fits = |off: usize, bytes: Option<usize>| bytes.and_then(|b| off.checked_add(b)).map_or(false, |end| end <= len);
-    let cells = g.len().checked_mul(out.len());
-    if out.len() % q8::GROUP != 0 || s % 4 != 0 || !fits(w, cells) || !fits(s, cells.map(|c| c / q8::GROUP * 4)) {
+    let cells = rows.checked_mul(cols);
+    if cols % q8::GROUP != 0 || s % 4 != 0 || !fits(w, cells) || !fits(s, cells.map(|c| c / q8::GROUP * 4)) {
         return throw(env, "addRows: a range falls outside the memory, is misaligned, or is not in groups of 32");
     }
     let b = mem.as_ptr();
-    grad::add_rows(b.add(w) as *const i8, b.add(s) as *const f32, g, out);
+    grad::add_rows(b.add(w) as *const i8, b.add(s) as *const f32, g, out, count);
     ptr::null_mut()
 }
 

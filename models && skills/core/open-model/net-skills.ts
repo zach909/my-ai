@@ -46,7 +46,7 @@ import path from "node:path";
 import type { OpenModel } from "./model.js";
 import { chatIds, type ChatTurn } from "./chat-format.js";
 import { writeMatrix, FORMAT_LINE } from "./text-weights.js";
-import { GROW_FROM, GROW_ROUNDS, bornAnywhere, bornFrom, growRepeat, growSkillsOn, pruneIdle, type GrowEvent } from "./grow-skill.js";
+import { GROW_FROM, GROW_ROUNDS, bornAnywhere, bornFrom, growRepeat, growSkillsOn, pruneIdle, type GrowEvent, type Lesson } from "./grow-skill.js";
 
 const GATE_OFF = 0.02;
 const NOTES_FILE = "notes.txt";
@@ -370,6 +370,12 @@ function positions(model: OpenModel, items: Example[], read = (ids: number[]) =>
   return out;
 }
 
+/** The output layer's loss for many states: together where the model can (Kimi), else one by one. */
+function headLosses(model: OpenModel, xs: Float32Array[], targets: number[], grad: boolean): ReturnType<OpenModel["headLoss"]>[] {
+  const many = (model as unknown as { headLosses?: (h: Float32Array[], t: number[], g: boolean) => ReturnType<OpenModel["headLoss"]>[] }).headLosses;
+  return many ? many.call(model, xs, targets, grad) : xs.map((x, i) => model.headLoss(x, targets[i], grad));
+}
+
 function shuffle<T>(a: T[], seed: number): T[] {
   let s = seed >>> 0;
   for (let i = a.length - 1; i > 0; i--) {
@@ -422,16 +428,11 @@ function makeSkill(model: OpenModel, modelDir: string, spec: Parameters<typeof m
   const held = positions(model, spec.heldOut, o.states);
   const heldGeneral = positions(model, general.filter((_, i) => i % 2 === 1), o.states);
   if (train.length === 0 || held.length === 0) throw new Error("a net skill needs training text and held-out text");
-  const lossOn = (ps: typeof held, by: NetSkill = skill) => {
-    let total = 0;
-    for (const p of ps) {
-      const x = p.h.slice();
-      by.answer = p.answer;
-      by.apply(x);
-      total += model.headLoss(x, p.target, false).loss;
-    }
-    return total / Math.max(1, ps.length);
+  const lossesOn = (ps: readonly Lesson[], by: NetSkill = skill) => {
+    const xs = ps.map((p) => { const x = p.h.slice(); by.answer = p.answer; by.apply(x); return x; });
+    return headLosses(model, xs, ps.map((p) => p.target), false).map((r) => r.loss);
   };
+  const lossOn = (ps: typeof held, by: NetSkill = skill) => lossesOn(ps, by).reduce((a, b) => a + b, 0) / Math.max(1, ps.length);
   // The skill's own text decides; ordinary text may not get worse (a round
   // that makes it worse by more than 0.02 nats per piece counts as no better).
   let generalBase = 0;
@@ -445,12 +446,10 @@ function makeSkill(model: OpenModel, modelDir: string, spec: Parameters<typeof m
     const grads = skill.params().map((p) => new Float32Array(p.length));
     const { hidden } = skill.info;
     const [gw1, gb1, gw2, gg] = grads;
-    for (const p of batch) {
-      skill.answer = p.answer;
-      const f = skill.run(p.h);
-      const x = p.h.slice();
-      for (let i = 0; i < dim; i++) x[i] += f.gate * f.o[i];
-      const { dh } = model.headLoss(x, p.target, true);
+    const runs = batch.map((p) => { skill.answer = p.answer; return skill.run(p.h); });
+    const back = headLosses(model, batch.map((p, b) => p.h.map((v, i) => v + runs[b].gate * runs[b].o[i])), batch.map((p) => p.target), true);
+    for (const [b, f] of runs.entries()) {
+      const { dh } = back[b];
       // back through x += gate * o
       let dGate = 0;
       for (let i = 0; i < dim; i++) dGate += dh![i] * f.o[i];
@@ -499,7 +498,7 @@ function makeSkill(model: OpenModel, modelDir: string, spec: Parameters<typeof m
     result = growRepeat({
       baseLoss, startLoss: from ? heldLoss() : baseLoss, heldLoss, rounds, lr: o.lr ?? 1e-3, patience: o.patience ?? 2, minGain: o.minGain ?? 1e-3, shouldStop: o.shouldStop, log,
       get: () => skill, set: (s) => { skill = s; }, round: passes(o.passes ?? 1),
-      grown: (s, count) => o.born === "random" ? bornAnywhere(s, count) : bornFrom(s, ownLessons, count, (p) => { const x = p.h.slice(); s.answer = p.answer; s.apply(x); return model.headLoss(x, p.target, false).loss; }),
+      grown: (s, count) => o.born === "random" ? bornAnywhere(s, count) : bornFrom(s, ownLessons, count, (ps) => lossesOn(ps, s)),
     });
     if (result.kept) {
       const pruned = pruneIdle(skill, ownLessons, (s) => { const was = skill; skill = s; const l = heldLoss(); skill = was; return l; }, result.finalLoss);

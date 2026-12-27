@@ -52,8 +52,9 @@ export function withNeurons(s: NetSkill, keep: readonly number[], births: readon
 const everyNeuron = (s: NetSkill): number[] => Array.from({ length: s.info.hidden }, (_, i) => i);
 
 /** The skill with `count` more neurons, one for each of the lessons it gets most wrong. */
-export function bornFrom(s: NetSkill, lessons: readonly Lesson[], count: number, loss: (l: Lesson) => number): NetSkill {
-  const worst = lessons.map((l) => ({ l, loss: loss(l) })).sort((a, b) => b.loss - a.loss).slice(0, count);
+export function bornFrom(s: NetSkill, lessons: readonly Lesson[], count: number, losses: (ls: readonly Lesson[]) => number[]): NetSkill {
+  const loss = losses(lessons);
+  const worst = lessons.map((l, i) => ({ l, loss: loss[i] })).sort((a, b) => b.loss - a.loss).slice(0, count);
   const read = (l: Lesson) => { s.answer = l.answer; return s.run(l.h).a; };
   // What all lessons share says nothing about one of them, so it is taken out of the direction a neuron looks in.
   const mean = new Float32Array(s.inputs);

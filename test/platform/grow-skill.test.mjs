@@ -47,7 +47,7 @@ test('neurons that are born change nothing until taught; taking all others away 
   for (let i = 0; i < s.w2.length; i++) s.w2[i] = Math.cos(i);
   s.g[DIM] = 1;
   const lessons = rows.map((h, target) => ({ h, target, answer: null }));
-  const more = G.bornFrom(s, lessons, 4, (l) => l.target);
+  const more = G.bornFrom(s, lessons, 4, (ls) => ls.map((l) => l.target));
   assert.equal(more.info.hidden, 8);
   const x = rows[2].slice(), y = rows[2].slice();
   s.apply(x); more.apply(y);
@@ -136,8 +136,14 @@ test('the way back through the output layer in Rust is the sum the TypeScript lo
   const g = Float32Array.from({ length: V }, (_, i) => (i % 5 ? Math.sin(i) : 1e-9));
   const out = new Float32Array(D), want = new Float32Array(D);
   for (let r = 0; r < V; r++) if (Math.abs(g[r]) >= 1e-6) for (let k = 0; k < D; k++) want[k] += g[r] * I8[w + r * D + k] * F[s / 4 + r * 2 + (k >> 5)];
-  addon.addRows(mem, w, s, g, out);
+  addon.addRows(mem, w, s, g, out, 1);
   for (let k = 0; k < D; k++) assert.ok(Math.abs(out[k] - want[k]) < 1e-4 * Math.max(1, Math.abs(want[k])), `${out[k]} ${want[k]}`);
-  assert.throws(() => addon.addRows(mem, w, s + 64, g, out), RangeError);
-  assert.throws(() => addon.addRows(mem, w, s, g, new Float32Array(33)), RangeError);
+  // two sums at once are the two sums
+  const two = new Float32Array(D * 2), alone = new Float32Array(D), half = g.map((v) => v / 2);
+  addon.addRows(mem, w, s, Float32Array.of(...g, ...half), two, 2);
+  addon.addRows(mem, w, s, half, alone, 1);
+  assert.deepEqual([...two], [...out, ...alone]);
+  assert.throws(() => addon.addRows(mem, w, s + 64, g, out, 1), RangeError);
+  assert.throws(() => addon.addRows(mem, w, s, g, new Float32Array(33), 1), RangeError);
+  assert.throws(() => addon.addRows(mem, w, s, g, out, 3), RangeError);
 });

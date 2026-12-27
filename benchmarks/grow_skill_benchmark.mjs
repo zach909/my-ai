@@ -36,7 +36,7 @@ const { KimiLinearModel } = await core('kimi-model');
 const ns = await core('net-skills');
 const { paragraphs, splitOf } = await import('../scripts/daily-improve.mjs');
 
-function realModel() { const c = chosenModel(); if (!c) throw new Error('no model here'); return new KimiLinearModel(c.dir, {}); }
+function realModel(threads) { const c = chosenModel(); if (!c) throw new Error('no model here'); return new KimiLinearModel(c.dir, threads ? { threads } : {}); }
 
 if (cmd === 'read') {
   const model = realModel(), dim = model.config.dim, most = Number(arg('pieces', '400'));
@@ -98,18 +98,19 @@ const readBack = (name) => {
   return { dim, index };
 };
 const { dim } = readBack('general'), { index } = readBack(page);
-const real = realModel();
+const real = realModel(Number(arg('threads', '1')));
 let shown = 0;
 const model = {
   config: { dim }, netSkills: [], pieces: real.pieces, resetCache() {},
   hiddenStates(ids) { return states.get(ids.join(' ')).map((h) => { const x = h.slice(); for (const s of this.netSkills) s.apply(x); return x; }); },
-  headLoss(h, t, grad) { if (grad) shown++; return real.headLoss(h, t, grad); },
+  headLoss(h, t, grad) { return this.headLosses([h], [t], grad)[0]; },
+  headLosses(hs, ts, grad) { if (grad) shown += hs.length; return real.headLosses(hs, ts, grad); },
 };
 const part = (p) => index.filter((x) => x.part === p).map((x) => x.text);
 const exam = (skills) => {
   model.netSkills = skills;
   const out = [];
-  for (const x of index.filter((x) => x.part === 'exam')) { const hs = model.hiddenStates(x.ids); for (let i = 0; i + 1 < x.ids.length; i++) out.push(real.headLoss(hs[i], x.ids[i + 1], false).loss); }
+  for (const x of index.filter((x) => x.part === 'exam')) { const hs = model.hiddenStates(x.ids); out.push(...real.headLosses(hs.slice(0, -1), x.ids.slice(1), false).map((l) => l.loss)); }
   return out;
 };
 const lr = Number(arg('lr', '1e-3'));
