@@ -167,6 +167,11 @@ test('the page, the list and the switch in the real server; a switched off yes/n
     const page = await api(s.url, '/net-skills');
     assert.equal(page.status, 200);
     assert.match(page.text, /Net skills/);
+    // "Make net skill icon" (Zach, Dec 26): the three states are three drawings, and every place that lists them has it
+    const I = await import(dist('interface/net-skill-icon.js'));
+    assert.equal(new Set(['on', 'connected', 'off'].map((x) => I.netSkillIcon(28, x).replace(/data-state="\w+"/, ''))).size, 3);
+    for (const x of ['on', 'connected', 'off']) assert.ok(page.text.includes(I.netSkillIcon(28, x)), x);
+    assert.ok((await api(s.url, '/app/settings')).text.includes(I.netSkillIcon(20)), 'settings, More');
     const list = await api(s.url, '/api/ai-skills');
     assert.equal(list.json.skills.length, A.AI_SKILLS.length);
     assert.equal((await api(s.url, '/api/ai-skills', { method: 'POST', body: { name: 'mind-reader', enabled: false } })).status, 409);

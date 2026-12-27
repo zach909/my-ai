@@ -65,6 +65,20 @@ export class RankTable {
     return this.markers.get(marker) ?? -1;
   }
 
+  isMarker(id: number): boolean { return this.markerById.has(id); }
+
+  /** The piece that stands for each single byte (command-io.ts, NEUROCLAW_KIMI_BYTES). */
+  private byteRows: number[] | null = null;
+  get bytePieces(): number[] {
+    return (this.byteRows ??= Array.from({ length: 256 }, (_, b) => {
+      const id = this.ranks.get(String.fromCharCode(b));
+      if (id === undefined) throw new Error(`piece table has no byte ${b}`);
+      return id;
+    }));
+  }
+  /** Text as the bytes it is, one piece a byte: nothing is cut into words and nothing is joined. */
+  encodeBytes(text: string): number[] { return Array.from(Buffer.from(text, "utf8"), (b) => this.bytePieces[b]); }
+
   /** Plain text to piece ids. Marker text typed by a person stays plain text. */
   encode(text: string): number[] {
     const out: number[] = [];
@@ -143,17 +157,18 @@ export function kimiChatIds(table: RankTable, turns: ChatTurn[], opts: { think?:
  * ready for the reply. Like their chat template, a conversation without a
  * system turn gets "You are a helpful assistant".
  */
-export function kimiLinearChatIds(table: RankTable, turns: ChatTurn[]): number[] {
+export function kimiLinearChatIds(table: RankTable, turns: ChatTurn[], bytes = false): number[] {
+  const encode = (t: string) => (bytes ? table.encodeBytes(t) : table.encode(t));
   const mark = (m: string) => { const id = table.idOf(m); if (id < 0) throw new Error(`this piece table has no ${m}`); return id; };
   const sys = mark("<|im_system|>"), user = mark("<|im_user|>"), asst = mark("<|im_assistant|>"), mid = mark("<|im_middle|>"), end = mark("<|im_end|>");
   const ids: number[] = [];
   const all = turns.length && turns[0].role === "system" ? turns : [{ role: "system", content: "You are a helpful assistant" } as ChatTurn, ...turns];
   for (const t of all) {
     ids.push(t.role === "system" ? sys : t.role === "assistant" ? asst : user);
-    ids.push(...table.encode(t.role), mid);
-    if (t.content) ids.push(...table.encode(t.content));
+    ids.push(...encode(t.role), mid);
+    if (t.content) ids.push(...encode(t.content));
     ids.push(end);
   }
-  ids.push(asst, ...table.encode("assistant"), mid);
+  ids.push(asst, ...encode("assistant"), mid);
   return ids;
 }

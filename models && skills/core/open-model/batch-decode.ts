@@ -16,6 +16,7 @@
  * exactly what it would have written by itself.
  */
 import type { GenerateResult, SampleOptions } from "./model.js";
+import { pickGated } from "./command-io.js";
 
 /** At most this many AIs share one step; more wait for the next group. */
 export const MAX_BATCH = 8;
@@ -24,7 +25,7 @@ export const MAX_BATCH = 8;
 export interface BatchModel<S> {
   readonly maxContext: number;
   readonly config: { eosIds: number[] };
-  readonly pieces: { decode(ids: number[]): string; decodeBytes(ids: number[]): Buffer };
+  readonly pieces: { decode(ids: number[]): string; decodeBytes(ids: number[]): Buffer; isMarker(id: number): boolean };
   /** Pieces that every sequence starts with already read (Kimi's memory snapshot); 0 when none. */
   readonly startPieces: number;
   /** A new sequence: blank, or from the model's memory snapshot. */
@@ -95,7 +96,8 @@ export function generateMany<S>(
       if (it.done) continue;
       if (it.out.length >= it.maxTokens) { finish(it, "length"); continue; }
       if (it.o.shouldStop?.()) { finish(it, "stopped"); continue; }
-      const next = sample(it.logits!, it.out, it.rng, it.o);
+      const pick = (p: SampleOptions) => sample(it.logits!, it.out, it.rng, p);
+      const next = it.o.gated ? pickGated(it.o.gated, it.logits!, it.o, eos, (id) => model.pieces.decodeBytes([id]), (id) => model.pieces.isMarker(id), pick) : pick(it.o);
       if (eos.has(next)) { finish(it, "end"); continue; }
       it.out.push(next);
       if (it.o.onText) {
