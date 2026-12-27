@@ -19,6 +19,7 @@
  */
 
 import type { ChatHistoryStore, ChatMessage, ChatSource, ChatThread } from "./chat-history-store.js";
+import { cleanPeople } from "./people-chat.js";
 import { ZipError, readZip, writeZip, type ZipEntry } from "./zip-archive.js";
 
 export const FORMAT = "neuroclaw-chats";
@@ -37,7 +38,7 @@ export interface ImportResult {
 
 /** Every chat of the current store, as a zip. */
 export function exportChats(store: ChatHistoryStore, now = new Date()): Buffer {
-  const threads = store.listThreads().filter(t => t && typeof t.id === "string" && ID_RE.test(t.id)).slice(0, MAX_THREADS);
+  const threads = store.listOwnThreads().filter(t => t && typeof t.id === "string" && ID_RE.test(t.id)).slice(0, MAX_THREADS);
   const entries: ZipEntry[] = [
     { name: "manifest.json", data: Buffer.from(JSON.stringify({ format: FORMAT, version: 1, exportedAt: now.toISOString(), threads: threads.length }, null, 2)) },
     ...threads.map(t => ({ name: `threads/${t.id}.json`, data: Buffer.from(JSON.stringify(t)) })),
@@ -47,6 +48,13 @@ export function exportChats(store: ChatHistoryStore, now = new Date()): Buffer {
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
+/** Who wrote a message of a chat with several people, the one thing of `meta` an export brings back. */
+function writerOf(m: Partial<ChatMessage>): { meta?: Record<string, unknown> } {
+  const f = m.meta?.from as { id?: unknown; name?: unknown; hand?: unknown } | undefined;
+  if (!f || typeof f.id !== "string" || typeof f.name !== "string") return {};
+  return { meta: { from: { id: f.id.slice(0, 40), name: f.name.slice(0, 40), ...(f.hand === true ? { hand: true } : {}) } } };
+}
+
 /** A thread rebuilt from checked parts, or null if the file's version of it is not acceptable. */
 function cleanThread(raw: unknown): ChatThread | null {
   const t = raw as Partial<ChatThread> | null;
@@ -55,9 +63,10 @@ function cleanThread(raw: unknown): ChatThread | null {
   const source: ChatSource = t.source === "chat-group" ? "chat-group" : "chat";
   if (!Array.isArray(t.messages) || t.messages.length > MAX_MESSAGES) return null;
   const messages: ChatMessage[] = [];
+  const people = cleanPeople(t.people);
   for (const m of t.messages as Array<Partial<ChatMessage>>) {
     if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || m.content.length > MAX_CONTENT) return null;
-    messages.push({ role: m.role, content: m.content, timestamp: finite(m.timestamp) ? m.timestamp : 0 });
+    messages.push({ role: m.role, content: m.content, timestamp: finite(m.timestamp) ? m.timestamp : 0, ...(people ? writerOf(m) : {}) });
   }
   const createdAt = finite(t.createdAt) ? t.createdAt : 0;
   const clean: ChatThread = {
@@ -69,6 +78,7 @@ function cleanThread(raw: unknown): ChatThread | null {
     updatedAt: finite(t.updatedAt) ? t.updatedAt : createdAt,
   };
   if (t.pinned === true) clean.pinned = true;
+  if (people) clean.people = people;
   return clean;
 }
 
