@@ -48,7 +48,11 @@ export function exportChats(store: ChatHistoryStore, now = new Date()): Buffer {
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-/** Who wrote a message of a chat with several people, the one thing of `meta` an export brings back. */
+/** Which chat a message of a merged chat came from. */
+const fromChat = (m: Partial<ChatMessage>): { meta?: Record<string, unknown> } =>
+  typeof m.meta?.mergedFrom === "string" && ID_RE.test(m.meta.mergedFrom) ? { meta: { mergedFrom: m.meta.mergedFrom } } : {};
+
+/** Who wrote a message of a chat with several people. Of `meta`, an export brings back only this and `mergedFrom`. */
 function writerOf(m: Partial<ChatMessage>): { meta?: Record<string, unknown> } {
   const f = m.meta?.from as { id?: unknown; name?: unknown; hand?: unknown } | undefined;
   if (!f || typeof f.id !== "string" || typeof f.name !== "string") return {};
@@ -56,7 +60,7 @@ function writerOf(m: Partial<ChatMessage>): { meta?: Record<string, unknown> } {
 }
 
 /** A thread rebuilt from checked parts, or null if the file's version of it is not acceptable. */
-function cleanThread(raw: unknown): ChatThread | null {
+function cleanThread(raw: unknown, depth = 0): ChatThread | null {
   const t = raw as Partial<ChatThread> | null;
   if (!t || typeof t !== "object") return null;
   if (typeof t.id !== "string" || !ID_RE.test(t.id)) return null;
@@ -66,7 +70,7 @@ function cleanThread(raw: unknown): ChatThread | null {
   const people = cleanPeople(t.people);
   for (const m of t.messages as Array<Partial<ChatMessage>>) {
     if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || m.content.length > MAX_CONTENT) return null;
-    messages.push({ role: m.role, content: m.content, timestamp: finite(m.timestamp) ? m.timestamp : 0, ...(people ? writerOf(m) : {}) });
+    messages.push({ role: m.role, content: m.content, timestamp: finite(m.timestamp) ? m.timestamp : 0, ...(people ? writerOf(m) : fromChat(m)) });
   }
   const createdAt = finite(t.createdAt) ? t.createdAt : 0;
   const clean: ChatThread = {
@@ -79,6 +83,12 @@ function cleanThread(raw: unknown): ChatThread | null {
   };
   if (t.pinned === true) clean.pinned = true;
   if (people) clean.people = people;
+  if (t.namedBy === "person" || t.namedBy === "ai") clean.namedBy = t.namedBy;
+  if (t.keepApart === true) clean.keepApart = true;
+  if (Array.isArray(t.merged) && depth < 5) {
+    const merged = t.merged.slice(0, MAX_THREADS).map(o => cleanThread(o, depth + 1)).filter((o): o is ChatThread => o !== null);
+    if (merged.length) clean.merged = merged;
+  }
   return clean;
 }
 
