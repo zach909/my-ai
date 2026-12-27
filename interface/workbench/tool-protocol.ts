@@ -17,6 +17,7 @@
  * nothing but one call object all still count. Anything that is not a well-formed call stays text.
  */
 import type { ToolCall } from '../../models && skills/core/open-model/chat-format.js';
+import { commandIoOn, commandList } from '../../models && skills/core/open-model/command-io.js';
 
 /** A JSON-schema object describing a tool's arguments. Only the parts the model reads are typed. */
 export interface ParamSchema {
@@ -34,6 +35,8 @@ export interface ToolSpec {
 /** The system-turn block that offers the tools, worded as the model's training data words it. */
 export function toolsPrompt(specs: ToolSpec[]): string {
   if (!specs.length) return '';
+  // In command code (core/open-model/command-io.ts) a tool is a command, listed the way it is written.
+  if (commandIoOn()) return commandList(specs);
   const lines = specs.map(s => JSON.stringify({ type: 'function', function: { name: s.name, description: s.description, parameters: s.parameters } }));
   return [
     '# Tools',
