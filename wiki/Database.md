@@ -35,3 +35,4 @@ With the agent tool harness on, the AI has a `database` tool that does the same.
 - The page imports and exports CSV, and can open a copy of a SQLite file you already have.
 - Every change can be undone, 20 steps back, a deleted database included. That is why the AI does not ask first.
 - SQL can only reach the database it is run on. It is stopped after 20 seconds, and a database can grow to 2 GB.
+- Databases need the app on a computer. A phone connected to that computer can use them too, but the phone app on its own has no database engine.

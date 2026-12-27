@@ -62,7 +62,8 @@ interface Job { file: string; write: boolean; steps: Step[]; maxPages: number; /
 
 /**
  * The program the child runs (passed with -e). One job in on stdin, one JSON answer out. A Bun too old for node:sqlite
- * has the same engine as bun:sqlite.
+ * has the same engine as bun:sqlite. The two names are put together at run time because the phone bundler takes every
+ * quoted module name in this file for one it has to pack.
  */
 const CHILD = String.raw`
 let text = '';
@@ -75,7 +76,7 @@ process.stdin.on('end', () => {
 });
 function open(job) {
   let S = null;
-  if (!process.env.NC_BUN_SQLITE) { try { S = require('node:sqlite'); } catch (e) { S = null; } }
+  if (!process.env.NC_BUN_SQLITE) { try { S = require('node' + ':sqlite'); } catch (e) { S = null; } }
   if (S) return new S.DatabaseSync(job.file, { readOnly: !job.write });
   let B;
   try { B = require('bun' + ':sqlite'); } catch (e) { throw new Error('This version of Node or Bun has no database engine. Update it (Bun 1.2 or Node 22.13, or newer).'); }
@@ -161,7 +162,7 @@ function runJob(job: Job, timeoutMs: number, env: Record<string, string>): Promi
     const timer = setTimeout(() => stop(`It took longer than ${Math.round(timeoutMs / 1000)} seconds, so it was stopped.`), timeoutMs);
     child.stdout.on("data", (d: Buffer) => { size += d.length; if (size > MAX_OUTPUT) stop("The answer is too big. Ask for fewer rows."); else chunks.push(d); });
     child.stdin.on("error", () => { /* the child went first; its exit says why */ });
-    child.on("error", (e) => { clearTimeout(timer); reject(new DatabaseError(`The database could not be opened: ${e.message}`)); });
+    child.on("error", (e) => { clearTimeout(timer); reject(new DatabaseError(/on a phone/.test(e.message) ? "Databases need the app on a computer. The phone app has no database engine." : `The database could not be opened: ${e.message}`)); });
     child.on("close", () => {
       clearTimeout(timer);
       if (stopped) return reject(new DatabaseError(stopped));
