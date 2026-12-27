@@ -200,7 +200,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'ai-skills', title: 'Every AI as a net skill', description: 'One list of every AI in the repo. Each has a switch, and those with lessons can be connected to Kimi: their answers go into its last state through a small added network, kept only when Kimi\'s held-out replies get better because of them.',
-    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'scripts/open-model.mjs'],
+    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'interface/net-skill-icon.ts', 'scripts/open-model.mjs'],
     routes: ['GET /net-skills', 'GET /api/ai-skills', 'POST /api/ai-skills'],
     needs: ENGINE, tests: [n('test/platform/ai-skills.test.mjs')],
   },
@@ -239,6 +239,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/wiki-store.ts', 'plugins/wiki.ts'],
     routes: ['GET /api/wiki', 'POST /api/wiki'],
     needs: ENGINE, tests: [v('test/core/wiki-security.test.ts')],
+  },
+  {
+    id: 'databases', title: 'Databases', description: 'Tables of your own data that you and the AI both read and change: from chat, with SQL, or on a page, with CSV in and out and undo.',
+    implementation: ['models && skills/core/databases.ts', 'plugins/database.ts', 'interface/workbench/database-tool.ts', 'interface/route-plugins/databases.ts', 'interface/database-page.ts'],
+    routes: ['GET /database', 'GET /api/databases', 'POST /api/databases', 'GET /api/databases/rows', 'GET /api/databases/export', 'GET /api/databases/file', 'POST /api/databases/file'],
+    needs: ENGINE, tests: [n('test/platform/database-plugin.test.mjs')],
   },
   {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
