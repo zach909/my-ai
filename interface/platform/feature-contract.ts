@@ -79,6 +79,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/forever-guess.test.mjs')],
   },
   {
+    id: 'runtime-commands', title: 'Runtime and file commands', description: 'Thirteen commands for the AI, each with its own icon and its own neurons (one that runs it, a pair that hears what came back): load a program into memory, start the JavaScript engine, turn TypeScript into bytecode, manage memory, call the operating system, find modules; and open any file as raw bytes, show, move, scroll, search, switch between text, hex and binary, and overwrite and save. Writing, connecting and reading outside the workspace ask first, and no code or program given to them is run. Off by default: NEUROCLAW_RUNTIME_COMMANDS=on.',
+    implementation: ['interface/workbench/runtime-tools.ts', 'plugins/runtime-commands.ts', 'models && skills/core/byte-view.ts', 'models && skills/core/program-file.ts', 'models && skills/core/runtime-engine.ts', 'models && skills/core/runtime-engine-host.ts', 'models && skills/core/tool-neurons.ts', 'docs/RUNTIME_COMMANDS.md'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/runtime-commands.test.mjs')],
+  },
+  {
     id: 'search-database', title: 'Search database at low Neurons', description: 'With the Neurons dial under 50 a question is searched for first in the wiki, your own topic notes and the replies that opened earlier chats. When the search is sure the answer is there in milliseconds, with where it came from, and the AI does not run; otherwise, or when you ask the same again, the AI answers. Hidden, locked and incognito chats are never read. Off: runner.search-database in /api/loop-plugins.',
     implementation: ['models && skills/core/search-database.ts', 'interface/runner-plugins.ts', 'interface/route-plugins/chat.ts'],
     routes: ['POST /api/chat', 'POST /api/loop-plugins'],
@@ -110,7 +116,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a thinking icon while it replies (the ring turning round a glowing sphere; also in the top bar icon, and one per Bun command in the terminal), read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
-    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
+    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'models && skills/core/shell-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
     routes: [],
     needs: ENGINE, tests: [n('test/platform/chat-kit.test.mjs'), n('test/platform/think-icon.test.mjs')],
   },

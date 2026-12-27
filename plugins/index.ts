@@ -40,6 +40,8 @@ import { EegPlugin } from "./eeg.js";
 import { ScriptsPlugin } from "./scripts.js";
 import { LinuxPermissionToolsPlugin } from "./linux-permission-plugin.js";
 import { OsCommandsPlugin } from "./os-commands.js";
+import { RuntimeCommandsPlugin } from "./runtime-commands.js";
+import { runtimeCommandsOn } from "../interface/workbench/runtime-tools.js";
 import type { BasePlugin } from "../plugin_manager/sdk.js";
 
 export { LocationPlugin } from "./location.js";
@@ -140,6 +142,7 @@ export function createPluginInstance(
   if (lower === "scripts") return new ScriptsPlugin(definition);
   if (lower === "linux permission tools" || lower === "linux-permission-tools") return new LinuxPermissionToolsPlugin(definition);
   if (lower === "os commands" || lower === "os-commands") return new OsCommandsPlugin(definition);
+  if (lower === "runtime commands" || lower === "runtime-commands") return new RuntimeCommandsPlugin(definition);
   throw new Error(`Unknown plugin: ${name}`);
 }
 
@@ -216,6 +219,8 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   scripts: { id: "scripts", name: "Scripts", type: "api-connection", capabilities: ["scripts", "script"] },
   // The deepest AI OS layer, native on Linux, Windows and macOS (interface/platform/os-commands.ts).
   "os-commands": { id: "os-commands", name: "OS Commands", type: "api-connection", capabilities: ["os-commands", "services", "processes", "system-info"] },
+  // Zach's 13 runtime and file commands, each with its own neurons. Not there at all unless NEUROCLAW_RUNTIME_COMMANDS=on.
+  ...(runtimeCommandsOn() ? { "runtime-commands": { id: "runtime-commands", name: "Runtime Commands", type: "api-connection" as const, capabilities: ["runtime", "binary-files"] } } : {}),
   "linux-permission-tools": { id: "linux-permission-tools", name: "Linux Permission Tools", type: "api-connection", capabilities: ["linux-permissions", "linux-file-read", "linux-file-write", "linux-chmod", "linux-acl-read", "linux-acl-write", "linux-service-control", "linux-selinux-context-read", "linux-apparmor-status-read", "lennox-admin-controls", "lennox-ordering", "lennox-inventory", "lennox-pricing-visibility", "lennox-warranty-returns"] },
 };
 

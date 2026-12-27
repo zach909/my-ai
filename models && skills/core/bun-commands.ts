@@ -15,6 +15,7 @@
 import { sharedRunClock } from "./run-clock.js";
 import { think } from "./thinking-stream.js";
 import { FILE_CHARS, currentTurn } from "./bun-loop.js";
+import { shellGlyph } from "./shell-icons.js";
 
 export interface BunCommand {
   /** Where the command belongs: "agent" for the harness's own tools, a plugin, or mcp-<server>. */
@@ -210,6 +211,9 @@ export const COMMAND_ICONS: Record<string, string> = {
   password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", database: "🗄️", react: "😊", reply_to: "↩️", suggest_replies: "💡",
   context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
   pin_context: "📌", unpin_context: "📍", zipped_context: "🗃️", unzip_context: "📂",
+  // The runtime and file commands (workbench/runtime-tools.ts)
+  load_executable: "💿", initialize_engine: "🔥", parse_and_transpile: "🔣", manage_memory: "🧮", handle_system_calls: "☎️", resolve_modules: "🕸️",
+  open_binary_stream: "🎞️", render_viewport: "🔲", move_cursor: "🎯", scroll_page: "↕️", search_pattern: "🔦", toggle_view_mode: "🔁", overwrite_and_save: "🖊️",
   // The browser extension's tools (workbench/browser-bridge.ts)
   read_page: "📰", page_text: "📃", click: "👆", type: "⌨️", press_key: "🎹", scroll: "↕️", select_option: "🔽", fill_form: "🖊️", upload_file: "📤",
   navigate: "🧭", wait: "⏳", wait_for_person: "🙋", screenshot: "📸", list_tabs: "🗂️", open_tab: "🌐", switch_tab: "🔀", close_tab: "❎",
@@ -293,6 +297,11 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   // the context tools
   context_status: ["stack", "eye"], compact_context: ["stack", "minus"], clean_context: ["broom"], drop_tool_results: ["stack", "x"],
   save_context: ["stack", "save"], pin_context: ["pin"], unpin_context: ["pin", "x"], zipped_context: ["zip", "eye"], unzip_context: ["zip", "out"],
+  // the runtime and file commands (workbench/runtime-tools.ts): a picture of its own for each
+  load_executable: ["chip"], initialize_engine: ["power"], parse_and_transpile: ["convert"], manage_memory: ["ram"],
+  handle_system_calls: ["syscall"], resolve_modules: ["modules"],
+  open_binary_stream: ["bytes"], render_viewport: ["viewport"], move_cursor: ["target"], scroll_page: ["scroll"],
+  search_pattern: ["bytefind"], toggle_view_mode: ["toggle"], overwrite_and_save: ["disk"],
   // plugins dispatch and Kimi document commands
   dispatch: ["puzzle"], message: ["chat"], "@goto": ["map"], "@read": ["doc", "eye"], "@write": ["doc", "plus"], "@search": ["doc", "find"], "@list": ["folder", "list"],
   // common Bun / project commands
@@ -300,9 +309,14 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   git_push: ["branch", "out"], git_diff: ["branch", "list"], notify: ["bell"], plan: ["map"], think: ["brain"],
 };
 
-/** The icon to draw for a command, by name (namespaced plugin and MCP names included). */
-export function commandGlyph(name: string): CommandGlyph {
+/**
+ * The icon to draw for a command, by name (namespaced plugin and MCP names included). With its `code`, a terminal
+ * command gets the picture of the program it runs (shell-icons.ts).
+ */
+export function commandGlyph(name: string, code?: CommandCode): CommandGlyph {
   const raw = String(name ?? "").trim().toLowerCase();
+  const program = code?.lang === "shell" ? shellGlyph(code.text.replace(/^\$ /, "")) : null;
+  if (program) return program;
   const hit = COMMAND_GLYPHS[raw] ?? COMMAND_GLYPHS[normalizeCommandName(raw)];
   if (hit) return { base: hit[0], badge: hit[1] ?? null };
   const key = normalizeCommandName(raw).replace(/[- ]/g, "_");
