@@ -35,6 +35,9 @@ import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator
 import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
 import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
 import { loopFor } from "./loop-skill.js";
+import { kimiBrain, loadLoopNeurons } from "./loop-neurons.js";
+import { YES, type LoopView } from "../command-loop.js";
+import { aiSkillOn } from "../ai-skill-switch.js";
 import { CommandGate, HEAR, SAY, commandIoOn, commandTurns, kimiBytesOn, readProgram, sayStream, type Gated } from "./command-io.js";
 import { loadResearchSkill, questionStates } from "./research-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
@@ -203,6 +206,24 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       if (!fs || fs.source !== "kimi") { parentPort!.postMessage({ type: "done", id: msg.id, result: null }); return; }
       const woke = fs.wake(requestFeatures(model as unknown as StateModel, String(msg.text ?? "").slice(0, 2000), fs.layer));
       parentPort!.postMessage({ type: "done", id: msg.id, result: { woke, tools: fs.toolsFor(woke, names) } });
+      return;
+    }
+    if (msg.type === "loop-look" || msg.type === "loop-write") {
+      // One step of a command loop (command-loop.ts): each command neuron's yes, or what goes into the command that got it.
+      const kimi = model as unknown;
+      if (!(kimi instanceof KimiLinearModel)) throw new Error("command loops need Kimi");
+      const taught = loadLoopNeurons(modelDir), neurons = taught?.inputs === kimi.config.dim && aiSkillOn("command-loop") ? taught : null;
+      const view = msg.view as LoopView, stop = () => Atomics.load(cancel, 0) === msg.id;
+      const brain = kimiBrain(kimi, neurons, stop);
+      const run = msg.type === "loop-look"
+        ? brain.look(view).then(async (yes) => {
+          const answers = Object.fromEntries(view.ring.map((c) => [c.name, yes(c.name)])), said = view.ring.find((c) => answers[c.name] >= YES);
+          // Without taught neurons Kimi wrote the whole command already; it is not asked for the words again.
+          return { yes: answers, ...(!neurons && said ? { input: await brain.write(view, said) } : {}) };
+        })
+        : brain.write(view, view.ring.find((c) => c.name === msg.command)!);
+      run.then((result) => parentPort!.postMessage({ type: "done", id: msg.id, result }))
+        .catch((err) => parentPort!.postMessage({ type: "error", id: msg.id, message: err instanceof Error ? err.message : String(err) }));
       return;
     }
     if (msg.type === "feature-grow") {
