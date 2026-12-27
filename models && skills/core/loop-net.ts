@@ -359,7 +359,7 @@ interface Pass { T: number; reads: readonly [{ s: Float32Array; g: Float32Array 
 export function ownBrain(net: LoopNet): LoopBrain {
   return {
     // When a command could not be done, what follows would land in the wrong place, so no neuron says yes.
-    async look(view) { if (view.did.at(-1)?.ok === false) return () => 0; const { yes } = net.answer(loopBytes(view)); return (c) => yes[net.names.indexOf(c)] ?? 0; },
+    async look(view) { if (view.did.length && !view.did[view.did.length - 1].ok) return () => 0; const { yes } = net.answer(loopBytes(view)); return (c) => yes[net.names.indexOf(c)] ?? 0; },
     async write(view, command) {
       const words = net.answer(loopBytes(view)).words(command.name);
       // `type` puts words in front of the one the loop is at, so a space goes between them.
