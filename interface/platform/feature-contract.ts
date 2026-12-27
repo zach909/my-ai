@@ -241,6 +241,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/wiki-security.test.ts')],
   },
   {
+    id: 'databases', title: 'Databases', description: 'Tables of your own data that you and the AI both read and change: from chat, with SQL, or on a page, with CSV in and out and undo.',
+    implementation: ['models && skills/core/databases.ts', 'plugins/database.ts', 'interface/workbench/database-tool.ts', 'interface/route-plugins/databases.ts', 'interface/database-page.ts'],
+    routes: ['GET /database', 'GET /api/databases', 'POST /api/databases', 'GET /api/databases/rows', 'GET /api/databases/export', 'GET /api/databases/file', 'POST /api/databases/file'],
+    needs: ENGINE, tests: [n('test/platform/database-plugin.test.mjs')],
+  },
+  {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
     implementation: ['plugins/searxng.ts', 'plugins/research.ts'],
     routes: [],

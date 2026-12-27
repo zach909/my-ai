@@ -207,7 +207,7 @@ export const COMMAND_ICONS: Record<string, string> = {
   job_output: "📟", job_stop: "🛑", sandbox_run: "🧪", research: "📚", list_extensions: "🧩", add_connector: "🔌",
   make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇",
   kos_apps: "🪟", kos_open: "🖥️", kos_layer: "🧱", kos_plan: "🗺️", make_picture: "🖼️", make_skin: "🎨", use_skin: "🖌️",
-  password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", react: "😊", reply_to: "↩️", suggest_replies: "💡",
+  password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", database: "🗄️", react: "😊", reply_to: "↩️", suggest_replies: "💡",
   context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
   pin_context: "📌", unpin_context: "📍", zipped_context: "🗃️", unzip_context: "📂",
 };
@@ -275,6 +275,8 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   // pictures, skins, passwords, music
   make_picture: ["image", "plus"], make_skin: ["brush", "plus"], use_skin: ["brush", "play"],
   password_fill: ["key", "play"], password_list: ["key", "list"], password_new: ["key", "plus"], music: ["note"],
+  // the databases
+  database: ["database"],
   // chat (AI texting)
   react: ["smile"], reply_to: ["reply"], send_message: ["plane"], suggest_replies: ["bulb"],
   // the context tools

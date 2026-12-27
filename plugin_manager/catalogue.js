@@ -463,6 +463,15 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'databases',
+    what: 'Tables of rows the person and the AI keep together: the plugin, the agent tool and the Databases page.',
+    off: 'plugin registry: /api/plugins (the plugin and the tool); databases-routes in /api/plugin-host (the page)',
+    files: [
+      'models && skills/core/databases.ts', 'plugins/database.ts', 'interface/workbench/database-tool.ts',
+      'interface/database-page.ts',
+    ],
+  },
+  {
     id: 'ai-store',
     what: 'The Store and the wiki.',
     files: [
