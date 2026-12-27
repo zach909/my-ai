@@ -34,6 +34,8 @@ export interface AppSettings {
     keepLocalHistory: boolean;
   };
   model: {
+    /** Who answers: NeuroClaw's own network (raw bytes, no tokens), or Kimi. */
+    brain: 'own' | 'kimi';
     /** Where the open model is downloaded to: the SSD, memory (gone when the app closes, downloaded again next time), or the SSD with memory when it is full. */
     store: 'auto' | 'ssd' | 'ram';
   };
@@ -55,7 +57,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   appearance: { ambient: true, reduceMotion: 'system' },
   chat: { keepLocalHistory: true },
-  model: { store: 'auto' },
+  model: { brain: 'own', store: 'auto' },
   sources: { show: true, focus: true },
   updates: { channel: 'stable', checkAutomatically: false, manifestUrl: 'https://github.com/zach909/my-ai/releases/latest/download/release-manifest.json' },
 };
@@ -65,6 +67,7 @@ export const SETTINGS_FIELDS = [
   { path: 'appearance.ambient', type: 'boolean', label: 'Ring and glow background', help: 'Turn off for a plain dark background (saves battery on phones).', effect: 'interface/ambient.ts: hides #nc-ambient' },
   { path: 'appearance.reduceMotion', type: 'enum', values: ['system', 'on', 'off'], label: 'Reduce motion', help: 'System follows your device. On keeps the ring nearly still. Off keeps full motion.', effect: 'interface/ambient.ts: ring speed' },
   { path: 'chat.keepLocalHistory', type: 'boolean', label: 'Remember chats', help: 'Keeps your chats in the chat list. Turn off and every new chat starts incognito (memory only).', effect: 'interface/chat-list.ts: new chats start incognito' },
+  { path: 'model.brain', type: 'enum', values: ['own', 'kimi'], label: 'Who answers', help: 'Your own network reads raw bytes, with no tokens, but it has not learned to hold a conversation yet. Kimi can, and uses its own word table.', effect: 'models && skills/core/open-model/open-brain.ts: chosenBrain' },
   { path: 'model.store', type: 'enum', values: ['auto', 'ssd', 'ram'], label: 'Where the AI is downloaded to', help: 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts. Automatic uses the SSD, and RAM when the SSD is full.', effect: 'models && skills/core/open-model/open-brain.ts: modelStore' },
   { path: 'sources.show', type: 'boolean', label: 'Show sources', help: 'The AI backs what it says with links to the pages, files or pictures it used.', effect: 'interface/chat-page.ts HTML_TEMPLATE: asks for and draws [[source: ...]] chips' },
   { path: 'sources.focus', type: 'boolean', label: 'Open sources at the passage', help: 'A source link opens on the sentence that proves the point, highlighted, or crops a picture to the part that matters.', effect: 'interface/sources.ts: chip address (/source viewer)' },

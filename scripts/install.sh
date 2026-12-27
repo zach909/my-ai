@@ -220,22 +220,20 @@ generate_system_profile() {
     echo ""
 }
 
-# Get Kimi, the app's AI: the best Kimi this machine holds (Kimi Linear 48B when
-# the disk has room, else Moonlight 16B), from this repo's GitHub releases,
-# shrunk on download to fit (scripts/open-model.mjs get). Resumable: run the
-# installer again, or start the app, and it carries on. Best-effort: a failure
-# never aborts the install; the app gets Kimi on its first start instead.
-# NEUROCLAW_SKIP_KIMI=1 skips it.
+# NeuroClaw's own network answers, so nothing is downloaded by default. Only with
+# NEUROCLAW_OPEN_MODEL=kimi-best (or moonlight, kimi-linear): the best Kimi this
+# machine holds, from this repo's GitHub releases, shrunk on download to fit
+# (scripts/open-model.mjs get). Resumable and best-effort: a failure never aborts
+# the install; the app gets Kimi on its first start instead.
 install_model() {
+    case "${NEUROCLAW_SKIP_KIMI:-0}:${NEUROCLAW_OPEN_MODEL:-}" in
+        0:*[Kk]imi*|0:*[Mm]oonlight*) ;;
+        *) return 0 ;;
+    esac
     echo -e "    ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "    ${PURPLE}Kimi${NC} ${GRAY}Getting the AI (Kimi) for this machine...${NC}"
+    echo -e "    ${PURPLE}Kimi${NC} ${GRAY}Getting Kimi for this machine...${NC}"
     echo -e "    ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo ""
-    if [ "${NEUROCLAW_SKIP_KIMI:-0}" = "1" ] || [ "${NEUROCLAW_OPEN_MODEL:-}" = "off" ]; then
-        echo -e "    ${GRAY}→ skipped (NEUROCLAW_SKIP_KIMI=1 or NEUROCLAW_OPEN_MODEL=off)${NC}"
-        echo ""
-        return 0
-    fi
     local runner="node"
     if command -v bun &> /dev/null; then runner="bun"; fi
     if "$runner" scripts/open-model.mjs get; then

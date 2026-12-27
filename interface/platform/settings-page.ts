@@ -180,6 +180,10 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     var store = h('select', { class: 'nc-input', id: 'store', 'aria-label': 'Where the AI is downloaded to' },
       h('option', { value: 'auto', text: 'Automatic' }), h('option', { value: 'ssd', text: 'SSD only' }), h('option', { value: 'ram', text: 'RAM only, nothing on the SSD' }));
     store.value = st.model.store;
+    var brain = h('select', { class: 'nc-input', id: 'brain', 'aria-label': 'Who answers' },
+      h('option', { value: 'own', text: 'Your own network, no tokens' }), h('option', { value: 'kimi', text: 'Kimi' }));
+    brain.value = st.model.brain;
+    brain.addEventListener('change', async function () { var prev = st.model.brain; try { await save({ model: { brain: brain.value } }); } catch (e) { brain.value = prev; say(e.message, 'err'); } });
     store.addEventListener('change', async function () { var prev = st.model.store; try { await save({ model: { store: store.value } }); } catch (e) { store.value = prev; say(e.message, 'err'); } });
     panel.replaceChildren(
       h('h2', { text: 'General' }),
@@ -192,6 +196,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
         return save({ chat: { keepLocalHistory: v } }).then(function () { try { localStorage.setItem('nc_keep_hist', v ? '1' : '0'); if (!v) localStorage.removeItem('nc_hist'); } catch (e) { /* storage blocked */ } });
       }, 'Remember chats'), 'keepLocalHistory'),
       h('h3', { text: 'AI model' }),
+      setting('Who answers', 'Your own network reads raw bytes, with no tokens, but it has not learned to hold a conversation yet. Kimi can, and uses its own word table; it is downloaded the first time. Takes effect the next time the app starts.', brain, 'brain'),
       setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store')
     );
   }
