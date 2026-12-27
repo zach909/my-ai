@@ -33,9 +33,11 @@ The networks are written to `.neuroclaw/kos-apps/` (0.2 to 2 MB each) and are no
 
 ## What it cannot do
 
-- **It learned what the recordings show.** Typing works for any letters, but sums are not worked out: `12` Enter in the
-  calculator draws a line of history that looks right with a wrong number in it.
-- **Mistakes stay.** It only sees its own last screen, so one wrong cell is still there at the next key (`live` below).
+- **It learned what the recordings show.** Sums are not worked out: `7 + 5` Enter in the calculator draws `3+5 = 50`.
+- **Mistakes stay.** It only sees its own last screen, so one wrong cell is still there at the next key. The middle KOS app
+  draws 91% of unseen screens exactly right when it is given the real screen before, and 71% on its own. In 97 of the 321
+  that passed, the score on its own is below that of a screen that never changes: those are not usable yet.
+  Every app: [RESULTS.md](RESULTS.md).
 - **Nothing is remembered that is not on the screen**, apart from the last key. Leaving a page and coming back can lose what
   was on it, and nothing is saved.
 - **Text screens only.** Apps that draw pictures are recorded in their text form.
