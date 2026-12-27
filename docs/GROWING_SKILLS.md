@@ -21,7 +21,11 @@ one of the old numbers. (Built.)
 example is enough to recognise others like it: that found 83 of 103 needed features in requests never seen, where
 trained gates found 61. (Measured December 26, `feature-skills.ts`.)
 
-DIMS
+**The space is far less full than its size suggests.** Of 2,048 dimensions, Moonlight's last state spreads over only
+about 21 (participation ratio over 1,306 states from eight wiki pages; random points of the same number would give 797).
+Two of its states have a typical overlap of 0.14, random ones 0.015. So there is room for skills, but text about similar
+things is crowded into the same corner. That fits what blocked growing below: what a skill adds for its own job also
+leaks into ordinary text. (The numbers are measured. That this is the cause is an idea.)
 
 **Non-linear is what makes neurons worth adding.** Without a bend between two layers, any number of neurons collapses
 into one straight-line step. Each neuron here bends (silu), and the gate multiplies, so more neurons can hold more
@@ -51,11 +55,9 @@ The mesh's Extension Builder at `/builder` makes networks by hand for the mesh a
 `NEUROCLAW_GROW_SKILLS=on` changes how every net skill is made:
 
 1. **Starts small.** 4 neurons instead of 64, or the installed skill of the same name.
-2. **Doubles when it is stuck.** When a pass over the lessons no longer helps on the check text, that pass is taken back
-   and the neurons double: 4, 8, 16, up to 256. That is the non-linear growing: it speeds up while it pays, and a growth
-   that does not pay is taken back.
-3. **Grows where it is wrong.** Each new neuron is pointed at one place the skill still gets most wrong. It starts
-   silent, so being born changes nothing.
+2. **Doubles while it pays.** After every pass over the lessons that helps on the check text the neurons double: 4, 8, 16,
+   up to 128. That is the non-linear growing. The first growth that does not pay is taken back.
+3. **New neurons start silent**, so being born changes nothing until they learn.
 4. **Prunes.** Neurons the check text does not miss are dropped at the end.
 5. **Remembers its lessons.** Its notes are kept beside it in `notes.txt`, on this computer only, and gone over again
    when it is extended. Shared skills carry numbers only, as before.
@@ -73,11 +75,63 @@ bun scripts/open-model.mjs skills
 
 When a skill was taught again under the same name, which `self-learn.ts` does after every 8 new examples, the new one
 learned **on top of** the old one and then replaced it on disk. After a restart only the new one was there, without the
-one it leaned on. Now the old one is taken off while the new one learns, and it stays unless the new one beats it.
+one it leaned on, and it was useless (14.8% right, against 15.9% for the model with no skill). Self-learning is off by
+default, so this only hit people who turned it on or ran `open-model.mjs skill` twice with one name. Now the old one is taken off while the new one learns, and it stays unless the new one beats it.
 
 ## Measured
 
-RESULTS
+Real Moonlight 16B (q4 islands), December 27. The job: a message, and the name of the part of the app it needs (17 names
+or "none", from `feature-skills-data.ts`). Three random deals of the lessons, 90 exam lessons in each that never taught
+anything or picked anything. An answer is right when every piece of it scores highest among the pieces the job's answers
+use. The learning step (3e-4) and the way of growing were chosen on a fourth deal that is not counted here.
+
+**Teaching a skill a second time** (80 lessons, then all 160):
+
+| | right on the exam | exam loss |
+| --- | --- | --- |
+| Moonlight alone | 15.9% | 5.669 |
+| before the fix, after a restart | 14.8% | 4.896 |
+| **now: learned again from the start, 64 neurons** | **66.7%** | **0.612** |
+| growing: the first skill extended | 54.1% | 0.983 |
+
+**A new skill** (96 lessons):
+
+| | right on the exam | exam loss |
+| --- | --- | --- |
+| fixed, 64 neurons (what the app does) | 53.7% | 0.881 |
+| growing from 4, ended at 128 | 57.4% | 0.854 |
+
+- **The fix is clear:** it was better on every deal, by 47, 42 and 51 answers out of 90.
+- **Growing a new skill is a tie.** It is 0.027 better with a standard error of 0.076, better on two deals and worse on
+  one, and it ends twice as large. That is not a win, so it stays off.
+- **Extending a skill by growing is worse** than learning it again, on all three deals. Every extension was refused, so
+  the first skill stayed as it was. The refusals came from the rule that ordinary text may not get
+  worse: the first skill had already used up what the rule allows.
+- **Pointing new neurons at what the skill gets most wrong did not help:** 0.903 against 0.608 for random directions, on
+  the one practice deal. Random is what is used now.
+- **Some jobs refuse any skill.** For "does this command end or keep running?" nothing beat Moonlight alone, fixed or
+  growing, and nothing was installed. (One deal.)
+- **A page of the wiki does not teach a skill.** On two pages of about 400 pieces, at two learning steps, skills passed
+  the check and then mostly made unseen paragraphs of the same page worse (-0.14 to +0.01 nats a piece). A small check
+  text lets such skills through. The daily improvement has a separate exam for exactly this; other skills do not.
+
+**Teaching is quicker for everyone.** The way back through the output layer runs in Rust and several lessons go through
+it at once: 263 ms a lesson before with 4 threads, 32 ms now with one. The loss is the same to the bit and the gradient
+to 0.0002%.
+
+Run it yourself (about 30 minutes to read, then 3 to 8 minutes a run):
+
+```
+bun benchmarks/grow_skill_benchmark.mjs read /tmp/states
+bun benchmarks/grow_skill_benchmark.mjs again /tmp/states --job features --way fixed --seed 1 --lessons 160 --lr 3e-4
+bun benchmarks/grow_skill_benchmark.mjs table /tmp/states
+```
+
+## Next step
+
+Make room before adding neurons. The limit was the skill leaking into ordinary text, not its size. The gate should learn
+that boundary from more ordinary text, and a skill should have an exam of its own before it is installed, as the daily
+improvement does. Growing is worth trying again after that.
 
 ## Only ideas so far
 
