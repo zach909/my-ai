@@ -13,6 +13,7 @@
 /** 24x24 line drawings, one per base. Each is a list of SVG path `d` strings (circles written as arcs). */
 export const GLYPH_BASES: Record<string, string[]> = {
   doc: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M9 12h6', 'M9 16h4'],
+  database: ['M5 6.5c0-3.3 14-3.3 14 0s-14 3.3-14 0', 'M5 6.5v11c0 3.3 14 3.3 14 0v-11', 'M5 12c0 3.3 14 3.3 14 0'],
   folder: ['M3 6.5h6l2 2h10V19H3z'],
   pencil: ['M4 20l1-4L16 5l3 3L8 19z', 'M14 7l3 3'],
   terminal: ['M3 5h18v14H3z', 'M7 10l3 2.5L7 15', 'M12 15h5'],

@@ -150,6 +150,7 @@ test('every agent tool has its own drawn icon, and every icon it names exists', 
   const browser = (await wb('browser-bridge.js')).browserTools();
   take(browser);
   for (const t of browser) assert.equal(BC.commandGlyph(t.name).base, 'browser', `${t.name} does not show the browser icon`);
+  for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools'], ['database-tool.js', 'databaseTools'], ['wake-hooks.js', 'wakeHookTools']]) take((await wb(f))[fn]());
   assert.ok(names.size > 40, `found ${names.size} tools`);
   const seen = new Map();
   for (const n of names) {

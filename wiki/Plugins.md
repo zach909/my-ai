@@ -50,6 +50,7 @@ below are plain names, not links.
 | Browser | Web browsing, web automation |
 | Calendar | Calendar events, scheduling |
 | Tasks | Task management, to-do lists |
+| [Database](Database) | Tables of your own data, and what the mapper wrote down |
 | Radios | Radio streaming |
 | Voice Activation | Voice command activation |
 | App Diagnostics | Application monitoring |
