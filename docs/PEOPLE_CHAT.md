@@ -20,7 +20,7 @@ Neuroclaw.
 | `/stop` | nobody: it ends the reply being written, and the rest of a `/go all` |
 
 `/stop` works in every chat, for an ordinary reply too. What was written so far stays, marked "stopped"; if nothing was,
-nothing is added. The AI stops at its next word, and other work it is doing goes on. A command the AI had already
+nothing is added. Messages waiting behind it then get their turn. The AI stops at its next word, and other work it is doing goes on. A command the AI had already
 started runs to its end, but no new one follows.
 
 An AI answers as itself, knows who everybody is and whose AI it is, and reads the whole chat, attached text files
