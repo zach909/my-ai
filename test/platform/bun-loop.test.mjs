@@ -147,7 +147,8 @@ test('the model\'s thread guesses only for the reply it still holds', async () =
   const b = new OpenBrain();
   try {
     assert.ok(await b.prepare({ allowDownload: false }), JSON.stringify(b.getStatus()));
-    const o = { maxTokens: 6, temperature: 0, seed: 1 };
+    // (long enough that two replies of the random model are not the same word)
+    const o = { maxTokens: 30, temperature: 0, seed: 1 };
     const reply = await b.chat([{ role: 'user', content: 'hello' }], o);
     assert.equal(await b.predictNext('not what it said'), null);
     const guess = await b.predictNext(reply.text, { maxTokens: 5 });

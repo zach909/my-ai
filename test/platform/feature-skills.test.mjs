@@ -26,6 +26,9 @@ const standIn = {
   hiddenStates: (ids) => { const text = new TextDecoder().decode(Uint8Array.from(ids)); return [F.byteFeatures(text.slice(0, Math.max(1, text.length >> 1))), F.byteFeatures(text)]; },
 };
 
+// These check the plain text form of the tool loop; the same loop in command code, the default, is in command-io.test.mjs.
+process.env.NEUROCLAW_COMMAND_IO = 'off';
+
 test('every feature has requests, held-out requests are never trained on, and every skill owns real tools', () => {
   const { train, heldOut } = F.splitExamples();
   assert.ok(heldOut.length > 50 && train.length > 3 * heldOut.length - 20);
