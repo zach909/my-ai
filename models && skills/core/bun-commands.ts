@@ -207,9 +207,13 @@ export const COMMAND_ICONS: Record<string, string> = {
   job_output: "📟", job_stop: "🛑", sandbox_run: "🧪", research: "📚", list_extensions: "🧩", add_connector: "🔌",
   make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇",
   kos_apps: "🪟", kos_open: "🖥️", kos_layer: "🧱", kos_plan: "🗺️", make_picture: "🖼️", make_skin: "🎨", use_skin: "🖌️",
-  password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", react: "😊", reply_to: "↩️", suggest_replies: "💡",
+  password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", database: "🗄️", react: "😊", reply_to: "↩️", suggest_replies: "💡",
   context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
   pin_context: "📌", unpin_context: "📍", zipped_context: "🗃️", unzip_context: "📂",
+  // The browser extension's tools (workbench/browser-bridge.ts)
+  read_page: "📰", page_text: "📃", click: "👆", type: "⌨️", press_key: "🎹", scroll: "↕️", select_option: "🔽", fill_form: "🖊️", upload_file: "📤",
+  navigate: "🧭", wait: "⏳", wait_for_person: "🙋", screenshot: "📸", list_tabs: "🗂️", open_tab: "🌐", switch_tab: "🔀", close_tab: "❎",
+  extract_table: "📊", extract_links: "🔗", inspect_dom: "🔬", console_logs: "🐞", network_requests: "📶", set_viewport: "📱", compare_design: "🆚", record_gif: "🎞️", save_data: "💾",
 };
 const DEFAULT_COMMAND_ICON = "❯";
 
@@ -262,6 +266,13 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   sandbox_run: ["cube", "play"],
   // the web and looking things up
   web_search: ["globe", "find"], web_fetch: ["link"], research: ["book", "find"],
+  // the browser: one window, and a badge for what is done in it
+  browse: ["browser"], read_page: ["browser", "eye"], page_text: ["browser", "list"], find: ["browser", "find"], click: ["browser", "click"], type: ["browser", "type"],
+  press_key: ["browser", "keys"], scroll: ["browser", "updown"], select_option: ["browser", "choose"], fill_form: ["browser", "form"], upload_file: ["browser", "up"],
+  navigate: ["browser", "next"], wait: ["browser", "wait"], wait_for_person: ["browser", "person"], screenshot: ["browser", "camera"], list_tabs: ["browser", "tabs"],
+  open_tab: ["browser", "plus"], switch_tab: ["browser", "swap"], close_tab: ["browser", "x"], extract_table: ["browser", "table"], extract_links: ["browser", "chain"],
+  inspect_dom: ["browser", "code"], console_logs: ["browser", "prompt"], network_requests: ["browser", "signal"], set_viewport: ["browser", "size"],
+  compare_design: ["browser", "halves"], record_gif: ["browser", "record"], save_data: ["browser", "save"],
   // planning, memory, helpers
   todo_write: ["checklist"], remember: ["brain", "plus"], recall: ["brain", "out"], agent: ["robot"],
   use_plugin: ["puzzle", "play"], list_extensions: ["puzzle", "list"], add_connector: ["plug", "plus"],
@@ -275,6 +286,8 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   // pictures, skins, passwords, music
   make_picture: ["image", "plus"], make_skin: ["brush", "plus"], use_skin: ["brush", "play"],
   password_fill: ["key", "play"], password_list: ["key", "list"], password_new: ["key", "plus"], music: ["note"],
+  // the databases
+  database: ["database"],
   // chat (AI texting)
   react: ["smile"], reply_to: ["reply"], send_message: ["plane"], suggest_replies: ["bulb"],
   // the context tools
@@ -296,7 +309,7 @@ export function commandGlyph(name: string): CommandGlyph {
   const badge = /delete|remove|drop|discard/.test(key) ? "x" : /add|create|new|make/.test(key) ? "plus" : /list|status|show|view/.test(key) ? "list" : /stop|kill|cancel/.test(key) ? "stop" : null;
   const base: Array<[RegExp, string]> = [
     [/password|secret|key/, "key"], [/git|commit|branch|merge|push|pull/, "branch"], [/test|spec|assert/, "flask"],
-    [/build|compile|bundle/, "hammer"], [/install|download|fetch_model|get/, "download"], [/web|browser|url|http|navigate/, "globe"],
+    [/build|compile|bundle/, "hammer"], [/install|download|fetch_model|get/, "download"], [/browser|browse|navigate/, "browser"], [/web|url|http/, "globe"],
     [/search|query|grep|find/, "magnifier"], [/file|read|write|edit|doc/, "doc"], [/dir|folder|tree/, "folder"],
     [/shell|bash|exec|command|run/, "terminal"], [/memory|remember|recall|brain|think/, "brain"], [/agent|delegate|hive/, "robot"],
     [/plugin|skill|tool/, "puzzle"], [/task|job/, "flag"], [/trigger|hook|watch/, "bolt"], [/message|reply|chat|send/, "chat"],
