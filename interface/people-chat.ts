@@ -204,7 +204,7 @@ window.ncPeople = (function () {
   }
   /** Go to somebody's side. */
   function go(id) {
-    if (!on() || api.busy() || !find(id) || id === side().id) return;
+    if (!on() || !find(id) || id === side().id) return;
     var list = state().people.map(function (p) { return p.id; });
     var way = list.indexOf(id) > list.indexOf(st.side) ? 1 : -1;
     var focused = document.activeElement && document.activeElement.classList.contains('ncp-side');

@@ -1240,8 +1240,8 @@ ${PACE_CLIENT_JS}
     slot.textContent = '';
     if (!entry.status) return;
     const r = document.createElement('span');
-    r.className = 'nc-receipt' + (entry.status === 'failed' ? ' failed' : '');
-    r.textContent = entry.status === 'read' ? '✓✓ Read' : entry.status === 'failed' ? 'Not delivered' : '✓ Sent';
+    r.className = 'nc-receipt' + (entry.status === 'failed' ? ' failed' : entry.status === 'waiting' ? ' waiting' : '');
+    r.textContent = entry.status === 'read' ? '✓✓ Read' : entry.status === 'failed' ? 'Not delivered' : entry.status === 'waiting' ? 'Waiting its turn' : '✓ Sent';
     slot.appendChild(r);
     if (entry.status === 'failed') {
       const again = document.createElement('button');
@@ -1249,13 +1249,11 @@ ${PACE_CLIENT_JS}
       again.className = 'nc-retry';
       again.textContent = 'Retry';
       again.onclick = () => {
-        if (inFlight) return;
         const at = chatHistory.indexOf(entry);
         if (at >= 0) chatHistory.splice(at, 1);
         save();
         renderAll();
-        replyTo = entry.replyTo || null;
-        sendMessage(entry.content);
+        sendMessage(entry.content, undefined, entry);
       };
       slot.appendChild(again);
     }
@@ -1293,18 +1291,20 @@ ${PACE_CLIENT_JS}
     area.focus();
     area.setSelectionRange(area.value.length, area.value.length);
     const close = () => { area.remove(); actions.remove(); content.style.display = ''; };
-    no.onclick = close;
+    // A message that is waiting its turn is held back while it is being edited (nextInLine).
+    no.onclick = () => { close(); nextInLine(); };
     ok.onclick = () => {
       const next = area.value;
-      if (!next.trim() || next === entry.content) { close(); return; }
+      if (!next.trim() || next === entry.content) { no.onclick(); return; }
       entry.content = next;
       entry.edited = true;
       save();
       close();
       done(next);
+      nextInLine();
     };
     area.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Escape') { e.preventDefault(); no.onclick(); }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok.click(); }
     });
   }
@@ -1322,6 +1322,7 @@ ${PACE_CLIENT_JS}
   // A message typed for the AI is handled like your own: you can edit it, and it has no "how it was built".
   function typeOf(m) { return m.role === 'user' || ncPeople.made(m) ? 'user' : 'ai'; }
   function renderAll() {
+    const thinking = document.getElementById('thinking-indicator');
     chat.textContent = '';
     lastDayKey = null;
     if (chatHistory.length) {
@@ -1329,11 +1330,14 @@ ${PACE_CLIENT_JS}
     } else {
       addMessage('system', 'Neuroclaw ready. Type a message.');
     }
+    if (thinking) chat.insertBefore(thinking, firstLater());
     chat.scrollTop = chat.scrollHeight;
     jumpBtn.hidden = true;
+    nextInLine(); // a deleted message may have been holding the line, and an undo may have put one back
   }
 
-  function addMessage(type, text, time, entry) {
+  // before: the message it goes above (null: at the end).
+  function addMessage(type, text, time, entry, before = null) {
     const follow = nearBottom() || type === 'user';
     if (entry && entry.at) {
       const key = ncChat.dayKey(entry.at);
@@ -1342,7 +1346,7 @@ ${PACE_CLIENT_JS}
         const day = document.createElement('div');
         day.className = 'nc-day';
         day.textContent = ncChat.dayLabel(entry.at);
-        chat.appendChild(day);
+        chat.insertBefore(day, before);
       }
     }
     const div = document.createElement('div');
@@ -1555,14 +1559,12 @@ ${PACE_CLIENT_JS}
     }
     div.appendChild(ts);
     if (entry) ncPeople.dress(div, entry);
-    chat.appendChild(div);
+    chat.insertBefore(div, before);
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
   let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkRoll = null, thinkClock = null;
   function addThinking(who) {
-    input.disabled = true;
-    sendBtn.disabled = true;
     chat.setAttribute('aria-busy', 'true');
     const div = document.createElement('div');
     div.className = 'thinking nc-typing';
@@ -1614,12 +1616,10 @@ ${PACE_CLIENT_JS}
     thinkRoll = roll;
     // The side panel with each command's code (interface/code-panel.ts): the thinking icon rolls along it too.
     ncCodePanel.start(level);
-    chat.appendChild(div);
+    chat.insertBefore(div, firstLater());
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
   function removeThinking() {
-    input.disabled = false;
-    sendBtn.disabled = false;
     chat.removeAttribute('aria-busy');
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
@@ -1629,7 +1629,12 @@ ${PACE_CLIENT_JS}
     ncCodePanel.stop();
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
-    input.focus();
+    backToBox();
+  }
+  // The box keeps the keyboard, but it is not taken from something else being typed in (a message being edited, search).
+  function backToBox() {
+    const at = document.activeElement;
+    if (!at || at === document.body || at === sendBtn) input.focus();
   }
   async function checkStatus() {
     try {
@@ -1657,37 +1662,71 @@ ${PACE_CLIENT_JS}
   // One turn at a time. A visual can fire an event while the last answer is still on its way; that event is
   // dropped (the panel is told it is busy) rather than queued behind a screen the user has already moved past.
   let inFlight = false;
+  // Sending while the AI works: what is sent then goes into the chat at once and waits its turn, in the order it was
+  // sent. Each is its own turn with its own answer, and an answer is put under the message it answers, above the ones
+  // still waiting. A waiting message can be edited or deleted; its turn starts with what it says then.
+  const later = new Set(); // sent while the AI writes: the answer being written goes above these
+  const goLater = [];      // "/go" sent while the AI writes: who writes next
+  const files = new Map(); // a waiting message -> its files on their way up
+  let adding = Promise.resolve(), addingNow = 0;
+  function firstLater() {
+    const e = chatHistory.find((x) => later.has(x));
+    return e ? findDiv(e.id) : null;
+  }
+  /** Puts what the AI wrote in the chat: at the end, or above what was sent while it wrote. */
+  function placeReply(entry) {
+    const at = chatHistory.findIndex((x) => later.has(x));
+    chatHistory.splice(at < 0 ? chatHistory.length : at, 0, entry);
+    addMessage('ai', entry.content, entry.time, entry, firstLater());
+  }
+  /** In a chat with several people, what was sent while an AI wrote is read by the next one. */
+  function allRead() { later.forEach((e) => { if (e.status !== 'waiting') later.delete(e); }); }
+  function nextInLine() {
+    if (inFlight) return;
+    const next = chatHistory.find((e) => e.status === 'waiting');
+    if (next) {
+      const div = findDiv(next.id);
+      if (!div || !div.querySelector('.edit-area')) runTurn(next);
+    } else if (goLater.length) runGo(goLater.shift());
+  }
+  function emptyBox(sent) { if (input.value === sent) { input.value = ''; fitInput(); saveDraft(); } }
   // Several people in the chat (interface/people-chat.ts): a message is only added to it, from the side you are on.
   // Files go up now and wait with their message for the next /go.
-  async function addToChat(msg) {
-    inFlight = true;
-    try {
-      let attachments = null;
-      if (ncUploads.pending() > 0) {
-        if (ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
-        attachments = await ncUploads.send();
-        ncUploads.clear();
-      }
-      const at = Date.now();
-      const entry = {role: ncPeople.role(), from: ncPeople.from(), content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId()};
-      if (attachments) entry.attachments = attachments;
-      if (replyTo) { entry.replyTo = replyTo; replyTo = null; showReplying(); }
-      chatHistory.push(entry);
-      addMessage('user', msg, entry.time, entry);
-      save();
-      input.value = ''; fitInput(); saveDraft();
-    } catch (e) { addMessage('error', 'Error: ' + (e && e.message || 'the file could not be sent')); }
-    finally { inFlight = false; input.focus(); }
+  function addToChat(msg, typed) {
+    if (ncUploads.pending() > 0 && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
+    const from = ncPeople.from(), role = ncPeople.role(), quoted = replyTo, up = ncUploads.take();
+    replyTo = null; showReplying();
+    emptyBox(typed);
+    addingNow++;
+    // One after the other, so a message with a big file still comes before the one sent after it.
+    adding = adding.then(async () => {
+      try {
+        const attachments = await up;
+        const at = Date.now();
+        const entry = {role, from, content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId()};
+        if (attachments) entry.attachments = attachments;
+        if (quoted) entry.replyTo = quoted;
+        if (inFlight) later.add(entry);
+        chatHistory.push(entry);
+        addMessage('user', msg, entry.time, entry);
+        save();
+      } catch (e) {
+        addMessage('error', 'Error: ' + (e && e.message || 'the file could not be sent'));
+        if (!input.value) { input.value = typed; fitInput(); saveDraft(); }
+      } finally { addingNow--; backToBox(); }
+    });
+    up.catch(() => {}); // shown above, when its turn to be added comes
   }
   // "/go": each of these AIs writes one message, one after the other, having read the whole chat.
   async function runGo(ais) {
     inFlight = true;
     ncVisuals.setBusy(true);
-    input.value = ''; fitInput(); saveDraft();
     try {
       for (const ai of ais) {
+        await adding;
+        allRead();
         addThinking(ai.name);
-        const lines = chatHistory.map((e) => ({
+        const lines = chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({
           id: ncPeople.writer(e).id, name: ncPeople.writer(e).name, attachments: e.attachments,
           text: (e.replyTo ? '(answering ' + (e.replyTo.who === 'You' ? 'User' : e.replyTo.who) + ': "' + e.replyTo.text + '") ' : '') + ncVisuals.plain(e.content)
         }));
@@ -1697,8 +1736,7 @@ ${PACE_CLIENT_JS}
         if (!data.response) { addMessage('error', 'Error: ' + (data.error || 'no reply')); break; }
         const at = Date.now();
         const entry = {role: 'assistant', from: {id: ai.id, name: ai.name}, content: data.response, time: new Date(at).toLocaleTimeString(), at, id: newId(), details: {madeBy: {writer: 'open-model', model: data.model}}};
-        chatHistory.push(entry);
-        addMessage('ai', data.response, entry.time, entry);
+        placeReply(entry);
         save();
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
       }
@@ -1706,34 +1744,53 @@ ${PACE_CLIENT_JS}
     } catch (e) {
       removeThinking();
       addMessage('error', 'Error: Unable to reach server');
-    } finally { inFlight = false; ncVisuals.setBusy(false); input.focus(); }
+    } finally { inFlight = false; allRead(); ncVisuals.setBusy(false); backToBox(); nextInLine(); }
   }
-  async function sendMessage(msg, visualEvent) {
-    const hasFiles = !visualEvent && ncUploads.pending() > 0;
+  // again: a message that was not delivered, sent once more with its quote and its files.
+  function sendMessage(msg, visualEvent, again) {
+    const typed = msg;
+    const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
+    const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');
     if (hasFiles && !msg.trim()) msg = 'Here is what I attached.';
-    if (!msg.trim() || inFlight) return;
+    if (!msg.trim() || (visualEvent && wait)) return;
     const go = visualEvent ? null : ncPeople.readGo(msg);
-    if (go) { if (go.error) ncChat.toast(go.error); else runGo(go.ais); return; }
-    if (ncPeople.on()) { addToChat(msg); return; }
-    inFlight = true;
-    ncVisuals.setBusy(true);
+    if (go) {
+      if (go.error) { ncChat.toast(go.error); return; }
+      emptyBox(typed);
+      if (inFlight) { goLater.push(go.ais); ncChat.toast('/go is next, after this answer'); } else runGo(go.ais);
+      return;
+    }
+    if (ncPeople.on()) { addToChat(msg, typed); return; }
+    if (hasFiles && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
     const at = Date.now();
-    const time = new Date(at).toLocaleTimeString();
-    const userEntry = {role: 'user', content: msg, time, at, id: newId(), status: 'sent'};
-    if (replyTo && !visualEvent) { userEntry.replyTo = replyTo; replyTo = null; showReplying(); }
-    chatHistory.push(userEntry);
-    addMessage('user', msg, time, userEntry);
+    const entry = {role: 'user', content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId(), status: wait ? 'waiting' : 'sent'};
+    if (again) {
+      if (again.replyTo) entry.replyTo = again.replyTo;
+      if (again.attachments) entry.attachments = again.attachments;
+    } else if (replyTo && !visualEvent) { entry.replyTo = replyTo; replyTo = null; showReplying(); }
+    // The files leave the tray with their message, so the next message does not carry them too.
+    if (hasFiles) { const up = ncUploads.take(); up.catch(() => {}); files.set(entry, up); }
+    if (wait) later.add(entry);
+    chatHistory.push(entry);
+    addMessage('user', msg, entry.time, entry);
     save();
-    if (!visualEvent) { input.value = ''; fitInput(); saveDraft(); }
-    input.disabled = true;
-    sendBtn.disabled = true;
+    if (!visualEvent) emptyBox(typed);
+    if (!wait) runTurn(entry, visualEvent);
+    else chat.scrollTop = chat.scrollHeight;
+  }
+  /** One turn: a message that is in the chat, and the AI's answer to it. */
+  async function runTurn(userEntry, visualEvent) {
+    inFlight = true;
+    later.delete(userEntry);
+    ncVisuals.setBusy(true);
+    if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
     addThinking();
     try {
-      // Files and folders waiting in the tray go up first; the turn then carries their batch.
-      let attachments = null;
-      if (hasFiles) {
-        try { attachments = await ncUploads.send(); }
+      // Files and folders go up first; the turn then carries their batch.
+      if (files.has(userEntry)) {
+        try { userEntry.attachments = await files.get(userEntry); }
         catch (e) { throw Object.assign(e, {upload: true}); }
+        finally { files.delete(userEntry); }
       }
       // The code of a panel stays on this page: the server gets "[visual]" in its place, in the message and in
       // the history, and for a panel's event it gets the event itself.
@@ -1757,15 +1814,14 @@ ${PACE_CLIENT_JS}
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
-          attachments,
-          history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})),
+          attachments: userEntry.attachments,
+          history: chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({role: e.role, content: wireText(e)})),
           incognito: window.ncChats ? ncChats.incognito() : false
         })
       });
       const data = await res.json();
       removeThinking();
       guessLimit(); // the guess learns from this turn
-      if (attachments) ncUploads.clear();
       if (data.response) {
         setReceipt(userEntry, 'read');
         const aiAt = Date.now();
@@ -1778,23 +1834,21 @@ ${PACE_CLIENT_JS}
         if (tx && window.ncHarness) ncHarness.extraMessages(tx);
         const entry = {role: 'assistant', content: data.response, time: aiTime, at: aiAt, id: newId(), details: data.details, prediction: data.prediction};
         if (tx && window.ncHarness) { const rt = ncHarness.replyFor(tx, userEntry); if (rt) entry.replyTo = rt; }
-        chatHistory.push(entry);
-        addMessage('ai', data.response, aiTime, entry);
+        placeReply(entry);
         save();
         if (window.ncHarness) ncHarness.afterReply(tx, userEntry);
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
-      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error); }
+      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error, undefined, undefined, firstLater()); }
     } catch (e) {
       removeThinking();
       setReceipt(userEntry, 'failed');
-      addMessage('error', e && e.upload ? 'Error: ' + e.message : 'Error: Unable to reach server');
+      addMessage('error', e && e.upload ? 'Error: ' + e.message : 'Error: Unable to reach server', undefined, undefined, firstLater());
     }
     finally {
       inFlight = false;
       ncVisuals.setBusy(false);
-      input.disabled = false;
-      sendBtn.disabled = false;
-      input.focus();
+      backToBox();
+      nextInLine();
     }
   }
   // The Visual button and workbench, and the way a panel's events become turns. The label is only what the
@@ -1828,6 +1882,8 @@ ${PACE_CLIENT_JS}
       chat.innerHTML = '';
       lastDayKey = null;
       chatHistory = [];
+      later.clear();
+      goLater.length = 0;
       save();
       addMessage('system', 'Chat cleared.');
     }
@@ -1925,7 +1981,7 @@ ${PACE_CLIENT_JS}
   ncPeople.install({
     chat,
     entries: () => chatHistory,
-    busy: () => inFlight,
+    busy: () => inFlight || addingNow > 0,
     save,
     hint: (text) => { input.placeholder = text || 'Type a message...'; },
     relook: () => { chatHistory.forEach((e) => { const d = findDiv(e.id); if (d) ncPeople.dress(d, e); }); },
@@ -1934,10 +1990,15 @@ ${PACE_CLIENT_JS}
   // The one chat list: which chat is on screen, its groups, pins, locks, hidden chats and incognito.
   ncChats.install({
     get: () => chatHistory,
-    set: (entries, people) => { chatHistory = entries; replyTo = null; showReplying(); ncPeople.set(people); renderAll(); input.focus(); },
+    set: (entries, people) => {
+      chatHistory = entries;
+      // The page was closed before their turn came. Not sent by itself now: Retry does.
+      entries.forEach((e) => { if (e.status === 'waiting') e.status = 'failed'; });
+      replyTo = null; showReplying(); ncPeople.set(people); renderAll(); input.focus();
+    },
     people: () => ncPeople.get(),
     keepHistory: () => keepHistory,
-    busy: () => inFlight,
+    busy: () => inFlight || addingNow > 0,
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>
