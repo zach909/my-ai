@@ -45,7 +45,9 @@ export function flattenToolTurns(turns: ChatTurn[]): ChatTurn[] {
   return out;
 }
 
-export function chatIds(pieces: PieceTable, turns: ChatTurn[], opts: { think?: boolean } = {}): number[] {
+export function chatIds(pieces: PieceTable, turns: ChatTurn[], opts: { think?: boolean; bytes?: boolean } = {}): number[] {
+  // Single bytes instead of the piece table (command-io.ts): the same turns, every character spelled out.
+  if (opts.bytes) { const table = pieces; pieces = Object.assign(Object.create(table) as PieceTable, { encode: (t: string) => table.encodeBytes(t) }); }
   const start = pieces.idOf("<|im_start|>");
   const end = pieces.idOf("<|im_end|>");
   if (start < 0 || end < 0) throw new Error("this model has no turn markers");

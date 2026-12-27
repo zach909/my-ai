@@ -24,6 +24,7 @@ import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { commandIoOn } from "./core/open-model/command-io.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -524,7 +525,7 @@ export class NeuroclawLLM {
         const asked = turn.asked;
         const system = [
             "You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing.",
-            "Answer in plain text unless the person asks for code or a format.",
+            commandIoOn() ? "What you say is plain text unless the person asks for code or a format." : "Answer in plain text unless the person asks for code or a format.",
         ];
         // What it has: its live plugins and how they run (core/open-model/self-knowledge.ts, made by the runner's brain step).
         if (typeof options.about === "string" && options.about.trim())

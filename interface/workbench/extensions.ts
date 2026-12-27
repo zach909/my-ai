@@ -34,7 +34,8 @@ export type ExtKind = 'tool' | 'skin' | 'picture' | 'connector';
 export type ExtStatus = 'pending' | 'on' | 'off';
 export interface Extension { kind: ExtKind; name: string; status: ExtStatus; spec: Record<string, unknown>; by: string; why?: string; created: string }
 
-export const NAME = /^[a-z][a-z0-9_]{1,31}$/;
+/** Not say or hear: those are how the AI and the person speak in command code (open-model/command-io.ts). */
+export const NAME = /^(?!(?:say|hear)$)[a-z][a-z0-9_]{1,31}$/;
 export const MAX_EXTENSIONS = 200;
 
 // ── made tools ──
@@ -64,7 +65,7 @@ const fill = (tpl: string, args: Record<string, unknown>, enc: (s: string) => st
 export function checkToolSpec(raw: unknown, known: readonly string[] = []): ToolSpec {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const name = String(r.name ?? '').toLowerCase();
-  if (!NAME.test(name)) throw new Error('name: 2-32 of a-z, 0-9 and _ (starting with a letter)');
+  if (!NAME.test(name)) throw new Error('name: 2-32 of a-z, 0-9 and _ (starting with a letter), not say or hear');
   if (known.includes(name)) throw new Error(`there is already a tool called ${name}`);
   const description = String(r.description ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 400);
   if (description.length < 8) throw new Error('description: say what the tool does');
