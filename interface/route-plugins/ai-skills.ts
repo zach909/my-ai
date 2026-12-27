@@ -10,6 +10,7 @@ import { aiSkill, listAiSkills, switchAiSkill } from '../../models && skills/cor
 import type { ConnectResult } from '../../models && skills/core/open-model/ai-connect.js';
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
 import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
+import { netSkillIcon } from '../net-skill-icon.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 let connecting: { name: string; line: string } | null = null;
@@ -44,6 +45,9 @@ export const NET_SKILLS_PAGE = String.raw`<!DOCTYPE html>
   .list { display:grid; gap:14px; }
   .row { display:flex; gap:14px; align-items:center; }
   .row > div { flex:1; min-width:0; }
+  .nc-net-skill { flex:none; display:block; color:#c8c8c8; }
+  .nc-net-skill[data-state=off] { opacity:.5; }
+  h1 { display:flex; align-items:center; gap:10px; }
   .name { font-size:15px; }
   .about { font-size:13px; line-height:1.45; }
   button { flex:none; min-width:64px; min-height:44px; }
@@ -53,7 +57,7 @@ export const NET_SKILLS_PAGE = String.raw`<!DOCTYPE html>
 </head>
 <body class="nc-soft">
 <main>
-  <h1>Net skills</h1>
+  <h1>${netSkillIcon(34)}Net skills</h1>
   <div class="nc-dim" style="margin:0 8px;font-size:14px">Every AI in NeuroClaw. Switch one off and the app works without it. Connect one and Kimi learns to use its answers, if that makes Kimi's replies better.</div>
   <div id="status" class="nc-dim" role="status"></div>
   <div id="groups" class="list"></div>
@@ -61,6 +65,7 @@ export const NET_SKILLS_PAGE = String.raw`<!DOCTYPE html>
 <script>
 (function () {
   var groups = document.getElementById('groups'), status = document.getElementById('status'), timer = 0;
+  var ICON = { on: '${netSkillIcon(28)}', connected: '${netSkillIcon(28, 'connected')}', off: '${netSkillIcon(28, 'off')}' };
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function call(body) {
     return fetch('/api/ai-skills', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)
@@ -69,6 +74,7 @@ export const NET_SKILLS_PAGE = String.raw`<!DOCTYPE html>
   function act(body) { call(body).then(show, function (e) { status.textContent = e.message; }); }
   function row(s, d) {
     var r = el('div', 'row'), t = el('div');
+    r.innerHTML = ICON[s.state === 'asleep' ? 'off' : s.state] || ICON.on;
     t.appendChild(el('div', 'name', s.title + (s.state === 'connected' ? ' (connected to Kimi)' : '')));
     t.appendChild(el('div', 'about nc-dim', s.about + (s.note && s.state !== 'by hand' ? ' ' + s.note : '')));
     r.appendChild(t);
