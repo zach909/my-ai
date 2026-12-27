@@ -324,6 +324,7 @@ export const CHAT_KIT_CSS = `
   /* Read receipt and retry on your own messages. */
   .nc-receipt { margin-left: 8px; color: #b9b9b9; }
   .nc-receipt.failed { color: #ff9aa8; }
+  .message:has(.nc-receipt.waiting) { opacity: 0.72; }
   .nc-retry {
     background: rgba(255, 154, 168, 0.12); color: #ff9aa8;
     border: 1px solid rgba(255, 154, 168, 0.45); border-radius: 999px;
