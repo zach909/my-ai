@@ -346,7 +346,7 @@ export const CATALOGUE = [
       'models && skills/core/split-chat.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts',
       'models && skills/core/chat-archive.ts', 'models && skills/core/chat-attachments.ts',
       'models && skills/core/chat-group.ts', 'models && skills/core/chat-history-store.ts',
-      'models && skills/core/chat-organizer.ts', 'models && skills/core/shared-chat-store.ts',
+      'models && skills/core/chat-organizer.ts', 'models && skills/core/chat-tidy.ts', 'models && skills/core/shared-chat-store.ts',
       'models && skills/core/thinking-stream.ts', 'models && skills/core/questions.ts',
       'models && skills/core/live-content.ts', 'models && skills/core/os-buttons.ts',
       'models && skills/core/visual-apps.ts', 'models && skills/core/stroke-glyphs.ts',
