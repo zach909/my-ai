@@ -36,6 +36,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
+import { loadNativeAddon } from "./native-addon.js";
 import { MAX_LOADS, MatmulPool } from "./pool.js";
 import { AttentionPool, attentionThreads, sharedFloats, toShared } from "./attention-pool.js";
 import { slotCacheFits, slotParts, slotSize } from "./island-loader.js";
@@ -1250,7 +1251,14 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const loss = -(F[y0 + target] - max - Math.log(sum));
     if (!wantGrad) return { loss, dh: null };
     const dn = new Float32Array(dim), ng = dim / GROUP;
-    for (let i = 0; i < V; i++) {
+    // In Rust where it can run, about ten times as fast: teaching a skill spends most of its time here.
+    const addRows = loadNativeAddon()?.addRows;
+    if (addRows) {
+      const gs = new Float32Array(V);
+      for (let i = 0; i < V; i++) gs[i] = Math.exp(F[y0 + i] - max) / sum;
+      gs[target] -= 1;
+      addRows(new Uint8Array(I8.buffer), this.output.w, this.output.s, gs, dn);
+    } else for (let i = 0; i < V; i++) {
       let g = Math.exp(F[y0 + i] - max) / sum;
       if (i === target) g -= 1;
       if (Math.abs(g) < 1e-6) continue;
