@@ -37,6 +37,17 @@ export interface AppSettings {
     /** Where the open model is downloaded to: the SSD, memory (gone when the app closes, downloaded again next time), or the SSD with memory when it is full. */
     store: 'auto' | 'ssd' | 'ram';
   };
+  /** What of this computer the AI may use (models && skills/core/hardware-flags.ts). NEUROCLAW_HARDWARE wins over these. */
+  hardware: {
+    /** CPU threads for the AI's math. */
+    cpu: 'auto' | '1' | '2' | '3' | '4' | '6' | '8' | '10' | '12' | '16';
+    /** Only the Python quantizer looks at a GPU; the AI itself runs on the CPU. */
+    gpu: 'auto' | 'off';
+    /** MB of memory for keeping Kimi's islands loaded. */
+    ram: 'auto' | 'off' | '1024' | '2048' | '4096' | '8192';
+    /** The Rust kernels made for this CPU. */
+    native: 'auto' | 'off';
+  };
   sources: {
     /** Ask the AI to back its claims with source links (interface/sources.ts). Off hides the chips and stops asking. */
     show: boolean;
@@ -56,6 +67,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appearance: { ambient: true, reduceMotion: 'system' },
   chat: { keepLocalHistory: true },
   model: { store: 'auto' },
+  hardware: { cpu: 'auto', gpu: 'auto', ram: 'auto', native: 'auto' },
   sources: { show: true, focus: true },
   updates: { channel: 'stable', checkAutomatically: false, manifestUrl: 'https://github.com/zach909/my-ai/releases/latest/download/release-manifest.json' },
 };
@@ -66,6 +78,10 @@ export const SETTINGS_FIELDS = [
   { path: 'appearance.reduceMotion', type: 'enum', values: ['system', 'on', 'off'], label: 'Reduce motion', help: 'System follows your device. On keeps the ring nearly still. Off keeps full motion.', effect: 'interface/ambient.ts: ring speed' },
   { path: 'chat.keepLocalHistory', type: 'boolean', label: 'Remember chats', help: 'Keeps your chats in the chat list. Turn off and every new chat starts incognito (memory only).', effect: 'interface/chat-list.ts: new chats start incognito' },
   { path: 'model.store', type: 'enum', values: ['auto', 'ssd', 'ram'], label: 'Where the AI is downloaded to', help: 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts. Automatic uses the SSD, and RAM when the SSD is full.', effect: 'models && skills/core/open-model/open-brain.ts: modelStore' },
+  { path: 'hardware.cpu', type: 'enum', values: ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], label: 'CPU threads', help: 'How many CPU threads the AI uses. Automatic: all of them, at most 8.', effect: 'models && skills/core/hardware-flags.ts: modelThreads, meshThreads' },
+  { path: 'hardware.gpu', type: 'enum', values: ['auto', 'off'], label: 'GPU', help: 'The AI has no GPU code yet and runs on the CPU. Off makes the Python quantizer ignore an NVIDIA card too.', effect: 'quantize/hardware.py: detect_hardware' },
+  { path: 'hardware.ram', type: 'enum', values: ['auto', 'off', '1024', '2048', '4096', '8192'], label: 'Memory for loaded parts', help: 'Memory (MB) for keeping parts of the AI loaded, on top of what the AI itself needs.', effect: 'models && skills/core/hardware-flags.ts: islandRamMB' },
+  { path: 'hardware.native', type: 'enum', values: ['auto', 'off'], label: 'Fast CPU code', help: 'The Rust code made for this CPU. Off uses the slower general code, with the same answers.', effect: 'models && skills/core/hardware-flags.ts: nativeOff' },
   { path: 'sources.show', type: 'boolean', label: 'Show sources', help: 'The AI backs what it says with links to the pages, files or pictures it used.', effect: 'interface/chat-page.ts HTML_TEMPLATE: asks for and draws [[source: ...]] chips' },
   { path: 'sources.focus', type: 'boolean', label: 'Open sources at the passage', help: 'A source link opens on the sentence that proves the point, highlighted, or crops a picture to the part that matters.', effect: 'interface/sources.ts: chip address (/source viewer)' },
   { path: 'updates.channel', type: 'enum', values: ['stable', 'beta'], label: 'Update channel', help: 'Stable only offers finished releases.', effect: 'interface/platform/update.ts' },

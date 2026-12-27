@@ -38,6 +38,7 @@ import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { loadNativeAddon } from "./native-addon.js";
 import { MAX_LOADS, MatmulPool } from "./pool.js";
+import { islandRamMB, modelThreads } from "../hardware-flags.js";
 import { AttentionPool, attentionThreads, sharedFloats, toShared } from "./attention-pool.js";
 import { slotCacheFits, slotParts, slotSize } from "./island-loader.js";
 import { matrixShape, readMatrixInto, readVector } from "./text-weights.js";
@@ -248,7 +249,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    * file read and parse. Same numbers either way; only speed and memory use
    * change. Used when the disk has no room for the slot cache; size then: what
    * the machine has free at start less this model's own memory and 3 GB, at
-   * most 12 GB. NEUROCLAW_KIMI_RAM_MB sets a size (0 turns it off).
+   * most 12 GB. NEUROCLAW_KIMI_RAM_MB, or ram= in NEUROCLAW_HARDWARE, sets a size (0 turns it off).
    */
   private readonly ram = new Map<string, Uint8Array>();
   private ramLeft = 0;
@@ -318,11 +319,10 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     // Without room for those files the RAM tier gets what is free once this model's own memory (top: weights, slots and buffers, allocated just
     // below) is taken, less 3 GB for everything else. Counting free memory before that allocation gave the tier the
     // model's own 3-4 GB twice, and a 16 GB machine ran out of memory part way through the first replies.
-    const ramMB = process.env.NEUROCLAW_KIMI_RAM_MB !== undefined && process.env.NEUROCLAW_KIMI_RAM_MB !== "" ? Number(process.env.NEUROCLAW_KIMI_RAM_MB)
-      : slotCacheFits(dir, c.layers, c.experts, slotSize(c.expertFfn, c.dim)) ? 0 : Math.min(12288, Math.max(0, (freemem() - top - 3e9) / 2 ** 20));
+    const ramMB = islandRamMB() ?? (slotCacheFits(dir, c.layers, c.experts, slotSize(c.expertFfn, c.dim)) ? 0 : Math.min(12288, Math.max(0, (freemem() - top - 3e9) / 2 ** 20)));
     this.ramLeft = Number.isFinite(ramMB) ? Math.max(0, ramMB) * 2 ** 20 : 0;
 
-    const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
+    const threads = Math.max(1, Math.min(opts.threads ?? modelThreads() ?? Math.min(8, cpus().length || 1), 16));
     const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";
     this.kernel = createKernel(top, { forceJs: opts.forceJs, shared });
     this.kernelKind = this.kernel.kind;

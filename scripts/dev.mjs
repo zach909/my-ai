@@ -14,9 +14,11 @@
 // both :7861 and :3000.
 
 import { runQuietlyIfAsked } from './quiet.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
 import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { spawnAwait } from './spawn-utils.mjs';
+takeHardwareFlag(); // --hardware=cpu=6,gpu=off: what of this computer the AI may use
 // --quiet: run in the background with no terminal (scripts/quiet.mjs); --stop stops it.
 await runQuietlyIfAsked({ name: 'dev', self: import.meta.url });
 
