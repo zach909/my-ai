@@ -59,6 +59,13 @@
  *        plus every tool the AI made, and score them on held-out requests
  *        against a plain byte-pattern baseline. NEUROCLAW_FEATURE_SKILLS=on uses them.
  *
+ *   bun scripts/open-model.mjs loop-neurons [--moments 900] [--cache states.bin] [--jobs 28]
+ *        Teach the command neurons of the command loops (loop-neurons.ts) on jobs made by code, and score them on jobs
+ *        with other wordings. --jobs also lets that many held-out jobs run from start to end, with the neurons and with
+ *        Kimi writing every command itself. NEUROCLAW_COMMAND_LOOPS=on uses them.
+ *   bun scripts/open-model.mjs loops <file> "job" ["job" ...]
+ *        Several loops in one text file at once, a seed (run1, run2 ...) and a job each.
+ *
  * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
  * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
  */
@@ -451,6 +458,63 @@ if (cmd === 'status') {
   console.log(`wrote ${F.saveFeatureSkills(choice.dir, k.skills, about)}`);
   console.log('NEUROCLAW_FEATURE_SKILLS=on lets them pick the tools (off by default)');
   model.close();
+  process.exit(0);
+} else if (cmd === 'loop-neurons' || cmd === 'loops') {
+  const choice = chosenModel();
+  const { isModelFolder } = await load('text-weights');
+  if (!choice || isModelFolder(choice.dir)) { console.error('command loops need Kimi (get it with: bun scripts/open-model.mjs get)'); process.exit(1); }
+  const N = await load('loop-neurons'), L = await load('../command-loop');
+  const kimi = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  if (cmd === 'loops') {
+    const [file, ...jobs] = args;
+    if (!file || !jobs.length) { console.error('usage: loops <file> "job" ["job" ...]'); process.exit(2); }
+    const doc = new L.SharedDocument(existsSync(file) ? readFileSync(file, 'utf8') : ''), brain = N.kimiBrain(kimi, N.loadLoopNeurons(choice.dir)), loops = new L.CommandLoops();
+    jobs.forEach((job, i) => loops.add(new L.CommandLoop({ kind: 'run', n: i + 1 }, job, doc, brain)));
+    // The file is saved after every command, so it can be read while the loops work.
+    await loops.run({ onStep: (s, loop) => { log(`${s.seed}: ${s.ran ? loop.did.at(-1).code : 'no neuron said yes'}${s.ok ? '' : ` (not done: ${s.result})`}`); if (s.ran) writeFileSync(file, doc.text); } });
+    for (const l of loops.all) log(`${l.seed} ended: ${l.end}${l.said.length ? `, said: ${l.said.join(' ')}` : ''}`);
+    kimi.close();
+    process.exit(0);
+  }
+  const { loopJobs } = await load('loop-neurons-data');
+  const opt = (name, d) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : d; };
+  const { appendFileSync } = await import('node:fs');
+  const want = Number(opt('moments', 900)), layer = Math.ceil(kimi.layerCount / 3), cache = opt('cache', null), dim = kimi.config.dim;
+  const teach = loopJobs(420, { seed: 1 }).moments.slice(0, want), held = loopJobs(98, { seed: 2, held: true });
+  const read = (name, moments) => {
+    // States already read are kept in <cache>.<name>, one after the other, so a stopped run goes on where it was.
+    const f = cache && `${cache}.${name}`, old = f && existsSync(f) ? readFileSync(f) : Buffer.alloc(0), t0 = Date.now();
+    return moments.map((m, i) => {
+      if ((i + 1) * dim * 4 <= old.length) return { command: m.command, state: new Float32Array(new Uint8Array(old.subarray(i * dim * 4, (i + 1) * dim * 4)).buffer) };
+      const state = N.loopState(kimi, m.view, layer).slice();
+      if (f) appendFileSync(f, Buffer.from(state.buffer));
+      if (i % 20 === 19) log(`${name}: ${i + 1} of ${moments.length} moments, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+      return { command: m.command, state };
+    });
+  };
+  const heldRows = read('held', held.moments), net = N.teachLoopNeurons(read('teach', teach), { layer });
+  const s = N.scoreLoopNeurons(net, heldRows);
+  const about = `held out: the right neuron first in ${s.first} of ${s.moments} moments, with a full yes in ${s.yes}; a wrong yes in ${s.wrongYes}`;
+  console.log(about);
+  for (const [k, n] of Object.entries(s.missed).sort((a, b) => b[1] - a[1])) log(`${n} x ${k.replace('>', ' taken for ')}`);
+  console.log(`wrote ${N.saveLoopNeurons(choice.dir, net, `taught ${new Date().toISOString()} on ${choice.id}, ${teach.length} moments; ${about}`)}`);
+  const whole = held.jobs.filter((j) => j.commands.length).slice(0, Number(opt('jobs', 0)));
+  for (const [name, brain] of whole.length ? [['taught neurons', N.kimiBrain(kimi, net)], ['Kimi writes every command', N.kimiBrain(kimi, null)]] : []) {
+    let right = 0, steps = 0;
+    const t0 = Date.now();
+    for (const j of whole) {
+      const doc = new L.SharedDocument(j.text), loop = new L.CommandLoop({ kind: 'run', n: 1 }, j.job, doc, brain);
+      doc.move(loop.seed, j.row);
+      while (!loop.end) await loop.step();
+      const ok = N.jobRight(j, loop);
+      if (ok) right++;
+      steps += loop.did.length;
+      log(`${ok ? 'right' : 'WRONG'} ${JSON.stringify(j.job)}: ${loop.did.map((d) => `${d.code}${d.ok ? '' : '!'}`).join(' ')} [${loop.end}]`);
+    }
+    console.log(`${name}: ${right} of ${whole.length} whole jobs right, ${((Date.now() - t0) / 1000 / Math.max(1, steps)).toFixed(1)} s a command`);
+  }
+  console.log('NEUROCLAW_COMMAND_LOOPS=on lets the AI use the loops (off by default)');
+  kimi.close();
   process.exit(0);
 } else if (cmd === 'net') {
   const choice = chosenModel();

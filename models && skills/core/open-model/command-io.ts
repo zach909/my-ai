@@ -94,7 +94,7 @@ function textEnd(code: string, from: number): number {
 const plainText = (code: string): string => code.replace(/(\\+)`/g, (_m, b: string) => `${b.slice(0, b.length >> 1)}\``);
 
 /** A command whose input is text, as a backtick string. */
-function speak(name: string, text: string): string {
+export function speak(name: string, text: string): string {
   const safe = `${text}\``.replace(/\\+`/g, (m) => m.slice(0, -1) + m).slice(0, -1);
   // The line break stands for whatever follows: the text has to end where it ends, also in the middle of a turn.
   const clear = textEnd(`${safe}\`)\n`, 0) === safe.length;
@@ -187,10 +187,13 @@ export class CommandGate {
    */
   private readonly onlySpeaks: boolean;
 
-  /** `names`: the commands that may be written. `speaking`: those whose input is one string. `most`: commands in one reply. */
-  constructor(names: Iterable<string> = [SAY], private readonly speaking: ReadonlySet<string> = new Set([SAY, HEAR]), private readonly most = 16) {
+  /**
+   * `names`: the commands that may be written. `speaking`: those whose input is one string. `most`: commands in one reply.
+   * `answers`: the text is the whole answer to a person; false for a line in a document, which may well end in a colon.
+   */
+  constructor(names: Iterable<string> = [SAY], private readonly speaking: ReadonlySet<string> = new Set([SAY, HEAR]), private readonly most = 16, answers = true) {
     this.names = [...new Set(names)].filter((n) => /^[A-Za-z_][\w.-]*$/.test(n));
-    this.onlySpeaks = this.names.every((n) => speaking.has(n));
+    this.onlySpeaks = answers && this.names.every((n) => speaking.has(n));
     if (!this.names.length) throw new Error("the gate needs at least one command");
   }
 

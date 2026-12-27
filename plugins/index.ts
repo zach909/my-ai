@@ -41,6 +41,8 @@ import { ScriptsPlugin } from "./scripts.js";
 import { LinuxPermissionToolsPlugin } from "./linux-permission-plugin.js";
 import { OsCommandsPlugin } from "./os-commands.js";
 import { RuntimeCommandsPlugin } from "./runtime-commands.js";
+import { CommandNeuronsPlugin } from "./command-neurons.js";
+import { COMMAND_NEURONS, commandLoopsOn } from "../models && skills/core/command-loop.js";
 import { runtimeCommandsOn } from "../interface/workbench/runtime-tools.js";
 import type { BasePlugin } from "../plugin_manager/sdk.js";
 
@@ -142,6 +144,7 @@ export function createPluginInstance(
   if (lower === "scripts") return new ScriptsPlugin(definition);
   if (lower === "linux permission tools" || lower === "linux-permission-tools") return new LinuxPermissionToolsPlugin(definition);
   if (lower === "os commands" || lower === "os-commands") return new OsCommandsPlugin(definition);
+  if (lower === "command neurons" || lower === COMMAND_NEURONS) return new CommandNeuronsPlugin(definition);
   if (lower === "runtime commands" || lower === "runtime-commands") return new RuntimeCommandsPlugin(definition);
   throw new Error(`Unknown plugin: ${name}`);
 }
@@ -221,6 +224,8 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   "os-commands": { id: "os-commands", name: "OS Commands", type: "api-connection", capabilities: ["os-commands", "services", "processes", "system-info"] },
   // Zach's 13 runtime and file commands, each with its own neurons. Not there at all unless NEUROCLAW_RUNTIME_COMMANDS=on.
   ...(runtimeCommandsOn() ? { "runtime-commands": { id: "runtime-commands", name: "Runtime Commands", type: "api-connection" as const, capabilities: ["runtime", "binary-files"] } } : {}),
+  // A neuron for every document command and every built-in agent command. Not there unless NEUROCLAW_COMMAND_LOOPS=on.
+  ...(commandLoopsOn() ? { [COMMAND_NEURONS]: { id: COMMAND_NEURONS, name: "Command Neurons", type: "api-connection" as const, capabilities: ["command-neurons"] } } : {}),
   "linux-permission-tools": { id: "linux-permission-tools", name: "Linux Permission Tools", type: "api-connection", capabilities: ["linux-permissions", "linux-file-read", "linux-file-write", "linux-chmod", "linux-acl-read", "linux-acl-write", "linux-service-control", "linux-selinux-context-read", "linux-apparmor-status-read", "lennox-admin-controls", "lennox-ordering", "lennox-inventory", "lennox-pricing-visibility", "lennox-warranty-returns"] },
 };
 

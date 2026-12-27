@@ -161,8 +161,12 @@ export class BunCommandLog {
     if (this === shared) currentTurn()?.command({ plugin: entry.plugin, command: entry.command, input: asText(c.input, FILE_CHARS), output: asText(c.output, FILE_CHARS), ok: entry.ok });
     if (this === shared) think({ kind: "command", source: "bun-commands", title: `${entry.plugin}/${entry.command} -> ${entry.ok ? "ok" : "failed"}${entry.ms !== null ? ` (${entry.ms} ms)` : ""}`, detail: entry.output ? `in: ${entry.input}\nout: ${entry.output}` : entry.input, data: { state: entry.ok ? "ok" : "failed", ms: entry.ms } });
     if (this.items.length > MAX_COMMANDS) this.items = this.items.slice(-MAX_COMMANDS);
+    for (const fn of this.listeners) { try { fn(entry); } catch { /* a listener never fails a command */ } }
     return entry;
   }
+  private readonly listeners = new Set<(c: BunCommand) => void>();
+  /** Be told about every command that finishes. Returns the function that stops it. */
+  onDone(fn: (c: BunCommand) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   /** The newest `n` commands, oldest first. */
   recent(n = MAX_COMMANDS): BunCommand[] { return this.items.slice(-Math.max(0, n)); }
   /** The commands that finished after number `seq` (0: all that are kept), in the order they finished. */
@@ -183,6 +187,7 @@ export const sharedBunCommands = (): BunCommandLog => (shared ??= new BunCommand
  */
 export const COMMAND_ICONS: Record<string, string> = {
   // Reading, navigation and discovery
+  work_in_places: "📍",
   read_file: "📖", read_files: "📚", open_file: "📖", list_dir: "📁", list_files: "🗂️",
   glob: "🔎", grep: "🔍", search: "🔍", find: "🧭", inspect: "🔬", explore: "🧭",
   // Writing and file changes
@@ -265,6 +270,8 @@ export function commandLine(c: BunCommand): string {
 export interface CommandGlyph { base: string; badge: string | null }
 export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   // files and the shell
+  // several loops in one file (workbench/loop-tools.ts)
+  work_in_places: ["doc", "swap"],
   read_file: ["doc", "eye"], write_file: ["doc", "plus"], edit_file: ["pencil"], list_dir: ["folder"],
   glob: ["folder", "find"], grep: ["doc", "find"], bash: ["terminal"], job_output: ["terminal", "eye"], job_stop: ["terminal", "stop"],
   sandbox_run: ["cube", "play"],

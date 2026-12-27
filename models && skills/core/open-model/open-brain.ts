@@ -46,6 +46,7 @@ import type { ChatTurn, ToolCall } from "./chat-format.js";
 import { SAY } from "./command-io.js";
 import { CODE_FILE, currentTurn } from "../bun-loop.js";
 import { sharedBunCommands } from "../bun-commands.js";
+import type { LoopBrain, LoopView } from "../command-loop.js";
 import { researchSkillOn } from "./research-skill.js";
 import { memorySkillOn } from "./memory-skill.js";
 
@@ -696,6 +697,23 @@ export class OpenBrain {
     if (!this.ready) return Promise.resolve(null);
     const run = () => this.call<{ woke: string[]; tools: string[] } | null>({ type: "feature-tools", text, names });
     return this.enqueue(run);
+  }
+
+  /** Kimi as what answers in a command loop (command-loop.ts). Loops ask one step at a time, so a person's message comes in between. */
+  loopBrain(): LoopBrain {
+    const plain = (view: LoopView) => ({ ...view, ring: view.ring.map(({ name, about, input }) => ({ name, about, input })) });
+    const ask = <T>(msg: Record<string, unknown>): Promise<T> => (this.ready ? this.enqueue(() => this.call<T>(msg)) : Promise.reject(new Error("open model is not ready")));
+    // Kept per loop: one brain may serve several.
+    const wrote = new Map<string, Record<string, unknown>>();
+    return {
+      look: async (view) => {
+        const r = await ask<{ yes: Record<string, number>; input?: Record<string, unknown> }>({ type: "loop-look", view: plain(view) });
+        wrote.delete(view.seed);
+        if (r.input) wrote.set(view.seed, r.input);
+        return (c) => r.yes[c] ?? 0;
+      },
+      write: async (view, command) => wrote.get(view.seed) ?? ask<Record<string, unknown>>({ type: "loop-write", view: plain(view), command: command.name }),
+    };
   }
 
   /** A tool the AI made grows a feature skill of its own. */
