@@ -13,6 +13,8 @@
  * saved, or says why it cannot. Nothing is fetched from anywhere but this
  * server (the update check is made by the server, not by this page).
  */
+import { netSkillIcon } from '../net-skill-icon.js';
+
 export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -64,6 +66,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
   .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
   .grid a { display: block; padding: 14px 18px; border-radius: 24px; background: rgba(244,244,244,.06); border: 1px solid rgba(235,235,235,.14); text-decoration: none; color: inherit; min-height: 44px; }
   .grid a b { display: block; color: #d8d8d8; }
+  .grid a b svg { vertical-align: -4px; margin-right: 8px; }
   .grid a span { font-size: 13px; color: rgba(240,240,240,.62); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
@@ -450,7 +453,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
   function modules() {
     var links = [
       ['/accounts', 'Accounts', 'Admin and user accounts; each person keeps their own data.'],
-      ['/net-skills', 'Net skills', 'Every AI in NeuroClaw, each with its own switch.'],
+      ['/net-skills', 'Net skills', 'Every AI in NeuroClaw, each with its own switch.', '${netSkillIcon(20)}'],
       ['/commons', 'Commons', 'Points, leaderboard, projects and the hive.'],
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
@@ -459,7 +462,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
     ];
     panel.replaceChildren(h('h2', { text: 'More' }), h('p', { class: 'nc-dim', text: 'Other pages of the app.' }),
-      h('div', { class: 'grid' }, links.map(function (l) { return h('a', { href: l[0] }, h('b', { text: l[1] }), h('span', { text: l[2] })); })));
+      h('div', { class: 'grid' }, links.map(function (l) { var a = h('a', { href: l[0] }, h('b', { text: l[1] }), h('span', { text: l[2] })); if (l[3]) a.firstChild.insertAdjacentHTML('afterbegin', l[3]); return a; })));
   }
 
   /* ---------- AI OS mode ---------- */

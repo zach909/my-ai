@@ -48,7 +48,17 @@ export const THINK_ICONS = {
   skill: { frames: ['●─○─○', '○─●─○', '○─○─●', '○─●─○'], ms: 150, verb: 'growing a net skill' },
   // Kimi's reply path as a network (net.txt): a signal passing through a small web of nodes
   net: { frames: ['●╶┬╴○', '○╶┼╴○', '○╶┴╴●', '○╶┼╴○'], ms: 140, verb: 'building Kimi\'s network' },
+  // remembering: a note slotted into a row and kept
+  memory: { frames: ['▫▫▫', '▪▫▫', '▪▪▫', '▪▪▪', '▪▪▫', '▪▫▫'], ms: 160, verb: 'looking through its memory' },
+  // thinking before answering: a thought going round before it is said
+  'thinking-skill': { frames: ['◌ ·', '◍ ·', '● ·', '● ›'], ms: 170, verb: 'learning when to think first' },
+  // translating: a word passing between two sides
+  'translator-skills': { frames: ['«· »', '«·›»', '« ·»', '«‹·»'], ms: 160, verb: 'teaching the translators' },
   skills: { frames: ['○ ○ ○', '● ○ ○', '● ● ○', '● ● ●'], ms: 160, verb: 'listing net skills' },
+  // the memory skill: a note being taken into the box where notes are kept
+  memory: { frames: ['▫ ▭', ' ▫▭', '  ▣', '  ▭'], ms: 180, verb: 'looking through its memory' },
+  'thinking-skill': { frames: ['○   ', '○ · ', '○ ··', '○ · '], ms: 190, verb: 'teaching when to think first' },
+  'translator-skills': { frames: ['a→□', 'a⇢□', 'b→□', 'b⇢□'], ms: 170, verb: 'teaching the translators' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },
   'feature-skills': { frames: ['◆─◇─◇', '◇─◆─◇', '◇─◇─◆', '◇─◆─◇'], ms: 130, verb: 'teaching the features' },
@@ -58,6 +68,9 @@ export const THINK_ICONS = {
   'island-switch': { frames: ['◯', '◉'], ms: 220, verb: 'switching an island' },
   'skill-switch': { frames: ['○', '●'], ms: 220, verb: 'switching a skill' },
   'ai-skills': { frames: ['○ ○', '● ○', '● ●', '○ ●'], ms: 200, verb: 'looking at every AI' },
+  memory: { frames: ['▫▫▫', '▪▫▫', '▪▪▫', '▪▪▪'], ms: 200, verb: 'remembering' },
+  'thinking-skill': { frames: ['◔', '◑', '◕', '●'], ms: 220, verb: 'teaching when to think first' },
+  'translator-skills': { frames: ['a→▢', 'a↔▢', 'a←▢'], ms: 200, verb: 'teaching the translators' },
   'ai-connect': { frames: ['○  ●', '○─ ●', '○──●'], ms: 170, verb: 'connecting an AI to Kimi' },
   // the other Bun scripts
   'kimi-doc': { frames: ['✎   ', '✎·  ', '✎·· ', '✎···'], ms: 200, verb: 'Kimi is writing the document' },

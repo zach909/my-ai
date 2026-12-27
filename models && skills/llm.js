@@ -612,6 +612,8 @@ export class NeuroclawLLM {
                 ...(typeof options.timeLimitAt === "number" ? { timeLimitAt: options.timeLimitAt } : {}),
                 // With a limit the limit is the deadline (it may be moved while the AI writes); else the usual one.
                 deadlineMs: typeof options.timeLimitAt === "number" ? 0 : typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
+                // What they wrote, for the memory skill (core/open-model/memory-skill.ts).
+                asked,
                 // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });

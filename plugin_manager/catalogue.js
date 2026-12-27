@@ -146,7 +146,7 @@ export const CATALOGUE = [
     files: [
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
-      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
+      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
       'interface/uploads.ts', 'interface/response-audio.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts',
       'interface/response-edits.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts',
@@ -176,7 +176,7 @@ export const CATALOGUE = [
       'interface/workbench/split-turn.ts', 'interface/workbench/browser-bridge.ts', 'interface/browser-routes.ts',
       'interface/workbench/agent-executor.ts', 'interface/workbench/agent-tools.ts', 'interface/workbench/agents.ts',
       'interface/workbench/autonomy.ts', 'interface/workbench/bundles.ts', 'interface/workbench/chat-tools.ts',
-      'interface/workbench/blank-files.ts', 'interface/workbench/checkpoints.ts', 'interface/workbench/cli.ts', 'interface/workbench/commands.ts',
+      'interface/workbench/blank-files.ts', 'interface/workbench/blank-kinds.ts', 'interface/workbench/checkpoints.ts', 'interface/workbench/cli.ts', 'interface/workbench/commands.ts',
       'interface/workbench/compaction.ts', 'interface/workbench/context-cleaner.ts',
       'interface/workbench/diagnostics.ts', 'interface/workbench/dial-profiles.ts', 'interface/workbench/diff.ts',
       'interface/workbench/extensions.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/gate-bridge.ts',

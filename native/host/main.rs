@@ -12,9 +12,15 @@
 mod common;
 #[cfg(target_os = "linux")]
 mod gtk;
+#[cfg(target_os = "linux")]
+mod screen_line;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(target_os = "linux")]
+    if args.iter().any(|a| a == "--screen-line-only") {
+        return screen_line::run();
+    }
     let options = common::window_options(&args);
     #[cfg(target_os = "linux")]
     gtk::run(&options);

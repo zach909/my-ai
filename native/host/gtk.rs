@@ -8,7 +8,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-type P = *mut c_void;
+pub type P = *mut c_void;
 
 extern "C" {
     fn dlopen(file: *const c_char, flags: c_int) -> P;
@@ -17,7 +17,7 @@ extern "C" {
 const RTLD_NOW: c_int = 2;
 const RTLD_GLOBAL: c_int = 0x100;
 
-unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
+pub unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
     let c = CString::new(name).ok()?;
     for &l in libs {
         let p = dlsym(l, c.as_ptr());
@@ -26,6 +26,11 @@ unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
         }
     }
     None
+}
+
+/// Null when the library is not on this computer.
+pub unsafe fn open_lib(name: &str) -> P {
+    dlopen(c(name).as_ptr(), RTLD_NOW | RTLD_GLOBAL)
 }
 
 macro_rules! api {
@@ -123,7 +128,7 @@ fn st() -> &'static State {
 unsafe fn cstr(p: *const c_char) -> String {
     if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
 }
-fn c(s: &str) -> CString {
+pub fn c(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
 }
 
@@ -377,12 +382,11 @@ fn die(code: i32, message: &str) -> ! {
 
 pub fn run(options: &WindowOptions) {
     unsafe {
-        let open = |name: &str| dlopen(c(name).as_ptr(), RTLD_NOW | RTLD_GLOBAL);
-        let gtk_lib = open("libgtk-3.so.0");
+        let gtk_lib = open_lib("libgtk-3.so.0");
         if gtk_lib.is_null() {
             die(3, "GTK 3 (libgtk-3-0) is not installed");
         }
-        let web_lib = ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"].iter().map(|n| open(n)).find(|h| !h.is_null());
+        let web_lib = ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"].iter().map(|n| open_lib(n)).find(|h| !h.is_null());
         let Some(web_lib) = web_lib else { die(3, "WebKitGTK (libwebkit2gtk-4.1-0) is not installed") };
         let libs = [web_lib, gtk_lib];
         let api = match Api::load(&libs) {
@@ -444,6 +448,9 @@ pub fn run(options: &WindowOptions) {
         // Started at sign-in (--hidden): everything inside is ready, the window itself stays hidden until SHOW
         // (gtk_window_present shows it then).
         if options.hidden { (api.gtk_widget_show_all)(view); } else { (api.gtk_widget_show_all)(window); }
+
+        // The line around the screen shows for as long as this end of its pipe is open: until this program ends.
+        let _line = if options.screen_line { crate::screen_line::start_beside() } else { None };
 
         let gtk_main = api.gtk_main;
         let _ = STATE.set(State { api, opt, view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });

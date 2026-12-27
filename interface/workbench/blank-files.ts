@@ -3,12 +3,13 @@
  * the AI learns from it.
  *
  *   making     only for a file the PERSON named, never for a path the model guessed: a small model guesses wrong paths
- *              often, and each guess would leave an empty file behind. Text kinds of file only, because an empty
- *              picture or PDF is a broken one. Never over something that exists, not even a broken link.
+ *              often, and each guess would leave an empty file behind. The file is of the kind asked for: a white
+ *              picture, a one-page PDF, an empty document or sheet (blank-kinds.ts). Never over something that
+ *              exists, not even a broken link.
  *   learning   each blank file is written down (<workbench>/blank-files.json) with what was asked. When it is found
  *              filled in, the request and the text become an example for self-learning (self-learn.ts), which grows a net
- *              skill from enough of them and installs it only if it scores better on held-out text. That part runs only
- *              with NEUROCLAW_SELF_LEARN on. An empty file teaches nothing, so nothing is learned from it.
+ *              skill from enough of them and installs it only if it scores better on held-out text. Text files only,
+ *              since pictures and office files are not words. That part runs only with NEUROCLAW_SELF_LEARN on. An empty file teaches nothing, so nothing is learned from it.
  *
  * On by default; NEUROCLAW_BLANK_FILES=0 switches it off, and a missing file is then only reported, as before.
  */
@@ -17,12 +18,10 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import path from 'node:path';
 import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
 import { isAutonomous } from '../../models && skills/core/user-context.js';
+import { blankBytes, canBeBlank, isTextKind } from './blank-kinds.js';
 import { fileWillChange } from './observers.js';
 import { workbenchRoot } from './paths.js';
 
-const TEXT_KINDS = new Set(('txt md markdown rst log csv tsv json jsonl yaml yml toml ini cfg conf xml html htm css scss '
-  + 'js mjs cjs jsx ts mts tsx py rb rs go java kt c h cc cpp hpp cs php swift lua r sql sh bash zsh fish ps1 bat tex org srt vtt neuro').split(' '));
-const BARE_NAMES = /^(readme|license|makefile|dockerfile|todo|notes|changelog)$/i;
 /** Names that usually hold keys or passwords: never learned from. */
 const PRIVATE = /(^|[._-])(env|secrets?|passwords?|credentials?|tokens?|id_rsa|id_ed25519)([._-]|$)/i;
 const MAX_WAITING = 500;
@@ -36,13 +35,6 @@ export const withoutBlankFiles = <T>(fn: () => T): T => notAsked.run(true, fn);
 
 export function blankFilesOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return !/^(0|off|false|no)$/i.test((env.NEUROCLAW_BLANK_FILES ?? '').trim());
-}
-
-/** A file that can start out empty: a text kind by its ending, or a well-known bare name such as Makefile. */
-export function canBeBlank(file: string): boolean {
-  const base = path.basename(file);
-  const ext = path.extname(base).slice(1).toLowerCase();
-  return ext ? TEXT_KINDS.has(ext) : BARE_NAMES.test(base);
 }
 
 /** The file named right after a verb: "read notes.txt", "open the file called plans/week.md". Null when none is. */
@@ -73,14 +65,17 @@ export function mayMakeBlank(abs: string): boolean {
   return blankFilesOn() && !notAsked.getStore() && !isAutonomous() && canBeBlank(abs) && !existsSync(abs);
 }
 
-/** Make the empty file and remember it. False when it may not be made or could not be; what is there is never touched. */
+/** Make the blank file and remember it. False when it may not be made or could not be; what is there is never touched. */
 export function makeBlankFile(abs: string, asked: string, dataDir?: string): boolean {
   if (!mayMakeBlank(abs)) return false;
+  const bytes = blankBytes(abs);
+  if (!bytes) return false;
   fileWillChange(abs);
   try {
     mkdirSync(path.dirname(abs), { recursive: true });
-    writeFileSync(abs, '', { flag: 'wx' });
+    writeFileSync(abs, bytes, { flag: 'wx' });
   } catch { return false; }
+  if (!isTextKind(abs)) return true;
   try {
     const rest = blankFiles(dataDir).filter(b => b.path !== abs);
     writeJsonAtomic(listFile(dataDir), [...rest, { path: abs, asked: asked.slice(0, 600), at: new Date().toISOString() }].slice(-MAX_WAITING));
