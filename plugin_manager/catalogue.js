@@ -284,7 +284,7 @@ export const CATALOGUE = [
     what: 'The open model: loading, running, converting and teaching it.',
     off: 'NEUROCLAW_OPEN_MODEL=off',
     files: [
-      'models && skills/core/open-model/*', 'models && skills/model-manager.js', 'models && skills/model-manager.d.ts',
+      'models && skills/core/open-model/*', 'models && skills/core/hardware-flags.ts', 'models && skills/model-manager.js', 'models && skills/model-manager.d.ts',
     ],
   },
   {

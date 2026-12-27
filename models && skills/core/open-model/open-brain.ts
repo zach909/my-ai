@@ -25,6 +25,7 @@
  * Settings (environment):
  *   NEUROCLAW_OPEN_MODEL           off | kimi-best (default: the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
  *   NEUROCLAW_OPEN_MODEL_DOWNLOAD  0 = never download by itself (use the fetch command)
+ *   NEUROCLAW_HARDWARE             cpu=,gpu=,ram=,native=: what of this computer the AI uses, in one place (../hardware-flags.ts)
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
  *   NEUROCLAW_REPLY_TIMEOUT_MS     longest a reply may take, counted from when the person asked (default 5 minutes)
  *   NEUROCLAW_MODEL_STORE          auto | ssd | ram: where the model is downloaded to (Settings > AI model)
@@ -34,6 +35,7 @@ import { readAiSkills } from "../ai-skills.js";
 import { connectedAiSkills, type ConnectResult } from "./ai-connect.js";
 import { currentAi, personWaitedMs, personWaiting, stopSignal } from "../ai-lane.js";
 import { configFile } from "../../../interface/platform/app-paths.js";
+import { modelThreads } from "../hardware-flags.js";
 import { MAX_BATCH } from "./batch-decode.js";
 import { RAM_DISK, inRam } from "./island-loader.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, createWriteStream, writeFileSync } from "node:fs";
@@ -510,7 +512,7 @@ export class OpenBrain {
         }
         this.status = { state: "loading", model: choice.id, detail: "loading the weights" };
         log(this.status.detail);
-        const threads = Number(process.env.NEUROCLAW_OPEN_MODEL_THREADS) || undefined;
+        const threads = modelThreads();
         const maxContext = Number(process.env.NEUROCLAW_OPEN_MODEL_CONTEXT) || undefined;
         const info = await this.call<Record<string, unknown>>({ type: "load", dir: choice.dir, threads, maxContext });
         this.status = { state: "ready", model: choice.id, detail: "ready", info };
