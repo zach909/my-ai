@@ -36,6 +36,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
+import { loadNativeAddon } from "./native-addon.js";
 import { MAX_LOADS, MatmulPool } from "./pool.js";
 import { islandRamMB, modelThreads } from "../hardware-flags.js";
 import { AttentionPool, attentionThreads, sharedFloats, toShared } from "./attention-pool.js";
@@ -1237,37 +1238,56 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
 
   /** Loss of `target` after final state `h`, and its gradient with respect to h (net skills train through this). */
   headLoss(h: Float32Array, target: number, wantGrad = true): { loss: number; dh: Float32Array | null } {
-    const c = this.config, dim = c.dim, F = this.F, I8 = this.I8, y0 = this.y / 4;
+    return this.headLosses([h], [target], wantGrad)[0];
+  }
+
+  /** headLosses' working space, kept between calls: five megabytes a call would otherwise pile up faster than they are cleared. */
+  private wordErrors: Float32Array | null = null;
+
+  /** headLoss for many states: the same numbers, much quicker, because the word scores' matrix is read once for several of them. */
+  headLosses(hs: Float32Array[], targets: number[], wantGrad = true): Array<{ loss: number; dh: Float32Array | null }> {
+    if (hs.length > MAX_BATCH) return [...this.headLosses(hs.slice(0, MAX_BATCH), targets, wantGrad), ...this.headLosses(hs.slice(MAX_BATCH), targets.slice(MAX_BATCH), wantGrad)];
+    const c = this.config, dim = c.dim, n = hs.length, ng = dim / GROUP;
     const normed = new Float32Array(dim);
-    this.rmsnorm(normed, h, this.outNorm);
-    this.quantizeRow(normed, 0, dim);
-    this.mm(this.output, 1);
-    const V = this.output.rows;
-    let max = -Infinity;
-    for (let i = 0; i < V; i++) if (F[y0 + i] > max) max = F[y0 + i];
-    let sum = 0;
-    for (let i = 0; i < V; i++) sum += Math.exp(F[y0 + i] - max);
-    const loss = -(F[y0 + target] - max - Math.log(sum));
-    if (!wantGrad) return { loss, dh: null };
-    const dn = new Float32Array(dim), ng = dim / GROUP;
-    for (let i = 0; i < V; i++) {
-      let g = Math.exp(F[y0 + i] - max) / sum;
-      if (i === target) g -= 1;
-      if (Math.abs(g) < 1e-6) continue;
+    hs.forEach((h, t) => { this.rmsnorm(normed, h, this.outNorm); this.quantizeRow(normed, t, dim); });
+    this.mm(this.output, n);
+    const F = this.F, I8 = this.I8, V = this.output.rows;
+    const losses: number[] = [], g = wantGrad ? (this.wordErrors ??= new Float32Array(MAX_BATCH * V)).subarray(0, n * V) : new Float32Array(0), dns = new Float32Array(wantGrad ? n * dim : 0);
+    for (let t = 0; t < n; t++) {
+      const y0 = this.y / 4 + t * V;
+      let max = -Infinity;
+      for (let i = 0; i < V; i++) if (F[y0 + i] > max) max = F[y0 + i];
+      let sum = 0;
+      for (let i = 0; i < V; i++) sum += Math.exp(F[y0 + i] - max);
+      losses.push(-(F[y0 + targets[t]] - max - Math.log(sum)));
+      if (!wantGrad) continue;
+      for (let i = 0; i < V; i++) g[t * V + i] = Math.exp(F[y0 + i] - max) / sum;
+      g[t * V + targets[t]] -= 1;
+    }
+    if (!wantGrad) return losses.map((loss) => ({ loss, dh: null }));
+    // In Rust where it can run, about ten times as fast: teaching a skill spends most of its time here.
+    const addRows = loadNativeAddon()?.addRows;
+    if (addRows) addRows(new Uint8Array(I8.buffer), this.output.w, this.output.s, g, dns, n);
+    else for (let t = 0; t < n; t++) for (let i = 0; i < V; i++) {
+      const gi = g[t * V + i];
+      if (Math.abs(gi) < 1e-6) continue;
       const w = this.output.w + i * dim, sOff = (this.output.s / 4) + i * ng;
       for (let q = 0, k = 0; q < ng; q++) {
-        const gs = g * F[sOff + q];
-        for (const end = k + GROUP; k < end; k++) dn[k] += gs * I8[w + k];
+        const gs = gi * F[sOff + q];
+        for (const end = k + GROUP; k < end; k++) dns[t * dim + k] += gs * I8[w + k];
       }
     }
-    let ss = 0;
-    for (let k = 0; k < dim; k++) ss += h[k] * h[k];
-    const r = 1 / Math.sqrt(ss / dim + c.eps);
-    let dot = 0;
-    for (let k = 0; k < dim; k++) dot += dn[k] * this.outNorm[k] * h[k];
-    const dh = new Float32Array(dim), k3 = (r * r * r * dot) / dim;
-    for (let k = 0; k < dim; k++) dh[k] = r * this.outNorm[k] * dn[k] - h[k] * k3;
-    return { loss, dh };
+    return hs.map((h, t) => {
+      const dn = dns.subarray(t * dim, (t + 1) * dim);
+      let ss = 0;
+      for (let k = 0; k < dim; k++) ss += h[k] * h[k];
+      const r = 1 / Math.sqrt(ss / dim + c.eps);
+      let dot = 0;
+      for (let k = 0; k < dim; k++) dot += dn[k] * this.outNorm[k] * h[k];
+      const dh = new Float32Array(dim), k3 = (r * r * r * dot) / dim;
+      for (let k = 0; k < dim; k++) dh[k] = r * this.outNorm[k] * dn[k] - h[k] * k3;
+      return { loss: losses[t], dh };
+    });
   }
 
   /** Average negative log-likelihood (nats per piece) of `text`. */

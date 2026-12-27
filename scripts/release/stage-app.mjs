@@ -32,6 +32,7 @@ const COPY = [
   { from: 'config', to: 'config', skip: (rel) => rel === 'access.json' || rel === 'Icon.obj' }, // access.json is one person's saved switches, not a default
   { from: 'wiki', to: 'wiki' },
   { from: 'generated', to: 'generated' },
+  { from: 'atlas', to: 'atlas', skip: (rel) => /(^|\/)__pycache__(\/|$)/.test(rel) }, // the mapper: the map of reality runs it
   { from: 'extension-builder', to: 'extension-builder', skip: (rel) => /(^|\/)(node_modules|__pycache__|test|tests)(\/|$)/.test(rel) },
   { from: 'models && skills/onebrain', to: 'models && skills/onebrain' },
 ];

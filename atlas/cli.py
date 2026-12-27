@@ -19,6 +19,8 @@ SECONDS``, repeat in the foreground). ``daemon`` keeps mapping until stopped and
   daemon [--once]         keep mapping files, sensors, vitals (+ cameras if allowed)   autostart on|off   run it from boot
   timeline [WORDS]        what changed and when: files, programs, connections, drives, camera/mic use (first pass is a baseline)
   files WORDS             find any file or folder on this computer by part of its path
+  reality look [PLACE]    every galaxy to every particle: what is there and what is inside it (earth, galaxy-7/star-2 ...)
+  reality run [PLACE]     simulate it; every run that passes makes the next one harder      reality go / list / page
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ import time
 from pathlib import Path
 
 from . import atlas_core as core
-from . import sensors, vision
+from . import reality, sensors, vision
 from .store import default_home, open_store
 
 NOW = lambda: int(time.time())          # noqa: E731  (tests replace it)
@@ -507,6 +509,76 @@ def cmd_autostart(args, out):
     return daemon.autostart(_home(args), args.state, out)
 
 
+def _public(place: dict) -> dict:
+    return {k: v for k, v in place.items() if k != "_"}
+
+
+def _say_run(r: dict) -> str:
+    c = r["check"]
+    off = f"{c['off_pct']:g}%" if c["off_pct"] >= 0.001 else "less than 0.001%"
+    lines = [f"{r['place']}, level {r['level']} of {r['top']}: {r['shows']}"]
+    if r["similar"]:
+        each = f", each standing for {r['stands_for']}" if r["stands_for"] else ""
+        lines.append(f"  Too hard to run whole: it asks for {r['asked_say']} {r['unit']}, so {r['ran']:,} ran instead{each}. "
+                     f"A run half that size came out {r['alike_pct']}% like it ({r['alike_needed_pct']}% needed).")
+    lines.append(f"  Check, {c['what']}: should be {c['expected']:.7g}, came out {c['got']:.7g}. Off by {off}, {c['allowed_pct']:g}% allowed.")
+    if r["passed"]:
+        lines.append(f"  Passed. {'That is the top level.' if r['next'] > r['top'] else 'The next run is level ' + str(r['next']) + ', and harder.'}")
+    elif r["at_limit"]:
+        lines.append("  Not passed: this is as far as this much power goes. " + ("Try --power strong." if r["power"] != "strong" else "There is no more power to give it."))
+    else:
+        lines.append("  Not passed. The next run is the same level in smaller steps.")
+    return "\n".join(lines)
+
+
+def cmd_reality(args, out):
+    home, place = _home(args), " ".join(args.place)
+    if args.action == "list":
+        rec = reality.records(home)
+        rows = [{"path": k, "name": v.get("name", k), "best": v["best"], "runs": len(v["runs"])} for k, v in reversed(list(rec.items()))]
+        if args.json:
+            out(json.dumps(rows))
+        else:
+            for r in rows:
+                out(f"level {r['best']:>3}  {r['name']}  ({r['path'] or 'universe'})")
+            if not rows:
+                out("nothing has been run yet: neuroclaw-atlas reality run")
+        return 0
+    path = reality.anywhere() if args.action == "go" else reality.find(place)
+    if args.action == "run":
+        r = reality.run(home, path, _save_json, args.level, args.power, max(0, min(400, args.shared)), NOW(), draw=args.json)
+        try:
+            open_store(home).add([core.mark("reality", v=r["level"], t=NOW(), label=r["place"], unit="level", space="reality",
+                                            ref="reality:" + (path or "universe"))])
+        except ValueError:
+            pass                                 # the run is kept in reality.json either way
+        out(json.dumps({**r, "say": _say_run(r)}) if args.json else _say_run(r))
+        return 0
+    if args.action == "page":
+        p = reality.page(home, path)
+        out(json.dumps(p) if args.json else p["content"])
+        return 0
+    here = _public(reality.look(path))
+    here["children"] = reality.inside(path, args.start, args.limit)
+    here["best"] = reality.records(home).get(path, {}).get("best", 0)
+    here["top"] = reality.top_level(reality._sim_place(path))
+    here["page"] = reality.page_name(path)
+    if args.json:
+        out(json.dumps(here))
+        return 0
+    out(" > ".join([c["name"] for c in here["crumbs"] if here["path"]] + [here["name"]]))
+    out(f"  address: {here['path'] or 'universe'}   ({'real' if here['real'] else 'made up from what is typical'})")
+    for k, v in here["facts"]:
+        out(f"  {k}: {v}")
+    out(f"  {here['about']}")
+    if here["inside"]:
+        out(f"  inside: {here['count_say']}")
+        for c in here["children"]:
+            out(f"    {c['path'].rsplit('/', 1)[-1]}: {c['name']} ({c['note']})")
+    out(f"  hardest run passed: level {here['best']} of {here['top']}")
+    return 0
+
+
 def cmd_prompts(args, out):
     """Map prompts: let the mapper ask the agent for help when the map shows something. ``on``/``off``/``enable``/
     ``disable`` are the owner's switches; ``status`` and ``outbox`` only read."""
@@ -665,6 +737,16 @@ def parser():
     s = sub.add_parser("autostart", help="start the daemon at boot (on), stop and remove it (off), or report")
     s.add_argument("state", nargs="?", choices=["on", "off"])
     s.set_defaults(fn=cmd_autostart)
+
+    s = sub.add_parser("reality", help="every galaxy to every particle: look at a place, or simulate it, harder each time")
+    s.add_argument("action", choices=["look", "run", "go", "list", "page"], nargs="?", default="look")
+    s.add_argument("place", nargs="*", help="an address (galaxy-7/star-2/world-1) or a name (earth, milky way, electron); nothing: the universe")
+    s.add_argument("--from", dest="start", type=int, default=0, help="look: the number of the first thing inside to list")
+    s.add_argument("--limit", type=int, default=12)
+    s.add_argument("--level", type=int, help="run: this level instead of the next one")
+    s.add_argument("--power", choices=list(reality.POWER), default="normal", help="run: how much work one run may do")
+    s.add_argument("--shared", type=int, default=0, help="run: the hardest level the shared wiki says has passed, to carry on from")
+    s.set_defaults(fn=cmd_reality)
 
     s = sub.add_parser("prompts", help="map prompts: let the mapper ask the agent for help when the map shows something (on by default; `off` stops it)")
     s.add_argument("action", nargs="?", choices=["status", "on", "off", "enable", "disable", "outbox"])
