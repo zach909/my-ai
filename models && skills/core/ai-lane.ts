@@ -42,3 +42,15 @@ export function personWaitedMs(): number {
   const since = waiting.getStore();
   return since === undefined ? 0 : Date.now() - since;
 }
+
+const stopping = new AsyncLocalStorage<AbortSignal>();
+
+/** Run `fn` as work the person can stop (chat-stop.ts). Everything it awaits can ask stopSignal(). */
+export function runStoppable<T>(signal: AbortSignal, fn: () => T): T {
+  return stopping.run(signal, fn);
+}
+
+/** Aborted once the person stopped the reply this work is for; undefined for work nobody can stop. */
+export function stopSignal(): AbortSignal | undefined {
+  return stopping.getStore();
+}

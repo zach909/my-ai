@@ -1545,6 +1545,7 @@ ${PACE_CLIENT_JS}
     if (entry && entry.at) stamp.title = ncChat.fullTime(entry.at);
     ts.appendChild(stamp);
     if (entry && entry.edited) ts.appendChild(editedTag());
+    if (entry && entry.stopped) { const cut = document.createElement('span'); cut.textContent = 'stopped'; cut.title = 'You ended this with /stop'; ts.appendChild(cut); }
     if (type === 'user' && entry) {
       const slot = document.createElement('span');
       slot.className = 'nc-receipt-slot';
@@ -1565,6 +1566,8 @@ ${PACE_CLIENT_JS}
   }
   let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkRoll = null, thinkClock = null;
   function addThinking(who) {
+    // The message box stays open, for the next message or /stop.
+    input.placeholder = 'Type your next message, or /stop';
     chat.setAttribute('aria-busy', 'true');
     const div = document.createElement('div');
     div.className = 'thinking nc-typing';
@@ -1620,6 +1623,7 @@ ${PACE_CLIENT_JS}
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
   function removeThinking() {
+    input.placeholder = boxHint;
     chat.removeAttribute('aria-busy');
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
@@ -1690,6 +1694,20 @@ ${PACE_CLIENT_JS}
     } else if (goLater.length) runGo(goLater.shift());
   }
   function emptyBox(sent) { if (input.value === sent) { input.value = ''; fitInput(); saveDraft(); } }
+  // What /stop ends: { turn } is the id the server knows the reply by; no more AIs of a "/go all" start once it is stopped.
+  let run = null;
+  let boxHint = input.placeholder;
+  function beginRun() { run = { turn: newTurnId(), stopped: false }; return run; }
+  function newTurnId() { return 't' + Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); }
+  async function stopRun() {
+    input.value = ''; fitInput(); saveDraft();
+    if (!run) { ncChat.toast('Nothing is running.'); return; }
+    if (run.stopped) return;
+    run.stopped = true;
+    ncChat.toast('Stopped.');
+    try { await fetch('/api/chat/stop', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ turn: run.turn }) }); }
+    catch (e) { ncChat.toast('Could not reach the server to stop it.'); }
+  }
   // Several people in the chat (interface/people-chat.ts): a message is only added to it, from the side you are on.
   // Files go up now and wait with their message for the next /go.
   function addToChat(msg, typed) {
@@ -1720,22 +1738,27 @@ ${PACE_CLIENT_JS}
   // "/go": each of these AIs writes one message, one after the other, having read the whole chat.
   async function runGo(ais) {
     inFlight = true;
+    const mine = beginRun();
     ncVisuals.setBusy(true);
     try {
       for (const ai of ais) {
         await adding;
+        if (mine.stopped) break;
+        mine.turn = newTurnId();
         allRead();
         addThinking(ai.name);
         const lines = chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({
           id: ncPeople.writer(e).id, name: ncPeople.writer(e).name, attachments: e.attachments,
           text: (e.replyTo ? '(answering ' + (e.replyTo.who === 'You' ? 'User' : e.replyTo.who) + ': "' + e.replyTo.text + '") ' : '') + ncVisuals.plain(e.content)
         }));
-        const res = await fetch('/api/chat/go', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ people: ncPeople.all(), as: ai.id, lines, timeLimitMs: limitMs() || undefined }) });
+        const res = await fetch('/api/chat/go', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ people: ncPeople.all(), as: ai.id, lines, turn: mine.turn, timeLimitMs: limitMs() || undefined }) });
         const data = await res.json();
         removeThinking();
+        if (data.stopped && !data.response) break;
         if (!data.response) { addMessage('error', 'Error: ' + (data.error || 'no reply')); break; }
         const at = Date.now();
         const entry = {role: 'assistant', from: {id: ai.id, name: ai.name}, content: data.response, time: new Date(at).toLocaleTimeString(), at, id: newId(), details: {madeBy: {writer: 'open-model', model: data.model}}};
+        if (data.stopped) entry.stopped = true;
         placeReply(entry);
         save();
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
@@ -1744,11 +1767,13 @@ ${PACE_CLIENT_JS}
     } catch (e) {
       removeThinking();
       addMessage('error', 'Error: Unable to reach server');
-    } finally { inFlight = false; allRead(); ncVisuals.setBusy(false); backToBox(); nextInLine(); }
+    } finally { inFlight = false; run = null; allRead(); ncVisuals.setBusy(false); backToBox(); nextInLine(); }
   }
   // again: a message that was not delivered, sent once more with its quote and its files.
   function sendMessage(msg, visualEvent, again) {
     const typed = msg;
+    // It ends the answer being written. Messages waiting behind it get their turn.
+    if (!visualEvent && ncPeople.readStop(msg)) { stopRun(); return; }
     const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
     const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');
     if (hasFiles && !msg.trim()) msg = 'Here is what I attached.';
@@ -1782,6 +1807,7 @@ ${PACE_CLIENT_JS}
   async function runTurn(userEntry, visualEvent) {
     inFlight = true;
     later.delete(userEntry);
+    const mine = beginRun();
     ncVisuals.setBusy(true);
     if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
     addThinking();
@@ -1792,6 +1818,7 @@ ${PACE_CLIENT_JS}
         catch (e) { throw Object.assign(e, {upload: true}); }
         finally { files.delete(userEntry); }
       }
+      if (mine.stopped) { removeThinking(); return; }
       // The code of a panel stays on this page: the server gets "[visual]" in its place, in the message and in
       // the history, and for a panel's event it gets the event itself.
       const res = await fetch('/api/chat', {
@@ -1814,6 +1841,7 @@ ${PACE_CLIENT_JS}
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
+          turn: mine.turn,
           attachments: userEntry.attachments,
           history: chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({role: e.role, content: wireText(e)})),
           incognito: window.ncChats ? ncChats.incognito() : false
@@ -1833,6 +1861,7 @@ ${PACE_CLIENT_JS}
         const tx = data.texting || null;
         if (tx && window.ncHarness) ncHarness.extraMessages(tx);
         const entry = {role: 'assistant', content: data.response, time: aiTime, at: aiAt, id: newId(), details: data.details, prediction: data.prediction};
+        if (data.stopped) entry.stopped = true;
         if (tx && window.ncHarness) { const rt = ncHarness.replyFor(tx, userEntry); if (rt) entry.replyTo = rt; }
         placeReply(entry);
         save();
@@ -1846,6 +1875,8 @@ ${PACE_CLIENT_JS}
     }
     finally {
       inFlight = false;
+      run = null;
+      run = null;
       ncVisuals.setBusy(false);
       backToBox();
       nextInLine();
@@ -1983,7 +2014,7 @@ ${PACE_CLIENT_JS}
     entries: () => chatHistory,
     busy: () => inFlight || addingNow > 0,
     save,
-    hint: (text) => { input.placeholder = text || 'Type a message...'; },
+    hint: (text) => { boxHint = text || 'Type a message...'; input.placeholder = boxHint; },
     relook: () => { chatHistory.forEach((e) => { const d = findDiv(e.id); if (d) ncPeople.dress(d, e); }); },
   });
   renderAll();
