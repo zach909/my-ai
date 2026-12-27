@@ -314,22 +314,20 @@ DESKTOP_ENTRY
     # (it lives under /mnt/c/Users/<name>/Desktop instead). Silently doing
     # nothing here used to leave the user thinking installation had failed;
     # now every case prints exactly what happened and why.
-    if [ -d "$HOME/Desktop" ]; then
-        cat > "$HOME/Desktop/neuroclaw.desktop" << DESKTOP_LINK
-[Desktop Entry]
-Version=1.0
-Type=Link
-Name=Neuroclaw AI
-URL=$DESKTOP_FILE
-Icon=$ICON_PATH
-DESKTOP_LINK
-        chmod +x "$HOME/Desktop/neuroclaw.desktop"
+    # The folder has another name in other languages, so ask for it.
+    DESKTOP_DIR=""
+    command -v xdg-user-dir &> /dev/null && DESKTOP_DIR="$(xdg-user-dir DESKTOP 2> /dev/null || true)"
+    [ -n "$DESKTOP_DIR" ] || DESKTOP_DIR="$HOME/Desktop"
+    if [ -d "$DESKTOP_DIR" ] && [ "${DESKTOP_DIR%/}" != "${HOME%/}" ]; then
+        # The same launcher as in the app menu. The mark lets the app keep it up to date (scripts/desktop-icon.mjs).
+        { cat "$DESKTOP_FILE"; echo "X-NeuroClaw-Desktop-Icon=1"; } > "$DESKTOP_DIR/neuroclaw.desktop"
+        chmod +x "$DESKTOP_DIR/neuroclaw.desktop"
         # GNOME/Nautilus refuses to treat a new .desktop file dropped onto the
         # Desktop as a real launcher until it's marked "trusted" -- without
         # this it shows up as an inert file with a warning badge, not a
         # working icon, which looks identical to "nothing was installed".
         command -v gio &> /dev/null && \
-            gio set "$HOME/Desktop/neuroclaw.desktop" metadata::trusted true &> /dev/null || true
+            gio set "$DESKTOP_DIR/neuroclaw.desktop" metadata::trusted true &> /dev/null || true
         echo -e "    ${GREEN}✓ Desktop integration complete${NC}"
         echo -e "    ${GRAY}→ Icon added to your Desktop and applications menu${NC}"
     elif is_wsl; then
