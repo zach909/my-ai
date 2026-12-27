@@ -42,6 +42,7 @@ import { neuronsRoutes } from './neurons.js';
 import { terminalsRoutes } from './terminals.js';
 import { pluginListsRoutes } from './plugin-lists.js';
 import { wikiRoutes } from './wiki.js';
+import { realityRoutes } from './reality.js';
 import { databasesRoutes } from './databases.js';
 import { sharedChatRoutes } from './shared-chat.js';
 import { skillUploadsRoutes } from './skill-uploads.js';
@@ -105,6 +106,7 @@ export const routePlugins: ServerPlugin[] = [
   terminalsRoutes,
   pluginListsRoutes,
   wikiRoutes,
+  realityRoutes,
   databasesRoutes,
   sharedChatRoutes,
   skillUploadsRoutes,
