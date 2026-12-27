@@ -1743,7 +1743,6 @@ ${PACE_CLIENT_JS}
     try {
       for (const ai of ais) {
         await adding;
-        allRead();
         if (mine.stopped) break;
         mine.turn = newTurnId();
         allRead();
@@ -1759,7 +1758,6 @@ ${PACE_CLIENT_JS}
         if (!data.response) { addMessage('error', 'Error: ' + (data.error || 'no reply')); break; }
         const at = Date.now();
         const entry = {role: 'assistant', from: {id: ai.id, name: ai.name}, content: data.response, time: new Date(at).toLocaleTimeString(), at, id: newId(), details: {madeBy: {writer: 'open-model', model: data.model}}};
-        placeReply(entry);
         if (data.stopped) entry.stopped = true;
         placeReply(entry);
         save();
@@ -1770,26 +1768,11 @@ ${PACE_CLIENT_JS}
       removeThinking();
       addMessage('error', 'Error: Unable to reach server');
     } finally { inFlight = false; run = null; allRead(); ncVisuals.setBusy(false); backToBox(); nextInLine(); }
-    } finally { inFlight = false; allRead(); ncVisuals.setBusy(false); backToBox(); nextInLine(); }
-    } finally { inFlight = false; run = null; ncVisuals.setBusy(false); input.focus(); }
   }
   // again: a message that was not delivered, sent once more with its quote and its files.
   function sendMessage(msg, visualEvent, again) {
     const typed = msg;
     // It ends the answer being written. Messages waiting behind it get their turn.
-    const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
-    const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');
-    if (hasFiles && !msg.trim()) msg = 'Here is what I attached.';
-    if (!msg.trim() || (visualEvent && wait)) return;
-    const go = visualEvent ? null : ncPeople.readGo(msg);
-    if (go) {
-      if (go.error) { ncChat.toast(go.error); return; }
-      emptyBox(typed);
-      if (inFlight) { goLater.push(go.ais); ncChat.toast('/go is next, after this answer'); } else runGo(go.ais);
-      return;
-    }
-    if (ncPeople.on()) { addToChat(msg, typed); return; }
-    if (hasFiles && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
     if (!visualEvent && ncPeople.readStop(msg)) { stopRun(); return; }
     const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
     const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');
@@ -1827,29 +1810,6 @@ ${PACE_CLIENT_JS}
     const mine = beginRun();
     ncVisuals.setBusy(true);
     if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
-    const at = Date.now();
-    const entry = {role: 'user', content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId(), status: wait ? 'waiting' : 'sent'};
-    if (again) {
-      if (again.replyTo) entry.replyTo = again.replyTo;
-      if (again.attachments) entry.attachments = again.attachments;
-    } else if (replyTo && !visualEvent) { entry.replyTo = replyTo; replyTo = null; showReplying(); }
-    // The files leave the tray with their message, so the next message does not carry them too.
-    if (hasFiles) { const up = ncUploads.take(); up.catch(() => {}); files.set(entry, up); }
-    if (wait) later.add(entry);
-    chatHistory.push(entry);
-    addMessage('user', msg, entry.time, entry);
-    save();
-    if (!visualEvent) emptyBox(typed);
-    if (!wait) runTurn(entry, visualEvent);
-    else chat.scrollTop = chat.scrollHeight;
-  }
-  /** One turn: a message that is in the chat, and the AI's answer to it. */
-  async function runTurn(userEntry, visualEvent) {
-    inFlight = true;
-    later.delete(userEntry);
-    ncVisuals.setBusy(true);
-    if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
-    if (!visualEvent) { input.value = ''; fitInput(); saveDraft(); }
     addThinking();
     try {
       // Files and folders go up first; the turn then carries their batch.
@@ -1881,8 +1841,6 @@ ${PACE_CLIENT_JS}
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
           visualEvent,
-          attachments: userEntry.attachments,
-          history: chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({role: e.role, content: wireText(e)})),
           turn: mine.turn,
           attachments: userEntry.attachments,
           history: chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({role: e.role, content: wireText(e)})),
@@ -1922,7 +1880,6 @@ ${PACE_CLIENT_JS}
       ncVisuals.setBusy(false);
       backToBox();
       nextInLine();
-      input.focus();
     }
   }
   // The Visual button and workbench, and the way a panel's events become turns. The label is only what the
