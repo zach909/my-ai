@@ -491,6 +491,9 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
   let editor = newEditor();
   let busy = false;
   let stop: (() => void) | null = null;
+  /** Messages sent while a reply is written: they are answered after it, in order. */
+  let waiting = 0;
+  const waitingNote = () => (waiting ? ` · ${waiting} waiting` : '');
   let armedQuit = false;
   const pendingNotices: string[] = [];
   let finished = false;
@@ -508,7 +511,7 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
   const banner = () => [
     `${paint(p, BOLD + PAL.silver, 'NeuroClaw')} ${paint(p, DIM, 'chat')}`,
     `${INDENT}${paint(p, DIM, deps.status())}`,
-    `${INDENT}${paint(p, DIM, 'Enter sends · /help for commands · Ctrl+C stops a reply · /quit leaves')}`,
+    `${INDENT}${paint(p, DIM, 'Enter sends, also while it is answering · /help for commands · Ctrl+C stops a reply · /quit leaves')}`,
     '',
   ];
 
@@ -540,7 +543,7 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
         const live = clock.running().find(r => r.id === run);
         guess = live ? ` · ~${formatSpan(live.guess.remainingMs, { round: 'minutes' })} left` : '';
       }
-      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${ms >= 3000 ? ` ${formatSpan(ms)}${guess}` : ''}`)}`);
+      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${ms >= 3000 ? ` ${formatSpan(ms)}${guess}` : ''}${waitingNote()}`)}`);
     }, 180);
     // The thinking view: each step the AI takes rolls in above the spinner, dimmed, until the reply starts.
     let shownSteps = 0;
@@ -675,7 +678,10 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
       // reply, it is used up (queued, it would then clear what was typed ahead, or arm quitting).
       const isStop = (k: Key) => (k.ctrl && k.name === 'c') || k.name === 'escape';
       if (busy && keys.some(isStop)) { stop?.(); keys = keys.filter(k => !isStop(k)); }
-      chain = chain.then(async () => { for (const k of keys) { if (finished) return; await onKey(k); } }).catch(() => undefined);
+      // What is typed while a reply is written stays in this line until the reply is done, and Enter sends it then.
+      const sent = busy ? keys.map(k => edit(newEditor(), k).action === 'submit') : [];
+      waiting += sent.filter(Boolean).length;
+      chain = chain.then(async () => { for (const [i, k] of keys.entries()) { if (finished) return; if (sent[i]) waiting--; await onKey(k); } }).catch(() => undefined);
     };
     const onResize = () => drawPrompt();
     const onSignal = () => finish(0);
