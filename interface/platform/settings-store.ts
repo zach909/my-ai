@@ -32,6 +32,10 @@ export interface AppSettings {
   chat: {
     /** Keep the conversation shown on the home page in this browser, so a reload does not empty it. */
     keepLocalHistory: boolean;
+    /** The AI gives each chat a short name for what it is about (core/chat-tidy.ts). Never replaces one a person typed. */
+    autoName: boolean;
+    /** The AI merges quiet chats about the same thing into one. Each merge can be taken apart again. */
+    autoMerge: boolean;
   };
   model: {
     /** Where the open model is downloaded to: the SSD, memory (gone when the app closes, downloaded again next time), or the SSD with memory when it is full. */
@@ -54,7 +58,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   appearance: { ambient: true, reduceMotion: 'system' },
-  chat: { keepLocalHistory: true },
+  chat: { keepLocalHistory: true, autoName: false, autoMerge: false },
   model: { store: 'auto' },
   sources: { show: true, focus: true },
   updates: { channel: 'stable', checkAutomatically: false, manifestUrl: 'https://github.com/zach909/my-ai/releases/latest/download/release-manifest.json' },
@@ -65,6 +69,8 @@ export const SETTINGS_FIELDS = [
   { path: 'appearance.ambient', type: 'boolean', label: 'Ring and glow background', help: 'Turn off for a plain dark background (saves battery on phones).', effect: 'interface/ambient.ts: hides #nc-ambient' },
   { path: 'appearance.reduceMotion', type: 'enum', values: ['system', 'on', 'off'], label: 'Reduce motion', help: 'System follows your device. On keeps the ring nearly still. Off keeps full motion.', effect: 'interface/ambient.ts: ring speed' },
   { path: 'chat.keepLocalHistory', type: 'boolean', label: 'Remember chats', help: 'Keeps your chats in the chat list. Turn off and every new chat starts incognito (memory only).', effect: 'interface/chat-list.ts: new chats start incognito' },
+  { path: 'chat.autoName', type: 'boolean', label: 'Name chats by themselves', help: 'The AI gives each chat a short name once it has been quiet for a minute. A name you type is never replaced.', effect: 'interface/web-server.ts: tidyChatsInBackground' },
+  { path: 'chat.autoMerge', type: 'boolean', label: 'Merge chats by themselves', help: 'Chats about the same thing become one once both have been quiet for an hour. You can take a merged chat apart again.', effect: 'interface/web-server.ts: tidyChatsInBackground' },
   { path: 'model.store', type: 'enum', values: ['auto', 'ssd', 'ram'], label: 'Where the AI is downloaded to', help: 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts. Automatic uses the SSD, and RAM when the SSD is full.', effect: 'models && skills/core/open-model/open-brain.ts: modelStore' },
   { path: 'sources.show', type: 'boolean', label: 'Show sources', help: 'The AI backs what it says with links to the pages, files or pictures it used.', effect: 'interface/chat-page.ts HTML_TEMPLATE: asks for and draws [[source: ...]] chips' },
   { path: 'sources.focus', type: 'boolean', label: 'Open sources at the passage', help: 'A source link opens on the sentence that proves the point, highlighted, or crops a picture to the part that matters.', effect: 'interface/sources.ts: chip address (/source viewer)' },

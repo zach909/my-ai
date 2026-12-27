@@ -175,6 +175,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/one-chat.test.ts'), n('test/platform/chat-list.test.mjs')],
   },
   {
+    id: 'chat-tidy', title: 'Chats that name and merge themselves', description: 'Rename a chat, or merge two into one and take them apart again. With the switches in Settings on (off by default), the AI names quiet chats and merges the ones about the same thing. It never replaces a name somebody typed and never reads locked, hidden or several-people chats.',
+    implementation: ['models && skills/core/chat-tidy.ts', 'models && skills/core/chat-history-store.ts', 'interface/chat-list.ts', 'interface/route-plugins/chat-history.ts', 'interface/web-server.ts', 'docs/CHAT_NAMES_AND_MERGING.md'],
+    routes: ['POST /api/chats/:id', 'GET /api/chats-auto', 'POST /api/chats-auto'],
+    needs: ENGINE, tests: [n('test/platform/chat-tidy.test.mjs')],
+  },
+  {
     id: 'people-chat', title: 'Several people in one chat', description: 'Add people to a chat (no AI, an AI, or somebody else\'s AI linked to them) and write from anybody\'s side, the AI\'s too: tap a name or swipe. Sending only adds to the chat; /go makes an AI write the next message, and /stop ends any reply while it is written. Such a chat is kept out of the AI\'s memory, groups and search.',
     implementation: ['interface/people-chat.ts', 'interface/chat-page.ts', 'interface/route-plugins/chat-people.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts', 'models && skills/core/chat-history-store.ts', 'docs/PEOPLE_CHAT.md'],
     routes: ['POST /api/chat/go', 'POST /api/chat/stop', 'PUT /api/chats/:id'],
