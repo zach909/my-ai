@@ -79,7 +79,7 @@ remove_owned_file "$APP_DIR/neuroclaw.desktop" "$ROOT"
 remove_owned_file "$HOME/Desktop/neuroclaw.desktop" "$APP_DIR/neuroclaw.desktop"
 
 # The icon names are reserved by this installer; leave any unknown files alone.
-for icon in "$ICON_DIR/neuroclaw.png" "$ICON_DIR/neuroclaw.svg"; do
+for icon in "$ICON_DIR/neuroclaw.png" "$ICON_DIR/neuroclaw.svg" "$ICON_DIR"/hicolor/*/apps/neuroclaw.png; do
   [ -e "$icon" ] && run rm -f -- "$icon" && echo "Removed $icon"
 done
 

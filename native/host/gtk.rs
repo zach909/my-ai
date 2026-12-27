@@ -98,6 +98,7 @@ struct Optional {
     response_set_http_headers: Option<unsafe extern "C" fn(P, P)>,
     set_background_color: Option<unsafe extern "C" fn(P, *const [f64; 4])>,
     set_prgname: Option<unsafe extern "C" fn(*const c_char)>,
+    set_application_name: Option<unsafe extern "C" fn(*const c_char)>,
     set_icon_name: Option<unsafe extern "C" fn(P, *const c_char)>,
     keep_above: Option<unsafe extern "C" fn(P, c_int)>,
     fullscreen: Option<unsafe extern "C" fn(P)>,
@@ -404,6 +405,7 @@ pub fn run(options: &WindowOptions) {
             response_set_http_headers: sym(&libs, "webkit_uri_scheme_response_set_http_headers"),
             set_background_color: sym(&libs, "webkit_web_view_set_background_color"),
             set_prgname: sym(&libs, "g_set_prgname"),
+            set_application_name: sym(&libs, "g_set_application_name"),
             set_icon_name: sym(&libs, "gtk_window_set_icon_name"),
             keep_above: sym(&libs, "gtk_window_set_keep_above"),
             fullscreen: sym(&libs, "gtk_window_fullscreen"),
@@ -414,6 +416,7 @@ pub fn run(options: &WindowOptions) {
         // The window's application id and icon are the desktop entry's name (neuroclaw.desktop, Icon=neuroclaw), so the
         // desktop's Settings, dock and task switcher tie this window to the installed app and show its details and icon.
         if let Some(set_prgname) = opt.set_prgname { set_prgname(c("neuroclaw").as_ptr()); }
+        if let Some(set_name) = opt.set_application_name { set_name(c("NeuroClaw").as_ptr()); }
         if (api.gtk_init_check)(null_mut(), null_mut()) == 0 {
             die(4, "there is no display to open a window on");
         }
