@@ -200,7 +200,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'ai-skills', title: 'Every AI as a net skill', description: 'One list of every AI in the repo. Each has a switch, and those with lessons can be connected to Kimi: their answers go into its last state through a small added network, kept only when Kimi\'s held-out replies get better because of them.',
-    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'scripts/open-model.mjs'],
+    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'interface/net-skill-icon.ts', 'scripts/open-model.mjs'],
     routes: ['GET /net-skills', 'GET /api/ai-skills', 'POST /api/ai-skills'],
     needs: ENGINE, tests: [n('test/platform/ai-skills.test.mjs')],
   },
