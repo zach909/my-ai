@@ -16,7 +16,7 @@ export const chatHistoryRoutes: ServerPlugin = {
     // The chat lock code rides in the X-Chat-Code header, per request, and is never kept by the server.
     //   GET  /api/chats[?hidden=1]                 { lockCodeSet, chats: ChatSummary[] }  (hidden=1 needs the code once one is set)
     //   GET  /api/chats/:id                        { chat }   (a locked one needs the code)
-    //   PUT  /api/chats/:id   { messages }         { chat summary }  (makes the chat if new; re-seals a locked one)
+    //   PUT  /api/chats/:id   { messages, people? } { chat summary }  (makes the chat if new; re-seals a locked one)
     //   POST /api/chats/:id   { action: pin|unpin|hide|unhide|lock|unlock|icon|delete }   (icon: { icon: id from chat-icons.ts, or null for automatic })
     //   POST /api/chats-lock  { action: "set"|"check" }   choose the code once, or check it
     {
@@ -27,8 +27,8 @@ export const chatHistoryRoutes: ServerPlugin = {
           if (err instanceof ChatLockError) { server.sendJson(res, { error: err.message, lock: true }, err.status); return true; }
           return false;
         };
-        const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean; icon?: string }) =>
-          ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true, icon: t.locked ? null : t.icon ?? null });
+        const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean; icon?: string; people?: { people: unknown[] } }) =>
+          ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true, icon: t.locked ? null : t.icon ?? null, people: t.locked ? 0 : t.people?.people.length ?? 0 });
         try {
           const store = server.chatHistory;
           if (pathname === '/api/chats-lock' && method === 'POST') {
@@ -52,12 +52,12 @@ export const chatHistoryRoutes: ServerPlugin = {
           if (method === 'GET') {
             const chat = store.openChat(id, code);
             if (!chat) { server.sendJson(res, { error: 'No such chat.' }, 404); return true; }
-            server.sendJson(res, { chat: { ...summary(chat), messages: chat.messages } });
+            server.sendJson(res, { chat: { ...summary(chat), messages: chat.messages, people: chat.people ?? null } });
             return true;
           }
           if (method === 'PUT') {
-            const body = (await server.parseBody(req, 20 * 1024 * 1024) ?? {}) as { messages?: unknown };
-            const saved = store.saveChat(id, body.messages, code);
+            const body = (await server.parseBody(req, 20 * 1024 * 1024) ?? {}) as { messages?: unknown; people?: unknown };
+            const saved = store.saveChat(id, body.messages, code, body.people);
             server.sendJson(res, { chat: summary(saved) });
             return true;
           }
@@ -166,7 +166,7 @@ export const chatHistoryRoutes: ServerPlugin = {
         const sourceParam = parsedUrl.searchParams.get('source');
         const source: ChatSource | undefined = sourceParam === 'chat' || sourceParam === 'chat-group' ? sourceParam : undefined;
         const pinnedOnly = parsedUrl.searchParams.get('pinned') === 'true';
-        const threads = server.chatHistory.listThreads()
+        const threads = server.chatHistory.listOwnThreads()
           .filter(t => !source || t.source === source)
           .filter(t => !pinnedOnly || t.pinned === true)
           .sort((a, b) => b.updatedAt - a.updatedAt)

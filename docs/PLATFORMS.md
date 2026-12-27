@@ -63,6 +63,7 @@ and the permissions each OS prompts for.
 | Chat history | yes | yes | yes | yes | yes | yes |
 | Split one chat between several agents | yes | yes | yes | yes | yes | yes |
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
+| Several people in one chat | yes | yes | yes | yes | yes | yes |
 | Memory | yes | yes | yes | yes | yes | yes |
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |
