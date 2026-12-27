@@ -7,7 +7,8 @@ name: Build and release
 # summary reports what really happened: a build that did not run, or failed, is never shown as built.
 #
 # Only GitHub's own actions are used (actions/checkout, actions/upload-artifact); everything else is the runner's
-# own tools and this repository's scripts. See AGENTS.md: no third-party code.
+# own tools and this repository's scripts. The one download is Bun, for the test job (scripts/release/use-bun.mjs).
+# See AGENTS.md: no third-party code.
 on:
   push:
     branches: ["**"]
@@ -107,6 +108,8 @@ jobs:
           for b in chromium chromium-browser google-chrome; do command -v "$b" && "$b" --version && break; done || true
       - name: "Window program (Linux): builds with rustc and its unit tests pass"
         run: node scripts/build-window-host.mjs --test
+      - name: Bun, one fixed version checked by its SHA-256 (the app runs on it; the runner does not have it)
+        run: node scripts/release/use-bun.mjs
       - name: Platform tests (settings, mobile layouts, extension, updates, packaging)
         run: node --test --test-concurrency=2 "test/platform/*.test.mjs"
       - name: Engine smoke test
