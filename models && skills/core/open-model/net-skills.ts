@@ -46,7 +46,7 @@ import path from "node:path";
 import type { OpenModel } from "./model.js";
 import { chatIds, type ChatTurn } from "./chat-format.js";
 import { writeMatrix, FORMAT_LINE } from "./text-weights.js";
-import { GROW_FROM, GROW_ROUNDS, bornAnywhere, bornFrom, growRepeat, growSkillsOn, pruneIdle, type GrowEvent, type Lesson } from "./grow-skill.js";
+import { GROW_FROM, GROW_PATIENCE, GROW_ROUNDS, bornAnywhere, bornFrom, growRepeat, growSkillsOn, pruneIdle, type GrowEvent, type Lesson } from "./grow-skill.js";
 
 const GATE_OFF = 0.02;
 const NOTES_FILE = "notes.txt";
@@ -334,7 +334,7 @@ export interface RepeatOptions {
   minGain?: number;
   log?: (s: string) => void;
   shouldStop?: () => boolean;
-  /** Growing only: where new neurons look, at what the skill gets most wrong (the default) or anywhere (to compare with). */
+  /** Growing only: where new neurons look, anywhere (the default) or at what the skill gets most wrong (to compare with). */
   born?: "wrong" | "random";
   /** How to get the states of some pieces; the model reads them unless this says otherwise (states read before, say). */
   states?: (ids: number[]) => Float32Array[];
@@ -418,7 +418,7 @@ function makeSkill(model: OpenModel, modelDir: string, spec: Parameters<typeof m
   const grow = spec.grow ?? growSkillsOn();
   // Growing carries on from the installed skill when it reads the same numbers.
   const from = grow && old && old.info.dim === dim && (old.info.own ?? 0) === (spec.own ?? 0) ? old : null;
-  let skill = new NetSkill({ name: spec.name, enabled: true, dim, hidden: from ? from.info.hidden : grow ? Math.min(GROW_FROM, spec.hidden ?? GROW_FROM) : spec.hidden ?? 64, baseLoss: 0, skillLoss: 0, rounds: 0, made: new Date().toISOString(), about: spec.about ?? "", ...(spec.own ? { own: spec.own } : {}) });
+  let skill = new NetSkill({ name: spec.name, enabled: true, dim, hidden: from ? from.info.hidden : spec.hidden ?? (grow ? GROW_FROM : 64), baseLoss: 0, skillLoss: 0, rounds: 0, made: new Date().toISOString(), about: spec.about ?? "", ...(spec.own ? { own: spec.own } : {}) });
   const ins = skill.inputs;
   // The states the skill will read: after the islands and every skill already installed.
   const general = spec.general ?? GENERAL_TEXT;
@@ -496,9 +496,9 @@ function makeSkill(model: OpenModel, modelDir: string, spec: Parameters<typeof m
     const rounds = o.rounds ?? GROW_ROUNDS;
     const ownLessons = train.slice(0, train.length - generalCount);
     result = growRepeat({
-      baseLoss, startLoss: from ? heldLoss() : baseLoss, heldLoss, rounds, lr: o.lr ?? 1e-3, patience: o.patience ?? 2, minGain: o.minGain ?? 1e-3, shouldStop: o.shouldStop, log,
+      baseLoss, startLoss: from ? heldLoss() : baseLoss, heldLoss, rounds, lr: o.lr ?? 1e-3, patience: o.patience ?? GROW_PATIENCE, minGain: o.minGain ?? 1e-3, shouldStop: o.shouldStop, log,
       get: () => skill, set: (s) => { skill = s; }, round: passes(o.passes ?? 1),
-      grown: (s, count) => o.born === "random" ? bornAnywhere(s, count) : bornFrom(s, ownLessons, count, (ps) => lossesOn(ps, s)),
+      grown: (s, count) => o.born !== "wrong" ? bornAnywhere(s, count) : bornFrom(s, ownLessons, count, (ps) => lossesOn(ps, s)),
     });
     if (result.kept) {
       const pruned = pruneIdle(skill, ownLessons, (s) => { const was = skill; skill = s; const l = heldLoss(); skill = was; return l; }, result.finalLoss);
@@ -513,8 +513,10 @@ function makeSkill(model: OpenModel, modelDir: string, spec: Parameters<typeof m
   } else {
     result = repeat(baseLoss, heldLoss, () => skill.snapshot(), (s) => skill.restore(s), passes(o.passes ?? 3), o, log);
   }
+  let oldStays = false;
   if (result.kept && old && !(result.finalLoss < oldLoss - (o.minGain ?? 1e-3))) {
     result.kept = false;
+    oldStays = true;
     log(`it does not beat the "${spec.name}" that is installed (${oldLoss.toFixed(4)}): that one stays`);
   }
   skill.info.baseLoss = baseLoss;
@@ -531,7 +533,7 @@ function makeSkill(model: OpenModel, modelDir: string, spec: Parameters<typeof m
   }
   skill.answer = null;
   if (!result.kept) {
-    log(`net skill "${spec.name}" did not beat the model without it${spec.own ? ", or not because of the AI behind it" : ""} (${baseLoss.toFixed(4)} -> ${result.finalLoss.toFixed(4)}): not installed`);
+    if (!oldStays) log(`net skill "${spec.name}" did not beat the model without it${spec.own ? ", or not because of the AI behind it" : ""} (${baseLoss.toFixed(4)} -> ${result.finalLoss.toFixed(4)}): not installed`);
     return { ...result, skill: null, dir: null, trained: skill };
   }
   const dir = saveNetSkill(modelDir, skill);

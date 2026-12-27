@@ -58,7 +58,7 @@ test('neurons that are born change nothing until taught; taking all others away 
   assert.deepEqual(G.withNeurons(more, [0, 1, 2, 3]).w1, s.w1);
 });
 
-test('it grows only when a round stops helping, keeps a growth only when it pays, and stops', () => {
+test('it doubles while that pays, takes back the growth that does not, and stops', () => {
   const blank = (hidden) => new NetSkill({ name: 'a', enabled: true, dim: DIM, hidden, baseLoss: 0, skillLoss: 0, rounds: 0, made: '', about: '' });
   // The held-out loss depends on the size alone: 16 neurons are worth having, 32 are not.
   const best = { 4: 0.8, 8: 0.6, 16: 0.4, 32: 0.4 };

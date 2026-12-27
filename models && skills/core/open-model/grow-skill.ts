@@ -5,8 +5,8 @@
  * A net skill used to get 64 neurons, whatever it had to learn, and learning more meant starting again. A growing one:
  *
  *   starts small   GROW_FROM neurons, or the installed skill of the same name: that one is extended, not made again.
- *   doubles        when a round no longer helps, the round is taken back and the neurons are doubled: 4, 8, 16 ...
- *                  Growth is non-linear: it speeds up as long as it pays, and stops the first time it does not.
+ *   doubles        after every round that helped: 4, 8, 16 ... Growth is non-linear: it speeds up as long as it pays.
+ *                  The first growth that does not pay is taken back, and it goes on learning with what it has.
  *   where it hurts each new neuron is born looking at one thing the skill still gets most wrong: its input weights are
  *                  Kimi's own state there, a direction in the 2,048 dimensions every island and skill shares. Its
  *                  output weights start at 0, so being born changes nothing.
@@ -21,9 +21,11 @@ import { NetSkill, type RepeatResult } from "./net-skills.js";
 
 /** Neurons a skill is born with, and the most it may grow to. */
 export const GROW_FROM = 4;
-export const GROW_MAX = 256;
+export const GROW_MAX = 128;
 /** Passes over the lessons in all: what a skill of fixed size gets (6 rounds of 3). */
 export const GROW_ROUNDS = 18;
+/** Passes in a row that may fail before it stops: as many as the plain loop allows (2 rounds of 3). */
+export const GROW_PATIENCE = 6;
 /** How strongly a new neuron answers the thing it was born from. */
 const BORN_AT = 2;
 
@@ -97,8 +99,8 @@ export interface GrowSpec {
 export function growRepeat(g: GrowSpec): RepeatResult {
   const copy = (s: NetSkill) => withNeurons(s, everyNeuron(s));
   let best = g.startLoss, bestSkill = copy(g.get()), lr = g.lr, misses = 0;
-  /** The last growth, until a round proves it was worth it. */
-  let onTrial: NetSkill | null = null;
+  /** Set once a growth did not pay: from then on it learns with the neurons it has. */
+  let fullGrown = false;
   const rounds: RepeatResult["rounds"] = [];
   const sizes: GrowEvent[] = [{ round: 0, neurons: bestSkill.info.hidden, why: g.startLoss === g.baseLoss ? "born" : "extended" }];
   for (let r = 1; r <= g.rounds; r++) {
@@ -109,19 +111,17 @@ export function growRepeat(g: GrowSpec): RepeatResult {
     g.log(`round ${r}: ${had} neurons, held-out ${loss.toFixed(4)} (best ${best.toFixed(4)}) ${kept ? "kept" : "rolled back"}`);
     if (kept) {
       if (had !== sizes[sizes.length - 1].neurons) sizes.push({ round: r, neurons: had, why: "grew" });
-      best = loss; bestSkill = copy(g.get()); misses = 0; onTrial = null;
+      best = loss; bestSkill = copy(g.get()); misses = 0;
+      const more = Math.min(had, GROW_MAX - had);
+      if (!fullGrown && more > 0 && r < g.rounds) g.set(g.grown(g.get(), more));
       continue;
     }
-    if (onTrial) {
-      // Grown already and still no better: the same neurons once more, with smaller steps, then it stops.
-      if (++misses >= g.patience) break;
-      lr /= 2;
-    } else {
-      const n = bestSkill.info.hidden, more = Math.min(n, GROW_MAX - n);
-      if (more > 0) { onTrial = g.grown(copy(bestSkill), more); g.log(`it stopped getting better with ${n} neurons: ${more} more, on what it still gets wrong`); }
-      else { onTrial = copy(bestSkill); lr /= 2; }
-    }
-    g.set(copy(onTrial));
+    g.set(copy(bestSkill));
+    if (!fullGrown && had > bestSkill.info.hidden) {
+      fullGrown = true;
+      g.log(`growing to ${had} neurons did not pay: it goes on with ${bestSkill.info.hidden}`);
+    } else if (++misses >= g.patience) break;
+    lr *= 0.7;
   }
   g.set(bestSkill);
   return { kept: best < g.baseLoss - g.minGain, baseLoss: g.baseLoss, finalLoss: best, rounds, growth: sizes };
