@@ -97,6 +97,19 @@ itself:** `capture on` stays your decision. There is no microphone code in Atlas
 light, gas). Say where each sits (`neuroclaw-atlas place sensor 0 0 0 0`, millimetres) and, with three or more,
 `digest` compares them and works out where a smell or a change comes from.
 
+## Reality: every galaxy to every particle
+
+```bash
+neuroclaw-atlas reality look earth              # what is there and what is inside it
+neuroclaw-atlas reality look galaxy-7/star-2    # any address, down to galaxy-N/star-N/world-N/molecule-N/atom-N/particle-N/quark-N
+neuroclaw-atlas reality run "milky way"         # simulate it; every run that passes makes the next one harder
+neuroclaw-atlas reality go                      # somewhere at random
+```
+
+The places are not stored: each is worked out from its address, the same on every computer. A few are real and measured, the
+rest are made up from what is typical, and each says which. The page is `/reality`; `wiki/Reality.md` explains the levels, the
+stand-ins and the limits. Code: `reality.py`.
+
 ## Map prompts: the mapper asks the agent for help by itself
 
 The daemon already sees a low battery, a drive being plugged in, a program opening the camera, a folder filling with
@@ -160,7 +173,7 @@ the owner only: the map is the owner's computer.
 
 ## For an agent
 
-`tool.json` describes thirteen tools (nine read-only, four that change the map) as argument templates over this command line,
+`tool.json` describes fifteen tools (ten read-only, five that change the map) as argument templates over this command line,
 all of which print JSON with `--json`. `install.sh` copies it to `config/tools/atlas.json`. **The NeuroClaw runtime that
 would load it is not in this repository** (the TypeScript source is missing from it), so what is shipped and tested here is
 the description and the command line it points at, not an agent actually calling them.
