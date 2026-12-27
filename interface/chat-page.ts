@@ -3,6 +3,7 @@ import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
+import { netSkillIcon } from './net-skill-icon.js';
 import { ORB_CLIENT_JS, ORB_CSS } from './voice-orb.js';
 import { PACE_CLIENT_JS } from '../models && skills/core/open-model/pace.js';
 import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js';
@@ -768,7 +769,7 @@ ${PACE_CLIENT_JS}
    * prediction and the response. Asked for when the panel opens, so the guess (made after the reply) is in it; when the
    * server no longer has the turn, the ones kept with the reply are shown.
    */
-  const FOLDER_NAMES = [['prompting-skills/', 'Prompting skills'], ['net-skills/', 'Net skills awake'], ['neurons/', 'Neurons'], ['effort/', 'Persistence'], ['questions/', 'Questions'], ['memory/', 'Memory'], ['plugins/last/', 'Plugins last time'], ['plugins/in/', 'Plugins in'], ['plugins/out/', 'Plugins out'], ['plugins/error/', 'Plugins failed'], ['prompt/', 'Prompt'], ['prediction/', 'Prediction of your next message'], ['response/', 'Response']];
+  const FOLDER_NAMES = [['prompting-skills/', 'Prompting skills'], ['net-skills/', 'Net skills awake', '${netSkillIcon(16)}'], ['neurons/', 'Neurons'], ['effort/', 'Persistence'], ['questions/', 'Questions'], ['memory/', 'Memory'], ['plugins/last/', 'Plugins last time'], ['plugins/in/', 'Plugins in'], ['plugins/out/', 'Plugins out'], ['plugins/error/', 'Plugins failed'], ['prompt/', 'Prompt'], ['prediction/', 'Prediction of your next message'], ['response/', 'Response']];
   function foldersPanel(kept, ask) {
     const wrap = document.createElement('div');
     wrap.className = 'split-agents turn-folders';
@@ -778,12 +779,13 @@ ${PACE_CLIENT_JS}
       const h = document.createElement('h4');
       h.textContent = 'Folders of this turn';
       wrap.appendChild(h);
-      FOLDER_NAMES.forEach(([dir, title]) => {
+      FOLDER_NAMES.forEach(([dir, title, icon]) => {
         const mine = files.filter((f) => f.path.startsWith(dir));
         if (!mine.length) return;
         const item = document.createElement('details');
         const sum = document.createElement('summary');
         sum.textContent = title + ' (' + mine.length + ')';
+        if (icon) { sum.insertAdjacentHTML('afterbegin', icon + ' '); sum.firstChild.style.cssText = 'display:inline-block;vertical-align:-3px'; }
         item.appendChild(sum);
         mine.forEach((f) => {
           const name = document.createElement('div'); name.className = 'none'; name.textContent = f.path;

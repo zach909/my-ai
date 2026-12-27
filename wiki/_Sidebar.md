@@ -31,6 +31,7 @@
 ## Extension System
 - [[Builder|Builder]]
 - [[Plugins|Plugins]]
+- [[Database|Database]]
 - [[Knowledge-Training|Knowledge Training]]
 - [[Memory-Topics|Memory Topics]]
 - [[Prompt-Memory|Prompt Memory]]

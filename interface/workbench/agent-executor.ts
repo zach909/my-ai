@@ -20,6 +20,7 @@
  * model is told so.
  */
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { forToolLoop } from '../../models && skills/core/open-model/command-io.js';
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { HOLD_SCORE, type ToolGate } from '../../models && skills/core/tool-safety.js';
 import { BUILTIN_TOOLS, foreverJobTools, mcpTool, toolsForAgent, type AgentTool, type ToolContext } from './agent-tools.js';
@@ -33,6 +34,7 @@ import { CLEAN_CONTEXT, CONTEXT_TOOLS } from './context-cleaner.js';
 import { passwordTools } from './passwords.js';
 import { musicTools } from './music-tool.js';
 import { runtimeTools } from './runtime-tools.js';
+import { databaseTools } from './database-tool.js';
 import { extensionTools, sharedExtensions } from './extensions.js';
 import { runAutonomously } from '../../models && skills/core/user-context.js';
 import { researchRunner } from '../../models && skills/core/research-chain.js';
@@ -67,7 +69,10 @@ export interface PluginAccess { list(): Array<{ id: string; description: string 
 export function openModelLoop(): LoopModel | null {
   const brain = openBrain();
   if (!brain.ready) return null;
-  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens, ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}) })).text;
+  return async (turns, opts) => {
+    const r = await brain.chat(turns, { maxTokens: opts.maxTokens, ...(opts.commands ? { commands: opts.commands } : {}), ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}) });
+    return forToolLoop(r.text, r.calls);
+  };
 }
 
 /**
@@ -226,7 +231,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...runtimeTools(), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(plugins?.list().some(p => p.id === 'database') ? databaseTools() : []), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...runtimeTools(), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }

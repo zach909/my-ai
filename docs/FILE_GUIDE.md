@@ -393,7 +393,8 @@ Pure-Python, stdlib-only implementation of the brain. Run the tests with `python
 | `dist/plugins/camera.js` | `plugins/camera.ts` |
 | `dist/plugins/computer-access.js` | `plugins/computer-access.ts` |
 | `dist/plugins/contacts.js` | `plugins/contacts.ts` |
-| `dist/plugins/email.js` | `plugins/email.ts` |
+| `dist/plugins/email.js` | `plugins/database.ts` | Chat commands for the databases in `models && skills/core/databases.ts` (tables of your own data, and the mapper's), also on the `/database` page. |
+| `plugins/email.ts` |
 | `dist/plugins/extensions/coding.js` | `plugins/extensions/coding.ts` |
 | `dist/plugins/extensions/index.js` | `plugins/extensions/index.ts` |
 | `dist/plugins/file-system.js` | `plugins/file-system.ts` |

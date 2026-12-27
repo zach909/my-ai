@@ -88,7 +88,7 @@ export const CATALOGUE = [
       'interface/platform/adapters.ts', 'interface/platform/ai-os-layers.ts', 'interface/platform/ai-os.ts',
       'interface/platform/app-paths.ts', 'interface/platform/builder-page.ts',
       'interface/platform/desktop-shortcuts.ts', 'interface/platform/embedded-transport.ts',
-      'interface/platform/feature-contract.ts', 'interface/platform/icon.ts', 'interface/platform/kos-apps.ts',
+      'interface/platform/feature-contract.ts', 'interface/platform/icon.ts', 'interface/platform/browser-icon.ts', 'interface/platform/kos-apps.ts',
       'interface/platform/os-commands.ts', 'interface/platform/pwa.ts', 'interface/platform/release-manifest.ts',
       'interface/platform/routes.ts', 'interface/platform/self-improvement-page.ts',
       'interface/platform/settings-page.ts', 'interface/platform/settings-store.ts',
@@ -146,7 +146,7 @@ export const CATALOGUE = [
     files: [
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
-      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
+      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
       'interface/uploads.ts', 'interface/response-audio.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts',
       'interface/response-edits.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts',
@@ -461,6 +461,15 @@ export const CATALOGUE = [
       'models && skills/core/app-catalog.ts', 'models && skills/core/compute-market.ts',
       'models && skills/core/compute-share.ts', 'models && skills/core/corona-apps.ts',
       'models && skills/core/data-donor.ts', 'models && skills/core/device-profile.ts',
+    ],
+  },
+  {
+    id: 'databases',
+    what: 'Tables of rows the person and the AI keep together: the plugin, the agent tool and the Databases page.',
+    off: 'plugin registry: /api/plugins (the plugin and the tool); databases-routes in /api/plugin-host (the page)',
+    files: [
+      'models && skills/core/databases.ts', 'plugins/database.ts', 'interface/workbench/database-tool.ts',
+      'interface/database-page.ts',
     ],
   },
   {
