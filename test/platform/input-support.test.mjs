@@ -149,7 +149,7 @@ test('touchscreen: taps focus the box and send, a tap on a message opens its act
     assert.match(await pg.eval(lastUserText), /tapped/);
     assert.ok(send.w >= 24 && send.h >= 24, `Send is at least 24x24 CSS px for a finger (${send.w}x${send.h})`);
     // Let the reply land first, so the page is not moving under the finger.
-    await pg.waitFor(`!document.querySelector('#input').disabled`, 100_000);
+    await pg.waitFor(`!document.getElementById('thinking-indicator')`, 100_000);
     await sleep(300);
 
     // No hover on a touchscreen: a tap on the message opens its bar, and the bar's buttons work by tap.

@@ -32,7 +32,7 @@
  */
 import { readAiSkills } from "../ai-skills.js";
 import { connectedAiSkills, type ConnectResult } from "./ai-connect.js";
-import { currentAi, personWaitedMs, personWaiting } from "../ai-lane.js";
+import { currentAi, personWaitedMs, personWaiting, stopSignal } from "../ai-lane.js";
 import { configFile } from "../../../interface/platform/app-paths.js";
 import { MAX_BATCH } from "./batch-decode.js";
 import { RAM_DISK, inRam } from "./island-loader.js";
@@ -321,7 +321,7 @@ export interface AiActivity { ai: string; pieces: number; ms: number; together: 
  */
 export class OpenBrain {
   /** Replies waiting to be written together (parallelAiOn). */
-  private waiting: Array<{ turns: ChatTurn[]; options: ChatOptions; ai: string | null; resolve: (r: ChatResult) => void; reject: (e: Error) => void }> = [];
+  private waiting: Array<{ turns: ChatTurn[]; options: ChatOptions; ai: string | null; signal?: AbortSignal; resolve: (r: ChatResult) => void; reject: (e: Error) => void }> = [];
   private drainSet = false;
   /** Who is writing now, by request id. */
   private readonly writing = new Map<number, { ai: string; pieces: number; since: number; together: number }>();
@@ -564,11 +564,31 @@ export class OpenBrain {
   }
 
   private write(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
+    // A turn the person stopped (core/chat-stop.ts) asks nothing more of the model, and its half reply is not handed
+    // on as if it were a whole one.
+    const signal = stopSignal();
+    if (!signal) return this.writeReply(turns, options);
+    signal.throwIfAborted();
+    return this.writeReply(turns, options, signal).then((r) => { signal.throwIfAborted(); return r; });
+  }
+
+  /** Once the person stops it, tell the worker to end reply `id` at its next piece. Returns what to call when it is over. */
+  private stopWith(signal: AbortSignal | undefined, id: number): () => void {
+    if (!signal) return () => undefined;
+    let again: ReturnType<typeof setInterval> | undefined;
+    const tell = () => { Atomics.store(this.cancel, 0, id); };
+    // Said again until it is over: replies written together share the one place where a stop is written down.
+    const stop = () => { tell(); again = setInterval(tell, 200); };
+    if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true });
+    return () => { signal.removeEventListener("abort", stop); clearInterval(again); };
+  }
+
+  private writeReply(turns: ChatTurn[], options: ChatOptions, signal?: AbortSignal): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const ai = currentAi();
     if (parallelAiOn()) {
       return new Promise<ChatResult>((resolve, reject) => {
-        this.waiting.push({ turns, options, ai, resolve, reject });
+        this.waiting.push({ turns, options, ai, signal, resolve, reject });
         this.scheduleDrain(ai ? gatherMs() : 0);
       });
     }
@@ -576,6 +596,8 @@ export class OpenBrain {
     // The time a person's reply may take includes waiting its turn; background work is timed from when it starts.
     const due = personWaiting() ? withDeadline(deadlineMs) : null;
     const run = (id: number) => {
+      signal?.throwIfAborted(); // stopped while it waited its turn
+      const over = this.stopWith(signal, id);
       this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
       // A person's reply may be given a time limit, also while it writes (setTimeLimit).
       if (personWaiting() || typeof timeLimitAt === "number") { this.limit[1] = typeof timeLimitAt === "number" ? timeLimitAt : 0; this.limit[0] = id; }
@@ -584,7 +606,7 @@ export class OpenBrain {
         turns,
         // the clock starts when the reply starts, not while it waits its turn behind another
         options: { ...rest, ...(due ?? withDeadline(deadlineMs)) },
-      }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => this.writing.delete(id));
+      }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => { over(); this.writing.delete(id); });
     };
     // A reply whose words are already being shown is not started again.
     return this.enqueue(run, { stops: !onText });
@@ -638,17 +660,19 @@ export class OpenBrain {
   /** Write up to MAX_BATCH waiting replies together, in the model's thread. */
   private async drain(): Promise<void> {
     this.drainSet = false;
+    this.waiting = this.waiting.filter((t) => { if (t.signal?.aborted) t.reject(t.signal.reason as Error); return !t.signal?.aborted; });
     const take = this.waiting.splice(0, MAX_BATCH);
     if (this.waiting.length) this.scheduleDrain(0);
     if (take.length === 0) return;
     const w = this.startWorker();
     const items = take.map((t) => {
       const id = this.nextId++;
+      const over = this.stopWith(t.signal, id);
       const { onText, deadlineMs, timeLimitAt, ...rest } = t.options;
       this.writing.set(id, { ai: t.ai ?? "chat", pieces: 0, since: Date.now(), together: take.length });
       this.pending.set(id, {
-        resolve: (r: ChatResult) => { this.writing.delete(id); t.resolve(r); },
-        reject: (e: Error) => { this.writing.delete(id); t.reject(e); },
+        resolve: (r: ChatResult) => { over(); this.writing.delete(id); t.resolve(r); },
+        reject: (e: Error) => { over(); this.writing.delete(id); t.reject(e); },
         onText: (text: string) => { const a = this.writing.get(id); if (a) a.pieces++; onText?.(text); },
       });
       // Written together, a reply keeps to its time limit by ending at it (it cannot shrink alone).
