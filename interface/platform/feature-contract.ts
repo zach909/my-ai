@@ -368,6 +368,12 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/app-icon.test.mjs')], onlyOn: ['linux'],
   },
   {
+    id: 'desktop-icon', title: 'Icon on the desktop', description: 'NeuroClaw\'s icon on the wallpaper: a copy of its app menu entry in the desktop folder, whatever that folder is called in your language. Plain GNOME shows no desktop icons, so there NeuroClaw\'s own small GNOME extension draws it (double click opens the app). On by default; "Icon on the desktop" in the top bar icon\'s menu turns it off, and deleting the icon keeps it away. A file someone else made is never touched. NEUROCLAW_DESKTOP_ICON=0 turns it off.',
+    implementation: ['scripts/desktop-icon.mjs', 'scripts/desktop-entry.mjs', 'scripts/tray/gnome-extension.mjs', 'scripts/desktop-launcher.mjs'],
+    routes: [],
+    needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/desktop-icon.test.mjs')], onlyOn: ['linux'],
+  },
+  {
     id: 'menu-bar-icon', title: 'Menu bar icon', description: 'NeuroClaw\'s ring in the desktop\'s top bar while the app runs: click to open (or bring back) its own window, never a browser; the menu shows whether it is running, which model writes replies, autonomy and how many things it did by itself (a white dot on the icon), and has Quick ask (the popup, on the same engine), "Keep running here when the window closes", "Start at login" (on by default: an XDG autostart entry starts the icon with the window hidden when you sign in), "Line around the screen with Quick ask" (on by default: a silver line around the edge of the screen while the popup is open) and Quit. A StatusNotifierItem with a dbusmenu menu, spoken over D-Bus by its own small client (no libraries); plain GNOME, which has no tray, gets NeuroClaw\'s own small top bar extension. NEUROCLAW_TRAY=0 turns it off.',
     implementation: ['scripts/tray/tray.mjs', 'scripts/tray/dbus.mjs', 'scripts/tray/icon.mjs', 'scripts/tray/gnome-extension.mjs', 'scripts/tray/autostart.mjs', 'scripts/desktop-launcher.mjs', 'native/host/gtk.rs', 'native/host/screen_line.rs'],
     routes: [],
