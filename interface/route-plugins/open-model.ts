@@ -1,5 +1,6 @@
 /** Plugin "open-model-routes". The open model: its state, getting it ready, and its net skills. */
 import { CATALOG as OPEN_MODEL_CATALOG, openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { hardwareReport } from '../../models && skills/core/hardware-flags.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const openModelRoutes: ServerPlugin = {
@@ -13,6 +14,14 @@ export const openModelRoutes: ServerPlugin = {
       match: (pathname, method) => pathname === '/api/open-model' && method === 'GET',
       handle: async ({ server, res }) => {
         server.sendJson(res, { ...openBrain().getStatus(), catalog: OPEN_MODEL_CATALOG });
+        return true;
+      },
+    },
+    // GET /api/hardware: the hardware switches (core/hardware-flags.ts), what set each one, and this computer's CPU, GPUs, NPUs and TPUs.
+    {
+      match: (pathname, method) => pathname === '/api/hardware' && method === 'GET',
+      handle: async ({ server, res }) => {
+        server.sendJson(res, hardwareReport());
         return true;
       },
     },

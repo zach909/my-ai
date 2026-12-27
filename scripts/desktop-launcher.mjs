@@ -274,6 +274,16 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
   const autostart = await import(pathToFileURL(path.join(HERE, 'tray', 'autostart.mjs')).href).catch(() => null);
   const appHome = process.env.NEUROCLAW_APP_HOME ? path.resolve(process.env.NEUROCLAW_APP_HOME) : null;
   const syncLogin = (on) => autostart?.syncAutostart({ on, node: process.execPath, launcher: fileURLToPath(import.meta.url), appHome, workDir: appHome, log })?.on ?? false;
+  // The icon on the desktop (scripts/desktop-icon.mjs). undefined: this computer has no desktop folder, so no switch either.
+  const desktop = await import(pathToFileURL(path.join(HERE, 'desktop-icon.mjs')).href).catch(() => null);
+  const syncDesktop = (force = false) => {
+    const kept = settings.read();
+    const r = desktop?.syncDesktopIcon({ setting: kept.desktopIcon, force, log });
+    if (!r?.file) return undefined;
+    if (r.setting !== kept.desktopIcon) settings.write({ ...kept, desktopIcon: r.setting });
+    return r.on;
+  };
+  let desktopIcon = syncDesktop();
   const openPopup = () => {
     if (popup && popup.exitCode === null) { try { popup.kill(); } catch { /* gone */ } popup = null; return; }
     const exe = windowHostPath();
@@ -294,11 +304,18 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
       else if (action === 'popup') openPopup();
       else if (action === 'keep') { keepRunning = !keepRunning; settings.write({ ...settings.read(), keepRunning }); toWindow(`CLOSE_TO_TRAY ${keepRunning ? 1 : 0}`); refresh(); }
       else if (action === 'login') { const want = !startAtLogin; settings.write({ ...settings.read(), startAtLogin: want }); startAtLogin = syncLogin(want); refresh(); }
+      else if (action === 'desktop') {
+        settings.write({ ...settings.read(), desktopIcon: !desktopIcon });
+        desktopIcon = syncDesktop(true);
+        if (desktopIcon) mod.showDesktopIconOnGnome({ log });
+        refresh();
+      }
       else if (action === 'line') { settings.write({ ...settings.read(), popupLine: settings.read().popupLine === false }); refresh(); }
       else if (action === 'quit') { try { popup?.kill(); } catch { /* gone */ } stopAll(); }
     },
   }).catch((e) => { log(`menu bar icon: could not start (${e.message})`); return null; });
   if (!tray) return none;
+  if (desktopIcon && tray.backend !== 'gnome-extension') mod.showDesktopIconOnGnome({ log });
   let startAtLogin = syncLogin(settings.read().startAtLogin !== false);
   if (keepRunning) toWindow(`CLOSE_TO_TRAY 1`);
   let busy = false;
@@ -308,7 +325,7 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
     try {
       const ready = isReady();
       const [status, autonomy] = ready && !failed ? await Promise.all([own.ask('/api/status'), own.ask('/api/autonomy')]) : [null, null];
-      tray.update({ ...mod.describeStatus({ status, autonomy, starting: !ready, failed }), keepRunning, startAtLogin, popupLine: settings.read().popupLine !== false, hidden });
+      tray.update({ ...mod.describeStatus({ status, autonomy, starting: !ready, failed }), keepRunning, startAtLogin, desktopIcon, popupLine: settings.read().popupLine !== false, hidden });
     } finally { busy = false; }
   }
   refresh();

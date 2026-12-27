@@ -246,6 +246,8 @@ export interface LoopView {
   did: Array<{ code: string; ok: boolean; result: string }>;
   /** The part of the document around its place. */
   file: string;
+  /** The line it is on. */
+  line: string;
   ring: readonly LoopCommand[];
 }
 
@@ -292,7 +294,7 @@ export class CommandLoop {
     doc.at(this.seed);
   }
 
-  view(): LoopView { return { seed: this.seed, job: this.job, did: this.did, file: this.doc.view(this.seed), ring: this.ring }; }
+  view(): LoopView { return { seed: this.seed, job: this.job, did: this.did, file: this.doc.view(this.seed), line: this.doc.lines[this.doc.at(this.seed).row] ?? "", ring: this.ring }; }
 
   /** From neuron to neuron until one says yes, and that command. */
   async step(): Promise<LoopStep> {

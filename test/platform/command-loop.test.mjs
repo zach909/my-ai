@@ -152,12 +152,14 @@ test('the lessons: every job ends where it should when its commands are carried 
 test('the neurons learn, hold each other down, and are the same after saving', () => {
   const names = ['up', 'down', 'done'], r = D.randomFrom(5);
   const rows = (n) => Array.from({ length: n }, (_, i) => ({ command: names[i % 3], state: Float32Array.from({ length: 24 }, (_x, k) => (r() - 0.5) + (k % 3 === i % 3 ? 1 : 0)) }));
-  const net = N.teachLoopNeurons(rows(120), { names, layer: 9, passes: 20, rate: 0.01 }), s = N.scoreLoopNeurons(net, rows(60));
+  const net = N.teachLoopNeurons(rows(120), { names, passes: 20, rate: 0.01 }), s = N.scoreLoopNeurons(net, rows(60));
   assert.ok(s.first >= 57, `${s.first} of 60`);
   const y = net.yes(rows(1)[0].state);
   assert.ok(Math.abs(y.reduce((a, b) => a + b, 0) - 1) < 1e-6 && y.filter((v) => v >= L.YES).length <= 1, 'at most one yes');
   const back = N.LoopNeurons.fromText(net.toText('a note\nwith a line break'));
-  assert.equal(back.layer, 9); assert.deepEqual(back.names, names);
+  assert.equal(back.inputs, 24); assert.deepEqual(back.names, names);
+  const held = N.teachLoopNeurons(rows(120), { start: net, passes: 5, rate: 0.01, hold: 1e4 });
+  assert.ok(held.w.every((w, i) => w.every((x, k) => Math.abs(x - net.w[i][k]) < 0.05)), 'pulled back to where they started');
   back.yes(rows(1)[0].state).forEach((v) => assert.ok(Number.isFinite(v)));
   assert.throws(() => N.LoopNeurons.fromText(net.toText().replace(/weights .*\n/, '')), /damaged/);
   assert.throws(() => N.teachLoopNeurons([{ command: 'fly', state: new Float32Array(4) }]), /no neuron/);
@@ -165,7 +167,11 @@ test('the neurons learn, hold each other down, and are the same after saving', (
 
 test('without taught neurons Kimi writes the whole command, once', async () => {
   const wrote = [];
-  const model = { chatIds: () => [1], hiddenStatesAfter: () => { throw new Error('not read'); }, generate: () => { wrote.push(1); return { text: 'run1.find(`b`)' }; } };
+  const model = {
+    chatIds: () => [1], pieces: { encode: () => [7] }, stateAfter: () => { throw new Error('not read'); },
+    // Its answer is begun with the seed, so what it writes starts after it.
+    generate: (ids) => { assert.deepEqual(ids, [1, 7]); wrote.push(1); return { text: '.find(`b`)' }; },
+  };
   const brain = N.kimiBrain(model, null), loop = new L.CommandLoop({ kind: 'run', n: 1 }, 'x', doc('a\nb'), brain);
   const s = await loop.step();
   assert.equal(s.ran, 'find'); assert.equal(s.result, 'on line 2'); assert.equal(wrote.length, 1);
