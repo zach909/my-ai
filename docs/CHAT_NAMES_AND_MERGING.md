@@ -25,7 +25,9 @@ the merged chat are not carried back. Locking a merged chat encrypts the origina
 
 ## How it decides
 
-Only the open model is asked: no mesh, plugins, tools or memory. When it is not loaded, nothing happens. For merging,
+Only the open model is asked: no mesh, plugins, tools or memory. When it is not loaded,
+nothing happens: so both need Settings > General > AI model > Who answers set to **Kimi** (your own network cannot name things
+yet, see `OWN_NETWORK.md`). For merging,
 the chats' own words pick the likeliest pairs first (rare words count more), then the model is asked whether they are
 about the same thing. Only a clear "same" merges them. A "different" is remembered until the two are twice as long.
 
