@@ -284,7 +284,7 @@ export const CATALOGUE = [
     what: 'The open model: loading, running, converting and teaching it.',
     off: 'NEUROCLAW_OPEN_MODEL=off',
     files: [
-      'models && skills/core/open-model/*', 'models && skills/model-manager.js', 'models && skills/model-manager.d.ts',
+      'models && skills/core/open-model/*', 'models && skills/core/hardware-flags.ts', 'models && skills/model-manager.js', 'models && skills/model-manager.d.ts',
     ],
   },
   {
@@ -554,6 +554,14 @@ export const CATALOGUE = [
     what: 'Atlas, the screen-watching helper.',
     files: [
       'atlas/*',
+    ],
+  },
+  {
+    id: 'reality',
+    what: 'The mapper\'s map of every galaxy down to every particle: the chat commands, the page and its shared wiki pages.',
+    off: 'plugin registry: /api/plugins (the commands); reality-routes in /api/plugin-host (the page)',
+    files: [
+      'models && skills/core/reality.ts', 'plugins/reality.ts', 'interface/reality-page.ts',
     ],
   },
   {

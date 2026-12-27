@@ -80,6 +80,7 @@ and the permissions each OS prompts for.
 | Store | yes | yes | yes | yes | yes | yes |
 | Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
+| Reality | yes | yes | yes | yes | yes | yes |
 | Databases | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
