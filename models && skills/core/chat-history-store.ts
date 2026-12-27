@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { ChatOrganizer, type ChatGroupRecord } from "./chat-organizer.js";
+import { cleanPeople, type ChatPeople } from "./people-chat.js";
 
 export type ChatSource = "chat" | "chat-group";
 
@@ -60,6 +61,8 @@ export interface ChatSummary {
   icon: string | null;
   /** The group the AI filed it into (keyword filing, named by the agent), or null. Hidden and locked chats have none. */
   group: { id: string; name: string } | null;
+  /** How many people are in it, when somebody was added (people-chat.ts), or 0. Always 0 when locked. */
+  people: number;
 }
 
 export interface ChatThread {
@@ -85,6 +88,11 @@ export interface ChatThread {
   sealed?: SealedBox;
   /** The icon its owner picked. Absent when none was. A locked chat keeps it inside `sealed`, since it hints at the topic. */
   icon?: string;
+  /**
+   * Who is in the chat, when its owner writes for several people in it (people-chat.ts). Its lines may be made up, so
+   * nothing of it is grouped or read as something its owner or the AI said (listThreads()).
+   */
+  people?: ChatPeople;
 }
 
 export interface ChatMatch {
@@ -100,7 +108,7 @@ const LOCKED_TITLE = "Locked chat";
 const LOCK_FILE = ".chat-lock";
 const CODE_MIN = 4;
 /** What a locked chat's sealed box holds. */
-interface SealedChat { title: string; messages: ChatMessage[]; icon?: string }
+interface SealedChat { title: string; messages: ChatMessage[]; icon?: string; people?: ChatPeople }
 /** scrypt cost: about 16 MB and a few tens of milliseconds a try, so guessing a short code is slow. */
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 /** After this many wrong codes in a row, every try waits LOCKOUT_MS. */
@@ -145,7 +153,8 @@ function cleanMessages(list: unknown): ChatMessage[] {
 }
 
 function titleFrom(messages: ChatMessage[]): string {
-  const first = messages.find(m => m.role === "user");
+  // A chat with several people may start on an AI's side, with nothing from a person yet.
+  const first = messages.find(m => m.role === "user") ?? messages.find(m => m.meta?.from);
   return first ? first.content.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) || "(untitled)" : "(untitled)";
 }
 
@@ -202,20 +211,26 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Every chat the AI may read: hidden and locked chats are left out. Search, the groups, the folder sweep, the
-   * Zip Loop's memory/ and the terminal chat all read this, so a hidden or locked chat never reaches any of them.
+   * Every chat the AI may read: hidden and locked chats are left out, and so are chats with several people, whose
+   * lines may be made up. Search, the groups, the folder sweep, the Zip Loop's memory/ and the terminal chat all read
+   * this, so none of those chats ever reaches any of them.
    */
   listThreads(): ChatThread[] {
+    return this.listOwnThreads().filter(t => !t.people);
+  }
+
+  /** Every chat that is neither hidden nor locked, for the owner to list and export. */
+  listOwnThreads(): ChatThread[] {
     return this.listAllThreads().filter(t => t.hidden !== true && t.locked !== true);
   }
 
   /** When any chat file was last written (milliseconds), or 0 with none. Stats the files, reads none. */
   lastChange(): number { return Math.max(0, ...this.fileTimes().map(f => f.at)); }
 
-  /** The chats the AI may read (no hidden or locked ones) whose file was written after `since`. Only those are read. */
+  /** The chats the AI may read (see listThreads) whose file was written after `since`. Only those are read. */
   changedSince(since: number): ChatThread[] {
     return this.fileTimes().filter(f => f.at > since).map(f => this.loadThread(f.id))
-      .filter((t): t is ChatThread => !!t && Array.isArray(t.messages) && t.hidden !== true && t.locked !== true);
+      .filter((t): t is ChatThread => !!t && Array.isArray(t.messages) && t.hidden !== true && t.locked !== true && !t.people);
   }
 
   /** Each chat file and when it was written (milliseconds). */
@@ -312,7 +327,7 @@ export class ChatHistoryStore {
     thread.messages.push(message);
     thread.updatedAt = now;
     writeFileSync(this.path(thread.id), JSON.stringify(thread), "utf8");
-    if (thread.hidden !== true) this.organizer.assign(thread);
+    if (thread.hidden !== true && !thread.people) this.organizer.assign(thread);
     return thread;
   }
 
@@ -326,7 +341,7 @@ export class ChatHistoryStore {
     const p = this.path(thread.id);
     if (existsSync(p)) return false;
     writeFileSync(p, JSON.stringify(thread), "utf8");
-    this.organizer.assign(thread);
+    if (!thread.people) this.organizer.assign(thread);
     return true;
   }
 
@@ -379,12 +394,13 @@ export class ChatHistoryStore {
       .filter(t => opts.includeHidden || t.hidden !== true)
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map(t => {
-        const g = t.hidden || t.locked ? undefined : this.organizer.getGroupForThread(t.id);
+        const g = t.hidden || t.locked || t.people ? undefined : this.organizer.getGroupForThread(t.id);
         return {
           id: t.id, title: t.locked ? LOCKED_TITLE : t.title, updatedAt: t.updatedAt, createdAt: t.createdAt,
           pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true,
           icon: t.locked ? null : t.icon ?? null,
           group: g ? { id: g.id, name: g.title ?? g.name } : null,
+          people: t.people?.people.length ?? 0,
         };
       });
   }
@@ -397,31 +413,37 @@ export class ChatHistoryStore {
     this.checkLockCode(code);
     const inside = unseal<SealedChat>(code as string, thread.sealed as SealedBox);
     const { sealed: _sealed, ...rest } = thread;
-    return { ...rest, title: inside.title, messages: inside.messages, ...(inside.icon ? { icon: inside.icon } : {}) };
+    return { ...rest, title: inside.title, messages: inside.messages, ...(inside.icon ? { icon: inside.icon } : {}), ...(inside.people ? { people: inside.people } : {}) };
   }
 
   /**
    * Write a chat's whole transcript as the window has it now (it edits, deletes and reacts in place, so it sends
    * the lot). Makes the chat when the id is new. A locked chat is sealed again with the code; any other chat is
-   * filed into a group by the organizer, as every save always has been.
+   * filed into a group by the organizer, as every save always has been. `peopleIn` is who is in it: null for nobody
+   * but its owner and the AI, left out to keep what is there.
    */
-  saveChat(id: string, messagesIn: unknown, code?: string | null): ChatThread {
+  saveChat(id: string, messagesIn: unknown, code?: string | null, peopleIn?: unknown): ChatThread {
     const messages = cleanMessages(messagesIn);
+    const peopleOr = (kept?: ChatPeople) => (peopleIn === undefined ? kept : cleanPeople(peopleIn) ?? undefined);
     const now = Date.now();
     const existing = this.loadThread(id);
     if (existing?.locked) {
       this.checkLockCode(code);
       const title = titleFrom(messages);
-      const { icon } = unseal<SealedChat>(code as string, existing.sealed as SealedBox);
-      const thread: ChatThread = { ...existing, title: LOCKED_TITLE, messages: [], updatedAt: now, sealed: seal(code as string, { title, messages, icon }) };
+      const { icon, people: kept } = unseal<SealedChat>(code as string, existing.sealed as SealedBox);
+      const people = peopleOr(kept);
+      const thread: ChatThread = { ...existing, title: LOCKED_TITLE, messages: [], updatedAt: now, sealed: seal(code as string, { title, messages, icon, people }) };
       this.write(thread);
-      return { ...thread, title, messages };
+      return { ...thread, title, messages, people };
     }
     const thread: ChatThread = existing
       ? { ...existing, messages, title: existing.title && existing.title !== "(untitled)" ? existing.title : titleFrom(messages), updatedAt: now }
       : { id, source: "chat", title: titleFrom(messages), messages, createdAt: now, updatedAt: now };
+    const people = peopleOr(existing?.people);
+    if (people) thread.people = people; else delete thread.people;
     this.write(thread);
-    if (messages.length && thread.hidden !== true) this.organizer.assign(thread);
+    if (people) this.organizer.removeThread(id);
+    else if (messages.length && thread.hidden !== true) this.organizer.assign(thread);
     return thread;
   }
 
@@ -432,8 +454,9 @@ export class ChatHistoryStore {
     if (!this.hasLockCode()) this.setLockCode(code);
     this.checkLockCode(code);
     if (thread.locked) return thread;
-    const locked: ChatThread = { ...thread, title: LOCKED_TITLE, messages: [], locked: true, sealed: seal(code, { title: thread.title, messages: thread.messages, icon: thread.icon }) };
+    const locked: ChatThread = { ...thread, title: LOCKED_TITLE, messages: [], locked: true, sealed: seal(code, { title: thread.title, messages: thread.messages, icon: thread.icon, people: thread.people }) };
     delete locked.icon;
+    delete locked.people;
     this.write(locked);
     this.organizer.removeThread(id);
     return locked;
@@ -447,7 +470,7 @@ export class ChatHistoryStore {
     delete plain.locked;
     delete plain.sealed;
     this.write(plain);
-    if (plain.hidden !== true && plain.messages.length) this.organizer.assign(plain);
+    if (plain.hidden !== true && !plain.people && plain.messages.length) this.organizer.assign(plain);
     return plain;
   }
 
@@ -458,7 +481,7 @@ export class ChatHistoryStore {
     if (!hidden && thread.hidden && this.hasLockCode()) this.checkLockCode(code);
     if (hidden) thread.hidden = true; else delete thread.hidden;
     this.write(thread);
-    if (hidden || thread.locked) this.organizer.removeThread(id);
+    if (hidden || thread.locked || thread.people) this.organizer.removeThread(id);
     else if (thread.messages.length) this.organizer.assign(thread);
     return thread;
   }
