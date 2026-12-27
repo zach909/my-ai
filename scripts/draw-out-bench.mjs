@@ -116,7 +116,7 @@ for (const c of chats) {
       const ok = right(a, r.said[i]);
       good += ok;
       console.log(`${way.padEnd(8)}${ok ? 'right' : 'WRONG'}  ${a.q}  ->  ${r.said[i].replace(/\s+/g, ' ').slice(0, 220)}`);
-      log({ chat: name, way, q: a.q, ok, said: r.said[i] });
+      log({ chat: name, way, q: a.q, by: a.by ?? 'person', ok, said: r.said[i] });
     });
     log({ chat: name, way, pieces, readMs: r.readMs, answersMs: r.ms });
     const t = (total[way] ??= { good: 0, asked: 0, pieces: 0 });

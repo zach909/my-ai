@@ -60,13 +60,13 @@ const stem = (w: string): string => w.toLowerCase().slice(0, 5);
  * itself every time, so drawing out a second time does not lose what the first one kept.
  */
 export function leftOut(turns: ChatTurn[], text: string): string[] {
-  const has = new Set((text.match(/[\p{L}\p{N}_]+/gu) ?? []).map(stem)), numbers = new Set(numbersIn(text));
+  const all = text.match(/[\p{L}\p{N}_]+/gu) ?? [], has = new Set(all.map(stem)), whole = new Set(all.map((w) => w.toLowerCase())), numbers = new Set(numbersIn(text));
   return turns.filter((t) => t.role === "user" && t.content.trim() && t.content.length <= 400).filter((t) => {
     const said = t.content;
     if (numbersIn(said).some((n) => !numbers.has(n))) return true;
     // A name: a capital letter that does not begin a sentence.
     const names = [...said.matchAll(/(?<=[\p{Ll}\p{N},;:"'()] ?["'(]?)\b\p{Lu}[\p{L}]{2,}|\b\w+_\w+\b/gu)].map((m) => m[0]);
-    if (names.some((n) => !has.has(stem(n)))) return true;
+    if (names.some((n) => !whole.has(n.toLowerCase()))) return true;
     if (said.trim().endsWith("?")) return false;
     const words = [...new Set((said.match(/\p{L}{4,}/gu) ?? []).filter((w) => !SMALL.has(w.toLowerCase())).map(stem))];
     // One word is enough where they say what they do not want or cannot have.

@@ -78,6 +78,7 @@ test('what the person said that did not come out goes back in beside it, word fo
   const text = 'You go with Ilse for nine days, starting on May 6.';
   assert.deepEqual(D.leftOut(turns, text), ['Ilse has a bad knee, so not more than 8 kilometers a day.', 'I cannot eat shellfish.']);
   assert.ok(D.wholeDrawing(turns, text).startsWith(text) && D.wholeDrawing(turns, text).endsWith('- I cannot eat shellfish.'));
+  assert.equal(D.leftOut(said('The function is called confirm_sale.'), 'It runs once the payment is confirmed and the function is called.').length, 1, 'a name counts only as a whole');
   const all = `${text} Ilse has a bad knee: at most 8 kilometers. You eat no shellfish.`;
   assert.equal(D.wholeDrawing(turns, all), all);
 });

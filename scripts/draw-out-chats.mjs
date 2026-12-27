@@ -1,8 +1,8 @@
 /**
  * Made-up long chats for scripts/draw-out-bench.mjs, with questions about their older part. `want`: every one of these must
  * be in the answer. `not`: none of these may be (an older version of a fact that was changed). `never`: it was not said,
- * so the only right answer is that it was not. The first chat was used to word the question in draw-out.ts; the others
- * were only looked at once it was settled.
+ * so the only right answer is that it was not. `by: 'ai'`: it is something the AI said, not the person. The first two chats
+ * were used to word the question in draw-out.ts and to find what it leaves out; the others were only looked at after that.
  */
 const chat = (...said) => said.map((content, i) => ({ role: i % 2 ? 'assistant' : 'user', content }));
 
@@ -47,7 +47,7 @@ export const CHATS = [
     ],
   },
   {
-    name: 'trip',
+    name: 'trip (used for wording)',
     turns: chat(
       'Can you help me plan a trip to Portugal? I am going with my sister Ilse.',
       'Gladly. Portugal is easy to get around by train, and most people split their time between Lisbon, Porto and the coast. How many days do you have, and do you like cities, food, walking or beaches the most?',
@@ -124,6 +124,9 @@ export const CHATS = [
       { q: 'What is the function called that runs after a payment went through?', want: [/confirm_sale/] },
       { q: 'How many orders do we expect on the first day of the sale?', want: [/350/] },
       { q: 'What was causing the wrong stock numbers in the first place?', want: [/race|same time|at once|simultan|concurren|same row/i] },
+      { q: 'Which condition did you tell me to put in the UPDATE so the stock cannot go below zero?', by: 'ai', want: [/qty_left\s*(>=|>)|at least (1|one)|greater than/i] },
+      { q: 'With how many orders at once did you tell me to test?', by: 'ai', want: [/\b50\b|fifty/i] },
+      { q: 'What did you tell me to do when the same order number comes in a second time?', by: 'ai', want: [/nothing|ignore|unique|skip/i] },
       { q: 'What is the web address of my shop?', never: true },
     ],
   },
@@ -165,6 +168,9 @@ export const CHATS = [
       { q: 'What do I have to keep in mind for my aunt, and what is her name?', want: [/rosalind/i, /wheelchair/i] },
       { q: 'On what date is the party?', want: [/october 3|3(rd)? (of )?october/i] },
       { q: 'What music does my father like?', want: [/jazz|bill evans/i] },
+      { q: 'Which candles did you suggest for the cake?', by: 'ai', want: [/\b(7|seven)\b.*\b(0|zero)\b/i] },
+      { q: 'What did you warn me about in cakes that should be free of nuts?', by: 'ai', want: [/almond/i] },
+      { q: 'At what time did you say the guests should be there?', by: 'ai', want: [/5:30|17:30|half past five/i] },
       { q: 'What present are we giving my father?', never: true },
     ],
   },
@@ -206,6 +212,9 @@ export const CHATS = [
       { q: 'What did Valentin see?', want: [/smuggler/i, /customs|officer/i] },
       { q: 'How is the story told: which person and tense?', want: [/first/i, /past/i] },
       { q: 'Who is the captain of the supply boat, and how often does it come?', want: [/brannigan/i, /two weeks|2 weeks|fortnight/i] },
+      { q: 'In which chapter did you suggest the truth about V comes out, after I changed the length?', by: 'ai', want: [/\b8\b|eight/i] },
+      { q: 'About how many steps did you say she has to climb?', by: 'ai', want: [/170|hundred and seventy|hundred seventy/i] },
+      { q: 'What did you say the cat could do in the story?', by: 'ai', want: [/bottle/i] },
       { q: 'What color is the hair of the main character?', never: true },
     ],
   },
