@@ -72,9 +72,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   appearance: { ambient: true, reduceMotion: 'system' },
   chat: { keepLocalHistory: true, autoName: false, autoMerge: false },
-  chat: { keepLocalHistory: true },
   model: { brain: 'own', store: 'auto' },
-  model: { store: 'auto' },
   hardware: { cpu: 'auto', gpu: 'auto', ram: 'auto', native: 'auto' },
   sources: { show: true, focus: true },
   updates: { channel: 'stable', checkAutomatically: false, manifestUrl: 'https://github.com/zach909/my-ai/releases/latest/download/release-manifest.json' },

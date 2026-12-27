@@ -210,7 +210,6 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       setting('Merge chats by themselves', 'Chats about the same thing become one once both have been quiet for an hour. The originals are kept, so you can take a merged chat apart again. Chats you named, pinned, locked or hid, and chats with several people, are never merged by themselves.', toggle('autoMerge', st.chat.autoMerge, function (v) { return save({ chat: { autoMerge: v } }); }, 'Merge chats by themselves'), 'autoMerge'),
       h('h3', { text: 'AI model' }),
       setting('Who answers', 'Your own network reads raw bytes, with no tokens, but it has not learned to hold a conversation yet. Kimi can, and uses its own word table; it is downloaded the first time. Takes effect the next time the app starts.', brain, 'brain'),
-      setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store')
       setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store'),
       h('h3', { text: 'Hardware' }),
       h('p', { class: 'nc-dim', id: 'hw-found', text: hwFound + ' Changes here take effect the next time the app starts.' }),
