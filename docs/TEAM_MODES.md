@@ -45,7 +45,25 @@ helper roles may change files, the others and the whole swarm only look things u
 ## What is known about quality
 
 Boost does not ask the AI to check its own answer, because that does not work on the small Kimi: shown 6 of its own wrong
-answers, it wrote "OK" under 4 of them (Dec 27). MEASURED
+answers, it wrote "OK" under 4 of them (Dec 27).
+
+**No mode has been shown to give better answers than one AI.** Measured on Dec 28 with the small Kimi (Moonlight 16B, 4 cloud
+cores, one try each, some with other work running beside it), so these are small samples:
+
+| mode | what was asked | time, against one AI | the answer |
+|---|---|---|---|
+| Boost | 16 short questions with one right answer | 87 min against 12 | 13 right, and one AI also 13. It put 2 wrong ones right and spoiled 2 right ones |
+| Swarm | what 3 tools are for | 72 s against 33 s | both right, a little fuller |
+| Swarm | should a beginner keep bees | 7 min against 1 | more detail, but it never said yes or no |
+| Teamwork | a one page guide to Rome | 25 min against 4 | about the same guide |
+| Workflows | a function for the second largest number | 16 min against 2 | worse: wrong when the largest number is in the list twice |
+| Subagents | a birthday party for $100 | 7 min against 33 s | a list of costs adding up to $100, where one AI only named the topics. It also says the venue is already set up, which is not true |
+| Subagents | a four week running plan, what to buy, injuries | 11 min against 3 | touched all three parts, but both answers were cut off by a limit in the test. It goes from 3 to 6 running days in four weeks, a poor plan for a beginner |
+
+The two Subagents rows are from after three repairs: helpers that only repeated their job, a plan that took jobs from the
+example in its own instructions (Split had this too), and jobs with nothing to do. The other modes were not run again after them.
+One of the 2 spoiled Boost answers was half an answer, cut off by the clock, that replaced a whole one. Boost no longer does that; the
+16 questions were not run again.
 
 | setting | what it does |
 |---|---|
