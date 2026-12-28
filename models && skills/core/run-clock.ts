@@ -80,6 +80,8 @@ export interface RunRecord {
   ok: boolean;
   /** When it ended (ms since 1970). */
   at: number;
+  /** The team mode that made the reply (core/team-modes.ts), several replies in one: only compared with its own kind. */
+  mode?: string;
 }
 
 export interface RunGuess {
@@ -102,6 +104,7 @@ export interface LiveRun {
   chars: number;
   effort: string | null;
   steps: number;
+  mode?: string;
 }
 
 /** A weighted quantile: q in [0, 1] of values with weights. */
@@ -136,11 +139,12 @@ export function ruleGuess(elapsedMs: number, typicalMs = 0): RunGuess {
  */
 export function estimateRemaining(
   history: readonly RunRecord[],
-  run: { kind: RunKind; elapsedMs: number; chars?: number; effort?: string | null; steps?: number },
+  run: { kind: RunKind; elapsedMs: number; chars?: number; effort?: string | null; steps?: number; mode?: string },
   now = Date.now(),
 ): RunGuess {
   const t = Math.max(0, run.elapsedMs);
   const me = { chars: run.chars ?? 0, effort: run.effort ?? null };
+  history = history.filter((r) => (r.mode ?? null) === (run.mode ?? null));
   const same = history.filter((r) => r.kind === run.kind);
   // Too few of its own kind: the others count too, at a quarter weight.
   const pool = same.length >= 5 ? same.map((r) => [r, 1] as const) : history.map((r) => [r, r.kind === run.kind ? 1 : 0.25] as const);
@@ -182,21 +186,21 @@ export class RunClock {
   constructor(private readonly file: string | null) {}
 
   /** A run starts. Returns its id, for end(). */
-  begin(r: { kind: RunKind; label?: string; chars?: number; effort?: unknown; at?: number }): number {
+  begin(r: { kind: RunKind; label?: string; chars?: number; effort?: unknown; at?: number; mode?: string }): number {
     const id = this.nextId++;
     const effort = r.effort === undefined || r.effort === null || r.effort === "" ? null : String(r.effort).slice(0, 20);
-    this.live.set(id, { id, kind: String(r.kind).slice(0, 30), label: String(r.label ?? "").slice(0, 120), startedAt: r.at ?? Date.now(), chars: Math.max(0, Math.round(r.chars ?? 0)), effort, steps: 0 });
+    this.live.set(id, { id, kind: String(r.kind).slice(0, 30), label: String(r.label ?? "").slice(0, 120), startedAt: r.at ?? Date.now(), chars: Math.max(0, Math.round(r.chars ?? 0)), effort, steps: 0, ...(r.mode ? { mode: r.mode } : {}) });
     return id;
   }
   /** Every live run did one more command (bun-commands.ts calls this as each command starts). */
   step(): void { for (const r of this.live.values()) r.steps++; }
-  /** A run ended: it leaves the live list and is written down (unless it was too short to matter). */
-  end(id: number | undefined, ok = true, at = Date.now()): RunRecord | null {
+  /** A run ended: it leaves the live list and is written down (unless it was too short to matter). `mode` null: it began as a team mode's, but one AI answered. */
+  end(id: number | undefined, ok = true, at = Date.now(), mode?: null): RunRecord | null {
     if (id === undefined) return null;
     const r = this.live.get(id);
     if (!r) return null;
     this.live.delete(id);
-    const rec: RunRecord = { kind: r.kind, ms: Math.max(0, at - r.startedAt), chars: r.chars, effort: r.effort, steps: r.steps, ok, at };
+    const rec: RunRecord = { kind: r.kind, ms: Math.max(0, at - r.startedAt), chars: r.chars, effort: r.effort, steps: r.steps, ok, at, ...(r.mode && mode !== null ? { mode: r.mode } : {}) };
     this.add(rec);
     return rec;
   }
@@ -222,7 +226,7 @@ export class RunClock {
     for (const [k, v] of this.live) if (now - v.startedAt > 90 * DAY) this.live.delete(k);
     return [...this.live.values()].map((r) => {
       const elapsedMs = Math.max(0, now - r.startedAt);
-      return { ...r, elapsedMs, guess: estimateRemaining(h, { kind: r.kind, elapsedMs, chars: r.chars, effort: r.effort, steps: r.steps }, now) };
+      return { ...r, elapsedMs, guess: estimateRemaining(h, { kind: r.kind, elapsedMs, chars: r.chars, effort: r.effort, steps: r.steps, mode: r.mode }, now) };
     });
   }
   /** The finished runs this clock knows (oldest first). */
