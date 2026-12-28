@@ -92,6 +92,11 @@ test('Boost: starts from the ordinary answer, tries again without seeing it, and
   assert.equal(stuck.calls[2].turns.at(-2).content, promise);
   for (const t of [promise, 'We will count them:', "Here it is.\n\nLet's add these two results together."]) assert.ok(M.unfinished(t), t);
   for (const t of ['At 10:15 pm.', "Let's add them: 40 and 2. That makes 42.", 'Yes', '```js\nlet s = 1;\n```']) assert.ok(!M.unfinished(t), t);
+  process.env.NEUROCLAW_REPLY_TIMEOUT_MS = '40';
+  try {
+    const slow = await go('boost', 'what is its area', { 'First try': 'It is 108.', 'Second try': '108, I think.', 'Finished answer': () => new Promise(done => setTimeout(done, 60, 'We can simplify it to 6w + 2')) }, { totalMs: 0 });
+    assert.match(slow.r.text, /^It is 108\.\n\nThe time ran out/, 'half an answer does not replace a whole one');
+  } finally { delete process.env.NEUROCLAW_REPLY_TIMEOUT_MS; }
   const half = await go('boost', 'what is 2 and 2', { 'First try': new Error('busy'), 'Second try': '4' });
   assert.match(half.r.text, /^4\n\nNot done:/);
 });

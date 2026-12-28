@@ -15,6 +15,7 @@
  * with /stop, and shows who is working. The result has the shape of a split's, so the three dots under the reply list
  * what everybody wrote. It lives in memory only.
  */
+import { replyTimeoutMs } from "./open-model/open-brain.js";
 import { runAsAi, stopSignal } from "./ai-lane.js";
 import {
   Board, MAX_PARTS, ROLE_LINE, cut, fallbackParts, fitParts, listItems, parsePlan, partsFromText, planPrompt, roleFor, showAgent, tidyParts,
@@ -155,7 +156,8 @@ class Crew {
         }
         if (out.tools?.length) r.tools = out.tools;
         if (r.text) { r.status = "done"; delete r.why; this.written++; } else r.why = "it gave no answer";
-        if (r.text && opts.deadlineMs !== undefined && Date.now() - began >= opts.deadlineMs) r.cut = true;
+        const limit = opts.deadlineMs ?? replyTimeoutMs(); // without a deadline of its own a reply still has the app's limit
+        if (r.text && limit > 0 && Date.now() - began >= limit) r.cut = true;
       } catch (e) { r.why = (e as Error).message.slice(0, 200); }
     }
     this.toCome = Math.max(1, this.toCome - 1);
@@ -261,8 +263,8 @@ async function boost(c: Crew): Promise<SplitResult | null> {
     ...both.map((r, k) => `[Answer ${k + 1}]\n${cut(r.text, SHOWN)}`),
     "Where they differ, work out which is right. Then write the one finished answer to the message, with the best of both. Keep code and facts exactly. Do not mention the two answers.",
   ].join("\n\n")) });
-  // One that never got to its answer does not replace one that did.
-  const best = [last, first, second].find((r) => r.status === "done" && !unfinished(r.text));
+  // One that never got to its answer, or was cut off by the clock halfway, does not replace one that did.
+  const best = [last, first, second].find((r) => r.status === "done" && !r.cut && !unfinished(r.text));
   return c.done("boost", (best ?? first).text, "last");
 }
 
