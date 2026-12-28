@@ -286,7 +286,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     addr.value = st.updates.manifestUrl;
     var saveAddr = h('button', { class: 'nc-btn', type: 'button', id: 'save-address', text: 'Save address', onclick: async function () { try { await save({ updates: { manifestUrl: addr.value } }); addr.value = st.updates.manifestUrl; } catch (e) { say(e.message, 'err'); } } });
     // A copy run from its source updates itself (scripts/self-update.mjs); an installed package does not.
-    var self = info.build.packaged ? null : await api('/api/updates/self').catch(function () { return null; });
+    var self = info.build.packaged || !/^(linux|macos|windows)$/.test(info.server.id) ? null : await api('/api/updates/self').catch(function () { return null; });
     var selfPart = self ? [
       h('p', { id: 'self-update' }, h('span', { class: 'badge ' + ({ current: 'ok', updated: 'ok', ready: 'warn', problem: 'bad' }[self.state] || ''), text: { current: 'Up to date', updated: 'Updated', ready: 'Ready', problem: 'Not updated', unavailable: 'Off here' }[self.state] || 'Not checked' }), ' ', self.message),
       self.checkedAt ? h('p', { class: 'help nc-dim', text: 'Checked ' + new Date(self.checkedAt).toLocaleString() }) : '',

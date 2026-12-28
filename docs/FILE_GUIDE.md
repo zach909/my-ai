@@ -884,6 +884,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `scripts/check-css-variables.js` | Checks that every `var(--token)` used in `src/` is defined in `src/index.css`. |
 | `scripts/spawn-utils.mjs` | Promise wrapper around `child_process.spawn`. |
 | `scripts/git-worktree-utils.mjs` | Shared git sandbox and publish helpers for the autonomous agents. |
+| `scripts/self-update.mjs` | The app updates itself: prepares a new version while it is open, starts it next time, goes back if it does not start. |
 | `scripts/update-check.mjs` | Checks for updates at startup and pulls automatically when it is safe. |
 | `scripts/system-diagnostics.mjs` | Read-only startup report of memory pressure and the heaviest processes. |
 | `scripts/process-tuning.mjs` | Tunes the server's own Node processes (libuv thread pool and so on), never the host. |
