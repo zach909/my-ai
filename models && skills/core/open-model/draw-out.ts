@@ -68,7 +68,8 @@ export function leftOut(turns: ChatTurn[], text: string): string[] {
     const names = [...said.matchAll(/(?<=[\p{Ll}\p{N},;:"'()] ?["'(]?)\b\p{Lu}[\p{L}]{2,}|\b\w+_\w+\b/gu)].map((m) => m[0]);
     if (names.some((n) => !whole.has(n.toLowerCase()))) return true;
     if (said.trim().endsWith("?")) return false;
-    const words = [...new Set((said.match(/\p{L}{4,}/gu) ?? []).filter((w) => !SMALL.has(w.toLowerCase())).map(stem))];
+    const long: string[] = said.match(/\p{L}{4,}/gu) ?? [];
+    const words = [...new Set(long.filter((w) => !SMALL.has(w.toLowerCase())).map(stem))];
     // One word is enough where they say what they do not want or cannot have.
     const least = /\b(no|not|never|cannot|without|hate|hates)\b|n't\b/i.test(said) ? 1 : 2;
     return words.length >= least && words.filter((w) => has.has(w)).length < words.length / 2;
