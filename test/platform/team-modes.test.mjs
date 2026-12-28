@@ -83,6 +83,15 @@ test('Boost: starts from the ordinary answer, tries again without seeing it, and
   assert.match(mended.calls[2].ask, /\[Answer 1\]\n5.*\[Answer 2\]\n4/s);
   const broke = await go('boost', 'what is 2 and 2', { 'First try': '4', 'Second try': 'four', 'Finished answer': new Error('busy') });
   assert.match(broke.r.text, /^4\n\nNot done:/, 'the first answer stands');
+  // The real small Kimi: a reply that stops before its answer is told to go on, and never replaces a finished one.
+  const promise = "The film starts at 7:40. Let's break this down step by step.";
+  const stuck = await go('boost', 'when does it end', { 'First try': 'At 10:15 pm.', any: promise });
+  assert.equal(stuck.r.text, 'At 10:15 pm.');
+  assert.deepEqual(stuck.calls.map(c => c.ai), ['First try', 'Second try', 'Second try', 'Finished answer', 'Finished answer']);
+  assert.match(stuck.calls[2].ask, /Go on from there/);
+  assert.equal(stuck.calls[2].turns.at(-2).content, promise);
+  for (const t of [promise, 'We will count them:', "Here it is.\n\nLet's add these two results together."]) assert.ok(M.unfinished(t), t);
+  for (const t of ['At 10:15 pm.', "Let's add them: 40 and 2. That makes 42.", 'Yes', '```js\nlet s = 1;\n```']) assert.ok(!M.unfinished(t), t);
   const half = await go('boost', 'what is 2 and 2', { 'First try': new Error('busy'), 'Second try': '4' });
   assert.match(half.r.text, /^4\n\nNot done:/);
 });

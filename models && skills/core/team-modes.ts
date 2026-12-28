@@ -99,6 +99,11 @@ const SHOWN = 3000;
 const BRIEF = "Be brief yourself: no introduction, and only what the others need.";
 /** "help with any additional questions": the small Kimi ends most plans with a part like this, which has nothing to do. */
 const FILLER = /\b(?:any|other|additional|further|remaining)\b.{0,30}\b(?:questions?|tasks?|information|help|assistance|needs)\b/i;
+/**
+ * A reply that ends on the promise of an answer: "Let's break this down step by step." and nothing after it. The real
+ * small Kimi stopped like that in 3 of 5 second tries, and its settling reply copied one over a right first answer (Dec 28).
+ */
+export const unfinished = (t: string): boolean => /(?:^|[.!?]\s|\n)[^.!?\n]*\b(?:let(?:'|’)?s|let us|we will|we(?:'|’)ll|I will|I(?:'|’)ll)\b[^.!?\n]*[.:]?\s*$|:\s*$/i.test(t.trim());
 interface Job { role: Role; name: string; task: string; turns: ChatTurn[]; maxTokens?: number; /** Only thinks and writes, even with the tool harness on. */ noTools?: boolean; /** Not listed under the reply (a plan). */ quiet?: boolean }
 
 /** thin: a written answer too short to be one. */
@@ -144,6 +149,10 @@ class Crew {
           ? work(r, job.turns, opts, { board: this.board, ask: async () => "", names: [job.name] })
           : { text: await this.o.model(job.turns, opts) }));
         r.text = out.text.trim();
+        if (!work && !job.quiet && unfinished(r.text) && !this.over()) {
+          const more = await runAsAi(job.name, () => this.o.model([...job.turns, { role: "assistant", content: r.text }, { role: "user", content: "You stopped before the answer. Go on from there, and end with the answer itself." }], { ...opts, ...this.share() })).catch(() => "");
+          if (more.trim()) { r.text += `\n\n${more.trim()}`; this.written++; }
+        }
         if (out.tools?.length) r.tools = out.tools;
         if (r.text) { r.status = "done"; delete r.why; this.written++; } else r.why = "it gave no answer";
         if (r.text && opts.deadlineMs !== undefined && Date.now() - began >= opts.deadlineMs) r.cut = true;
@@ -252,7 +261,9 @@ async function boost(c: Crew): Promise<SplitResult | null> {
     ...both.map((r, k) => `[Answer ${k + 1}]\n${cut(r.text, SHOWN)}`),
     "Where they differ, work out which is right. Then write the one finished answer to the message, with the best of both. Keep code and facts exactly. Do not mention the two answers.",
   ].join("\n\n")) });
-  return c.done("boost", last.status === "done" ? last.text : first.text, "last");
+  // One that never got to its answer does not replace one that did.
+  const best = [last, first, second].find((r) => r.status === "done" && !unfinished(r.text));
+  return c.done("boost", (best ?? first).text, "last");
 }
 
 // ── Workflows ───────────────────────────────────────────────────────────
