@@ -95,7 +95,10 @@ export function modeTimes(past: ReadonlyArray<{ kind: string; ms: number; ok: bo
 
 const SHOWN = 3000;
 /** Every agent's words are read again by the next, and the small Kimi reads about as slowly as it writes. */
-const BRIEF = "Keep it under 150 words, unless it is code or a text the person asked for.";
+// Without a number of words: the small Kimi took "under 150 words" for a wish of the person's, and told the others to shorten the guide.
+const BRIEF = "Be brief yourself: no introduction, and only what the others need.";
+/** "help with any additional questions": the small Kimi ends most plans with a part like this, which has nothing to do. */
+const FILLER = /\b(?:any|other|additional|further|remaining)\b.{0,30}\b(?:questions?|tasks?|information|help|assistance|needs)\b/i;
 interface Job { role: Role; name: string; task: string; turns: ChatTurn[]; maxTokens?: number; /** Only thinks and writes, even with the tool harness on. */ noTools?: boolean; /** Not listed under the reply (a plan). */ quiet?: boolean }
 
 /** thin: a written answer too short to be one. */
@@ -166,7 +169,8 @@ class Crew {
     const r = await this.run({ role: "helper", name: "Planner", task: "decide who does what", quiet: true, noTools: true, maxTokens: 48 * most,
       turns: [...this.base, { role: "user", content: planPrompt(this.o.prompt, { kind: "asked" }) }] });
     const plan = parsePlan(r.text);
-    return { parts: Array.isArray(plan) ? fitParts(plan, most) : fallbackParts(this.o.prompt), by: "ai" };
+    const real = Array.isArray(plan) ? tidyParts(plan.filter((p) => !FILLER.test(p.task))) : [];
+    return { parts: Array.isArray(plan) ? fitParts(real.length >= 2 ? real : plan, most) : fallbackParts(this.o.prompt), by: "ai" };
   }
 
   /**
@@ -175,7 +179,7 @@ class Crew {
    */
   async write(name: string, results: PartResult[], how: string): Promise<Listed> {
     const r = await this.run({ role: "writer", name, task: "write the answer from the results", noTools: true, maxTokens: Math.max(this.o.maxTokens ?? 512, 1024),
-      turns: this.asked(`The work is done. The results:\n\n${shown(results)}\n\n${how} Keep code and facts exactly. Do not mention the helpers.`) });
+      turns: this.asked(`The work is done. The results:\n\n${shown(results)}\n\n${how} Start with the answer to what was asked. Keep code and facts exactly. Do not mention the helpers.`) });
     const longest = Math.max(0, ...good(results).map((x) => x.text.length));
     if (r.status === "done" && longest > 400 && r.text.length < longest / 4) { r.thin = true; r.status = "failed"; r.why = "it stopped after a line, so here is what each one wrote"; }
     return r;

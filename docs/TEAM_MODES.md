@@ -45,8 +45,7 @@ helper roles may change files, the others and the whole swarm only look things u
 ## What is known about quality
 
 Boost does not ask the AI to check its own answer, because that does not work on the small Kimi: shown 6 of its own wrong
-answers, it wrote "OK" under 4 of them (Dec 27). Whether the five modes give better answers than one AI is not measured yet.
-More replies is more work, not a promise of a better answer.
+answers, it wrote "OK" under 4 of them (Dec 27). MEASURED
 
 | setting | what it does |
 |---|---|

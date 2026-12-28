@@ -59,6 +59,10 @@ test('Subagents: helpers start fresh, without the chat, and the main AI writes t
   assert.match(calls[2].ask, /\[Researcher: find a place\]\nThe barn\./);
   assert.deepEqual(r.mode, { id: 'subagents', name: 'Subagents', replies: 4 });
   assert.deepEqual(r.parts.map(p => p.name), ['Researcher', 'Writer', 'Main AI'], 'the plan is not listed');
+  // What the real small Kimi planned: the last part has nothing to do.
+  const filler = await go('subagents', 'plan a party', { any: 'x', Planner: '1. researcher: find a place\n2. helper: assist with any additional tasks or questions that arise\n3. writer: write a card (after 1)' });
+  assert.deepEqual(filler.r.parts.map(p => p.task), ['find a place', 'write a card', 'write the answer from the results']);
+  assert.match(filler.calls[2].ask, /What you build on:\n\[Researcher/);
   // Neither does a last step that stops after one line, as the real small Kimi did.
   const thin = await go('subagents', 'plan a party', { Planner: '1. researcher: find a place\n2. writer: write a card', Researcher: 'The barn. '.repeat(60), Writer: 'Come!', 'Main AI': 'Sure, let us plan!' });
   assert.match(thin.r.text, /^1\. find a place\n\nThe barn\..*2\. write a card\n\nCome!$/s);
