@@ -97,7 +97,7 @@ export function modeTimes(past: ReadonlyArray<{ kind: string; ms: number; ok: bo
 const SHOWN = 3000;
 /** Every agent's words are read again by the next, and the small Kimi reads about as slowly as it writes. */
 // Without a number of words: the small Kimi took "under 150 words" for a wish of the person's, and told the others to shorten the guide.
-const BRIEF = "Be brief yourself: no introduction, and only what the others need.";
+const BRIEF = "Give the work itself, not a description of it. Keep it short, without an introduction.";
 /** "help with any additional questions": the small Kimi ends most plans with a part like this, which has nothing to do. */
 const FILLER = /\b(?:any|other|additional|further|remaining)\b.{0,30}\b(?:questions?|tasks?|information|help|assistance|needs)\b/i;
 /**
@@ -105,7 +105,14 @@ const FILLER = /\b(?:any|other|additional|further|remaining)\b.{0,30}\b(?:questi
  * small Kimi stopped like that in 3 of 5 second tries, and its settling reply copied one over a right first answer (Dec 28).
  */
 export const unfinished = (t: string): boolean => /(?:^|[.!?]\s|\n)[^.!?\n]*\b(?:let(?:'|’)?s|let us|we will|we(?:'|’)ll|I will|I(?:'|’)ll)\b[^.!?\n]*[.:]?\s*$|:\s*$/i.test(t.trim());
-interface Job { role: Role; name: string; task: string; turns: ChatTurn[]; maxTokens?: number; /** Only thinks and writes, even with the tool harness on. */ noTools?: boolean; /** Not listed under the reply (a plan). */ quiet?: boolean }
+const wordsOf = (t: string): Set<string> => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+/** A reply that only says the job again: the real small Kimi handed in "Check the first agent's work and correct what is wrong." (Dec 28). */
+export function echoes(text: string, job: string): boolean {
+  const a = wordsOf(text), b = wordsOf(job);
+  const same = [...a].filter((w) => b.has(w)).length;
+  return a.size >= 6 && same / (a.size + b.size - same) >= 0.7;
+}
+interface Job { role: Role; name: string; task: string; turns: ChatTurn[]; maxTokens?: number; /** Only thinks and writes, even with the tool harness on. */ noTools?: boolean; /** Its answer may well be in the words of the message (Boost). */ mayRepeat?: boolean; /** Not listed under the reply (a plan). */ quiet?: boolean }
 
 /** thin: a written answer too short to be one. */
 type Listed = PartResult & { thin?: boolean };
@@ -150,6 +157,13 @@ class Crew {
           ? work(r, job.turns, opts, { board: this.board, ask: async () => "", names: [job.name] })
           : { text: await this.o.model(job.turns, opts) }));
         r.text = out.text.trim();
+        const repeats = (t: string) => !job.mayRepeat && [job.task, this.o.prompt].some((j) => echoes(t, j));
+        if (!job.quiet && repeats(r.text)) {
+          this.written++;
+          const again = work ? "" : (await runAsAi(job.name, () => this.o.model([...job.turns, { role: "assistant", content: r.text }, { role: "user", content: "That only says the job again. Now do it, in full." }], { ...opts, ...this.share() }))).trim();
+          r.text = repeats(again) ? "" : again;
+          if (!r.text) { r.tries = 2; r.why = "it only repeated its job"; break; }
+        }
         if (!work && !job.quiet && unfinished(r.text) && !this.over()) {
           const more = await runAsAi(job.name, () => this.o.model([...job.turns, { role: "assistant", content: r.text }, { role: "user", content: "You stopped before the answer. Go on from there, and end with the answer itself." }], { ...opts, ...this.share() })).catch(() => "");
           if (more.trim()) { r.text += `\n\n${more.trim()}`; this.written++; }
@@ -179,7 +193,7 @@ class Crew {
     this.toCome = most + 2;
     const r = await this.run({ role: "helper", name: "Planner", task: "decide who does what", quiet: true, noTools: true, maxTokens: 48 * most,
       turns: [...this.base, { role: "user", content: planPrompt(this.o.prompt, { kind: "asked" }) }] });
-    const plan = parsePlan(r.text);
+    const plan = parsePlan(r.text, this.o.prompt);
     const real = Array.isArray(plan) ? tidyParts(plan.filter((p) => !FILLER.test(p.task))) : [];
     return { parts: Array.isArray(plan) ? fitParts(real.length >= 2 ? real : plan, most) : fallbackParts(this.o.prompt), by: "ai" };
   }
@@ -251,14 +265,14 @@ const plainWords = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}.
 async function boost(c: Crew): Promise<SplitResult | null> {
   c.toCome = 3;
   // Asked for exactly as an ordinary reply is, so Boost starts from what the person would have got.
-  const first = await c.run({ role: "helper", name: "First try", task: "answer the message", turns: [...c.base, { role: "user", content: c.o.prompt }] });
+  const first = await c.run({ role: "helper", name: "First try", mayRepeat: true, task: "answer the message", turns: [...c.base, { role: "user", content: c.o.prompt }] });
   // With the tool harness on the first try may have changed files; doing that twice would undo or repeat it, so this one only thinks.
-  const second = await c.run({ role: "helper", name: "Second try", task: "answer it again from nothing, watching for mistakes", noTools: true, turns: c.asked(
+  const second = await c.run({ role: "helper", name: "Second try", mayRepeat: true, task: "answer it again from nothing, watching for mistakes", noTools: true, turns: c.asked(
     "Answer the message above. First look for the trick, the wrong assumption or the usual mistake in it. Work it out one step at a time, and end with the answer itself.") });
   const both = good([first, second]);
   if (both.length < 2) return both.length ? c.done("boost", both[0].text, "last") : null;
   if (plainWords(first.text) === plainWords(second.text)) return c.done("boost", first.text, "last");
-  const last = await c.run({ role: "helper", name: "Finished answer", task: "work out which try is right and write the answer", noTools: true, maxTokens: Math.max(c.o.maxTokens ?? 512, 1024), turns: c.asked([
+  const last = await c.run({ role: "helper", name: "Finished answer", mayRepeat: true, task: "work out which try is right and write the answer", noTools: true, maxTokens: Math.max(c.o.maxTokens ?? 512, 1024), turns: c.asked([
     "Two answers to the message above, each written without seeing the other. Either of them can be wrong.",
     ...both.map((r, k) => `[Answer ${k + 1}]\n${cut(r.text, SHOWN)}`),
     "Where they differ, work out which is right. Then write the one finished answer to the message, with the best of both. Keep code and facts exactly. Do not mention the two answers.",

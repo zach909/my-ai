@@ -217,9 +217,16 @@ export function planPrompt(prompt: string, wish: SplitWish): string {
 
 const USES_EARLIER = /\b(?:based on|using|from|with) (?:the|its|this|that|these|those) (?:\w+ )?(?:research|results?|findings|facts|information|outline|draft|code|function|list)\b/i;
 
-/** The AI's plan. "one": it would rather not split. Null: not a plan. */
-export function parsePlan(reply: string): Part[] | "one" | null {
-  const lines = String(reply ?? "").split("\n").map((l) => l.replace(/[*_`]/g, "").trim()).filter(Boolean);
+const FROM_EXAMPLE = /\b(?:vegetables|planting calendar)\b/i;
+
+/** The AI's plan. "one": it would rather not split. Null: not a plan. With the message, a plan is read only up to the example. */
+export function parsePlan(reply: string, prompt?: string): Part[] | "one" | null {
+  let lines = String(reply ?? "").split("\n").map((l) => l.replace(/[*_`]/g, "").trim()).filter(Boolean);
+  // The real small Kimi, planning a runner's month, went on into the example's garden after its own four lines (Dec 28).
+  if (prompt !== undefined && !/garden|vegetable|plant|grow/i.test(prompt)) {
+    const at = lines.findIndex((l) => FROM_EXAMPLE.test(l));
+    if (at >= 0) lines = lines.slice(0, at);
+  }
   if (/^one\b[.!]?$/i.test(lines[0] ?? "")) return "one";
   const raw: Array<{ id?: number; role?: string; task: string; after: number[] }> = [];
   for (const line of lines) {
@@ -464,7 +471,7 @@ export async function splitChat(wish: SplitWish, o: SplitOptions): Promise<Split
   if (parts.length < 2) {
     by = "ai";
     const plan = parsePlan(await o.model([{ role: "system", content: o.system }, ...(o.history ?? []), { role: "user", content: planPrompt(o.prompt, wish) }],
-      { maxTokens: Math.min(256, 48 * (wish.count ?? 4)), ...(totalMs > 0 ? { deadlineMs: Math.floor(totalMs / 4) } : {}) }).catch(() => ""));
+      { maxTokens: Math.min(256, 48 * (wish.count ?? 4)), ...(totalMs > 0 ? { deadlineMs: Math.floor(totalMs / 4) } : {}) }).catch(() => ""), o.prompt);
     if (Array.isArray(plan)) parts = wish.count ? fitParts(plan, Math.max(2, wish.count)) : plan;
     else if (wish.kind === "maybe") return null;
     else parts = fallbackParts(o.prompt);

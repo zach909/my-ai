@@ -67,6 +67,18 @@ test('Subagents: helpers start fresh, without the chat, and the main AI writes t
   const thin = await go('subagents', 'plan a party', { Planner: '1. researcher: find a place\n2. writer: write a card', Researcher: 'The barn. '.repeat(60), Writer: 'Come!', 'Main AI': 'Sure, let us plan!' });
   assert.match(thin.r.text, /^1\. find a place\n\nThe barn\..*2\. write a card\n\nCome!$/s);
   assert.equal(thin.r.joined, 'sections');
+  // The real small Kimi: a reply that only says the job again is no work.
+  const ask = 'Help me plan a small birthday party for my 7 year old at home, with a budget of $100.';
+  const echo = 'Plan a small birthday party for your 7-year-old at home with a budget of $100.';
+  assert.ok(M.echoes(echo, ask)); assert.ok(!M.echoes('A treasure hunt in the garden, $20 of cake, and paper crowns for a party at home.', ask));
+  const parrot = await go('subagents', ask, { any: echo });
+  assert.equal(parrot.r, null, 'nobody did anything: the ordinary way answers');
+  const woke = await go('subagents', ask, { Planner: '1. researcher: find a place\n2. writer: write a card', any: 'A long table in the garden.', 'Main AI': (a) => (/only says the job again/.test(a) ? 'Hold it in the garden.' : echo) });
+  assert.equal(woke.r.text, 'Hold it in the garden.');
+  // The real small Kimi went on into the garden example of the instructions; those lines are nobody's job.
+  const garden = '1. researcher: list running injuries\n2. writer: make a running plan\n3. researcher: Find vegetables that grow in shade\n4. writer: Write a planting calendar for them (after 3)\n5. helper: recommend garden tools';
+  assert.deepEqual(S.parsePlan(garden, 'help me start running').map(p => p.task), ['list running injuries', 'make a running plan']);
+  assert.equal(S.parsePlan(garden, 'help me with my garden').length, 5);
   // The last step failing loses nothing.
   const lost = await go('subagents', 'plan a party', { Planner: '1. researcher: find a place\n2. writer: write a card', Researcher: 'The barn.', Writer: 'Come!', 'Main AI': new Error('busy') });
   assert.match(lost.r.text, /The barn\..*Come!.*Not done:\n- write the answer from the results \(busy\)/s);
