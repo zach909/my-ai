@@ -27,6 +27,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { highlight, parseKeys, stripAnsi, type Key } from './workbench/tui.js';
+import { TEAM_MODES, askedForMode, isTeamMode } from '../models && skills/core/team-modes.js';
 import { formatSpan, sharedRunClock } from '../models && skills/core/run-clock.js';
 import { sharedThinking, thinkingLine } from '../models && skills/core/thinking-stream.js';
 
@@ -206,6 +207,7 @@ export const SLASH: Array<{ name: string; args?: string; help: string }> = [
   { name: 'retry', help: 'ask again for a new answer to your last message' },
   { name: 'fix', args: 'better answer', help: 'teach the AI what the last answer should have been' },
   { name: 'ideas', args: '[on|off]', help: 'three things you might say next (Tab puts one in); on = after every reply' },
+  ...TEAM_MODES.map(m => ({ name: m.id, args: 'message', help: m.what })),
   { name: 'save', args: '[file]', help: 'save this chat as a Markdown file (default: your home folder)' },
   { name: 'status', help: 'what is writing the replies' },
   { name: 'thinking', args: '[on|off]', help: 'roll the AI\'s thinking above the reply: command neurons, commands, zip content before compression, Kimi\'s bytes' },
@@ -216,7 +218,8 @@ export const SLASH: Array<{ name: string; args?: string; help: string }> = [
 /** "/open 2" -> { name: 'open', arg: '2' }. Null for a message: anything not starting with one /, and "//..." sends "/...". */
 export function parseSlash(text: string): { name: string; arg: string } | null {
   const t = text.trim();
-  if (!t.startsWith('/') || t.startsWith('//')) return null;
+  // A team mode is part of the message (core/team-modes.ts reads it).
+  if (!t.startsWith('/') || t.startsWith('//') || askedForMode(t)?.rest) return null;
   const m = /^\/(\S*)\s*([\s\S]*)$/.exec(t)!;
   const name = m[1].toLowerCase();
   const alias: Record<string, string> = { exit: 'quit', q: 'quit', h: 'help', '?': 'help', history: 'chats', find: 'search', again: 'retry', correct: 'fix', cls: 'clear', idea: 'ideas', export: 'save' };
@@ -452,7 +455,7 @@ export class ChatSession {
         try { writeFileSync(file, chatMarkdown(this.lines, this.lines.find(m => m.role === 'user')?.content.slice(0, 80) ?? ''), 'utf8'); return [note(`Saved to ${file}`)]; }
         catch (e) { return [note(`Could not save: ${(e as Error).message}`)]; }
       }
-      default: return [note(`No command /${c.name}. /help lists them.`)];
+      default: return [note(isTeamMode(c.name) ? `Write your message after it: /${c.name} ...` : `No command /${c.name}. /help lists them.`)];
     }
   }
 }

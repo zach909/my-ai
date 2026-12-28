@@ -64,6 +64,7 @@ and the permissions each OS prompts for.
 | Tool scripts (a script that runs features and tools) | yes | yes | yes | no | partly | partly |
 | Chat history | yes | yes | yes | yes | yes | yes |
 | Split one chat between several agents | yes | yes | yes | yes | yes | yes |
+| Team modes (Subagents, Boost, Workflows, Swarm, Teamwork) | yes | yes | yes | yes | yes | yes |
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
 | Chats that name and merge themselves | yes | yes | yes | yes | yes | yes |
 | Several people in one chat | yes | yes | yes | yes | yes | yes |
