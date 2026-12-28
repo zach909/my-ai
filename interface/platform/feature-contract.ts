@@ -404,10 +404,10 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [n('test/platform/mobile-native.test.mjs')], onlyOn: ['android'],
   },
   {
-    id: 'source-updates', title: 'Source updates', description: 'For git checkouts: how far behind origin, and a safe fast-forward.',
-    implementation: ['models && skills/core/auto-update.ts', 'scripts/update-check.mjs'],
-    routes: ['GET /api/updates', 'POST /api/updates/apply'],
-    needs: [['localEngine']], tests: [v('test/core/update-check.test.ts')], needsNetwork: true,
+    id: 'source-updates', title: 'Source updates', description: 'For git checkouts: the app prepares a new version while it is open and starts it next time, going back if it does not start; and how far behind origin, with a safe fast-forward.',
+    implementation: ['models && skills/core/auto-update.ts', 'scripts/update-check.mjs', 'scripts/self-update.mjs'],
+    routes: ['GET /api/updates', 'GET /api/updates/self', 'POST /api/updates/apply'],
+    needs: [['localEngine']], tests: [v('test/core/update-check.test.ts'), n('test/platform/self-update.test.mjs')], needsNetwork: true,
   },
   {
     id: 'app-updates', title: 'App update status', description: 'Whether this installed build is current, behind, or could not check, from the signed-off release manifest.',

@@ -285,16 +285,25 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     var addr = h('input', { class: 'nc-input', id: 'manifestUrl', type: 'url', inputmode: 'url', 'aria-label': 'Update address', placeholder: 'https://...' });
     addr.value = st.updates.manifestUrl;
     var saveAddr = h('button', { class: 'nc-btn', type: 'button', id: 'save-address', text: 'Save address', onclick: async function () { try { await save({ updates: { manifestUrl: addr.value } }); addr.value = st.updates.manifestUrl; } catch (e) { say(e.message, 'err'); } } });
-    panel.replaceChildren(
+    // A copy run from its source updates itself (scripts/self-update.mjs); an installed package does not.
+    var self = info.build.packaged ? null : await api('/api/updates/self').catch(function () { return null; });
+    var selfPart = self ? [
+      h('p', { id: 'self-update' }, h('span', { class: 'badge ' + ({ current: 'ok', updated: 'ok', ready: 'warn', problem: 'bad' }[self.state] || ''), text: { current: 'Up to date', updated: 'Updated', ready: 'Ready', problem: 'Not updated', unavailable: 'Off here' }[self.state] || 'Not checked' }), ' ', self.message),
+      self.checkedAt ? h('p', { class: 'help nc-dim', text: 'Checked ' + new Date(self.checkedAt).toLocaleString() }) : '',
+      setting('Update by itself', 'Gets a new version ready while NeuroClaw is open and starts it the next time you open NeuroClaw. If it does not start, the version before comes back.', toggle('automatic', st.updates.automatic, function (v) { return save({ updates: { automatic: v } }); }, 'Update by itself'), 'automatic'),
+      h('h3', { text: 'Installer releases' })
+    ] : [];
+    panel.replaceChildren.apply(panel, [
       h('h2', { text: 'Updates' }),
       h('p', null, 'This is version ', h('b', { text: info.version }), info.build.packaged ? ' (' + info.build.channel + ' build, commit ' + String(info.build.commit).slice(0, 8) + ').' : ' from source' + (info.build.commit ? ', commit ' + info.build.commit.slice(0, 8) : '') + '.'),
+    ].concat(selfPart, [
       h('p', { class: 'nc-dim', text: 'How updates reach you on ' + info.server.label + ': ' + ({ 'manual-download': 'you download and run the new installer yourself', 'chrome-web-store': 'Chrome updates the extension for you', 'play-store': 'through Google Play', 'app-store': 'through the App Store', 'package-manager': 'through your package manager' }[info.server.updateMechanism]) + '.' }),
       h('div', { class: 'actions' }, checkBtn), result,
       h('h3', { text: 'Options' }),
       setting('Update channel', 'Stable only offers finished releases.', channel, 'channel'),
       setting('Check when Settings opens', 'Contacts the update address below. Off by default.', toggle('checkAutomatically', st.updates.checkAutomatically, function (v) { return save({ updates: { checkAutomatically: v } }); }, 'Check when Settings opens'), 'checkAutomatically'),
       h('div', { class: 'row' }, h('div', { class: 'txt' }, h('label', { class: 'label', for: 'manifestUrl', text: 'Update address' }), h('p', { class: 'help', text: 'Where the release manifest is published. https only (or a local address). Empty turns checks off.' }), addr), saveAddr)
-    );
+    ]));
     render({ state: 'unconfigured', message: 'Press "Check for updates" to look for a newer version.' });
     if (st.updates.checkAutomatically) check();
   }
