@@ -1,4 +1,5 @@
 /** The chat page: the app's home at `/`, and the look every other page follows (AGENTS.md, VISUAL STYLE). */
+import { TEAM_MODE_CLIENT_JS, TEAM_MODE_CSS, TEAM_MODE_HTML, TEAM_MODE_NOTE_HTML } from './team-mode-picker.js';
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
@@ -378,10 +379,11 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
   .zip-view .zip-save { margin-top: 8px; padding: 6px 14px; font: inherit; color: #d8d8d8; background: rgba(185,185,185,.16); border: 1px solid rgba(185,185,185,.5); border-radius: 999px; cursor: pointer; }
   .zip-view .zip-save:hover { background: rgba(185,185,185,.28); }
   @media (max-width: 600px) { .zip-view .zip-save { min-height: 44px; } }
+${TEAM_MODE_CSS}
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
-  @media (max-width: 600px) { #input-area { flex-wrap: wrap; } #route-wrap { order: 9; flex: 1 0 100%; justify-content: center; } }
+  @media (max-width: 600px) { #input-area { flex-wrap: wrap; } #route-wrap { order: 9; flex: 1 0 100%; min-width: 0; flex-wrap: wrap; justify-content: center; } }
   #send-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -546,6 +548,7 @@ ${CHAT_LIST_BANNER_HTML}
 ${HARNESS_BAR_HTML}
 ${PEOPLE_HTML}
 <div id="nc-replying" hidden></div>
+${TEAM_MODE_NOTE_HTML}
 <div id="input-area">
   <label for="input" class="sr-only">Message</label>
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
@@ -575,6 +578,7 @@ ${PEOPLE_HTML}
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
     <label class="route-opt" for="route-optimize" title="Optimize prompt: tidy the message before it is sent (filler and repeats out, nothing added). Not used with Instant."><input type="checkbox" id="route-optimize"><span>Optimize prompt</span></label>
     <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
+    ${TEAM_MODE_HTML}
   </span>
   <button id="send-btn">Send</button>
 </div>
@@ -677,6 +681,7 @@ ${PACE_CLIENT_JS}
     routeAutoEl.disabled = routeInstantEl.checked;
     routeOptimizeEl.disabled = routeInstantEl.checked;
     routeSplitEl.disabled = routeInstantEl.checked;
+    if (window.ncTeamMode) ncTeamMode.draw();
     // With Auto on the AI picks how often to ask, so the slider is not used.
     questionsEl.disabled = routeAutoEl.checked;
     document.getElementById('questions-wrap').style.opacity = routeAutoEl.checked ? '0.4' : '';
@@ -695,6 +700,7 @@ ${PACE_CLIENT_JS}
   loadRoute(routeOptimizeEl, 'nc-route-optimize', false);
   loadRoute(routeSplitEl, 'nc-route-split', false);
   showRoute();
+${TEAM_MODE_CLIENT_JS}
   const clearBtn = document.getElementById('clear-btn');
   const statusDot = document.getElementById('status-dot');
   const statusText = document.getElementById('status-text');
@@ -735,7 +741,7 @@ ${PACE_CLIENT_JS}
     const wrap = document.createElement('div');
     wrap.className = 'split-agents';
     const h = document.createElement('h4');
-    h.textContent = 'Split between ' + s.parts.length + ' agents';
+    h.textContent = s.mode ? s.mode.name + ': the AI wrote ' + s.mode.replies + (s.mode.replies === 1 ? ' reply' : ' replies') + ' for this' : 'Split between ' + s.parts.length + ' agents';
     wrap.appendChild(h);
     s.parts.forEach((p) => {
       const item = document.createElement('details');
@@ -1840,6 +1846,7 @@ ${PACE_CLIENT_JS}
           timeLimitMs: limitMs() || undefined,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
+          mode: ncTeamMode.now(),
           visualEvent,
           turn: mine.turn,
           attachments: userEntry.attachments,
@@ -1850,6 +1857,8 @@ ${PACE_CLIENT_JS}
       const data = await res.json();
       removeThinking();
       guessLimit(); // the guess learns from this turn
+      ncTeamMode.refresh();
+      if (data.details && data.details.modeNotUsed) ncChat.toast(ncTeamMode.nameOf(data.details.modeNotUsed) + (ncTeamMode.modelOff() ? ' needs Kimi, which is off. Your own network answered alone.' : ' was not used: Kimi is not ready, or no agent finished. One AI answered.'));
       if (data.response) {
         setReceipt(userEntry, 'read');
         const aiAt = Date.now();

@@ -169,6 +169,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/split-chat.test.mjs')],
   },
   {
+    id: 'team-modes', title: 'Team modes (Subagents, Boost, Workflows, Swarm, Teamwork)', description: 'A picker on the chat page puts more work on a message in one of five ways: Subagents (helpers that start fresh, and a main AI that writes the answer), Boost (answer twice, settle which is right), Workflows (steps in order, yours or a ready-made set), Swarm (up to 8 small quick agents) and Teamwork (agents that read each other\'s work and improve their own). Off until picked, and it shows how long each one is likely to take on this computer. "/swarm ..." and the others work in any message box.',
+    implementation: ['models && skills/core/team-modes.ts', 'models && skills/core/split-chat.ts', 'interface/workbench/split-turn.ts', 'interface/team-mode-picker.ts', 'interface/route-plugins/chat.ts', 'docs/TEAM_MODES.md'],
+    routes: ['POST /api/chat', 'GET /api/run-clock', 'GET /api/hive-agents'],
+    needs: ENGINE, tests: [n('test/platform/team-modes.test.mjs')],
+  },
+  {
     id: 'one-chat', title: 'One chat (groups, pinned, hidden, locked, incognito)', description: 'Every conversation is the same kind of chat. The AI files chats into groups and names them; a chat can be pinned, hidden (out of the list, search and everything the AI reads), locked (encrypted on disk with the chat lock code) or incognito (kept only in the page\'s memory, answered by the open model with nothing learned or saved). Each chat has an icon, chosen from its title or picked by its owner.',
     implementation: ['interface/chat-list.ts', 'interface/chat-icons.ts', 'models && skills/core/chat-history-store.ts', 'models && skills/core/chat-organizer.ts', 'interface/runner.ts'],
     routes: ['GET /api/chats', 'PUT /api/chats/:id', 'POST /api/chats/:id', 'POST /api/chats-lock'],

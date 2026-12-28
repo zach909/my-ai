@@ -1,6 +1,6 @@
 /** Plugin "status-routes". What the app is doing: status, whether it is thinking, activity and how long a run takes. */
 import { ACTIVITY_MAX, activityLog, clip } from '../server-kit.js';
-import { openBrain, parallelAiOn } from '../../models && skills/core/open-model/open-brain.js';
+import { chosenModel, openBrain, parallelAiOn } from '../../models && skills/core/open-model/open-brain.js';
 import { solidLevel } from '../thinking-icon.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -113,7 +113,9 @@ export const statusRoutes: ServerPlugin = {
         // ?next=1: the guess for a run of that kind not started yet, the time shown before sending (the person may type their own).
         const { estimateRemaining } = await import('../../models && skills/core/run-clock.js');
         const next = parsedUrl.searchParams.get('next') && kind ? estimateRemaining(sharedRunClock().past(), { kind, elapsedMs: 0 }, now) : undefined;
-        server.sendJson(res, { now, runs, past: sharedRunClock().past().length, limitLeftMs, ...(next ? { next } : {}) });
+        // ?modes=1: what to expect of each of the five team modes (core/team-modes.ts), for the page's picker.
+        const modes = parsedUrl.searchParams.get('modes') ? (await import('../../models && skills/core/team-modes.js')).modeTimes(sharedRunClock().past()) : undefined;
+        server.sendJson(res, { now, runs, past: sharedRunClock().past().length, limitLeftMs, ...(next ? { next } : {}), ...(modes ? { modes, modelOff: chosenModel() === null } : {}) });
         return true;
       },
     },
