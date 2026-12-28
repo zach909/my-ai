@@ -1145,6 +1145,51 @@ test('looking ahead for the next message costs only its own words and leaves the
   }
 });
 
+test('drawing a chat back out: reading on from what is held leaves it as it was, and a reply is the same when nothing came out', async () => {
+  for (const kind of ['q8', 'linear']) {
+    const m = new KimiLinearModel(path.join(work, kind), { threads: 1, cacheMB: 0 });
+    try {
+      assert.equal(m.readOn([1, 2], { maxTokens: 4 }), null, 'nothing is held');
+      const o = { maxTokens: 6, temperature: 0 }, talk = kimiLinearChatIds(m.pieces, [{ role: 'user', content: 'the inner one' }]);
+      m.generate(talk, o);
+      const held = m.cached.slice(), next = [m.pieces.idOf('<|im_end|>'), ...m.pieces.encode('notes')];
+      const r = m.readOn(next, o);
+      assert.equal(r.promptTokens - r.reusedTokens, next.length, `${kind}: only the question was read`);
+      assert.deepEqual(m.cached, held);
+      assert.deepEqual([m.toRead([...held, 1, 2]), m.toRead([1]), m.toRead(held)], [2, 1, 0]);
+      assert.equal(m.readOn(next, { maxTokens: m.maxContext }), null, 'no room');
+    } finally { m.close(); }
+  }
+  const { OpenBrain } = await import(dist('models && skills/core/open-model/open-brain.js'));
+  const home = path.join(work, 'draw-home'), saved = process.env.CORONA_DATA_DIR;
+  mkdirSync(path.join(home, 'open-models'), { recursive: true });
+  symlinkSync(path.join(work, 'q8'), path.join(home, 'open-models', 'moonlight-16b'));
+  mkdirSync(path.join(home, 'config'));
+  writeFileSync(path.join(home, 'config', 'settings.json'), '{"model":{"brain":"kimi"}}');
+  Object.assign(process.env, { CORONA_DATA_DIR: home, NEUROCLAW_SHARED_SKILLS: 'off' });
+  const turns = Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `turn ${i}` }));
+  const said = {}, prompts = {};
+  try {
+    for (const on of ['off', 'on']) {
+      process.env.NEUROCLAW_DRAW_OUT = on;
+      const brain = new OpenBrain();
+      try {
+        assert.ok(await brain.prepare({ allowDownload: false }), brain.getStatus().detail);
+        // With little time a long chat is not read whole: only the newest turns that can be read in half of it.
+        prompts[on] = (await brain.chat(turns, { maxTokens: 4, temperature: 0, deadlineMs: 2000 })).promptTokens;
+        const r = await brain.chat(turns, { maxTokens: 12, temperature: 0 });
+        assert.equal(await brain.drawOut(r.text), null); // random weights write no notes, and off there is nothing to do
+        said[on] = [r.text, (await brain.chat([...turns, { role: 'assistant', content: r.text }, { role: 'user', content: 'more' }], { maxTokens: 12, temperature: 0 })).text];
+      } finally { await brain.close(); }
+    }
+    assert.deepEqual(said.on, said.off);
+    assert.ok(prompts.on < prompts.off, JSON.stringify(prompts));
+  } finally {
+    for (const k of ['NEUROCLAW_DRAW_OUT', 'NEUROCLAW_SHARED_SKILLS']) delete process.env[k];
+    if (saved === undefined) delete process.env.CORONA_DATA_DIR; else process.env.CORONA_DATA_DIR = saved;
+  }
+});
+
 test('command code is the only way out, whatever Kimi would rather write: one AI, several at once, looking ahead, and in single bytes', async () => {
   const { CommandGate, commandTurns, readProgram } = await import(dist('models && skills/core/open-model/command-io.js'));
   for (const kind of ['q8', 'linear']) {
