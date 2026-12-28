@@ -105,11 +105,19 @@ function piecesOf(turns: ChatTurn[]): number {
 }
 const roomFor = (maxTokens: number): number => model!.maxContext - ((model as unknown as KimiLinearModel).memoryIds?.length ?? 0) - inPieces(maxTokens) - 160; // (the memory skill's notes go beside the message)
 
-/** The conversation as Kimi gets it: what was drawn out where the old turns were, and never more than fits. */
-function withDrawn(turns: ChatTurn[], maxTokens: number): { turns: ChatTurn[]; covers: number } {
-  if (!drawOutOn() || !((model as unknown) instanceof KimiLinearModel)) return { turns, covers: 0 };
-  const d = drawnOut.apply(turns);
-  return { turns: fitTurns(d.turns, roomFor(maxTokens), piecesOf, d.covers > 0), covers: d.covers };
+/** Milliseconds to read a piece before this computer has shown its own speed (4 slow cores: 240). */
+const READ_GUESS_MS = 250;
+/**
+ * The conversation as Kimi gets it: what was drawn out where the old turns were, and never more than fits, or than can
+ * be read in half the time the reply has (a long chat opened again took its whole 5 minutes to read and got no answer).
+ */
+function withDrawn(turns: ChatTurn[], maxTokens: number, due: number | null): { turns: ChatTurn[]; covers: number } {
+  const kimi = model as unknown;
+  if (!drawOutOn() || !(kimi instanceof KimiLinearModel)) return { turns, covers: 0 };
+  const d = drawnOut.apply(turns), ids = commandIoOn() ? commandIds(d.turns) : kimi.chatIds(flattenToolTurns(d.turns));
+  const inTime = due === null ? Infinity : Math.max(0, due - Date.now()) / 2 / (seen.readMs || READ_GUESS_MS);
+  const room = kimi.toRead(ids) > inTime ? Math.min(roomFor(maxTokens), inTime) : roomFor(maxTokens);
+  return { turns: fitTurns(d.turns, room, piecesOf, d.covers > 0), covers: d.covers };
 }
 
 /** After a reply: how fast this computer reads and writes, and whether the old turns had to be read again. */
@@ -379,7 +387,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   // An incognito turn (interface/runner.ts generateIncognito) is forgotten: Kimi's memory never hears it.
   const remember = o.incognito !== true;
   delete o.incognito;
-  const asItCame = turnsIn, short = remember ? withDrawn(turnsIn, o.maxTokens ?? 512) : { turns: turnsIn, covers: 0 };
+  const asItCame = turnsIn, short = remember ? withDrawn(turnsIn, o.maxTokens ?? 512, limitFor(id)() ?? o.deadline ?? null) : { turns: turnsIn, covers: 0 };
   turnsIn = short.turns;
   // Command code is the only way in and out (command-io.ts; NEUROCLAW_COMMAND_IO=off for plain text). It takes the place of the two
   // paths below: there is no thinking text beside the commands, and nothing else hands words to Kimi or takes them.
@@ -479,7 +487,7 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
     const o = { ...(it.options ?? {}) } as SampleOptions & { deadline?: number; think?: boolean; incognito?: boolean; commands?: string[] };
     remember.push(o.incognito !== true);
     delete o.incognito;
-    const mine = remember[remember.length - 1] ? withMemory(withDrawn(it.turns, o.maxTokens ?? 512).turns, it.options?.asked) : it.turns;
+    const mine = remember[remember.length - 1] ? withMemory(withDrawn(it.turns, o.maxTokens ?? 512, o.deadline ?? null).turns, it.options?.asked) : it.turns;
     const turns = withEditRules(mine);
     const names = [SAY, ...(o.commands ?? [])];
     delete o.commands;

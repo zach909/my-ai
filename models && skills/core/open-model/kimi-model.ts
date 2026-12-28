@@ -410,6 +410,13 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
 
   /** How many pieces of conversation are held now (changes when anything else is read). */
   get heldPieces(): number { return this.cached.length; }
+  /** How many pieces of `prompt` would have to be read: all but the beginning that is held already. */
+  toRead(prompt: number[]): number {
+    const from = this.memory?.ids.length ?? 0;
+    let same = 0;
+    while (same < prompt.length && this.cached[from + same] === prompt[same]) same++;
+    return prompt.length - same;
+  }
 
   /**
    * A short look ahead: what the person says next, read on from the conversation as it is held right after a reply.
