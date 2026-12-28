@@ -66,6 +66,10 @@
  *   bun scripts/open-model.mjs loops <file> "job" ["job" ...]
  *        Several loops in one text file at once, a seed (run1, run2 ...) and a job each.
  *
+ *   bun scripts/open-model.mjs hardware
+ *        This computer's CPU, GPUs, NPUs and TPUs, and the hardware switches. --hardware=cpu=6,gpu=off,ram=4096,native=off on any
+ *        command here sets them for that run (`models && skills/core/hardware-flags.ts`).
+ *
  * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
  * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
  */
@@ -73,8 +77,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startThinking } from './think-icon.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+takeHardwareFlag();
 // The thinking icon for this command, on the terminal's last line while it works (think-icon.mjs).
 await startThinking(process.argv[2] || 'status');
 const isBun = typeof globalThis.Bun !== 'undefined';
@@ -87,6 +93,7 @@ if (!existsSync(path.join(base, `open-brain${ext}`))) {
   process.exit(1);
 }
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
+process.env.NEUROCLAW_OPEN_MODEL ??= 'kimi-best'; // Asked for by running this; in the app your own network answers unless Kimi is chosen.
 const { OpenBrain, CATALOG, chosenModel, modelsRoot, modelStore, ramRoot } = await load('open-brain');
 
 const [cmd = 'status', ...args] = process.argv.slice(2);
@@ -98,6 +105,15 @@ if (cmd === 'status') {
   console.log(`chosen: ${choice ? `${choice.id} (${choice.dir})` : 'off'}`);
   for (const e of CATALOG) console.log(`  ${e.id.padEnd(12)} ${e.title}, ${e.licence}. ${e.about}`);
   console.log(`state: ${JSON.stringify(new OpenBrain(choice).getStatus())}`);
+} else if (cmd === 'hardware') {
+  const { hardwareReport, HARDWARE_SWITCHES } = await load('../hardware-flags');
+  const r = hardwareReport();
+  console.log(`CPU: ${r.cpu.model}, ${r.cpu.threads} threads`);
+  console.log(`GPU: ${r.gpus.length ? r.gpus.map((g, i) => `${i}: ${g.name}, driver ${g.driver}${g.vramMB ? `, ${g.vramMB} MB` : ''}`).join('; ') : 'none found'}`);
+  for (const [kind, chips] of [['NPU', r.npus], ['TPU', r.tpus]]) console.log(`${kind}: ${chips.map((c) => `${c.name}, driver ${c.driver}`).join('; ') || 'none found'}`);
+  for (const s of HARDWARE_SWITCHES) console.log(`  ${s.padEnd(7)} ${String(r.flags[s] === null ? 'auto' : r.flags[s] === false || (s === 'ram' && r.flags[s] === 0) ? 'off' : r.flags[s]).padEnd(6)} (${r.from[s]})`);
+  for (const p of r.problems) console.log(`  left out ${p}`);
+  console.log(r.note);
 } else if (cmd === 'fetch') {
   if (args[0]) process.env.NEUROCLAW_OPEN_MODEL = args[0];
   const brain = new OpenBrain(chosenModel());
@@ -479,21 +495,22 @@ if (cmd === 'status') {
   const { loopJobs } = await load('loop-neurons-data');
   const opt = (name, d) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : d; };
   const { appendFileSync } = await import('node:fs');
-  const want = Number(opt('moments', 900)), layer = Math.ceil(kimi.layerCount / 3), cache = opt('cache', null), dim = kimi.config.dim;
+  const want = Number(opt('moments', 900)), cache = opt('cache', null), dim = kimi.config.dim;
   const teach = loopJobs(420, { seed: 1 }).moments.slice(0, want), held = loopJobs(98, { seed: 2, held: true });
   const read = (name, moments) => {
     // States already read are kept in <cache>.<name>, one after the other, so a stopped run goes on where it was.
     const f = cache && `${cache}.${name}`, old = f && existsSync(f) ? readFileSync(f) : Buffer.alloc(0), t0 = Date.now();
     return moments.map((m, i) => {
       if ((i + 1) * dim * 4 <= old.length) return { command: m.command, state: new Float32Array(new Uint8Array(old.subarray(i * dim * 4, (i + 1) * dim * 4)).buffer) };
-      const state = N.loopState(kimi, m.view, layer).slice();
+      const state = N.loopState(kimi, m.view).slice();
       if (f) appendFileSync(f, Buffer.from(state.buffer));
       if (i % 20 === 19) log(`${name}: ${i + 1} of ${moments.length} moments, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
       return { command: m.command, state };
     });
   };
-  const heldRows = read('held', held.moments), net = N.teachLoopNeurons(read('teach', teach), { layer });
-  const s = N.scoreLoopNeurons(net, heldRows);
+  const start = N.kimiNeurons(kimi), heldRows = read('held', held.moments), net = N.teachLoopNeurons(read('teach', teach), { start });
+  const s0 = N.scoreLoopNeurons(start, heldRows), s = N.scoreLoopNeurons(net, heldRows);
+  log(`before teaching: the right neuron first in ${s0.first} of ${s0.moments} moments; a wrong yes in ${s0.wrongYes}`);
   const about = `held out: the right neuron first in ${s.first} of ${s.moments} moments, with a full yes in ${s.yes}; a wrong yes in ${s.wrongYes}`;
   console.log(about);
   for (const [k, n] of Object.entries(s.missed).sort((a, b) => b[1] - a[1])) log(`${n} x ${k.replace('>', ' taken for ')}`);

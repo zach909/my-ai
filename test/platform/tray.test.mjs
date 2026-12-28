@@ -67,6 +67,8 @@ test('the menu says what is going on and offers the actions', () => {
   assert.equal(items.find((i) => i.action === 'keep').checked, true);
   assert.equal(items.find((i) => i.action === 'login').checked, true);
   assert.equal(menuItems({}).find((i) => i.action === 'login').checked, false);
+  assert.equal(items.find((i) => i.action === 'desktop'), undefined, 'no switch on a computer with no desktop folder');
+  assert.equal(menuItems({ desktopIcon: true }).find((i) => i.action === 'desktop').checked, true);
   assert.equal(items.find((i) => i.action === 'line').checked, true, 'the line around the screen is on unless turned off');
   assert.equal(menuItems({ popupLine: false }).find((i) => i.action === 'line').checked, false);
   assert.equal(items.find((i) => i.id === 1).enabled, false, 'the status lines are not buttons');

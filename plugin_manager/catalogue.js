@@ -284,7 +284,7 @@ export const CATALOGUE = [
     what: 'The open model: loading, running, converting and teaching it.',
     off: 'NEUROCLAW_OPEN_MODEL=off',
     files: [
-      'models && skills/core/open-model/*', 'models && skills/model-manager.js', 'models && skills/model-manager.d.ts',
+      'models && skills/core/open-model/*', 'models && skills/core/hardware-flags.ts', 'models && skills/model-manager.js', 'models && skills/model-manager.d.ts',
     ],
   },
   {
@@ -346,7 +346,7 @@ export const CATALOGUE = [
       'models && skills/core/split-chat.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts',
       'models && skills/core/chat-archive.ts', 'models && skills/core/chat-attachments.ts',
       'models && skills/core/chat-group.ts', 'models && skills/core/chat-history-store.ts',
-      'models && skills/core/chat-organizer.ts', 'models && skills/core/shared-chat-store.ts',
+      'models && skills/core/chat-organizer.ts', 'models && skills/core/chat-tidy.ts', 'models && skills/core/shared-chat-store.ts',
       'models && skills/core/thinking-stream.ts', 'models && skills/core/questions.ts',
       'models && skills/core/live-content.ts', 'models && skills/core/os-buttons.ts',
       'models && skills/core/visual-apps.ts', 'models && skills/core/stroke-glyphs.ts',
@@ -426,7 +426,7 @@ export const CATALOGUE = [
       'models && skills/core/agent-workspace.ts', 'models && skills/core/ai-lane.ts',
       'models && skills/core/auto-continue.ts', 'models && skills/core/auto-route.ts',
       'models && skills/core/bun-commands.ts', 'models && skills/core/shell-icons.ts', 'models && skills/core/byte-view.ts', 'models && skills/core/program-file.ts',
-      'models && skills/core/runtime-engine.ts', 'models && skills/core/runtime-engine-host.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/command-loop.ts', 'models && skills/core/coding-jobs.ts',
+      'models && skills/core/runtime-engine.ts', 'models && skills/core/runtime-engine-host.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/command-loop.ts', 'models && skills/core/loop-net.ts', 'models && skills/core/loop-net-lessons.ts', 'models && skills/core/loop-net-kernel.ts', 'models && skills/core/loop-net.txt', 'models && skills/core/coding-jobs.ts',
       'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts',
       'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
       'models && skills/core/run-clock.ts', 'models && skills/core/scheduler.ts',
@@ -554,6 +554,14 @@ export const CATALOGUE = [
     what: 'Atlas, the screen-watching helper.',
     files: [
       'atlas/*',
+    ],
+  },
+  {
+    id: 'reality',
+    what: 'The mapper\'s map of every galaxy down to every particle: the chat commands, the page and its shared wiki pages.',
+    off: 'plugin registry: /api/plugins (the commands); reality-routes in /api/plugin-host (the page)',
+    files: [
+      'models && skills/core/reality.ts', 'plugins/reality.ts', 'interface/reality-page.ts',
     ],
   },
   {

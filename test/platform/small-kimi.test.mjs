@@ -1164,6 +1164,8 @@ test('drawing a chat back out: reading on from what is held leaves it as it was,
   const home = path.join(work, 'draw-home'), saved = process.env.CORONA_DATA_DIR;
   mkdirSync(path.join(home, 'open-models'), { recursive: true });
   symlinkSync(path.join(work, 'q8'), path.join(home, 'open-models', 'moonlight-16b'));
+  mkdirSync(path.join(home, 'config'));
+  writeFileSync(path.join(home, 'config', 'settings.json'), '{"model":{"brain":"kimi"}}');
   Object.assign(process.env, { CORONA_DATA_DIR: home, NEUROCLAW_SHARED_SKILLS: 'off' });
   const turns = Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `turn ${i}` }));
   const said = {}, prompts = {};
@@ -1236,6 +1238,9 @@ test('the app\'s own path with NEUROCLAW_COMMAND_IO=on: the reply, the words sho
   mkdirSync(path.join(home, 'open-models'), { recursive: true });
   symlinkSync(path.join(work, 'q8'), path.join(home, 'open-models', 'moonlight-16b'));
   process.env.CORONA_DATA_DIR = home;
+  // Kimi chosen in Settings: without that only the own network answers.
+  mkdirSync(path.join(home, 'config'));
+  writeFileSync(path.join(home, 'config', 'settings.json'), '{"model":{"brain":"kimi"}}');
   for (const [bytes, parallel] of [['off', '0'], ['on', '0'], ['off', '1']]) {
     process.env.NEUROCLAW_COMMAND_IO = 'on'; process.env.NEUROCLAW_KIMI_BYTES = bytes; process.env.NEUROCLAW_PARALLEL_AI = parallel; process.env.NEUROCLAW_SHARED_SKILLS = 'off';
     const brain = new OpenBrain();

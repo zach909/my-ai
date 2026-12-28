@@ -32,10 +32,27 @@ export interface AppSettings {
   chat: {
     /** Keep the conversation shown on the home page in this browser, so a reload does not empty it. */
     keepLocalHistory: boolean;
+    /** The AI gives each chat a short name for what it is about (core/chat-tidy.ts). Never replaces one a person typed. */
+    autoName: boolean;
+    /** The AI merges quiet chats about the same thing into one. Each merge can be taken apart again. */
+    autoMerge: boolean;
   };
   model: {
+    /** Who answers: NeuroClaw's own network (raw bytes, no tokens), or Kimi. */
+    brain: 'own' | 'kimi';
     /** Where the open model is downloaded to: the SSD, memory (gone when the app closes, downloaded again next time), or the SSD with memory when it is full. */
     store: 'auto' | 'ssd' | 'ram';
+  };
+  /** What of this computer the AI may use (models && skills/core/hardware-flags.ts). NEUROCLAW_HARDWARE wins over these. */
+  hardware: {
+    /** CPU threads for the AI's math. */
+    cpu: 'auto' | '1' | '2' | '3' | '4' | '6' | '8' | '10' | '12' | '16';
+    /** Only the Python quantizer looks at a GPU; the AI itself runs on the CPU. */
+    gpu: 'auto' | 'off';
+    /** MB of memory for keeping Kimi's islands loaded. */
+    ram: 'auto' | 'off' | '1024' | '2048' | '4096' | '8192';
+    /** The Rust kernels made for this CPU. */
+    native: 'auto' | 'off';
   };
   sources: {
     /** Ask the AI to back its claims with source links (interface/sources.ts). Off hides the chips and stops asking. */
@@ -54,8 +71,9 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   appearance: { ambient: true, reduceMotion: 'system' },
-  chat: { keepLocalHistory: true },
-  model: { store: 'auto' },
+  chat: { keepLocalHistory: true, autoName: false, autoMerge: false },
+  model: { brain: 'own', store: 'auto' },
+  hardware: { cpu: 'auto', gpu: 'auto', ram: 'auto', native: 'auto' },
   sources: { show: true, focus: true },
   updates: { channel: 'stable', checkAutomatically: false, manifestUrl: 'https://github.com/zach909/my-ai/releases/latest/download/release-manifest.json' },
 };
@@ -65,7 +83,14 @@ export const SETTINGS_FIELDS = [
   { path: 'appearance.ambient', type: 'boolean', label: 'Ring and glow background', help: 'Turn off for a plain dark background (saves battery on phones).', effect: 'interface/ambient.ts: hides #nc-ambient' },
   { path: 'appearance.reduceMotion', type: 'enum', values: ['system', 'on', 'off'], label: 'Reduce motion', help: 'System follows your device. On keeps the ring nearly still. Off keeps full motion.', effect: 'interface/ambient.ts: ring speed' },
   { path: 'chat.keepLocalHistory', type: 'boolean', label: 'Remember chats', help: 'Keeps your chats in the chat list. Turn off and every new chat starts incognito (memory only).', effect: 'interface/chat-list.ts: new chats start incognito' },
+  { path: 'chat.autoName', type: 'boolean', label: 'Name chats by themselves', help: 'The AI gives each chat a short name once it has been quiet for a minute. A name you type is never replaced. Needs Kimi as the one who answers.', effect: 'interface/web-server.ts: tidyChatsInBackground' },
+  { path: 'chat.autoMerge', type: 'boolean', label: 'Merge chats by themselves', help: 'Chats about the same thing become one once both have been quiet for an hour. You can take a merged chat apart again. Needs Kimi as the one who answers.', effect: 'interface/web-server.ts: tidyChatsInBackground' },
+  { path: 'model.brain', type: 'enum', values: ['own', 'kimi'], label: 'Who answers', help: 'Your own network reads raw bytes, with no tokens, but it has not learned to hold a conversation yet. Kimi can, and uses its own word table.', effect: 'models && skills/core/open-model/open-brain.ts: chosenBrain' },
   { path: 'model.store', type: 'enum', values: ['auto', 'ssd', 'ram'], label: 'Where the AI is downloaded to', help: 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts. Automatic uses the SSD, and RAM when the SSD is full.', effect: 'models && skills/core/open-model/open-brain.ts: modelStore' },
+  { path: 'hardware.cpu', type: 'enum', values: ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], label: 'CPU threads', help: 'How many CPU threads the AI uses. Automatic: all of them, at most 8.', effect: 'models && skills/core/hardware-flags.ts: modelThreads, meshThreads' },
+  { path: 'hardware.gpu', type: 'enum', values: ['auto', 'off'], label: 'GPU', help: 'The AI has no GPU code yet and runs on the CPU. Off makes the Python quantizer ignore an NVIDIA card too.', effect: 'quantize/hardware.py: detect_hardware' },
+  { path: 'hardware.ram', type: 'enum', values: ['auto', 'off', '1024', '2048', '4096', '8192'], label: 'Memory for loaded parts', help: 'Memory (MB) for keeping parts of the AI loaded, on top of what the AI itself needs.', effect: 'models && skills/core/hardware-flags.ts: islandRamMB' },
+  { path: 'hardware.native', type: 'enum', values: ['auto', 'off'], label: 'Fast CPU code', help: 'The Rust code made for this CPU. Off uses the slower general code, with the same answers.', effect: 'models && skills/core/hardware-flags.ts: nativeOff' },
   { path: 'sources.show', type: 'boolean', label: 'Show sources', help: 'The AI backs what it says with links to the pages, files or pictures it used.', effect: 'interface/chat-page.ts HTML_TEMPLATE: asks for and draws [[source: ...]] chips' },
   { path: 'sources.focus', type: 'boolean', label: 'Open sources at the passage', help: 'A source link opens on the sentence that proves the point, highlighted, or crops a picture to the part that matters.', effect: 'interface/sources.ts: chip address (/source viewer)' },
   { path: 'updates.channel', type: 'enum', values: ['stable', 'beta'], label: 'Update channel', help: 'Stable only offers finished releases.', effect: 'interface/platform/update.ts' },

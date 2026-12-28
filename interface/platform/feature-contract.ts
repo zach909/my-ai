@@ -175,6 +175,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/one-chat.test.ts'), n('test/platform/chat-list.test.mjs')],
   },
   {
+    id: 'chat-tidy', title: 'Chats that name and merge themselves', description: 'Rename a chat, or merge two into one and take them apart again. With the switches in Settings on (off by default), the AI names quiet chats and merges the ones about the same thing. It never replaces a name somebody typed and never reads locked, hidden or several-people chats.',
+    implementation: ['models && skills/core/chat-tidy.ts', 'models && skills/core/chat-history-store.ts', 'interface/chat-list.ts', 'interface/route-plugins/chat-history.ts', 'interface/web-server.ts', 'docs/CHAT_NAMES_AND_MERGING.md'],
+    routes: ['POST /api/chats/:id', 'GET /api/chats-auto', 'POST /api/chats-auto'],
+    needs: ENGINE, tests: [n('test/platform/chat-tidy.test.mjs')],
+  },
+  {
     id: 'people-chat', title: 'Several people in one chat', description: 'Add people to a chat (no AI, an AI, or somebody else\'s AI linked to them) and write from anybody\'s side, the AI\'s too: tap a name or swipe. Sending only adds to the chat; /go makes an AI write the next message, and /stop ends any reply while it is written. Such a chat is kept out of the AI\'s memory, groups and search.',
     implementation: ['interface/people-chat.ts', 'interface/chat-page.ts', 'interface/route-plugins/chat-people.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts', 'models && skills/core/chat-history-store.ts', 'docs/PEOPLE_CHAT.md'],
     routes: ['POST /api/chat/go', 'POST /api/chat/stop', 'PUT /api/chats/:id'],
@@ -212,9 +218,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'open-model', title: 'Open brain', description: 'An open-weights language model (Qwen3, Apache-2.0) writes the chat replies, run by the repo\'s own loader, piece table, WebAssembly kernel and transformer; weights downloaded once and kept as text. Each expert of a mixture-of-experts model (Kimi K3.1 Pro, read by byte range while it downloads) is an island; the model grows net skills (added-on neurons with an on/off gate) from what it is told, kept only when held-out text scores better.',
-    implementation: ['models && skills/core/open-model/open-brain.ts', 'models && skills/core/open-model/model.ts', 'models && skills/core/open-model/kernel.ts', 'models && skills/core/open-model/text-weights.ts', 'models && skills/core/open-model/tokenizer.ts', 'models && skills/core/open-model/gguf.ts', 'models && skills/core/open-model/safetensors.ts', 'models && skills/core/open-model/kimi-convert.ts', 'models && skills/core/open-model/kimi-model.ts', 'models && skills/core/open-model/kimi-get.ts', 'models && skills/core/open-model/kimi-tokenizer.ts', 'scripts/release/small-ai-release.mjs', 'scripts/release/kimi-pro-release.mjs', 'scripts/release/gh-release.mjs', 'models && skills/core/open-model/net-skills.ts', 'models && skills/core/open-model/shared-learning.ts', 'models && skills/core/open-model/zip-translator.ts', 'scripts/release/zip-translator-train.mjs', 'scripts/zip-kimi.mjs', 'scripts/zip-kimi-worker.mjs', 'models && skills/core/open-model/meanings.ts', 'models && skills/core/open-model/kimi-document.ts', 'models && skills/core/open-model/kimi-memory.ts', 'models && skills/core/open-model/kimi-thinking.ts', 'models && skills/core/open-model/loop-skill.ts', 'scripts/kimi-doc.mjs', 'scripts/check-shared-skills.mjs', 'scripts/open-model.mjs', 'models && skills/llm.js'],
-    routes: ['GET /api/open-model', 'POST /api/open-model/prepare', 'GET /api/open-model/net-skills', 'POST /api/open-model/net-skills', 'POST /api/open-model/net-skills/switch'],
-    needs: [['localEngine']], needsNetwork: true, tests: [n('test/platform/open-model.test.mjs'), n('test/platform/small-kimi.test.mjs')],
+    implementation: ['models && skills/core/open-model/open-brain.ts', 'models && skills/core/hardware-flags.ts', 'scripts/hardware-flag.mjs', 'models && skills/core/open-model/model.ts', 'models && skills/core/open-model/kernel.ts', 'models && skills/core/open-model/text-weights.ts', 'models && skills/core/open-model/tokenizer.ts', 'models && skills/core/open-model/gguf.ts', 'models && skills/core/open-model/safetensors.ts', 'models && skills/core/open-model/kimi-convert.ts', 'models && skills/core/open-model/kimi-model.ts', 'models && skills/core/open-model/kimi-get.ts', 'models && skills/core/open-model/kimi-tokenizer.ts', 'scripts/release/small-ai-release.mjs', 'scripts/release/kimi-pro-release.mjs', 'scripts/release/gh-release.mjs', 'models && skills/core/open-model/net-skills.ts', 'models && skills/core/open-model/shared-learning.ts', 'models && skills/core/open-model/zip-translator.ts', 'scripts/release/zip-translator-train.mjs', 'scripts/zip-kimi.mjs', 'scripts/zip-kimi-worker.mjs', 'models && skills/core/open-model/meanings.ts', 'models && skills/core/open-model/kimi-document.ts', 'models && skills/core/open-model/kimi-memory.ts', 'models && skills/core/open-model/kimi-thinking.ts', 'models && skills/core/open-model/loop-skill.ts', 'scripts/kimi-doc.mjs', 'scripts/check-shared-skills.mjs', 'scripts/open-model.mjs', 'models && skills/llm.js'],
+    routes: ['GET /api/open-model', 'GET /api/hardware', 'POST /api/open-model/prepare', 'GET /api/open-model/net-skills', 'POST /api/open-model/net-skills', 'POST /api/open-model/net-skills/switch'],
+    needs: [['localEngine']], needsNetwork: true, tests: [n('test/platform/open-model.test.mjs'), n('test/platform/small-kimi.test.mjs'), n('test/platform/hardware-flags.test.mjs')],
   },
   {
     id: 'skills', title: 'Skills', description: 'Net-skills and prompting skills the mesh routes to; install, switch and publish.',
@@ -263,6 +269,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/wiki-store.ts', 'plugins/wiki.ts'],
     routes: ['GET /api/wiki', 'POST /api/wiki'],
     needs: ENGINE, tests: [v('test/core/wiki-security.test.ts')],
+  },
+  {
+    id: 'reality', title: 'Reality', description: 'The mapper\'s map of every galaxy down to every particle. Any place can be simulated; each run that passes its check makes the next one harder, and when a level is too big fewer dots stand in for the rest. How far a place has got can go on the shared wiki. Needs Python 3.',
+    implementation: ['atlas/reality.py', 'models && skills/core/reality.ts', 'plugins/reality.ts', 'interface/route-plugins/reality.ts', 'interface/reality-page.ts'],
+    routes: ['GET /reality', 'GET /api/reality', 'GET /api/reality/places', 'POST /api/reality/run', 'POST /api/reality/share'],
+    needs: ENGINE, tests: [n('test/platform/reality.test.mjs')],
   },
   {
     id: 'databases', title: 'Databases', description: 'Tables of your own data that you and the AI both read and change: from chat, with SQL, or on a page, with CSV in and out and undo.',
@@ -360,6 +372,12 @@ export const FEATURES: Feature[] = [
     implementation: ['interface/platform/icon.ts', 'scripts/desktop-entry.mjs', 'scripts/desktop-launcher.mjs', 'scripts/release/package-linux.mjs', 'native/host/gtk.rs'],
     routes: [],
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/app-icon.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'desktop-icon', title: 'Icon on the desktop', description: 'NeuroClaw\'s icon on the wallpaper: a copy of its app menu entry in the desktop folder, whatever that folder is called in your language. Plain GNOME shows no desktop icons, so there NeuroClaw\'s own small GNOME extension draws it (double click opens the app). On by default; "Icon on the desktop" in the top bar icon\'s menu turns it off, and deleting the icon keeps it away. A file someone else made is never touched. NEUROCLAW_DESKTOP_ICON=0 turns it off.',
+    implementation: ['scripts/desktop-icon.mjs', 'scripts/desktop-entry.mjs', 'scripts/tray/gnome-extension.mjs', 'scripts/desktop-launcher.mjs'],
+    routes: [],
+    needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/desktop-icon.test.mjs')], onlyOn: ['linux'],
   },
   {
     id: 'menu-bar-icon', title: 'Menu bar icon', description: 'NeuroClaw\'s ring in the desktop\'s top bar while the app runs: click to open (or bring back) its own window, never a browser; the menu shows whether it is running, which model writes replies, autonomy and how many things it did by itself (a white dot on the icon), and has Quick ask (the popup, on the same engine), "Keep running here when the window closes", "Start at login" (on by default: an XDG autostart entry starts the icon with the window hidden when you sign in), "Line around the screen with Quick ask" (on by default: a silver line around the edge of the screen while the popup is open) and Quit. A StatusNotifierItem with a dbusmenu menu, spoken over D-Bus by its own small client (no libraries); plain GNOME, which has no tray, gets NeuroClaw\'s own small top bar extension. NEUROCLAW_TRAY=0 turns it off.',

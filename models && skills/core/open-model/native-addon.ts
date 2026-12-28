@@ -8,19 +8,24 @@
  *   whenever a source file is newer than it.
  * - No rustc, a failed build or a failed load: returns null, and the open
  *   model keeps using the WebAssembly kernel exactly as before.
- * - NEUROCLAW_NATIVE=off never loads it. NEUROCLAW_NATIVE_ADDON=<file> loads
+ * - NEUROCLAW_NATIVE=off, or native=off in NEUROCLAW_HARDWARE (../hardware-flags.ts), never loads it. NEUROCLAW_NATIVE_ADDON=<file> loads
  *   that file instead (a prebuilt copy).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { meshThreads, nativeOff } from "../hardware-flags.js";
 
 export interface NativeAddon {
   kind(): string;
+  /** The most threads the mesh's loops may use (native/hyper.rs); missing in addons built before it. */
+  setMeshThreads?(n: number): void;
   matmul(mem: Uint8Array, w: number, s: number, xq: number, xs: number, y: number, rows: number, cols: number, ntok: number, ystride: number): void;
   /** Fused gate+up+silu+quantize for rows i0..i1 (native/fused.rs); missing in addons built before it. */
   swigluQ8?(mem: Uint8Array, w: number, s: number, xq: number, xs: number, ffn: number, cols: number, ntok: number, aq: number, as: number, i0: number, i1: number): void;
+  /** out += the rows of an 8-bit matrix, each weighed by its number in g, for `count` sums at once (native/grad.rs); missing in addons built before it. */
+  addRows?(mem: Uint8Array, w: number, s: number, g: Float32Array, out: Float32Array, count: number): void;
 }
 
 let cached: NativeAddon | null | undefined;
@@ -82,8 +87,8 @@ export function buildNativeAddon(root: string): string {
 export function loadNativeAddon(): NativeAddon | null {
   if (cached !== undefined) return cached;
   cached = null;
-  const mode = (process.env.NEUROCLAW_NATIVE || "").toLowerCase();
-  if (mode === "off" || mode === "0" || mode === "false") { lastError = "turned off (NEUROCLAW_NATIVE=off)"; return null; }
+  const off = nativeOff();
+  if (off) { lastError = `turned off (${off})`; return null; }
   // The phone's bundle has no addons (and a read-only app folder).
   if (typeof process.dlopen !== "function") { lastError = "this runtime cannot load addons"; return null; }
   try {
@@ -117,6 +122,8 @@ function findBuildAndLoad(): NativeAddon | null {
     process.dlopen(holder as { exports: unknown } & NodeJS.Module, file);
     const addon = holder.exports as NativeAddon;
     if (typeof addon.matmul !== "function" || typeof addon.kind !== "function") throw new Error("missing exports");
+    const threads = meshThreads();
+    if (threads) addon.setMeshThreads?.(threads);
     lastError = "";
     return addon;
   } catch (e) {

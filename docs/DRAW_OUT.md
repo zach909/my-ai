@@ -5,6 +5,8 @@ context. 2026-12-27: "when inputs go to the network, I want them to be drawn bac
 that, and then send that what comes out into the network again later instead of doing that as a compaction."
 
 **Off by default.** `NEUROCLAW_DRAW_OUT=on` switches it on. Code: `models && skills/core/open-model/draw-out.ts`.
+It is about Kimi, so it does something only when Kimi is the one who answers (Settings > General > AI model, see
+`docs/OWN_NETWORK.md`). NeuroClaw's own network, the default, does not hold a chat this way.
 
 ## What happened before (and still does with it off)
 

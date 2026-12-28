@@ -48,6 +48,9 @@ export class ChatLockError extends Error {
   constructor(message: string, readonly status: 401 | 403 | 409 | 423 = 403) { super(message); }
 }
 
+/** Something a chat cannot do as it is now (merging with a hidden one, an empty name). The message says why. */
+export class ChatRuleError extends Error {}
+
 /** The one generic chat: everything a chat can be is a property of it, never a different kind of chat. */
 export interface ChatSummary {
   id: string;
@@ -63,12 +66,16 @@ export interface ChatSummary {
   group: { id: string; name: string } | null;
   /** How many people are in it, when somebody was added (people-chat.ts), or 0. Always 0 when locked. */
   people: number;
+  /** The chats that were merged into it. Always empty when locked. */
+  merged: Array<{ id: string; title: string }>;
+  /** Earlier ids of this chat, from before more was merged into it. */
+  was: string[];
 }
 
 export interface ChatThread {
   id: string;
   source: ChatSource;
-  /** First user message, truncated -- used as the thread's display title. */
+  /** The start of the first user message, until the AI or a person names the chat (`namedBy`). */
   title: string;
   messages: ChatMessage[];
   createdAt: number;
@@ -93,6 +100,19 @@ export interface ChatThread {
    * nothing of it is grouped or read as something its owner or the AI said (listThreads()).
    */
   people?: ChatPeople;
+  /** Who gave the chat its title. Absent: it is the start of the first message. A person's is never replaced by the AI's. */
+  namedBy?: "person" | "ai";
+  /** How many messages it had when the AI was last asked to name it (chat-tidy.ts). */
+  nameAskedAt?: number;
+  /**
+   * The chats merged into this one, each exactly as it was, so the merge can be taken apart. Their messages are also
+   * in `messages`, each marked with the chat it came from (`meta.mergedFrom`). Inside `sealed` when locked.
+   */
+  merged?: ChatThread[];
+  /** Ids this merged chat had before more was merged into it, so a page still showing one finds it (each merge makes a new id). */
+  was?: string[];
+  /** Taken out of a merge by its owner: the AI never merges it by itself again. */
+  keepApart?: boolean;
 }
 
 export interface ChatMatch {
@@ -107,8 +127,13 @@ const LOCKED_TITLE = "Locked chat";
 /** The chat lock code's check value. Not ".json": listThreads() reads every *.json here as a chat. */
 const LOCK_FILE = ".chat-lock";
 const CODE_MIN = 4;
+/** Which pairs of chats the AI said are not one chat, and how many messages they had then. Ids and numbers only. */
+const MERGE_ASKED_FILE = ".chat-merge-asked";
+const MERGE_ASKED_MAX = 5000;
+/** The most messages a chat keeps (cleanMessages), so also the most a merge may come to. */
+const MESSAGES_MAX = 5000;
 /** What a locked chat's sealed box holds. */
-interface SealedChat { title: string; messages: ChatMessage[]; icon?: string; people?: ChatPeople }
+interface SealedChat { title: string; messages: ChatMessage[]; icon?: string; people?: ChatPeople; merged?: ChatThread[] }
 /** scrypt cost: about 16 MB and a few tens of milliseconds a try, so guessing a short code is slow. */
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 /** After this many wrong codes in a row, every try waits LOCKOUT_MS. */
@@ -138,7 +163,7 @@ function unseal<T>(code: string, box: SealedBox): T {
 function cleanMessages(list: unknown): ChatMessage[] {
   if (!Array.isArray(list)) return [];
   const out: ChatMessage[] = [];
-  for (const m of list.slice(0, 5000)) {
+  for (const m of list.slice(0, MESSAGES_MAX)) {
     if (!m || typeof m !== "object") continue;
     const r = m as Record<string, unknown>;
     if ((r.role !== "user" && r.role !== "assistant") || typeof r.content !== "string") continue;
@@ -157,6 +182,9 @@ function titleFrom(messages: ChatMessage[]): string {
   const first = messages.find(m => m.role === "user") ?? messages.find(m => m.meta?.from);
   return first ? first.content.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) || "(untitled)" : "(untitled)";
 }
+
+/** The chats inside a merged one, by name. Empty for a locked chat that is not opened. */
+export const mergedNames = (t: Pick<ChatThread, "merged">): Array<{ id: string; title: string }> => (t.merged ?? []).map(m => ({ id: m.id, title: m.title }));
 
 function tokenize(text: string): string[] {
   return (text || "").toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 1);
@@ -305,6 +333,125 @@ export class ChatHistoryStore {
     return thread;
   }
 
+  /** Name a chat as its owner typed it. A locked chat needs the code, and keeps the name encrypted. */
+  renameChat(id: string, name: string, code?: string | null): ChatThread | null {
+    const title = name.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+    if (!title) throw new ChatRuleError("Type a name for the chat.");
+    const thread = this.loadThread(id);
+    if (!thread) return null;
+    thread.namedBy = "person";
+    if (thread.locked) {
+      this.checkLockCode(code);
+      const inside = unseal<SealedChat>(code as string, thread.sealed as SealedBox);
+      thread.sealed = seal(code as string, { ...inside, title });
+      this.write(thread);
+      return { ...thread, title };
+    }
+    thread.title = title;
+    this.write(thread);
+    return thread;
+  }
+
+  /**
+   * The AI's name for a chat that had `messages` messages when it was asked, or null when it gave none (it is then
+   * not asked again until the chat has grown). Returns whether the name was taken: never over a person's, and never
+   * on a chat that was locked, hidden or given people while the AI was writing. `updatedAt` stays as it was.
+   */
+  setAiName(id: string, name: string | null, messages: number): boolean {
+    const thread = this.loadThread(id);
+    if (!thread || thread.locked || thread.hidden || thread.people || thread.namedBy === "person") return false;
+    thread.nameAskedAt = messages;
+    if (name) { thread.title = name.slice(0, TITLE_MAX); thread.namedBy = "ai"; }
+    this.write(thread);
+    return name !== null;
+  }
+
+  /**
+   * Make one chat out of several, the oldest first. The originals go inside it untouched (`merged`), so unmergeChat()
+   * brings them back. Merging into a chat that is already merged adds to that one. The result always has a new id: a
+   * page still showing one of the old ones then writes that one again instead of writing over the merged chat.
+   */
+  mergeChats(ids: string[]): ChatThread {
+    const parts = [...new Set(ids)].map(id => this.loadThread(id));
+    if (parts.length < 2 || parts.some(t => !t)) throw new ChatRuleError("Merging needs two chats that are still here.");
+    const chats = (parts as ChatThread[]).sort((a, b) => a.createdAt - b.createdAt);
+    if (chats.some(t => t.locked)) throw new ChatLockError("Unlock a chat before merging it.", 423);
+    if (chats.some(t => t.hidden)) throw new ChatRuleError("Show a hidden chat again before merging it.");
+    if (chats.some(t => t.people)) throw new ChatRuleError("A chat with several people in it cannot be merged.");
+    if (chats.reduce((n, t) => n + t.messages.length, 0) > MESSAGES_MAX) throw new ChatRuleError(`Together they are over ${MESSAGES_MAX} messages, more than one chat holds.`);
+    const into = chats.find(t => t.merged);
+    const added = chats.filter(t => t !== into);
+    const from = (t: ChatThread): ChatMessage[] => t.messages.map(m => ({ ...m, meta: { ...m.meta, mergedFrom: t.id } }));
+    const named = chats.find(t => t.namedBy === "person");
+    const longest = chats.reduce((a, b) => (b.messages.length > a.messages.length ? b : a));
+    const one: ChatThread = {
+      id: randomUUID(),
+      source: "chat",
+      title: (named ?? into ?? longest).title,
+      messages: [...(into?.messages ?? []), ...added.flatMap(from)],
+      createdAt: chats[0].createdAt,
+      updatedAt: Math.max(...chats.map(t => t.updatedAt)),
+      merged: [...(into?.merged ?? []), ...added],
+    };
+    if (into) one.was = [...(into.was ?? []), into.id];
+    if (named) one.namedBy = "person";
+    if (chats.some(t => t.pinned)) one.pinned = true;
+    const icon = chats.find(t => t.icon)?.icon;
+    if (icon) one.icon = icon;
+    // Written before the originals go: stopped in between, both are there and nothing is lost.
+    this.write(one);
+    for (const t of chats) this.deleteThread(t.id);
+    this.organizer.assign(one);
+    return one;
+  }
+
+  /**
+   * Take a merged chat apart: every original comes back as it was. What was written after the merge stays behind in
+   * the chat itself; with nothing written since, the chat goes. Returns the ids that are there now, newest chat first.
+   */
+  unmergeChat(id: string): string[] | null {
+    const thread = this.loadThread(id);
+    if (!thread) return null;
+    if (thread.locked) throw new ChatLockError("Unlock this chat before taking it apart.", 423);
+    if (!thread.merged?.length) throw new ChatRuleError("That chat was not merged.");
+    const back = thread.merged.map((t): ChatThread => ({ ...t, keepApart: true, ...(thread.hidden ? { hidden: true } : {}) }));
+    for (const t of back) {
+      // A page that still had the original open may have written it again: that copy is newer.
+      if (this.loadThread(t.id)) continue;
+      this.write(t);
+      if (!t.hidden) this.organizer.assign(t);
+    }
+    const ids = back.sort((a, b) => b.updatedAt - a.updatedAt).map(t => t.id);
+    const since = thread.messages.filter(m => !m.meta?.mergedFrom);
+    this.organizer.removeThread(id);
+    if (!since.length) { this.deleteThread(id); return ids; }
+    const rest: ChatThread = { ...thread, messages: since, keepApart: true };
+    delete rest.merged;
+    delete rest.was;
+    if (rest.namedBy !== "person") { rest.title = titleFrom(since); delete rest.namedBy; delete rest.nameAskedAt; }
+    this.write(rest);
+    if (!rest.hidden && !rest.people) this.organizer.assign(rest);
+    return [id, ...ids];
+  }
+
+  private mergeAskedList(): Record<string, number> {
+    try { return JSON.parse(readFileSync(join(this.rootDir, MERGE_ASKED_FILE), "utf8")) as Record<string, number>; } catch { return {}; }
+  }
+
+  /** Whether the AI already said these two are not one chat. Asked again once they are twice as long together. */
+  mergeAsked(a: ChatThread, b: ChatThread): boolean {
+    const then = this.mergeAskedList()[[a.id, b.id].sort().join(" ")];
+    return then !== undefined && a.messages.length + b.messages.length < then * 2;
+  }
+
+  noteMergeAsked(a: ChatThread, b: ChatThread): void {
+    const key = [a.id, b.id].sort().join(" ");
+    const { [key]: _old, ...rest } = this.mergeAskedList();
+    const kept = Object.entries(rest).slice(-(MERGE_ASKED_MAX - 1));
+    this.ensureDir();
+    writeFileSync(join(this.rootDir, MERGE_ASKED_FILE), JSON.stringify(Object.fromEntries([...kept, [key, a.messages.length + b.messages.length]])), "utf8");
+  }
+
   /**
    * Append a message, creating a new thread if `threadId` is omitted or
    * unknown. Returns the updated thread. Every save automatically files the
@@ -401,6 +548,7 @@ export class ChatHistoryStore {
           icon: t.locked ? null : t.icon ?? null,
           group: g ? { id: g.id, name: g.title ?? g.name } : null,
           people: t.people?.people.length ?? 0,
+          merged: mergedNames(t), was: t.was ?? [],
         };
       });
   }
@@ -413,7 +561,7 @@ export class ChatHistoryStore {
     this.checkLockCode(code);
     const inside = unseal<SealedChat>(code as string, thread.sealed as SealedBox);
     const { sealed: _sealed, ...rest } = thread;
-    return { ...rest, title: inside.title, messages: inside.messages, ...(inside.icon ? { icon: inside.icon } : {}), ...(inside.people ? { people: inside.people } : {}) };
+    return { ...rest, title: inside.title, messages: inside.messages, ...(inside.icon ? { icon: inside.icon } : {}), ...(inside.people ? { people: inside.people } : {}), ...(inside.merged ? { merged: inside.merged } : {}) };
   }
 
   /**
@@ -429,12 +577,12 @@ export class ChatHistoryStore {
     const existing = this.loadThread(id);
     if (existing?.locked) {
       this.checkLockCode(code);
-      const title = titleFrom(messages);
-      const { icon, people: kept } = unseal<SealedChat>(code as string, existing.sealed as SealedBox);
+      const { title: named, icon, people: kept, merged } = unseal<SealedChat>(code as string, existing.sealed as SealedBox);
+      const title = existing.namedBy ? named : titleFrom(messages);
       const people = peopleOr(kept);
-      const thread: ChatThread = { ...existing, title: LOCKED_TITLE, messages: [], updatedAt: now, sealed: seal(code as string, { title, messages, icon, people }) };
+      const thread: ChatThread = { ...existing, title: LOCKED_TITLE, messages: [], updatedAt: now, sealed: seal(code as string, { title, messages, icon, people, merged }) };
       this.write(thread);
-      return { ...thread, title, messages, people };
+      return { ...thread, title, messages, people, merged };
     }
     const thread: ChatThread = existing
       ? { ...existing, messages, title: existing.title && existing.title !== "(untitled)" ? existing.title : titleFrom(messages), updatedAt: now }
@@ -454,9 +602,10 @@ export class ChatHistoryStore {
     if (!this.hasLockCode()) this.setLockCode(code);
     this.checkLockCode(code);
     if (thread.locked) return thread;
-    const locked: ChatThread = { ...thread, title: LOCKED_TITLE, messages: [], locked: true, sealed: seal(code, { title: thread.title, messages: thread.messages, icon: thread.icon, people: thread.people }) };
+    const locked: ChatThread = { ...thread, title: LOCKED_TITLE, messages: [], locked: true, sealed: seal(code, { title: thread.title, messages: thread.messages, icon: thread.icon, people: thread.people, merged: thread.merged }) };
     delete locked.icon;
     delete locked.people;
+    delete locked.merged;
     this.write(locked);
     this.organizer.removeThread(id);
     return locked;

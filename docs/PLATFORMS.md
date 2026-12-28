@@ -65,6 +65,7 @@ and the permissions each OS prompts for.
 | Chat history | yes | yes | yes | yes | yes | yes |
 | Split one chat between several agents | yes | yes | yes | yes | yes | yes |
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
+| Chats that name and merge themselves | yes | yes | yes | yes | yes | yes |
 | Several people in one chat | yes | yes | yes | yes | yes | yes |
 | Memory | yes | yes | yes | yes | yes | yes |
 | Memory topics | yes | yes | yes | yes | yes | yes |
@@ -80,6 +81,7 @@ and the permissions each OS prompts for.
 | Store | yes | yes | yes | yes | yes | yes |
 | Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
+| Reality | yes | yes | yes | yes | yes | yes |
 | Databases | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
@@ -96,6 +98,7 @@ and the permissions each OS prompts for.
 | Phone apps | no | no | no | no | yes | yes |
 | Desktop app (launcher and installers) | yes | yes | yes | no | no | no |
 | App icon and app menu entry | no | yes | no | no | no | no |
+| Icon on the desktop | no | yes | no | no | no | no |
 | Menu bar icon | no | partly | no | no | no | no |
 | AI OS mode (start with the computer) | partly | partly | partly | no | no | no |
 | Default digital assistant (Android) | no | no | no | no | partly | no |

@@ -3,14 +3,19 @@
  * loop has its own seed (run1, run2 ...) and its own cursor; they take turns, one command each, and the file is written
  * once, when all have ended.
  *
- * Offered only with NEUROCLAW_COMMAND_LOOPS=on and Kimi loaded. Reading and writing the file ask the same permissions as
- * read_file and edit_file, and undo puts the file back. Node built-ins and this repository only.
+ * Offered to Kimi only with NEUROCLAW_COMMAND_LOOPS=on. Without Kimi a message like "In list.txt: delete the milk line; add
+ * salt" goes to it straight away, one loop for each job, and NeuroClaw's own network answers in the loops
+ * (core/loop-net.ts). Reading and writing the file ask the same permissions as read_file and edit_file, and undo puts the
+ * file back. Node built-ins and this repository only.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { sharedBunCommands } from '../../models && skills/core/bun-commands.js';
 import { CommandLoop, CommandLoops, SharedDocument, withSeed, type LoopBrain, type LoopEnd } from '../../models && skills/core/command-loop.js';
-import { guarded, MAX_READ_BYTES, resolvePath, targetOf, ToolError, type AgentTool } from './agent-tools.js';
+import { LoopNet, ownBrain, OWN_NET } from '../../models && skills/core/loop-net.js';
+import { codeRoot } from '../platform/app-paths.js';
+import { guarded, MAX_READ_BYTES, resolvePath, targetOf, ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
 
 /** Most loops in one document: each step of each reads the document again. */
 export const MAX_LOOPS = 6;
@@ -64,4 +69,26 @@ export function loopTools(brain: () => LoopBrain): AgentTool[] {
       return `${report}\n${wrote}`;
     },
   }];
+}
+
+/** "In notes/list.txt: delete the milk line; add salt" as the file and its jobs, one on a line or parted by ";". Null for anything else. */
+export function fileJobs(message: string): { path: string; jobs: string[] } | null {
+  const m = /^\s*in\s+(?:the\s+file\s+)?(?:"([^"\n]+)"|([^\s:"]*\.\w{1,12}))\s*:\s*(\S[\s\S]*)$/i.exec(message);
+  if (!m) return null;
+  // A ";" inside quotes belongs to the words.
+  const jobs = (m[3].match(/(?:"[^"\n]*"|[^;\n])+/g) ?? []).map(j => j.trim()).filter(Boolean);
+  return jobs.length ? { path: m[1] ?? m[2], jobs } : null;
+}
+
+let own: LoopNet | null | undefined;
+/** NeuroClaw's own network for loops, read once. Null when its file is not there. */
+function ownNet(): LoopNet | null {
+  if (own === undefined) { const f = path.join(codeRoot(), OWN_NET); own = existsSync(f) ? LoopNet.fromText(readFileSync(f, 'utf8')) : null; }
+  return own;
+}
+
+/** Does the jobs of such a message on NeuroClaw's own network; null when it is not one or the network is not taught. */
+export async function ownFileJobs(message: string, ctx: ToolContext): Promise<string | null> {
+  const asked = fileJobs(message), net = asked && ownNet();
+  return asked && net ? loopTools(() => ownBrain(net))[0].run(asked, ctx) : null;
 }

@@ -110,10 +110,23 @@ export class Page {
   }
   /** A real pointer click at the centre of the element, so a covered or off-screen control fails the way it would for a person. */
   async click(selector) {
-    const box = await this.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2, w:r.width, h:r.height}; })()`);
-    if (!box) throw new Error(`no element for ${selector}`);
-    const hit = await this.eval(`(() => { const e = document.elementFromPoint(${box.x}, ${box.y}); const t = document.querySelector(${JSON.stringify(selector)}); return !!e && (e === t || t.contains(e) || e.contains(t)); })()`);
-    if (!hit) throw new Error(`${selector} is covered or off-screen at (${Math.round(box.x)}, ${Math.round(box.y)})`);
+    // Parts of a page that arrive a moment later (the chat page's lower rows) move what is above them. Measure and look
+    // in one go, and click only once it has stayed in one place; one that is really covered still fails.
+    const look = () => this.eval(`(() => { const t = document.querySelector(${JSON.stringify(selector)}); if (!t) return null; t.scrollIntoView({block:'center'}); const r = t.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; const e = document.elementFromPoint(x, y); return {x, y, w: r.width, h: r.height, hit: !!e && (e === t || t.contains(e) || e.contains(t))}; })()`);
+    const end = Date.now() + 2000;
+    let box = await look();
+    for (;;) {
+      if (!box) throw new Error(`no element for ${selector}`);
+      await sleep(50);
+      const now = await look();
+      const still = now && now.x === box.x && now.y === box.y;
+      box = now;
+      if (still && box.hit) break;
+      if (Date.now() > end) {
+        if (box?.hit) break; // something that never stops moving is still there to click
+        throw new Error(`${selector} is covered or off-screen at (${Math.round(box?.x)}, ${Math.round(box?.y)})`);
+      }
+    }
     for (const type of ['mousePressed', 'mouseReleased']) {
       await this.s.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
     }
