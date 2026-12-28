@@ -1206,6 +1206,19 @@ function addBrainPlugins(chain, llm) {
                     .catch(() => undefined);
             },
         },
+        {
+            id: "brain.draw-out", name: "Draw the old part of the chat back out", order: 175, phase: "after",
+            description: "When a long chat gets costly to keep, the open model writes out what it holds of the old part, and that goes in instead of it from the next message on (core/open-model/draw-out.ts). In the background; it stops the moment the person writes. Off unless NEUROCLAW_DRAW_OUT=on.",
+            run(turn) {
+                const folders = currentTurn();
+                if (turn.answeredBy !== "brain.open-model" || !folders || zipLoopOn() || !personWaiting() || currentAi() !== null)
+                    return;
+                const loop = sharedBunLoop();
+                void openBrain().drawOut?.(turn.state.openReply, { stale: () => loop.isStale(folders) })
+                    .then((r) => { if (r) console.log(`[draw-out] ${r.covers} old turns: ${r.before} pieces -> ${r.after}, in ${Math.round(r.ms / 1000)} s`); })
+                    .catch(() => undefined);
+            },
+        },
     ];
     for (const p of plugins)
         chain.add(p);

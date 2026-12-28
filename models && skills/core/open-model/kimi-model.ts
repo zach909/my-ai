@@ -411,19 +411,34 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
 
   /** How many pieces of conversation are held now (changes when anything else is read). */
   get heldPieces(): number { return this.cached.length; }
+  /** How many pieces of `prompt` would have to be read: all but the beginning that is held already. */
+  toRead(prompt: number[]): number {
+    const from = this.memory?.ids.length ?? 0;
+    let same = 0;
+    while (same < prompt.length && this.cached[from + same] === prompt[same]) same++;
+    return prompt.length - same;
+  }
 
   /**
-   * A short look ahead: what the person says next, read on from the conversation as it is held right after a reply, so
-   * it costs only its own few pieces. Null when there is no room. The conversation is put back as it was afterwards:
+   * A short look ahead: what the person says next, read on from the conversation as it is held right after a reply.
+   * Null when there is no room.
+   */
+  lookAhead(o: SampleOptions = {}): GenerateResult | null {
+    const mark = (m: string) => this.pieces.idOf(m);
+    return this.readOn([mark("<|im_end|>"), mark("<|im_user|>"), ...(o.gated?.only ? this.pieces.encodeBytes("user") : this.pieces.encode("user")), mark("<|im_middle|>")], o);
+  }
+
+  /**
+   * Reads `next` on from the conversation as it is held and writes what follows, so it costs only its own few pieces.
+   * Null when nothing is held or there is no room. The conversation is put back as it was afterwards:
    * KDA layers keep one running state, and without this the next message would find a state that has heard more than
    * was said, and the whole chat would be read again. (MLA layers keep a row per piece; rows past the end are not used.)
    */
-  lookAhead(o: SampleOptions = {}): GenerateResult | null {
-    const mark = (m: string) => this.pieces.idOf(m), cached = this.cached.slice();
-    const next = [...cached.slice(this.memory?.ids.length ?? 0), mark("<|im_end|>"), mark("<|im_user|>"), ...(o.gated?.only ? this.pieces.encodeBytes("user") : this.pieces.encode("user")), mark("<|im_middle|>")];
-    if (!cached.length || next.some((id) => id < 0) || cached.length + 8 + (o.maxTokens ?? 512) > this.maxContext) return null;
+  readOn(next: number[], o: SampleOptions = {}): GenerateResult | null {
+    const cached = this.cached.slice();
+    if (!cached.length || next.some((id) => id < 0) || cached.length + next.length + 4 + (o.maxTokens ?? 512) > this.maxContext) return null;
     const kda = this.layers.map((L) => (L.attn.kind === "kda" ? { state: L.attn.state.slice(), convHist: L.attn.convHist.slice() } : null));
-    try { return this.generate(next, o); }
+    try { return this.generate([...cached.slice(this.memory?.ids.length ?? 0), ...next], o); }
     finally {
       this.cached = cached;
       this.layers.forEach((L, i) => { if (L.attn.kind === "kda") { L.attn.state.set(kda[i]!.state); L.attn.convHist.set(kda[i]!.convHist); } });

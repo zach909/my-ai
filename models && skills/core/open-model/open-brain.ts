@@ -46,6 +46,7 @@ import { Worker } from "node:worker_threads";
 import { isModelFolder } from "./text-weights.js";
 import type { ChatTurn, ToolCall } from "./chat-format.js";
 import { SAY } from "./command-io.js";
+import { drawOutOn } from "./draw-out.js";
 import { CODE_FILE, currentTurn } from "../bun-loop.js";
 import { sharedBunCommands } from "../bun-commands.js";
 import type { LoopBrain, LoopView } from "../command-loop.js";
@@ -637,6 +638,20 @@ export class OpenBrain {
   }
 
   /**
+   * The old part of the conversation just answered, drawn back out of the model that holds it (draw-out.ts,
+   * NEUROCLAW_DRAW_OUT=on): from the next message on, what came out goes in instead of it. Background work, like the
+   * guess above: over the moment a person writes. Null when it was not cheaper, was stopped, or the conversation is not
+   * held any more.
+   */
+  async drawOut(reply: string, o: { stale?: () => boolean } = {}): Promise<{ covers: number; before: number; after: number; text: string; ms: number } | null> {
+    if (!this.ready || !drawOutOn()) return null;
+    const run = () => (o.stale?.() ? Promise.resolve(null)
+      : this.call<{ covers: number; before: number; after: number; text: string; ms: number; stoppedBy: string } | null>({ type: "draw-out", reply }));
+    const r = await this.enqueue(run, { stops: true, background: true, once: true, follows: true });
+    return r && r.stoppedBy !== "stopped" ? r : null;
+  }
+
+  /**
    * Change the time limit of the person's reply being written now (pace.ts): due at `at` (ms since 1970), or null
    * for none. The AI shrinks or grows at its next piece. False when no reply of a person is being written.
    */
@@ -1014,9 +1029,10 @@ export async function resetOpenBrain(): Promise<void> {
 
 /**
  * Turn the app's chat history strings ("user: ...", "assistant: ...") back
- * into turns, dropping the lines the app adds under its own replies.
+ * into turns, dropping the lines the app adds under its own replies. The newest 12, or with draw-out.ts on all of them:
+ * there the old ones are drawn out instead of forgotten.
  */
-export function turnsFromHistory(history: string[] | undefined, limit = 12): ChatTurn[] {
+export function turnsFromHistory(history: string[] | undefined, limit = drawOutOn() ? 400 : 12): ChatTurn[] {
   const turns: ChatTurn[] = [];
   for (const h of (history ?? []).slice(-limit)) {
     const m = /^(user|human|you|assistant|ai|bot|neuroclaw)\s*:\s*([\s\S]*)$/i.exec(String(h));
