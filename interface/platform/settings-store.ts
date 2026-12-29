@@ -62,6 +62,8 @@ export interface AppSettings {
   };
   updates: {
     channel: 'stable' | 'beta';
+    /** A git checkout on main updates itself: prepared in the background, in at the next start (scripts/self-update.mjs). */
+    automatic: boolean;
     /** Check for a newer release on its own when Settings opens. Off by default: it contacts the update address. */
     checkAutomatically: boolean;
     /** Where release-manifest.json is published. Empty means never check. */
@@ -75,7 +77,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   model: { brain: 'own', store: 'auto' },
   hardware: { cpu: 'auto', gpu: 'auto', ram: 'auto', native: 'auto' },
   sources: { show: true, focus: true },
-  updates: { channel: 'stable', checkAutomatically: false, manifestUrl: 'https://github.com/zach909/my-ai/releases/latest/download/release-manifest.json' },
+  updates: { automatic: true, channel: 'stable', checkAutomatically: false, manifestUrl: 'https://github.com/zach909/my-ai/releases/latest/download/release-manifest.json' },
 };
 
 /** What each field is, for the settings page and for the effects test. */
@@ -93,6 +95,7 @@ export const SETTINGS_FIELDS = [
   { path: 'hardware.native', type: 'enum', values: ['auto', 'off'], label: 'Fast CPU code', help: 'The Rust code made for this CPU. Off uses the slower general code, with the same answers.', effect: 'models && skills/core/hardware-flags.ts: nativeOff' },
   { path: 'sources.show', type: 'boolean', label: 'Show sources', help: 'The AI backs what it says with links to the pages, files or pictures it used.', effect: 'interface/chat-page.ts HTML_TEMPLATE: asks for and draws [[source: ...]] chips' },
   { path: 'sources.focus', type: 'boolean', label: 'Open sources at the passage', help: 'A source link opens on the sentence that proves the point, highlighted, or crops a picture to the part that matters.', effect: 'interface/sources.ts: chip address (/source viewer)' },
+  { path: 'updates.automatic', type: 'boolean', label: 'Update by itself', help: 'Gets a new version ready while NeuroClaw is open and starts it the next time you open NeuroClaw. If it does not start, the version before comes back.', effect: 'scripts/self-update.mjs: selfUpdateOn' },
   { path: 'updates.channel', type: 'enum', values: ['stable', 'beta'], label: 'Update channel', help: 'Stable only offers finished releases.', effect: 'interface/platform/update.ts' },
   { path: 'updates.checkAutomatically', type: 'boolean', label: 'Check for updates when Settings opens', help: 'Contacts the update address below. Nothing is downloaded or installed.', effect: 'interface/platform/settings-page.ts' },
   { path: 'updates.manifestUrl', type: 'url', label: 'Update address', help: 'Where the release manifest is published. Must be https (or local http). Empty turns update checks off.', effect: 'interface/platform/update.ts' },
