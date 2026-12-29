@@ -91,6 +91,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/runtime-commands.test.mjs')],
   },
   {
+    id: 'code-tools', title: 'Code tools for the AI', description: 'Five tools for working on code: find a function and show just it, see where a name is used, replace one function by its name, rename something in every file that uses it (one question, one undo), look for mistakes without running the code, and run the project\'s tests and say which failed. Changing files and running tests ask first. Off by default: NEUROCLAW_CODE_TOOLS=on, with NEUROCLAW_AGENT_TOOLS=1.',
+    implementation: ['interface/workbench/code-tools.ts', 'interface/workbench/code-lookup.ts', 'interface/workbench/diagnostics.ts', 'docs/AGENT_TOOLS.md'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/code-tools.test.mjs')],
+  },
+  {
     id: 'command-loops', title: 'Command loops with a seed', description: 'Every command has a neuron of its own and a loop goes from one to the next: at each it asks yes or no, the first yes runs that command, and the loop goes on from there. Each loop has a seed (run1, run2 for run-command loops, zip1, zip2 for zip loops) in front of everything it hears and writes, and a cursor of its own, so several loops can work in one text file at once, taking turns. Fourteen document commands: up, down, left, right, top, bottom, find, write, write above, type, replace, delete, say, done. On the mesh every one of them and every built-in agent command has a neuron too (wired, not taught). Off by default: NEUROCLAW_COMMAND_LOOPS=on.',
     implementation: ['models && skills/core/command-loop.ts', 'models && skills/core/open-model/loop-neurons.ts', 'models && skills/core/open-model/loop-neurons-data.ts', 'interface/workbench/loop-tools.ts', 'plugins/command-neurons.ts', 'docs/COMMAND_LOOPS.md'],
     routes: [],

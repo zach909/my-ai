@@ -2,7 +2,7 @@
  * Live diagnostics: after the agent edits a file, find what is wrong with it and hand that straight back.
  *
  * Two sources, both optional and both safe to be missing:
- *   built-in checks    JSON syntax; `node --check` for JavaScript; Python's own compiler for .py (nothing is written to disk);
+ *   built-in checks    JSON syntax; Bun's parser (or `node --check`) for JavaScript; Python's own compiler for .py (nothing is written to disk);
  *                      the project's own `tsc` for TypeScript when the project has one installed
  *   language servers   any server the owner lists in `lsp.json`, spoken to over stdio with the Language Server Protocol
  *                      (`{ "servers": { "go": { "command": ["gopls"], "extensions": [".go"] } } }`)
@@ -28,7 +28,14 @@ const cleanEnv = (): NodeJS.ProcessEnv => { const e: NodeJS.ProcessEnv = {}; for
 
 const PY_CHECK = 'import sys\ntry:\n compile(open(sys.argv[1],encoding="utf-8").read(), sys.argv[1], "exec")\nexcept SyntaxError as e:\n print("%s:%s:%s" % (e.lineno or 1, e.offset or 1, e.msg)); sys.exit(1)';
 
-export async function builtinDiagnostics(root: string, file: string, timeoutMs = 20_000): Promise<Diagnostic[]> {
+interface BunParser { Transpiler: new (o: { loader: string; macro: boolean }) => { transformSync(code: string): string } }
+const LOADERS: Record<string, string> = { '.js': 'jsx', '.mjs': 'jsx', '.cjs': 'jsx', '.jsx': 'jsx', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx' };
+
+/**
+ * The mistakes in one file's syntax, found without running it. Null: nothing here can read this kind of file.
+ * In Bun its own parser reads the code. `bun --check file.js` must never be used for this: unlike `node --check`, it runs the file.
+ */
+export async function syntaxDiagnostics(root: string, file: string, timeoutMs = 20_000): Promise<Diagnostic[] | null> {
   const abs = confine(root, file);
   if (!abs || !existsSync(abs)) return [];
   const rel = relPosix(root, abs);
@@ -42,7 +49,15 @@ export async function builtinDiagnostics(root: string, file: string, timeoutMs =
       return [d(line, col, (e as Error).message, 'json')];
     }
   }
-  if (['.js', '.mjs', '.cjs'].includes(ext)) {
+  const bun = (globalThis as { Bun?: BunParser }).Bun;
+  if (bun && LOADERS[ext]) {
+    try { new bun.Transpiler({ loader: LOADERS[ext], macro: false }).transformSync(readFileSync(abs, 'utf8')); return []; } catch (e) {
+      type Said = { message?: string; position?: { line?: number; column?: number } | null };
+      const list = ((e as { errors?: Said[] }).errors?.length ? (e as { errors: Said[] }).errors : [e as Said]).slice(0, 20);
+      return list.map(x => d(x.position?.line || 1, x.position?.column || 1, `SyntaxError: ${x.message ?? 'cannot be read'}`, 'bun'));
+    }
+  }
+  if (['.js', '.mjs', '.cjs'].includes(ext) && !process.versions.bun) {
     const r = await execLimited(process.execPath, ['--check', abs], { cwd: root, env: cleanEnv(), timeoutMs });
     if (r.code === 0) return [];
     const m = /:(\d+)\n[^]*?\n([A-Za-z]*Error: .*)/.exec(r.stderr);
@@ -54,18 +69,32 @@ export async function builtinDiagnostics(root: string, file: string, timeoutMs =
     const m = /^(\d+):(\d+):(.*)$/m.exec(r.stdout);
     return m ? [d(Number(m[1]), Number(m[2]), m[3].trim(), 'python')] : [];
   }
-  if (ext === '.ts' || ext === '.tsx') {
-    const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
-    const cfg = ['tsconfig.json', 'tsconfig.backend.json'].find(c => existsSync(path.join(root, c)));
-    if (!existsSync(tsc) || !cfg) return [];
-    const r = await execLimited(process.execPath, [tsc, '--noEmit', '-p', cfg, '--pretty', 'false'], { cwd: root, env: cleanEnv(), timeoutMs: Math.max(timeoutMs, 60_000) });
-    const out: Diagnostic[] = [];
-    for (const m of r.stdout.matchAll(/^(.+?)\((\d+),(\d+)\): (error|warning) (TS\d+): (.*)$/gm)) {
-      if (path.resolve(root, m[1]) === abs) out.push(d(Number(m[2]), Number(m[3]), `${m[5]} ${m[6]}`, 'tsc', m[4] as Severity));
-    }
-    return out;
-  }
-  return [];
+  return null;
+}
+
+/** The project's own type check, when it has TypeScript installed and a tsconfig. */
+export function typeCheckOf(root: string): { tsc: string; config: string; command: string } | null {
+  const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+  const config = ['tsconfig.json', 'tsconfig.backend.json'].find(c => existsSync(path.join(root, c)));
+  return existsSync(tsc) && config ? { tsc, config, command: `tsc --noEmit -p ${config}` } : null;
+}
+
+/** Every mistake the project's type check finds, in one run. `failed` says why there is no answer. */
+export async function projectTypes(root: string, timeoutMs = 60_000): Promise<{ list: Diagnostic[]; failed?: string } | null> {
+  const check = typeCheckOf(root);
+  if (!check) return null;
+  const r = await execLimited(process.execPath, [check.tsc, '--noEmit', '-p', check.config, '--pretty', 'false'], { cwd: root, env: cleanEnv(), timeoutMs });
+  const list = [...r.stdout.matchAll(/^(.+?)\((\d+),(\d+)\): (error|warning) (TS\d+): (.*)$/gm)].map((m): Diagnostic => ({ file: relPosix(root, path.resolve(root, m[1])), line: Number(m[2]), column: Number(m[3]), severity: m[4] as Severity, message: `${m[5]} ${m[6]}`.slice(0, 400), source: 'tsc' }));
+  if (r.timedOut) return { list, failed: `stopped after ${Math.round(timeoutMs / 1000)} s` };
+  return r.code !== 0 && !list.length ? { list, failed: (r.stdout || r.stderr).trim().slice(0, 400) || `exit code ${r.code}` } : { list };
+}
+
+export async function builtinDiagnostics(root: string, file: string, timeoutMs = 20_000, types: () => ReturnType<typeof projectTypes> = () => projectTypes(root, Math.max(timeoutMs, 60_000))): Promise<Diagnostic[]> {
+  const syntax = await syntaxDiagnostics(root, file, timeoutMs) ?? [];
+  const abs = confine(root, file);
+  if (syntax.length || !abs || !existsSync(abs) || !/\.tsx?$/i.test(abs)) return syntax;
+  const rel = relPosix(root, abs);
+  return (await types())?.list.filter(d => d.file === rel) ?? [];
 }
 
 // ── Language servers ──
@@ -134,11 +163,11 @@ export class DiagnosticsService {
   }
 
   /** Diagnostics for one file from every source that applies. Never throws. */
-  async diagnose(file: string, opts: { timeoutMs?: number } = {}): Promise<Diagnostic[]> {
+  async diagnose(file: string, opts: { timeoutMs?: number; types?: () => ReturnType<typeof projectTypes> } = {}): Promise<Diagnostic[]> {
     const abs = confine(this.opts.root, file);
     if (!abs) return [];
     const out: Diagnostic[] = [];
-    try { out.push(...await builtinDiagnostics(this.opts.root, file, opts.timeoutMs)); } catch (e) { this.notes.push(`Built-in check failed: ${(e as Error).message}`); }
+    try { out.push(...await builtinDiagnostics(this.opts.root, file, opts.timeoutMs, opts.types)); } catch (e) { this.notes.push(`Built-in check failed: ${(e as Error).message}`); }
     const ext = path.extname(abs).toLowerCase();
     for (const [name, def] of Object.entries(this.servers())) {
       if (!Array.isArray(def.command) || !def.command.length || !def.extensions?.map(e => e.toLowerCase()).includes(ext)) continue;
@@ -148,6 +177,14 @@ export class DiagnosticsService {
         out.push(...await s.check(abs, readFileSync(abs, 'utf8'), opts.timeoutMs ?? 4000));
       } catch (e) { this.notes.push(`Language server ${name}: ${(e as Error).message}`); this.sessions.get(name)?.close(); this.sessions.delete(name); }
     }
+    return out;
+  }
+
+  /** The same for several files changed together, with one type check for all of them. */
+  async diagnoseAll(files: string[]): Promise<Diagnostic[]> {
+    let types: ReturnType<typeof projectTypes> | undefined;
+    const out: Diagnostic[] = [];
+    for (const f of files) out.push(...await this.diagnose(f, files.length > 1 ? { types: () => (types ??= projectTypes(this.opts.root)) } : {}));
     return out;
   }
 
