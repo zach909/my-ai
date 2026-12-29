@@ -29,6 +29,7 @@ import { selfImprovementRoutes } from './self-improvement.js';
 import { healthRoutes } from './health.js';
 import { chatRoutes } from './chat.js';
 import { autonomyRoutes } from './autonomy.js';
+import { automationsRoutes } from './automations.js';
 import { wakeHooksRoutes } from './wake-hooks.js';
 import { aiExtensionsRoutes } from './ai-extensions.js';
 import { selfLearnRoutes } from './self-learn.js';
@@ -95,6 +96,7 @@ export const routePlugins: ServerPlugin[] = [
   chatRoutes,
   autonomyRoutes,
   wakeHooksRoutes,
+  automationsRoutes,
   aiExtensionsRoutes,
   selfLearnRoutes,
   passwordsRoutes,

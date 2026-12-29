@@ -29,6 +29,8 @@
  *                      TaskDone ...                                          [event, matcher?: tool names, contains?]
  *            message   the owner says a word or phrase in chat               [contains]
  *
+ * A hook can also run a TypeScript automation instead of waking the AI (automations.ts).
+ *
  * Safety:
  *   - Off switch: NEUROCLAW_WAKE_HOOKS=0. The kill switch (autonomy.ts) stops every wake.
  *   - A hook the owner made is their standing ask: its task starts unless it would send, buy, delete or install, which
@@ -82,7 +84,10 @@ export interface WakeHook {
   /** poll kinds: what it saw last time, and when it looked. */
   seen?: string;
   polled?: number;
+  /** Runs this TypeScript automation (automations.ts) instead of waking the AI. */
+  automation?: AutomationRef;
 }
+export interface AutomationRef { name: string; sha: string; minutes: number }
 
 export const MAX_HOOKS = 100;
 export const MAX_AGENT_HOOKS = 20;
@@ -338,6 +343,8 @@ export interface WakeHubOptions {
   autonomy?: () => AutonomyDeps;
   /** Wake the AI for this task now (the autonomy loop's wake). */
   wake(task: AgendaTask): void | Promise<unknown>;
+  /** Start the hook's automation: why it did not start, or null. `done` is called once, when the run is over. */
+  automation?(hook: WakeHook, why: string, detail: string, done: () => void): string | null;
   /** The Wake lifecycle event (hooks.json "Wake"). */
   onWake?(hook: WakeHook, task: AgendaTask, why: string): void;
   now?(): number;
@@ -408,6 +415,23 @@ export class WakeHub {
     return h;
   }
 
+  /** Set (or replace) the trigger of a TypeScript automation. The owner turned it on, so it is an owner's hook. */
+  setAutomation(ref: AutomationRef, when: Record<string, unknown>, title: string): WakeHook {
+    const all = this.list();
+    const old = all.find(h => h.automation?.name === ref.name);
+    if (!old && all.length >= MAX_HOOKS) throw new Error(`At most ${MAX_HOOKS} wake hooks; remove one first.`);
+    // No cooldown unless it asks for one: a second file that lands in the folder must not be missed.
+    const h = makeWakeHook({ kind: when.kind, spec: when, name: title, prompt: `Run the automation ${ref.name}`, cooldown_s: when.cooldown_s ?? 0, per_day: when.per_day ?? 1440 }, 'owner', this.now());
+    h.id = `run-${ref.name}`;
+    h.automation = ref;
+    if (h.token && old?.token) h.token = old.token;
+    if (old) { h.fires = old.fires; h.last = old.last; h.day = old.day; h.today = old.today; }
+    this.save([...all.filter(x => x !== old && x.id !== h.id), h]);
+    this.deps().log.add('hook-added', `${h.kind}: automation ${ref.name}`, { id: h.id, from: 'owner' });
+    this.arm();
+    return h;
+  }
+
   /** The AI may only remove what it made; the owner removes anything. */
   remove(id: string, by: 'owner' | 'agent'): boolean {
     const all = this.list();
@@ -458,6 +482,7 @@ export class WakeHub {
     if (h.last && now - Date.parse(h.last) < h.cooldown_s * 1000) return { fired: false, why: 'cooling down' };
     const today = new Date(now).toISOString().slice(0, 10);
     if (h.day === today && (h.today ?? 0) >= h.per_day) return skip(`already woke ${h.per_day} times today`);
+    if (h.automation) return this.fireAutomation(h, why, detail, now, today);
     this.recent = this.recent.filter(t => now - t < 3600_000);
     const perHour = this.o.perHour ?? (num(this.o.env?.NEUROCLAW_WAKE_PER_HOUR ?? process.env.NEUROCLAW_WAKE_PER_HOUR) || 30);
     if (this.recent.length >= perHour) return skip(`all hooks together already woke the AI ${perHour} times this hour`);
@@ -478,6 +503,22 @@ export class WakeHub {
     try { woke = this.o.wake(r.task); } catch { woke = undefined; }
     void Promise.resolve(woke).catch(() => undefined).finally(() => { this.wokenRunning = Math.max(0, this.wokenRunning - 1); });
     return { fired: true, why, task: r.task };
+  }
+
+  /** An automation does not wake the AI, so the per-hour cap on wakes does not count it. */
+  private fireAutomation(h: WakeHook, why: string, detail: string | undefined, now: number, today: string): FireResult {
+    const start = this.o.automation;
+    if (!start) return { fired: false, why: 'automations are not running in this app' };
+    this.wokenRunning++;
+    let over = false;
+    const no = start(h, clean(why, 300), String(detail ?? '').slice(0, 8192), () => { if (!over) { over = true; this.wokenRunning = Math.max(0, this.wokenRunning - 1); } });
+    if (no) { this.deps().log.add('wake-skipped', `${h.name}: ${no}`, { id: h.id, from: `${h.kind} hook` }); return { fired: false, why: no }; }
+    this.patch(h.id, x => {
+      x.last = new Date(now).toISOString(); x.fires = (x.fires ?? 0) + 1;
+      x.today = x.day === today ? (x.today ?? 0) + 1 : 1; x.day = today;
+      if (x.kind === 'at') x.on = false;
+    });
+    return { fired: true, why };
   }
 
   // ── doors other parts of the app call ──
