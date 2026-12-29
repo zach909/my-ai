@@ -38,6 +38,7 @@ import { harnessTuningRoutes } from './harness-tuning.js';
 import { uploadsRoutes } from './uploads.js';
 import { chatHistoryRoutes } from './chat-history.js';
 import { chatPeopleRoutes } from './chat-people.js';
+import { chatContextRoutes } from './chat-context.js';
 import { thornsRoutes } from './thorns.js';
 import { neuronsRoutes } from './neurons.js';
 import { terminalsRoutes } from './terminals.js';
@@ -92,6 +93,7 @@ export const routePlugins: ServerPlugin[] = [
   hiveAgentsRoutes,
   selfImprovementRoutes,
   healthRoutes,
+  chatContextRoutes,
   chatPeopleRoutes,
   chatRoutes,
   autonomyRoutes,
