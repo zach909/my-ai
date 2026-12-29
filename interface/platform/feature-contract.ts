@@ -554,6 +554,12 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [v('test/core/tool-neurons.test.ts'), v('test/core/risky-gate-regression.test.ts')],
   },
   {
+    id: 'depth-look', title: '3D look', description: 'Messages stand in the chat as solid slabs that lean away as they scroll up, buttons go down like keys, and the bars and panels have depth. On by default, with a switch in Settings; still with reduced motion.',
+    implementation: ['interface/depth.ts', 'interface/ambient.ts', 'interface/platform/settings-page.ts'],
+    routes: ['GET /ambient.css', 'GET /ambient.js'],
+    needs: ENGINE, tests: [n('test/platform/depth.test.mjs')],
+  },
+  {
     id: 'terminal-page', title: 'Terminal page', description: 'A real terminal in the app for the person: several shells at once, with colours and full-screen programs. Off until turned on, only from the computer itself, only for the owner or an admin, and out of the AI\'s reach.',
     implementation: ['interface/terminal-page.ts', 'interface/terminal-screen.ts', 'interface/terminal-sessions.ts', 'interface/route-plugins/terminal-page.ts'],
     routes: ['GET /terminal', 'GET /api/terminal', 'POST /api/terminal', 'GET /api/terminal/read'],
