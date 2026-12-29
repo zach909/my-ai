@@ -509,7 +509,7 @@ export class NeuroclawLLM {
         const turn = outer && !outer.claimed ? outer : sharedBunLoop().open(false);
         turn.claimed = true;
         turn.fill({
-            prompt: String(prompt), promptingSkills: options.promptingSkills, notes,
+            prompt: String(prompt), promptingSkills: options.promptingSkills, notes, screen: typeof options.screen === "string" ? options.screen : null,
             neurons: neuronsText(options.neurons), effort: effortText(options.effort), questions: questionsText(options.questions),
         });
         sharedBunLoop().follow(turn, history);

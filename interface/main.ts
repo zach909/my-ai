@@ -18,6 +18,7 @@ import { WebServer } from "./web-server.js";
 import { splitWish } from "../models && skills/core/split-chat.js";
 import { modeWish } from "../models && skills/core/team-modes.js";
 import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
+import { aiHandsOn } from "../models && skills/core/ai-hands.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 
 // Initialize the learning system at startup (loads published net-skills)
@@ -88,14 +89,14 @@ async function registerRealPlugins(pluginRegistry: PluginRegistry): Promise<void
     }
   }
 
-  // This registry has no approval gate of its own, so the apps plugin brings one: nothing it does to an app happens
-  // unasked. Every other plugin is let through here exactly as before.
-  if (pluginExtensions.apps) {
-    pluginRegistry.setGate({
-      check: (id, input, _score, acts) => (id === "apps" ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
-      checkAsync: async (id, input, _score, acts) => (id === "apps" ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
-    });
-  }
+  // This registry has no approval gate of its own, so chat would reach risky tools without asking. What the apps plugin does
+  // to an app asks first, and so do the AI's own mouse and keyboard once they are switched on. Every other plugin is let
+  // through here exactly as before. One gate for both: setGate() replaces the one before it.
+  const asks = (id: string) => id === "apps" || (id === "multi-input" && aiHandsOn());
+  pluginRegistry.setGate({
+    check: (id, input, _score, acts) => (asks(id) ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+    checkAsync: async (id, input, _score, acts) => (asks(id) ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+  });
 
   // call-history reads from phone-calls' log rather than keeping its own
   // separate copy; wire that dependency once both plugins exist.

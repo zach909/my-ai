@@ -99,6 +99,10 @@ and the permissions each OS prompts for.
 | Net maker, net skill maker and weight editor | yes | yes | yes | no | partly | partly |
 | Self-improvement | partly | partly | partly | no | partly | no |
 | Desktop control | partly | partly | partly | no | partly | no |
+| Live screen share | no | partly | no | no | no | no |
+| Share devices | no | partly | no | no | no | no |
+| Live stream inputs | no | partly | no | no | no | no |
+| The AI's own mouse, keyboard and desktops | no | partly | no | no | no | no |
 | Phone sync | no | no | no | no | yes | yes |
 | Phone apps | no | no | no | no | yes | yes |
 | Desktop app (launcher and installers) | yes | yes | yes | no | no | no |
