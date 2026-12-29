@@ -60,7 +60,7 @@ export const CATALOGUE = [
     what: 'Listens, checks who is asking, then hands every request to the route plugins.',
     files: [
       'interface/web-server.ts', 'interface/server-kit.ts', 'interface/server-plugins.ts',
-      'interface/http-compress.ts', 'interface/encryption.js', 'interface/encryption.d.ts',
+      'interface/http-compress.ts', 'interface/captured-response.ts', 'interface/encryption.js', 'interface/encryption.d.ts',
       'interface/capabilities.js', 'interface/capabilities.d.ts',
     ],
   },
@@ -209,7 +209,7 @@ export const CATALOGUE = [
       'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
       'interface/workbench/sessions.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/teams.ts', 'interface/workbench/text-utils.ts',
       'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/trust.ts',
-      'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
+      'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/user-actions.ts', 'interface/workbench/user-tools.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
       'interface/workbench/workbench.ts',
     ],
   },

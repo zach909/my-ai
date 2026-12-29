@@ -148,6 +148,7 @@ test('every agent tool has its own drawn icon, and every icon it names exists', 
   take((await wb('runtime-tools.js')).RUNTIME_COMMANDS);
   take((await wb('loop-tools.js')).loopTools());
   for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools'], ['wake-hooks.js', 'wakeHookTools'], ['automations.js', 'automationTools']]) take((await wb(f))[fn]());
+  take((await wb('user-tools.js')).userTools({ mode: 'on', door: async () => ({ status: 200, text: '{}' }) }));
   // the browser's tools too, whether or not they are switched on for chat (owner, Dec 26: "Browser icon")
   const browser = (await wb('browser-bridge.js')).browserTools();
   take(browser);
