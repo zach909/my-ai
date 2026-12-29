@@ -10,7 +10,6 @@
  * Looking (list, find, about, running) is answered at once. Whatever acts on an app waits for a yes each time
  * (RISKY_TOOLS in tool-safety.ts).
  */
-import { setTimeout as sleep } from "node:timers/promises";
 import type { PluginDefinition } from "../plugin_manager/types.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
 import { sharedAccessManager } from "../models && skills/core/access-settings.js";
@@ -41,6 +40,7 @@ const LIST_SHOWN = 200;
 interface Parsed { tool: string; args: Record<string, unknown>; acts: boolean }
 type Asked = Parsed | { say: string } | null;
 
+const sleep = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms));
 const text = (v: unknown): string => String(v ?? "").trim();
 
 export class AppsPlugin extends ToolPlugin {
