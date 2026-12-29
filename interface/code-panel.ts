@@ -23,7 +23,7 @@ export const CODE_PANEL_CSS = `
   #nc-code-toggle:hover, #nc-code-toggle[aria-expanded="true"] { background: rgba(185,185,185,0.2); border-color: var(--primary); }
   #nc-code {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: 29; width: min(440px, 100vw); box-sizing: border-box;
-    display: flex; flex-direction: column; gap: 10px; padding: 14px 0 14px 12px;
+    display: flex; flex-direction: column; gap: 10px; padding: 14px env(safe-area-inset-right, 0px) calc(14px + env(safe-area-inset-bottom, 0px)) 12px;
     background: rgba(18,18,18,0.97); border-left: 1px solid var(--border); border-radius: 34px 0 0 34px;
     backdrop-filter: blur(26px) saturate(1.5); box-shadow: -8px 0 24px rgba(0,0,0,0.35), 1px 0 0 rgba(255,255,255,0.08) inset;
   }

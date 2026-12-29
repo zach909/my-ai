@@ -799,6 +799,25 @@
   }
   window.ncApplyAppearance = applyAppearance;
 
+  /* ---- Copy buttons on a phone: over plain http a browser has no navigator.clipboard, so copy the older way ---- */
+  if (!navigator.clipboard) {
+    try {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: function (text) {
+        var box = document.createElement('textarea');
+        box.value = String(text);
+        box.readOnly = true;
+        box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+        document.body.appendChild(box);
+        box.select();
+        box.setSelectionRange(0, box.value.length);
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        box.remove();
+        return ok ? Promise.resolve() : Promise.reject(new Error('This browser would not copy.'));
+      } } });
+    } catch (e) { /* the page works without it */ }
+  }
+
   /* ---- Installable app: the offline shell, only where browsers allow it (https, or this machine) ---- */
   var secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   if (secure && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
