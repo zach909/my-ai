@@ -71,3 +71,7 @@ shared-mesh-local/
 # Knowledge extensions (extension-builder/corpus-extension.mjs): built from the cited corpus, regenerable with
 # node extension-builder/build-corpus-extension.mjs. Own suffix so the *.ext.json boot loader never reads them.
 extensions/*.kx.json
+
+# scripts/rsi-history.mjs: every try the AI makes at improving itself, one line each, for the graphs on the
+# Self-improvement page. Local bookkeeping about this machine, same reasoning as the ledgers above.
+rsi-history.jsonl

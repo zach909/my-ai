@@ -14,6 +14,7 @@
  * server (the update check is made by the server, not by this page).
  */
 import { netSkillIcon } from '../net-skill-icon.js';
+import { rsiIconSvg } from '../rsi-icon.js';
 
 export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
 <html lang="en">
@@ -499,7 +500,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/code', 'Code', 'Write code, keep it and run it. The AI can use it too.'],
       ['/binary', 'Binary editor', 'Any file on this computer as bytes. Read-only until you press Edit.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
-      ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
+      ['/app/self-improvement', 'Self-improvement', 'How good the AI is and how much better it is getting at improving itself.', '${rsiIconSvg(60, 22)}']
     ];
     panel.replaceChildren(h('h2', { text: 'More' }), h('p', { class: 'nc-dim', text: 'Other pages of the app.' }),
       h('div', { class: 'grid' }, links.map(function (l) { var a = h('a', { href: l[0] }, h('b', { text: l[1] }), h('span', { text: l[2] })); if (l[3]) a.firstChild.insertAdjacentHTML('afterbegin', l[3]); return a; })));

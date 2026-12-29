@@ -86,6 +86,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync } from
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROOT, publishFilesToBranch, isProtectedBranch, autonomousPushEnabled } from './git-worktree-utils.mjs'
+import { recordRsiTry } from './rsi-history.mjs'
 import { classifyDrillCategory, generateForCategory } from './drill-generators/index.mjs'
 export { classifyDrillCategory }
 
@@ -297,6 +298,7 @@ export async function runOneCycle({ registryPath = REGISTRY_PATH, historyPath = 
     attempt.error = result.error
     history.skills[slug] = { history: [...(history.skills[slug]?.history ?? []).slice(-49), attempt] }
     saveHistory(history, historyPath)
+    recordRsiTry(historyPath, { at: attempt.at, kind: 'drill', name: slug, kept: false })
     return { slug, topic, drilled: false, reason: result.error }
   }
 
@@ -306,6 +308,7 @@ export async function runOneCycle({ registryPath = REGISTRY_PATH, historyPath = 
   attempt.sampleCount = result.sampleCount
   history.skills[slug] = { history: [...(history.skills[slug]?.history ?? []).slice(-49), attempt] }
   saveHistory(history, historyPath)
+  recordRsiTry(historyPath, { at: attempt.at, kind: 'drill', name: slug, kept: result.improved })
 
   if (!result.improved) {
     log(`"${topic}": accuracy ${result.accuracyBefore.toFixed(3)} -> ${result.accuracyAfter.toFixed(3)} -- not an improvement, weights unchanged`)
