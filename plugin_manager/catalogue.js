@@ -485,6 +485,12 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'terminal-page',
+    what: 'The Terminal page: shells on this computer for the person, not the AI.',
+    off: 'off until turned on on /terminal; terminal-page-routes in /api/plugin-host (the page)',
+    files: ['interface/terminal-page.ts', 'interface/terminal-screen.ts', 'interface/terminal-sessions.ts'],
+  },
+  {
     id: 'ai-store',
     what: 'The Store and the wiki.',
     files: [
