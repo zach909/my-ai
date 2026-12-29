@@ -43,7 +43,7 @@ export type ExtensionPermission =
   | "screenshots-screen-recording" | "text-image-generation" | "passkeys" | "browser"
   | "self-heal" | "plugin-maker" | "skill-maker" | "coding" | "image-generation"
   | "video-generation" | "game-development" | "multi-desktop" | "multi-input"
-  | "virtual-devices" | "wiki" | "database"
+  | "virtual-devices" | "wiki" | "database" | "code-files"
   // Linux filesystem and Unix permission model
   | "linux-file-read" | "linux-file-write" | "linux-file-execute"
   | "linux-file-create-delete" | "linux-file-metadata" | "linux-chmod"

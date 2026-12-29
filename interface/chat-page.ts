@@ -3,6 +3,7 @@ import { TEAM_MODE_CLIENT_JS, TEAM_MODE_CSS, TEAM_MODE_HTML, TEAM_MODE_NOTE_HTML
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
+import { CODE_BLOCKS_CLIENT_JS } from './code-page.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { netSkillIcon } from './net-skill-icon.js';
 import { ORB_CLIENT_JS, ORB_CSS } from './voice-orb.js';
@@ -594,6 +595,7 @@ ${TEAM_MODE_NOTE_HTML}
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
+<script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
   const input = document.getElementById('input');
@@ -1534,6 +1536,9 @@ ${TEAM_MODE_CLIENT_JS}
       };
       ts.appendChild(zip);
       if (entry) panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this reply', 'commands-view', () => commandsPanel(entry));
+
+      // The code in the reply, to run or to open on the Code page (interface/code-page.ts).
+      if (ncCode.blocks(ncVisuals.plain(text)).length) panelButton(ts, div, 'Run code', 'Run the code in this reply, or open it on the Code page', 'code-blocks', () => ncCode.panel(ncVisuals.plain(current)));
 
       // Orb, next to Zip: the reply's audio file (or the system voice) on a circle that swells with the volume.
       const orb = document.createElement('button');

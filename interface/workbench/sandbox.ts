@@ -26,7 +26,7 @@
  * Node built-ins and this repository's own modules only.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dataRoot } from '../platform/app-paths.js';
 
@@ -150,7 +150,8 @@ function collect(dir: string): Record<string, string> {
     for (const name of readdirSync(d).sort()) {
       if (Object.keys(out).length >= MAX_COLLECT_FILES) return;
       const full = path.join(d, name), r = rel ? `${rel}/${name}` : name;
-      let st; try { st = statSync(full); } catch { continue; }
+      // lstat, never stat: a link the run left would be followed out here, where the person's files are.
+      let st; try { st = lstatSync(full); } catch { continue; }
       if (st.isDirectory()) walk(full, r);
       else if (st.isFile() && st.size <= MAX_COLLECT_BYTES) {
         const buf = readFileSync(full);

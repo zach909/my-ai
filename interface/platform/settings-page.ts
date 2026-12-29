@@ -345,6 +345,8 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     d.switches.forEach(function (sw) {
       kids.push(setting(sw.label, sw.description + (sw.on && !sw.effective ? ' (overridden by the master switch)' : ''), toggle('sw-' + sw.name, sw.on, async function (v) { var r = await api('/api/access/switch', { method: 'POST', body: { name: sw.name, on: v } }); showPersistence(r.persistence); say(r.persistence && r.persistence.ok === false ? 'Changed for now, but not saved.' : 'Saved.', r.persistence && r.persistence.ok === false ? 'err' : 'ok'); refresh(); }, sw.label), 'sw-' + sw.name));
     });
+    var appSettings = await api('/api/app-settings');
+    kids.push(h('h3', { text: 'Plugins' }), setting('Apps plugin', 'Say "open Calculator" in chat and the AI opens it, then types, clicks and closes in the apps it opened. Your own windows stay off limits, and it asks before each step. Also allow app.launch below to open apps, keyboard.control to type, mouse.control to click and window.manage to close. Takes effect the next time the app starts.', toggle('appsPlugin', appSettings.settings.plugins.apps, async function (v) { var r = await api('/api/app-settings', { method: 'POST', body: { plugins: { apps: v } } }); showPersistence(r.persistence); say('Saved. Restart the app to use it.', 'ok'); }, 'Apps plugin'), 'appsPlugin'));
     kids.push(h('h3', { text: 'What each capability may do' }));
     d.capabilities.forEach(function (c) {
       var sel = h('select', { class: 'nc-input', id: 'cap-' + c.capability, 'aria-label': c.capability + ' level' }, h('option', { value: '', text: 'Off' }));
@@ -492,6 +494,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
       ['/reality', 'Reality', 'A map of every galaxy down to every particle, that you can run.'],
       ['/database', 'Databases', 'Tables of your own data, kept on this computer. The AI can use them too.'],
+      ['/code', 'Code', 'Write code, keep it and run it. The AI can use it too.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
       ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
     ];
