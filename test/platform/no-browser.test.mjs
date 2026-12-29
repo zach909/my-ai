@@ -54,7 +54,7 @@ test('a line goes around the screen while the popup is open, and can be turned o
   const dir = mkdtempSync(path.join(tmpdir(), 'nc-line-'));
   try {
     const flags = (env = {}) => L.windowShape(L.popupArgs(dir, env)).hostArgs;
-    const plain = ['--title', 'NeuroClaw Popup', '--page', '/pill', '--size', '340x210', '--keep-above'];
+    const plain = ['--title', 'NeuroClaw Popup', '--page', '/pill', '--size', '360x300', '--keep-above'];
     assert.deepEqual(flags(), [...plain, '--screen-line'], 'on by default');
     assert.deepEqual(flags({ NEUROCLAW_POPUP_LINE: '0' }), plain);
     writeFileSync(path.join(dir, 'tray.json'), '{"popupLine":false}');

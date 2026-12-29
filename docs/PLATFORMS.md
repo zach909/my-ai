@@ -57,6 +57,8 @@ and the permissions each OS prompts for.
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Sandbox and self-learning plugins, skills and net skills | yes | yes | yes | yes | yes | yes |
+| Popup search actions, database and voice net skill | yes | yes | yes | yes | yes | yes |
+| Text to voice net skill with a lot of voices | yes | yes | yes | yes | yes | yes |
 | Text chat basics | yes | yes | yes | yes | yes | yes |
 | Send while the AI works | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
