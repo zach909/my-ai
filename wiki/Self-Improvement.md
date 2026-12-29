@@ -62,6 +62,15 @@ Every self-improve.mjs candidate, for every target, has to clear this exam befor
 
 **Graphed** on `/app/self-improvement`: "Capability exam: pass rate & average score" — the cumulative pass rate and average score across every gated attempt, from every target.
 
+## The goal, the RSI icon and the two graphs (top of `/app/self-improvement`)
+
+- **RSI icon** (`interface/rsi-icon.ts`, also `GET /rsi-icon.svg?goal=60`): the AI in its box sends a wave out into a bubble that holds the better AI. The bigger the goal, the taller the wave and the bigger the bubble.
+- **Goal**: the exam score you want the AI to reach (1 to 100%), with your own words for it. It sizes the icon and is the dashed line on the second graph. It does not change how the loop judges a try. Until you set one it is the exam bar every try already has to pass. Saved as `rsi-goal.json` in the data folder.
+- **Better at making itself better**: of its last 20 tries at improving itself (loop cycles, skill drills, daily improvements), the share that worked. Rising means it is getting better at it. The headline compares now with the first 20 tries, once there are 40.
+- **How good it is**: the average of its last 10 capability exams, each with new random questions. A crashed exam is not counted as a score.
+
+Every try is written to `extension-builder/rsi-history.jsonl` (`scripts/rsi-history.mjs`, local, gitignored), because the scoreboard keeps only the last 20 tries of a target.
+
 ## Self-debug (`models && skills/core/self-debug.ts`, `interface/self-debug-routes.ts`)
 
 The AI finds what goes wrong in a net, looks at the weights behind it, edits them a little, checks whether that was better or worse, and keeps going. It lives on the **Self-debug** tab of `/app/self-improvement`.

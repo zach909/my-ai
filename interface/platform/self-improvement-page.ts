@@ -3,6 +3,8 @@
  * Displays learning metrics, skill improvements, and optimization data.
  */
 
+import { rsiIconSvg } from '../rsi-icon.js';
+
 export function selfImprovementPage(): string {
   return `<!doctype html>
 <meta charset="utf-8">
@@ -184,6 +186,24 @@ export function selfImprovementPage(): string {
     color: #b9b9b9;
     margin-right: 8px;
   }
+  .rsi-top { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .rsi-icon { flex: 1 1 260px; max-width: 420px; }
+  .rsi-icon svg { display: block; width: 100%; height: auto; }
+  .rsi-goal { flex: 1 1 260px; min-width: 0; }
+  .rsi-goal label { display: block; color: rgba(240, 240, 240, 0.62); font-size: 0.9rem; margin: 10px 0 4px; }
+  .rsi-goal input[type=text] { width: 100%; padding: 10px 16px; border-radius: 999px; border: 1px solid rgba(235, 235, 235, 0.2); background: rgba(244, 244, 244, 0.07); color: #f0f0f0; font: inherit; }
+  .rsi-goal input[type=range] { width: 100%; accent-color: #b9b9b9; }
+  .rsi-chart { position: relative; margin-top: 12px; }
+  .rsi-chart svg { display: block; width: 100%; height: auto; }
+  .rsi-chart text { fill: rgba(240, 240, 240, 0.62); font-size: 12px; }
+  .rsi-chart svg:focus-visible { outline: 2px solid #d8d8d8; outline-offset: 4px; border-radius: 8px; }
+  .rsi-tip { position: absolute; top: 0; pointer-events: none; background: #1b1b1b; border: 1px solid rgba(235, 235, 235, 0.2); border-radius: 12px; padding: 6px 10px; font-size: 0.85rem; white-space: nowrap; }
+  .rsi-tip b { display: block; color: #f0f0f0; }
+  .rsi-tip span { color: rgba(240, 240, 240, 0.62); }
+  .rsi-table { margin-top: 8px; font-size: 0.9rem; color: rgba(240, 240, 240, 0.62); }
+  .rsi-table div { max-height: 220px; overflow: auto; }
+  .rsi-table table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .rsi-table td, .rsi-table th { text-align: left; padding: 4px 20px 4px 0; font-weight: 400; }
   .sd-kept { color: #8fe3a8; }
   .sd-undone { color: #ff9aa8; }
 </style>
@@ -203,6 +223,7 @@ export function selfImprovementPage(): string {
     <div class="info">
       <p><strong>Learning and improvement metrics</strong> from the engine's interactions, skill development, and system optimizations.</p>
     </div>
+    <div id="rsi"></div>
     <div id="overview-content"></div>
   </div>
 
@@ -258,6 +279,7 @@ export function selfImprovementPage(): string {
   });
 
   loadTabContent('overview');
+  loadRsi();
 
   async function loadTabContent(tab) {
     var target = document.getElementById(tab + '-content');
@@ -320,6 +342,149 @@ export function selfImprovementPage(): string {
       return '<div class="metric"><h2>' + esc(e.label) + '</h2><div class="metric-label">'
         + esc(e.kind) + ' &middot; ' + esc(new Date(e.at).toLocaleString()) + ' &middot; ' + esc(e.detail) + '</div></div>';
     }).join('');
+  }
+
+  // ---- RSI: the goal, its icon, and the two graphs. Built with DOM nodes and textContent only. ----
+  var rsiIconSvg = ${rsiIconSvg.toString()};
+
+  function svgEl(tag, attrs, text) {
+    var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  // One line over the tries, with an optional dashed goal line, a pointer and arrow-key readout, and a table.
+  function rsiChart(points, unit, label, goal) {
+    var W = Math.max(280, Math.min(800, document.getElementById('rsi').clientWidth - 42)), H = 220, L = 44, R = 16, T = 16, B = 28;
+    var top = Math.max.apply(null, points.map(function (p) { return p.percent; }).concat(goal == null ? [] : [goal]));
+    var step = [2, 5, 10, 20, 25].filter(function (s) { return top <= s * 4; })[0] || 25;
+    var yMax = step * 4;
+    var first = points[0].n, last = points[points.length - 1].n;
+    var X = function (p) { return last === first ? W - R : L + (p.n - first) / (last - first) * (W - L - R); };
+    var Y = function (v) { return T + (1 - v / yMax) * (H - T - B); };
+    var day = function (p) { return new Date(p.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+    var end = points[points.length - 1];
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', tabindex: '0', 'aria-label': label + ': ' + points[0].percent + '% at first, ' + end.percent + '% now' + (goal == null ? '' : ', goal ' + goal + '%') });
+    for (var i = 0; i <= 4; i++) {
+      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: Y(i * step), y2: Y(i * step), stroke: 'rgba(235,235,235,.14)' }));
+      svg.appendChild(svgEl('text', { x: L - 8, y: Y(i * step) + 4, 'text-anchor': 'end' }, i * step + '%'));
+    }
+    svg.appendChild(svgEl('text', { x: L, y: H - 6 }, day(points[0])));
+    if (day(end) !== day(points[0])) svg.appendChild(svgEl('text', { x: W - R, y: H - 6, 'text-anchor': 'end' }, day(end)));
+    if (goal != null) {
+      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: Y(goal), y2: Y(goal), stroke: 'rgba(240,240,240,.62)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
+      svg.appendChild(svgEl('text', { x: L + 6, y: Y(goal) < T + 14 ? Y(goal) + 16 : Y(goal) - 6 }, 'Goal ' + goal + '%'));
+    }
+    svg.appendChild(svgEl('polyline', { points: points.map(function (p) { return X(p) + ',' + Y(p.percent); }).join(' '), fill: 'none', stroke: '#f0f0f0', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    svg.appendChild(svgEl('circle', { cx: X(end), cy: Y(end.percent), r: 5, fill: '#f0f0f0', stroke: '#1b1b1b', 'stroke-width': 2 }));
+    var hair = svgEl('line', { y1: T, y2: H - B, stroke: 'rgba(240,240,240,.5)', visibility: 'hidden' });
+    var dot = svgEl('circle', { r: 5, fill: '#f0f0f0', stroke: '#1b1b1b', 'stroke-width': 2, visibility: 'hidden' });
+    svg.appendChild(hair); svg.appendChild(dot);
+    var box = sdEl('div', 'rsi-chart'), tip = sdEl('div', 'rsi-tip');
+    tip.hidden = true;
+    var at = points.length - 1;
+    function show(k) {
+      at = Math.max(0, Math.min(points.length - 1, k));
+      var p = points[at];
+      hair.setAttribute('x1', X(p)); hair.setAttribute('x2', X(p)); hair.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', X(p)); dot.setAttribute('cy', Y(p.percent)); dot.setAttribute('visibility', 'visible');
+      tip.replaceChildren(sdEl('b', '', p.percent + '%'), sdEl('span', '', unit + ' ' + p.n + ', ' + new Date(p.at).toLocaleString()));
+      tip.hidden = false;
+      var left = X(p) / W * box.clientWidth;
+      tip.style.left = Math.max(0, Math.min(box.clientWidth - tip.offsetWidth, left < box.clientWidth / 2 ? left + 10 : left - tip.offsetWidth - 10)) + 'px';
+    }
+    function hide() { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); }
+    svg.addEventListener('pointermove', function (e) {
+      var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, near = 0;
+      points.forEach(function (p, k) { if (Math.abs(X(p) - x) < Math.abs(X(points[near]) - x)) near = k; });
+      show(near);
+    });
+    svg.addEventListener('pointerleave', hide);
+    svg.addEventListener('blur', hide);
+    svg.addEventListener('focus', function () { show(at); });
+    svg.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); show(at + (e.key === 'ArrowLeft' ? -1 : 1));
+    });
+    box.appendChild(svg); box.appendChild(tip);
+    var details = sdEl('details', 'rsi-table'), scroll = sdEl('div'), table = sdEl('table'), head = sdEl('tr');
+    head.appendChild(sdEl('th', '', unit)); head.appendChild(sdEl('th', '', 'When')); head.appendChild(sdEl('th', '', label));
+    table.appendChild(head);
+    points.slice().reverse().forEach(function (p) {
+      var row = sdEl('tr');
+      row.appendChild(sdEl('td', '', p.n)); row.appendChild(sdEl('td', '', new Date(p.at).toLocaleString())); row.appendChild(sdEl('td', '', p.percent + '%'));
+      table.appendChild(row);
+    });
+    scroll.appendChild(table);
+    details.appendChild(sdEl('summary', '', 'Show as a table')); details.appendChild(scroll);
+    var out = sdEl('div'); out.appendChild(box); out.appendChild(details);
+    return out;
+  }
+
+  function rsiCard(title, value, text) {
+    var c = sdEl('div', 'metric');
+    c.appendChild(sdEl('h2', '', title)); c.appendChild(sdEl('div', 'metric-value', value)); c.appendChild(sdEl('div', 'metric-label', text));
+    return c;
+  }
+
+  async function loadRsi() {
+    var root = document.getElementById('rsi');
+    try {
+      var res = await fetch('/api/self-improvement/rsi');
+      if (!res.ok) throw new Error('Could not load the goal and graphs (HTTP ' + res.status + ')');
+      drawRsi(root, await res.json());
+    } catch (e) { root.replaceChildren(sdEl('div', 'metric', e.message)); }
+  }
+
+  function drawRsi(root, d) {
+    var goal = d.goal, b = d.better, g = d.good;
+    var card = sdEl('div', 'metric'), top = sdEl('div', 'rsi-top'), icon = sdEl('div', 'rsi-icon'), form = sdEl('div', 'rsi-goal');
+    var line = sdEl('div', 'metric-value'), note = sdEl('div', 'metric-label'), graphs = sdEl('div');
+    note.setAttribute('role', 'status');
+    var size = sdEl('input'), words = sdEl('input'), sizeLabel = sdEl('label', '', 'How big the goal is'), wordsLabel = sdEl('label', '', 'The goal in your words');
+    size.type = 'range'; size.min = 1; size.max = 100; size.value = goal.target; size.id = 'rsi-size'; sizeLabel.htmlFor = 'rsi-size';
+    words.type = 'text'; words.maxLength = 200; words.value = goal.text; words.id = 'rsi-words'; wordsLabel.htmlFor = 'rsi-words';
+    function paint() {
+      icon.innerHTML = rsiIconSvg(Number(size.value), 200);
+      line.textContent = 'Goal: ' + size.value + '%';
+    }
+    function state() {
+      note.textContent = (goal.set ? '' : 'No goal set yet, so this is the bar every try already has to pass. ')
+        + (g.now == null ? 'The AI has not sat an exam on this computer yet.'
+          : g.now >= goal.target ? 'Reached: the AI scores ' + g.now + '% on its exams.'
+          : 'The AI scores ' + g.now + '% on its exams now.');
+    }
+    async function save() {
+      try {
+        var r = await fetch('/api/self-improvement/goal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: Number(size.value), text: words.value }) });
+        var saved = await r.json();
+        if (!r.ok) throw new Error(saved.error || 'HTTP ' + r.status);
+        goal = saved; state(); drawGraphs();
+      } catch (e) { note.textContent = 'The goal was not saved: ' + e.message; }
+    }
+    size.addEventListener('input', paint);
+    size.addEventListener('change', save);
+    words.addEventListener('change', save);
+    [line, note, sizeLabel, size, wordsLabel, words].forEach(function (e) { form.appendChild(e); });
+    top.appendChild(icon); top.appendChild(form); card.appendChild(top);
+
+    function drawGraphs() {
+      var better = b.now == null
+        ? rsiCard('Better at making itself better', 'no data yet', b.tries + ' of the ' + b.window + ' tries this graph needs to start')
+        : rsiCard('Better at making itself better',
+            b.change == null ? b.now + '%' : (b.change > 0 ? '+' : '') + b.change + ' points',
+            b.now + '% of its last ' + b.window + ' tries at improving itself worked. '
+              + (b.change == null ? b.triesToCompare + ' more tries until it can be compared with the start.' : 'Its first ' + b.window + ' were at ' + b.start + '%.'));
+      if (b.points.length > 1) better.appendChild(rsiChart(b.points, 'Try', 'Tries that worked', null));
+      var good = g.now == null
+        ? rsiCard('How good it is', 'no data yet', 'Every try sits a new exam of random questions. This starts with the first one.')
+        : rsiCard('How good it is', g.now + '%', 'Average of its last ' + Math.min(g.window, g.exams) + ' exams, each with new random questions.');
+      if (g.points.length > 1) good.appendChild(rsiChart(g.points, 'Exam', 'Exam average', goal.target));
+      graphs.replaceChildren(better, good);
+    }
+    paint(); state(); drawGraphs();
+    root.replaceChildren(card, graphs);
   }
 
   // ---- Self-debug. Built with DOM nodes and textContent only: what a run says can include text a person typed. ----

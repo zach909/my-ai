@@ -138,7 +138,7 @@ export const CATALOGUE = [
     files: [
       'interface/weights-page.ts', 'interface/weights-routes.ts', 'interface/editor-page.ts',
       'interface/editor-routes.ts', 'interface/lab-routes.ts', 'interface/self-debug-routes.ts',
-      'interface/self-improvement-data.ts', 'interface/learn-task-page.ts',
+      'interface/self-improvement-data.ts', 'interface/rsi-progress.ts', 'interface/learn-task-page.ts',
     ],
   },
   {
@@ -151,7 +151,7 @@ export const CATALOGUE = [
       'models && skills/core/popup-database.ts',
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
-      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
+      'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/rsi-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
       'interface/uploads.ts', 'interface/chat-context.ts', 'interface/chat-plus.ts', 'interface/response-audio.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts',
       'interface/response-edits.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts',
