@@ -89,6 +89,7 @@ export const screenRoutes: ServerPlugin = {
             }
             if (pathname === '/api/share/start') {
               if (!isDevice(body.device)) return send({ error: 'There is no such device.' }, 400);
+              if (body.device === 'activity') sharedAccessManager().require('user.observe');
               try { await share.start(body.device, body.page === true ? 'page' : 'engine'); } catch (e) { if (e instanceof NeedsPage) return send({ error: e.message, needsPage: true }, 409); throw e; }
               return send(devices());
             }

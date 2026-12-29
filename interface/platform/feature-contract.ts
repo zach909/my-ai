@@ -422,10 +422,10 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'desktopControl']], tests: [v('test/core/live-screen.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
   },
   {
-    id: 'share-devices', title: 'Share devices', description: 'Devices beside the message box: microphone, camera, the sound the computer plays and what is plugged in, each with its own switch, and one for everything. The AI gets measurements in words (loudness, pitch, light, colours, movement), not the words spoken and not the picture.',
-    implementation: ['models && skills/core/shared-devices.ts', 'interface/screen-page.ts', 'interface/route-plugins/screen.ts', 'native/host/gtk.rs'],
+    id: 'share-devices', title: 'Share devices', description: 'Devices beside the message box: microphone, camera, the sound the computer plays, what is plugged in and what the person is doing (app and window in use, time away, names of commands in a terminal; never what is typed), each with its own switch, and one for everything. The AI gets measurements in words (loudness, pitch, light, colours, movement), not the words spoken and not the picture.',
+    implementation: ['models && skills/core/shared-devices.ts', 'models && skills/core/user-activity.ts', 'interface/screen-page.ts', 'interface/route-plugins/screen.ts', 'native/host/gtk.rs'],
     routes: ['GET /api/share', 'POST /api/share/start', 'POST /api/share/stop', 'POST /api/share/hear', 'POST /api/share/see'],
-    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/shared-devices.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/shared-devices.test.ts'), n('test/platform/user-activity.test.mjs'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
   },
   {
     id: 'live-stream', title: 'Live stream inputs', description: 'Every change in what is shared (screen, microphone, camera, computer sound, plugged-in devices) as one live stream, shown on /screen. With "Answer by itself" switched on in the chat\'s Devices panel, Kimi gets the changes as they happen and may speak up without a message: no tools, nothing saved, at most 30 times an hour. Off until switched on, and off again when the page closes.',
