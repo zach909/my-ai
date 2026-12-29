@@ -464,6 +464,14 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'code',
+    what: 'Code files the person and the AI keep together and run in the sandbox: the plugin, the agent tool and the Code page.',
+    off: 'plugin registry: /api/plugins (the plugin and the tool); code-routes in /api/plugin-host (the page); running: the switch on the page',
+    files: [
+      'interface/workbench/code-files.ts', 'plugins/code.ts', 'interface/workbench/code-tool.ts', 'interface/code-page.ts',
+    ],
+  },
+  {
     id: 'databases',
     what: 'Tables of rows the person and the AI keep together: the plugin, the agent tool and the Databases page.',
     off: 'plugin registry: /api/plugins (the plugin and the tool); databases-routes in /api/plugin-host (the page)',
