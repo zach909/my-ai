@@ -8,6 +8,11 @@
  * While it thinks it shows the run clock under the word (ncRunTimer, chat-kit.ts): the time so far, rolling up from
  * seconds to minutes, hours, days, weeks and months, and a guess of how much longer.
  *
+ * Search actions: while the person types, a list under the box shows what fits (interface/popup-actions.ts): their own
+ * answers from the popup database, NeuroClaw's pages, installed apps, and searches. Arrow keys or a click pick one; Enter
+ * with nothing picked asks, and an answer in the database comes back at once without the AI. With the voice skill on
+ * (interface/voice-skill.ts) a taught phrase picks its action by voice.
+ *
  * It springs in, and closes itself: Escape, the close click, or 25 seconds with nothing typed. Clicking the pill
  * brings up the main NeuroClaw window (POST /api/open-app) and closes the popup. The popup never shows a browser: no
  * page but this one loads in it, no link opens from it, and it has no right-click menu (native/host keeps page
@@ -16,6 +21,7 @@
  */
 
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
+import { SPEAK_CLIENT_JS } from './voices.js';
 import { LED_PILL_CSS, LED_PILL_JS } from './led-pill.js';
 
 export function pillPage(): string {
@@ -44,6 +50,15 @@ body { display: grid; place-content: center; gap: 16px; padding: 18px; color: va
 #hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; display: flex; align-items: center; gap: 6px; }
 #hint .nc-think-word { font-size: 12px; }
 #hint .nc-run-time { font-size: 11px; }
+#list { width: 320px; max-height: 188px; overflow-y: auto; display: grid; gap: 4px; scrollbar-width: thin; }
+#list:empty, #say:empty { display: none; }
+#list button { font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: rgba(244, 244, 244, 0.05); border: 1px solid transparent; border-radius: 999px; padding: 7px 14px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; min-width: 0; transition: background 0.2s, border-color 0.2s; }
+#list button:hover, #list button[aria-selected="true"] { background: rgba(185, 185, 185, 0.16); border-color: rgba(185, 185, 185, 0.5); }
+#list .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+#list .d { color: rgba(240, 240, 240, 0.62); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 30px; }
+#say { width: 320px; max-height: 150px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; padding: 12px 16px; border-radius: 24px; background: rgba(244, 244, 244, 0.07); border: 1px solid var(--line); scrollbar-width: thin; }
+.finding #pill { display: none; }
+#hint button { font: inherit; font-size: 12px; color: #d8d8d8; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
 #cmds .nc-cmds { margin-top: -6px; max-width: 300px; gap: 1px; }
 #cmds .nc-cmd { font-size: 11px; }
 ${LED_PILL_CSS}
@@ -54,12 +69,15 @@ ${CHAT_KIT_CSS}
 <body>
 <div id="stage">
   <div id="pill"></div>
-  <div id="row"><input id="ask" type="text" autocomplete="off" spellcheck="false" placeholder="Ask NeuroClaw..." aria-label="Ask NeuroClaw"></div>
+  <div id="row"><input id="ask" type="text" autocomplete="off" spellcheck="false" placeholder="Ask or search..." aria-label="Ask NeuroClaw or search actions" role="combobox" aria-expanded="false" aria-controls="list"></div>
   <div id="hint" aria-live="polite">Enter to ask &middot; Esc to close</div>
+  <div id="list" role="listbox" aria-label="Actions"></div>
+  <div id="say" role="status"></div>
   <div id="cmds"></div>
 </div>
 <script>${LED_PILL_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
+<script>${SPEAK_CLIENT_JS}</script>
 <script>
 (function () {
   var stage = document.getElementById('stage'), ask = document.getElementById('ask'), hint = document.getElementById('hint'), cmdsBox = document.getElementById('cmds');
@@ -69,8 +87,59 @@ ${CHAT_KIT_CSS}
     stage.classList.add('bye');
     setTimeout(function () { try { window.close(); } catch (e) { /* the launcher closes it too */ } }, 300);
   }
-  function rearm() { clearTimeout(idle); idle = setTimeout(function () { if (window.ncChat && ncChat.isOpen()) rearm(); else if (!busy) leave(); }, 25000); }
-  document.addEventListener('keydown', function (e) { rearm(); if (e.key === 'Escape') { e.preventDefault(); leave(); } });
+  function rearm() { clearTimeout(idle); idle = setTimeout(function () { if (ncSpeak.on() || (window.ncChat && ncChat.isOpen())) rearm(); else if (!busy) leave(); }, 25000); }
+  var listBox = document.getElementById('list'), sayBox = document.getElementById('say'), items = [], picked = -1, asked = 0, typing = 0;
+  function post(url, body) { return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }); }
+  function pick(i) {
+    picked = i;
+    Array.prototype.forEach.call(listBox.children, function (b, k) { b.setAttribute('aria-selected', k === i ? 'true' : 'false'); if (k === i) b.scrollIntoView({ block: 'nearest' }); });
+  }
+  function show(list) {
+    items = list || []; listBox.textContent = ''; picked = -1;
+    items.forEach(function (it) {
+      var b = document.createElement('button'), t = document.createElement('span'), d = document.createElement('span');
+      b.type = 'button'; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', 'false');
+      t.className = 't'; t.textContent = it.title; d.className = 'd'; d.textContent = it.detail || '';
+      b.appendChild(t); b.appendChild(d); b.onclick = function () { choose(it); }; listBox.appendChild(b);
+    });
+    ask.setAttribute('aria-expanded', items.length ? 'true' : 'false');
+    stage.classList.toggle('finding', items.length > 0 || !!sayBox.textContent);
+  }
+  /* Reads a reply aloud when that is switched on (/voices). A window that may not play sound still shows the text. */
+  function aloud(text, extra) { ncSpeak.say(text, extra).catch(function () { hint.textContent = 'This window could not play the sound.'; }).then(rearm); }
+  function tell(text) { sayBox.textContent = text || ''; show([]); }
+  function clearList() { ncSpeak.stop(); asked++; clearTimeout(typing); tell(''); }
+  function choose(it) {
+    if (busy) return;
+    if (it.say) { asked++; tell(it.say); aloud(it.say, { where: 'popup' }); ask.focus(); return; }
+    runAction(it.id, ask.value);
+  }
+  function runAction(id, q) {
+    var mine = ++asked; clearTimeout(typing); rearm(); hint.textContent = 'One moment...';
+    post('/api/popup/run', { id: id, q: q }).then(function (r) {
+      if (mine !== asked) return;
+      hint.textContent = r.error || 'Enter to ask, arrows to pick, Esc to go back';
+      if (r.close) { leave(); return; }
+      if (r.items) { sayBox.textContent = ''; show(r.items); } else if (r.say) tell(r.say);
+      if (r.speak) aloud(r.speak, {}); else if (r.say) aloud(r.say, { where: 'popup' });
+      ask.focus();
+    }).catch(function () { hint.textContent = 'Could not reach NeuroClaw. Is it running?'; });
+  }
+  ask.addEventListener('input', function () {
+    clearTimeout(typing); var mine = ++asked, q = ask.value.trim();
+    if (!q) { clearList(); return; }
+    typing = setTimeout(function () {
+      fetch('/api/popup/search?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); })
+        .then(function (d) { if (mine === asked && !busy) { sayBox.textContent = ''; show(d.items); } }).catch(function () { /* the box still asks */ });
+    }, 100);
+  });
+  document.addEventListener('keydown', function (e) {
+    rearm();
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    // The first Escape goes back from a list or an answer, the next one closes.
+    if (!busy && (items.length || sayBox.textContent)) { clearList(); ask.value = ''; ask.focus(); } else leave();
+  });
   document.addEventListener('pointerdown', rearm);
   // The pill brings up the main window: never the full app inside this little window, and never a browser.
   pill.element.title = 'Open NeuroClaw';
@@ -87,10 +156,12 @@ ${CHAT_KIT_CSS}
     if (el) el.textContent = waiting.length ? waiting.length + ' waiting' : '';
   }
   ask.addEventListener('keydown', function (e) {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) { e.preventDefault(); pick(e.key === 'ArrowDown' ? (picked + 1) % items.length : picked < 1 ? items.length - 1 : picked - 1); return; }
     if (e.key !== 'Enter' || e.isComposing) return;
+    if (!busy && picked >= 0 && items[picked]) { e.preventDefault(); choose(items[picked]); return; }
     var q = ask.value.trim();
     if (!q) return;
-    ask.value = '';
+    clearList(); ask.value = '';
     if (busy) { waiting.push(q); showWaiting(); } else run(q);
   });
   function run(q) {
@@ -102,10 +173,12 @@ ${CHAT_KIT_CSS}
     var line = document.createElement('span'); line.id = 'waiting'; hint.appendChild(line); showWaiting();
     // The commands it runs while it thinks (agent tools, plugins), played in under the hint as they happen.
     var cmds = ncThinkCommands(Date.now(), { max: 2 }); cmdsBox.textContent = ''; cmdsBox.appendChild(cmds);
-    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q } : { message: q, neurons: Number(nv) }) })
+    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q, popup: true } : { message: q, popup: true, neurons: Number(nv) }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.response) { hint.textContent = (d && d.error) || 'No reply.'; return; }
+        aloud(d.response, { where: 'popup' });
+        if (d.details && d.details.madeBy && d.details.madeBy.writer === 'database') { hint.textContent = 'From your database.'; tell(d.response); return; }
         hint.textContent = 'Open the app (click the pill) for the full reply.';
         // One answer after the other: the next one waits until this one has gone across.
         answers.push(d.response.replace(/[\`*#_>\\[\\]]/g, ''));
@@ -116,6 +189,42 @@ ${CHAT_KIT_CSS}
   }
   // The emoji button beside the box: the picker fills the little window and Escape closes only the picker.
   document.getElementById('row').appendChild(ncChat.emojiButton(ask, { onPick: rearm }));
+  // The voice skill: say what woke the popup (with a way to correct it), then run any taught phrase heard from now on.
+  var seen = -1;
+  /* What one taught phrase does here: write its words, take the last ones out, ask, or run an action. */
+  var said = [];
+  function spoken(h) {
+    rearm();
+    if (h.does === 'wake') return;
+    if (h.does !== 'type' && h.does !== 'undo' && h.does !== 'send') { runAction(h.does, ''); return; }
+    if (h.does === 'send') { said = []; ask.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return; }
+    if (h.does === 'type') { ask.value = (ask.value.replace(/\\s+$/, '') + ' ' + h.say).trim(); said.push(h.say); }
+    else {
+      var gone = said.pop();
+      if (gone && ask.value.slice(-gone.length) === gone) ask.value = ask.value.slice(0, -gone.length).trim();
+      else ask.value = ask.value.trim().replace(/(^|\\s+)\\S+$/, '');
+    }
+    ask.dispatchEvent(new Event('input'));
+  }
+  function listen(first) {
+    fetch('/api/voice-skill').then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+      if (!v || !v.on) return;
+      var last = v.last;
+      if (first) {
+        seen = last ? last.seq : 0;
+        if (last && last.does === 'wake' && v.now - last.at < 15000) {
+          hint.textContent = 'Heard "' + last.say + '".';
+          var no = document.createElement('button'); no.type = 'button'; no.textContent = 'I did not say that';
+          no.onclick = function () { post('/api/voice-skill', { notThat: true }).then(function () { hint.textContent = 'Learned.'; setTimeout(leave, 700); }).catch(leave); };
+          hint.appendChild(no);
+        } else if (v.listening) hint.textContent = 'Listening. Type, or say words you taught it.';
+      } else {
+        v.heard.filter(function (h) { return h.seq > seen; }).forEach(function (h) { seen = h.seq; if (!busy) spoken(h); });
+      }
+      setTimeout(listen, 500);
+    }).catch(function () { /* no voice, the popup works the same */ });
+  }
+  listen(true);
   ask.focus(); rearm();
 })();
 </script>

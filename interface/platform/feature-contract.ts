@@ -127,6 +127,18 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/sandbox-self-learn.test.mjs')],
   },
   {
+    id: 'popup-voice', title: 'Popup search actions, database and voice net skill', description: 'The Ctrl+Alt+Space popup lists actions as you type: your own answers, NeuroClaw pages, installed apps, and searches of your chats, the wiki and the web. The database holds questions and answers you write and edit on /popup-database; it answers without the AI, only in the popup and when the Neurons dial is low. A small neural net learns your phrases ("hey assistant", "AI", "agent" or any other) from at least 3 recordings each and opens the popup when it hears one; taught phrases also type their words into the box, send it, or run actions while the popup is open. It writes only words it was taught. Off until turned on; no recordings are kept.',
+    implementation: ['models && skills/core/popup-database.ts', 'models && skills/core/voice-net.ts', 'interface/voice-skill.ts', 'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts', 'interface/pill-page.ts', 'interface/route-plugins/popup.ts', 'interface/runner-plugins.ts', 'scripts/desktop-launcher.mjs'],
+    routes: ['GET /popup-database', 'GET /api/popup/search', 'POST /api/popup/run', 'GET /api/popup/database', 'POST /api/popup/database', 'DELETE /api/popup/database', 'GET /api/voice-skill', 'POST /api/voice-skill'],
+    needs: ENGINE, tests: [n('test/platform/popup-voice.test.mjs')],
+  },
+  {
+    id: 'voices', title: 'Text to voice net skill with a lot of voices', description: 'Reads text aloud in 46 built-in voices, any numbered voice, or voices you make with sliders on /voices. A small neural net learned how English spelling sounds; the voices are our own throat and mouth model, made on this computer with no recordings of anyone. It sounds like a machine and speaks English only. The chosen voice makes the sound file in a reply\'s zip and the voice orb, "say ..." in the Ctrl+Alt+Space popup says the words out loud, and two switches (off until turned on) read every reply aloud in the chat and in the popup.',
+    implementation: ['models && skills/core/voice-box.ts', 'models && skills/core/reading-net.ts', 'models && skills/core/reading-words.ts', 'interface/voices.ts', 'interface/voices-page.ts', 'interface/route-plugins/voices.ts', 'interface/response-audio.ts', 'interface/popup-actions.ts', 'interface/pill-page.ts', 'interface/chat-page.ts', 'native/host/gtk.rs'],
+    routes: ['GET /voices', 'GET /api/voices', 'POST /api/voices', 'POST /api/voices/say'],
+    needs: ENGINE, tests: [n('test/platform/voices.test.mjs'), v('test/core/response-audio.test.ts')],
+  },
+  {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a thinking icon while it replies (the ring turning round a glowing sphere; also in the top bar icon, and one per Bun command in the terminal), read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
     implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'models && skills/core/shell-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
     routes: [],
@@ -185,6 +197,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/team-modes.ts', 'models && skills/core/split-chat.ts', 'interface/workbench/split-turn.ts', 'interface/team-mode-picker.ts', 'interface/route-plugins/chat.ts', 'docs/TEAM_MODES.md'],
     routes: ['POST /api/chat', 'GET /api/run-clock', 'GET /api/hive-agents'],
     needs: ENGINE, tests: [n('test/platform/team-modes.test.mjs')],
+  },
+  {
+    id: 'hive-tools', title: 'Hive mind tools (suggest a message, vote, submit)', description: 'A row on the chat page: each mind of the hive suggests a message you could send next, the minds vote on them (or on your own choices), and Submit sends the one that won or the one you picked. Nothing runs until you press a button, and nothing is sent until Submit. Also typed: /suggest, /vote and /submit.',
+    implementation: ['models && skills/core/hive-tools.ts', 'interface/hive-tools-bar.ts', 'interface/route-plugins/hive-tools.ts', 'interface/chat-page.ts', 'docs/HIVE_TOOLS.md'],
+    routes: ['GET /api/chat/hive', 'POST /api/chat/hive', 'POST /api/chat/stop'],
+    needs: ENGINE, tests: [n('test/platform/hive-tools.test.mjs')],
   },
   {
     id: 'one-chat', title: 'One chat (groups, pinned, hidden, locked, incognito)', description: 'Every conversation is the same kind of chat. The AI files chats into groups and names them; a chat can be pinned, hidden (out of the list, search and everything the AI reads), locked (encrypted on disk with the chat lock code) or incognito (kept only in the page\'s memory, answered by the open model with nothing learned or saved). Each chat has an icon, chosen from its title or picked by its owner.',
@@ -313,6 +331,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/code-plugin.test.mjs')],
   },
   {
+    id: 'binary-editor', title: 'Binary editor', description: 'Any file on this computer as hex and text: find, go to, read numbers, and change bytes. Read-only until Edit is pressed, saved only after looking the changes over, with undo. Only from the computer itself, for the owner or an admin.',
+    implementation: ['interface/workbench/binary-files.ts', 'interface/route-plugins/binary.ts', 'interface/binary-page.ts'],
+    routes: ['GET /binary', 'GET /api/binary', 'POST /api/binary', 'GET /api/binary/read'],
+    needs: ENGINE, tests: [n('test/platform/binary-editor.test.mjs')],
+  },
+  {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
     implementation: ['plugins/searxng.ts', 'plugins/research.ts'],
     routes: [],
@@ -386,6 +410,30 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), v('test/core/workspaces.test.ts'), n('test/platform/native-desktop.test.mjs')],
   },
   {
+    id: 'live-screen', title: 'Live screen share', description: 'Share screen beside the message box: while it is on, the words on the screen (every window that says what it shows, and what changed) go to the AI with each message, and /screen shows the live picture and exactly what the AI gets. Kept in memory only, off until pressed. NEUROCLAW_SHARE=0 takes the button away.',
+    implementation: ['models && skills/core/live-screen.ts', 'models && skills/core/desktop/screen-words.ts', 'interface/screen-page.ts', 'interface/route-plugins/screen.ts', 'interface/runner-plugins.ts', 'native/host/gtk.rs'],
+    routes: ['GET /api/live-screen', 'POST /api/live-screen/start', 'POST /api/live-screen/stop', 'POST /api/live-screen/frame'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/live-screen.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'share-devices', title: 'Share devices', description: 'Devices beside the message box: microphone, camera, the sound the computer plays and what is plugged in, each with its own switch, and one for everything. The AI gets measurements in words (loudness, pitch, light, colours, movement), not the words spoken and not the picture.',
+    implementation: ['models && skills/core/shared-devices.ts', 'interface/screen-page.ts', 'interface/route-plugins/screen.ts', 'native/host/gtk.rs'],
+    routes: ['GET /api/share', 'POST /api/share/start', 'POST /api/share/stop', 'POST /api/share/hear', 'POST /api/share/see'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/shared-devices.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'live-stream', title: 'Live stream inputs', description: 'Every change in what is shared (screen, microphone, camera, computer sound, plugged-in devices) as one live stream, shown on /screen. With "Answer by itself" switched on in the chat\'s Devices panel, Kimi gets the changes as they happen and may speak up without a message: no tools, nothing saved, at most 30 times an hour. Off until switched on, and off again when the page closes.',
+    implementation: ['models && skills/core/live-stream.ts', 'models && skills/core/live-screen.ts', 'models && skills/core/shared-devices.ts', 'interface/screen-page.ts', 'interface/chat-page.ts', 'interface/route-plugins/screen.ts'],
+    routes: ['GET /api/live-stream', 'POST /api/live-stream/answer'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/live-stream.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'ai-mouse', title: 'The AI\'s own mouse, keyboard and desktops', description: 'On the real desktop, beside the person\'s: a second mouse and keyboard on X11, pressing and writing inside programs on Wayland. Only in windows the AI opened, each step approved first. Desktops are the real ones the system has. Off until switched on on /screen.',
+    implementation: ['models && skills/core/ai-hands.ts', 'models && skills/core/desktop/x11.ts', 'plugins/multi-input.ts', 'interface/route-plugins/screen.ts'],
+    routes: ['GET /api/ai-mouse', 'POST /api/ai-mouse/switch'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/ai-hands.test.ts'), v('test/core/x11-second-mouse.test.ts')], onlyOn: ['linux'],
+  },
+  {
     id: 'phone-sync', title: 'Phone sync', description: 'Phone apps sync conversations, photos and learned examples with the server.',
     implementation: ['mobile/brain/src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/phone-sync.ts'],
     routes: ['POST /api/phone-sync'],
@@ -446,10 +494,10 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/update.test.mjs'), n('test/platform/release-manifest.test.mjs')], needsNetwork: true,
   },
   {
-    id: 'pwa', title: 'Installable web app', description: 'Manifest and offline shell so a browser can install the interface.',
+    id: 'pwa', title: 'Installable web app', description: 'Manifest and offline shell so a browser can install the interface, and what an iPhone needs for Share > Add to Home Screen (docs/IPHONE.md).',
     implementation: ['interface/platform/pwa.ts'],
-    routes: ['GET /manifest.webmanifest', 'GET /sw.js'],
-    needs: ENGINE, tests: [n('test/platform/mobile-ui.test.mjs')],
+    routes: ['GET /manifest.webmanifest', 'GET /sw.js', 'GET /apple-touch-icon.png'],
+    needs: ENGINE, tests: [n('test/platform/mobile-ui.test.mjs'), n('test/platform/iphone.test.mjs')],
   },
   {
     id: 'chrome-extension', title: 'Chrome extension launcher', description: 'Toolbar icon (and the Alt+Shift+Y keyboard shortcut, rebindable at chrome://extensions/shortcuts) that checks the server and opens the interface; options page for the server address.',
