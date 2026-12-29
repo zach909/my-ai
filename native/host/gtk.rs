@@ -169,9 +169,11 @@ unsafe fn finish(req: P, status: u16, headers: &[(String, String)], body: &[u8])
         set_type(resp, ctype.as_ptr());
         let hs = (s.api.soup_message_headers_new)(1); // SOUP_MESSAGE_HEADERS_RESPONSE
         for (k, v) in headers {
-            if k.eq_ignore_ascii_case("content-type") || k.eq_ignore_ascii_case("content-length") {
+            if k.eq_ignore_ascii_case("content-length") {
                 continue;
             }
+            // Content-Type stays in: WebKitGTK reads the type again from these headers, and with none there it
+            // refuses every stylesheet and script file of a page sent with "nosniff" (no ring, no shared look).
             (s.api.soup_message_headers_append)(hs, c(k).as_ptr(), c(v).as_ptr());
         }
         set_headers(resp, hs); // the response takes ownership of the headers

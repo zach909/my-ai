@@ -26,6 +26,8 @@ export interface AppSettings {
   appearance: {
     /** Draw the coral ring and glow behind every page. */
     ambient: boolean;
+    /** The 3D look: slabs, keys and a room with depth (interface/depth.ts). Off gives the flat page. */
+    depth: boolean;
     /** "system" follows the OS reduce-motion setting; "on" always slows the ring to a near-still; "off" never does. */
     reduceMotion: 'system' | 'on' | 'off';
   };
@@ -80,7 +82,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  appearance: { ambient: true, reduceMotion: 'system' },
+  appearance: { ambient: true, depth: true, reduceMotion: 'system' },
   chat: { keepLocalHistory: true, autoName: false, autoMerge: false },
   model: { brain: 'own', store: 'auto' },
   plugins: { apps: false },
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 /** What each field is, for the settings page and for the effects test. */
 export const SETTINGS_FIELDS = [
   { path: 'appearance.ambient', type: 'boolean', label: 'Ring and glow background', help: 'Turn off for a plain dark background (saves battery on phones).', effect: 'interface/ambient.ts: hides #nc-ambient' },
+  { path: 'appearance.depth', type: 'boolean', label: '3D look', help: 'Messages, buttons and panels stand out in 3D and turn a little with the mouse. Turn off for the flat look.', effect: 'interface/depth.ts: html.nc-3d' },
   { path: 'appearance.reduceMotion', type: 'enum', values: ['system', 'on', 'off'], label: 'Reduce motion', help: 'System follows your device. On keeps the ring nearly still. Off keeps full motion.', effect: 'interface/ambient.ts: ring speed' },
   { path: 'chat.keepLocalHistory', type: 'boolean', label: 'Remember chats', help: 'Keeps your chats in the chat list. Turn off and every new chat starts incognito (memory only).', effect: 'interface/chat-list.ts: new chats start incognito' },
   { path: 'chat.autoName', type: 'boolean', label: 'Name chats by themselves', help: 'The AI gives each chat a short name once it has been quiet for a minute. A name you type is never replaced. Needs Kimi as the one who answers.', effect: 'interface/web-server.ts: tidyChatsInBackground' },

@@ -19,7 +19,9 @@
  * missing, the page is exactly as it was, minus the background.
  */
 
-export const AMBIENT_CSS = String.raw`
+import { DEPTH_CSS, DEPTH_JS } from './depth.js';
+
+const RING_CSS = String.raw`
 :root { --nc-bg: #0e0e0e; --nc-bg-2: #151515; --nc-accent: #b9b9b9; --nc-accent-soft: #d8d8d8; --nc-ink: #f0f0f0; --nc-line: rgba(235, 235, 235, 0.2); }
 html { background: radial-gradient(120% 90% at 50% 40%, var(--nc-bg-2) 0%, var(--nc-bg) 70%) fixed, var(--nc-bg) !important; }
 body { background: transparent !important; }
@@ -88,7 +90,7 @@ html, body { max-width: 100%; }
 }
 `;
 
-export const AMBIENT_JS = String.raw`(function () {
+const RING_JS = String.raw`(function () {
   if (window.__ncAmbient) return;
   window.__ncAmbient = true;
 
@@ -870,6 +872,7 @@ export const AMBIENT_JS = String.raw`(function () {
     hidden = a.ambient === false;
     html.classList.toggle('nc-ambient-off', hidden);
     reduce = a.reduceMotion === 'on' ? true : a.reduceMotion === 'off' ? false : osReduce;
+    window.ncDepth.set(a.depth !== false, reduce);
     startLoop();
   }
   var cached = null;
@@ -915,6 +918,10 @@ export const AMBIENT_JS = String.raw`(function () {
   }
 })();
 `;
+
+/** What /ambient.css and /ambient.js send: the ring and the shared pieces, plus the 3D look (depth.ts). */
+export const AMBIENT_CSS = RING_CSS + DEPTH_CSS;
+export const AMBIENT_JS = DEPTH_JS + RING_JS;
 
 /** The two asset paths, served without a login: they are only the look of the page, and the login page needs them. */
 export function isAmbientRoute(pathname: string, method: string): boolean {
