@@ -1,5 +1,5 @@
 import type { PluginDefinition, SkillDefinition } from "./types.js";
-import type { BasePlugin, PluginContext, PluginLogger } from "./sdk.js";
+import { BasePlugin, type PluginContext, type PluginLogger } from "./sdk.js";
 import { PLUGIN_LIST, LANGUAGE_SKILLS } from "./registry-data.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 import * as nodeFs from "node:fs";
@@ -36,6 +36,16 @@ function asksAboutOnes(lower: string): boolean {
 /** Strips anything but alphanumerics/hyphen/underscore, so the id can never contain a path separator or "..". */
 function sanitizePluginIdForPath(pluginId: string): string {
   return pluginId.replace(/[^a-zA-Z0-9_-]+/g, "_") || "unknown";
+}
+
+/**
+ * Whether a plugin would act on this message, for the gate; undefined when it cannot say. A plugin with no message
+ * handler of its own (sdk.ts hands the message back) does nothing, so nobody is asked to approve it: "how do I write a
+ * good email?" is a question, not a call of the Email tool. A predicate that throws counts as "would act": fail closed.
+ */
+function wouldAct(plugin: BasePlugin, input: string): boolean | undefined {
+  if (plugin.onMessage === BasePlugin.prototype.onMessage) return false;
+  try { return plugin.wouldAct?.(input); } catch { return true; }
 }
 
 export class PluginRegistry {
@@ -419,8 +429,7 @@ export class PluginRegistry {
   async runTool(pluginId: string, input: string, gate: PluginRegistry["gate"] = this.gate): Promise<{ status: "ran" | "held" | "refused" | "declined" | "unavailable"; text: string }> {
     const plugin = this.activePlugins.has(pluginId) ? this.plugins.get(pluginId) : undefined;
     if (!plugin) return { status: "unavailable", text: `${pluginId} is not switched on on this computer.` };
-    let acts: boolean | undefined;
-    try { acts = (plugin as { wouldAct?(m: unknown): boolean }).wouldAct?.(input); } catch { acts = true; }  // fail closed, as dispatch() does
+    const acts = wouldAct(plugin, input);
     const HOLD = 4;
     const verdict = gate?.checkAsync
       ? await gate.checkAsync(pluginId, input, HOLD, acts)
@@ -496,6 +505,8 @@ export class PluginRegistry {
       || (id === 'plugin-maker' ? /\bplugins?\b|\bextensions?\b/.test(lowerInput) && !asksAboutOnes(lowerInput)
         : id === 'skill-maker' ? /\bskills?\b/.test(lowerInput) && !asksAboutOnes(lowerInput) : true);
     const ordered = (BINDING_INTENTS.has(intent) ? candidates : ranked.map(r => r.id)).filter(id => this.activePlugins.has(id) && makerAllowed(id));
+    // A command that names its tool goes to that tool: "ai-mouse launch gedit" is not for the terminal, whatever its words score.
+    if (/^ai[- ]mouse\b/i.test(input.trim()) && this.activePlugins.has('multi-input')) ordered.unshift('multi-input', ...ordered.splice(0).filter(id => id !== 'multi-input'));
     this.lastRouting = ranked.slice(0, 5);
 
     // Only the best few are actually called. Scoring does not execute plugin
@@ -506,8 +517,7 @@ export class PluginRegistry {
     for (const pluginId of ordered.slice(0, MAX_PLUGINS_TRIED)) {
       const plugin = this.plugins.get(pluginId);
       if (!plugin) continue;
-      let acts: boolean | undefined;
-      try { acts = (plugin as { wouldAct?(m: unknown): boolean }).wouldAct?.(input); } catch { acts = true; }  // a predicate that throws is treated as "would act": fail closed
+      const acts = wouldAct(plugin, input);
       const verdict = this.gate?.checkAsync
         ? await this.gate.checkAsync(pluginId, input, scoreOf.get(pluginId) ?? 0, acts)
         : this.gate?.check(pluginId, input, scoreOf.get(pluginId) ?? 0, acts);
