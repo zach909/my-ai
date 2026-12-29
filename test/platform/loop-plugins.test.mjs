@@ -85,6 +85,8 @@ test('the runner is a chain of 15 plugins in one hub with the brain, and a reply
   const runner = mkRunner();
   assert.deepEqual(runner.plugins.describe().map(p => p.id), ['runner.multi-desktop', 'runner.listen', 'runner.database', 'runner.picked-tools', 'runner.search-database', 'runner.thorns', 'runner.file-jobs', 'runner.tool-plugins',
     'runner.ai-steps', 'runner.auto-route', 'runner.chooser', 'runner.skills', 'runner.brain', 'runner.ai-edits', 'runner.remember']);
+  assert.deepEqual(runner.plugins.describe().map(p => p.id), ['runner.multi-desktop', 'runner.listen', 'runner.picked-tools', 'runner.search-database', 'runner.thorns', 'runner.file-jobs', 'runner.tool-plugins',
+    'runner.ai-steps', 'runner.auto-route', 'runner.chooser', 'runner.skills', 'runner.live-screen', 'runner.brain', 'runner.ai-edits', 'runner.remember']);
   assert.equal(runner.getLLM().brainPlugins.hub, runner.hub, 'the brain chain moved into the runner hub');
   assert.equal(runner.hub.list('loop').length, 15 + 16);
   const out = await runner.generate('hello there');

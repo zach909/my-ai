@@ -38,9 +38,9 @@ const guessBehind = (message: unknown, response: unknown): { predicted: string; 
   const predicted = turnBehind(message, response)?.read(GUESS_FILE);
   return predicted ? { predicted, source: 'model' } : null;
 };
-/** The folders the page keeps with a reply. What the page has already (the reply, the calls) or cannot have yet (the guess) is left out. */
+/** The folders the page keeps with a reply. What the page has already (the reply, the calls) or cannot have yet (the guess) is left out, and so is the shared screen: the page saves the chat to disk. */
 const keptFolders = (t: BunTurn): Array<{ path: string; text: string }> => t.files()
-  .filter(f => ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction].some(d => f.path.startsWith(d)))
+  .filter(f => ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction, BUN_FOLDERS.screen].some(d => f.path.startsWith(d)))
   .slice(0, 24).map(f => ({ path: f.path, text: f.text.slice(0, 1000) }));
 
 export const chatRoutes: ServerPlugin = {

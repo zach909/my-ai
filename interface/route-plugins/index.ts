@@ -29,6 +29,7 @@ import { selfImprovementRoutes } from './self-improvement.js';
 import { healthRoutes } from './health.js';
 import { chatRoutes } from './chat.js';
 import { autonomyRoutes } from './autonomy.js';
+import { hiveToolsRoutes } from './hive-tools.js';
 import { automationsRoutes } from './automations.js';
 import { wakeHooksRoutes } from './wake-hooks.js';
 import { aiExtensionsRoutes } from './ai-extensions.js';
@@ -48,6 +49,7 @@ import { wikiRoutes } from './wiki.js';
 import { realityRoutes } from './reality.js';
 import { databasesRoutes } from './databases.js';
 import { codeRoutes } from './code.js';
+import { binaryRoutes } from './binary.js';
 import { sharedChatRoutes } from './shared-chat.js';
 import { skillUploadsRoutes } from './skill-uploads.js';
 import { phoneSyncRoutes } from './phone-sync.js';
@@ -65,6 +67,7 @@ import { aiMadeRoutes } from './ai-made.js';
 import { dashboardRoutes } from './dashboard.js';
 import { popupRoutes } from './popup.js';
 import { voicesRoutes } from './voices.js';
+import { screenRoutes } from './screen.js';
 import { pagePlugins } from './pages.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -102,6 +105,7 @@ export const routePlugins: ServerPlugin[] = [
   chatRoutes,
   autonomyRoutes,
   wakeHooksRoutes,
+  hiveToolsRoutes,
   automationsRoutes,
   aiExtensionsRoutes,
   selfLearnRoutes,
@@ -118,6 +122,7 @@ export const routePlugins: ServerPlugin[] = [
   realityRoutes,
   databasesRoutes,
   codeRoutes,
+  binaryRoutes,
   sharedChatRoutes,
   skillUploadsRoutes,
   phoneSyncRoutes,
@@ -132,6 +137,7 @@ export const routePlugins: ServerPlugin[] = [
   thinkingRoutes,
   zipLoopRoutes,
   aiMadeRoutes,
+  screenRoutes,
   ...pagePlugins,
   dashboardRoutes,
   popupRoutes,
