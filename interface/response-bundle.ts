@@ -101,7 +101,7 @@ export function pluginsFromDetails(details: unknown): PluginRecord[] {
   return [...byPlugin.values()];
 }
 
-const FOLDER_PATH = /^(?:prompting-skills|net-skills|neurons|effort|questions|memory|prompt|plugins\/last)(?:\/[A-Za-z0-9_@-][A-Za-z0-9._@-]{0,79}){1,3}$/;
+const FOLDER_PATH = /^(?:response\/commands\.txt|(?:prompting-skills|net-skills|neurons|effort|questions|memory|prompt|plugins\/last)(?:\/[A-Za-z0-9_@-][A-Za-z0-9._@-]{0,79}){1,3})$/;
 
 /** The turn's folders from its details (route-plugins/chat.ts keptFolders). A path outside the known folders is dropped. */
 export function foldersFromDetails(details: unknown): Array<{ path: string; text: string }> {
@@ -228,6 +228,7 @@ export function madeByText(details: unknown, plugins: PluginRecord[], hasGuess: 
   const by = isObj(details) && isObj(details.madeBy) ? details.madeBy : {};
   const model = typeof by.model === "string" && by.model ? ` (${clip(by.model.replace(/\s+/g, " "), 100)})` : "";
   const writer = by.writer === "open-model" ? `The open model${model} wrote it.`
+    : by.writer === "search" ? "The search database found it. No model wrote it for this message."
     : by.writer === "plugin" ? "A plugin wrote it. No model wrote any of it."
     : by.writer === "mesh" ? "OneBrain, the neural mesh, wrote it. The open model did not."
     : by.writer === "app" ? "The app did: it is a fixed sentence, because no model had an answer."

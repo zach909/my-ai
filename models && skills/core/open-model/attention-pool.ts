@@ -22,6 +22,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { MlaScratch, mlaHead, type MlaJob } from "./mla-heads.js";
+import { waitForHelpers } from "./pool.js";
 
 export const ACTRL = { GEN: 0, PENDING: 1, STOP: 2, READY: 3, NEXT: 4, COUNT: 5, FAILED: 6 } as const;
 
@@ -118,11 +119,7 @@ export class AttentionPool {
         mlaHead(job, Math.floor(k / p.H), k % p.H, this.scratch);
         mine++;
       }
-      for (;;) {
-        const left = Atomics.load(ctrl, ACTRL.PENDING);
-        if (left === 0) break;
-        Atomics.wait(ctrl, ACTRL.PENDING, left, 50);
-      }
+      waitForHelpers(ctrl, ACTRL.PENDING, ACTRL.GEN);
       // A helper that failed part way may have left a head unfinished: then this thread does them all again.
       if (Atomics.load(ctrl, ACTRL.FAILED) > 0) for (let t = 0; t < n; t++) for (let h = 0; h < p.H; h++) mlaHead(job, t, h, this.scratch);
       else this.stats.byHelpers += count - mine;

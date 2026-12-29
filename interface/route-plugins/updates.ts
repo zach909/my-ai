@@ -1,5 +1,8 @@
 /** Plugin "updates-routes". Updates from the repository: check and apply. */
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { dataRoot } from '../platform/app-paths.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const updatesRoutes: ServerPlugin = {
@@ -7,6 +10,16 @@ export const updatesRoutes: ServerPlugin = {
   description: 'Updates from the repository: check and apply.',
   order: 140,
   routes: [
+    // What the app's own updating last did (scripts/self-update.mjs writes it; nothing is checked or changed here).
+    {
+      match: (pathname, method) => pathname === '/api/updates/self' && method === 'GET',
+      handle: async ({ server, res }) => {
+        let status: { state?: string; message?: string; checkedAt?: string; updatedAt?: string } = {};
+        try { status = JSON.parse(readFileSync(path.join(dataRoot(), 'self-update.json'), 'utf8')); } catch { /* no check yet */ }
+        server.sendJson(res, { state: status.state ?? 'none', message: status.message ?? 'No check was made yet. The first one is a minute after NeuroClaw opens.', checkedAt: status.checkedAt ?? null, updatedAt: status.updatedAt ?? null });
+        return true;
+      },
+    },
     // ── Auto-update ─────────────────────────────────────────────────────
     // Checking is safe and changes nothing, so it is open. Applying rewrites
     // the working tree and can move code out from under the running process,

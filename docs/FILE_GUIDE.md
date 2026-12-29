@@ -393,7 +393,8 @@ Pure-Python, stdlib-only implementation of the brain. Run the tests with `python
 | `dist/plugins/camera.js` | `plugins/camera.ts` |
 | `dist/plugins/computer-access.js` | `plugins/computer-access.ts` |
 | `dist/plugins/contacts.js` | `plugins/contacts.ts` |
-| `dist/plugins/email.js` | `plugins/email.ts` |
+| `dist/plugins/email.js` | `plugins/database.ts` | Chat commands for the databases in `models && skills/core/databases.ts` (tables of your own data, and the mapper's), also on the `/database` page. |
+| `plugins/email.ts` |
 | `dist/plugins/extensions/coding.js` | `plugins/extensions/coding.ts` |
 | `dist/plugins/extensions/index.js` | `plugins/extensions/index.ts` |
 | `dist/plugins/file-system.js` | `plugins/file-system.ts` |
@@ -803,6 +804,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/plugin_base.py` | Python `Plugin` base class. Each plugin exposes a `tools` dict. |
 | `plugins/account-info.ts` | Reports the current OS user account (username, home directory, shell). It refuses to read environment variables whose names look like secrets. |
 | `plugins/app-diagnostics.ts` | CPU, memory, uptime, and process diagnostics. |
+| `plugins/apps.ts` | Opens, types in, clicks and closes installed apps by name (off by default); launcher files are read by `models && skills/core/installed-apps.ts`. |
 | `plugins/browser.ts` | Browser history, bookmarks, and page fetching, with SSRF protection. |
 | `plugins/calendar.ts` | Local calendar events, stored in the same file the Python calendar plugin uses. |
 | `plugins/call-history.ts` | Call-history view over the phone-calls plugin. |
@@ -883,6 +885,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `scripts/check-css-variables.js` | Checks that every `var(--token)` used in `src/` is defined in `src/index.css`. |
 | `scripts/spawn-utils.mjs` | Promise wrapper around `child_process.spawn`. |
 | `scripts/git-worktree-utils.mjs` | Shared git sandbox and publish helpers for the autonomous agents. |
+| `scripts/self-update.mjs` | The app updates itself: prepares a new version while it is open, starts it next time, goes back if it does not start. |
 | `scripts/update-check.mjs` | Checks for updates at startup and pulls automatically when it is safe. |
 | `scripts/system-diagnostics.mjs` | Read-only startup report of memory pressure and the heaviest processes. |
 | `scripts/process-tuning.mjs` | Tunes the server's own Node processes (libuv thread pool and so on), never the host. |

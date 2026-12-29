@@ -27,6 +27,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { highlight, parseKeys, stripAnsi, type Key } from './workbench/tui.js';
+import { TEAM_MODES, askedForMode, isTeamMode } from '../models && skills/core/team-modes.js';
 import { formatSpan, sharedRunClock } from '../models && skills/core/run-clock.js';
 import { sharedThinking, thinkingLine } from '../models && skills/core/thinking-stream.js';
 
@@ -206,6 +207,7 @@ export const SLASH: Array<{ name: string; args?: string; help: string }> = [
   { name: 'retry', help: 'ask again for a new answer to your last message' },
   { name: 'fix', args: 'better answer', help: 'teach the AI what the last answer should have been' },
   { name: 'ideas', args: '[on|off]', help: 'three things you might say next (Tab puts one in); on = after every reply' },
+  ...TEAM_MODES.map(m => ({ name: m.id, args: 'message', help: m.what })),
   { name: 'save', args: '[file]', help: 'save this chat as a Markdown file (default: your home folder)' },
   { name: 'status', help: 'what is writing the replies' },
   { name: 'thinking', args: '[on|off]', help: 'roll the AI\'s thinking above the reply: command neurons, commands, zip content before compression, Kimi\'s bytes' },
@@ -216,7 +218,8 @@ export const SLASH: Array<{ name: string; args?: string; help: string }> = [
 /** "/open 2" -> { name: 'open', arg: '2' }. Null for a message: anything not starting with one /, and "//..." sends "/...". */
 export function parseSlash(text: string): { name: string; arg: string } | null {
   const t = text.trim();
-  if (!t.startsWith('/') || t.startsWith('//')) return null;
+  // A team mode is part of the message (core/team-modes.ts reads it).
+  if (!t.startsWith('/') || t.startsWith('//') || askedForMode(t)?.rest) return null;
   const m = /^\/(\S*)\s*([\s\S]*)$/.exec(t)!;
   const name = m[1].toLowerCase();
   const alias: Record<string, string> = { exit: 'quit', q: 'quit', h: 'help', '?': 'help', history: 'chats', find: 'search', again: 'retry', correct: 'fix', cls: 'clear', idea: 'ideas', export: 'save' };
@@ -452,7 +455,7 @@ export class ChatSession {
         try { writeFileSync(file, chatMarkdown(this.lines, this.lines.find(m => m.role === 'user')?.content.slice(0, 80) ?? ''), 'utf8'); return [note(`Saved to ${file}`)]; }
         catch (e) { return [note(`Could not save: ${(e as Error).message}`)]; }
       }
-      default: return [note(`No command /${c.name}. /help lists them.`)];
+      default: return [note(isTeamMode(c.name) ? `Write your message after it: /${c.name} ...` : `No command /${c.name}. /help lists them.`)];
     }
   }
 }
@@ -491,6 +494,9 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
   let editor = newEditor();
   let busy = false;
   let stop: (() => void) | null = null;
+  /** Messages sent while a reply is written: they are answered after it, in order. */
+  let waiting = 0;
+  const waitingNote = () => (waiting ? ` · ${waiting} waiting` : '');
   let armedQuit = false;
   const pendingNotices: string[] = [];
   let finished = false;
@@ -508,7 +514,7 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
   const banner = () => [
     `${paint(p, BOLD + PAL.silver, 'NeuroClaw')} ${paint(p, DIM, 'chat')}`,
     `${INDENT}${paint(p, DIM, deps.status())}`,
-    `${INDENT}${paint(p, DIM, 'Enter sends · /help for commands · Ctrl+C stops a reply · /quit leaves')}`,
+    `${INDENT}${paint(p, DIM, 'Enter sends, also while it is answering · /help for commands · Ctrl+C stops a reply · /quit leaves')}`,
     '',
   ];
 
@@ -540,7 +546,7 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
         const live = clock.running().find(r => r.id === run);
         guess = live ? ` · ~${formatSpan(live.guess.remainingMs, { round: 'minutes' })} left` : '';
       }
-      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${ms >= 3000 ? ` ${formatSpan(ms)}${guess}` : ''}`)}`);
+      out(`\r\x1b[2K${label}  ${paint(p, DIM, `${THINK[dots]} thinking${ms >= 3000 ? ` ${formatSpan(ms)}${guess}` : ''}${waitingNote()}`)}`);
     }, 180);
     // The thinking view: each step the AI takes rolls in above the spinner, dimmed, until the reply starts.
     let shownSteps = 0;
@@ -675,7 +681,10 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
       // reply, it is used up (queued, it would then clear what was typed ahead, or arm quitting).
       const isStop = (k: Key) => (k.ctrl && k.name === 'c') || k.name === 'escape';
       if (busy && keys.some(isStop)) { stop?.(); keys = keys.filter(k => !isStop(k)); }
-      chain = chain.then(async () => { for (const k of keys) { if (finished) return; await onKey(k); } }).catch(() => undefined);
+      // What is typed while a reply is written stays in this line until the reply is done, and Enter sends it then.
+      const sent = busy ? keys.map(k => edit(newEditor(), k).action === 'submit') : [];
+      waiting += sent.filter(Boolean).length;
+      chain = chain.then(async () => { for (const [i, k] of keys.entries()) { if (finished) return; if (sent[i]) waiting--; await onKey(k); } }).catch(() => undefined);
     };
     const onResize = () => drawPrompt();
     const onSignal = () => finish(0);

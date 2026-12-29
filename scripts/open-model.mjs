@@ -40,6 +40,12 @@
  *        --rebuild writes the built one back. NEUROCLAW_KIMI_NET=off runs the old fixed program.
  *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
  *   bun scripts/open-model.mjs skills                         list net skills
+ *   bun scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
+ *        The memory skill (memory-skill.ts) is on by default; NEUROCLAW_MEMORY_SKILL=off disables it.
+ *   bun scripts/open-model.mjs thinking-skill [--cache file.jsonl]
+ *        Teach the thinking skill (thinking-skill.ts) when to think first; automatic selection is on by default, NEUROCLAW_KIMI_THINK=off disables it.
+ *   bun scripts/open-model.mjs translator-skills [in|out] [--cache file.json]
+ *        Teach the input and output translators (translator-skills.ts); each is installed only if it helps.
  *   bun scripts/open-model.mjs ai-skills [<name> on|off]      every AI in the repo as a net skill: list them, switch one
  *   bun scripts/open-model.mjs ai-connect <name>              teach the model to use one's answers (kept only if it helps)
  *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
@@ -53,6 +59,17 @@
  *        plus every tool the AI made, and score them on held-out requests
  *        against a plain byte-pattern baseline. NEUROCLAW_FEATURE_SKILLS=on uses them.
  *
+ *   bun scripts/open-model.mjs loop-neurons [--moments 900] [--cache states.bin] [--jobs 28]
+ *        Teach the command neurons of the command loops (loop-neurons.ts) on jobs made by code, and score them on jobs
+ *        with other wordings. --jobs also lets that many held-out jobs run from start to end, with the neurons and with
+ *        Kimi writing every command itself. NEUROCLAW_COMMAND_LOOPS=on uses them.
+ *   bun scripts/open-model.mjs loops <file> "job" ["job" ...]
+ *        Several loops in one text file at once, a seed (run1, run2 ...) and a job each.
+ *
+ *   bun scripts/open-model.mjs hardware
+ *        This computer's CPU, GPUs, NPUs and TPUs, and the hardware switches. --hardware=cpu=6,gpu=off,ram=4096,native=off on any
+ *        command here sets them for that run (`models && skills/core/hardware-flags.ts`).
+ *
  * The weights live in ~/.neuroclaw/open-models/<id>/ (CORONA_DATA_DIR moves
  * it). Choose a model for the app with NEUROCLAW_OPEN_MODEL=<id>.
  */
@@ -60,8 +77,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startThinking } from './think-icon.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+takeHardwareFlag();
 // The thinking icon for this command, on the terminal's last line while it works (think-icon.mjs).
 await startThinking(process.argv[2] || 'status');
 const isBun = typeof globalThis.Bun !== 'undefined';
@@ -74,6 +93,7 @@ if (!existsSync(path.join(base, `open-brain${ext}`))) {
   process.exit(1);
 }
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
+process.env.NEUROCLAW_OPEN_MODEL ??= 'kimi-best'; // Asked for by running this; in the app your own network answers unless Kimi is chosen.
 const { OpenBrain, CATALOG, chosenModel, modelsRoot, modelStore, ramRoot } = await load('open-brain');
 
 const [cmd = 'status', ...args] = process.argv.slice(2);
@@ -85,6 +105,15 @@ if (cmd === 'status') {
   console.log(`chosen: ${choice ? `${choice.id} (${choice.dir})` : 'off'}`);
   for (const e of CATALOG) console.log(`  ${e.id.padEnd(12)} ${e.title}, ${e.licence}. ${e.about}`);
   console.log(`state: ${JSON.stringify(new OpenBrain(choice).getStatus())}`);
+} else if (cmd === 'hardware') {
+  const { hardwareReport, HARDWARE_SWITCHES } = await load('../hardware-flags');
+  const r = hardwareReport();
+  console.log(`CPU: ${r.cpu.model}, ${r.cpu.threads} threads`);
+  console.log(`GPU: ${r.gpus.length ? r.gpus.map((g, i) => `${i}: ${g.name}, driver ${g.driver}${g.vramMB ? `, ${g.vramMB} MB` : ''}`).join('; ') : 'none found'}`);
+  for (const [kind, chips] of [['NPU', r.npus], ['TPU', r.tpus]]) console.log(`${kind}: ${chips.map((c) => `${c.name}, driver ${c.driver}`).join('; ') || 'none found'}`);
+  for (const s of HARDWARE_SWITCHES) console.log(`  ${s.padEnd(7)} ${String(r.flags[s] === null ? 'auto' : r.flags[s] === false || (s === 'ram' && r.flags[s] === 0) ? 'off' : r.flags[s]).padEnd(6)} (${r.from[s]})`);
+  for (const p of r.problems) console.log(`  left out ${p}`);
+  console.log(r.note);
 } else if (cmd === 'fetch') {
   if (args[0]) process.env.NEUROCLAW_OPEN_MODEL = args[0];
   const brain = new OpenBrain(chosenModel());
@@ -259,6 +288,67 @@ if (cmd === 'status') {
   console.log('NEUROCLAW_MEANING_SPACE=on makes Kimi hear every piece as its meaning (off by default: it changes what Kimi reads)');
   model.close();
   process.exit(0);
+} else if (cmd === 'memory') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const M = await load('memory-skill');
+  const [what = 'list', note = ''] = args;
+  if (what === 'forget-all') { M.forgetAll(choice.dir); console.log('forgot everything'); process.exit(0); }
+  if (!['list', 'add', 'forget'].includes(what) || (what !== 'list' && !note)) { console.error('usage: memory [add "note" | forget "note" | forget-all]'); process.exit(2); }
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const memory = M.loadMemorySkill(choice.dir, model.config.dim) ?? new M.MemorySkill(model.config.dim);
+  if (what === 'add') console.log(`${M.remember(model, choice.dir, memory, note, { log })} neurons`);
+  else if (what === 'forget') { const ok = memory.forget(note); if (ok) M.saveMemorySkill(choice.dir, memory); console.log(ok ? 'forgotten' : 'there is no such note'); }
+  for (const n of memory.notes) console.log(`${String(n.keys.length).padStart(4)} neurons  ${n.text}`);
+  console.log(`${memory.notes.length} notes; ${M.memorySkillOn() ? 'in use' : 'disabled (NEUROCLAW_MEMORY_SKILL=off)'}`);
+  model.close();
+  process.exit(0);
+} else if (cmd === 'thinking-skill') {
+  // Ask Kimi each question straight away and after thinking, and teach one neuron which questions thinking helped.
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const { appendFileSync, existsSync: has } = await import('node:fs');
+  const T = await load('thinking-skill'), zt = await load('zip-translator'), th = await load('kimi-thinking');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  const zk = new zt.MemoryZipKimi(model);
+  const cache = args.includes('--cache') ? args[args.indexOf('--cache') + 1] : null;
+  const done = new Map(cache && has(cache) ? readFileSync(cache, 'utf8').trim().split('\n').map((l) => { const r = JSON.parse(l); return [r.q, r]; }) : []);
+  const lessons = [];
+  for (const [q, right] of T.THINK_QUESTIONS) {
+    let r = done.get(q);
+    if (!r) {
+      const ids = model.chatIds(T.oneTurn(q));
+      const state = Array.from(model.stateAfter(ids));
+      const plain = model.generate(ids, { maxTokens: 250, temperature: 0 }).text;
+      const t = th.thinkThenReply((p, o) => zk.reply(p, { ...o, stop: [zt.CHAT_END] }), zt.chatBytes(T.oneTurn(q)), { maxBytes: 160, temperature: 0 });
+      r = { q, state, plain, thoughts: t.thoughts, thought: new TextDecoder().decode(t.answer) };
+      if (cache) appendFileSync(cache, JSON.stringify(r) + '\n');
+    }
+    const l = { state: Float32Array.from(r.state), plainRight: right.test(r.plain), thoughtRight: right.test(r.thought) };
+    lessons.push(l);
+    log(`${l.plainRight ? 'right' : 'wrong'} -> ${l.thoughtRight ? 'right' : 'wrong'}  ${q.slice(0, 70)}  ${JSON.stringify(r.plain.slice(0, 30))} / ${JSON.stringify(r.thought.slice(0, 30))}`);
+  }
+  const learn = lessons.filter((_, i) => i % 4 !== 3), held = lessons.filter((_, i) => i % 4 === 3);
+  const skill = T.teachThinking(learn), s = T.scoreThinking(skill, held);
+  skill.about = `held out, ${s.n} questions: ${s.never} right without thinking, ${s.always} always thinking, ${s.chosen} when it chooses (${s.thoughts} thought about)`;
+  console.log(skill.about);
+  console.log(T.thinkingWorthIt(s) ? `installed: ${T.saveThinkingSkill(choice.dir, skill)}` : 'not installed: it did not beat answering straight away');
+  model.close();
+  process.exit(0);
+} else if (cmd === 'translator-skills') {
+  const choice = chosenModel();
+  if (!choice) { console.error('the open model is off'); process.exit(1); }
+  const X = await load('translator-skills'), ns = await load('net-skills');
+  const { existsSync: has, writeFileSync } = await import('node:fs');
+  const model = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  ns.attachNetSkills(model, choice.dir);
+  const cache = args.includes('--cache') ? args[args.indexOf('--cache') + 1] : null;
+  const lessons = cache && has(cache) ? JSON.parse(readFileSync(cache, 'utf8')) : X.translatorLessons(model, undefined, { log });
+  if (cache && !has(cache)) writeFileSync(cache, JSON.stringify(lessons, null, 1));
+  if (args[0] !== 'out') X.teachInputTranslator(model, choice.dir, lessons, { log });
+  if (args[0] !== 'in') X.teachOutputTranslator(model, choice.dir, lessons, { log });
+  model.close();
+  process.exit(0);
 } else if (cmd === 'loop-skill') {
   // The loop skill: a learned neuron on Kimi's state that says when a reply is done. Taught on Kimi's own replies.
   const choice = chosenModel();
@@ -351,7 +441,7 @@ if (cmd === 'status') {
   const madeFile = path.join(path.dirname(F.featureSkillsFile(choice.dir)), 'made-tools.jsonl');
   const made = existsSync(madeFile) ? readFileSync(madeFile, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : [];
   const defs = F.defsWithMadeTools(made);
-  const { train, heldOut } = F.splitExamples([...F.FEATURE_EXAMPLES, ...F.madeToolExamples(made)]);
+  const { train, heldOut } = F.splitExamples([...F.featureExamples(), ...F.madeToolExamples(made)]);
   const cache = cacheFile && existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
   const layer = F.featureLayer(model);
   if (cache.__layer !== undefined && cache.__layer !== layer) { log(`the cache was read at layer ${cache.__layer}; starting again`); for (const k of Object.keys(cache)) delete cache[k]; }
@@ -370,10 +460,10 @@ if (cmd === 'status') {
   const kTrain = train.map(kimiFeatures), kHeld = heldOut.map(kimiFeatures);
   if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache));
   log(`read ${train.length + heldOut.length} requests in ${((Date.now() - t0) / 60000).toFixed(1)} min`);
-  const k = F.teachFeatureSkills(defs, kTrain, { log });
+  const k = F.teachFeatureSkills(defs, kTrain, { log, examplesFrom: kTrain[0].f.length / 2 });
   k.skills.layer = layer;
   const byte = (e) => ({ f: F.byteFeatures(e.text), skills: e.skills, text: e.text });
-  const b = F.teachFeatureSkills(defs, train.map(byte), {});
+  const b = F.teachFeatureSkills(defs, train.map(byte), { examplesFrom: 0 });
   const kr = F.scoreFeatureSkills(k.skills, kHeld), br = F.scoreFeatureSkills(b.skills, heldOut.map(byte));
   console.log(`held out, ${heldOut.length} requests the skills never trained on:`);
   console.log(`  on ${choice.id}'s state: ${F.reportLine(kr)}`);
@@ -384,6 +474,64 @@ if (cmd === 'status') {
   console.log(`wrote ${F.saveFeatureSkills(choice.dir, k.skills, about)}`);
   console.log('NEUROCLAW_FEATURE_SKILLS=on lets them pick the tools (off by default)');
   model.close();
+  process.exit(0);
+} else if (cmd === 'loop-neurons' || cmd === 'loops') {
+  const choice = chosenModel();
+  const { isModelFolder } = await load('text-weights');
+  if (!choice || isModelFolder(choice.dir)) { console.error('command loops need Kimi (get it with: bun scripts/open-model.mjs get)'); process.exit(1); }
+  const N = await load('loop-neurons'), L = await load('../command-loop');
+  const kimi = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
+  if (cmd === 'loops') {
+    const [file, ...jobs] = args;
+    if (!file || !jobs.length) { console.error('usage: loops <file> "job" ["job" ...]'); process.exit(2); }
+    const doc = new L.SharedDocument(existsSync(file) ? readFileSync(file, 'utf8') : ''), brain = N.kimiBrain(kimi, N.loadLoopNeurons(choice.dir)), loops = new L.CommandLoops();
+    jobs.forEach((job, i) => loops.add(new L.CommandLoop({ kind: 'run', n: i + 1 }, job, doc, brain)));
+    // The file is saved after every command, so it can be read while the loops work.
+    await loops.run({ onStep: (s, loop) => { log(`${s.seed}: ${s.ran ? loop.did.at(-1).code : 'no neuron said yes'}${s.ok ? '' : ` (not done: ${s.result})`}`); if (s.ran) writeFileSync(file, doc.text); } });
+    for (const l of loops.all) log(`${l.seed} ended: ${l.end}${l.said.length ? `, said: ${l.said.join(' ')}` : ''}`);
+    kimi.close();
+    process.exit(0);
+  }
+  const { loopJobs } = await load('loop-neurons-data');
+  const opt = (name, d) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : d; };
+  const { appendFileSync } = await import('node:fs');
+  const want = Number(opt('moments', 900)), cache = opt('cache', null), dim = kimi.config.dim;
+  const teach = loopJobs(420, { seed: 1 }).moments.slice(0, want), held = loopJobs(98, { seed: 2, held: true });
+  const read = (name, moments) => {
+    // States already read are kept in <cache>.<name>, one after the other, so a stopped run goes on where it was.
+    const f = cache && `${cache}.${name}`, old = f && existsSync(f) ? readFileSync(f) : Buffer.alloc(0), t0 = Date.now();
+    return moments.map((m, i) => {
+      if ((i + 1) * dim * 4 <= old.length) return { command: m.command, state: new Float32Array(new Uint8Array(old.subarray(i * dim * 4, (i + 1) * dim * 4)).buffer) };
+      const state = N.loopState(kimi, m.view).slice();
+      if (f) appendFileSync(f, Buffer.from(state.buffer));
+      if (i % 20 === 19) log(`${name}: ${i + 1} of ${moments.length} moments, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+      return { command: m.command, state };
+    });
+  };
+  const start = N.kimiNeurons(kimi), heldRows = read('held', held.moments), net = N.teachLoopNeurons(read('teach', teach), { start });
+  const s0 = N.scoreLoopNeurons(start, heldRows), s = N.scoreLoopNeurons(net, heldRows);
+  log(`before teaching: the right neuron first in ${s0.first} of ${s0.moments} moments; a wrong yes in ${s0.wrongYes}`);
+  const about = `held out: the right neuron first in ${s.first} of ${s.moments} moments, with a full yes in ${s.yes}; a wrong yes in ${s.wrongYes}`;
+  console.log(about);
+  for (const [k, n] of Object.entries(s.missed).sort((a, b) => b[1] - a[1])) log(`${n} x ${k.replace('>', ' taken for ')}`);
+  console.log(`wrote ${N.saveLoopNeurons(choice.dir, net, `taught ${new Date().toISOString()} on ${choice.id}, ${teach.length} moments; ${about}`)}`);
+  const whole = held.jobs.filter((j) => j.commands.length).slice(0, Number(opt('jobs', 0)));
+  for (const [name, brain] of whole.length ? [['taught neurons', N.kimiBrain(kimi, net)], ['Kimi writes every command', N.kimiBrain(kimi, null)]] : []) {
+    let right = 0, steps = 0;
+    const t0 = Date.now();
+    for (const j of whole) {
+      const doc = new L.SharedDocument(j.text), loop = new L.CommandLoop({ kind: 'run', n: 1 }, j.job, doc, brain);
+      doc.move(loop.seed, j.row);
+      while (!loop.end) await loop.step();
+      const ok = N.jobRight(j, loop);
+      if (ok) right++;
+      steps += loop.did.length;
+      log(`${ok ? 'right' : 'WRONG'} ${JSON.stringify(j.job)}: ${loop.did.map((d) => `${d.code}${d.ok ? '' : '!'}`).join(' ')} [${loop.end}]`);
+    }
+    console.log(`${name}: ${right} of ${whole.length} whole jobs right, ${((Date.now() - t0) / 1000 / Math.max(1, steps)).toFixed(1)} s a command`);
+  }
+  console.log('NEUROCLAW_COMMAND_LOOPS=on lets the AI use the loops (off by default)');
+  kimi.close();
   process.exit(0);
 } else if (cmd === 'net') {
   const choice = chosenModel();

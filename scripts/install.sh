@@ -220,22 +220,20 @@ generate_system_profile() {
     echo ""
 }
 
-# Get Kimi, the app's AI: the best Kimi this machine holds (Kimi Linear 48B when
-# the disk has room, else Moonlight 16B), from this repo's GitHub releases,
-# shrunk on download to fit (scripts/open-model.mjs get). Resumable: run the
-# installer again, or start the app, and it carries on. Best-effort: a failure
-# never aborts the install; the app gets Kimi on its first start instead.
-# NEUROCLAW_SKIP_KIMI=1 skips it.
+# NeuroClaw's own network answers, so nothing is downloaded by default. Only with
+# NEUROCLAW_OPEN_MODEL=kimi-best (or moonlight, kimi-linear): the best Kimi this
+# machine holds, from this repo's GitHub releases, shrunk on download to fit
+# (scripts/open-model.mjs get). Resumable and best-effort: a failure never aborts
+# the install; the app gets Kimi on its first start instead.
 install_model() {
+    case "${NEUROCLAW_SKIP_KIMI:-0}:${NEUROCLAW_OPEN_MODEL:-}" in
+        0:*[Kk]imi*|0:*[Mm]oonlight*) ;;
+        *) return 0 ;;
+    esac
     echo -e "    ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "    ${PURPLE}Kimi${NC} ${GRAY}Getting the AI (Kimi) for this machine...${NC}"
+    echo -e "    ${PURPLE}Kimi${NC} ${GRAY}Getting Kimi for this machine...${NC}"
     echo -e "    ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo ""
-    if [ "${NEUROCLAW_SKIP_KIMI:-0}" = "1" ] || [ "${NEUROCLAW_OPEN_MODEL:-}" = "off" ]; then
-        echo -e "    ${GRAY}→ skipped (NEUROCLAW_SKIP_KIMI=1 or NEUROCLAW_OPEN_MODEL=off)${NC}"
-        echo ""
-        return 0
-    fi
     local runner="node"
     if command -v bun &> /dev/null; then runner="bun"; fi
     if "$runner" scripts/open-model.mjs get; then
@@ -280,25 +278,9 @@ create_linux_shortcut() {
         ICON_PATH="$HOME/.local/share/icons/neuroclaw.png"
     else
         ICON_PATH="$HOME/.local/share/icons/neuroclaw.svg"
-        echo -e "    ${GRAY}→ Creating modern app icon...${NC}"
-        # Create a modern gradient-style SVG icon
-        cat > "$HOME/.local/share/icons/neuroclaw.svg" << 'SVG_ICON'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <defs>
-    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#3B82F6;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#8B5CF6;stop-opacity:1" />
-    </linearGradient>
-  </defs>
-  <rect width="100" height="100" rx="20" fill="url(#grad1)"/>
-  <circle cx="50" cy="45" r="18" fill="white" opacity="0.9"/>
-  <circle cx="35" cy="65" r="12" fill="white" opacity="0.7"/>
-  <circle cx="65" cy="65" r="12" fill="white" opacity="0.7"/>
-  <line x1="50" y1="63" x2="35" y2="53" stroke="white" stroke-width="3" stroke-linecap="round"/>
-  <line x1="50" y1="63" x2="65" y2="53" stroke="white" stroke-width="3" stroke-linecap="round"/>
-  <line x1="35" y1="65" x2="65" y2="65" stroke="white" stroke-width="3" stroke-linecap="round"/>
-</svg>
-SVG_ICON
+        echo -e "    ${GRAY}→ Using the logo as the app icon...${NC}"
+        # The app's own logo, the silver ring (its icon could not be drawn: no build yet).
+        cp "$INSTALL_DIR/public/icon.svg" "$HOME/.local/share/icons/neuroclaw.svg"
     fi
     
     # Create modern desktop entry
@@ -330,22 +312,20 @@ DESKTOP_ENTRY
     # (it lives under /mnt/c/Users/<name>/Desktop instead). Silently doing
     # nothing here used to leave the user thinking installation had failed;
     # now every case prints exactly what happened and why.
-    if [ -d "$HOME/Desktop" ]; then
-        cat > "$HOME/Desktop/neuroclaw.desktop" << DESKTOP_LINK
-[Desktop Entry]
-Version=1.0
-Type=Link
-Name=Neuroclaw AI
-URL=$DESKTOP_FILE
-Icon=$ICON_PATH
-DESKTOP_LINK
-        chmod +x "$HOME/Desktop/neuroclaw.desktop"
+    # The folder has another name in other languages, so ask for it.
+    DESKTOP_DIR=""
+    command -v xdg-user-dir &> /dev/null && DESKTOP_DIR="$(xdg-user-dir DESKTOP 2> /dev/null || true)"
+    [ -n "$DESKTOP_DIR" ] || DESKTOP_DIR="$HOME/Desktop"
+    if [ -d "$DESKTOP_DIR" ] && [ "${DESKTOP_DIR%/}" != "${HOME%/}" ]; then
+        # The same launcher as in the app menu. The mark lets the app keep it up to date (scripts/desktop-icon.mjs).
+        { cat "$DESKTOP_FILE"; echo "X-NeuroClaw-Desktop-Icon=1"; } > "$DESKTOP_DIR/neuroclaw.desktop"
+        chmod +x "$DESKTOP_DIR/neuroclaw.desktop"
         # GNOME/Nautilus refuses to treat a new .desktop file dropped onto the
         # Desktop as a real launcher until it's marked "trusted" -- without
         # this it shows up as an inert file with a warning badge, not a
         # working icon, which looks identical to "nothing was installed".
         command -v gio &> /dev/null && \
-            gio set "$HOME/Desktop/neuroclaw.desktop" metadata::trusted true &> /dev/null || true
+            gio set "$DESKTOP_DIR/neuroclaw.desktop" metadata::trusted true &> /dev/null || true
         echo -e "    ${GREEN}✓ Desktop integration complete${NC}"
         echo -e "    ${GRAY}→ Icon added to your Desktop and applications menu${NC}"
     elif is_wsl; then

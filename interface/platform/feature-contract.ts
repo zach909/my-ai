@@ -73,10 +73,34 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/wake-hooks.test.mjs')],
   },
   {
+    id: 'automations', title: 'TypeScript automations', description: 'Small TypeScript programs that run by themselves when something happens: each file says when (any of the 19 kinds of wake hook) and what, and runs its own code at once without waking the AI, which it can ask, give a job, or leave out. Written on the Automations tab of the chat page from four starters, or by the AI (make_automation). A file does nothing until the owner turns it on, and stops when its text changes. Runs in Bun (or Node) in its own process, one at a time, with a time limit, under the kill switch. NEUROCLAW_AUTOMATIONS=0 turns them off; with none turned on, nothing happens.',
+    implementation: ['interface/workbench/automations.ts', 'interface/workbench/wake-hooks.ts', 'interface/route-plugins/automations.ts', 'interface/boot-plugins.ts', 'interface/harness-ui.ts', 'docs/AUTOMATIONS.md'],
+    routes: ['GET /api/automations', 'POST /api/automations'],
+    needs: ENGINE, tests: [n('test/platform/automations.test.mjs')],
+  },
+  {
     id: 'forever-guess', title: 'Forever guesser for commands', description: 'Before the AI runs a shell command it guesses whether the command ends by itself or runs forever (a server, a watcher, tail -f, an endless loop), from rules, the real runs on this machine and a small byte-trigram network that learns from every run. A command guessed to run forever is left running as a background job and the AI is told to keep going (job_output and job_stop read and stop it); one guessed to end that prints "listening on" or "ready" while still running is handed to the background too. A guess, not a proof (the halting problem): about 96% right on the commands it was checked on and 81% on a list it was never tuned on. Off by default: NEUROCLAW_FOREVER_GUESS=on.',
     implementation: ['models && skills/core/forever-guess.ts', 'models && skills/core/forever-guess-data.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/agent-tools.ts', 'plugins/terminal.ts'],
     routes: [],
     needs: ENGINE, tests: [n('test/platform/forever-guess.test.mjs')],
+  },
+  {
+    id: 'runtime-commands', title: 'Runtime and file commands', description: 'Thirteen commands for the AI, each with its own icon and its own neurons (one that runs it, a pair that hears what came back): load a program into memory, start the JavaScript engine, turn TypeScript into bytecode, manage memory, call the operating system, find modules; and open any file as raw bytes, show, move, scroll, search, switch between text, hex and binary, and overwrite and save. Writing, connecting and reading outside the workspace ask first, and no code or program given to them is run. Off by default: NEUROCLAW_RUNTIME_COMMANDS=on.',
+    implementation: ['interface/workbench/runtime-tools.ts', 'plugins/runtime-commands.ts', 'models && skills/core/byte-view.ts', 'models && skills/core/program-file.ts', 'models && skills/core/runtime-engine.ts', 'models && skills/core/runtime-engine-host.ts', 'models && skills/core/tool-neurons.ts', 'docs/RUNTIME_COMMANDS.md'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/runtime-commands.test.mjs')],
+  },
+  {
+    id: 'command-loops', title: 'Command loops with a seed', description: 'Every command has a neuron of its own and a loop goes from one to the next: at each it asks yes or no, the first yes runs that command, and the loop goes on from there. Each loop has a seed (run1, run2 for run-command loops, zip1, zip2 for zip loops) in front of everything it hears and writes, and a cursor of its own, so several loops can work in one text file at once, taking turns. Fourteen document commands: up, down, left, right, top, bottom, find, write, write above, type, replace, delete, say, done. On the mesh every one of them and every built-in agent command has a neuron too (wired, not taught). Off by default: NEUROCLAW_COMMAND_LOOPS=on.',
+    implementation: ['models && skills/core/command-loop.ts', 'models && skills/core/open-model/loop-neurons.ts', 'models && skills/core/open-model/loop-neurons-data.ts', 'interface/workbench/loop-tools.ts', 'plugins/command-neurons.ts', 'docs/COMMAND_LOOPS.md'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/command-loop.test.mjs')],
+  },
+  {
+    id: 'search-database', title: 'Search database at low Neurons', description: 'With the Neurons dial under 50 a question is searched for first in the wiki, your own topic notes and the replies that opened earlier chats. When the search is sure the answer is there in milliseconds, with where it came from, and the AI does not run; otherwise, or when you ask the same again, the AI answers. Hidden, locked and incognito chats are never read. Off: runner.search-database in /api/loop-plugins.',
+    implementation: ['models && skills/core/search-database.ts', 'interface/runner-plugins.ts', 'interface/route-plugins/chat.ts'],
+    routes: ['POST /api/chat', 'POST /api/loop-plugins'],
+    needs: ENGINE, tests: [n('test/platform/search-database.test.mjs')],
   },
   {
     id: 'task-net', title: 'Tasks from what you say', description: 'The prompt optimizer as a small network that runs by itself in the background, like the always-on mapper. Once your chats are quiet it reads what you said, finds the jobs left open ("I still need to find out which bike to get"), writes each as a clear prompt and puts it on the AI\'s task list with Accept / Not now. Your answers teach it. At most 6 tasks a day and 3 waiting; incognito, hidden and locked chats are never read. On by default: the switch is in the quiet dot\'s panel, or NEUROCLAW_TASK_NET=0.',
@@ -116,15 +140,27 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a thinking icon while it replies (the ring turning round a glowing sphere; also in the top bar icon, and one per Bun command in the terminal), read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
-    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
+    implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'models && skills/core/shell-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
     routes: [],
     needs: ENGINE, tests: [n('test/platform/chat-kit.test.mjs'), n('test/platform/think-icon.test.mjs')],
+  },
+  {
+    id: 'send-while-working', title: 'Send while the AI works', description: 'The message box stays open while the AI thinks or writes. What you send then goes into the chat marked "Waiting its turn", and each message gets its own answer, in order, right under it. A waiting message can still be edited or deleted. Also in the Ctrl+Alt+Space popup and the terminal chat.',
+    implementation: ['interface/chat-page.ts', 'interface/pill-page.ts', 'interface/chat-terminal.ts', 'interface/uploads.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/send-while-working.test.mjs')],
   },
   {
     id: 'uploads', title: 'Attach a file or a folder', description: 'File and Folder buttons (and drag and drop) beside the message box. Each file goes up as raw bytes into the user\'s own data folder; the chat turn carries small text files whole and lists the rest by name and size.',
     implementation: ['interface/uploads.ts', 'interface/web-server.ts', 'interface/route-plugins/uploads.ts'],
     routes: ['POST /api/uploads'],
     needs: ENGINE, tests: [v('test/core/uploads.test.ts')],
+  },
+  {
+    id: 'chat-context', title: '@ for context, + for tools', description: 'Typing @ in the message box (or pressing the @ button) lists files, wiki pages, earlier chats and messages to send along; typing + lists the tools, and the ones picked run on that message. Hidden and locked chats, files outside the workspace and key files are never offered or read.',
+    implementation: ['interface/chat-context.ts', 'interface/chat-page.ts', 'interface/route-plugins/chat-context.ts', 'interface/runner-plugins.ts'],
+    routes: ['GET /api/chat/context', 'GET /api/chat/tools'],
+    needs: ENGINE, tests: [n('test/platform/chat-context.test.mjs')],
   },
   {
     id: 'auto-route', title: 'Auto route (effort, where to answer, how much network)', description: 'For each message it picks how hard to try, whether to answer on this device or a bigger computer, and how many islands of the network run (parts that are wired to each other and to nothing else, found from the weights as 0/1). Instant answers fast; Optimize prompt tidies the message first.',
@@ -157,10 +193,28 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/split-chat.test.mjs')],
   },
   {
+    id: 'team-modes', title: 'Team modes (Subagents, Boost, Workflows, Swarm, Teamwork)', description: 'A picker on the chat page puts more work on a message in one of five ways: Subagents (helpers that start fresh, and a main AI that writes the answer), Boost (answer twice, settle which is right), Workflows (steps in order, yours or a ready-made set), Swarm (up to 8 small quick agents) and Teamwork (agents that read each other\'s work and improve their own). Off until picked, and it shows how long each one is likely to take on this computer. "/swarm ..." and the others work in any message box.',
+    implementation: ['models && skills/core/team-modes.ts', 'models && skills/core/split-chat.ts', 'interface/workbench/split-turn.ts', 'interface/team-mode-picker.ts', 'interface/route-plugins/chat.ts', 'docs/TEAM_MODES.md'],
+    routes: ['POST /api/chat', 'GET /api/run-clock', 'GET /api/hive-agents'],
+    needs: ENGINE, tests: [n('test/platform/team-modes.test.mjs')],
+  },
+  {
     id: 'one-chat', title: 'One chat (groups, pinned, hidden, locked, incognito)', description: 'Every conversation is the same kind of chat. The AI files chats into groups and names them; a chat can be pinned, hidden (out of the list, search and everything the AI reads), locked (encrypted on disk with the chat lock code) or incognito (kept only in the page\'s memory, answered by the open model with nothing learned or saved). Each chat has an icon, chosen from its title or picked by its owner.',
     implementation: ['interface/chat-list.ts', 'interface/chat-icons.ts', 'models && skills/core/chat-history-store.ts', 'models && skills/core/chat-organizer.ts', 'interface/runner.ts'],
     routes: ['GET /api/chats', 'PUT /api/chats/:id', 'POST /api/chats/:id', 'POST /api/chats-lock'],
     needs: ENGINE, tests: [v('test/core/one-chat.test.ts'), n('test/platform/chat-list.test.mjs')],
+  },
+  {
+    id: 'chat-tidy', title: 'Chats that name and merge themselves', description: 'Rename a chat, or merge two into one and take them apart again. With the switches in Settings on (off by default), the AI names quiet chats and merges the ones about the same thing. It never replaces a name somebody typed and never reads locked, hidden or several-people chats.',
+    implementation: ['models && skills/core/chat-tidy.ts', 'models && skills/core/chat-history-store.ts', 'interface/chat-list.ts', 'interface/route-plugins/chat-history.ts', 'interface/web-server.ts', 'docs/CHAT_NAMES_AND_MERGING.md'],
+    routes: ['POST /api/chats/:id', 'GET /api/chats-auto', 'POST /api/chats-auto'],
+    needs: ENGINE, tests: [n('test/platform/chat-tidy.test.mjs')],
+  },
+  {
+    id: 'people-chat', title: 'Several people in one chat', description: 'Add people to a chat (no AI, an AI, or somebody else\'s AI linked to them) and write from anybody\'s side, the AI\'s too: tap a name or swipe. Sending only adds to the chat; /go makes an AI write the next message, and /stop ends any reply while it is written. Such a chat is kept out of the AI\'s memory, groups and search.',
+    implementation: ['interface/people-chat.ts', 'interface/chat-page.ts', 'interface/route-plugins/chat-people.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts', 'models && skills/core/chat-history-store.ts', 'docs/PEOPLE_CHAT.md'],
+    routes: ['POST /api/chat/go', 'POST /api/chat/stop', 'PUT /api/chats/:id'],
+    needs: ENGINE, tests: [n('test/platform/people-chat.test.mjs'), n('test/platform/chat-stop.test.mjs')],
   },
   {
     id: 'memory', title: 'Memory', description: 'What the agent remembers, listed, forgotten one item or all at once.',
@@ -194,9 +248,9 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'open-model', title: 'Open brain', description: 'An open-weights language model (Qwen3, Apache-2.0) writes the chat replies, run by the repo\'s own loader, piece table, WebAssembly kernel and transformer; weights downloaded once and kept as text. Each expert of a mixture-of-experts model (Kimi K3.1 Pro, read by byte range while it downloads) is an island; the model grows net skills (added-on neurons with an on/off gate) from what it is told, kept only when held-out text scores better.',
-    implementation: ['models && skills/core/open-model/open-brain.ts', 'models && skills/core/open-model/model.ts', 'models && skills/core/open-model/kernel.ts', 'models && skills/core/open-model/text-weights.ts', 'models && skills/core/open-model/tokenizer.ts', 'models && skills/core/open-model/gguf.ts', 'models && skills/core/open-model/safetensors.ts', 'models && skills/core/open-model/kimi-convert.ts', 'models && skills/core/open-model/kimi-model.ts', 'models && skills/core/open-model/kimi-get.ts', 'models && skills/core/open-model/kimi-tokenizer.ts', 'scripts/release/small-ai-release.mjs', 'scripts/release/kimi-pro-release.mjs', 'scripts/release/gh-release.mjs', 'models && skills/core/open-model/net-skills.ts', 'models && skills/core/open-model/shared-learning.ts', 'models && skills/core/open-model/zip-translator.ts', 'scripts/release/zip-translator-train.mjs', 'scripts/zip-kimi.mjs', 'scripts/zip-kimi-worker.mjs', 'models && skills/core/open-model/meanings.ts', 'models && skills/core/open-model/kimi-document.ts', 'models && skills/core/open-model/kimi-memory.ts', 'models && skills/core/open-model/kimi-thinking.ts', 'models && skills/core/open-model/loop-skill.ts', 'scripts/kimi-doc.mjs', 'scripts/check-shared-skills.mjs', 'scripts/open-model.mjs', 'models && skills/llm.js'],
-    routes: ['GET /api/open-model', 'POST /api/open-model/prepare', 'GET /api/open-model/net-skills', 'POST /api/open-model/net-skills', 'POST /api/open-model/net-skills/switch'],
-    needs: [['localEngine']], needsNetwork: true, tests: [n('test/platform/open-model.test.mjs'), n('test/platform/small-kimi.test.mjs')],
+    implementation: ['models && skills/core/open-model/open-brain.ts', 'models && skills/core/hardware-flags.ts', 'scripts/hardware-flag.mjs', 'models && skills/core/open-model/model.ts', 'models && skills/core/open-model/kernel.ts', 'models && skills/core/open-model/text-weights.ts', 'models && skills/core/open-model/tokenizer.ts', 'models && skills/core/open-model/gguf.ts', 'models && skills/core/open-model/safetensors.ts', 'models && skills/core/open-model/kimi-convert.ts', 'models && skills/core/open-model/kimi-model.ts', 'models && skills/core/open-model/kimi-get.ts', 'models && skills/core/open-model/kimi-tokenizer.ts', 'scripts/release/small-ai-release.mjs', 'scripts/release/kimi-pro-release.mjs', 'scripts/release/gh-release.mjs', 'models && skills/core/open-model/net-skills.ts', 'models && skills/core/open-model/shared-learning.ts', 'models && skills/core/open-model/zip-translator.ts', 'scripts/release/zip-translator-train.mjs', 'scripts/zip-kimi.mjs', 'scripts/zip-kimi-worker.mjs', 'models && skills/core/open-model/meanings.ts', 'models && skills/core/open-model/kimi-document.ts', 'models && skills/core/open-model/kimi-memory.ts', 'models && skills/core/open-model/kimi-thinking.ts', 'models && skills/core/open-model/loop-skill.ts', 'scripts/kimi-doc.mjs', 'scripts/check-shared-skills.mjs', 'scripts/open-model.mjs', 'models && skills/llm.js'],
+    routes: ['GET /api/open-model', 'GET /api/hardware', 'POST /api/open-model/prepare', 'GET /api/open-model/net-skills', 'POST /api/open-model/net-skills', 'POST /api/open-model/net-skills/switch'],
+    needs: [['localEngine']], needsNetwork: true, tests: [n('test/platform/open-model.test.mjs'), n('test/platform/small-kimi.test.mjs'), n('test/platform/hardware-flags.test.mjs')],
   },
   {
     id: 'skills', title: 'Skills', description: 'Net-skills and prompting skills the mesh routes to; install, switch and publish.',
@@ -206,7 +260,7 @@ export const FEATURES: Feature[] = [
   },
   {
     id: 'ai-skills', title: 'Every AI as a net skill', description: 'One list of every AI in the repo. Each has a switch, and those with lessons can be connected to Kimi: their answers go into its last state through a small added network, kept only when Kimi\'s held-out replies get better because of them.',
-    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'scripts/open-model.mjs'],
+    implementation: ['models && skills/core/ai-skills.ts', 'models && skills/core/ai-skill-switch.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/open-model/ai-connect.ts', 'interface/route-plugins/ai-skills.ts', 'interface/net-skill-icon.ts', 'scripts/open-model.mjs'],
     routes: ['GET /net-skills', 'GET /api/ai-skills', 'POST /api/ai-skills'],
     needs: ENGINE, tests: [n('test/platform/ai-skills.test.mjs')],
   },
@@ -247,6 +301,24 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/wiki-security.test.ts')],
   },
   {
+    id: 'reality', title: 'Reality', description: 'The mapper\'s map of every galaxy down to every particle. Any place can be simulated; each run that passes its check makes the next one harder, and when a level is too big fewer dots stand in for the rest. How far a place has got can go on the shared wiki. Needs Python 3.',
+    implementation: ['atlas/reality.py', 'models && skills/core/reality.ts', 'plugins/reality.ts', 'interface/route-plugins/reality.ts', 'interface/reality-page.ts'],
+    routes: ['GET /reality', 'GET /api/reality', 'GET /api/reality/places', 'POST /api/reality/run', 'POST /api/reality/share'],
+    needs: ENGINE, tests: [n('test/platform/reality.test.mjs')],
+  },
+  {
+    id: 'databases', title: 'Databases', description: 'Tables of your own data that you and the AI both read and change: from chat, with SQL, or on a page, with CSV in and out and undo.',
+    implementation: ['models && skills/core/databases.ts', 'plugins/database.ts', 'interface/workbench/database-tool.ts', 'interface/route-plugins/databases.ts', 'interface/database-page.ts'],
+    routes: ['GET /database', 'GET /api/databases', 'POST /api/databases', 'GET /api/databases/rows', 'GET /api/databases/export', 'GET /api/databases/file', 'POST /api/databases/file'],
+    needs: ENGINE, tests: [n('test/platform/database-plugin.test.mjs')],
+  },
+  {
+    id: 'code-files', title: 'Code', description: 'Write code, keep it and run it: on a page, from chat, or by the AI. It runs in the sandbox, once the owner turns running on. Running needs Linux; the files work everywhere.',
+    implementation: ['interface/workbench/code-files.ts', 'plugins/code.ts', 'interface/workbench/code-tool.ts', 'interface/route-plugins/code.ts', 'interface/code-page.ts'],
+    routes: ['GET /code', 'GET /api/code', 'POST /api/code'],
+    needs: ENGINE, tests: [n('test/platform/code-plugin.test.mjs')],
+  },
+  {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
     implementation: ['plugins/searxng.ts', 'plugins/research.ts'],
     routes: [],
@@ -263,6 +335,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/access-settings.ts', 'models && skills/core/access-manager.ts'],
     routes: ['GET /api/access', 'POST /api/access/switch', 'POST /api/access/capability'],
     needs: [['localEngine']], tests: [v('test/core/access-switches.test.ts'), n('test/platform/settings.test.mjs')],
+  },
+  {
+    id: 'apps', title: 'Apps plugin', description: 'Open the apps installed on a Linux computer by name, and type, click and close in the ones the AI opened. Off by default; every step asks first.',
+    implementation: ['models && skills/core/installed-apps.ts', 'plugins/apps.ts'],
+    routes: [],
+    needs: [['localEngine']], tests: [n('test/platform/apps-plugin.test.mjs')],
   },
   {
     id: 'safety', title: 'Tool safety and approvals', description: 'Ask-first tools, approvals, auto-continue limits.',
@@ -332,8 +410,20 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/packaging.test.mjs'), n('test/platform/embedded.test.mjs'), n('test/platform/launcher-window.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },
   {
-    id: 'menu-bar-icon', title: 'Menu bar icon', description: 'NeuroClaw\'s ring in the desktop\'s top bar while the app runs: click to open (or bring back) its own window, never a browser; the menu shows whether it is running, which model writes replies, autonomy and how many things it did by itself (a white dot on the icon), and has Quick ask (the popup, on the same engine), "Keep running here when the window closes", "Start at login" (on by default: an XDG autostart entry starts the icon with the window hidden when you sign in) and Quit. A StatusNotifierItem with a dbusmenu menu, spoken over D-Bus by its own small client (no libraries); plain GNOME, which has no tray, gets NeuroClaw\'s own small top bar extension. NEUROCLAW_TRAY=0 turns it off.',
-    implementation: ['scripts/tray/tray.mjs', 'scripts/tray/dbus.mjs', 'scripts/tray/icon.mjs', 'scripts/tray/gnome-extension.mjs', 'scripts/tray/autostart.mjs', 'scripts/desktop-launcher.mjs', 'native/host/gtk.rs'],
+    id: 'app-icon', title: 'App icon and app menu entry', description: 'The app\'s own icon (the silver ring round the glass sphere with the agent in it, drawn in code) in the dock, the app menu and the task switcher, under the name NeuroClaw. The .deb installs them; a copy run from its source or an unpacked folder writes its own per-user entry and icons when its window opens, and never touches an entry it did not write. NEUROCLAW_DESKTOP_ENTRY=0 turns that off.',
+    implementation: ['interface/platform/icon.ts', 'scripts/desktop-entry.mjs', 'scripts/desktop-launcher.mjs', 'scripts/release/package-linux.mjs', 'native/host/gtk.rs'],
+    routes: [],
+    needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/app-icon.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'desktop-icon', title: 'Icon on the desktop', description: 'NeuroClaw\'s icon on the wallpaper: a copy of its app menu entry in the desktop folder, whatever that folder is called in your language. Plain GNOME shows no desktop icons, so there NeuroClaw\'s own small GNOME extension draws it (double click opens the app). On by default; "Icon on the desktop" in the top bar icon\'s menu turns it off, and deleting the icon keeps it away. A file someone else made is never touched. NEUROCLAW_DESKTOP_ICON=0 turns it off.',
+    implementation: ['scripts/desktop-icon.mjs', 'scripts/desktop-entry.mjs', 'scripts/tray/gnome-extension.mjs', 'scripts/desktop-launcher.mjs'],
+    routes: [],
+    needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/desktop-icon.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'menu-bar-icon', title: 'Menu bar icon', description: 'NeuroClaw\'s ring in the desktop\'s top bar while the app runs: click to open (or bring back) its own window, never a browser; the menu shows whether it is running, which model writes replies, autonomy and how many things it did by itself (a white dot on the icon), and has Quick ask (the popup, on the same engine), "Keep running here when the window closes", "Start at login" (on by default: an XDG autostart entry starts the icon with the window hidden when you sign in), "Line around the screen with Quick ask" (on by default: a silver line around the edge of the screen while the popup is open) and Quit. A StatusNotifierItem with a dbusmenu menu, spoken over D-Bus by its own small client (no libraries); plain GNOME, which has no tray, gets NeuroClaw\'s own small top bar extension. NEUROCLAW_TRAY=0 turns it off.',
+    implementation: ['scripts/tray/tray.mjs', 'scripts/tray/dbus.mjs', 'scripts/tray/icon.mjs', 'scripts/tray/gnome-extension.mjs', 'scripts/tray/autostart.mjs', 'scripts/desktop-launcher.mjs', 'native/host/gtk.rs', 'native/host/screen_line.rs'],
     routes: [],
     needs: [['systemTray']], tests: [n('test/platform/tray.test.mjs'), n('test/platform/tray-autostart.test.mjs')], onlyOn: ['linux'],
   },
@@ -350,10 +440,10 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [n('test/platform/mobile-native.test.mjs')], onlyOn: ['android'],
   },
   {
-    id: 'source-updates', title: 'Source updates', description: 'For git checkouts: how far behind origin, and a safe fast-forward.',
-    implementation: ['models && skills/core/auto-update.ts', 'scripts/update-check.mjs'],
-    routes: ['GET /api/updates', 'POST /api/updates/apply'],
-    needs: [['localEngine']], tests: [v('test/core/update-check.test.ts')], needsNetwork: true,
+    id: 'source-updates', title: 'Source updates', description: 'For git checkouts: the app prepares a new version while it is open and starts it next time, going back if it does not start; and how far behind origin, with a safe fast-forward.',
+    implementation: ['models && skills/core/auto-update.ts', 'scripts/update-check.mjs', 'scripts/self-update.mjs'],
+    routes: ['GET /api/updates', 'GET /api/updates/self', 'POST /api/updates/apply'],
+    needs: [['localEngine']], tests: [v('test/core/update-check.test.ts'), n('test/platform/self-update.test.mjs')], needsNetwork: true,
   },
   {
     id: 'app-updates', title: 'App update status', description: 'Whether this installed build is current, behind, or could not check, from the signed-off release manifest.',
@@ -420,6 +510,12 @@ export const FEATURES: Feature[] = [
     implementation: ['plugins/terminal.ts'],
     routes: [],
     needs: [['localEngine']], tests: [v('test/core/tool-neurons.test.ts'), v('test/core/risky-gate-regression.test.ts')],
+  },
+  {
+    id: 'terminal-page', title: 'Terminal page', description: 'A real terminal in the app for the person: several shells at once, with colours and full-screen programs. Off until turned on, only from the computer itself, only for the owner or an admin, and out of the AI\'s reach.',
+    implementation: ['interface/terminal-page.ts', 'interface/terminal-screen.ts', 'interface/terminal-sessions.ts', 'interface/route-plugins/terminal-page.ts'],
+    routes: ['GET /terminal', 'GET /api/terminal', 'POST /api/terminal', 'GET /api/terminal/read'],
+    needs: ENGINE, tests: [n('test/platform/terminal-page.test.mjs')],
   },
   {
     id: 'workspaces', title: 'Virtual workspaces', description: 'Named, in-app workspaces that group chat threads so a person running several conversations at once can switch between named contexts -- a software grouping inside the shared interface, not OS-level virtual desktop switching, which no platform exposes to this app.',

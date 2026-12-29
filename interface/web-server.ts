@@ -30,6 +30,9 @@ import { recordEvent, standing, watchDecoy, watchHoneypot } from '../models && s
 import { ANONYMOUS, OWNER, dataDir, runAs, runAutonomously, who } from '../models && skills/core/user-context.js';
 import { sharedToolGate } from '../models && skills/core/tool-safety.js';
 import { titleGroupsWithAgent } from '../models && skills/core/agent-organizer.js';
+import { cleanAppLines, openBrain } from '../models && skills/core/open-model/open-brain.js';
+import { sharedSettings } from './platform/settings-store.js';
+import { NAME_QUIET_MS, mergeAlikeChats, nameChats, type AskModel } from '../models && skills/core/chat-tidy.js';
 import { getRemoteAccessStore, readCookie, SESSION_COOKIE } from '../models && skills/core/remote-access.js';
 import { graftNetSkill, type SkillNeuron } from '../models && skills/core/net-skill-graft.js';
 import { activeSkinCss } from './workbench/extensions.js';
@@ -929,6 +932,69 @@ export class WebServer {
     void titleGroupsWithAgent(this.chatHistory, prompt => withTimeout(this.runner.generateText(prompt)))
       .catch(() => undefined)
       .finally(() => { this.namingChatGroups = false; });
+  }
+
+  /** Which of the two the person switched on in Settings (both off by default). */
+  chatTidyOn(): { name: boolean; merge: boolean } {
+    const chat = sharedSettings().load().chat;
+    return { name: chat.autoName, merge: chat.autoMerge };
+  }
+
+  /** How often a chat was renamed or merged by itself since the start, so an open page knows when to read its list again. */
+  chatsTidied = 0;
+  private readonly tidyWaiting = new Set<ChatHistoryStore>();
+  private readonly tidyTimers = new Map<ChatHistoryStore, ReturnType<typeof setTimeout>>();
+  private tidying = false;
+
+  /**
+   * One question to the open model alone: no mesh, no plugin, no tool, no memory. Null when it is not loaded, so
+   * nothing is ever named by anything less.
+   */
+  readonly askForTidy: AskModel = async (system, question, maxTokens, examples = []) => {
+    const brain = openBrain();
+    if (!brain.ready) return null;
+    const run = await brain.chat([
+      { role: 'system', content: system },
+      ...examples.flatMap(e => [{ role: 'user' as const, content: e.question }, { role: 'assistant' as const, content: e.answer }]),
+      { role: 'user', content: question },
+    ], { maxTokens, temperature: 0, incognito: true, deadlineMs: 10 * 60_000 });
+    return cleanAppLines(run.text);
+  };
+
+  /**
+   * Has the AI name chats and merge the ones about the same thing (core/chat-tidy.ts), whichever is switched on: now,
+   * and with `after` again once the chat just saved has gone quiet. One pass at a time, never in the way of a request.
+   */
+  tidyChatsInBackground(after = false): void {
+    const on = this.chatTidyOn();
+    if (!on.name && !on.merge) return;
+    const store = this.chatHistory;
+    if (after) {
+      clearTimeout(this.tidyTimers.get(store));
+      const timer = setTimeout(() => { this.tidyTimers.delete(store); this.tidyWaiting.add(store); void this.tidyChats(); }, NAME_QUIET_MS + 1000);
+      timer.unref();
+      this.tidyTimers.set(store, timer);
+      return;
+    }
+    this.tidyWaiting.add(store);
+    void this.tidyChats();
+  }
+
+  private async tidyChats(): Promise<void> {
+    if (this.tidying) return;
+    this.tidying = true;
+    try {
+      for (const store of this.tidyWaiting) {
+        this.tidyWaiting.delete(store);
+        const on = this.chatTidyOn();
+        if (on.name) this.chatsTidied += await nameChats(store, this.askForTidy);
+        if (on.merge && await mergeAlikeChats(store, this.askForTidy)) this.chatsTidied++;
+      }
+    } catch (err) {
+      console.warn('[chats] not tidied:', err instanceof Error ? err.message : err);
+    } finally {
+      this.tidying = false;
+    }
   }
 
   /**

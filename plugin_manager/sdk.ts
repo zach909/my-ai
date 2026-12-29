@@ -96,6 +96,8 @@ export interface PluginTool {
    * network firing a tool on its own -- can check it before running anything.
    */
   capability?: string;
+  /** Its results come back on a pair of input neurons of its own, not on the plugin's shared pair. */
+  ownInput?: boolean;
   run(args: Record<string, unknown>): Promise<unknown>;
 }
 

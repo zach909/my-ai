@@ -145,32 +145,48 @@ ${CHAT_KIT_CSS}
   pill.element.title = 'Open NeuroClaw';
   pill.element.onclick = function () { fetch('/api/open-app', { method: 'POST' }).catch(function () {}).then(leave); };
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  // Enter also works while it is thinking: that message waits, and is asked once the answer before it is there.
+  var waiting = [], answers = [], saying = false;
+  function sayNext() {
+    if (!answers.length) { saying = false; return; }
+    saying = true; pill.say(answers.shift(), sayNext);
+  }
+  function showWaiting() {
+    var el = document.getElementById('waiting');
+    if (el) el.textContent = waiting.length ? waiting.length + ' waiting' : '';
+  }
   ask.addEventListener('keydown', function (e) {
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) { e.preventDefault(); pick(e.key === 'ArrowDown' ? (picked + 1) % items.length : picked < 1 ? items.length - 1 : picked - 1); return; }
-    if (e.key !== 'Enter' || busy) return;
-    if (picked >= 0 && items[picked]) { e.preventDefault(); choose(items[picked]); return; }
+    if (e.key !== 'Enter' || e.isComposing) return;
+    if (!busy && picked >= 0 && items[picked]) { e.preventDefault(); choose(items[picked]); return; }
     var q = ask.value.trim();
     if (!q) return;
-    clearList(); busy = true; ask.disabled = true; pill.busy(true);
+    clearList(); ask.value = '';
+    if (busy) { waiting.push(q); showWaiting(); } else run(q);
+  });
+  function run(q) {
+    busy = true; pill.busy(true);
     // The thinking icon (interface/thinking-icon.ts) beside the word while the reply is made.
     hint.textContent = ''; var nv = null; try { nv = localStorage.getItem('nc-neurons'); } catch (e) { /* blocked */ } hint.appendChild(ncThinkSolid(ncThinkLevel(nv === null || nv === '' ? 50 : Number(nv)), 20)); var w = document.createElement('span'); w.className = 'nc-think-word'; w.textContent = 'Thinking...'; hint.appendChild(w);
     // The run clock: time so far and the time-left guess.
     var clock = ncRunTimer(Date.now(), { kind: 'chat' }); hint.appendChild(clock);
+    var line = document.createElement('span'); line.id = 'waiting'; hint.appendChild(line); showWaiting();
     // The commands it runs while it thinks (agent tools, plugins), played in under the hint as they happen.
     var cmds = ncThinkCommands(Date.now(), { max: 2 }); cmdsBox.textContent = ''; cmdsBox.appendChild(cmds);
     fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q, popup: true } : { message: q, popup: true, neurons: Number(nv) }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        pill.busy(false);
         if (!d || !d.response) { hint.textContent = (d && d.error) || 'No reply.'; return; }
         aloud(d.response, { where: 'popup' });
         if (d.details && d.details.madeBy && d.details.madeBy.writer === 'database') { hint.textContent = 'From your database.'; tell(d.response); return; }
         hint.textContent = 'Open the app (click the pill) for the full reply.';
-        pill.say(d.response.replace(/[\`*#_>\\[\\]]/g, ''));
+        // One answer after the other: the next one waits until this one has gone across.
+        answers.push(d.response.replace(/[\`*#_>\\[\\]]/g, ''));
+        if (!saying) sayNext();
       })
-      .catch(function () { pill.busy(false); hint.textContent = 'Could not reach NeuroClaw. Is it running?'; })
-      .then(function () { cmds.stop(); clock.stop(); cmdsBox.textContent = ''; busy = false; ask.disabled = false; ask.value = ''; ask.focus(); rearm(); });
-  });
+      .catch(function () { hint.textContent = 'Could not reach NeuroClaw. Is it running?'; })
+      .then(function () { cmds.stop(); clock.stop(); cmdsBox.textContent = ''; busy = false; pill.busy(false); rearm(); if (waiting.length) run(waiting.shift()); });
+  }
   // The emoji button beside the box: the picker fills the little window and Escape closes only the picker.
   document.getElementById('row').appendChild(ncChat.emojiButton(ask, { onPick: rearm }));
   // The voice skill: say what woke the popup (with a way to correct it), then run any taught phrase heard from now on.

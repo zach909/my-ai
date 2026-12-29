@@ -26,7 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Bus, variant } from './dbus.mjs';
 import { SOLIDS, THINK_FRAMES, drawIcon, encodePng, ringOutline, toArgb } from './icon.mjs';
-import { GNOME_UUID, gnomeExtensionFiles } from './gnome-extension.mjs';
+import { FOLDER_EXTENSIONS, GNOME_UUID, gnomeExtensionFiles } from './gnome-extension.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SNI_PATH = '/StatusNotifierItem';
@@ -48,6 +48,8 @@ export function menuItems(s) {
   items.push({ id: 19, separator: true });
   items.push({ id: 20, label: 'Keep running here when the window closes', toggle: true, checked: !!s.keepRunning, action: 'keep' });
   items.push({ id: 21, label: 'Start at login', toggle: true, checked: !!s.startAtLogin, action: 'login' });
+  if (s.desktopIcon !== undefined) items.push({ id: 23, label: 'Icon on the desktop', toggle: true, checked: s.desktopIcon, action: 'desktop' });
+  items.push({ id: 22, label: 'Line around the screen with Quick ask', toggle: true, checked: s.popupLine !== false, action: 'line' });
   items.push({ id: 29, separator: true });
   items.push({ id: 30, label: 'Quit NeuroClaw', action: 'quit' });
   return items;
@@ -80,7 +82,7 @@ export function desktopName(env = process.env) {
 }
 
 /**
- * Start the icon. `onAction(action)` is called with 'open', 'popup', 'activity', 'keep', 'login' or 'quit'.
+ * Start the icon. `onAction(action)` is called with 'open', 'popup', 'activity', 'keep', 'login', 'desktop', 'line' or 'quit'.
  * Resolves to a handle { backend, reason, update(status), close() }, or null when there is no session bus.
  */
 export async function startTray({ onAction, log = () => {}, env = process.env, dataDir = userDataDir(), run = spawnSync, iconSvg = [path.join(HERE, '..', '..', 'public', 'icon.svg'), path.join(HERE, 'ring.svg')].find((p) => existsSync(p)) } = {}) {
@@ -101,7 +103,7 @@ export async function startTray({ onAction, log = () => {}, env = process.env, d
     return cache.get(key);
   };
 
-  let status = { state: 'starting', headline: 'NeuroClaw is starting…', lines: [], unseen: 0, keepRunning: false, startAtLogin: false, hidden: false };
+  let status = { state: 'starting', headline: 'NeuroClaw is starting…', lines: [], unseen: 0, keepRunning: false, startAtLogin: false, popupLine: true, hidden: false };
   let revision = 1;
   const badgeOf = (s) => (s.state === 'error' ? null : s.unseen > 0 ? 'unseen' : null);
   // While the AI makes a reply the icon plays its thinking frames (icon.mjs) and the tooltip says so.
@@ -280,7 +282,19 @@ function gnomeShellVersion() {
 }
 
 /**
- * Write NeuroClaw's own GNOME Shell extension (only on GNOME without a tray) and turn it on. Touches only
+ * Plain GNOME draws no icons on the desktop, so NeuroClaw's own extension draws its icon there, also on a GNOME that has
+ * a tray. Not needed when an extension that shows the whole desktop folder is on (Ubuntu's session has one).
+ */
+export function showDesktopIconOnGnome({ log = () => {}, env = process.env, run = spawnSync, ...rest } = {}) {
+  if (!desktopName(env).includes('gnome')) return false;
+  const on = run('gnome-extensions', ['list', '--enabled'], { encoding: 'utf8', timeout: 5000 });
+  const running = String(on.stdout || '').split('\n').map((l) => l.trim());
+  if (FOLDER_EXTENSIONS.some((uuid) => running.includes(uuid))) return false;
+  return installGnomeExtension({ log, env, run, ...rest }).ok;
+}
+
+/**
+ * Write NeuroClaw's own GNOME Shell extension (its top bar icon and its desktop icon) and turn it on. Touches only
  * ~/.local/share/gnome-shell/extensions/<uuid> and adds the uuid to org.gnome.shell enabled-extensions.
  */
 export function installGnomeExtension({ log = () => {}, env = process.env, version = gnomeShellVersion(), home = homedir(), run = spawnSync } = {}) {
@@ -309,7 +323,7 @@ export function installGnomeExtension({ log = () => {}, env = process.env, versi
     run('gnome-extensions', ['enable', GNOME_UUID], { stdio: 'ignore', timeout: 5000 });
   } catch { /* no gsettings: the files are there for next time */ }
   const note = changed
-    ? 'plain GNOME has no tray: NeuroClaw added its own small top bar extension; GNOME shows it after you sign out and back in'
+    ? 'NeuroClaw added or updated its own small GNOME extension (top bar icon and desktop icon); GNOME loads it after you sign out and back in'
     : 'GNOME top bar extension';
   if (changed) log(`menu bar icon: ${note}`);
   return { ok: true, note, dir };

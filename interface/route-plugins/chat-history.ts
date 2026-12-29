@@ -1,7 +1,8 @@
 /** Plugin "chat-history-routes". Saved chats: list, search, pin, lock, export and import. */
-import { ChatHistoryStore, ChatLockError, type ChatSource } from '../../models && skills/core/chat-history-store.js';
+import { ChatHistoryStore, ChatLockError, ChatRuleError, mergedNames, type ChatSource, type ChatThread } from '../../models && skills/core/chat-history-store.js';
 import { ZipError } from '../../models && skills/core/zip-archive.js';
 import { exportChats, importChats } from '../../models && skills/core/chat-archive.js';
+import { NAME_SYSTEM, nameQuestion, readName } from '../../models && skills/core/chat-tidy.js';
 import { isChatIcon } from '../chat-icons.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -16,19 +17,23 @@ export const chatHistoryRoutes: ServerPlugin = {
     // The chat lock code rides in the X-Chat-Code header, per request, and is never kept by the server.
     //   GET  /api/chats[?hidden=1]                 { lockCodeSet, chats: ChatSummary[] }  (hidden=1 needs the code once one is set)
     //   GET  /api/chats/:id                        { chat }   (a locked one needs the code)
-    //   PUT  /api/chats/:id   { messages }         { chat summary }  (makes the chat if new; re-seals a locked one)
+    //   PUT  /api/chats/:id   { messages, people? } { chat summary }  (makes the chat if new; re-seals a locked one)
     //   POST /api/chats/:id   { action: pin|unpin|hide|unhide|lock|unlock|icon|delete }   (icon: { icon: id from chat-icons.ts, or null for automatic })
+    //        rename: { name }   merge: { with: id } -> { chat } (a new chat holding both)   unmerge -> { chats: ids }
+    //   GET  /api/chats-auto                       { name, merge, changes }  (what is switched on; changes counts what the AI did)
+    //   POST /api/chats-auto  { messages }         { name }   a name for an incognito chat: the page keeps it, nothing is saved
     //   POST /api/chats-lock  { action: "set"|"check" }   choose the code once, or check it
     {
-      match: (pathname) => pathname === '/api/chats' || pathname.startsWith('/api/chats/') || pathname === '/api/chats-lock',
+      match: (pathname) => pathname === '/api/chats' || pathname.startsWith('/api/chats/') || pathname === '/api/chats-lock' || pathname === '/api/chats-auto',
       handle: async ({ server, req, res, pathname, method, url: parsedUrl }) => {
         const code = (() => { const h = req.headers['x-chat-code']; return typeof h === 'string' ? h : null; })();
-        const lockFail = (err: unknown): boolean => {
+        const refused = (err: unknown): boolean => {
           if (err instanceof ChatLockError) { server.sendJson(res, { error: err.message, lock: true }, err.status); return true; }
+          if (err instanceof ChatRuleError) { server.sendJson(res, { error: err.message }, 409); return true; }
           return false;
         };
-        const summary = (t: { id: string; title: string; updatedAt: number; createdAt: number; pinned?: boolean; hidden?: boolean; locked?: boolean; icon?: string }) =>
-          ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true, icon: t.locked ? null : t.icon ?? null });
+        const summary = (t: ChatThread) =>
+          ({ id: t.id, title: t.title, updatedAt: t.updatedAt, createdAt: t.createdAt, pinned: t.pinned === true, hidden: t.hidden === true, locked: t.locked === true, icon: t.locked ? null : t.icon ?? null, people: t.locked ? 0 : t.people?.people.length ?? 0, merged: mergedNames(t), was: t.was ?? [] });
         try {
           const store = server.chatHistory;
           if (pathname === '/api/chats-lock' && method === 'POST') {
@@ -38,12 +43,23 @@ export const chatHistoryRoutes: ServerPlugin = {
             server.sendJson(res, { error: 'action must be set or check.' }, 400);
             return true;
           }
+          if (pathname === '/api/chats-auto') {
+            if (method === 'GET') { server.sendJson(res, { ...server.chatTidyOn(), changes: server.chatsTidied }); return true; }
+            if (method !== 'POST') { server.sendJson(res, { error: 'Method not allowed.' }, 405); return true; }
+            const body = (await server.parseBody(req, 1024 * 1024) ?? {}) as { messages?: unknown };
+            const messages = (Array.isArray(body.messages) ? body.messages : []).flatMap((m: { role?: unknown; content?: unknown } | null) =>
+              m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' ? [{ role: m.role as 'user' | 'assistant', content: m.content }] : []);
+            const reply = server.chatTidyOn().name && messages.length ? await server.askForTidy(NAME_SYSTEM, nameQuestion(messages), 24) : null;
+            server.sendJson(res, { name: readName(reply) });
+            return true;
+          }
           if (pathname === '/api/chats' && method === 'GET') {
             const wantHidden = parsedUrl.searchParams.get('hidden') === '1';
             if (wantHidden && store.hasLockCode()) store.checkLockCode(code);
             server.sendJson(res, { lockCodeSet: store.hasLockCode(), chats: store.listChats({ includeHidden: wantHidden }) });
             // The AI names any group that has no topic name yet, after the answer has gone out.
             server.nameChatGroupsInBackground();
+            server.tidyChatsInBackground();
             return true;
           }
           const m = /^\/api\/chats\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/.exec(pathname);
@@ -52,17 +68,18 @@ export const chatHistoryRoutes: ServerPlugin = {
           if (method === 'GET') {
             const chat = store.openChat(id, code);
             if (!chat) { server.sendJson(res, { error: 'No such chat.' }, 404); return true; }
-            server.sendJson(res, { chat: { ...summary(chat), messages: chat.messages } });
+            server.sendJson(res, { chat: { ...summary(chat), messages: chat.messages, people: chat.people ?? null } });
             return true;
           }
           if (method === 'PUT') {
-            const body = (await server.parseBody(req, 20 * 1024 * 1024) ?? {}) as { messages?: unknown };
-            const saved = store.saveChat(id, body.messages, code);
+            const body = (await server.parseBody(req, 20 * 1024 * 1024) ?? {}) as { messages?: unknown; people?: unknown };
+            const saved = store.saveChat(id, body.messages, code, body.people);
             server.sendJson(res, { chat: summary(saved) });
+            server.tidyChatsInBackground(true);
             return true;
           }
           if (method === 'POST') {
-            const body = (await server.parseBody(req, 4096) ?? {}) as { action?: unknown; icon?: unknown };
+            const body = (await server.parseBody(req, 4096) ?? {}) as { action?: unknown; icon?: unknown; name?: unknown; with?: unknown };
             let t: ReturnType<ChatHistoryStore['loadThread']> = null;
             switch (body.action) {
               case 'pin': case 'unpin': t = store.setPinned(id, body.action === 'pin'); break;
@@ -73,13 +90,25 @@ export const chatHistoryRoutes: ServerPlugin = {
                 if (body.icon !== null && !isChatIcon(body.icon)) { server.sendJson(res, { error: 'No such icon.' }, 400); return true; }
                 t = store.setIcon(id, body.icon as string | null);
                 break;
+              case 'rename':
+                t = store.renameChat(id, typeof body.name === 'string' ? body.name : '', code);
+                break;
+              case 'merge':
+                if (typeof body.with !== 'string' || body.with === id || !store.loadThread(id) || !store.loadThread(body.with)) { server.sendJson(res, { error: 'Pick another chat to merge with.' }, 400); return true; }
+                t = store.mergeChats([id, body.with]);
+                break;
+              case 'unmerge': {
+                const chats = store.unmergeChat(id);
+                server.sendJson(res, chats ? { chats } : { error: 'No such chat.' }, chats ? 200 : 404);
+                return true;
+              }
               case 'delete': {
                 const existing = store.loadThread(id);
                 if (existing?.locked) store.checkLockCode(code);
                 server.sendJson(res, { deleted: store.deleteThread(id) });
                 return true;
               }
-              default: server.sendJson(res, { error: 'action must be pin, unpin, hide, unhide, lock, unlock, icon or delete.' }, 400); return true;
+              default: server.sendJson(res, { error: 'action must be pin, unpin, hide, unhide, lock, unlock, icon, rename, merge, unmerge or delete.' }, 400); return true;
             }
             if (!t) { server.sendJson(res, { error: 'No such chat.' }, 404); return true; }
             server.sendJson(res, { chat: summary(t) });
@@ -87,7 +116,7 @@ export const chatHistoryRoutes: ServerPlugin = {
           }
           server.sendJson(res, { error: 'Method not allowed.' }, 405);
         } catch (err) {
-          if (!lockFail(err)) server.sendError(res, err);
+          if (!refused(err)) server.sendError(res, err);
         }
         return true;
       },
@@ -166,7 +195,7 @@ export const chatHistoryRoutes: ServerPlugin = {
         const sourceParam = parsedUrl.searchParams.get('source');
         const source: ChatSource | undefined = sourceParam === 'chat' || sourceParam === 'chat-group' ? sourceParam : undefined;
         const pinnedOnly = parsedUrl.searchParams.get('pinned') === 'true';
-        const threads = server.chatHistory.listThreads()
+        const threads = server.chatHistory.listOwnThreads()
           .filter(t => !source || t.source === source)
           .filter(t => !pinnedOnly || t.pinned === true)
           .sort((a, b) => b.updatedAt - a.updatedAt)

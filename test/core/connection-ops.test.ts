@@ -259,7 +259,7 @@ describe('NeuronMesh with connection ops', () => {
     for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (i !== j) m.setConnectionOp(i, j, { op: names[k++ % names.length], coeffs: [1, 2, 3] });
     m.setNodeCombine(0, { op: 'product' }); m.setNodeCombine(1, { op: 'lse' }); m.setNodeCombine(2, { op: 'dft_mag', p: 1 });
     for (let r = 0; r < 3; r++) for (const v of m.propagate(new Map([[0, 50], [1, -3]])).finalStates.values()) expect(Number.isFinite(v)).toBe(true);
-  });
+  }, 30_000); // the explosive ops take 2-5 s on a CI runner, right at vitest's 5 s default
   it('works with skill gating and vale', () => {
     const m = new NeuronMesh({ nodeCount: 4, seed: 2, connectionOps: true });
     const id = m.addNode(0, 'skillA');

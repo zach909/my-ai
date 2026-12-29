@@ -25,9 +25,11 @@ pub struct WindowOptions {
     pub undecorated: bool,
     /// Start hidden: only the top bar icon shows until the launcher sends SHOW (the "Start at login" entry).
     pub hidden: bool,
+    /// Draw a line around the edge of the screen while this window is open (the popup; screen_line.rs).
+    pub screen_line: bool,
 }
 
-/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated --hidden`; anything odd falls back to the
+/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated --hidden --screen-line`; anything odd falls back to the
 /// main window's defaults. A page has to be a path of this app (it starts with one `/`), so it can never point the
 /// window somewhere else.
 pub fn window_options(args: &[String]) -> WindowOptions {
@@ -51,6 +53,7 @@ pub fn window_options(args: &[String]) -> WindowOptions {
         fullscreen: args.iter().any(|a| a == "--fullscreen"),
         undecorated: args.iter().any(|a| a == "--undecorated"),
         hidden: args.iter().any(|a| a == "--hidden"),
+        screen_line: args.iter().any(|a| a == "--screen-line"),
     }
 }
 
@@ -259,13 +262,14 @@ mod tests {
     fn window_options_default_to_the_main_window() {
         let o = opts(&[]);
         assert_eq!((o.title.as_str(), o.page.as_str(), o.width, o.height), ("NeuroClaw", "/", 1100, 800));
-        assert!(!o.keep_above && !o.fullscreen && !o.undecorated && !o.hidden);
+        assert!(!o.keep_above && !o.fullscreen && !o.undecorated && !o.hidden && !o.screen_line);
         assert!(opts(&["--hidden"]).hidden, "the sign-in entry starts the window hidden");
     }
 
     #[test]
     fn window_options_open_the_popup_page() {
-        let o = opts(&["--title", "NeuroClaw Popup", "--page", "/pill", "--size", "340x210", "--keep-above"]);
+        let o = opts(&["--title", "NeuroClaw Popup", "--page", "/pill", "--size", "340x210", "--keep-above", "--screen-line"]);
+        assert!(o.screen_line);
         assert_eq!((o.title.as_str(), o.page.as_str(), o.width, o.height, o.keep_above), ("NeuroClaw Popup", "/pill", 340, 210, true));
     }
 

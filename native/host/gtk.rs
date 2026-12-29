@@ -8,7 +8,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-type P = *mut c_void;
+pub type P = *mut c_void;
 
 extern "C" {
     fn dlopen(file: *const c_char, flags: c_int) -> P;
@@ -17,7 +17,7 @@ extern "C" {
 const RTLD_NOW: c_int = 2;
 const RTLD_GLOBAL: c_int = 0x100;
 
-unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
+pub unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
     let c = CString::new(name).ok()?;
     for &l in libs {
         let p = dlsym(l, c.as_ptr());
@@ -26,6 +26,11 @@ unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
         }
     }
     None
+}
+
+/// Null when the library is not on this computer.
+pub unsafe fn open_lib(name: &str) -> P {
+    dlopen(c(name).as_ptr(), RTLD_NOW | RTLD_GLOBAL)
 }
 
 macro_rules! api {
@@ -97,6 +102,7 @@ struct Optional {
     object_new: Option<unsafe extern "C" fn(usize, *const c_char, ...) -> P>,
     set_background_color: Option<unsafe extern "C" fn(P, *const [f64; 4])>,
     set_prgname: Option<unsafe extern "C" fn(*const c_char)>,
+    set_application_name: Option<unsafe extern "C" fn(*const c_char)>,
     set_icon_name: Option<unsafe extern "C" fn(P, *const c_char)>,
     keep_above: Option<unsafe extern "C" fn(P, c_int)>,
     fullscreen: Option<unsafe extern "C" fn(P)>,
@@ -127,7 +133,7 @@ fn st() -> &'static State {
 unsafe fn cstr(p: *const c_char) -> String {
     if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
 }
-fn c(s: &str) -> CString {
+pub fn c(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
 }
 
@@ -381,12 +387,11 @@ fn die(code: i32, message: &str) -> ! {
 
 pub fn run(options: &WindowOptions) {
     unsafe {
-        let open = |name: &str| dlopen(c(name).as_ptr(), RTLD_NOW | RTLD_GLOBAL);
-        let gtk_lib = open("libgtk-3.so.0");
+        let gtk_lib = open_lib("libgtk-3.so.0");
         if gtk_lib.is_null() {
             die(3, "GTK 3 (libgtk-3-0) is not installed");
         }
-        let web_lib = ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"].iter().map(|n| open(n)).find(|h| !h.is_null());
+        let web_lib = ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"].iter().map(|n| open_lib(n)).find(|h| !h.is_null());
         let Some(web_lib) = web_lib else { die(3, "WebKitGTK (libwebkit2gtk-4.1-0) is not installed") };
         let libs = [web_lib, gtk_lib];
         let api = match Api::load(&libs) {
@@ -407,6 +412,7 @@ pub fn run(options: &WindowOptions) {
             object_new: sym(&libs, "g_object_new"),
             set_background_color: sym(&libs, "webkit_web_view_set_background_color"),
             set_prgname: sym(&libs, "g_set_prgname"),
+            set_application_name: sym(&libs, "g_set_application_name"),
             set_icon_name: sym(&libs, "gtk_window_set_icon_name"),
             keep_above: sym(&libs, "gtk_window_set_keep_above"),
             fullscreen: sym(&libs, "gtk_window_fullscreen"),
@@ -417,6 +423,7 @@ pub fn run(options: &WindowOptions) {
         // The window's application id and icon are the desktop entry's name (neuroclaw.desktop, Icon=neuroclaw), so the
         // desktop's Settings, dock and task switcher tie this window to the installed app and show its details and icon.
         if let Some(set_prgname) = opt.set_prgname { set_prgname(c("neuroclaw").as_ptr()); }
+        if let Some(set_name) = opt.set_application_name { set_name(c("NeuroClaw").as_ptr()); }
         if (api.gtk_init_check)(null_mut(), null_mut()) == 0 {
             die(4, "there is no display to open a window on");
         }
@@ -458,6 +465,9 @@ pub fn run(options: &WindowOptions) {
         // Started at sign-in (--hidden): everything inside is ready, the window itself stays hidden until SHOW
         // (gtk_window_present shows it then).
         if options.hidden { (api.gtk_widget_show_all)(view); } else { (api.gtk_widget_show_all)(window); }
+
+        // The line around the screen shows for as long as this end of its pipe is open: until this program ends.
+        let _line = if options.screen_line { crate::screen_line::start_beside() } else { None };
 
         let gtk_main = api.gtk_main;
         let _ = STATE.set(State { api, opt, view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });

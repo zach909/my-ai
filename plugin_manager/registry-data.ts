@@ -31,6 +31,8 @@ export const PLUGIN_LIST: string[] = [
   "Game Development",
   "Multi Input",
   "Wiki",
+  "Database",
+  "Code",
 ];
 
 export const LANGUAGE_SKILLS: string[] = [

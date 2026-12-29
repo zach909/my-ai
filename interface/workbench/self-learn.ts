@@ -44,6 +44,8 @@ import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
 import { workbenchRoot } from './paths.js';
 import { PROTECTED_WORDS } from './extensions.js';
 import { isKilled } from './autonomy.js';
+import { takeFilledFiles } from './blank-files.js';
+import { redactSecrets } from './passwords.js';
 import { runJsInSandbox, describeSandbox, type JsRun } from './sandbox.js';
 import type { AgentTool } from './agent-tools.js';
 import type { LoopModel, LoopResult } from './tool-loop.js';
@@ -57,7 +59,8 @@ export const WEAK_AFTER = 5;
 export const NET_MIN = 12;
 export const NET_EVERY = 8;
 const MAX_CODE = 20_000, MAX_CASES = 30, MAX_EXAMPLES = 60, MAX_SKILL_TEXT = 1200, MAX_GUIDES = 3;
-export const LEARN_NAME = /^[a-z][a-z0-9_]{1,31}$/;
+/** Not say or hear: those are how the AI and the person speak in command code (open-model/command-io.ts). */
+export const LEARN_NAME = /^(?!(?:say|hear)$)[a-z][a-z0-9_]{1,31}$/;
 
 export function selfLearnOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return /^(1|on|true|yes)$/i.test((env.NEUROCLAW_SELF_LEARN ?? '').trim());
@@ -193,7 +196,7 @@ export async function makePlugin(spec: { name: unknown; description: unknown; co
   const store = deps.store ?? new LearnedStore();
   const name = String(spec.name ?? '').toLowerCase();
   const fail = (reason: string): MakePluginResult => ({ ok: false, attempts: 0, result: { passed: 0, total: 0, failures: [] }, reason });
-  if (!LEARN_NAME.test(name)) return fail('name: 2-32 of a-z, 0-9 and _ (starting with a letter)');
+  if (!LEARN_NAME.test(name)) return fail('name: 2-32 of a-z, 0-9 and _ (starting with a letter), not say or hear');
   if (store.read().plugins[name]) return fail(`there is already a plugin called ${name} (use improve_plugin)`);
   if (deps.known?.includes(`plugin_${name}`)) return fail(`there is already a tool called plugin_${name}`);
   const description = String(spec.description ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 400);
@@ -339,7 +342,7 @@ export function checkWhen(raw: unknown): string[] {
 
 export function makePromptSkill(spec: { name: unknown; when: unknown; text: unknown }, store: LearnedStore = new LearnedStore()): PromptSkill {
   const name = String(spec.name ?? '').toLowerCase();
-  if (!LEARN_NAME.test(name)) throw new Error('name: 2-32 of a-z, 0-9 and _ (starting with a letter)');
+  if (!LEARN_NAME.test(name)) throw new Error('name: 2-32 of a-z, 0-9 and _ (starting with a letter), not say or hear');
   const when = checkWhen(spec.when);
   const text = checkSkillText(spec.text);
   return store.update(l => {
@@ -526,6 +529,15 @@ async function learnAfterNow(prompt: string, r: LoopResult, deps: LearnAfterDeps
     }
     // a hard task that went well may leave a new skill
     if (success && hard(r) && !used.length) { const made = await maybeNewSkill(store, model, prompt, r); if (made) say(`learned a new skill from a hard task: ${made} (on trial)`); }
+  }
+  // a blank file the person has filled in since is an example of what that file should say (blank-files.ts)
+  for (const f of takeFilledFiles(deps.dataDir)) {
+    say(`learned from ${path.basename(f.path)}, which was blank and is now filled in`);
+    for (const n of recordExample(store, ['files'], f.asked, redactSecrets(f.text))) {
+      if (!deps.trainNet) continue;
+      const res = await trainNet(store, n, deps.trainNet);
+      say(`net skill for ${n}: ${res.installed ? 'installed' : 'not installed'} (${res.detail})`);
+    }
   }
   // what went well becomes examples; enough of them become a net skill
   if (success && used.length) {

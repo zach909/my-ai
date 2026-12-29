@@ -30,6 +30,7 @@ docker compose -f docker-compose.dev.yml up -d
 A single `web` service on `node:22-slim` with the repo bind-mounted at `/app`. First boot runs `npm install`.
 
 - `NEUROCLAW_AUTO_UPDATE=0` disables the startup git fetch/pull so the working tree is never touched.
+- `NEUROCLAW_SELF_UPDATE=0` (or Settings > Updates > "Update by itself") stops the desktop app updating itself from `main` (`scripts/self-update.mjs`). It only applies to a git checkout on `main`; `node scripts/self-update.mjs` checks now, `--status` says what the last check found.
 - `CHOKIDAR_USEPOLLING=true` enables hot reload under a bind mount.
 
 ## Production server

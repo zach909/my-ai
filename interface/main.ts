@@ -6,6 +6,7 @@ import { NeuroPipeline } from "../models && skills/core/pipeline.js";
 import { PluginRegistry } from "../plugin_manager/registry.js";
 import type { SkillDefinition } from "../plugin_manager/types.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
+import { HOLD_SCORE, sharedToolGate } from "../models && skills/core/tool-safety.js";
 import type { CallHistoryPlugin } from "../plugins/call-history.js";
 import type { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { SystemAccess } from "./system-access.js";
@@ -15,6 +16,7 @@ import { NeuroclawRunner } from "./runner.js";
 import { runForPerson } from "../models && skills/core/ai-lane.js";
 import { WebServer } from "./web-server.js";
 import { splitWish } from "../models && skills/core/split-chat.js";
+import { modeWish } from "../models && skills/core/team-modes.js";
 import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 
@@ -84,6 +86,15 @@ async function registerRealPlugins(pluginRegistry: PluginRegistry): Promise<void
     } catch (e) {
       console.warn(`Failed to instantiate extension "${key}":`, e);
     }
+  }
+
+  // This registry has no approval gate of its own, so the apps plugin brings one: nothing it does to an app happens
+  // unasked. Every other plugin is let through here exactly as before.
+  if (pluginExtensions.apps) {
+    pluginRegistry.setGate({
+      check: (id, input, _score, acts) => (id === "apps" ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+      checkAsync: async (id, input, _score, acts) => (id === "apps" ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+    });
   }
 
   // call-history reads from phone-calls' log rather than keeping its own
@@ -290,7 +301,7 @@ async function startChat(): Promise<number> {
     // the mesh writes the reply through its doorway while the open model is not ready.
     const via = zipLoopOn() ? 'the Zip Loop' : 'Bun commands';
     if (openBrain().ready) return `Replies come from the open model (${st.model}) on ${via}; the mesh runs on every message too.`;
-    if (st.state === 'off') return 'Replies come from the mesh: the open model is turned off (NEUROCLAW_OPEN_MODEL=off).';
+    if (st.state === 'off') return 'Replies come from your own network only. It has not learned to hold a conversation yet; Settings > General > AI model switches to Kimi.';
     return `Replies come from the mesh until the open model is ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 80)}` : ''}); then on ${via}.`;
   };
   const code = await runChatTerminal({
@@ -305,7 +316,7 @@ async function startChat(): Promise<number> {
         const task = await (await getNeuroclawSystem()).taskTurn(message);
         if (task) return { text: task.text };
       } catch { /* never fail the chat for it */ }
-      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: splitWish(message) }));
+      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: modeWish(message) ?? splitWish(message) }));
       const run = runner.lastToolRun();
       const chat = run?.chat;
       return { text, texting: chat && (chat.reactions.length || chat.replyTo !== null || chat.messages.length || chat.ideas.length) ? chat : null };

@@ -28,6 +28,9 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { startThinking } from './think-icon.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
+
+takeHardwareFlag(); // --hardware=cpu=6: what of this computer Kimi may use
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isBun = typeof globalThis.Bun !== 'undefined';
@@ -67,8 +70,10 @@ if (zt.translatorNetworksOn() && !(await zt.getTranslators(dir, ID, weightsRepo(
 }
 
 // one Kimi per helper thread: as many as the free memory holds (about 4.5 GB each)
-const copies = Math.max(1, Number(process.env.NEUROCLAW_ZIP_KIMIS) || Math.min(Math.floor((freemem() - 2e9) / 4.5e9), Math.max(1, Math.floor(cpus().length / 4))));
-const threadsEach = Math.max(1, Math.floor(cpus().length / copies));
+const { hardwareFlags } = await load('../hardware-flags');
+const threads = hardwareFlags().cpu ?? cpus().length;
+const copies = Math.max(1, Number(process.env.NEUROCLAW_ZIP_KIMIS) || Math.min(Math.floor((freemem() - 2e9) / 4.5e9), Math.max(1, Math.floor(threads / 4))));
+const threadsEach = Math.max(1, Math.floor(threads / copies));
 const workers = Array.from({ length: copies }, (_, i) => {
   const w = new Worker(new URL(`file://${path.join(ROOT, 'scripts', 'zip-kimi-worker.mjs')}`), { workerData: { base, ext: isBun ? '.ts' : '.js', dir, threads: threadsEach } });
   w.busy = 0;

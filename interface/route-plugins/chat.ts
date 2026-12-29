@@ -4,6 +4,7 @@ import { activityEnd, activityStart, clip, profileWithMemory } from '../server-k
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
 import { buildAttachmentNote, isBatchId } from '../uploads.js';
+import { buildContextNote, parsePickedTools } from '../chat-context.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from '../response-bundle.js';
 import { dataDir, isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { hasChatActions, ideasFor } from '../workbench/chat-tools.js';
@@ -12,6 +13,7 @@ import { openModelLoop } from '../workbench/agent-executor.js';
 import { orbMedia } from '../voice-orb.js';
 import { parseAutoRoute, type RouteSummary } from '../../models && skills/core/auto-route.js';
 import { parseEffort } from '../../models && skills/core/effort.js';
+import { beginTurn } from '../../models && skills/core/chat-stop.js';
 import { parseNeurons } from '../../models && skills/core/neurons.js';
 import { parseQuestions } from '../../models && skills/core/questions.js';
 import { parseVisualEvent, plainText, visualEventMessage, visualSkillsFor } from '../visuals.js';
@@ -22,6 +24,7 @@ import { sharedWakeHub } from '../workbench/wake-hooks.js';
 import { sourceSkillsFor } from '../sources.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
+import { modeWish } from '../../models && skills/core/team-modes.js';
 import { BUN_FOLDERS, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
 import { cleanAppLines } from '../../models && skills/core/open-model/open-brain.js';
 import type { TurnMade } from '../runner.js';
@@ -59,10 +62,12 @@ export const chatRoutes: ServerPlugin = {
       handle: async ({ server, req, res, method }) => {
         server.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
         // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
-        let clockRun: number | undefined; let clockOk = false;
+        let clockRun: number | undefined; let clockOk = false; let found = false; let modeUsed = false;
+        let turn = beginTurn(null); // the person can stop it with /stop (POST /api/chat/stop)
         try {
           const body = await server.parseBody(req) as
-            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+          turn = beginTurn((body as { turn?: unknown } | null)?.turn);
           // A visual panel on the page reports something: the turn is built here from the validated event, not
           // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
           // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
@@ -77,21 +82,26 @@ export const chatRoutes: ServerPlugin = {
             ? visualEventMessage(visualEvent)
             : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
           // Several agents on this message (core/split-chat.ts): asked for in words, or the Split switch is on and it holds
-          // several asks. Read from the typed words only, so an attached file cannot ask for it.
-          const split = !visualEvent && typeof message === 'string' ? splitWish(message, body?.split === true) : null;
+          // several asks. Or one of the five team modes (core/team-modes.ts): picked on the page, or "/swarm ..." in the message.
+          // Read from the typed words only, so an attached file cannot ask for it.
+          const split = !visualEvent && typeof message === 'string' ? modeWish(message, body?.instant === true ? undefined : body?.mode) ?? splitWish(message, body?.split === true) : null;
           let splitRun: SplitResult | undefined;
           // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
           // their names and sizes, ride in this turn.
           if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
             message += buildAttachmentNote(dataDir(), body.attachments.batch, body.attachments.files);
           }
+          // What was picked with @ is read now, from the names the page sent; tools picked with + run on this message.
+          const contextNote = typeof message === 'string' && message && !visualEvent ? buildContextNote((body as { context?: unknown } | null)?.context, { chats: server.chatHistory }) : '';
+          if (contextNote) message += contextNote;
+          const tools = visualEvent ? [] : parsePickedTools((body as { tools?: unknown } | null)?.tools);
           if (!message || typeof message !== 'string') {
             server.sendJson(res, { error: 'Missing message field' }, 400);
             return true;
           }
           try {
             const { sharedRunClock } = await import('../../models && skills/core/run-clock.js');
-            clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null });
+            clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null, ...(split?.mode ? { mode: split.mode } : {}) });
           } catch { /* the clock never fails a turn */ }
           // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
           if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
@@ -99,6 +109,10 @@ export const chatRoutes: ServerPlugin = {
           // from the open model alone (runner.generateIncognito): no mesh, no learning, no memory, no tools, no
           // activity log, no next-message guess, nothing written. Attachments are refused because uploading writes them.
           if ((body as { incognito?: unknown } | null)?.incognito === true) {
+            if (tools.length) {
+              server.sendJson(res, { error: 'Incognito chats use no tools: a tool keeps a record of what it did.' }, 400);
+              return true;
+            }
             if (body?.attachments || visualEvent) {
               server.sendJson(res, { error: 'Incognito chats take plain messages only: attaching a file or a panel event would write it to disk.' }, 400);
               return true;
@@ -107,9 +121,10 @@ export const chatRoutes: ServerPlugin = {
               const turns = Array.isArray(body?.history)
                 ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
                 : [];
-              const response = await runForPerson(() => server.runner.generateIncognito(message, turns));
+              const response = await turn.run(() => runForPerson(() => server.runner.generateIncognito(message, turns, { onText: turn.hear })));
               server.sendJson(res, { response, incognito: true, timestamp: Date.now() });
             } catch (err) {
+              if (turn.stopped) { server.sendJson(res, { response: turn.text.trim(), stopped: true, incognito: true, timestamp: Date.now() }); return true; }
               const status = (err as { status?: number }).status === 503 ? 503 : 500;
               server.sendJson(res, { error: err instanceof Error ? err.message : String(err), incognito: true }, status);
             }
@@ -150,18 +165,20 @@ export const chatRoutes: ServerPlugin = {
             // "learn how to X", or a task it already learned (task-skill.ts): research, report and install, or answer with
             // the method that held up. Anything else goes to the runner as before.
             let taskTurn: { text: string } | null = null;
-            if (typeof message === 'string') {
+            if (typeof message === 'string' && !tools.length) {
               try {
                 const { getNeuroclawSystem } = await import('../../src/index.js');
-                taskTurn = await runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message));
+                taskTurn = await turn.run(() => runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message)));
               } catch { taskTurn = null; /* never fail the chat for it */ }
             }
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-            response = taskTurn ? taskTurn.text : await runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+            response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}) }));
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
+            // Stopped with /stop: what it wrote so far, which may be nothing.
+            if (turn.stopped) { server.sendJson(res, { response: cleanAppLines(turn.text), stopped: true, timestamp: Date.now() }); return true; }
             throw err;
           }
           activityEnd(activity, true, clip(response));
@@ -185,7 +202,10 @@ export const chatRoutes: ServerPlugin = {
           // The routing decision rides in the same panel as the rest of "how this answer was built".
           if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
           // Which agents did what, for the same panel.
+          modeUsed = !!splitRun?.mode;
           if (splitRun) details = { ...(details && typeof details === 'object' ? details as object : {}), split: { ...splitRun, text: undefined, parts: splitRun.parts.map(p => ({ ...p, text: p.text.slice(0, 4000) })) } };
+          // Asked for a team mode and one AI answered after all: the page says so instead of letting it pass for the mode.
+          else if (split?.mode) details = { ...(details && typeof details === 'object' ? details as object : {}), modeNotUsed: split.mode };
           // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
           const paceNow = server.runner.lastPace();
           const pace = paceNow && paceNow !== paceBefore ? paceNow : null;
@@ -199,12 +219,14 @@ export const chatRoutes: ServerPlugin = {
           // The owner's own words teach the autonomy watcher what "wanted" looks like (autonomy.ts; only with autonomy on).
           if (autonomyOn() && isOwnerOrAdmin() && !visualEvent && typeof message === 'string') { try { teachWatcher(message, true); } catch { /* learning never fails a reply */ } }
           clockOk = true;
+          found = made?.writer === 'search';
           server.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
         } catch (err) {
           server.sendError(res, err);
         } finally {
+          turn.end();
           server.thinkingTurns = Math.max(0, server.thinkingTurns - 1);
-          if (clockRun !== undefined) { try { (await import('../../models && skills/core/run-clock.js')).sharedRunClock().end(clockRun, clockOk); } catch { /* best effort */ } }
+          if (clockRun !== undefined) { try { const clock = (await import('../../models && skills/core/run-clock.js')).sharedRunClock(); if (found) clock.forget(clockRun); else if (!modeUsed) clock.end(clockRun, clockOk, undefined, null); else clock.end(clockRun, clockOk); } catch { /* best effort */ } }
         }
         return true;
       },
