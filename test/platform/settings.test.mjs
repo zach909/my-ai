@@ -14,10 +14,12 @@ const text = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('defaults are sensible and every field in the schema has a consumer in the code', () => {
   assert.equal(DEFAULT_SETTINGS.appearance.ambient, true);
+  assert.equal(DEFAULT_SETTINGS.appearance.depth, true);
   assert.equal(DEFAULT_SETTINGS.updates.checkAutomatically, false, 'nothing contacts the network until the person opts in');
   // one per line, so two branches that each add a setting are easy to merge
   const consumers = {
     'appearance.ambient': ['interface/ambient.ts', 'ambient'],
+    'appearance.depth': ['interface/depth.ts', 'depth'],
     'appearance.reduceMotion': ['interface/ambient.ts', 'reduceMotion'],
     'chat.keepLocalHistory': ['interface/chat-page.ts', 'keepLocalHistory'],
     'chat.autoName': ['interface/web-server.ts', 'chat.autoName'],

@@ -1,4 +1,57 @@
 (function () {
+  if (window.ncDepth) return;
+  var html = document.documentElement, on = true, still = false, queued = false, lastLean = 0;
+  var chat = document.getElementById('chat-container');
+
+  /* Messages scrolled up towards the top lean back and away. A tall one leans less, so its text stays readable. */
+  function place() {
+    queued = false;
+    if (!chat || !on) return;
+    var top = chat.scrollTop, view = chat.clientHeight, zone = still ? 0 : Math.min(view * 0.45, top);
+    var list = chat.querySelectorAll('.message'), found = [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      var m = list[i], end = m.offsetTop + m.offsetHeight - top;
+      if (end < -200) break;
+      if (end - m.offsetHeight > view + 200) continue;
+      var far = zone > 0 ? Math.max(0, Math.min(1, (zone - end) / zone)) : 0;
+      found.push([m, far, Math.min(26, Math.asin(Math.min(1, 80 / Math.max(80, m.offsetHeight))) * 57.3)]);
+    }
+    for (var k = 0; k < found.length; k++) {
+      found[k][0].style.setProperty('--nc-back', (found[k][1] * found[k][2]).toFixed(1) + 'deg');
+      found[k][0].style.setProperty('--nc-far', Math.round(found[k][1] * -130) + 'px');
+    }
+  }
+  function queue() { if (!queued) { queued = true; requestAnimationFrame(place); } }
+
+  if (chat) {
+    chat.addEventListener('scroll', queue, { passive: true });
+    window.addEventListener('resize', queue);
+    if (window.MutationObserver) new MutationObserver(queue).observe(chat, { childList: true });
+    /* The whole room turns a little with the mouse. Ten steps a second; the CSS transition fills in between. */
+    window.addEventListener('pointermove', function (e) {
+      if (!on || still || e.pointerType !== 'mouse' || e.buttons || e.timeStamp - lastLean < 100) return;
+      lastLean = e.timeStamp;
+      html.style.setProperty('--nc-ly', ((e.clientX / innerWidth - 0.5) * 6).toFixed(1) + 'deg');
+      html.style.setProperty('--nc-lx', ((0.5 - e.clientY / innerHeight) * 4).toFixed(1) + 'deg');
+    }, { passive: true });
+  }
+
+  function set(want, calm) {
+    on = want !== false; still = !!calm;
+    html.classList.toggle('nc-3d', on);
+    html.classList.toggle('nc-3d-still', still);
+    if (still || !on) { html.style.removeProperty('--nc-lx'); html.style.removeProperty('--nc-ly'); }
+    queue();
+  }
+  window.ncDepth = { set: set };
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem('nc_appearance') || 'null'); } catch (e) { saved = null; }
+  var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (saved && saved.reduceMotion === 'on') calm = true;
+  if (saved && saved.reduceMotion === 'off') calm = false;
+  set(!saved || saved.depth !== false, calm);
+})();
+(function () {
   if (window.__ncAmbient) return;
   window.__ncAmbient = true;
 
@@ -780,6 +833,7 @@
     hidden = a.ambient === false;
     html.classList.toggle('nc-ambient-off', hidden);
     reduce = a.reduceMotion === 'on' ? true : a.reduceMotion === 'off' ? false : osReduce;
+    window.ncDepth.set(a.depth !== false, reduce);
     startLoop();
   }
   var cached = null;
