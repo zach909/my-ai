@@ -14,6 +14,9 @@ export class MultiInputPlugin extends BasePlugin {
     this.desktopManager = new MultiDesktopManager();
   }
 
+  /** It takes objects with a `type`; a sentence is never one. */
+  wouldAct(message: unknown): boolean { return !!message && typeof message === "object"; }
+
   async onMessage(message: unknown): Promise<unknown> {
     const msg = message as Record<string, unknown>;
     if (!msg || !msg.type) return { error: "MultiInputPlugin requires a message with 'type'" };

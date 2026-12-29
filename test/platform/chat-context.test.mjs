@@ -104,7 +104,7 @@ test('a risky tool picked with + waits for a yes, and runs once it has one', asy
   const pending = (await api(srv.url, '/api/safety')).json.approvals.filter((a) => a.status === 'pending');
   assert.deepEqual(pending.map((a) => a.toolId), ['terminal']);
   const long = await ask(`run touch ${made}`, [{ kind: 'file', id: 'w:garden/big.txt', label: 'big.txt' }]);
-  assert.match(long.json.response, /Not run: .*600 characters/, 'an approval would run only the start of it');
+  assert.match(long.json.response, /Not run\] .*600 characters/, 'an approval would run only the start of it');
   const yes = await api(srv.url, `/api/safety/approvals/${pending[0].id}/approve`, { method: 'POST', body: {} });
   assert.equal(yes.status, 200, yes.text);
   assert.equal(existsSync(made), true, yes.text);

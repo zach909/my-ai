@@ -386,6 +386,8 @@ export class SelfHealExtension extends BasePlugin {
    * genuinely a heal/status request lets dispatch() fall through to the
    * next real candidate instead.
    */
+  wouldAct(message: unknown): boolean { return /^(?:heal|self[- ]heal)$/i.test(String(message ?? '').trim()); }
+
   async onMessage(message: unknown): Promise<unknown> {
     const input = String(message ?? '').trim().toLowerCase();
     if (input === 'heal' || input === 'self-heal' || input === 'self heal')
