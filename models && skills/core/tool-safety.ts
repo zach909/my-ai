@@ -233,7 +233,7 @@ export class SafetyError extends Error {
 
 export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_APPROVALS = 50;
-const MAX_REQUEST_CHARS = 600;
+export const MAX_REQUEST_CHARS = 600;
 
 export type GateDecision = { allow: true } | { allow: false; message: string; approvalId: string };
 

@@ -145,6 +145,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/uploads.test.ts')],
   },
   {
+    id: 'chat-context', title: '@ for context, + for tools', description: 'Typing @ in the message box (or pressing the @ button) lists files, wiki pages, earlier chats and messages to send along; typing + lists the tools, and the ones picked run on that message. Hidden and locked chats, files outside the workspace and key files are never offered or read.',
+    implementation: ['interface/chat-context.ts', 'interface/chat-page.ts', 'interface/route-plugins/chat-context.ts', 'interface/runner-plugins.ts'],
+    routes: ['GET /api/chat/context', 'GET /api/chat/tools'],
+    needs: ENGINE, tests: [n('test/platform/chat-context.test.mjs')],
+  },
+  {
     id: 'auto-route', title: 'Auto route (effort, where to answer, how much network)', description: 'For each message it picks how hard to try, whether to answer on this device or a bigger computer, and how many islands of the network run (parts that are wired to each other and to nothing else, found from the weights as 0/1). Instant answers fast; Optimize prompt tidies the message first.',
     implementation: ['models && skills/core/auto-route.ts', 'models && skills/core/weight-islands.ts', 'models && skills/core/prompt-optimizer.ts', 'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts', 'interface/runner.ts'],
     routes: ['POST /api/chat'],

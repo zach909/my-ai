@@ -8,6 +8,7 @@ import { cleanLines, cleanPeople, goReply, goTurns, type ChatPerson } from '../.
 import { sharedRunClock } from '../../models && skills/core/run-clock.js';
 import { dataDir } from '../../models && skills/core/user-context.js';
 import { buildAttachmentNote, isBatchId } from '../uploads.js';
+import { buildContextNote } from '../chat-context.js';
 import { plainText } from '../visuals.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -41,9 +42,9 @@ export const chatPeopleRoutes: ServerPlugin = {
             server.sendJson(res, { error: `/go needs the open model, and it is not ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 120)}` : ''}).` }, 503);
             return true;
           }
-          const withFiles = Array.isArray(body?.lines) ? body.lines.map((l: { text?: unknown; attachments?: { batch?: unknown; files?: unknown } } | null) =>
+          const withFiles = Array.isArray(body?.lines) ? body.lines.map((l: { text?: unknown; attachments?: { batch?: unknown; files?: unknown }; context?: unknown } | null) =>
             l && typeof l.text === 'string'
-              ? { ...l, text: plainText(l.text) + (isBatchId(l.attachments?.batch) ? buildAttachmentNote(dataDir(), l.attachments?.batch, l.attachments?.files) : '') }
+              ? { ...l, text: plainText(l.text) + (isBatchId(l.attachments?.batch) ? buildAttachmentNote(dataDir(), l.attachments?.batch, l.attachments?.files) : '') + buildContextNote(l.context, { chats: server.chatHistory }) }
               : l) : [];
           const turns = goTurns(state, as, cleanLines(withFiles));
           const limit = parseTimeLimit(body?.timeLimitMs);
