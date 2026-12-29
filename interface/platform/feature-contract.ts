@@ -187,6 +187,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/team-modes.test.mjs')],
   },
   {
+    id: 'hive-tools', title: 'Hive mind tools (suggest a message, vote, submit)', description: 'A row on the chat page: each mind of the hive suggests a message you could send next, the minds vote on them (or on your own choices), and Submit sends the one that won or the one you picked. Nothing runs until you press a button, and nothing is sent until Submit. Also typed: /suggest, /vote and /submit.',
+    implementation: ['models && skills/core/hive-tools.ts', 'interface/hive-tools-bar.ts', 'interface/route-plugins/hive-tools.ts', 'interface/chat-page.ts', 'docs/HIVE_TOOLS.md'],
+    routes: ['GET /api/chat/hive', 'POST /api/chat/hive', 'POST /api/chat/stop'],
+    needs: ENGINE, tests: [n('test/platform/hive-tools.test.mjs')],
+  },
+  {
     id: 'one-chat', title: 'One chat (groups, pinned, hidden, locked, incognito)', description: 'Every conversation is the same kind of chat. The AI files chats into groups and names them; a chat can be pinned, hidden (out of the list, search and everything the AI reads), locked (encrypted on disk with the chat lock code) or incognito (kept only in the page\'s memory, answered by the open model with nothing learned or saved). Each chat has an icon, chosen from its title or picked by its owner.',
     implementation: ['interface/chat-list.ts', 'interface/chat-icons.ts', 'models && skills/core/chat-history-store.ts', 'models && skills/core/chat-organizer.ts', 'interface/runner.ts'],
     routes: ['GET /api/chats', 'PUT /api/chats/:id', 'POST /api/chats/:id', 'POST /api/chats-lock'],
