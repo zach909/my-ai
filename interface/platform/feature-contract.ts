@@ -319,6 +319,12 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [v('test/core/access-switches.test.ts'), n('test/platform/settings.test.mjs')],
   },
   {
+    id: 'apps', title: 'Apps plugin', description: 'Open the apps installed on a Linux computer by name, and type, click and close in the ones the AI opened. Off by default; every step asks first.',
+    implementation: ['models && skills/core/installed-apps.ts', 'plugins/apps.ts'],
+    routes: [],
+    needs: [['localEngine']], tests: [n('test/platform/apps-plugin.test.mjs')],
+  },
+  {
     id: 'safety', title: 'Tool safety and approvals', description: 'Ask-first tools, approvals, auto-continue limits.',
     implementation: ['models && skills/core/tool-safety.ts', 'interface/safety-routes.ts'],
     routes: ['GET /api/safety', 'POST /api/safety/tools'],

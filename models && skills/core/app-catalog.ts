@@ -157,14 +157,14 @@ function collectCli(app: string, run: HelpRunner, pathVar?: string): Partial<App
   return { notes: [`${app} printed no help text I could read with --help or -h.`], sources: [] };
 }
 
-function desktopDirs(env: NodeJS.ProcessEnv = process.env): string[] {
+export function desktopDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   const data = (env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"));
   const more = (env.XDG_DATA_DIRS || "/usr/local/share:/usr/share").split(":").filter(Boolean);
   return [data, ...more].map((d) => path.join(d, "applications"));
 }
 
-interface DesktopGroup { [key: string]: string }
-function parseDesktop(text: string): Record<string, DesktopGroup> {
+export interface DesktopGroup { [key: string]: string }
+export function parseDesktop(text: string): Record<string, DesktopGroup> {
   const groups: Record<string, DesktopGroup> = {};
   let cur: DesktopGroup | null = null;
   for (const raw of text.split("\n")) {
@@ -172,8 +172,8 @@ function parseDesktop(text: string): Record<string, DesktopGroup> {
     if (!line || line.startsWith("#")) continue;
     const g = line.match(/^\[(.+)\]$/);
     if (g) { cur = groups[g[1]] = {}; continue; }
-    const kv = line.match(/^([A-Za-z-]+)(?:\[[^\]]+\])?=(.*)$/);
-    if (kv && cur && !(kv[1] in cur)) cur[kv[1]] = kv[2];     // first value wins: the unlocalised one
+    const kv = line.match(/^([A-Za-z-]+)\s*=\s*(.*)$/);           // "Name[ca]=" is a translation, and may come first
+    if (kv && cur && !(kv[1] in cur)) cur[kv[1]] = kv[2];
   }
   return groups;
 }

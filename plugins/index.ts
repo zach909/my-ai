@@ -31,6 +31,8 @@ import { CodePlugin } from "./code.js";
 import { MemoryTopicsPlugin } from "./memory-topics.js";
 import { TerminalPlugin } from "./terminal.js";
 import { DesktopPlugin } from "./desktop.js";
+import { AppsPlugin } from "./apps.js";
+import { appsPluginOn } from "../models && skills/core/installed-apps.js";
 import { ToolsPlugin } from "./tools.js";
 import { StorePlugin } from "./store.js";
 import { GithubPublishPlugin } from "./github-publish.js";
@@ -79,6 +81,7 @@ export { CodePlugin } from "./code.js";
 export { MemoryTopicsPlugin } from "./memory-topics.js";
 export { TerminalPlugin } from "./terminal.js";
 export { DesktopPlugin } from "./desktop.js";
+export { AppsPlugin } from "./apps.js";
 export { ToolsPlugin } from "./tools.js";
 export { StorePlugin } from "./store.js";
 export { GithubPublishPlugin } from "./github-publish.js";
@@ -131,6 +134,7 @@ export function createPluginInstance(
   // name merely containing "desktop", which would hand the desktop tools'
   // plugin to multi-input instead.
   if (lower === "desktop") return new DesktopPlugin(definition);
+  if (lower === "apps") return new AppsPlugin(definition);
   if (lower === "multi-input" || lower === "multi input" || lower === "multiinput" || lower.includes("desktop")) return new MultiInputPlugin(definition);
   if (lower.includes("language") || lower.includes("universal-language")) return new UniversalLanguageSkill(definition, sharedMesh);
   if (lower === "research") return new ResearchPlugin(definition);
@@ -203,6 +207,8 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   // computer from the terminal above. Each tool is one output neuron (see
   // models && skills/core/tool-neurons.ts).
   desktop: { id: "desktop", name: "Desktop", type: "api-connection", capabilities: ["desktop-control", "screen-observe"] },
+  // The installed apps by name: find, open, type in, click, close. Not there at all unless it is switched on.
+  ...(appsPluginOn() ? { apps: { id: "apps", name: "Apps", type: "api-connection" as const, capabilities: ["apps", "desktop-control"], description: 'Opens and uses the apps installed on this computer. Request "apps help" lists the commands.' } } : {}),
   // The graphical desktop layer and the terminal/file layer, behind one set
   // of switches. Both modules existed before this entry; neither was reachable.
   "computer-access": {
