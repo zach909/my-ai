@@ -40,6 +40,9 @@ export class LinuxPermissionToolsPlugin extends ToolPlugin {
     this.toolContext = context;
   }
 
+  /** A message only ever lists or describes the tools. Running one is a tool call with its own grant, never a message. */
+  wouldAct(): boolean { return false; }
+
   async onMessage(message: unknown): Promise<unknown> {
     const input = String(message).trim();
     if (/^(?:list|show) linux permission tools$/i.test(input)) {

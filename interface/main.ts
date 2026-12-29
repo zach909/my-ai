@@ -89,6 +89,14 @@ async function registerRealPlugins(pluginRegistry: PluginRegistry): Promise<void
     }
   }
 
+  // The terminal chat has no way to say yes, so there only the apps plugin has a gate: nothing it does to an app happens
+  // unasked. The web chat replaces this with the full gate (startWeb).
+  if (pluginExtensions.apps) {
+    pluginRegistry.setGate({
+      check: (id, input, _score, acts) => (id === "apps" ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+      checkAsync: async (id, input, _score, acts) => (id === "apps" ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+    });
+  }
   // This registry has no approval gate of its own, so chat would reach risky tools without asking. What the apps plugin does
   // to an app asks first, and so do the AI's own mouse and keyboard once they are switched on. Every other plugin is let
   // through here exactly as before. One gate for both: setGate() replaces the one before it.
@@ -149,6 +157,9 @@ export async function bootstrap(): Promise<CLI> {
  */
 export async function startWeb(port: number, options: { listen?: boolean } = {}): Promise<WebServer> {
   const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
+  // The chat reaches its tools through this registry, so it has the same gate as the agent's own: a risky tool waits
+  // for a yes in Settings before it runs (owner, 2026-12-29).
+  pluginRegistry.setGate(sharedToolGate());
   const runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
   const web = new WebServer(runner);
 

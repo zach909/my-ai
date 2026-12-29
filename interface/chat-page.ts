@@ -15,6 +15,7 @@ import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js'
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
 import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
+import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
 
 export const HTML_TEMPLATE = `<!DOCTYPE html>
@@ -347,32 +348,12 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
     transform: translateY(0) scale(0.95);
   }
 
-  /* Compact: one button hides the dials and routing boxes so the input bar is a single slim row. */
-  #compact-btn {
-    background: rgba(242, 242, 242, 0.07);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 10px 16px;
-    min-height: 44px;
-    font-family: inherit;
-    font-size: 13px;
-    cursor: pointer;
-    flex: 0 0 auto;
-    backdrop-filter: blur(12px);
-    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-  #compact-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
-  #compact-btn:active { transform: translateY(0) scale(0.95); }
-  #input-area.compact #neurons-wrap, #input-area.compact #questions-wrap, #input-area.compact #persistence-wrap, #input-area.compact #route-wrap { display: none; }
   #neurons-wrap, #questions-wrap, #persistence-wrap, #limit-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
   #time-limit, .nc-limit-edit { width: 6.5em; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; }
   #time-limit.bad { border-color: #c0392b; }
-  #input-area.compact #limit-wrap { display: none; }
   @media (max-width: 600px) { #time-limit { min-height: 44px; font-size: 16px; } }
   #neurons, #questions, #persistence { width: 96px; accent-color: #b6b6b6; }
   #neurons-out, #questions-out, #persistence-out { min-width: 2.2em; opacity: 0.8; }
-  @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
   /* Auto routing: Auto picks effort, where to answer and how much of the network runs; Instant answers fast; Optimize tidies the prompt. */
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
   .split-agents summary { cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
@@ -387,7 +368,6 @@ ${TEAM_MODE_CSS}
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
-  @media (max-width: 600px) { #input-area { flex-wrap: wrap; } #route-wrap { order: 9; flex: 1 0 100%; min-width: 0; flex-wrap: wrap; justify-content: center; } }
   #send-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -522,6 +502,7 @@ ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
 ${CONTEXT_CSS}
+${PLUS_CSS}
 ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
@@ -561,9 +542,7 @@ ${PEOPLE_HTML}
 <div id="nc-replying" hidden></div>
 ${TEAM_MODE_NOTE_HTML}
 <div id="input-area">
-  <label for="input" class="sr-only">Message</label>
-  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
-  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap limit-wrap route-wrap" aria-expanded="true">Hide options</button>
+  ${plusHtml(`
   <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. Under 50 it first searches the wiki, your notes and earlier replies, and answers at once when it finds it. Otherwise it does not change how fast it answers: that is the time box beside it.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
@@ -584,6 +563,7 @@ ${TEAM_MODE_NOTE_HTML}
     <input type="text" id="time-limit" size="6" autocomplete="off" spellcheck="false" placeholder="no limit" aria-label="Time limit for the answer, for example 30s or 2m. Empty for no limit.">
   </label>
   ${HARNESS_DIALS_HTML}
+  `, `
   <span id="route-wrap" role="group" aria-label="How the AI picks effort and processor">
     <label class="route-opt" for="route-auto" title="Auto: for each message it picks how hard to try, whether to answer on this device or a bigger computer, and how much of its network to run."><input type="checkbox" id="route-auto" checked><span>Auto</span></label>
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
@@ -591,6 +571,9 @@ ${TEAM_MODE_NOTE_HTML}
     <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
     ${TEAM_MODE_HTML}
   </span>
+  `)}
+  <label for="input" class="sr-only">Message</label>
+  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button id="send-btn">Send</button>
 </div>
 <script>${VISUAL_CLIENT_JS}</script>
@@ -600,6 +583,7 @@ ${TEAM_MODE_NOTE_HTML}
 <script>${UPLOAD_CLIENT_JS}</script>
 <script>${LIVE_SCREEN_CLIENT_JS}${SHARE_CLIENT_JS}${LIVE_STREAM_CLIENT_JS}${LIVE_SCREEN_BUTTON_JS}</script>
 <script>${CONTEXT_CLIENT_JS}</script>
+<script>${PLUS_CLIENT_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
@@ -1982,6 +1966,8 @@ ${TEAM_MODE_CLIENT_JS}
     send: () => sendMessage(input.value),
     say: (text) => ncChat.toast(text)
   });
+  // Everything but @, emoji and Send goes behind the plus button (interface/chat-plus.ts).
+  ncPlus.install({ area: document.getElementById('input-area'), input, pickTools: () => ncContext.press('+') });
   // Hide or show the dials and routing boxes. The choice stays in this browser.
   (function () {
     const area = document.getElementById('input-area');

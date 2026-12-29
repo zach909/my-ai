@@ -37,7 +37,7 @@ import { chooserEnabled, routeMessage, type Route } from "../models && skills/co
 import { answerWithAppPlugin, editWithAppPlugins } from "./workbench/app-plugins.js";
 import { agentToolsOn, contextFor } from "./workbench/agent-executor.js";
 import { pickedToolsNote } from "./chat-context.js";
-import { MAX_REQUEST_CHARS, loadSafety, needsApproval, sharedToolGate } from "../models && skills/core/tool-safety.js";
+import { sharedToolGate } from "../models && skills/core/tool-safety.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { commandLoopsOn } from "../models && skills/core/command-loop.js";
 import { aiSkillOn } from "../models && skills/core/ai-skill-switch.js";
@@ -156,12 +156,8 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
         for (const id of picked) {
           const plugin = id.slice(id.indexOf(":") + 1);
           const name = host.pluginRegistry.getPlugin(plugin)?.name ?? plugin;
-          // A risky tool waits for a yes. The gate is named here because the web chat's registry has none of its own.
-          // An approval keeps only the start of a request and runs that, so a longer one is refused, never run cut short.
-          const tooLong = id.startsWith("plugin:") && s.request.length > MAX_REQUEST_CHARS && needsApproval(plugin, loadSafety());
-          const r = tooLong
-            ? { status: "refused", text: `Not run: this tool asks for your permission first, and a request that waits for it can be at most ${MAX_REQUEST_CHARS} characters, with what was added by @ counted in. Make it shorter or leave the @ things out.` }
-            : id.startsWith("plugin:")
+          // A risky tool waits for a yes. The gate is named here because the terminal chat's registry only has one for apps.
+          const r = id.startsWith("plugin:")
             ? await host.pluginRegistry.runTool(plugin, s.request, sharedToolGate())
             : { status: "unavailable", text: "This tool is used by the open model, which is not ready now." };
           const nothing = r.status === "ran" && r.text.trim() === s.request.trim();
