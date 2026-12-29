@@ -1967,26 +1967,7 @@ ${TEAM_MODE_CLIENT_JS}
     say: (text) => ncChat.toast(text)
   });
   // Everything but @, emoji and Send goes behind the plus button (interface/chat-plus.ts).
-  ncPlus.install({ area: document.getElementById('input-area'), input, pickTools: () => ncContext.press('+') });
-  // Hide or show the dials and routing boxes. The choice stays in this browser.
-  (function () {
-    const area = document.getElementById('input-area');
-    const btn = document.getElementById('compact-btn');
-    function apply(compact) {
-      area.classList.toggle('compact', compact);
-      btn.textContent = compact ? 'Show options' : 'Hide options';
-      btn.setAttribute('aria-expanded', String(!compact));
-    }
-    // On a phone the options start hidden: open, they take half the screen.
-    let saved = window.innerWidth <= 520;
-    try { const kept = localStorage.getItem('nc_compact'); if (kept !== null) saved = kept === '1'; } catch {}
-    apply(saved);
-    btn.addEventListener('click', () => {
-      const next = !area.classList.contains('compact');
-      apply(next);
-      try { localStorage.setItem('nc_compact', next ? '1' : '0'); } catch {}
-    });
-  })();
+  ncPlus.install({ area: document.getElementById('input-area'), before: sendBtn, pickTools: () => ncContext.press('+') });
   const clearChat = () => {
     if (confirm('Clear chat history?')) {
       chat.innerHTML = '';

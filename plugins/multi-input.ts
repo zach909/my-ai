@@ -104,8 +104,6 @@ export class MultiInputPlugin extends BasePlugin {
     this.desktopManager = new MultiDesktopManager();
   }
 
-  /** It takes objects with a `type`; a sentence is never one. */
-  wouldAct(message: unknown): boolean { return !!message && typeof message === "object"; }
   // Off means the message is nobody's command. A command too long for the approval list is refused in onMessage:
   // approving it would run only its first part.
   override wouldAct(message: unknown): boolean {

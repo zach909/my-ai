@@ -33,8 +33,8 @@ Code: `interface/chat-context.ts`, `interface/route-plugins/chat-context.ts`, th
 ## The plus button
 
 The **+** button left of the message box opens a panel with everything else that adds to a message or shapes the reply:
-Tools, File, Folder, Visual and Skills, then the Neurons, Questions and Persistence dials, the time limit and the profile,
-then Auto, Instant, Optimize prompt, Split and the team mode. The @ button, emoji and Send stay in the row. A dot on **+**
+Tools, File, Folder, Visual, Skills, Share screen and Devices, then the Neurons, Questions and Persistence dials, the time limit and the profile,
+then Auto, Instant, Optimize prompt, Split and the team mode. The @ button, emoji and Send stay in the row, and so does a sharing button for as long as something is shared. A dot on **+**
 means a time limit, Instant, Optimize prompt, Split or a team mode is on. Escape or a tap beside the panel closes it.
 
 Code: `interface/chat-plus.ts`. Tests: `test/platform/chat-plus.test.mjs`.
