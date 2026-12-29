@@ -54,7 +54,8 @@ export function halve(s: Shot): Shot {
 }
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-const isOurs = (w: ScreenWindow) => /neuroclaw/i.test(w.app);
+/** The app's own window, or the chat open in a browser. */
+const isOurs = (w: ScreenWindow) => /neuroclaw/i.test(w.app) || /^(\(\d+\) )?neuroclaw terminal\b/i.test(w.title);
 const called = (w: ScreenWindow) => (w.title && w.title !== w.app ? `${w.app || "a program"}: ${flat(w.title).slice(0, 120)}` : w.app || "a window");
 
 export class LiveScreen {
@@ -73,6 +74,9 @@ export class LiveScreen {
   private changes: Array<{ at: number; text: string }> = [];
   private toldAt = 0;
   private trouble: { picture?: string; words?: string } = {};
+  /** Told of each change as it is seen, and when the share is over (live-stream.ts). */
+  onEvent: ((text: string) => void) | null = null;
+  onEnd: (() => void) | null = null;
 
   constructor(private readonly parts: LiveScreenParts) {}
 
@@ -94,6 +98,7 @@ export class LiveScreen {
     this.timer = null;
     this.startedAt = 0; this.toldAt = 0; this.frames = 0; this.wordsAt = 0;
     this.picture = null; this.print = ""; this.windows = []; this.inUse = null; this.lines = new Set(); this.changes = []; this.trouble = {};
+    this.onEnd?.();
   }
 
   private loop(): void {
@@ -147,7 +152,10 @@ export class LiveScreen {
 
   private read(windows: ScreenWindow[]): void {
     const at = this.now(), first = this.wordsAt === 0;
-    const note = (text: string) => { this.changes.push({ at, text }); if (this.changes.length > CHANGES_KEPT) this.changes.shift(); };
+    const note = (text: string) => { this.changes.push({ at, text }); if (this.changes.length > CHANGES_KEPT) this.changes.shift(); this.onEvent?.(text); };
+    // A clock or a counter that moved on is told beside a message, but it is no event.
+    const quietly = (text: string) => { const f = this.onEvent; this.onEvent = null; try { note(text); } finally { this.onEvent = f; } };
+    const still = (t: string) => t.replace(/\d+/g, "#");
     const key = (w: ScreenWindow) => `${w.pid}|${called(w)}`;
     const before = new Set(this.windows.map(key)), after = new Set(windows.map(key));
     if (!first) {
@@ -158,7 +166,10 @@ export class LiveScreen {
     if (active) {
       const lines = new Set(active.items.map(i => flat(i.text)).filter(Boolean));
       if (this.inUse && key(active) !== key(this.inUse)) note(`went to ${called(active)}`);
-      else if (!first) for (const l of [...lines].filter(l => !this.lines.has(l)).slice(0, 5)) note(`new on screen: "${l.slice(0, 160)}"`);
+      else if (!first) {
+        const old = new Set([...this.lines].map(still));
+        for (const l of [...lines].filter(l => !this.lines.has(l)).slice(0, 5)) (/\d/.test(l) && old.has(still(l)) ? quietly : note)(`new on screen: "${l.slice(0, 160)}"`);
+      }
       this.lines = lines;
     }
     this.inUse = active;

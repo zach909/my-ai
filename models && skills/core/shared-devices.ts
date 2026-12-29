@@ -160,11 +160,16 @@ export const UNSEEN_MS = 180_000;
 /** Nothing arriving from the page or program this long: the page was closed or the device went away. */
 const SILENT_MS = 15_000;
 const KEPT = 600, FIRST_MS = 4000;
+/** A pause this long ends a sound, or a movement: people pause while they speak. */
+const SOUND_OVER_MS = 3000, STILL_MS = 5000;
 
 interface On {
+  id: DeviceId;
   since: number; lastAt: number; by: "engine" | "page"; child: ChildProcess | null;
   sounds: Array<Heard & { at: number }>; moves: Array<{ at: number; where: string }>; seen: Seen | null; small: Buffer | null; picture: { bytes: Buffer; at: number } | null;
   computer: Record<string, string[]>; changes: Array<{ at: number; text: string }>;
+  /** The sound or movement going on now, for the live stream. */
+  going: { since: number; last: number; db: number } | null;
 }
 export interface DeviceState { on: boolean; seconds: number; by: "engine" | "page" | null; /** 0 to 100, for a meter. */ level: number; pictureAt: number | null; aiGets: string; trouble: string | null }
 
@@ -175,17 +180,21 @@ export class SharedDevices {
   private toldAt = 0;
   private seenAt = 0;
   private timer: NodeJS.Timeout | null = null;
+  /** Told of each thing as it happens, and when a share is over (live-stream.ts). */
+  onEvent: ((text: string) => void) | null = null;
+  onEnd: (() => void) | null = null;
 
   constructor(private readonly parts: { capture?: (id: DeviceId) => Capture | null; computer?: () => Record<string, string[]>; now?: () => number } = {}) { this.now = parts.now ?? Date.now; }
 
   isOn(id: DeviceId): boolean { return this.live.has(id); }
+  anyOn(): boolean { return this.live.size > 0; }
 
   /** Start sharing a device. `page`: the page will send it. Throws NeedsPage when only the page can. */
   async start(id: DeviceId, by: "engine" | "page" = "engine"): Promise<void> {
     if (this.live.has(id)) return;
     this.trouble.delete(id);
     const at = this.now();
-    const on: On = { since: at, lastAt: at, by, child: null, sounds: [], moves: [], seen: null, small: null, picture: null, computer: {}, changes: [] };
+    const on: On = { id, since: at, lastAt: at, by, child: null, sounds: [], moves: [], seen: null, small: null, picture: null, computer: {}, changes: [], going: null };
     if (id === "sound" && by === "page") throw new Error("The computer's sound can only be shared by NeuroClaw itself, with ffmpeg.");
     if (id === "computer") { on.by = "engine"; on.computer = this.look(); }
     else if (by === "engine") {
@@ -244,6 +253,7 @@ export class SharedDevices {
     this.trouble.delete(id);
     on?.child?.kill();
     if (!this.live.size && this.timer) { clearInterval(this.timer); this.timer = null; }
+    if (on) this.onEnd?.();
   }
   stopAll(): void { for (const id of DEVICES) this.stop(id); }
 
@@ -261,8 +271,9 @@ export class SharedDevices {
         for (const kind of new Set([...Object.keys(on.computer), ...Object.keys(next)])) {
           if (kind === "battery") continue; // it changes all the time; it is told as it is
           const [a, b] = [on.computer[kind] ?? [], next[kind] ?? []];
-          for (const n of b) if (!a.includes(n)) on.changes.push({ at: this.now(), text: `${n} was connected (${kind})` });
-          for (const n of a) if (!b.includes(n)) on.changes.push({ at: this.now(), text: `${n} was disconnected (${kind})` });
+          const news = (text: string) => { on.changes.push({ at: this.now(), text }); this.onEvent?.(text); };
+          for (const n of b) if (!a.includes(n)) news(`${n} was connected (${kind})`);
+          for (const n of a) if (!b.includes(n)) news(`${n} was disconnected (${kind})`);
         }
         on.changes = on.changes.slice(-40);
         on.computer = next;
@@ -276,14 +287,26 @@ export class SharedDevices {
 
   private sound(on: On, pcm: Buffer, rate: number): void {
     on.lastAt = this.now();
-    on.sounds.push({ ...hearing(pcm, rate), at: on.lastAt });
+    const h = hearing(pcm, rate);
+    on.sounds.push({ ...h, at: on.lastAt });
     if (on.sounds.length > KEPT) on.sounds.shift();
+    const name = on.id === "sound" ? "Sound the computer plays" : "Microphone";
+    this.going(on, h.db > QUIET_DB, h.db, SOUND_OVER_MS, () => `${name}: a sound started, ${loud(h.db)}`, (s, db) => `${name}: quiet again after ${s} s of sound, at most ${loud(db)}`);
+  }
+  /** One event when something starts and one when it is over, not one for every half second of it. */
+  private going(on: On, now: boolean, db: number, overMs: number, began: () => string, ended: (seconds: number, db: number) => string): void {
+    const at = on.lastAt, g = on.going;
+    if (now) {
+      if (g) { g.last = at; g.db = Math.max(g.db, db); } else { on.going = { since: at, last: at, db }; this.onEvent?.(began()); }
+    } else if (g && at - g.last >= overMs) { on.going = null; this.onEvent?.(ended(Math.max(1, Math.round((g.last - g.since) / 1000)), g.db)); }
   }
   private sight(on: On, small: Buffer): void {
     on.lastAt = this.now();
     on.seen = seeing(small, on.small);
     on.small = small;
     if (on.seen.where) { on.moves.push({ at: on.lastAt, where: on.seen.where }); if (on.moves.length > KEPT) on.moves.shift(); }
+    const where = on.seen.where;
+    this.going(on, where !== null, 0, STILL_MS, () => `Camera: something moves ${where}`, s => `Camera: still again after ${s} s of movement`);
   }
 
   private fromPage(id: DeviceId): On {

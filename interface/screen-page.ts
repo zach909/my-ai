@@ -215,10 +215,56 @@ export const SHARE_CSS = `
   .ns-text { min-width:0; flex:1; font-size:14px; } .ns-note { font-size:13px; line-height:1.4; margin-top:2px; overflow-wrap:anywhere; } .ns-note.err { color:#ff9aa8; }
   .ns-meter { height:6px; border-radius:6px; background:rgba(235,235,235,.14); margin-top:8px; overflow:hidden; } .ns-meter i { display:block; height:100%; width:0; background:#8fe3a8; transition:width .3s; }
   .ns-pic { display:block; width:100%; max-width:420px; border-radius:20px; margin:10px 0; } .ns-all { margin-top:14px; }
+  .nc-live-why { font-size:12px; margin-bottom:6px; }
   .ns-meter[hidden], .ns-pic[hidden] { display:none; }
   #share-devices-panel { position:fixed; right:18px; bottom:18px; z-index:28; width:min(420px, calc(100vw - 36px)); max-height:calc(100vh - 36px); overflow:auto; box-sizing:border-box; padding:20px 22px; background:rgba(28,28,28,.92); }
   #share-devices-panel[hidden] { display:none; }
   #share-devices-panel header { display:flex; justify-content:space-between; align-items:center; }
+`;
+
+/** "Answer by itself": while it is on, what changes in a share goes to the AI at once. The chat page writes the answer. */
+export const LIVE_STREAM_CLIENT_JS = `
+var ncLive = (function () {
+  var GAP = 15000, chat = null, on = false, after = 0, asked = 0, busy = false, button = null, note = null;
+  var WHAT = 'When something you share changes, the AI gets it at once and may say something by itself. Each answer takes as long as a reply does.';
+  function label(text) {
+    if (!button) return;
+    button.textContent = on ? 'Switch off' : 'Switch on'; button.setAttribute('aria-pressed', String(on)); button.style.color = on ? '#8fe3a8' : '';
+    note.textContent = text || WHAT;
+  }
+  function off(why) { on = false; label(why); if (why && chat) chat.say(why); }
+  function look() {
+    if (!on || busy || !chat) return;
+    busy = true;
+    ncScreen.call('GET', '/api/live-stream?after=' + after).then(function (s) {
+      if (!on) return;
+      if (!s.sharing) { label('On. Share your screen or a device, and it starts.'); return; }
+      label('On. The AI is following what you share.');
+      if (!s.events.length || !chat.free() || Date.now() - asked < GAP) return;
+      // Wait until it settles, but not for ever.
+      if (s.events[s.events.length - 1].ago < 1500 && s.events[0].ago < 10000) return;
+      return chat.run(after).then(function (r) {
+        asked = Date.now();
+        if (r.error) off(r.error); else if (!r.stopped) after = r.last;
+      });
+    }).catch(function () { asked = Date.now(); }).then(function () { busy = false; });
+  }
+  function flip() {
+    if (on) { off(); return; }
+    // What happened before it was on is not news.
+    ncScreen.call('GET', '/api/live-stream').then(function (s) { after = s.last; on = true; label(); look(); }).catch(function (e) { off(e.message); });
+  }
+  function mount(box) {
+    var row = document.createElement('div'), text = document.createElement('div'), name = document.createElement('strong');
+    row.className = 'ns-row'; text.className = 'ns-text'; name.textContent = 'Answer by itself';
+    note = document.createElement('div'); note.className = 'nc-dim ns-note';
+    button = document.createElement('button'); button.type = 'button'; button.className = 'nc-btn'; button.id = 'live-answer-btn'; button.setAttribute('aria-label', 'Answer by itself');
+    text.appendChild(name); text.appendChild(note); row.appendChild(text); row.appendChild(button); box.appendChild(row);
+    button.addEventListener('click', flip); label();
+    setInterval(look, 1500);
+  }
+  return { mount: mount, install: function (c) { chat = c; } };
+})();
 `;
 
 /** The chat page's buttons. */
@@ -254,6 +300,7 @@ export const LIVE_SCREEN_BUTTON_JS = `
   x.addEventListener('click', function () { show(false); });
   panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') show(false); });
   ncShare.mount(rows);
+  ncLive.mount(rows);
   ncShare.watch(function (s) { var any = ncShare.any(s); d.style.color = any ? '#8fe3a8' : ''; d.textContent = any ? 'Devices on' : 'Devices'; });
 })();
 `;
@@ -299,6 +346,12 @@ export const SCREEN_PAGE = `<!DOCTYPE html>
     <div id="sd-rows"></div>
   </section>
 
+  <section class="nc-glass" aria-labelledby="stream" id="st-section" hidden>
+    <h2 id="stream">Live stream</h2>
+    <p class="nc-dim">Everything that changed in what you share, as it happens. The AI gets it with your next message, or at once when <strong>Answer by itself</strong> is on in the chat, under Devices.</p>
+    <pre id="st-text" tabindex="0"></pre>
+  </section>
+
   <section class="nc-glass" aria-labelledby="its">
     <h2 id="its">The AI's own mouse and keyboard</h2>
     <p class="nc-dim">On your real desktop, beside yours. The AI may only use windows of programs it opened itself, and asks before each step. Those programs are still yours, with your files.</p>
@@ -335,6 +388,14 @@ export const SCREEN_PAGE = `<!DOCTYPE html>
 
   ncShare.mount($('sd-rows'));
   ncShare.watch(function (s) { $('sd-section').hidden = !s.enabled; });
+
+  setInterval(function () {
+    if (document.hidden) return;
+    ncScreen.call('GET', '/api/live-stream').then(function (s) {
+      $('st-section').hidden = !s.enabled || !s.sharing;
+      $('st-text').textContent = s.events.slice(-30).reverse().map(function (e) { return new Date(Date.now() - e.ago).toLocaleTimeString() + '  ' + e.text; }).join('\\n') || 'Nothing has changed yet.';
+    }).catch(function () {});
+  }, 1500);
 
   var mouse = false, mouseHeld = 0;
   function show(s) {

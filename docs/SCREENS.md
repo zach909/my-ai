@@ -28,6 +28,22 @@ them.
   Otherwise the page itself captures the microphone and camera, and that stops when you leave the page.
 - Not shared: what you type (that would be a keylogger), the clipboard, and your location.
 
+## Live stream
+
+Every change in what you share is one line in a live stream the moment it happens: a window opened, new words on the
+screen, a sound that started or ended, something that moved, a device plugged in. `/screen` shows it. The AI gets it with
+your next message.
+
+To let it hear at once, switch on **Answer by itself** under **Devices** in the chat. Then a change goes to Kimi without a
+message, and it may say something about it in the chat. When it has nothing to say, nothing appears.
+
+- Off until you switch it on, and off again when the chat page is closed.
+- Each answer takes as long as a reply does, and your computer is busy with it. There are at least 15 seconds between two,
+  and at most 30 in an hour. Send a message, and the answer it is writing ends: you go first.
+- It can only talk. It has no tools, plugins or memory in reach then, because the words come from a screen or a room.
+- It needs Kimi, chosen in Settings, General, AI model: your own network cannot do this. Chats with several people and incognito chats do not have it.
+- If the AI reads its answers aloud while you share the microphone or computer sound, it hears itself.
+
 ## For both
 
 - It all stays in memory on this computer and is gone when you stop. No sound is kept. What the AI answers is kept with the

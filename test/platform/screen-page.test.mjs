@@ -26,6 +26,7 @@ before(async () => {
     const DISPLAY = await new Promise((r) => desk.stdio[3].once('data', (b) => r(`:${String(b).trim()}`)));
     term = spawn('xterm', ['-T', 'My shopping list', '-e', 'sleep', '600'], { env: { ...process.env, DISPLAY }, stdio: 'ignore' });
     on = await startServer({ dataDir: dirs[1], env: { DISPLAY, WAYLAND_DISPLAY: '', NEUROCLAW_AI_SECOND_MOUSE: undefined } });
+    on.display = DISPLAY;
   }
   browser = await Browser.launch({ extraArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 });
@@ -88,6 +89,48 @@ test('share everything turns on the screen and every device there is', { skip: n
   await until(() => pg.eval(`!document.querySelector('#sd-rows .ns-all').disabled`), 'it is done');
   await pg.eval(`document.querySelector('#sd-rows .ns-all').click()`);
   await until(async () => !(await (await fetch(on.url + '/api/live-screen')).json()).sharing && (await (await fetch(on.url + '/api/share')).json()).aiGets === '', 'all of it stopped');
+});
+
+test('answer by itself: off until pressed, then a change goes to the AI and its answer lands in the chat; a message ends it', { skip: noScreen }, async () => {
+  const pg = await browser.newPage();
+  await pg.goto(on.url + '/');
+  await until(() => pg.eval(`!document.getElementById('share-screen-btn').hidden`), 'the buttons are there');
+  // Kimi is not in the tests: the page's own request for an answer is answered here.
+  await pg.eval(`(() => { window.asked = []; window.stopped = 0; const real = window.fetch; window.fetch = (u, o) => {
+    if (String(u) === '/api/live-stream/answer') { const b = JSON.parse(o.body); window.asked.push(b); return new Promise((r) => { window.answer = (d) => r(new Response(JSON.stringify(d))); }); }
+    if (String(u) === '/api/chat/stop') { window.stopped++; window.answer({ quiet: true, stopped: true, last: 0 }); return Promise.resolve(new Response('{}')); }
+    if (String(u) === '/api/chat') return Promise.resolve(new Response(JSON.stringify({ response: 'to your message' })));
+    return real(u, o); }; })()`);
+  await pg.eval(`document.getElementById('share-screen-btn').click()`);
+  await until(async () => (await (await fetch(on.url + '/api/live-screen')).json()).aiGets.includes('My shopping list'), 'the screen is shared');
+  const second = spawn('xterm', ['-T', 'Before it was on', '-e', 'sleep', '60'], { env: { ...process.env, DISPLAY: on.display }, stdio: 'ignore' });
+  let third;
+  try {
+    const stream = async () => (await fetch(on.url + '/api/live-stream')).json();
+    await until(async () => (await stream()).events.some((e) => e.text.includes('Before it was on')), 'the stream has it');
+    await sleep(2500);
+    assert.equal(await pg.eval('window.asked.length'), 0, 'off: the AI is not asked');
+    await pg.eval(`document.getElementById('live-answer-btn').click()`);
+    await until(() => pg.eval(`document.getElementById('live-answer-btn').textContent === 'Switch off'`), 'it is on');
+    await sleep(2500);
+    assert.equal(await pg.eval('window.asked.length'), 0, 'what came before is not news');
+    third = spawn('xterm', ['-T', 'Now', '-e', 'sleep', '60'], { env: { ...process.env, DISPLAY: on.display }, stdio: 'ignore' });
+    await until(() => pg.eval('window.asked.length === 1'), 'the AI is asked by itself');
+    await pg.eval(`window.answer({ response: 'You opened something.', about: ['Screen: opened Now'], last: ${(await stream()).last} })`);
+    await until(() => pg.eval(`document.getElementById('chat-container').textContent.includes('You opened something.') && document.querySelector('.nc-live-why').textContent.includes('opened Now')`), 'the answer and its reason are in the chat');
+    // A message while it writes by itself: the person goes first. (15 s between two answers.)
+    await sleep(14000);
+    third.kill();
+    await until(() => pg.eval('window.asked.length === 2'), 'it is asked again');
+    await pg.eval(`(() => { const i = document.getElementById('message-input') || document.querySelector('#input-area textarea'); i.value = 'hello'; document.getElementById('send-btn').click(); })()`);
+    await until(() => pg.eval(`window.stopped === 1 && document.getElementById('chat-container').textContent.includes('to your message')`), 'the message ended it and was answered');
+  } finally { second.kill(); third?.kill(); }
+  // Without the model the engine says so, and there is nothing to answer when nothing changed.
+  const r = await post(on, '/api/live-stream/answer', { after: 0, history: [] });
+  assert.equal(r.status, 503);
+  assert.deepEqual(Object.keys(await (await post(on, '/api/live-stream/answer', { after: 1e9 })).json()).sort(), ['last', 'quiet']);
+  await post(on, '/api/live-screen/stop');
+  assert.deepEqual((await (await fetch(on.url + '/api/live-stream')).json()).events, [], 'nothing of a share is kept');
 });
 
 test('the AI\'s mouse: off, then switched on, then every step waits for a yes; looking does not', { skip: noScreen }, async () => {

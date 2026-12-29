@@ -392,6 +392,12 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'desktopControl']], tests: [v('test/core/shared-devices.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
   },
   {
+    id: 'live-stream', title: 'Live stream inputs', description: 'Every change in what is shared (screen, microphone, camera, computer sound, plugged-in devices) as one live stream, shown on /screen. With "Answer by itself" switched on in the chat\'s Devices panel, Kimi gets the changes as they happen and may speak up without a message: no tools, nothing saved, at most 30 times an hour. Off until switched on, and off again when the page closes.',
+    implementation: ['models && skills/core/live-stream.ts', 'models && skills/core/live-screen.ts', 'models && skills/core/shared-devices.ts', 'interface/screen-page.ts', 'interface/chat-page.ts', 'interface/route-plugins/screen.ts'],
+    routes: ['GET /api/live-stream', 'POST /api/live-stream/answer'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/live-stream.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
+  },
+  {
     id: 'ai-mouse', title: 'The AI\'s own mouse, keyboard and desktops', description: 'On the real desktop, beside the person\'s: a second mouse and keyboard on X11, pressing and writing inside programs on Wayland. Only in windows the AI opened, each step approved first. Desktops are the real ones the system has. Off until switched on on /screen.',
     implementation: ['models && skills/core/ai-hands.ts', 'models && skills/core/desktop/x11.ts', 'plugins/multi-input.ts', 'interface/route-plugins/screen.ts'],
     routes: ['GET /api/ai-mouse', 'POST /api/ai-mouse/switch'],
