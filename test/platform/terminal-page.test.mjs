@@ -122,7 +122,7 @@ test('a real shell: a terminal, its size, Ctrl+C, its end, and nothing left behi
   const t = new TerminalSessions(['/bin/sh']);
   try {
     const { id } = t.open(70, 20);
-    t.write(id, Buffer.from('tty; stty size; echo pid=$$\r'));
+    t.write(id, Buffer.from('echo $(tty); stty size; echo pid=$$\r'));
     let { s, from } = await until(t, id, /pid=\d+/);
     assert.match(s.text(), /\/dev\/pts\/\d+\n20 70\n/);
     const pid = Number(/pid=(\d+)/.exec(s.text())[1]);
