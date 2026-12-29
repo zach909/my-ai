@@ -2,6 +2,7 @@
 import { TEAM_MODE_CLIENT_JS, TEAM_MODE_CSS, TEAM_MODE_HTML, TEAM_MODE_NOTE_HTML } from './team-mode-picker.js';
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
+import { LIVE_SCREEN_BUTTON_JS, LIVE_SCREEN_CLIENT_JS, SHARE_CLIENT_JS, SHARE_CSS } from './screen-page.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { netSkillIcon } from './net-skill-icon.js';
@@ -519,6 +520,7 @@ ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
 ${CODE_PANEL_CSS}
 ${PEOPLE_CSS}
+${SHARE_CSS}
 </style>
 </head>
 <body>
@@ -587,6 +589,7 @@ ${TEAM_MODE_NOTE_HTML}
 <script>${PROMPT_BUTTON_CLIENT_JS}</script>
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
+<script>${LIVE_SCREEN_CLIENT_JS}${SHARE_CLIENT_JS}${LIVE_SCREEN_BUTTON_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>

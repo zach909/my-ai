@@ -232,7 +232,7 @@ export class SafetyError extends Error {
 
 export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_APPROVALS = 50;
-const MAX_REQUEST_CHARS = 600;
+export const MAX_REQUEST_CHARS = 600;
 
 export type GateDecision = { allow: true } | { allow: false; message: string; approvalId: string };
 
@@ -645,4 +645,13 @@ export function setAutoContinue(patch: { enabled?: boolean; maxSteps?: number },
   }
   saveSafety(s, file);
   return s;
+}
+
+/** The shared gate for only the tools `held` names; every other tool passes as if there were no gate. */
+export function gateFor(held: (toolId: string) => boolean, gate: ToolGateLike = sharedToolGate()): Required<ToolGateLike> {
+  const mine = (id: string) => held(normalizeToolId(id));
+  return {
+    check: (id, input, score, acts) => (mine(id) ? gate.check(id, input, score, acts) : { allow: true }),
+    checkAsync: async (id, input, score, acts) => (!mine(id) ? { allow: true } : gate.checkAsync ? gate.checkAsync(id, input, score, acts) : gate.check(id, input, score, acts)),
+  };
 }

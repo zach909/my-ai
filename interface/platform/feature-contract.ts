@@ -362,6 +362,24 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine', 'desktopControl']], tests: [v('test/core/desktop-control.test.ts'), v('test/core/workspaces.test.ts'), n('test/platform/native-desktop.test.mjs')],
   },
   {
+    id: 'live-screen', title: 'Live screen share', description: 'Share screen beside the message box: while it is on, the words on the screen (every window that says what it shows, and what changed) go to the AI with each message, and /screen shows the live picture and exactly what the AI gets. Kept in memory only, off until pressed. NEUROCLAW_SHARE=0 takes the button away.',
+    implementation: ['models && skills/core/live-screen.ts', 'models && skills/core/desktop/screen-words.ts', 'interface/screen-page.ts', 'interface/route-plugins/screen.ts', 'interface/runner-plugins.ts', 'native/host/gtk.rs'],
+    routes: ['GET /api/live-screen', 'POST /api/live-screen/start', 'POST /api/live-screen/stop', 'POST /api/live-screen/frame'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/live-screen.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'share-devices', title: 'Share devices', description: 'Devices beside the message box: microphone, camera, the sound the computer plays and what is plugged in, each with its own switch, and one for everything. The AI gets measurements in words (loudness, pitch, light, colours, movement), not the words spoken and not the picture.',
+    implementation: ['models && skills/core/shared-devices.ts', 'interface/screen-page.ts', 'interface/route-plugins/screen.ts', 'native/host/gtk.rs'],
+    routes: ['GET /api/share', 'POST /api/share/start', 'POST /api/share/stop', 'POST /api/share/hear', 'POST /api/share/see'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/shared-devices.test.ts'), n('test/platform/screen-page.test.mjs')], onlyOn: ['linux'],
+  },
+  {
+    id: 'ai-mouse', title: 'The AI\'s own mouse, keyboard and desktops', description: 'On the real desktop, beside the person\'s: a second mouse and keyboard on X11, pressing and writing inside programs on Wayland. Only in windows the AI opened, each step approved first. Desktops are the real ones the system has. Off until switched on on /screen.',
+    implementation: ['models && skills/core/ai-hands.ts', 'models && skills/core/desktop/x11.ts', 'plugins/multi-input.ts', 'interface/route-plugins/screen.ts'],
+    routes: ['GET /api/ai-mouse', 'POST /api/ai-mouse/switch'],
+    needs: [['localEngine', 'desktopControl']], tests: [v('test/core/ai-hands.test.ts'), v('test/core/x11-second-mouse.test.ts')], onlyOn: ['linux'],
+  },
+  {
     id: 'phone-sync', title: 'Phone sync', description: 'Phone apps sync conversations, photos and learned examples with the server.',
     implementation: ['mobile/brain/src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/phone-sync.ts'],
     routes: ['POST /api/phone-sync'],

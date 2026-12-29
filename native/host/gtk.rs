@@ -105,6 +105,12 @@ struct Optional {
     set_decorated: Option<unsafe extern "C" fn(P, c_int)>,
     present: Option<unsafe extern "C" fn(P)>,
     hide: Option<unsafe extern "C" fn(P)>,
+    get_settings: Option<unsafe extern "C" fn(P) -> P>,
+    enable_media_stream: Option<unsafe extern "C" fn(P, c_int)>,
+    view_uri: Option<unsafe extern "C" fn(P) -> *const c_char>,
+    user_media_type: Option<unsafe extern "C" fn() -> usize>,
+    is_a: Option<unsafe extern "C" fn(P, usize) -> c_int>,
+    permission_allow: Option<unsafe extern "C" fn(P)>,
 }
 
 struct State {
@@ -262,6 +268,25 @@ fn open_external(uri: &str) {
     }
 }
 
+/// The pages with the share buttons (interface/screen-page.ts). No other page of the app may use a microphone or camera.
+fn may_share(uri: &str) -> bool {
+    let Some(rest) = uri.strip_prefix("nc://") else { return false };
+    let path = rest.find('/').map_or("/", |i| &rest[i..]);
+    matches!(path.split(['?', '#']).next(), Some("/") | Some("/screen"))
+}
+
+/// Sharing the screen, microphone and camera with the AI: those two pages may ask, and only after a button there is
+/// pressed do they. For the screen the desktop still shows its own question. Every other page keeps WebKit's answer, no.
+unsafe extern "C" fn on_permission(view: P, request: P, _data: P) -> c_int {
+    let o = &st().opt;
+    let (Some(uri), Some(kind), Some(is_a), Some(allow)) = (o.view_uri, o.user_media_type, o.is_a, o.permission_allow) else { return 0 };
+    if !may_share(&cstr(uri(view))) || is_a(request, kind()) == 0 {
+        return 0;
+    }
+    allow(request);
+    1
+}
+
 /// The popup's right-click: no menu (returning TRUE stops WebKit's own).
 unsafe extern "C" fn on_context_menu(_view: P, _menu: P, _event: P, _hit: P, _data: P) -> c_int {
     1
@@ -412,6 +437,12 @@ pub fn run(options: &WindowOptions) {
             set_decorated: sym(&libs, "gtk_window_set_decorated"),
             present: sym(&libs, "gtk_window_present"),
             hide: sym(&libs, "gtk_widget_hide"),
+            get_settings: sym(&libs, "webkit_web_view_get_settings"),
+            enable_media_stream: sym(&libs, "webkit_settings_set_enable_media_stream"),
+            view_uri: sym(&libs, "webkit_web_view_get_uri"),
+            user_media_type: sym(&libs, "webkit_user_media_permission_request_get_type"),
+            is_a: sym(&libs, "g_type_check_instance_is_a"),
+            permission_allow: sym(&libs, "webkit_permission_request_allow"),
         };
         // The window's application id and icon are the desktop entry's name (neuroclaw.desktop, Icon=neuroclaw), so the
         // desktop's Settings, dock and task switcher tie this window to the installed app and show its details and icon.
@@ -438,6 +469,12 @@ pub fn run(options: &WindowOptions) {
         (api.webkit_security_manager_register_uri_scheme_as_secure)(security, scheme.as_ptr());
         (api.webkit_security_manager_register_uri_scheme_as_cors_enabled)(security, scheme.as_ptr());
         (api.g_signal_connect_data)(view, c("decide-policy").as_ptr(), on_policy as P, null_mut(), null_mut(), 0);
+        if !matches!(std::env::var("NEUROCLAW_SHARE").unwrap_or_default().trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no") {
+            if let (Some(get), Some(enable)) = (opt.get_settings, opt.enable_media_stream) {
+                enable(get(view), 1);
+                (api.g_signal_connect_data)(view, c("permission-request").as_ptr(), on_permission as P, null_mut(), null_mut(), 0);
+            }
+        }
         // A page window (the popup) has no right-click menu: WebKit's own one is a browser's (Back, Forward, Reload,
         // Open Link in New Window).
         if options.page != "/" {
@@ -485,5 +522,11 @@ mod tests {
     #[test]
     fn paths_become_file_uris() {
         assert_eq!(percent_encode("/home/a b/ü.txt"), "/home/a%20b/%C3%BC.txt");
+    }
+
+    #[test]
+    fn only_the_pages_with_share_buttons_get_the_microphone_and_camera() {
+        for ok in ["nc://app/", "nc://app", "nc://app/screen", "nc://app/?chat=1", "nc://app/screen#its"] { assert!(may_share(ok), "{ok}"); }
+        for no in ["https://example.com/", "nc://app/store", "nc://app/screen/x", "nc://app/x?a=/screen", "about:blank", ""] { assert!(!may_share(no), "{no}"); }
     }
 }

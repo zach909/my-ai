@@ -278,9 +278,10 @@ export class MultiDesktopManager {
       try {
         execFileSync("xinput", ["create-master", xinputName], { encoding: "utf8", timeout: 5000, stdio: "ignore" });
         const listing = execFileSync("xinput", ["list", "--short"], { encoding: "utf8", timeout: 3000 });
-        const masterLabel = `${xinputName} ${type}`;
+        const kind = type === "mouse" ? "pointer" : "keyboard"; // what xinput calls them
+        const masterLabel = `${xinputName} ${kind}`;
         const line = listing.split("\n").find(entry =>
-          entry.includes(masterLabel) && entry.includes(`[master ${type}`)
+          entry.includes(masterLabel) && new RegExp(`\\[\\s*master ${kind}`).test(entry)
         );
         const found = line?.match(/\bid=(\d+)\b/);
         if (found) {
@@ -290,7 +291,7 @@ export class MultiDesktopManager {
         if (masterId === undefined) {
           // The pair was created but could not be addressed safely. Remove the
           // new master pair rather than retaining an unusable virtual device.
-          const created = listing.split("\n").filter(entry => entry.includes(xinputName) && entry.includes("[master "));
+          const created = listing.split("\n").filter(entry => entry.includes(xinputName) && /\[\s*master /.test(entry));
           const firstId = created[0]?.match(/\bid=(\d+)\b/)?.[1];
           if (firstId) {
             try { execFileSync("xinput", ["remove-master", firstId], { timeout: 3000, stdio: "ignore" }); } catch { /* best effort */ }

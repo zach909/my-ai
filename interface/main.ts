@@ -17,6 +17,8 @@ import { WebServer } from "./web-server.js";
 import { splitWish } from "../models && skills/core/split-chat.js";
 import { modeWish } from "../models && skills/core/team-modes.js";
 import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
+import { gateFor } from "../models && skills/core/tool-safety.js";
+import { aiHandsOn } from "../models && skills/core/ai-hands.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 
 // Initialize the learning system at startup (loads published net-skills)
@@ -117,6 +119,8 @@ export async function buildCore() {
   // and status counts have something to show before real registration runs.
   await pluginRegistry.bootstrap();
   await registerRealPlugins(pluginRegistry);
+  // This registry has no gate of its own, so chat reaches risky tools without asking. The AI's own mouse and keyboard ask here once they are switched on.
+  pluginRegistry.setGate(gateFor(id => id === "multi-input" && aiHandsOn()));
   const systemAccess = new SystemAccess({ multiDesktop: true, multiMouse: true, multiKeyboard: true });
   // Detects live capabilities and (if scripts/install.sh has run) loads this
   // machine's storage/OS/BIOS/driver profile for personalization -- see
