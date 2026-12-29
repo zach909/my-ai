@@ -225,8 +225,10 @@ export const BUILTIN_RULES: PermissionConfig = {
   // mode and site list in its side panel, so asking here too would ask twice; a deny rule here still wins. database is the person's own databases (database-tool.ts):
   // it reaches only their folder, and every change can be undone. code is the code files (code-tool.ts): the same, and
   // running one needs the owner's switch on the Code page and happens in the sandbox.
-  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git', 'database', 'code', 'runtime'],
-  ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*'],
+  // app-look and app are what a person can do on the app's own pages (user-tools.ts): looking goes ahead, a change asks,
+  // named as `app(chats.delete*)`.
+  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git', 'database', 'code', 'runtime', 'app-look'],
+  ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*', 'app'],
   // A secrets file is never read or written without a person saying so.
   deny: [],
   default: 'ask',

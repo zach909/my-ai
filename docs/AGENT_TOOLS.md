@@ -37,6 +37,7 @@ Until the model is ready, or with the switch off, everything answers exactly as 
 | `remember`, `recall` | memory | The workbench's per-project memory |
 | `agent` | agent | A sub-agent (explore, plan, general, build) with a fresh context |
 | `use_plugin` | plugin | Any switched-on NeuroClaw plugin (desktop, email, notifications, ...) |
+| `app_actions`, `app_do` | app-look, app | What a person can do on the app's own pages (below) |
 | `mcp__<server>__<tool>` | `mcp:<server>:<tool>` | Tools from tool servers added with `neuroclaw wb mcp add` |
 
 **A file that is not there.** Ask for a file by name and, if it does not exist, a blank one of that kind is made for you to
@@ -62,11 +63,31 @@ is told so. Complete access, or switching asking off for a tool in Settings, let
 
 Plugins keep their own gate: a risky plugin called through `use_plugin` is held in Settings > Safety as before.
 
+## Everything a person can do (`app_actions`, `app_do`)
+
+The AI can use NeuroClaw's own buttons: chats, notes, profile, projects, schedules, workspaces, the wiki, the Store, the
+private library, skills, nets, the lab, the reality map, settings and more. `app_actions` finds an action by area or
+words; `app_do` does it through the same route the button uses, as the person it is answering, so it can never do more
+than they could.
+
+`NEUROCLAW_USER_TOOLS`: unset or `look` offers only what looks, `on` offers the changes too, `off` neither. Each change
+asks first (permission `app`); the approval names the action and what it was given, and a rule can allow one, like
+`app(chats.rename*)`. A slow action (learning a task, installing) is started and left to finish.
+
+What stays with the person: approvals and Settings > Safety, the stop switch and autonomy level, what the AI may reach,
+plugin switches, logins and accounts, passwords, the chat lock code and hidden chats, lending the computer, updates, the
+Terminal page, and switching on something the AI made. The dials and panels kept only in the open page (Neurons, Persistence, the time
+limit, the text in the message box) are not reachable either, because the app itself never sees them until you send.
+
+The list is `interface/workbench/user-actions.ts`. A new `/api` route has to be put in it: as an action, as covered by
+another tool, or as the person's own with the reason. `test/platform/user-tools.test.mjs` fails until it is.
+
 ## Settings
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `NEUROCLAW_AGENT_TOOLS` | off | `1` turns the harness on |
+| `NEUROCLAW_USER_TOOLS` | look | `on` lets the AI also change things in the app (it asks first), `off` takes both tools away |
 | `NEUROCLAW_AGENT_MAX_STEPS` | 12 | Rounds of tool calls before it must answer |
 | `NEUROCLAW_AGENT_RESULT_CHARS` | 6000 | Most characters of one tool result the model sees |
 | `NEUROCLAW_AGENT_APPROVAL_WAIT_MS` | 300000 | How long a held call waits for an answer |
