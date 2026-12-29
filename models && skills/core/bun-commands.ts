@@ -211,7 +211,7 @@ export const COMMAND_ICONS: Record<string, string> = {
   "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
   // The rest of the agent tools (workbench/*), so none is left with the plain glyph
   job_output: "📟", job_stop: "🛑", sandbox_run: "🧪", research: "📚", list_extensions: "🧩", add_connector: "🔌",
-  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇",
+  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇", make_automation: "🤹", list_automations: "🗂️",
   kos_apps: "🪟", kos_open: "🖥️", kos_layer: "🧱", kos_plan: "🗺️", make_picture: "🖼️", make_skin: "🎨", use_skin: "🖌️",
   password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", database: "🗄️", react: "😊", reply_to: "↩️", suggest_replies: "💡",
   context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
@@ -292,6 +292,7 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   add_task: ["flag", "plus"], finish_task: ["flag", "check"], list_tasks: ["flag", "list"],
   plant_trigger: ["bolt", "plus"], remove_trigger: ["bolt", "x"], list_triggers: ["bolt", "list"],
   wake_me: ["bell", "plus"], list_wake_hooks: ["bell", "list"], remove_wake_hook: ["bell", "x"],
+  make_automation: ["bolt", "code"], list_automations: ["bolt", "play"],
   // KOS
   kos_apps: ["grid"], kos_open: ["window", "play"], kos_layer: ["window", "plus"], kos_plan: ["window", "check"], kos_cli: ["window", "list"],
   // pictures, skins, passwords, music
