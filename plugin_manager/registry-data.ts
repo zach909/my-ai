@@ -32,6 +32,7 @@ export const PLUGIN_LIST: string[] = [
   "Multi Input",
   "Wiki",
   "Database",
+  "Code",
 ];
 
 export const LANGUAGE_SKILLS: string[] = [

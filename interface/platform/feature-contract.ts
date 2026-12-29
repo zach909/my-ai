@@ -295,6 +295,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/database-plugin.test.mjs')],
   },
   {
+    id: 'code-files', title: 'Code', description: 'Write code, keep it and run it: on a page, from chat, or by the AI. It runs in the sandbox, once the owner turns running on. Running needs Linux; the files work everywhere.',
+    implementation: ['interface/workbench/code-files.ts', 'plugins/code.ts', 'interface/workbench/code-tool.ts', 'interface/route-plugins/code.ts', 'interface/code-page.ts'],
+    routes: ['GET /code', 'GET /api/code', 'POST /api/code'],
+    needs: ENGINE, tests: [n('test/platform/code-plugin.test.mjs')],
+  },
+  {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
     implementation: ['plugins/searxng.ts', 'plugins/research.ts'],
     routes: [],
