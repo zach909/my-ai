@@ -82,6 +82,10 @@ html.nc-ambient-off { background: var(--nc-bg) !important; }
 /* Phones and small windows: nothing may be wider than the screen, and tap targets stay comfortable. */
 html, body { max-width: 100%; }
 @media (max-width: 640px) { .nc-btn, .nc-input { min-height: 44px; } }
+/* iPhone and iPad only (nothing else knows this property): a box with smaller letters makes the whole page zoom in when tapped, and it stays zoomed. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select { font-size: max(16px, 1em) !important; }
+}
 `;
 
 export const AMBIENT_JS = String.raw`(function () {
@@ -885,6 +889,25 @@ export const AMBIENT_JS = String.raw`(function () {
   }
   window.ncApplyAppearance = applyAppearance;
 
+  /* ---- Copy buttons on a phone: over plain http a browser has no navigator.clipboard, so copy the older way ---- */
+  if (!navigator.clipboard) {
+    try {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: function (text) {
+        var box = document.createElement('textarea');
+        box.value = String(text);
+        box.readOnly = true;
+        box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+        document.body.appendChild(box);
+        box.select();
+        box.setSelectionRange(0, box.value.length);
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        box.remove();
+        return ok ? Promise.resolve() : Promise.reject(new Error('This browser would not copy.'));
+      } } });
+    } catch (e) { /* the page works without it */ }
+  }
+
   /* ---- Installable app: the offline shell, only where browsers allow it (https, or this machine) ---- */
   var secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   if (secure && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -904,7 +927,7 @@ export function isAmbientRoute(pathname: string, method: string): boolean {
  * private data, and an install prompt cannot work if they sit behind a login.
  */
 export function isPwaRoute(pathname: string, method: string): boolean {
-  return (method === "GET" || method === "HEAD") && (pathname === "/manifest.webmanifest" || pathname === "/sw.js" || /^\/app-icon-(192|512)\.png$/.test(pathname));
+  return (method === "GET" || method === "HEAD") && (pathname === "/manifest.webmanifest" || pathname === "/sw.js" || pathname === "/apple-touch-icon.png" || /^\/app-icon-(192|512)\.png$/.test(pathname));
 }
 
 const MARK = 'data-nc-ambient="1"';
@@ -925,6 +948,13 @@ export function injectAmbient(html: string): string {
   if (!/<meta[^>]+name=["']viewport["']/i.test(out)) extra.push('<meta name="viewport" content="width=device-width, initial-scale=1">');
   if (/<meta[^>]+name=["']theme-color["']/i.test(out)) out = out.replace(/(<meta[^>]+name=["']theme-color["'][^>]*content=["'])#[0-9a-fA-F]{6}(["'])/i, '$1#110c0e$2');
   else extra.push('<meta name="theme-color" content="#0e0e0e">');
+  // iPhone and iPad (Safari, Share > Add to Home Screen): their own icon file, name and full-screen switch. "black" keeps
+  // the clock and battery on a black strip above the page, so no page needs room at the top.
+  if (!/<link[^>]+rel=["']apple-touch-icon["']/i.test(out)) extra.push('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
+  if (!/<meta[^>]+name=["']apple-mobile-web-app-capable["']/i.test(out)) {
+    extra.push('<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">'
+      + '<meta name="apple-mobile-web-app-title" content="NeuroClaw"><meta name="apple-mobile-web-app-status-bar-style" content="black">');
+  }
   const head = link + extra.join('');
   if (/<\/head>/i.test(out)) out = out.replace(/<\/head>/i, `${head}</head>`);
   else if (/<body[\s>]/i.test(out)) out = out.replace(/<body/i, `${head}<body`);

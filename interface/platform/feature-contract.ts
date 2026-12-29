@@ -464,10 +464,10 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/update.test.mjs'), n('test/platform/release-manifest.test.mjs')], needsNetwork: true,
   },
   {
-    id: 'pwa', title: 'Installable web app', description: 'Manifest and offline shell so a browser can install the interface.',
+    id: 'pwa', title: 'Installable web app', description: 'Manifest and offline shell so a browser can install the interface, and what an iPhone needs for Share > Add to Home Screen (docs/IPHONE.md).',
     implementation: ['interface/platform/pwa.ts'],
-    routes: ['GET /manifest.webmanifest', 'GET /sw.js'],
-    needs: ENGINE, tests: [n('test/platform/mobile-ui.test.mjs')],
+    routes: ['GET /manifest.webmanifest', 'GET /sw.js', 'GET /apple-touch-icon.png'],
+    needs: ENGINE, tests: [n('test/platform/mobile-ui.test.mjs'), n('test/platform/iphone.test.mjs')],
   },
   {
     id: 'chrome-extension', title: 'Chrome extension launcher', description: 'Toolbar icon (and the Alt+Shift+Y keyboard shortcut, rebindable at chrome://extensions/shortcuts) that checks the server and opens the interface; options page for the server address.',

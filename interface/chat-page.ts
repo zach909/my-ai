@@ -20,7 +20,7 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Neuroclaw Terminal</title>
 <style>
   :root {
@@ -268,7 +268,7 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
 
   #input-area {
     border-top: 1px solid var(--border);
-    padding: 16px 24px;
+    padding: 16px 24px calc(16px + env(safe-area-inset-bottom, 0px));
     background: rgba(20, 23, 28, 0.4);
     backdrop-filter: blur(30px);
     display: flex;
@@ -418,6 +418,9 @@ ${TEAM_MODE_CSS}
   #send-btn, #clear-btn, #search-btn, #settings-link, #ncc-toggle { min-height: 44px; }
 
   .message { overflow-wrap: anywhere; }
+
+  /* An iPhone's rounded corners, camera and home bar (0 everywhere else): the page reaches the edges, its contents do not. */
+  body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 
   /* Phones and narrow windows: nothing wider than the screen, the input stays above the keyboard and the home bar. */
   @media (max-width: 520px) {
@@ -1982,8 +1985,9 @@ ${TEAM_MODE_CLIENT_JS}
       btn.textContent = compact ? 'Show options' : 'Hide options';
       btn.setAttribute('aria-expanded', String(!compact));
     }
-    let saved = false;
-    try { saved = localStorage.getItem('nc_compact') === '1'; } catch {}
+    // On a phone the options start hidden: open, they take half the screen.
+    let saved = window.innerWidth <= 520;
+    try { const kept = localStorage.getItem('nc_compact'); if (kept !== null) saved = kept === '1'; } catch {}
     apply(saved);
     btn.addEventListener('click', () => {
       const next = !area.classList.contains('compact');

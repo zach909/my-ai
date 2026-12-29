@@ -370,7 +370,13 @@ export const modePlugins: ModePlugin[] = [
       const port = Number(portArg) || 7861;
       const host = process.env.NEUROCLAW_WEB_HOST || '127.0.0.1';
       startWeb(port)
-        .then(() => console.log(`Neuroclaw HTTP backend listening on http://${host}:${port}`))
+        .then(async (web) => {
+          console.log(`Neuroclaw HTTP backend listening on http://${host}:${port}`);
+          if (host !== '0.0.0.0' && host !== '::') return;
+          // Last of all, so the address and the code are not scrolled away by the start-up lines.
+          const { lanAddresses, lanMessage } = await import('./platform/lan-address.js');
+          console.log(lanMessage(lanAddresses(port), web.setupOnly ? web.remoteAccess.firstTimeSetupCode : null));
+        })
         .catch(err => {
           // EADDRINUSE is common and self-explanatory once you know the
           // cause: `npm run dev` and `npm run server` both default to the
