@@ -307,6 +307,32 @@ workspace, up to 50 MB; asks for the fetch and the write), `calc` (exact arithme
 fractions stay exact, no eval), `now` (date and time in any time zone), `think` (a scratchpad), `wait` (up to 300 s),
 `ask_user` (the job ends with one question and its choices; the reply is the next message, or the terminal asks at once),
 `tool_search`. Plan mode gets none of the editing ones.
+
+## Code tools (`interface/workbench/code-tools.ts`, `code-lookup.ts`)
+
+What a coding agent has besides reading, editing and searching files. Off by default: `NEUROCLAW_CODE_TOOLS=on` (with the
+harness on), or `NEUROCLAW_HARNESS_MAX=on` with everything else.
+
+| Tool | Asks | Does |
+|---|---|---|
+| `find_code` | no | `outline` (what a file defines), `show` (one whole function or class, by name), `find`, `references`, `map` (the files the rest uses most) |
+| `replace_code` | yes | Puts new code in place of one function, class or type, by its name; or adds code before or after it |
+| `rename_code` | once | Renames a function, class, type or constant in every file that uses it, all or none; `preview` only shows |
+| `check_code` | only for the type check | Mistakes in JavaScript, TypeScript, Python and JSON without running the code; the project's own `tsc` when it has one |
+| `run_tests` | yes, with the command | Works out how the project runs its tests, runs them (all, one file or one name) and says which failed |
+
+- They read JavaScript, TypeScript, Python, Kotlin, Java, Go, Rust, C, C++ and shell by how each language writes a definition,
+  with strings and comments left out. There is no compiler in them, so they do not know types.
+- A rename in JavaScript and TypeScript follows imports: a file that does not import the thing is left alone. In the other
+  languages it goes by the name. It lists every place it left (comments, strings, properties, places after a dot). A method is
+  only renamed with `members: true`, because a name after a dot does not say whose it is.
+- New code with a bracket that is not closed, or that does not define the name, is refused before anybody is asked. If a file
+  changed while the question was waiting, nothing is written. Undo takes all of it back.
+- A deny rule on one file stops a whole rename. `bash(npm test*)` in the allow list lets the tests run without asking.
+- `run_tests` never calls silence a pass: when the command does not say how many tests ran, neither does it.
+
+Tests: `test/platform/code-tools.test.mjs`.
+
 **The harness and the loop steps.** The harness learns its own settings the same way: extra guidance lines
 (`harness:guide`, the model adds a line from failed tasks), a note on each tool that has failed (`harness:note:<tool>`),
 how much of a tool result the model reads (`harness:result_chars`), and whether the feature skills pick the tools

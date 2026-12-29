@@ -207,7 +207,7 @@ export const CATALOGUE = [
       'interface/workbench/kos-tools.ts', 'interface/workbench/mcp.ts', 'interface/workbench/music-tool.ts',
       'interface/workbench/netguard.ts', 'interface/workbench/observers.ts', 'interface/workbench/passwords.ts',
       'interface/workbench/paths.ts', 'interface/workbench/permissions.ts', 'interface/workbench/routes.ts',
-      'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
+      'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/code-lookup.ts', 'interface/workbench/code-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
       'interface/workbench/sessions.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/teams.ts', 'interface/workbench/text-utils.ts',
       'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/trust.ts',
       'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/user-actions.ts', 'interface/workbench/user-tools.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
