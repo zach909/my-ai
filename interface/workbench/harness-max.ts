@@ -17,6 +17,7 @@
  *    only a shown win becomes default). NEUROCLAW_HARNESS_MAX=on turns all of them on at once; each also has its own
  *    switch:
  *      NEUROCLAW_MAX_TOOLS     the tools below
+ *      NEUROCLAW_CODE_TOOLS    find, replace, rename, check and test code (code-tools.ts)
  *      NEUROCLAW_TOOL_SEARCH   only the core tools are written out in the prompt; the rest are listed by name and the
  *                              model loads the ones it needs with tool_search (what keeps a long tool list small)
  *      NEUROCLAW_AGENT_VERIFY  after tool use, one more turn to check the answer against the tool results first
@@ -91,6 +92,7 @@ export function harnessSwitches(env: NodeJS.ProcessEnv = process.env): Array<{ n
     { name: 'NEUROCLAW_AGENT_TOOLS', on: /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AGENT_TOOLS ?? '').trim()), what: 'the agent tool harness itself' },
     { name: 'NEUROCLAW_HARNESS_MAX', on: harnessMaxOn(env), what: 'every extra below at once' },
     { name: 'NEUROCLAW_MAX_TOOLS', on: maxToolsOn(env), what: 'multi_edit, apply_patch, notebook_edit, git, http_request, download_file, calc, now, think, wait, ask_user' },
+    { name: 'NEUROCLAW_CODE_TOOLS', on: maxed('NEUROCLAW_CODE_TOOLS', env), what: 'find_code, replace_code, rename_code, check_code, run_tests (code-tools.ts)' },
     { name: 'NEUROCLAW_TOOL_SEARCH', on: toolSearchOn(env), what: 'only core tools written out; the rest loaded with tool_search' },
     { name: 'NEUROCLAW_AGENT_VERIFY', on: verifyOn(env), what: 'check the answer against the tool results before giving it' },
     { name: 'NEUROCLAW_AGENT_PLAN_FIRST', on: planFirstOn(env), what: 'write the steps with todo_write first' },
@@ -125,6 +127,9 @@ const NAME_ALIASES: Record<string, string> = {
   patch: 'apply_patch', applypatch: 'apply_patch', diff: 'apply_patch', multiedit: 'multi_edit', edits: 'multi_edit',
   sleep: 'wait', pause: 'wait', thinking: 'think', reason: 'think', scratchpad: 'think', http: 'http_request', curl: 'http_request', request: 'http_request', api_call: 'http_request',
   download: 'download_file', wget: 'download_file', plugin: 'use_plugin', find_tool: 'tool_search', search_tools: 'tool_search', load_tools: 'tool_search',
+  outline: 'find_code', symbols: 'find_code', find_symbol: 'find_code', find_definition: 'find_code', find_references: 'find_code', repo_map: 'find_code',
+  replace_symbol: 'replace_code', replace_function: 'replace_code', edit_function: 'replace_code', rename_symbol: 'rename_code', rename_function: 'rename_code',
+  typecheck: 'check_code', type_check: 'check_code', lint: 'check_code', diagnostics: 'check_code', get_errors: 'check_code', test: 'run_tests', tests: 'run_tests', run_test: 'run_tests',
 };
 
 /** What a small model often calls an argument instead of its real name. Used only when the tool has the real name. */
@@ -133,6 +138,9 @@ const ARG_ALIASES: Record<string, string[]> = {
   command: ['cmd', 'commands', 'shell_command', 'script', 'bash_command', 'code'],
   old_text: ['old_string', 'old_str', 'old', 'search', 'find', 'original', 'from', 'target'],
   new_text: ['new_string', 'new_str', 'new', 'replacement', 'replace', 'to', 'with'],
+  name: ['symbol', 'symbol_name', 'function', 'function_name', 'old_name', 'identifier'],
+  new_name: ['new', 'to', 'rename_to', 'newname'],
+  code: ['new_code', 'content', 'new_text', 'body', 'source'],
   content: ['contents', 'text', 'data', 'body', 'file_text', 'file_content'],
   url: ['link', 'href', 'uri', 'address', 'website'],
   query: ['q', 'search', 'search_query', 'keywords', 'term', 'question'],

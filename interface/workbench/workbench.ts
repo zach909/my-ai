@@ -84,7 +84,11 @@ export interface TurnResult {
   ms: number;
 }
 
-export interface ToolRequest { tool: string; target?: string; input?: unknown; agent?: string; session?: string }
+export interface ToolRequest {
+  tool: string; target?: string; input?: unknown; agent?: string; session?: string;
+  /** More files the same call changes (rename_code). Each is judged and saved for undo like `target`; the person is asked once. */
+  also?: string[];
+}
 export interface ToolOutcome<T> { ok: boolean; verdict: Verdict; value?: T; error?: string; notes: string[] }
 
 const FILE_CHANGING = new Set(['edit', 'write', 'delete']);
@@ -249,28 +253,34 @@ export class Workbench {
   async runTool<T>(req: ToolRequest, fn: () => Promise<T> | T): Promise<ToolOutcome<T>> {
     const t0 = Date.now();
     const notes: string[] = [];
-    const verdict = this.decide(req);
+    const targets = [req.target, ...(req.also ?? [])];
+    const each = targets.map(target => this.decide({ ...req, target }));
+    const verdict = each.find(v => v.decision === 'deny') ?? each.find(v => v.decision === 'ask') ?? each[0];
     const record = (ok: boolean, blocked: boolean) => this.usage.record({ kind: 'tool', tool: req.tool, agent: req.agent, session: req.session, ms: Date.now() - t0, bytesIn: JSON.stringify(req.input ?? req.target ?? '').length, bytesOut: 0, ok, blocked });
     if (verdict.decision === 'deny') { record(false, true); return { ok: false, verdict, error: verdict.reason, notes }; }
     if (verdict.decision === 'ask') {
-      const yes = this.opts.approve ? await this.opts.approve(req, verdict.reason) : false;
+      const why = req.also?.length ? `It changes ${targets.length} files: ${targets.join(', ')}. ${verdict.reason}` : verdict.reason;
+      const yes = this.opts.approve ? await this.opts.approve(req, why) : false;
       if (!yes) { record(false, true); return { ok: false, verdict, error: `Needs approval: ${verdict.reason}`, notes }; }
     }
-    const pre = await this.hooks.run({ event: 'PreToolUse', tool: req.tool, target: req.target, input: req.input, session: req.session });
-    notes.push(...pre.warnings);
-    if (pre.blocked) { record(false, true); return { ok: false, verdict, error: `Blocked by a hook: ${pre.reason}`, notes }; }
+    for (const target of targets) {
+      const pre = await this.hooks.run({ event: 'PreToolUse', tool: req.tool, target, input: req.input, session: req.session });
+      notes.push(...pre.warnings);
+      if (pre.blocked) { record(false, true); return { ok: false, verdict, error: `Blocked by a hook: ${pre.reason}`, notes }; }
+    }
     const changes = FILE_CHANGING.has(req.tool) && req.target !== undefined;
-    if (changes) { if (!this.checkpoints.open) this.checkpoints.begin(`${req.tool} ${req.target}`); this.checkpoints.track(req.target!); }
+    if (changes) { if (!this.checkpoints.open) this.checkpoints.begin(`${req.tool} ${req.target}`); for (const t of targets) this.checkpoints.track(t!); }
     let value: T;
     try { value = await fn(); } catch (e) { record(false, false); return { ok: false, verdict, error: (e as Error).message, notes }; }
     if (changes && req.target) {
-      const f = await this.hooks.format(path.resolve(this.root, req.target));
-      if (f.warning) notes.push(f.warning);
-      const diag = renderDiagnostics(await this.diagnostics.diagnose(req.target));
-      if (diag) notes.push(`Problems found in ${relPosix(this.root, path.resolve(this.root, req.target))}:\n${diag}`);
+      for (const t of targets) { const f = await this.hooks.format(path.resolve(this.root, t!)); if (f.warning) notes.push(f.warning); }
+      const diag = renderDiagnostics(await this.diagnostics.diagnoseAll(targets as string[]));
+      if (diag) notes.push(`Problems found in ${req.also?.length ? 'the changed files' : relPosix(this.root, path.resolve(this.root, req.target))}:\n${diag}`);
     }
-    const post = await this.hooks.run({ event: 'PostToolUse', tool: req.tool, target: req.target, input: req.input, output: typeof value === 'string' ? value.slice(0, 4000) : undefined, session: req.session });
-    notes.push(...post.warnings, ...post.notes);
+    for (const target of targets) {
+      const post = await this.hooks.run({ event: 'PostToolUse', tool: req.tool, target, input: req.input, output: typeof value === 'string' ? value.slice(0, 4000) : undefined, session: req.session });
+      notes.push(...post.warnings, ...post.notes);
+    }
     record(true, false);
     return { ok: true, verdict, value, notes };
   }
