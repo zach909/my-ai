@@ -14,6 +14,7 @@
  *   runner.auto-route      40  auto routing: effort, where to answer, how much network (may answer)
  *   runner.chooser         50  NEUROCLAW_CHOOSER: hand a big job to a bigger computer (may answer)
  *   runner.skills          55  prompting skills the person installed that fit the message go in with it
+ *   runner.live-screen     57  while the owner shares their screen or devices, what they say goes in with the message
  *   runner.brain           60  the brain writes the reply (models && skills/llm.js, itself a chain) [required]
  *   runner.ai-edits   after 50  plugins the AI made may edit the reply
  *   runner.remember   after 100 the reply goes into the continuous loop's queue
@@ -47,6 +48,9 @@ import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
 import { foundReply, searchDatabaseApplies, sharedSearchDatabase } from "../models && skills/core/search-database.js";
+import { sharedLiveScreen } from "../models && skills/core/live-screen.js";
+import { sharedDevices, sharingAllowed } from "../models && skills/core/shared-devices.js";
+import { isAutonomous, isOwnerOrAdmin } from "../models && skills/core/user-context.js";
 import { configFile } from "./platform/app-paths.js";
 
 /** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
@@ -91,6 +95,8 @@ export interface RunnerTurnState {
   sendPrompt: string;
   sendEffort?: number | null;
   sendQuestions?: number | null;
+  /** The shared screen and devices in words (runner.live-screen). */
+  screen?: string;
   /** What THORNS read (runner.thorns). */
   thorns?: Awaited<ReturnType<NeuroclawLLM["thinkAbout"]>>;
   /** The auto route's plan when it ran (runner.auto-route). */
@@ -279,6 +285,15 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       },
     },
     {
+      id: "runner.live-screen", name: "Live screen and devices", order: 57,
+      description: "While the owner shares their screen, microphone, camera or other devices: what they say now, and what changed, goes in beside the message. Nothing is shared until its button is pressed.",
+      run(turn) {
+        // Only the owner's own chat: another account, or the AI thinking by itself, never gets their screen or devices.
+        if (!sharingAllowed() || turn.state.parts || !isOwnerOrAdmin() || isAutonomous()) return;
+        turn.state.screen = [sharedLiveScreen().tell(), sharedDevices().tell()].filter(Boolean).join("\n\n");
+      },
+    },
+    {
       id: "runner.brain", name: "Brain", order: 60, required: true,
       description: "The brain writes the reply: the open model when it is loaded, else the Zip Loop (itself a chain of brain.* plugins).",
       async run(turn) {
@@ -293,6 +308,7 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
             ...(s.parts && s.opts?.system?.trim() ? { system: s.opts.system } : {}),
             // What it has, so the open model can say so: the plugins switched on now, and who runs them.
             about: selfKnowledge({ plugins: host.pluginRegistry.listActivePlugins().map((p) => p?.name ?? ""), callsTools: agentToolsOn() }),
+            ...(s.screen ? { screen: s.screen } : {}),
             // Prompting skills go into the Zip Loop with the prompt (llm.generate).
             ...(s.promptingSkills && s.promptingSkills.length ? { promptingSkills: s.promptingSkills } : {}),
             // Neurons (how confident to act) is its own Zip Loop input beside the prompt.

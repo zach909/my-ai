@@ -100,6 +100,10 @@ and the permissions each OS prompts for.
 | Net maker, net skill maker and weight editor | yes | yes | yes | no | partly | partly |
 | Self-improvement | partly | partly | partly | no | partly | no |
 | Desktop control | partly | partly | partly | no | partly | no |
+| Live screen share | no | partly | no | no | no | no |
+| Share devices | no | partly | no | no | no | no |
+| Live stream inputs | no | partly | no | no | no | no |
+| The AI's own mouse, keyboard and desktops | no | partly | no | no | no | no |
 | Phone sync | no | no | no | no | yes | yes |
 | Phone apps | no | no | no | no | yes | yes |
 | Desktop app (launcher and installers) | yes | yes | yes | no | no | no |
@@ -191,7 +195,8 @@ of platform (the desktop launcher, the extension, phone sync) is `no` elsewhere 
 | macOS | `NeuroClaw.app` in `neuroclaw-<v>-macos-arm64.dmg` and `.zip` | Drag to Applications; opens from Finder or the Dock | Same: a newer `.dmg`. A signed, notarised release needs Apple credentials (below). |
 | ChromeOS / Chrome | `neuroclaw-chrome-extension-<v>.zip` | Chrome Web Store (when published) or Load unpacked | Chrome updates a published extension itself. A developer-mode install does not update. |
 | Android | `neuroclaw-<v>-android-any.apk` (debug-signed) | Sideload | Through the store you install from once it is on Google Play. A sideloaded debug APK does not update itself. |
-| iOS | simulator build only (CI) | not installable on a device yet | App Store / TestFlight once there is a signed build. |
+| iPhone, iPad (web app) | none: the server's own pages | `bun run phone` on the computer, then Safari > Share > Add to Home Screen ([IPHONE.md](IPHONE.md)). It needs that computer running and on the same network. | Always the computer's version. |
+| iOS (native) | simulator build only (CI) | not installable on a device yet | App Store / TestFlight once there is a signed build. |
 
 An installer or `.dmg` never changes itself when the source changes. A new version exists only when the pipeline builds
 and publishes it, and each artifact carries its application version, source commit, platform, architecture and channel

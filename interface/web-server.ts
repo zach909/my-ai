@@ -10,7 +10,7 @@ import { AppLauncher } from './app-launcher.js';
 import { EncryptionManager } from './encryption.js';
 import { ChatHistoryStore } from '../models && skills/core/chat-history-store.js';
 import type { NetworkStateSnapshot } from '../models && skills/core/onebrain.js';
-import { injectAmbient, isAmbientRoute } from './ambient.js';
+import { injectAmbient, isAmbientRoute, isPwaRoute } from './ambient.js';
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonStore } from '../models && skills/core/os-buttons.js';
 import { VisualAppStore } from '../models && skills/core/visual-apps.js';
@@ -633,7 +633,7 @@ export class WebServer {
     if (s.needsSetupCode) {
       el('setup-code-row').className = '';
       el('sub').textContent += ' Because you are not on the machine itself, it also needs '
-        + 'the setup code printed on that machine&#39;s console.';
+        + 'the setup code printed on that machine\u2019s console.';
     }
   }).catch(function () { say('Could not reach the server.', false); });
 
@@ -1550,8 +1550,9 @@ export class WebServer {
     // Bound remotely with no password set: only the login page answers, and
     // even the things that are normally public stay shut. An instance nobody
     // has claimed yet should not be publishing chat rooms to the internet.
-    // (The ambient CSS and script are the login page's own look, so they answer too.)
-    if (this.setupOnly && !isAuthPublicRoute(pathname, method) && !isAmbientRoute(pathname, method)) {
+    // (The ambient CSS and script are the login page's own look, and the install icon and manifest hold no data:
+    // someone may add the login page to a phone's Home Screen. They answer too.)
+    if (this.setupOnly && !isAuthPublicRoute(pathname, method) && !isAmbientRoute(pathname, method) && !isPwaRoute(pathname, method)) {
       this.requireAuth(req, res);
       return;
     }

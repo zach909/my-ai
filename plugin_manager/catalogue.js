@@ -69,7 +69,7 @@ export const CATALOGUE = [
     what: 'Every other address of the server, one plugin a file.',
     off: '/api/plugin-host/<id>/disable',
     files: [
-      'interface/route-plugins/*',
+      'interface/route-plugins/*', 'interface/screen-page.ts',
     ],
   },
   {
@@ -89,6 +89,7 @@ export const CATALOGUE = [
       'interface/platform/app-paths.ts', 'interface/platform/builder-page.ts',
       'interface/platform/desktop-shortcuts.ts', 'interface/platform/embedded-transport.ts',
       'interface/platform/feature-contract.ts', 'interface/platform/icon.ts', 'interface/platform/browser-icon.ts', 'interface/platform/kos-apps.ts',
+      'interface/platform/lan-address.ts',
       'interface/platform/os-commands.ts', 'interface/platform/pwa.ts', 'interface/platform/release-manifest.ts',
       'interface/platform/routes.ts', 'interface/platform/self-improvement-page.ts',
       'interface/platform/settings-page.ts', 'interface/platform/settings-store.ts',
@@ -441,6 +442,7 @@ export const CATALOGUE = [
     id: 'ai-desktop',
     what: 'Seeing and driving the desktop, windows and input devices.',
     files: [
+      'models && skills/core/ai-hands.ts', 'models && skills/core/live-screen.ts', 'models && skills/core/live-stream.ts', 'models && skills/core/shared-devices.ts',
       'models && skills/core/desktop-control.ts', 'models && skills/core/desktop/*',
       'models && skills/core/app-window.ts', 'models && skills/core/computer-admin.ts',
       'models && skills/core/linux-input-devices.ts', 'models && skills/core/macos-input-devices.ts',
