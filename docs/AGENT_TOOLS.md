@@ -76,7 +76,7 @@ asks first (permission `app`); the approval names the action and what it was giv
 
 What stays with the person: approvals and Settings > Safety, the stop switch and autonomy level, what the AI may reach,
 plugin switches, logins and accounts, passwords, the chat lock code and hidden chats, lending the computer, updates, the
-Terminal page, and switching on something the AI made. The dials and panels kept only in the open page (Neurons, Persistence, the time
+Terminal page, sharing the screen, camera or microphone, the AI's own mouse, and switching on something the AI made. The dials and panels kept only in the open page (Neurons, Persistence, the time
 limit, the text in the message box) are not reachable either, because the app itself never sees them until you send.
 
 The list is `interface/workbench/user-actions.ts`. A new `/api` route has to be put in it: as an action, as covered by
