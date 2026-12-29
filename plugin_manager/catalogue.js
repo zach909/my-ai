@@ -60,7 +60,7 @@ export const CATALOGUE = [
     what: 'Listens, checks who is asking, then hands every request to the route plugins.',
     files: [
       'interface/web-server.ts', 'interface/server-kit.ts', 'interface/server-plugins.ts',
-      'interface/http-compress.ts', 'interface/encryption.js', 'interface/encryption.d.ts',
+      'interface/http-compress.ts', 'interface/captured-response.ts', 'interface/encryption.js', 'interface/encryption.d.ts',
       'interface/capabilities.js', 'interface/capabilities.d.ts',
     ],
   },
@@ -145,6 +145,10 @@ export const CATALOGUE = [
     id: 'chat-page',
     what: 'The chat page, popup and what is drawn in them.',
     files: [
+      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
+      'interface/led-pill.ts', 'interface/ambient.ts', 'interface/depth.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
+      'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts',
+      'models && skills/core/popup-database.ts',
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
       'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
@@ -152,6 +156,23 @@ export const CATALOGUE = [
       'interface/uploads.ts', 'interface/chat-context.ts', 'interface/chat-plus.ts', 'interface/response-audio.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts',
       'interface/response-edits.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts',
       'interface/index.html', 'interface/static/*',
+    ],
+  },
+  {
+    id: 'voice-skill',
+    what: 'The voice net skill: knows the owner\'s taught phrases, opens the popup on a wake phrase.',
+    off: 'boot-voice-skill in /api/plugin-host, or its switch on /popup-database',
+    files: [
+      'interface/voice-skill.ts', 'models && skills/core/voice-net.ts',
+    ],
+  },
+  {
+    id: 'voices',
+    what: 'The text to voice net skill: reads text aloud in a lot of voices.',
+    off: 'its two read-aloud switches on /voices, and "reader" in the list of AIs',
+    files: [
+      'interface/voices.ts', 'interface/voices-page.ts', 'models && skills/core/voice-box.ts', 'models && skills/core/reading-net.ts',
+      'models && skills/core/reading-net-weights.ts', 'models && skills/core/reading-words.ts',
     ],
   },
   {
@@ -189,7 +210,7 @@ export const CATALOGUE = [
       'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
       'interface/workbench/sessions.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/teams.ts', 'interface/workbench/text-utils.ts',
       'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/trust.ts',
-      'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
+      'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/user-actions.ts', 'interface/workbench/user-tools.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
       'interface/workbench/workbench.ts',
     ],
   },
@@ -478,6 +499,12 @@ export const CATALOGUE = [
     files: [
       'interface/workbench/code-files.ts', 'plugins/code.ts', 'interface/workbench/code-tool.ts', 'interface/code-page.ts',
     ],
+  },
+  {
+    id: 'binary-editor',
+    what: 'The Binary editor: any file on this computer as bytes, for the person, not the AI.',
+    off: 'binary-routes in /api/plugin-host',
+    files: ['interface/workbench/binary-files.ts', 'interface/binary-page.ts'],
   },
   {
     id: 'databases',

@@ -32,6 +32,9 @@ import { sharedWakeHub, wakeHooksOn, wakeNotice } from './workbench/wake-hooks.j
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
 import { pullSkillUploadCatalog } from '../models && skills/core/skill-upload-store.js';
 import { tickAppTimers } from './workbench/app-plugins.js';
+import { setAppDoor } from './workbench/user-tools.js';
+import { VoiceSkill, setSharedVoiceSkill, sharedVoiceSkill } from './voice-skill.js';
+import { showPopup } from './popup-window.js';
 import type { WebServer } from './web-server.js';
 import type { ServerPlugin } from './server-plugins.js';
 
@@ -512,6 +515,14 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
       },
     },
     {
+      id: 'boot-user-tools',
+      phase: 'boot',
+      description: 'Lets the AI use the app\'s own buttons (app_actions, app_do); changes ask first.',
+      order: 225,
+      start: () => { setAppDoor((method, target, body) => server.callRoute(method, target, body)); },
+      stop: () => { setAppDoor(null); },
+    },
+    {
       id: 'boot-ai-timers',
       phase: 'boot',
       description: 'Runs the timers the AI made as plugins of its own.',
@@ -527,6 +538,18 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
         aiTimer.unref?.();
       },
       stop: () => { if (aiTimer) clearInterval(aiTimer); aiTimer = null; },
+    },
+    {
+      id: 'boot-voice-skill',
+      phase: 'boot',
+      description: 'The voice net skill: listens for the owner\'s wake phrase and opens the popup. Off until the owner turns it on.',
+      order: 240,
+      start: () => {
+        const v = new VoiceSkill({ onWake: () => showPopup(server.embedded) });
+        setSharedVoiceSkill(v);
+        v.start();
+      },
+      stop: () => { sharedVoiceSkill()?.stop(); setSharedVoiceSkill(null); },
     },
   ];
 }

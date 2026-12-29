@@ -57,6 +57,8 @@ and the permissions each OS prompts for.
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Sandbox and self-learning plugins, skills and net skills | yes | yes | yes | yes | yes | yes |
+| Popup search actions, database and voice net skill | yes | yes | yes | yes | yes | yes |
+| Text to voice net skill with a lot of voices | yes | yes | yes | yes | yes | yes |
 | Text chat basics | yes | yes | yes | yes | yes | yes |
 | Send while the AI works | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
@@ -86,8 +88,10 @@ and the permissions each OS prompts for.
 | Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
 | Reality | yes | yes | yes | yes | yes | yes |
+| The AI uses the app | yes | yes | yes | yes | yes | yes |
 | Databases | yes | yes | yes | yes | yes | yes |
 | Code | yes | yes | yes | yes | yes | yes |
+| Binary editor | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
 | Computer access | yes | yes | yes | no | partly | partly |
@@ -124,6 +128,7 @@ and the permissions each OS prompts for.
 | All permissions | yes | yes | yes | no | partly | partly |
 | System permissions, multi-desktop, multi-mouse and multi-keyboard | no | partly | no | no | partly | no |
 | Terminal | yes | yes | yes | no | partly | partly |
+| 3D look | yes | yes | yes | yes | yes | yes |
 | Terminal page | yes | yes | yes | yes | yes | yes |
 | Virtual workspaces | yes | yes | yes | yes | yes | yes |
 | Agent sandbox, with a tamper trap | yes | yes | yes | no | partly | partly |

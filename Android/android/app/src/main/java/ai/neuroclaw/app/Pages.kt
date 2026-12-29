@@ -17,6 +17,7 @@ object Pages {
         Page("/accounts", "Accounts"),
         Page("/database", "Databases"),
         Page("/code", "Code"),
+        Page("/binary", "Binary editor"),
         Page("/reality", "Reality"),
         Page("/terminal", "Terminal"),
         Page("/net-skills", "Net skills"),

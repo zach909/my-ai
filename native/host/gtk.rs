@@ -96,6 +96,10 @@ struct Optional {
     response_set_status: Option<unsafe extern "C" fn(P, c_uint, *const c_char)>,
     response_set_content_type: Option<unsafe extern "C" fn(P, *const c_char)>,
     response_set_http_headers: Option<unsafe extern "C" fn(P, P)>,
+    /// These three together let a page start sound by itself (a reply read aloud), which WebKit otherwise blocks.
+    policies_new: Option<unsafe extern "C" fn(*const c_char, ...) -> P>,
+    view_type: Option<unsafe extern "C" fn() -> usize>,
+    object_new: Option<unsafe extern "C" fn(usize, *const c_char, ...) -> P>,
     set_background_color: Option<unsafe extern "C" fn(P, *const [f64; 4])>,
     set_prgname: Option<unsafe extern "C" fn(*const c_char)>,
     set_application_name: Option<unsafe extern "C" fn(*const c_char)>,
@@ -165,9 +169,11 @@ unsafe fn finish(req: P, status: u16, headers: &[(String, String)], body: &[u8])
         set_type(resp, ctype.as_ptr());
         let hs = (s.api.soup_message_headers_new)(1); // SOUP_MESSAGE_HEADERS_RESPONSE
         for (k, v) in headers {
-            if k.eq_ignore_ascii_case("content-type") || k.eq_ignore_ascii_case("content-length") {
+            if k.eq_ignore_ascii_case("content-length") {
                 continue;
             }
+            // Content-Type stays in: WebKitGTK reads the type again from these headers, and with none there it
+            // refuses every stylesheet and script file of a page sent with "nosniff" (no ring, no shared look).
             (s.api.soup_message_headers_append)(hs, c(k).as_ptr(), c(v).as_ptr());
         }
         set_headers(resp, hs); // the response takes ownership of the headers
@@ -428,6 +434,9 @@ pub fn run(options: &WindowOptions) {
             response_set_status: sym(&libs, "webkit_uri_scheme_response_set_status"),
             response_set_content_type: sym(&libs, "webkit_uri_scheme_response_set_content_type"),
             response_set_http_headers: sym(&libs, "webkit_uri_scheme_response_set_http_headers"),
+            policies_new: sym(&libs, "webkit_website_policies_new_with_policies"),
+            view_type: sym(&libs, "webkit_web_view_get_type"),
+            object_new: sym(&libs, "g_object_new"),
             set_background_color: sym(&libs, "webkit_web_view_set_background_color"),
             set_prgname: sym(&libs, "g_set_prgname"),
             set_application_name: sym(&libs, "g_set_application_name"),
@@ -458,7 +467,14 @@ pub fn run(options: &WindowOptions) {
         if options.keep_above { if let Some(f) = opt.keep_above { f(window, 1); } }
         if options.undecorated { if let Some(f) = opt.set_decorated { f(window, 0); } }
         if options.fullscreen { if let Some(f) = opt.fullscreen { f(window); } }
-        let view = (api.webkit_web_view_new)();
+        const AUTOPLAY_ALLOW: c_int = 0;
+        let view = match (opt.policies_new, opt.view_type, opt.object_new) {
+            (Some(policies_new), Some(view_type), Some(object_new)) => {
+                let policies = policies_new(c("autoplay").as_ptr(), AUTOPLAY_ALLOW, null_mut::<c_void>());
+                object_new(view_type(), c("website-policies").as_ptr(), policies, null_mut::<c_void>())
+            }
+            _ => (api.webkit_web_view_new)(),
+        };
         if let Some(set_bg) = opt.set_background_color {
             set_bg(view, &[0.067, 0.047, 0.055, 1.0]);
         }
