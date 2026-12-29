@@ -88,6 +88,7 @@ and the permissions each OS prompts for.
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
 | Computer access | yes | yes | yes | no | partly | partly |
+| Apps plugin | yes | yes | yes | no | partly | partly |
 | Tool safety and approvals | yes | yes | yes | no | partly | partly |
 | Remote access password | yes | yes | yes | no | partly | partly |
 | Accounts | yes | yes | yes | no | partly | partly |

@@ -464,6 +464,12 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'apps',
+    what: 'The apps installed on this computer, by name: find, open, type in, click and close.',
+    off: 'off by default: NEUROCLAW_APPS=on, or Settings > Computer access > Apps plugin',
+    files: ['models && skills/core/installed-apps.ts', 'plugins/apps.ts'],
+  },
+  {
     id: 'databases',
     what: 'Tables of rows the person and the AI keep together: the plugin, the agent tool and the Databases page.',
     off: 'plugin registry: /api/plugins (the plugin and the tool); databases-routes in /api/plugin-host (the page)',
