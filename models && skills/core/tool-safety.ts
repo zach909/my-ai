@@ -102,6 +102,7 @@ export const RISKY_TOOLS: readonly RiskyTool[] = [
   { id: "account-info", label: "Account info", why: "Reads details of your accounts.", level: "medium" },
   { id: "runtime-commands", label: "Runtime commands", why: "Loads programs into memory, connects to the network and changes bytes in files.", level: "high" },
   { id: "command-neurons", label: "Command neurons", why: "Lets a neuron of the network run the agent's own commands: files, the shell, the web.", level: "high" },
+  { id: "apps", label: "Apps", why: "Opens apps on your computer, and types and clicks in the ones it opened.", level: "high" },
   // The agent tool loop (interface/workbench/agent-tools.ts): tool servers, and any of its tools without an entry above.
   { id: "agent-tools", label: "Agent tools", why: "Runs tool-server tools and other agent tools that have no entry of their own.", level: "high" },
 ];
@@ -645,13 +646,4 @@ export function setAutoContinue(patch: { enabled?: boolean; maxSteps?: number },
   }
   saveSafety(s, file);
   return s;
-}
-
-/** The shared gate for only the tools `held` names; every other tool passes as if there were no gate. */
-export function gateFor(held: (toolId: string) => boolean, gate: ToolGateLike = sharedToolGate()): Required<ToolGateLike> {
-  const mine = (id: string) => held(normalizeToolId(id));
-  return {
-    check: (id, input, score, acts) => (mine(id) ? gate.check(id, input, score, acts) : { allow: true }),
-    checkAsync: async (id, input, score, acts) => (!mine(id) ? { allow: true } : gate.checkAsync ? gate.checkAsync(id, input, score, acts) : gate.check(id, input, score, acts)),
-  };
 }

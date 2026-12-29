@@ -4,6 +4,7 @@ import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { LIVE_SCREEN_BUTTON_JS, LIVE_SCREEN_CLIENT_JS, SHARE_CLIENT_JS, SHARE_CSS } from './screen-page.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
+import { CODE_BLOCKS_CLIENT_JS } from './code-page.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { netSkillIcon } from './net-skill-icon.js';
 import { ORB_CLIENT_JS, ORB_CSS } from './voice-orb.js';
@@ -12,6 +13,7 @@ import { PEOPLE_CLIENT_JS, PEOPLE_CSS, PEOPLE_HEADER_HTML, PEOPLE_HTML } from '.
 import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js';
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
+import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
 
 export const HTML_TEMPLATE = `<!DOCTYPE html>
@@ -515,6 +517,7 @@ ${ORB_CSS}
 ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
+${CONTEXT_CSS}
 ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
@@ -590,10 +593,12 @@ ${TEAM_MODE_NOTE_HTML}
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
 <script>${LIVE_SCREEN_CLIENT_JS}${SHARE_CLIENT_JS}${LIVE_SCREEN_BUTTON_JS}</script>
+<script>${CONTEXT_CLIENT_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
+<script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
   const input = document.getElementById('input');
@@ -1535,6 +1540,9 @@ ${TEAM_MODE_CLIENT_JS}
       ts.appendChild(zip);
       if (entry) panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this reply', 'commands-view', () => commandsPanel(entry));
 
+      // The code in the reply, to run or to open on the Code page (interface/code-page.ts).
+      if (ncCode.blocks(ncVisuals.plain(text)).length) panelButton(ts, div, 'Run code', 'Run the code in this reply, or open it on the Code page', 'code-blocks', () => ncCode.panel(ncVisuals.plain(current)));
+
       // Orb, next to Zip: the reply's audio file (or the system voice) on a circle that swells with the volume.
       const orb = document.createElement('button');
       orb.className = 'dots-btn orb-btn';
@@ -1566,6 +1574,12 @@ ${TEAM_MODE_CLIENT_JS}
       files.className = 'ncp-files';
       files.textContent = 'Attached: ' + entry.attachments.files.join(', ');
       div.appendChild(files);
+    }
+    if (entry && ncContext.line(entry)) {
+      const added = document.createElement('div');
+      added.className = 'ncp-files';
+      added.textContent = ncContext.line(entry);
+      div.appendChild(added);
     }
     div.appendChild(ts);
     if (entry) ncPeople.dress(div, entry);
@@ -1721,7 +1735,7 @@ ${TEAM_MODE_CLIENT_JS}
   // Files go up now and wait with their message for the next /go.
   function addToChat(msg, typed) {
     if (ncUploads.pending() > 0 && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
-    const from = ncPeople.from(), role = ncPeople.role(), quoted = replyTo, up = ncUploads.take();
+    const from = ncPeople.from(), role = ncPeople.role(), quoted = replyTo, up = ncUploads.take(), added = ncContext.take();
     replyTo = null; showReplying();
     emptyBox(typed);
     addingNow++;
@@ -1732,6 +1746,7 @@ ${TEAM_MODE_CLIENT_JS}
         const at = Date.now();
         const entry = {role, from, content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId()};
         if (attachments) entry.attachments = attachments;
+        if (added.context.length) entry.context = added.context;
         if (quoted) entry.replyTo = quoted;
         if (inFlight) later.add(entry);
         chatHistory.push(entry);
@@ -1757,7 +1772,7 @@ ${TEAM_MODE_CLIENT_JS}
         allRead();
         addThinking(ai.name);
         const lines = chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({
-          id: ncPeople.writer(e).id, name: ncPeople.writer(e).name, attachments: e.attachments,
+          id: ncPeople.writer(e).id, name: ncPeople.writer(e).name, attachments: e.attachments, context: e.context,
           text: (e.replyTo ? '(answering ' + (e.replyTo.who === 'You' ? 'User' : e.replyTo.who) + ': "' + e.replyTo.text + '") ' : '') + ncVisuals.plain(e.content)
         }));
         const res = await fetch('/api/chat/go', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ people: ncPeople.all(), as: ai.id, lines, turn: mine.turn, timeLimitMs: limitMs() || undefined }) });
@@ -1785,7 +1800,10 @@ ${TEAM_MODE_CLIENT_JS}
     if (!visualEvent && ncPeople.readStop(msg)) { stopRun(); return; }
     const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
     const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');
+    const added = visualEvent || again ? {context: 0, tools: 0} : ncContext.pending();
+    if (added.tools && !msg.trim()) { ncChat.toast('Say what the tool should do.'); return; }
     if (hasFiles && !msg.trim()) msg = 'Here is what I attached.';
+    if (added.context && !msg.trim()) msg = 'Read what I added.';
     if (!msg.trim() || (visualEvent && wait)) return;
     const go = visualEvent ? null : ncPeople.readGo(msg);
     if (go) {
@@ -1794,6 +1812,8 @@ ${TEAM_MODE_CLIENT_JS}
       if (inFlight) { goLater.push(go.ais); ncChat.toast('/go is next, after this answer'); } else runGo(go.ais);
       return;
     }
+    if (added.tools && ncPeople.on()) { ncChat.toast('In a chat with several people nothing runs but /go. Remove the tool to send this.'); return; }
+    if (added.tools && ncChats.incognito()) { ncChat.toast('Incognito chats use no tools: a tool keeps a record of what it did.'); return; }
     if (ncPeople.on()) { addToChat(msg, typed); return; }
     if (hasFiles && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
     const at = Date.now();
@@ -1801,7 +1821,14 @@ ${TEAM_MODE_CLIENT_JS}
     if (again) {
       if (again.replyTo) entry.replyTo = again.replyTo;
       if (again.attachments) entry.attachments = again.attachments;
+      if (again.context) entry.context = again.context;
+      if (again.tools) entry.tools = again.tools;
     } else if (replyTo && !visualEvent) { entry.replyTo = replyTo; replyTo = null; showReplying(); }
+    if (added.context || added.tools) {
+      const got = ncContext.take();
+      if (got.context.length) entry.context = got.context;
+      if (got.tools.length) entry.tools = got.tools;
+    }
     // The files leave the tray with their message, so the next message does not carry them too.
     if (hasFiles) { const up = ncUploads.take(); up.catch(() => {}); files.set(entry, up); }
     if (wait) later.add(entry);
@@ -1853,6 +1880,8 @@ ${TEAM_MODE_CLIENT_JS}
           visualEvent,
           turn: mine.turn,
           attachments: userEntry.attachments,
+          context: userEntry.context,
+          tools: userEntry.tools,
           history: chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({role: e.role, content: wireText(e)})),
           incognito: window.ncChats ? ncChats.incognito() : false
         })
@@ -1902,6 +1931,13 @@ ${TEAM_MODE_CLIENT_JS}
     onEvent: (name, data) => sendMessage('▸ ' + name + (data === null ? '' : ' ' + JSON.stringify(data)), {name, data})
   });
   ncUploads.install({ area: document.getElementById('input-area'), before: sendBtn });
+  // @ adds something to read, + picks a tool (interface/chat-context.ts).
+  ncContext.install({
+    input, area: document.getElementById('input-area'), before: sendBtn,
+    chatId: () => { const c = ncChats.current(); return c ? c.id : ''; },
+    send: () => sendMessage(input.value),
+    say: (text) => ncChat.toast(text)
+  });
   // Hide or show the dials and routing boxes. The choice stays in this browser.
   (function () {
     const area = document.getElementById('input-area');

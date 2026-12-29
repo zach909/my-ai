@@ -145,6 +145,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/uploads.test.ts')],
   },
   {
+    id: 'chat-context', title: '@ for context, + for tools', description: 'Typing @ in the message box (or pressing the @ button) lists files, wiki pages, earlier chats and messages to send along; typing + lists the tools, and the ones picked run on that message. Hidden and locked chats, files outside the workspace and key files are never offered or read.',
+    implementation: ['interface/chat-context.ts', 'interface/chat-page.ts', 'interface/route-plugins/chat-context.ts', 'interface/runner-plugins.ts'],
+    routes: ['GET /api/chat/context', 'GET /api/chat/tools'],
+    needs: ENGINE, tests: [n('test/platform/chat-context.test.mjs')],
+  },
+  {
     id: 'auto-route', title: 'Auto route (effort, where to answer, how much network)', description: 'For each message it picks how hard to try, whether to answer on this device or a bigger computer, and how many islands of the network run (parts that are wired to each other and to nothing else, found from the weights as 0/1). Instant answers fast; Optimize prompt tidies the message first.',
     implementation: ['models && skills/core/auto-route.ts', 'models && skills/core/weight-islands.ts', 'models && skills/core/prompt-optimizer.ts', 'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts', 'interface/runner.ts'],
     routes: ['POST /api/chat'],
@@ -295,6 +301,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/database-plugin.test.mjs')],
   },
   {
+    id: 'code-files', title: 'Code', description: 'Write code, keep it and run it: on a page, from chat, or by the AI. It runs in the sandbox, once the owner turns running on. Running needs Linux; the files work everywhere.',
+    implementation: ['interface/workbench/code-files.ts', 'plugins/code.ts', 'interface/workbench/code-tool.ts', 'interface/route-plugins/code.ts', 'interface/code-page.ts'],
+    routes: ['GET /code', 'GET /api/code', 'POST /api/code'],
+    needs: ENGINE, tests: [n('test/platform/code-plugin.test.mjs')],
+  },
+  {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
     implementation: ['plugins/searxng.ts', 'plugins/research.ts'],
     routes: [],
@@ -311,6 +323,12 @@ export const FEATURES: Feature[] = [
     implementation: ['models && skills/core/access-settings.ts', 'models && skills/core/access-manager.ts'],
     routes: ['GET /api/access', 'POST /api/access/switch', 'POST /api/access/capability'],
     needs: [['localEngine']], tests: [v('test/core/access-switches.test.ts'), n('test/platform/settings.test.mjs')],
+  },
+  {
+    id: 'apps', title: 'Apps plugin', description: 'Open the apps installed on a Linux computer by name, and type, click and close in the ones the AI opened. Off by default; every step asks first.',
+    implementation: ['models && skills/core/installed-apps.ts', 'plugins/apps.ts'],
+    routes: [],
+    needs: [['localEngine']], tests: [n('test/platform/apps-plugin.test.mjs')],
   },
   {
     id: 'safety', title: 'Tool safety and approvals', description: 'Ask-first tools, approvals, auto-continue limits.',
@@ -498,6 +516,12 @@ export const FEATURES: Feature[] = [
     implementation: ['plugins/terminal.ts'],
     routes: [],
     needs: [['localEngine']], tests: [v('test/core/tool-neurons.test.ts'), v('test/core/risky-gate-regression.test.ts')],
+  },
+  {
+    id: 'terminal-page', title: 'Terminal page', description: 'A real terminal in the app for the person: several shells at once, with colours and full-screen programs. Off until turned on, only from the computer itself, only for the owner or an admin, and out of the AI\'s reach.',
+    implementation: ['interface/terminal-page.ts', 'interface/terminal-screen.ts', 'interface/terminal-sessions.ts', 'interface/route-plugins/terminal-page.ts'],
+    routes: ['GET /terminal', 'GET /api/terminal', 'POST /api/terminal', 'GET /api/terminal/read'],
+    needs: ENGINE, tests: [n('test/platform/terminal-page.test.mjs')],
   },
   {
     id: 'workspaces', title: 'Virtual workspaces', description: 'Named, in-app workspaces that group chat threads so a person running several conversations at once can switch between named contexts -- a software grouping inside the shared interface, not OS-level virtual desktop switching, which no platform exposes to this app.',

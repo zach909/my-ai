@@ -6,6 +6,7 @@
  * same effects, so with every plugin on a reply is exactly what it was:
  *
  *   runner.listen          10  the message goes into the continuous loop's queue
+ *   runner.picked-tools    15  the tools the person picked with + run, and answer (or the model is told to use them)
  *   runner.search-database 16  Neurons set low: the wiki, the person's notes and earlier replies, by search (may answer)
  *   runner.thorns          20  THORNS reads the intent
  *   runner.tool-plugins    30  an active tool plugin may take the message (answers "[Plugin] ...")
@@ -35,6 +36,8 @@ import type { Speaker } from "../models && skills/core/neuro-lang.js";
 import { chooserEnabled, routeMessage, type Route } from "../models && skills/core/engine-router.js";
 import { answerWithAppPlugin, editWithAppPlugins } from "./workbench/app-plugins.js";
 import { agentToolsOn, contextFor } from "./workbench/agent-executor.js";
+import { pickedToolsNote } from "./chat-context.js";
+import { MAX_REQUEST_CHARS, loadSafety, needsApproval, sharedToolGate } from "../models && skills/core/tool-safety.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { commandLoopsOn } from "../models && skills/core/command-loop.js";
 import { aiSkillOn } from "../models && skills/core/ai-skill-switch.js";
@@ -85,7 +88,9 @@ export interface RunnerTurnState {
   effort?: number | null;
   questions?: number | null;
   autoCall?: { request: AutoRouteRequest; onPlan?: (s: RouteSummary) => void; context?: AutoRouteContext } | null;
-  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; split?: SplitWish | null; onSplit?: (r: SplitResult) => void };
+  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; split?: SplitWish | null; onSplit?: (r: SplitResult) => void; tools?: string[]; withContext?: boolean };
+  /** What each tool picked with + gave back (runner.picked-tools). */
+  toolRuns?: Array<{ plugin: string; ok: boolean; text: string }>;
   /** What goes to the brain; auto routing may rewrite it. */
   sendPrompt: string;
   sendEffort?: number | null;
@@ -141,12 +146,44 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       run(turn) { host.injectInput(turn.state.request, "user"); },
     },
     {
+      id: "runner.picked-tools", name: "Picked tools", order: 15, required: true,
+      description: "Tools the person picked with + in the message box: they run on the message and answer it. With the agent tool harness on, the model is told to use them instead.",
+      async run(turn) {
+        const s = turn.state, picked = s.opts?.tools ?? [];
+        if (!picked.length) return;
+        if (agentToolsOn() && openBrain().ready) { s.sendPrompt += pickedToolsNote(picked); return; }
+        const runs: NonNullable<RunnerTurnState["toolRuns"]> = [], lines: string[] = [];
+        for (const id of picked) {
+          const plugin = id.slice(id.indexOf(":") + 1);
+          const name = host.pluginRegistry.getPlugin(plugin)?.name ?? plugin;
+          // A risky tool waits for a yes. The gate is named here because the web chat's registry has none of its own.
+          // An approval keeps only the start of a request and runs that, so a longer one is refused, never run cut short.
+          const tooLong = id.startsWith("plugin:") && s.request.length > MAX_REQUEST_CHARS && needsApproval(plugin, loadSafety());
+          const r = tooLong
+            ? { status: "refused", text: `Not run: this tool asks for your permission first, and a request that waits for it can be at most ${MAX_REQUEST_CHARS} characters, with what was added by @ counted in. Make it shorter or leave the @ things out.` }
+            : id.startsWith("plugin:")
+            ? await host.pluginRegistry.runTool(plugin, s.request, sharedToolGate())
+            : { status: "unavailable", text: "This tool is used by the open model, which is not ready now." };
+          const nothing = r.status === "ran" && r.text.trim() === s.request.trim();
+          const text = nothing ? "That tool had nothing to do for this request." : r.text;
+          const ok = r.status === "ran" && !nothing;
+          runs.push({ plugin, ok, text });
+          lines.push(`[${name}] ${text}`);
+          sharedBunCommands().record({ plugin, command: "message", input: s.prompt, output: text, ok });
+          sharedToolZip().record({ plugin, tool: "message", input: s.prompt, response: text, ok });
+        }
+        s.toolRuns = runs;
+        s.remember = false;
+        turn.answer = lines.join("\n\n");
+      },
+    },
+    {
       id: "runner.search-database", name: "Search database", order: 16,
       description: "Neurons under 50: answers at once from the wiki, the person's notes and earlier replies when search is sure; else the AI answers.",
       run(turn) {
         const s = turn.state;
         // A workbench turn (parts) or one for several agents is work to do, not something to look up.
-        if (!searchDatabaseApplies(s.neurons) || s.parts || forAgents(s)) return;
+        if (!searchDatabaseApplies(s.neurons) || s.parts || forAgents(s) || s.opts?.tools?.length || s.opts?.withContext) return;
         const turns = [...(s.memoryContext ?? [])];
         if (turns[turns.length - 1] === `user: ${s.request}`) turns.pop(); // the page sends the message itself along too
         try {

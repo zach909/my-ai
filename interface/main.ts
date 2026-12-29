@@ -6,6 +6,7 @@ import { NeuroPipeline } from "../models && skills/core/pipeline.js";
 import { PluginRegistry } from "../plugin_manager/registry.js";
 import type { SkillDefinition } from "../plugin_manager/types.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
+import { HOLD_SCORE, sharedToolGate } from "../models && skills/core/tool-safety.js";
 import type { CallHistoryPlugin } from "../plugins/call-history.js";
 import type { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { SystemAccess } from "./system-access.js";
@@ -17,7 +18,6 @@ import { WebServer } from "./web-server.js";
 import { splitWish } from "../models && skills/core/split-chat.js";
 import { modeWish } from "../models && skills/core/team-modes.js";
 import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
-import { gateFor } from "../models && skills/core/tool-safety.js";
 import { aiHandsOn } from "../models && skills/core/ai-hands.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 
@@ -89,6 +89,15 @@ async function registerRealPlugins(pluginRegistry: PluginRegistry): Promise<void
     }
   }
 
+  // This registry has no approval gate of its own, so chat would reach risky tools without asking. What the apps plugin does
+  // to an app asks first, and so do the AI's own mouse and keyboard once they are switched on. Every other plugin is let
+  // through here exactly as before. One gate for both: setGate() replaces the one before it.
+  const asks = (id: string) => id === "apps" || (id === "multi-input" && aiHandsOn());
+  pluginRegistry.setGate({
+    check: (id, input, _score, acts) => (asks(id) ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+    checkAsync: async (id, input, _score, acts) => (asks(id) ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+  });
+
   // call-history reads from phone-calls' log rather than keeping its own
   // separate copy; wire that dependency once both plugins exist.
   const callHistoryInstance = pluginRegistry.getPluginInstance("call-history") as CallHistoryPlugin | undefined;
@@ -119,8 +128,6 @@ export async function buildCore() {
   // and status counts have something to show before real registration runs.
   await pluginRegistry.bootstrap();
   await registerRealPlugins(pluginRegistry);
-  // This registry has no gate of its own, so chat reaches risky tools without asking. The AI's own mouse and keyboard ask here once they are switched on.
-  pluginRegistry.setGate(gateFor(id => id === "multi-input" && aiHandsOn()));
   const systemAccess = new SystemAccess({ multiDesktop: true, multiMouse: true, multiKeyboard: true });
   // Detects live capabilities and (if scripts/install.sh has run) loads this
   // machine's storage/OS/BIOS/driver profile for personalization -- see

@@ -411,18 +411,20 @@ export class PluginRegistry {
    * tool is held for a person and nothing here is a way around it. The caller named the tool, so the call is
    * "pointed at" it and gets the full hold score.
    *
+   * `gate`: for a caller whose registry may have none (the web chat's), the gate to ask instead of this registry's own.
+   *
    * held: waiting for a person (or decided by the judge agent; the text says which). refused: stopped outright
    * (no agent, sandbox, not the owner). declined: the tool had nothing to do for that request.
    */
-  async runTool(pluginId: string, input: string): Promise<{ status: "ran" | "held" | "refused" | "declined" | "unavailable"; text: string }> {
+  async runTool(pluginId: string, input: string, gate: PluginRegistry["gate"] = this.gate): Promise<{ status: "ran" | "held" | "refused" | "declined" | "unavailable"; text: string }> {
     const plugin = this.activePlugins.has(pluginId) ? this.plugins.get(pluginId) : undefined;
     if (!plugin) return { status: "unavailable", text: `${pluginId} is not switched on on this computer.` };
     let acts: boolean | undefined;
     try { acts = (plugin as { wouldAct?(m: unknown): boolean }).wouldAct?.(input); } catch { acts = true; }  // fail closed, as dispatch() does
     const HOLD = 4;
-    const verdict = this.gate?.checkAsync
-      ? await this.gate.checkAsync(pluginId, input, HOLD, acts)
-      : this.gate?.check(pluginId, input, HOLD, acts);
+    const verdict = gate?.checkAsync
+      ? await gate.checkAsync(pluginId, input, HOLD, acts)
+      : gate?.check(pluginId, input, HOLD, acts);
     if (verdict && verdict.allow === false) {
       this.lastHandledBy = null;
       const v = verdict as { message: string; approvalId?: string };

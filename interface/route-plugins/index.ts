@@ -38,13 +38,16 @@ import { harnessTuningRoutes } from './harness-tuning.js';
 import { uploadsRoutes } from './uploads.js';
 import { chatHistoryRoutes } from './chat-history.js';
 import { chatPeopleRoutes } from './chat-people.js';
+import { chatContextRoutes } from './chat-context.js';
 import { thornsRoutes } from './thorns.js';
 import { neuronsRoutes } from './neurons.js';
 import { terminalsRoutes } from './terminals.js';
+import { terminalPageRoutes } from './terminal-page.js';
 import { pluginListsRoutes } from './plugin-lists.js';
 import { wikiRoutes } from './wiki.js';
 import { realityRoutes } from './reality.js';
 import { databasesRoutes } from './databases.js';
+import { codeRoutes } from './code.js';
 import { sharedChatRoutes } from './shared-chat.js';
 import { skillUploadsRoutes } from './skill-uploads.js';
 import { phoneSyncRoutes } from './phone-sync.js';
@@ -93,6 +96,7 @@ export const routePlugins: ServerPlugin[] = [
   hiveAgentsRoutes,
   selfImprovementRoutes,
   healthRoutes,
+  chatContextRoutes,
   chatPeopleRoutes,
   chatRoutes,
   autonomyRoutes,
@@ -107,10 +111,12 @@ export const routePlugins: ServerPlugin[] = [
   thornsRoutes,
   neuronsRoutes,
   terminalsRoutes,
+  terminalPageRoutes,
   pluginListsRoutes,
   wikiRoutes,
   realityRoutes,
   databasesRoutes,
+  codeRoutes,
   sharedChatRoutes,
   skillUploadsRoutes,
   phoneSyncRoutes,

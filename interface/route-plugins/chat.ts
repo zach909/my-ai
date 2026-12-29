@@ -4,6 +4,7 @@ import { activityEnd, activityStart, clip, profileWithMemory } from '../server-k
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
 import { buildAttachmentNote, isBatchId } from '../uploads.js';
+import { buildContextNote, parsePickedTools } from '../chat-context.js';
 import { buildResponseBundle, bundleEntries, reviewStep } from '../response-bundle.js';
 import { dataDir, isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { hasChatActions, ideasFor } from '../workbench/chat-tools.js';
@@ -90,6 +91,10 @@ export const chatRoutes: ServerPlugin = {
           if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
             message += buildAttachmentNote(dataDir(), body.attachments.batch, body.attachments.files);
           }
+          // What was picked with @ is read now, from the names the page sent; tools picked with + run on this message.
+          const contextNote = typeof message === 'string' && message && !visualEvent ? buildContextNote((body as { context?: unknown } | null)?.context, { chats: server.chatHistory }) : '';
+          if (contextNote) message += contextNote;
+          const tools = visualEvent ? [] : parsePickedTools((body as { tools?: unknown } | null)?.tools);
           if (!message || typeof message !== 'string') {
             server.sendJson(res, { error: 'Missing message field' }, 400);
             return true;
@@ -104,6 +109,10 @@ export const chatRoutes: ServerPlugin = {
           // from the open model alone (runner.generateIncognito): no mesh, no learning, no memory, no tools, no
           // activity log, no next-message guess, nothing written. Attachments are refused because uploading writes them.
           if ((body as { incognito?: unknown } | null)?.incognito === true) {
+            if (tools.length) {
+              server.sendJson(res, { error: 'Incognito chats use no tools: a tool keeps a record of what it did.' }, 400);
+              return true;
+            }
             if (body?.attachments || visualEvent) {
               server.sendJson(res, { error: 'Incognito chats take plain messages only: attaching a file or a panel event would write it to disk.' }, 400);
               return true;
@@ -156,7 +165,7 @@ export const chatRoutes: ServerPlugin = {
             // "learn how to X", or a task it already learned (task-skill.ts): research, report and install, or answer with
             // the method that held up. Anything else goes to the runner as before.
             let taskTurn: { text: string } | null = null;
-            if (typeof message === 'string') {
+            if (typeof message === 'string' && !tools.length) {
               try {
                 const { getNeuroclawSystem } = await import('../../src/index.js');
                 taskTurn = await turn.run(() => runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message)));
@@ -165,7 +174,7 @@ export const chatRoutes: ServerPlugin = {
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             // Stopped with /stop: what it wrote so far, which may be nothing.

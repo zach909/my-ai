@@ -148,7 +148,7 @@ export const CATALOGUE = [
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
       'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
-      'interface/uploads.ts', 'interface/response-audio.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts',
+      'interface/uploads.ts', 'interface/chat-context.ts', 'interface/response-audio.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts',
       'interface/response-edits.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts',
       'interface/index.html', 'interface/static/*',
     ],
@@ -465,6 +465,20 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'apps',
+    what: 'The apps installed on this computer, by name: find, open, type in, click and close.',
+    off: 'off by default: NEUROCLAW_APPS=on, or Settings > Computer access > Apps plugin',
+    files: ['models && skills/core/installed-apps.ts', 'plugins/apps.ts'],
+  },
+  {
+    id: 'code',
+    what: 'Code files the person and the AI keep together and run in the sandbox: the plugin, the agent tool and the Code page.',
+    off: 'plugin registry: /api/plugins (the plugin and the tool); code-routes in /api/plugin-host (the page); running: the switch on the page',
+    files: [
+      'interface/workbench/code-files.ts', 'plugins/code.ts', 'interface/workbench/code-tool.ts', 'interface/code-page.ts',
+    ],
+  },
+  {
     id: 'databases',
     what: 'Tables of rows the person and the AI keep together: the plugin, the agent tool and the Databases page.',
     off: 'plugin registry: /api/plugins (the plugin and the tool); databases-routes in /api/plugin-host (the page)',
@@ -472,6 +486,12 @@ export const CATALOGUE = [
       'models && skills/core/databases.ts', 'plugins/database.ts', 'interface/workbench/database-tool.ts',
       'interface/database-page.ts',
     ],
+  },
+  {
+    id: 'terminal-page',
+    what: 'The Terminal page: shells on this computer for the person, not the AI.',
+    off: 'off until turned on on /terminal; terminal-page-routes in /api/plugin-host (the page)',
+    files: ['interface/terminal-page.ts', 'interface/terminal-screen.ts', 'interface/terminal-sessions.ts'],
   },
   {
     id: 'ai-store',
