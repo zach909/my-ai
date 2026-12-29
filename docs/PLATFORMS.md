@@ -51,6 +51,7 @@ and the permissions each OS prompts for.
 | TypeScript automations | yes | yes | yes | yes | yes | yes |
 | Forever guesser for commands | yes | yes | yes | yes | yes | yes |
 | Runtime and file commands | yes | yes | yes | yes | yes | yes |
+| Code tools for the AI | yes | yes | yes | yes | yes | yes |
 | Command loops with a seed | yes | yes | yes | yes | yes | yes |
 | Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
