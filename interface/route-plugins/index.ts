@@ -49,6 +49,7 @@ import { wikiRoutes } from './wiki.js';
 import { realityRoutes } from './reality.js';
 import { databasesRoutes } from './databases.js';
 import { codeRoutes } from './code.js';
+import { binaryRoutes } from './binary.js';
 import { sharedChatRoutes } from './shared-chat.js';
 import { skillUploadsRoutes } from './skill-uploads.js';
 import { phoneSyncRoutes } from './phone-sync.js';
@@ -64,6 +65,8 @@ import { thinkingRoutes } from './thinking.js';
 import { zipLoopRoutes } from './zip-loop.js';
 import { aiMadeRoutes } from './ai-made.js';
 import { dashboardRoutes } from './dashboard.js';
+import { popupRoutes } from './popup.js';
+import { voicesRoutes } from './voices.js';
 import { screenRoutes } from './screen.js';
 import { pagePlugins } from './pages.js';
 import type { ServerPlugin } from '../server-plugins.js';
@@ -119,6 +122,7 @@ export const routePlugins: ServerPlugin[] = [
   realityRoutes,
   databasesRoutes,
   codeRoutes,
+  binaryRoutes,
   sharedChatRoutes,
   skillUploadsRoutes,
   phoneSyncRoutes,
@@ -136,4 +140,6 @@ export const routePlugins: ServerPlugin[] = [
   screenRoutes,
   ...pagePlugins,
   dashboardRoutes,
+  popupRoutes,
+  voicesRoutes,
 ];
