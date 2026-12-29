@@ -61,3 +61,7 @@ html.nc-ambient-off { background: var(--nc-bg) !important; }
 /* Phones and small windows: nothing may be wider than the screen, and tap targets stay comfortable. */
 html, body { max-width: 100%; }
 @media (max-width: 640px) { .nc-btn, .nc-input { min-height: 44px; } }
+/* iPhone and iPad only (nothing else knows this property): a box with smaller letters makes the whole page zoom in when tapped, and it stays zoomed. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select { font-size: max(16px, 1em) !important; }
+}

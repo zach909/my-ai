@@ -347,7 +347,7 @@ code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 <section class="downloads" aria-label="Downloads">
 ${dlHtml}
 </section>
-<p class="dim" style="text-align:center;margin-top:14px">Every button points at a file that exists today. Desktop installers and the Chrome extension are not published yet, and iPhone and iPad are not available.</p>
+<p class="dim" style="text-align:center;margin-top:14px">Every button points at a file that exists today. Desktop installers and the Chrome extension are not published yet, and there is no App Store app for iPhone and iPad (the web app is in docs/IPHONE.md).</p>
 
 <h2>What it does</h2>
 <section class="features">
