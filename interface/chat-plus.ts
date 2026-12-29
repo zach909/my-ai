@@ -14,13 +14,25 @@ export const plusHtml = (dials: string, boxes: string): string => `<button type=
     <div class="plus-group" id="plus-boxes">${boxes}</div>
   </div>`;
 
-/** Runs in the page, once the other controls are in place: ncPlus.install({ area, input, pickTools }). */
+/** Runs in the page, once the other controls are in place: ncPlus.install({ area, before, pickTools }). */
 export const PLUS_CLIENT_JS = `
 var ncPlus = (function () {
   function $(id) { return document.getElementById(id); }
   function install(o) {
     var btn = $('plus-btn'), panel = $('plus-panel'), tools = $('plus-tools');
     ['upload-wrap', 'nc-visual-btn', 'nc-skills-open'].forEach(function (id) { var e = $(id); if (e) tools.appendChild(e); });
+    // Sharing the screen or a device (screen-page.ts): off, the button is a tool like the others. While something is
+    // shared it stands in the message row, so that it is always in sight and one press ends it.
+    ['share-screen-btn', 'share-devices-btn'].forEach(function (id) {
+      var e = $(id);
+      if (!e) return;
+      function put() {
+        var live = e.getAttribute('aria-pressed') === 'true', home = live ? o.area : tools;
+        if (e.parentNode !== home) home.insertBefore(e, live ? o.before : null);
+      }
+      put();
+      new MutationObserver(put).observe(e, { attributes: true, attributeFilter: ['aria-pressed'] });
+    });
     function show(on, back) {
       if (on) { panel.hidden = false; panel.style.maxHeight = Math.max(160, o.area.getBoundingClientRect().top - 20) + 'px'; }
       else panel.hidden = true;
@@ -78,7 +90,7 @@ export const PLUS_CSS = `
   .plus-group { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .plus-group + .plus-group { border-top: 1px solid var(--border); padding-top: 16px; }
   #plus-tools { gap: 8px; }
-  #plus-tools > button, #plus-tools .upload-btn { min-height: 44px; padding: 10px 16px; font-size: 13px; }
+  #plus-tools > button:not([hidden]), #plus-tools .upload-btn { min-height: 44px; padding: 10px 16px; font-size: 13px; }
   #plus-dials > label { width: 100%; }
   #plus-dials > label > .nc-dim { width: 84px; flex: 0 0 auto; }
   #plus-dials input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; }

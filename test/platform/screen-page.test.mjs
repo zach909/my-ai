@@ -49,11 +49,13 @@ test('the button shares the screen, and stops', { skip: noScreen }, async () => 
   await until(() => pg.eval(`!document.getElementById('share-screen-btn').hidden`), 'the button is there');
   await pg.eval(`document.getElementById('share-screen-btn').click()`);
   await until(() => pg.eval(`document.getElementById('share-screen-btn').textContent === 'Stop sharing'`), 'it is sharing');
+  assert.equal(await pg.eval(`document.getElementById('share-screen-btn').offsetWidth > 0 && document.getElementById('plus-panel').hidden`), true, 'while it shares, the button to stop is in sight');
   await until(async () => (await (await fetch(on.url + '/api/live-screen')).json()).aiGets.includes('My shopping list'), 'the AI would be told what is open');
   const pic = await fetch(on.url + '/api/live-screen/picture');
   assert.equal(pic.headers.get('content-type'), 'image/png');
   await pg.eval(`document.getElementById('share-screen-btn').click()`);
   await until(() => pg.eval(`document.getElementById('share-screen-btn').textContent === 'Share screen'`), 'it stopped');
+  await until(() => pg.eval(`!!document.getElementById('share-screen-btn').closest('#plus-tools')`), 'it is a tool behind + again');
   assert.equal((await fetch(on.url + '/api/live-screen/picture')).status, 404);
   assert.equal((await post(on, '/api/live-screen/frame', { picture: '/9j/AAAAAAAA' })).status, 409);
 });

@@ -63,7 +63,7 @@ test('at an iPhone\'s size, from another address over http: log in, land on the 
     await pg.eval(`(() => { const set = (id, v) => { document.getElementById(id).value = v; }; set('setupCode', ${JSON.stringify(code)}); set('password', 'a long password'); set('confirm', 'a long password'); document.getElementById('go').click(); })()`);
     await pg.waitFor('location.pathname === "/" && document.readyState === "complete" && !!document.getElementById("input")', 15_000);
     assert.match(await pg.eval('document.querySelector("meta[name=viewport]").content'), /viewport-fit=cover/);
-    assert.equal(await pg.eval('document.getElementById("input-area").classList.contains("compact")'), true, 'on a phone the options start hidden');
+    assert.equal(await pg.eval('document.getElementById("plus-panel").hidden && document.getElementById("route-auto").offsetWidth === 0'), true, 'on a phone the options start hidden');
     assert.equal(await pg.eval('isSecureContext'), false, 'this really is the plain http case');
     assert.equal(await pg.eval('typeof navigator.clipboard.writeText'), 'function');
     const inset = await pg.eval(`[...document.styleSheets].flatMap((s) => [...s.cssRules]).some((r) => r.selectorText === '#input-area' && /safe-area-inset-bottom/.test(r.cssText))`);
