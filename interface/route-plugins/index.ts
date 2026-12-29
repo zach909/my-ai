@@ -42,6 +42,7 @@ import { chatContextRoutes } from './chat-context.js';
 import { thornsRoutes } from './thorns.js';
 import { neuronsRoutes } from './neurons.js';
 import { terminalsRoutes } from './terminals.js';
+import { terminalPageRoutes } from './terminal-page.js';
 import { pluginListsRoutes } from './plugin-lists.js';
 import { wikiRoutes } from './wiki.js';
 import { realityRoutes } from './reality.js';
@@ -109,6 +110,7 @@ export const routePlugins: ServerPlugin[] = [
   thornsRoutes,
   neuronsRoutes,
   terminalsRoutes,
+  terminalPageRoutes,
   pluginListsRoutes,
   wikiRoutes,
   realityRoutes,

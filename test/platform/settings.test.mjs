@@ -27,6 +27,7 @@ test('defaults are sensible and every field in the schema has a consumer in the 
     'sources.focus': ['interface/chat-page.ts', 'settings.sources.focus'],
     'updates.automatic': ['scripts/self-update.mjs', 'updates?.automatic'],
     'updates.channel': ['interface/platform/routes.ts', 'updates.channel'],
+    'terminal.on': ['interface/route-plugins/terminal-page.ts', 'terminal.on'],
     'updates.checkAutomatically': ['interface/platform/settings-page.ts', 'checkAutomatically'],
     'updates.manifestUrl': ['interface/platform/routes.ts', 'updates.manifestUrl'],
     'model.brain': ['models && skills/core/open-model/open-brain.ts', 'model?.brain'],

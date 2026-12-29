@@ -500,6 +500,12 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [v('test/core/tool-neurons.test.ts'), v('test/core/risky-gate-regression.test.ts')],
   },
   {
+    id: 'terminal-page', title: 'Terminal page', description: 'A real terminal in the app for the person: several shells at once, with colours and full-screen programs. Off until turned on, only from the computer itself, only for the owner or an admin, and out of the AI\'s reach.',
+    implementation: ['interface/terminal-page.ts', 'interface/terminal-screen.ts', 'interface/terminal-sessions.ts', 'interface/route-plugins/terminal-page.ts'],
+    routes: ['GET /terminal', 'GET /api/terminal', 'POST /api/terminal', 'GET /api/terminal/read'],
+    needs: ENGINE, tests: [n('test/platform/terminal-page.test.mjs')],
+  },
+  {
     id: 'workspaces', title: 'Virtual workspaces', description: 'Named, in-app workspaces that group chat threads so a person running several conversations at once can switch between named contexts -- a software grouping inside the shared interface, not OS-level virtual desktop switching, which no platform exposes to this app.',
     implementation: ['models && skills/core/workspace-store.ts'],
     routes: ['GET /api/workspaces', 'POST /api/workspaces', 'POST /api/workspaces/:id/rename', 'POST /api/workspaces/:id/activate', 'POST /api/workspaces/:id/threads', 'DELETE /api/workspaces/:id'],
