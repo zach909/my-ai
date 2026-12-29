@@ -127,6 +127,18 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/sandbox-self-learn.test.mjs')],
   },
   {
+    id: 'popup-voice', title: 'Popup search actions, database and voice net skill', description: 'The Ctrl+Alt+Space popup lists actions as you type: your own answers, NeuroClaw pages, installed apps, and searches of your chats, the wiki and the web. The database holds questions and answers you write and edit on /popup-database; it answers without the AI, only in the popup and when the Neurons dial is low. A small neural net learns your phrases ("hey assistant", "AI", "agent" or any other) from at least 3 recordings each and opens the popup when it hears one; taught phrases also type their words into the box, send it, or run actions while the popup is open. It writes only words it was taught. Off until turned on; no recordings are kept.',
+    implementation: ['models && skills/core/popup-database.ts', 'models && skills/core/voice-net.ts', 'interface/voice-skill.ts', 'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts', 'interface/pill-page.ts', 'interface/route-plugins/popup.ts', 'interface/runner-plugins.ts', 'scripts/desktop-launcher.mjs'],
+    routes: ['GET /popup-database', 'GET /api/popup/search', 'POST /api/popup/run', 'GET /api/popup/database', 'POST /api/popup/database', 'DELETE /api/popup/database', 'GET /api/voice-skill', 'POST /api/voice-skill'],
+    needs: ENGINE, tests: [n('test/platform/popup-voice.test.mjs')],
+  },
+  {
+    id: 'voices', title: 'Text to voice net skill with a lot of voices', description: 'Reads text aloud in 46 built-in voices, any numbered voice, or voices you make with sliders on /voices. A small neural net learned how English spelling sounds; the voices are our own throat and mouth model, made on this computer with no recordings of anyone. It sounds like a machine and speaks English only. The chosen voice makes the sound file in a reply\'s zip and the voice orb, "say ..." in the Ctrl+Alt+Space popup says the words out loud, and two switches (off until turned on) read every reply aloud in the chat and in the popup.',
+    implementation: ['models && skills/core/voice-box.ts', 'models && skills/core/reading-net.ts', 'models && skills/core/reading-words.ts', 'interface/voices.ts', 'interface/voices-page.ts', 'interface/route-plugins/voices.ts', 'interface/response-audio.ts', 'interface/popup-actions.ts', 'interface/pill-page.ts', 'interface/chat-page.ts', 'native/host/gtk.rs'],
+    routes: ['GET /voices', 'GET /api/voices', 'POST /api/voices', 'POST /api/voices/say'],
+    needs: ENGINE, tests: [n('test/platform/voices.test.mjs'), v('test/core/response-audio.test.ts')],
+  },
+  {
     id: 'chat-kit', title: 'Text chat basics', description: 'An emoji button and picker (also in the Ctrl+Alt+Space popup), reactions, reply with a quote, copy, edit and delete your own messages, dates between days, a thinking icon while it replies (the ring turning round a glowing sphere; also in the top bar icon, and one per Bun command in the terminal), read receipts, search, clickable links, a draft kept across reloads and pasting a picture to attach it.',
     implementation: ['interface/chat-kit.ts', 'interface/web-server.ts', 'interface/pill-page.ts', 'interface/thinking-icon.ts', 'interface/command-icons.ts', 'models && skills/core/shell-icons.ts', 'scripts/think-icon.mjs', 'scripts/think-icon-worker.mjs'],
     routes: [],
@@ -299,6 +311,12 @@ export const FEATURES: Feature[] = [
     implementation: ['atlas/reality.py', 'models && skills/core/reality.ts', 'plugins/reality.ts', 'interface/route-plugins/reality.ts', 'interface/reality-page.ts'],
     routes: ['GET /reality', 'GET /api/reality', 'GET /api/reality/places', 'POST /api/reality/run', 'POST /api/reality/share'],
     needs: ENGINE, tests: [n('test/platform/reality.test.mjs')],
+  },
+  {
+    id: 'user-tools', title: 'The AI uses the app', description: 'The AI can do what you can do on NeuroClaw\'s own pages: find a chat, file a note, start a project, install from the Store. It looks freely and asks you before each change. Off until you switch the agent tools on.',
+    implementation: ['interface/workbench/user-actions.ts', 'interface/workbench/user-tools.ts', 'interface/captured-response.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/user-tools.test.mjs')],
   },
   {
     id: 'databases', title: 'Databases', description: 'Tables of your own data that you and the AI both read and change: from chat, with SQL, or on a page, with CSV in and out and undo.',

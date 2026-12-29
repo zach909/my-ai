@@ -66,7 +66,7 @@ export const chatRoutes: ServerPlugin = {
         let turn = beginTurn(null); // the person can stop it with /stop (POST /api/chat/stop)
         try {
           const body = await server.parseBody(req) as
-            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; mode?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
           turn = beginTurn((body as { turn?: unknown } | null)?.turn);
           // A visual panel on the page reports something: the turn is built here from the validated event, not
           // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
@@ -174,7 +174,7 @@ export const chatRoutes: ServerPlugin = {
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             // Stopped with /stop: what it wrote so far, which may be nothing.

@@ -65,6 +65,8 @@ import { thinkingRoutes } from './thinking.js';
 import { zipLoopRoutes } from './zip-loop.js';
 import { aiMadeRoutes } from './ai-made.js';
 import { dashboardRoutes } from './dashboard.js';
+import { popupRoutes } from './popup.js';
+import { voicesRoutes } from './voices.js';
 import { screenRoutes } from './screen.js';
 import { pagePlugins } from './pages.js';
 import type { ServerPlugin } from '../server-plugins.js';
@@ -138,4 +140,6 @@ export const routePlugins: ServerPlugin[] = [
   screenRoutes,
   ...pagePlugins,
   dashboardRoutes,
+  popupRoutes,
+  voicesRoutes,
 ];
