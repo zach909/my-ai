@@ -106,7 +106,7 @@ export const HARNESS_CSS = `
 `;
 
 /** Goes in the header, before the status text. */
-export const HARNESS_HEADER_HTML = `<button type="button" id="nc-skills-open" class="nc-pill" aria-haspopup="dialog" aria-controls="nc-skills-drawer" aria-expanded="false" title="Show more skills">＋</button><span id="nc-seasonal-skills" aria-label="Skills for today"></span><button type="button" id="nc-dot" hidden aria-haspopup="dialog" aria-controls="nc-auto-panel" aria-label="What the AI did by itself (Ctrl+Alt+L)" title="What the AI did by itself (Ctrl+Alt+L)"></button>`;
+export const HARNESS_HEADER_HTML = `<button type="button" id="nc-skills-open" class="nc-pill" aria-haspopup="dialog" aria-controls="nc-skills-drawer" aria-expanded="false" title="Prompting skills">Skills</button><span id="nc-seasonal-skills" aria-label="Skills for today"></span><button type="button" id="nc-dot" hidden aria-haspopup="dialog" aria-controls="nc-auto-panel" aria-label="What the AI did by itself (Ctrl+Alt+L)" title="What the AI did by itself (Ctrl+Alt+L)"></button>`;
 
 /** Goes between the chat and the message box. */
 export const HARNESS_BAR_HTML = `

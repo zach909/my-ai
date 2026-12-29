@@ -183,7 +183,7 @@ test('ordinary text with @ or + is left alone, and Escape closes the list', { sk
   } finally { await pg.close(); }
 });
 
-test('on a phone the @ and + buttons open the lists and a tap picks', { skip, timeout: 60_000 }, async () => {
+test('on a phone the @ button and Tools behind + open the lists and a tap picks', { skip, timeout: 60_000 }, async () => {
   const { pg, chips, value, listed } = await open({ width: 390, height: 800, mobile: true });
   try {
     await pg.click('#nc-ctx-buttons button:nth-child(1)');
@@ -194,7 +194,8 @@ test('on a phone the @ and + buttons open the lists and a tap picks', { skip, ti
     await pg.click('#nc-ctx-0');
     assert.equal((await chips()).length, 1);
     assert.equal(await value(), '');
-    await pg.click('#nc-ctx-buttons button:nth-child(2)');
+    await pg.click('#plus-btn');
+    await pg.click('#plus-pick');
     await listed();
     await pg.click('#nc-ctx-0');
     assert.equal((await chips()).length, 2);
