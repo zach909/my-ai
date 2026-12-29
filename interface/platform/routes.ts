@@ -10,7 +10,7 @@
  *   POST /api/ai-os           {enabled: boolean}  turn it on or off (admin, from the computer itself)
  *   GET  /api/ai-os/apps      the KOS apps, which version of the system this computer is set to, and which apps it lets open
  *   POST /api/ai-os/apps      {action: open|install|remove|edition, ...}  open an app by address, or manage them (admin, this computer)
- *   GET  /manifest.webmanifest, /sw.js, /app-icon-192.png, /app-icon-512.png   the installable app
+ *   GET  /manifest.webmanifest, /sw.js, /app-icon-192.png, /app-icon-512.png, /apple-touch-icon.png   the installable app
  *
  * Everything but the install files sits behind the server's normal gate.
  * Writing settings additionally needs the owner or an admin; a regular user may
@@ -41,7 +41,7 @@ export interface PlatformRouteContext {
   fromThisMachine(): boolean;
 }
 
-const ROUTES = new Set(['/api/app-info', '/api/app-settings', '/api/app-update', '/api/ai-os', '/api/ai-os/layer', '/api/ai-os/apps', '/manifest.webmanifest', '/sw.js', '/app-icon-192.png', '/app-icon-512.png']);
+const ROUTES = new Set(['/api/app-info', '/api/app-settings', '/api/app-update', '/api/ai-os', '/api/ai-os/layer', '/api/ai-os/apps', '/manifest.webmanifest', '/sw.js', '/app-icon-192.png', '/app-icon-512.png', '/apple-touch-icon.png']);
 export const isPlatformRoute = (pathname: string): boolean => ROUTES.has(pathname);
 
 let updateCache: { key: string; at: number; status: UpdateStatus } | null = null;
@@ -92,6 +92,13 @@ export async function handlePlatformRoutes(ctx: PlatformRouteContext): Promise<b
       case '/app-icon-192.png':
       case '/app-icon-512.png': {
         const png = renderIconPng(pathname.includes('192') ? 192 : 512, /[?&]maskable=1(&|$)/.test(req.url ?? ''));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length, 'Cache-Control': 'public, max-age=86400' });
+        res.end(head ? undefined : png);
+        return true;
+      }
+      case '/apple-touch-icon.png': {
+        // iOS rounds the corners itself and paints see-through pixels black, so this one fills the whole square.
+        const png = renderIconPng(180, true);
         res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length, 'Cache-Control': 'public, max-age=86400' });
         res.end(head ? undefined : png);
         return true;
