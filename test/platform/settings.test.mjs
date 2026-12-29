@@ -31,6 +31,7 @@ test('defaults are sensible and every field in the schema has a consumer in the 
     'updates.checkAutomatically': ['interface/platform/settings-page.ts', 'checkAutomatically'],
     'updates.manifestUrl': ['interface/platform/routes.ts', 'updates.manifestUrl'],
     'model.brain': ['models && skills/core/open-model/open-brain.ts', 'model?.brain'],
+    'plugins.apps': ['models && skills/core/installed-apps.ts', 'plugins?.apps'],
     'hardware.cpu': ['models && skills/core/hardware-flags.ts', 'case "cpu"'],
     'hardware.gpu': ['quantize/hardware.py', '["hardware"]["gpu"]'],
     'hardware.ram': ['models && skills/core/hardware-flags.ts', 'case "ram"'],

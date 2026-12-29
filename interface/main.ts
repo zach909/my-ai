@@ -6,6 +6,7 @@ import { NeuroPipeline } from "../models && skills/core/pipeline.js";
 import { PluginRegistry } from "../plugin_manager/registry.js";
 import type { SkillDefinition } from "../plugin_manager/types.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
+import { HOLD_SCORE, sharedToolGate } from "../models && skills/core/tool-safety.js";
 import type { CallHistoryPlugin } from "../plugins/call-history.js";
 import type { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { SystemAccess } from "./system-access.js";
@@ -85,6 +86,15 @@ async function registerRealPlugins(pluginRegistry: PluginRegistry): Promise<void
     } catch (e) {
       console.warn(`Failed to instantiate extension "${key}":`, e);
     }
+  }
+
+  // This registry has no approval gate of its own, so the apps plugin brings one: nothing it does to an app happens
+  // unasked. Every other plugin is let through here exactly as before.
+  if (pluginExtensions.apps) {
+    pluginRegistry.setGate({
+      check: (id, input, _score, acts) => (id === "apps" ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+      checkAsync: async (id, input, _score, acts) => (id === "apps" ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+    });
   }
 
   // call-history reads from phone-calls' log rather than keeping its own

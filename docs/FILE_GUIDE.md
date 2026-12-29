@@ -804,6 +804,7 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 | `plugins/plugin_base.py` | Python `Plugin` base class. Each plugin exposes a `tools` dict. |
 | `plugins/account-info.ts` | Reports the current OS user account (username, home directory, shell). It refuses to read environment variables whose names look like secrets. |
 | `plugins/app-diagnostics.ts` | CPU, memory, uptime, and process diagnostics. |
+| `plugins/apps.ts` | Opens, types in, clicks and closes installed apps by name (off by default); launcher files are read by `models && skills/core/installed-apps.ts`. |
 | `plugins/browser.ts` | Browser history, bookmarks, and page fetching, with SSRF protection. |
 | `plugins/calendar.ts` | Local calendar events, stored in the same file the Python calendar plugin uses. |
 | `plugins/call-history.ts` | Call-history view over the phone-calls plugin. |
