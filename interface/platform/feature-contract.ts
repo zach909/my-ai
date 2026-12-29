@@ -313,6 +313,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/reality.test.mjs')],
   },
   {
+    id: 'user-tools', title: 'The AI uses the app', description: 'The AI can do what you can do on NeuroClaw\'s own pages: find a chat, file a note, start a project, install from the Store. It looks freely and asks you before each change. Off until you switch the agent tools on.',
+    implementation: ['interface/workbench/user-actions.ts', 'interface/workbench/user-tools.ts', 'interface/captured-response.ts'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/user-tools.test.mjs')],
+  },
+  {
     id: 'databases', title: 'Databases', description: 'Tables of your own data that you and the AI both read and change: from chat, with SQL, or on a page, with CSV in and out and undo.',
     implementation: ['models && skills/core/databases.ts', 'plugins/database.ts', 'interface/workbench/database-tool.ts', 'interface/route-plugins/databases.ts', 'interface/database-page.ts'],
     routes: ['GET /database', 'GET /api/databases', 'POST /api/databases', 'GET /api/databases/rows', 'GET /api/databases/export', 'GET /api/databases/file', 'POST /api/databases/file'],

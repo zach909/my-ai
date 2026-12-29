@@ -32,6 +32,7 @@ import { sharedWakeHub, wakeHooksOn, wakeNotice } from './workbench/wake-hooks.j
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
 import { pullSkillUploadCatalog } from '../models && skills/core/skill-upload-store.js';
 import { tickAppTimers } from './workbench/app-plugins.js';
+import { setAppDoor } from './workbench/user-tools.js';
 import { VoiceSkill, setSharedVoiceSkill, sharedVoiceSkill } from './voice-skill.js';
 import { showPopup } from './popup-window.js';
 import type { WebServer } from './web-server.js';
@@ -512,6 +513,14 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
         // own doc comment for what this actually does and why it belongs here.
         server.loadedExtensions = await server.loadSavedExtensions();
       },
+    },
+    {
+      id: 'boot-user-tools',
+      phase: 'boot',
+      description: 'Lets the AI use the app\'s own buttons (app_actions, app_do); changes ask first.',
+      order: 225,
+      start: () => { setAppDoor((method, target, body) => server.callRoute(method, target, body)); },
+      stop: () => { setAppDoor(null); },
     },
     {
       id: 'boot-ai-timers',

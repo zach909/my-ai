@@ -88,6 +88,7 @@ and the permissions each OS prompts for.
 | Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
 | Reality | yes | yes | yes | yes | yes | yes |
+| The AI uses the app | yes | yes | yes | yes | yes | yes |
 | Databases | yes | yes | yes | yes | yes | yes |
 | Code | yes | yes | yes | yes | yes | yes |
 | Binary editor | yes | yes | yes | yes | yes | yes |
