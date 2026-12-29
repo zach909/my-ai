@@ -17,7 +17,7 @@ What you picked waits above the box, can be taken off again, and goes with that 
   them together to 96,000: a chat keeps its newest part, anything else its first part, and the AI is told it was cut. At
   most 12 things. They go with that message only: a later message that needs them has to add them again.
 - **+** tools run on the message, in the order picked, and their answers are the reply (at most 4). The permission gate
-  decides as for any other call, so a risky tool still waits for your yes. With the agent tools on, the AI is told to use the
+  decides as for any other call, so a risky tool waits for your yes in Settings; such a request can be at most 600 characters, @ things included. With the agent tools on, the AI is told to use the
   picked tools and writes the reply itself.
 - In a chat with several people @ works (the AIs read it at `/go`) and + does not. In an incognito chat @ works and + does
   not, because a tool keeps a record of what it did.

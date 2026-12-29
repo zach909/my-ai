@@ -5,7 +5,7 @@
  */
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Browser } from './browser.mjs';
 import { api, browserSkip, dist, ensureBuilt, removeDir, startServer, tempDir } from './helpers.mjs';
@@ -93,6 +93,21 @@ test('+ lists the tools that answer a request, and the picked one runs', async (
   assert.match(off.json.response, /not switched on/);
   const incognito = await api(srv.url, '/api/chat', { method: 'POST', body: { message: 'hi', incognito: true, tools: [{ id: 'plugin:file-system' }] } });
   assert.equal(incognito.status, 400);
+});
+
+test('a risky tool picked with + waits for a yes, and runs once it has one', async () => {
+  const made = path.join(dataDir, 'made-by-tool');
+  const ask = (message, context) => api(srv.url, '/api/chat', { method: 'POST', body: { message, context, tools: [{ id: 'plugin:terminal' }] } });
+  const r = await ask(`run touch ${made}`);
+  assert.match(r.json.response, /Waiting for your permission/);
+  assert.equal(existsSync(made), false, 'nothing ran yet');
+  const pending = (await api(srv.url, '/api/safety')).json.approvals.filter((a) => a.status === 'pending');
+  assert.deepEqual(pending.map((a) => a.toolId), ['terminal']);
+  const long = await ask(`run touch ${made}`, [{ kind: 'file', id: 'w:garden/big.txt', label: 'big.txt' }]);
+  assert.match(long.json.response, /Not run: .*600 characters/, 'an approval would run only the start of it');
+  const yes = await api(srv.url, `/api/safety/approvals/${pending[0].id}/approve`, { method: 'POST', body: {} });
+  assert.equal(yes.status, 200, yes.text);
+  assert.equal(existsSync(made), true, yes.text);
 });
 
 const HOLD = `(() => { const real = window.fetch; window.ncAsked = [];
