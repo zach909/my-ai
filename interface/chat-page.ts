@@ -2,7 +2,9 @@
 import { TEAM_MODE_CLIENT_JS, TEAM_MODE_CSS, TEAM_MODE_HTML, TEAM_MODE_NOTE_HTML } from './team-mode-picker.js';
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
+import { LIVE_SCREEN_BUTTON_JS, LIVE_SCREEN_CLIENT_JS, LIVE_STREAM_CLIENT_JS, SHARE_CLIENT_JS, SHARE_CSS } from './screen-page.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
+import { HIVE_BAR_CLIENT_JS, HIVE_BAR_CSS, HIVE_BAR_HTML } from './hive-tools-bar.js';
 import { CODE_BLOCKS_CLIENT_JS } from './code-page.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { netSkillIcon } from './net-skill-icon.js';
@@ -13,13 +15,14 @@ import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js'
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
 import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
+import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
 
 export const HTML_TEMPLATE = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Neuroclaw Terminal</title>
 <style>
   :root {
@@ -267,7 +270,7 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
 
   #input-area {
     border-top: 1px solid var(--border);
-    padding: 16px 24px;
+    padding: 16px 24px calc(16px + env(safe-area-inset-bottom, 0px));
     background: rgba(20, 23, 28, 0.4);
     backdrop-filter: blur(30px);
     display: flex;
@@ -345,32 +348,12 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
     transform: translateY(0) scale(0.95);
   }
 
-  /* Compact: one button hides the dials and routing boxes so the input bar is a single slim row. */
-  #compact-btn {
-    background: rgba(242, 242, 242, 0.07);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 10px 16px;
-    min-height: 44px;
-    font-family: inherit;
-    font-size: 13px;
-    cursor: pointer;
-    flex: 0 0 auto;
-    backdrop-filter: blur(12px);
-    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-  #compact-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
-  #compact-btn:active { transform: translateY(0) scale(0.95); }
-  #input-area.compact #neurons-wrap, #input-area.compact #questions-wrap, #input-area.compact #persistence-wrap, #input-area.compact #route-wrap { display: none; }
   #neurons-wrap, #questions-wrap, #persistence-wrap, #limit-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
   #time-limit, .nc-limit-edit { width: 6.5em; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; }
   #time-limit.bad { border-color: #c0392b; }
-  #input-area.compact #limit-wrap { display: none; }
   @media (max-width: 600px) { #time-limit { min-height: 44px; font-size: 16px; } }
   #neurons, #questions, #persistence { width: 96px; accent-color: #b6b6b6; }
   #neurons-out, #questions-out, #persistence-out { min-width: 2.2em; opacity: 0.8; }
-  @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
   /* Auto routing: Auto picks effort, where to answer and how much of the network runs; Instant answers fast; Optimize tidies the prompt. */
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
   .split-agents summary { cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
@@ -385,7 +368,6 @@ ${TEAM_MODE_CSS}
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
-  @media (max-width: 600px) { #input-area { flex-wrap: wrap; } #route-wrap { order: 9; flex: 1 0 100%; min-width: 0; flex-wrap: wrap; justify-content: center; } }
   #send-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -417,6 +399,9 @@ ${TEAM_MODE_CSS}
   #send-btn, #clear-btn, #search-btn, #settings-link, #ncc-toggle { min-height: 44px; }
 
   .message { overflow-wrap: anywhere; }
+
+  /* An iPhone's rounded corners, camera and home bar (0 everywhere else): the page reaches the edges, its contents do not. */
+  body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 
   /* Phones and narrow windows: nothing wider than the screen, the input stays above the keyboard and the home bar. */
   @media (max-width: 520px) {
@@ -517,11 +502,14 @@ ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
 ${CONTEXT_CSS}
+${PLUS_CSS}
 ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
+${HIVE_BAR_CSS}
 ${CODE_PANEL_CSS}
 ${PEOPLE_CSS}
+${SHARE_CSS}
 </style>
 </head>
 <body>
@@ -549,13 +537,12 @@ ${CODE_PANEL_HTML}
 ${CHAT_LIST_BANNER_HTML}
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
 ${HARNESS_BAR_HTML}
+${HIVE_BAR_HTML}
 ${PEOPLE_HTML}
 <div id="nc-replying" hidden></div>
 ${TEAM_MODE_NOTE_HTML}
 <div id="input-area">
-  <label for="input" class="sr-only">Message</label>
-  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
-  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap limit-wrap route-wrap" aria-expanded="true">Hide options</button>
+  ${plusHtml(`
   <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. Under 50 it first searches the wiki, your notes and earlier replies, and answers at once when it finds it. Otherwise it does not change how fast it answers: that is the time box beside it.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
@@ -576,6 +563,7 @@ ${TEAM_MODE_NOTE_HTML}
     <input type="text" id="time-limit" size="6" autocomplete="off" spellcheck="false" placeholder="no limit" aria-label="Time limit for the answer, for example 30s or 2m. Empty for no limit.">
   </label>
   ${HARNESS_DIALS_HTML}
+  `, `
   <span id="route-wrap" role="group" aria-label="How the AI picks effort and processor">
     <label class="route-opt" for="route-auto" title="Auto: for each message it picks how hard to try, whether to answer on this device or a bigger computer, and how much of its network to run."><input type="checkbox" id="route-auto" checked><span>Auto</span></label>
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
@@ -583,6 +571,9 @@ ${TEAM_MODE_NOTE_HTML}
     <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
     ${TEAM_MODE_HTML}
   </span>
+  `)}
+  <label for="input" class="sr-only">Message</label>
+  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button id="send-btn">Send</button>
 </div>
 <script>${VISUAL_CLIENT_JS}</script>
@@ -590,7 +581,9 @@ ${TEAM_MODE_NOTE_HTML}
 <script>${PROMPT_BUTTON_CLIENT_JS}</script>
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
+<script>${LIVE_SCREEN_CLIENT_JS}${SHARE_CLIENT_JS}${LIVE_STREAM_CLIENT_JS}${LIVE_SCREEN_BUTTON_JS}</script>
 <script>${CONTEXT_CLIENT_JS}</script>
+<script>${PLUS_CLIENT_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
@@ -1385,6 +1378,12 @@ ${TEAM_MODE_CLIENT_JS}
     // current is what this message says NOW -- an edit changes it, and Copy
     // and the next edit both have to pick up the change rather than the text
     // this message was first rendered with.
+    if (entry && Array.isArray(entry.live)) {
+      const why = document.createElement('div');
+      why.className = 'nc-dim nc-live-why';
+      why.textContent = 'By itself, after: ' + entry.live.join('; ');
+      div.appendChild(why);
+    }
     let current = text;
     if (type === 'ai') {
       const btn = document.createElement('button');
@@ -1721,7 +1720,7 @@ ${TEAM_MODE_CLIENT_JS}
   function newTurnId() { return 't' + Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); }
   async function stopRun() {
     input.value = ''; fitInput(); saveDraft();
-    if (!run) { ncChat.toast('Nothing is running.'); return; }
+    if (!run) { if (!window.ncHive || !ncHive.stop()) ncChat.toast('Nothing is running.'); return; }
     if (run.stopped) return;
     run.stopped = true;
     ncChat.toast('Stopped.');
@@ -1812,6 +1811,8 @@ ${TEAM_MODE_CLIENT_JS}
     if (added.tools && ncPeople.on()) { ncChat.toast('In a chat with several people nothing runs but /go. Remove the tool to send this.'); return; }
     if (added.tools && ncChats.incognito()) { ncChat.toast('Incognito chats use no tools: a tool keeps a record of what it did.'); return; }
     if (ncPeople.on()) { addToChat(msg, typed); return; }
+    // The hive's /suggest, /vote and /submit (interface/hive-tools-bar.ts).
+    if (!visualEvent && window.ncHive && ncHive.command(msg)) { emptyBox(typed); return; }
     if (hasFiles && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
     const at = Date.now();
     const entry = {role: 'user', content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId(), status: wait ? 'waiting' : 'sent'};
@@ -1833,6 +1834,10 @@ ${TEAM_MODE_CLIENT_JS}
     addMessage('user', msg, entry.time, entry);
     save();
     if (!visualEvent) emptyBox(typed);
+    if (wait && run && run.live && !run.stopped) {
+      run.stopped = true;
+      fetch('/api/chat/stop', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ turn: run.turn }) }).catch(() => {});
+    }
     if (!wait) runTurn(entry, visualEvent);
     else chat.scrollTop = chat.scrollHeight;
   }
@@ -1840,6 +1845,7 @@ ${TEAM_MODE_CLIENT_JS}
   async function runTurn(userEntry, visualEvent) {
     inFlight = true;
     later.delete(userEntry);
+    if (window.ncHive) ncHive.clear();
     const mine = beginRun();
     ncVisuals.setBusy(true);
     if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
@@ -1920,6 +1926,31 @@ ${TEAM_MODE_CLIENT_JS}
       nextInLine();
     }
   }
+  // "Answer by itself" (screen-page.ts): the AI gets what changed in the shared screen and devices, and may say something.
+  ncLive.install({
+    say: (text) => ncChat.toast(text),
+    free: () => !inFlight && addingNow === 0 && !input.value.trim() && !ncPeople.on() && !ncChats.incognito() && !chatHistory.some((e) => e.status === 'waiting'),
+    // The answer, or null when there was nothing to say. A message sent meanwhile ends it: the person goes first.
+    run: async (after) => {
+      inFlight = true;
+      const mine = beginRun();
+      mine.live = true;
+      addThinking();
+      try {
+        const res = await fetch('/api/live-stream/answer', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ after, turn: mine.turn, history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})) }) });
+        const data = await res.json();
+        removeThinking();
+        if (data.response && !mine.stopped) {
+          const at = Date.now();
+          const entry = {role: 'assistant', content: data.response, time: new Date(at).toLocaleTimeString(), at, id: newId(), live: data.about};
+          placeReply(entry);
+          save();
+          if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
+        }
+        return data;
+      } finally { removeThinking(); inFlight = false; run = null; backToBox(); nextInLine(); }
+    },
+  });
   // The Visual button and workbench, and the way a panel's events become turns. The label is only what the
   // transcript shows; the server rebuilds the turn from the validated event.
   ncVisuals.install({
@@ -1935,6 +1966,8 @@ ${TEAM_MODE_CLIENT_JS}
     send: () => sendMessage(input.value),
     say: (text) => ncChat.toast(text)
   });
+  // Everything but @, emoji and Send goes behind the plus button (interface/chat-plus.ts).
+  ncPlus.install({ area: document.getElementById('input-area'), input, pickTools: () => ncContext.press('+') });
   // Hide or show the dials and routing boxes. The choice stays in this browser.
   (function () {
     const area = document.getElementById('input-area');
@@ -1944,8 +1977,9 @@ ${TEAM_MODE_CLIENT_JS}
       btn.textContent = compact ? 'Show options' : 'Hide options';
       btn.setAttribute('aria-expanded', String(!compact));
     }
-    let saved = false;
-    try { saved = localStorage.getItem('nc_compact') === '1'; } catch {}
+    // On a phone the options start hidden: open, they take half the screen.
+    let saved = window.innerWidth <= 520;
+    try { const kept = localStorage.getItem('nc_compact'); if (kept !== null) saved = kept === '1'; } catch {}
     apply(saved);
     btn.addEventListener('click', () => {
       const next = !area.classList.contains('compact');
@@ -2078,5 +2112,6 @@ ${TEAM_MODE_CLIENT_JS}
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>
+<script>${HIVE_BAR_CLIENT_JS}</script>
 </body>
 </html>`;

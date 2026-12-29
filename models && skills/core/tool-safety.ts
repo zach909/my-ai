@@ -233,7 +233,7 @@ export class SafetyError extends Error {
 
 export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_APPROVALS = 50;
-export const MAX_REQUEST_CHARS = 600;
+const MAX_REQUEST_CHARS = 600;
 
 export type GateDecision = { allow: true } | { allow: false; message: string; approvalId: string };
 
@@ -350,6 +350,11 @@ export class ToolGate implements ToolGateLike {
     if (!needsApproval(pluginId, s) || !pointed) return { allow: true };
     this.sweep();
     const id = normalizeToolId(pluginId);
+    // A yes runs the request as it is kept here. Cut short it would be another request ("run" of half a script), so a
+    // longer one is refused. A call the waiting loop runs itself (inline) keeps its own arguments and may be shortened.
+    if (!inline && String(input ?? "").length > MAX_REQUEST_CHARS) {
+      return { allow: false, approvalId: "", message: `[Not run] ${RISK_BY_ID.get(id)?.label ?? id} asks for your permission first, and a request that waits for it can be at most ${MAX_REQUEST_CHARS} characters, attached files and @ things included. Make it shorter.` };
+    }
     const request = String(input ?? "").slice(0, MAX_REQUEST_CHARS);
     // Asking twice for the same thing is one question, not two.
     let a = this.approvals.find(x => x.status === "pending" && x.toolId === id && x.request === request && !!x.inline === inline);

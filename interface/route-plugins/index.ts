@@ -29,6 +29,7 @@ import { selfImprovementRoutes } from './self-improvement.js';
 import { healthRoutes } from './health.js';
 import { chatRoutes } from './chat.js';
 import { autonomyRoutes } from './autonomy.js';
+import { hiveToolsRoutes } from './hive-tools.js';
 import { automationsRoutes } from './automations.js';
 import { wakeHooksRoutes } from './wake-hooks.js';
 import { aiExtensionsRoutes } from './ai-extensions.js';
@@ -64,6 +65,7 @@ import { thinkingRoutes } from './thinking.js';
 import { zipLoopRoutes } from './zip-loop.js';
 import { aiMadeRoutes } from './ai-made.js';
 import { dashboardRoutes } from './dashboard.js';
+import { screenRoutes } from './screen.js';
 import { pagePlugins } from './pages.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -101,6 +103,7 @@ export const routePlugins: ServerPlugin[] = [
   chatRoutes,
   autonomyRoutes,
   wakeHooksRoutes,
+  hiveToolsRoutes,
   automationsRoutes,
   aiExtensionsRoutes,
   selfLearnRoutes,
@@ -132,6 +135,7 @@ export const routePlugins: ServerPlugin[] = [
   thinkingRoutes,
   zipLoopRoutes,
   aiMadeRoutes,
+  screenRoutes,
   ...pagePlugins,
   dashboardRoutes,
 ];

@@ -1,7 +1,7 @@
 # @ for context, + for tools
 
-In the message box of the chat page, type `@` or `+` at the start of a word, or press the **@** and **+** buttons (handy on a
-phone). A list opens and narrows as you type. Pick with a tap, with the arrow keys and Enter, or with Tab. Escape closes it.
+In the message box of the chat page, type `@` or `+` at the start of a word, or press the **@** button, or **+** and
+then **Tools** (handy on a phone). A list opens and narrows as you type. Pick with a tap, with the arrow keys and Enter, or with Tab. Escape closes it.
 What you picked waits above the box, can be taken off again, and goes with that one message.
 
 | Type | Offers |
@@ -28,3 +28,13 @@ owner and admins; others get their own attached files and chats, and the wiki.
 
 Code: `interface/chat-context.ts`, `interface/route-plugins/chat-context.ts`, the loop plugin `runner.picked-tools` in
 `interface/runner-plugins.ts`. Tests: `test/platform/chat-context.test.mjs`.
+
+
+## The plus button
+
+The **+** button left of the message box opens a panel with everything else that adds to a message or shapes the reply:
+Tools, File, Folder, Visual and Skills, then the Neurons, Questions and Persistence dials, the time limit and the profile,
+then Auto, Instant, Optimize prompt, Split and the team mode. The @ button, emoji and Send stay in the row. A dot on **+**
+means a time limit, Instant, Optimize prompt, Split or a team mode is on. Escape or a tap beside the panel closes it.
+
+Code: `interface/chat-plus.ts`. Tests: `test/platform/chat-plus.test.mjs`.
