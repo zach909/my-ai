@@ -301,7 +301,7 @@ export const LIVE_SCREEN_BUTTON_JS = `
   panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') show(false); });
   ncShare.mount(rows);
   ncLive.mount(rows);
-  ncShare.watch(function (s) { var any = ncShare.any(s); d.style.color = any ? '#8fe3a8' : ''; d.textContent = any ? 'Devices on' : 'Devices'; });
+  ncShare.watch(function (s) { var any = ncShare.any(s); d.style.color = any ? '#8fe3a8' : ''; d.textContent = any ? 'Devices on' : 'Devices'; d.setAttribute('aria-pressed', String(any)); });
 })();
 `;
 
