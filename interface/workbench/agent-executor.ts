@@ -38,6 +38,7 @@ import { codeTools as codeLookupTools } from './code-tools.js';
 import { runtimeTools } from './runtime-tools.js';
 import { databaseTools } from './database-tool.js';
 import { codeTools } from './code-tool.js';
+import { userTools } from './user-tools.js';
 import { commandLoopsOn } from '../../models && skills/core/command-loop.js';
 import { loopTools } from './loop-tools.js';
 import { extensionTools, sharedExtensions } from './extensions.js';
@@ -237,6 +238,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
   let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), ...(sharedAutomations() ? automationTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(plugins?.list().some(p => p.id === 'database') ? databaseTools() : []), ...(plugins?.list().some(p => p.id === 'code') ? codeTools() : []), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...codeLookupTools(), ...runtimeTools(), ...(commandLoopsOn() && openBrain().ready ? loopTools(() => openBrain().loopBrain()) : []), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), ...(sharedAutomations() ? automationTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(plugins?.list().some(p => p.id === 'database') ? databaseTools() : []), ...(plugins?.list().some(p => p.id === 'code') ? codeTools() : []), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...runtimeTools(), ...userTools(), ...(commandLoopsOn() && openBrain().ready ? loopTools(() => openBrain().loopBrain()) : []), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }

@@ -2,7 +2,7 @@
  * The spoken copy of a reply: response/reply.wav, made by the project's own synthesizer.
  */
 import { describe, it, expect } from 'vitest'
-import { renderSpeechWav, speakable, SAMPLE_RATE } from '../../interface/response-audio.js'
+import { renderSpeechWav, SAMPLE_RATE } from '../../interface/response-audio.js'
 import { buildResponseBundle } from '../../interface/response-bundle.js'
 import { readZip } from '../../models && skills/core/zip-archive.js'
 
@@ -38,8 +38,8 @@ describe('speech wav', () => {
     expect(renderSpeechWav('')).toBe(null)
     expect(renderSpeechWav('[[ask: Go | go on]] {{x}} ```code``` 😀')).toBe(null)
   })
-  it('leaves out buttons, markers, code and links, and spells digits', () => {
-    expect(speakable('Hi [[ask: A | b]] {{def}} https://x.y `z` 42')).toBe('Hi z four two')
+  it('leaves out buttons, markers and links, and says numbers as words', () => {
+    expect(renderSpeechWav('Hi [[ask: A | b]] {{def}} https://x.y 42')!.equals(renderSpeechWav('Hi forty two')!)).toBe(true)
   })
 })
 

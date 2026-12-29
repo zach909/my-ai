@@ -362,7 +362,7 @@ var ncContext = (function () {
     else if (e.key === 'Tab' && !e.shiftKey) { pick(at < 0 ? 0 : at); stop(); }
     else if (e.key === 'Enter' && !e.shiftKey && at >= 0) { pick(at); stop(); }
   }
-  /** The @ and + buttons: the sign goes in at the caret, as if typed. */
+  /** The @ button and Tools behind the plus button: the sign goes in at the caret, as if typed. */
   function press(sign) {
     var i = o.input, a = i.selectionStart, head = i.value.slice(0, a);
     var t = token();
@@ -381,8 +381,9 @@ var ncContext = (function () {
     document.body.appendChild(box);
     tray = el('div'); tray.id = 'nc-ctx-tray'; tray.hidden = true; tray.setAttribute('aria-live', 'polite');
     o.area.parentNode.insertBefore(tray, o.area);
-    var wrap = el('span'); wrap.id = 'nc-ctx-buttons'; wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', 'Add context or tools');
-    [['@', 'Add context: a file, a wiki page, an earlier chat or message'], ['+', 'Pick tools for this message']].forEach(function (b) {
+    var wrap = el('span'); wrap.id = 'nc-ctx-buttons'; 
+    // The button for + is in the panel of the plus button (chat-plus.ts).
+    [['@', 'Add context: a file, a wiki page, an earlier chat or message']].forEach(function (b) {
       var btn = el('button', 'upload-btn', b[0]);
       btn.type = 'button'; btn.title = b[1]; btn.setAttribute('aria-label', b[1]);
       btn.onclick = function () { press(b[0]); };
@@ -405,7 +406,7 @@ var ncContext = (function () {
     if (e.tools && e.tools.length) parts.push('Tools: ' + e.tools.map(function (t) { return t.label; }).join(', '));
     return parts.join(' · ');
   }
-  return { install: install, take: take, line: line, pending: function () { return { context: picked['@'].length, tools: picked['+'].length }; } };
+  return { install: install, press: press, take: take, line: line, pending: function () { return { context: picked['@'].length, tools: picked['+'].length }; } };
 })();
 `;
 

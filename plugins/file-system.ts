@@ -221,18 +221,22 @@ export class FileSystemPlugin extends BasePlugin {
     };
   }
 
-  /** Every shape onMessage() acts on, in one place so wouldAct() cannot drift from it. */
-  private static readonly ACTION_PATTERNS: readonly RegExp[] = [
-    /\bread\s+(\S+)/i,
-    /\blist\s+(\S+)/i,
-    /\bexists?\s+(\S+)/i,
-    /\bopen\s+(\S+)/i,
-    /\b(?:send|download)\s+(\S+)/i,
-  ];
+  /** The word after a verb and the file it names, or null when it names none. onMessage() and wouldAct() both use this, so they cannot drift apart. */
+  private named(input: string, verbs: string, files = true): { file: string; asked: string | null } | null {
+    const word = new RegExp(`\\b(?:${verbs})\\s+(\\S+)`, "i").exec(input)?.[1];
+    if (!word) return null;
+    const asked = files ? fileAskedFor(input, verbs) : null;
+    const file = asked ?? word;
+    // "open the door" and "list three fruits" are talk: a file is a path, a name with a dot in it, or something that is there.
+    if (/[\/~\\]|\.[^.,;:!?)]|^["'`]/.test(file) || /^\.{1,2}$/.test(file)) return { file, asked };
+    try { return this.statable(file) ? { file, asked } : null; } catch { return { file, asked }; }
+  }
+
+  private statable(name: string): boolean { return fs.existsSync(this.resolvePath(name)); }
 
   override wouldAct(message: unknown): boolean {
     const input = String(message ?? "").trim();
-    return FileSystemPlugin.ACTION_PATTERNS.some((p) => p.test(input));
+    return ["read", "open", "send|download"].some(v => this.named(input, v) !== null) || ["list", "exists?"].some(v => this.named(input, v, false) !== null);
   }
 
   override async onMessage(message: unknown): Promise<unknown> {
@@ -242,10 +246,9 @@ export class FileSystemPlugin extends BasePlugin {
     // case-sensitive filesystem.
     const input = String(message).trim();
     // read <path>
-    const readMatch = input.match(/\bread\s+(\S+)/i);
-    if (readMatch?.[1]) {
-      const asked = fileAskedFor(input, "read");
-      const file = asked ?? readMatch[1];
+    const read = this.named(input, "read");
+    if (read) {
+      const { asked, file } = read;
       if (asked && this.makeBlank(asked, input)) return `[FileSystem] There was no ${asked}, so I made a blank one for you to fill in.`;
       try {
         const content = await this.readFile(file);
@@ -253,25 +256,24 @@ export class FileSystemPlugin extends BasePlugin {
       } catch { return `[FileSystem] Cannot read ${file}`; }
     }
     // list <path>
-    const listMatch = input.match(/\blist\s+(\S+)/i);
-    if (listMatch?.[1]) {
-      const entries = await this.listDirectory(listMatch[1]);
-      if (entries.length === 0) return `[FileSystem] Empty or not found: ${listMatch[1]}`;
-      return `[FileSystem] ${listMatch[1]}: ${entries.slice(0, 10).map(e => e.name).join(', ')}`;
+    const list = this.named(input, "list", false);
+    if (list) {
+      const entries = await this.listDirectory(list.file);
+      if (entries.length === 0) return `[FileSystem] Empty or not found: ${list.file}`;
+      return `[FileSystem] ${list.file}: ${entries.slice(0, 10).map(e => e.name).join(', ')}`;
     }
     // exists <path>
-    const existsMatch = input.match(/\bexists?\s+(\S+)/i);
-    if (existsMatch?.[1]) {
-      const ok = await this.exists(existsMatch[1]);
-      return `[FileSystem] ${existsMatch[1]}: ${ok ? 'exists' : 'not found'}`;
+    const there = this.named(input, "exists?", false);
+    if (there) {
+      const ok = await this.exists(there.file);
+      return `[FileSystem] ${there.file}: ${ok ? 'exists' : 'not found'}`;
     }
     // open <path> -- describeCapabilities() has advertised "open" as one of
     // this plugin's verbs from the start; nothing here actually implemented
     // it until now, so a request routed here for it fell through to `null`.
-    const openMatch = input.match(/\bopen\s+(\S+)/i);
-    if (openMatch?.[1]) {
-      const asked = fileAskedFor(input, "open");
-      const file = asked ?? openMatch[1];
+    const open = this.named(input, "open");
+    if (open) {
+      const { asked, file } = open;
       const made = asked !== null && this.makeBlank(asked, input) ? `There was no ${asked}, so I made a blank one. ` : "";
       const result = await this.openFile(file);
       return result.opened
@@ -284,10 +286,9 @@ export class FileSystemPlugin extends BasePlugin {
     // back out of the visible text and turns it into real attachment
     // metadata on BotResponse, so a browser downloads the actual file
     // instead of ever seeing this marker itself.
-    const sendMatch = input.match(/\b(?:send|download)\s+(\S+)/i);
-    if (sendMatch?.[1]) {
-      const asked = fileAskedFor(input, "send|download");
-      const file = asked ?? sendMatch[1];
+    const send = this.named(input, "send|download");
+    if (send) {
+      const { asked, file } = send;
       const made = asked !== null && this.makeBlank(asked, input) ? `There was no ${asked}, so I made a blank one. ` : "";
       const attachment = await this.sendFile(file);
       return attachment

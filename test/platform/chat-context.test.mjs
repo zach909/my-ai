@@ -104,7 +104,7 @@ test('a risky tool picked with + waits for a yes, and runs once it has one', asy
   const pending = (await api(srv.url, '/api/safety')).json.approvals.filter((a) => a.status === 'pending');
   assert.deepEqual(pending.map((a) => a.toolId), ['terminal']);
   const long = await ask(`run touch ${made}`, [{ kind: 'file', id: 'w:garden/big.txt', label: 'big.txt' }]);
-  assert.match(long.json.response, /Not run: .*600 characters/, 'an approval would run only the start of it');
+  assert.match(long.json.response, /Not run\] .*600 characters/, 'an approval would run only the start of it');
   const yes = await api(srv.url, `/api/safety/approvals/${pending[0].id}/approve`, { method: 'POST', body: {} });
   assert.equal(yes.status, 200, yes.text);
   assert.equal(existsSync(made), true, yes.text);
@@ -183,7 +183,7 @@ test('ordinary text with @ or + is left alone, and Escape closes the list', { sk
   } finally { await pg.close(); }
 });
 
-test('on a phone the @ and + buttons open the lists and a tap picks', { skip, timeout: 60_000 }, async () => {
+test('on a phone the @ button and Tools behind + open the lists and a tap picks', { skip, timeout: 60_000 }, async () => {
   const { pg, chips, value, listed } = await open({ width: 390, height: 800, mobile: true });
   try {
     await pg.click('#nc-ctx-buttons button:nth-child(1)');
@@ -194,7 +194,8 @@ test('on a phone the @ and + buttons open the lists and a tap picks', { skip, ti
     await pg.click('#nc-ctx-0');
     assert.equal((await chips()).length, 1);
     assert.equal(await value(), '');
-    await pg.click('#nc-ctx-buttons button:nth-child(2)');
+    await pg.click('#plus-btn');
+    await pg.click('#plus-pick');
     await listed();
     await pg.click('#nc-ctx-0');
     assert.equal((await chips()).length, 2);

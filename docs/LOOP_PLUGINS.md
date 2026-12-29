@@ -12,6 +12,7 @@ chain of plugins, run in order.
 |---|---|---|
 | 0 | `runner.multi-desktop` | at start: the AI's own workspace and virtual mouse and keyboard |
 | 10 | `runner.listen` | the message goes into the never-stopping loop's queue |
+| 14 | `runner.database` | the popup database may answer: popup messages and a low Neurons dial only ([POPUP.md](POPUP.md)) |
 | 15 | `runner.picked-tools` | the tools the person picked with + in the message box run and answer; with the agent tools on, the model is told to use them ([CHAT_CONTEXT.md](CHAT_CONTEXT.md)) |
 | 16 | `runner.search-database` | Neurons under 50: the wiki, your notes and earlier replies, by search; may answer ([SEARCH_DATABASE.md](SEARCH_DATABASE.md)) |
 | 20 | `runner.thorns` | THORNS reads the intent from the request |
