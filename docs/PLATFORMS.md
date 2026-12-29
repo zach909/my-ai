@@ -51,6 +51,7 @@ and the permissions each OS prompts for.
 | TypeScript automations | yes | yes | yes | yes | yes | yes |
 | Forever guesser for commands | yes | yes | yes | yes | yes | yes |
 | Runtime and file commands | yes | yes | yes | yes | yes | yes |
+| Code tools for the AI | yes | yes | yes | yes | yes | yes |
 | Command loops with a seed | yes | yes | yes | yes | yes | yes |
 | Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
@@ -128,6 +129,7 @@ and the permissions each OS prompts for.
 | All permissions | yes | yes | yes | no | partly | partly |
 | System permissions, multi-desktop, multi-mouse and multi-keyboard | no | partly | no | no | partly | no |
 | Terminal | yes | yes | yes | no | partly | partly |
+| 3D look | yes | yes | yes | yes | yes | yes |
 | Terminal page | yes | yes | yes | yes | yes | yes |
 | Virtual workspaces | yes | yes | yes | yes | yes | yes |
 | Agent sandbox, with a tamper trap | yes | yes | yes | no | partly | partly |

@@ -201,6 +201,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       h('p', { class: 'nc-dim', text: 'These apply to every device that uses this server.' }),
       h('h3', { text: 'Appearance' }),
       setting('Ring and glow background', 'Turn off for a plain dark background. Saves battery on phones.', toggle('ambient', st.appearance.ambient, function (v) { return save({ appearance: { ambient: v } }); }, 'Ring and glow background'), 'ambient'),
+      setting('3D look', 'Messages, buttons and panels stand out in 3D and turn a little with the mouse. Turn off for the flat look.', toggle('depth', st.appearance.depth, function (v) { return save({ appearance: { depth: v } }); }, '3D look'), 'depth'),
       setting('Reduce motion', 'Follow my device uses your system setting. Reduce motion keeps the ring nearly still.', rm, 'reduceMotion'),
       h('h3', { text: 'Chat' }),
       setting('Remember chats', 'Keeps your chats in the chat list. Off: every new chat starts incognito, kept only in memory and gone when the page closes.', toggle('keepLocalHistory', st.chat.keepLocalHistory, function (v) {

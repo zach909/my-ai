@@ -91,6 +91,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/runtime-commands.test.mjs')],
   },
   {
+    id: 'code-tools', title: 'Code tools for the AI', description: 'Five tools for working on code: find a function and show just it, see where a name is used, replace one function by its name, rename something in every file that uses it (one question, one undo), look for mistakes without running the code, and run the project\'s tests and say which failed. Changing files and running tests ask first. Off by default: NEUROCLAW_CODE_TOOLS=on, with NEUROCLAW_AGENT_TOOLS=1.',
+    implementation: ['interface/workbench/code-tools.ts', 'interface/workbench/code-lookup.ts', 'interface/workbench/diagnostics.ts', 'docs/AGENT_TOOLS.md'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/code-tools.test.mjs')],
+  },
+  {
     id: 'command-loops', title: 'Command loops with a seed', description: 'Every command has a neuron of its own and a loop goes from one to the next: at each it asks yes or no, the first yes runs that command, and the loop goes on from there. Each loop has a seed (run1, run2 for run-command loops, zip1, zip2 for zip loops) in front of everything it hears and writes, and a cursor of its own, so several loops can work in one text file at once, taking turns. Fourteen document commands: up, down, left, right, top, bottom, find, write, write above, type, replace, delete, say, done. On the mesh every one of them and every built-in agent command has a neuron too (wired, not taught). Off by default: NEUROCLAW_COMMAND_LOOPS=on.',
     implementation: ['models && skills/core/command-loop.ts', 'models && skills/core/open-model/loop-neurons.ts', 'models && skills/core/open-model/loop-neurons-data.ts', 'interface/workbench/loop-tools.ts', 'plugins/command-neurons.ts', 'docs/COMMAND_LOOPS.md'],
     routes: [],
@@ -552,6 +558,12 @@ export const FEATURES: Feature[] = [
     implementation: ['plugins/terminal.ts'],
     routes: [],
     needs: [['localEngine']], tests: [v('test/core/tool-neurons.test.ts'), v('test/core/risky-gate-regression.test.ts')],
+  },
+  {
+    id: 'depth-look', title: '3D look', description: 'Messages stand in the chat as solid slabs that lean away as they scroll up, buttons go down like keys, and the bars and panels have depth. On by default, with a switch in Settings; still with reduced motion.',
+    implementation: ['interface/depth.ts', 'interface/ambient.ts', 'interface/platform/settings-page.ts'],
+    routes: ['GET /ambient.css', 'GET /ambient.js'],
+    needs: ENGINE, tests: [n('test/platform/depth.test.mjs')],
   },
   {
     id: 'terminal-page', title: 'Terminal page', description: 'A real terminal in the app for the person: several shells at once, with colours and full-screen programs. Off until turned on, only from the computer itself, only for the owner or an admin, and out of the AI\'s reach.',

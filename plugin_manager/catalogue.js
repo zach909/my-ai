@@ -146,6 +146,7 @@ export const CATALOGUE = [
     what: 'The chat page, popup and what is drawn in them.',
     files: [
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
+      'interface/led-pill.ts', 'interface/ambient.ts', 'interface/depth.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
       'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts',
       'models && skills/core/popup-database.ts',
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
@@ -206,7 +207,7 @@ export const CATALOGUE = [
       'interface/workbench/kos-tools.ts', 'interface/workbench/mcp.ts', 'interface/workbench/music-tool.ts',
       'interface/workbench/netguard.ts', 'interface/workbench/observers.ts', 'interface/workbench/passwords.ts',
       'interface/workbench/paths.ts', 'interface/workbench/permissions.ts', 'interface/workbench/routes.ts',
-      'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
+      'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/code-lookup.ts', 'interface/workbench/code-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
       'interface/workbench/sessions.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/teams.ts', 'interface/workbench/text-utils.ts',
       'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/trust.ts',
       'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/user-actions.ts', 'interface/workbench/user-tools.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
