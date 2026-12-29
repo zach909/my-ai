@@ -505,6 +505,8 @@ export class PluginRegistry {
       || (id === 'plugin-maker' ? /\bplugins?\b|\bextensions?\b/.test(lowerInput) && !asksAboutOnes(lowerInput)
         : id === 'skill-maker' ? /\bskills?\b/.test(lowerInput) && !asksAboutOnes(lowerInput) : true);
     const ordered = (BINDING_INTENTS.has(intent) ? candidates : ranked.map(r => r.id)).filter(id => this.activePlugins.has(id) && makerAllowed(id));
+    // A command that names its tool goes to that tool: "ai-mouse launch gedit" is not for the terminal, whatever its words score.
+    if (/^ai[- ]mouse\b/i.test(input.trim()) && this.activePlugins.has('multi-input')) ordered.unshift('multi-input', ...ordered.splice(0).filter(id => id !== 'multi-input'));
     this.lastRouting = ranked.slice(0, 5);
 
     // Only the best few are actually called. Scoring does not execute plugin

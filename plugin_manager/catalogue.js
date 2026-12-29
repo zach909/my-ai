@@ -69,7 +69,7 @@ export const CATALOGUE = [
     what: 'Every other address of the server, one plugin a file.',
     off: '/api/plugin-host/<id>/disable',
     files: [
-      'interface/route-plugins/*',
+      'interface/route-plugins/*', 'interface/screen-page.ts',
     ],
   },
   {
@@ -89,6 +89,7 @@ export const CATALOGUE = [
       'interface/platform/app-paths.ts', 'interface/platform/builder-page.ts',
       'interface/platform/desktop-shortcuts.ts', 'interface/platform/embedded-transport.ts',
       'interface/platform/feature-contract.ts', 'interface/platform/icon.ts', 'interface/platform/browser-icon.ts', 'interface/platform/kos-apps.ts',
+      'interface/platform/lan-address.ts',
       'interface/platform/os-commands.ts', 'interface/platform/pwa.ts', 'interface/platform/release-manifest.ts',
       'interface/platform/routes.ts', 'interface/platform/self-improvement-page.ts',
       'interface/platform/settings-page.ts', 'interface/platform/settings-store.ts',
@@ -144,7 +145,7 @@ export const CATALOGUE = [
     id: 'chat-page',
     what: 'The chat page, popup and what is drawn in them.',
     files: [
-      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
+      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
       'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
@@ -343,7 +344,7 @@ export const CATALOGUE = [
     id: 'ai-chat',
     what: 'Chats: history, groups, archive, attachments, shared chats.',
     files: [
-      'models && skills/core/split-chat.ts', 'models && skills/core/team-modes.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts',
+      'models && skills/core/split-chat.ts', 'models && skills/core/team-modes.ts', 'models && skills/core/hive-tools.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts',
       'models && skills/core/chat-archive.ts', 'models && skills/core/chat-attachments.ts',
       'models && skills/core/chat-group.ts', 'models && skills/core/chat-history-store.ts',
       'models && skills/core/chat-organizer.ts', 'models && skills/core/chat-tidy.ts', 'models && skills/core/shared-chat-store.ts',
@@ -441,6 +442,7 @@ export const CATALOGUE = [
     id: 'ai-desktop',
     what: 'Seeing and driving the desktop, windows and input devices.',
     files: [
+      'models && skills/core/ai-hands.ts', 'models && skills/core/live-screen.ts', 'models && skills/core/live-stream.ts', 'models && skills/core/shared-devices.ts',
       'models && skills/core/desktop-control.ts', 'models && skills/core/desktop/*',
       'models && skills/core/app-window.ts', 'models && skills/core/computer-admin.ts',
       'models && skills/core/linux-input-devices.ts', 'models && skills/core/macos-input-devices.ts',

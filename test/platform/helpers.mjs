@@ -31,7 +31,8 @@ export function tempDir(prefix = 'nc-test-') { return mkdtempSync(path.join(tmpd
 export function removeDir(dir) { try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ } }
 
 /**
- * @param {{dataDir?: string, cwd?: string, env?: Record<string,string>}} opts
+ * `ready` is the address that answers once the server is up (a server waiting for its first password answers only /login).
+ * @param {{dataDir?: string, cwd?: string, env?: Record<string,string>, ready?: string}} opts
  * @returns {Promise<{url: string, port: number, dataDir: string, stop: () => Promise<void>, log: () => string}>}
  */
 export async function startServer(opts = {}) {
@@ -52,7 +53,7 @@ export async function startServer(opts = {}) {
   const deadline = Date.now() + 60_000;
   for (;;) {
     if (exited) throw new Error(`server exited early:\n${out.slice(-1500)}`);
-    try { const r = await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(1500) }); if (r.ok) break; } catch { /* not up yet */ }
+    try { const r = await fetch(`${url}${opts.ready ?? '/api/status'}`, { signal: AbortSignal.timeout(1500) }); if (r.ok) break; } catch { /* not up yet */ }
     if (Date.now() > deadline) { child.kill(); throw new Error(`server did not start in 60s:\n${out.slice(-1500)}`); }
     await new Promise((r) => setTimeout(r, 250));
   }
