@@ -88,6 +88,7 @@ and the permissions each OS prompts for.
 | Reality | yes | yes | yes | yes | yes | yes |
 | Databases | yes | yes | yes | yes | yes | yes |
 | Code | yes | yes | yes | yes | yes | yes |
+| Binary editor | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
 | Computer access | yes | yes | yes | no | partly | partly |

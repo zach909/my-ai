@@ -496,6 +496,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/database', 'Databases', 'Tables of your own data, kept on this computer. The AI can use them too.'],
       ['/terminal', 'Terminal', 'A terminal on this computer, for you. Off until you turn it on.'],
       ['/code', 'Code', 'Write code, keep it and run it. The AI can use it too.'],
+      ['/binary', 'Binary editor', 'Any file on this computer as bytes. Read-only until you press Edit.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
       ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
     ];

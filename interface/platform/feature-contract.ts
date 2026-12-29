@@ -313,6 +313,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/code-plugin.test.mjs')],
   },
   {
+    id: 'binary-editor', title: 'Binary editor', description: 'Any file on this computer as hex and text: find, go to, read numbers, and change bytes. Read-only until Edit is pressed, saved only after looking the changes over, with undo. Only from the computer itself, for the owner or an admin.',
+    implementation: ['interface/workbench/binary-files.ts', 'interface/route-plugins/binary.ts', 'interface/binary-page.ts'],
+    routes: ['GET /binary', 'GET /api/binary', 'POST /api/binary', 'GET /api/binary/read'],
+    needs: ENGINE, tests: [n('test/platform/binary-editor.test.mjs')],
+  },
+  {
     id: 'web-search', title: 'Web search', description: 'Search through an open-source SearXNG instance you run.',
     implementation: ['plugins/searxng.ts', 'plugins/research.ts'],
     routes: [],

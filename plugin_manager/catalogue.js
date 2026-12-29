@@ -480,6 +480,12 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'binary-editor',
+    what: 'The Binary editor: any file on this computer as bytes, for the person, not the AI.',
+    off: 'binary-routes in /api/plugin-host',
+    files: ['interface/workbench/binary-files.ts', 'interface/binary-page.ts'],
+  },
+  {
     id: 'databases',
     what: 'Tables of rows the person and the AI keep together: the plugin, the agent tool and the Databases page.',
     off: 'plugin registry: /api/plugins (the plugin and the tool); databases-routes in /api/plugin-host (the page)',
