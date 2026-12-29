@@ -145,7 +145,7 @@ export const CATALOGUE = [
     id: 'chat-page',
     what: 'The chat page, popup and what is drawn in them.',
     files: [
-      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
+      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/led-pill.ts', 'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
       'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
@@ -344,7 +344,7 @@ export const CATALOGUE = [
     id: 'ai-chat',
     what: 'Chats: history, groups, archive, attachments, shared chats.',
     files: [
-      'models && skills/core/split-chat.ts', 'models && skills/core/team-modes.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts',
+      'models && skills/core/split-chat.ts', 'models && skills/core/team-modes.ts', 'models && skills/core/hive-tools.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts',
       'models && skills/core/chat-archive.ts', 'models && skills/core/chat-attachments.ts',
       'models && skills/core/chat-group.ts', 'models && skills/core/chat-history-store.ts',
       'models && skills/core/chat-organizer.ts', 'models && skills/core/chat-tidy.ts', 'models && skills/core/shared-chat-store.ts',

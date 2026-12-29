@@ -4,6 +4,7 @@ import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { LIVE_SCREEN_BUTTON_JS, LIVE_SCREEN_CLIENT_JS, LIVE_STREAM_CLIENT_JS, SHARE_CLIENT_JS, SHARE_CSS } from './screen-page.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
+import { HIVE_BAR_CLIENT_JS, HIVE_BAR_CSS, HIVE_BAR_HTML } from './hive-tools-bar.js';
 import { CODE_BLOCKS_CLIENT_JS } from './code-page.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
 import { netSkillIcon } from './net-skill-icon.js';
@@ -524,6 +525,7 @@ ${CONTEXT_CSS}
 ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
+${HIVE_BAR_CSS}
 ${CODE_PANEL_CSS}
 ${PEOPLE_CSS}
 ${SHARE_CSS}
@@ -554,6 +556,7 @@ ${CODE_PANEL_HTML}
 ${CHAT_LIST_BANNER_HTML}
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
 ${HARNESS_BAR_HTML}
+${HIVE_BAR_HTML}
 ${PEOPLE_HTML}
 <div id="nc-replying" hidden></div>
 ${TEAM_MODE_NOTE_HTML}
@@ -1733,7 +1736,7 @@ ${TEAM_MODE_CLIENT_JS}
   function newTurnId() { return 't' + Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); }
   async function stopRun() {
     input.value = ''; fitInput(); saveDraft();
-    if (!run) { ncChat.toast('Nothing is running.'); return; }
+    if (!run) { if (!window.ncHive || !ncHive.stop()) ncChat.toast('Nothing is running.'); return; }
     if (run.stopped) return;
     run.stopped = true;
     ncChat.toast('Stopped.');
@@ -1824,6 +1827,8 @@ ${TEAM_MODE_CLIENT_JS}
     if (added.tools && ncPeople.on()) { ncChat.toast('In a chat with several people nothing runs but /go. Remove the tool to send this.'); return; }
     if (added.tools && ncChats.incognito()) { ncChat.toast('Incognito chats use no tools: a tool keeps a record of what it did.'); return; }
     if (ncPeople.on()) { addToChat(msg, typed); return; }
+    // The hive's /suggest, /vote and /submit (interface/hive-tools-bar.ts).
+    if (!visualEvent && window.ncHive && ncHive.command(msg)) { emptyBox(typed); return; }
     if (hasFiles && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
     const at = Date.now();
     const entry = {role: 'user', content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId(), status: wait ? 'waiting' : 'sent'};
@@ -1856,6 +1861,7 @@ ${TEAM_MODE_CLIENT_JS}
   async function runTurn(userEntry, visualEvent) {
     inFlight = true;
     later.delete(userEntry);
+    if (window.ncHive) ncHive.clear();
     const mine = beginRun();
     ncVisuals.setBusy(true);
     if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
@@ -2120,5 +2126,6 @@ ${TEAM_MODE_CLIENT_JS}
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>
+<script>${HIVE_BAR_CLIENT_JS}</script>
 </body>
 </html>`;
