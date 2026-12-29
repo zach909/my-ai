@@ -37,7 +37,7 @@ export const CHAT_LIST_CSS = `
   #ncc-toggle[aria-expanded="true"] { background: rgba(240,240,240,0.08); }
   #nc-chats {
     position: fixed; top: 0; left: 0; bottom: 0; width: 290px; z-index: 30;
-    display: flex; flex-direction: column; gap: 8px; padding: 14px 12px;
+    display: flex; flex-direction: column; gap: 8px; padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
     background: rgba(18,18,18,0.97); border-right: 1px solid var(--border);
     backdrop-filter: blur(30px); box-shadow: 8px 0 24px rgba(0,0,0,0.35);
   }

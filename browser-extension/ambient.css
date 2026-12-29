@@ -119,4 +119,7 @@ html.nc-3d.nc-3d-still .message { animation: none; transition: none; }
 /* Printing, and people who asked their system for stronger contrast, get the flat page. */
 @media print, (prefers-contrast: more) {
   html.nc-3d :is(.message, #header, #input-area) { transform: translateZ(0) !important; }
+/* iPhone and iPad only (nothing else knows this property): a box with smaller letters makes the whole page zoom in when tapped, and it stays zoomed. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select { font-size: max(16px, 1em) !important; }
 }

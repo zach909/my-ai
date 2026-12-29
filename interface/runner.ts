@@ -50,6 +50,8 @@ export interface EngineTurn {
    * hiveGenerate) so a multi-agent discussion has a bounded cost.
    */
   deadlineMs?: number;
+  /** Typed in the Ctrl+Alt+Space popup: the popup database may answer it (core/popup-database.ts). */
+  popup?: boolean;
   /** A person's message that may be split between several agents (core/split-chat.ts splitWish). Left out: never. */
   split?: SplitWish | null;
   /** Tools the person picked with + for this message (chat-context.ts): "plugin:<id>" or "tool:<name>". */
@@ -70,9 +72,9 @@ export interface MadeCall { plugin: string; tool: string; ok: boolean; input: st
 /**
  * Who wrote a reply. `open-model`: the downloaded model (Kimi), its name in `model`. `plugin`: a tool plugin answered and no
  * model wrote anything. `mesh`: OneBrain through the Zip Loop. `app`: a fixed sentence of the app's (nothing to say, out of
- * time). `router`: auto route or the chooser answered.
+ * time). `database`: an answer the person wrote (core/popup-database.ts). `router`: auto route or the chooser answered.
  */
-export interface TurnMade { writer: 'open-model' | 'search' | 'plugin' | 'mesh' | 'app' | 'router'; model: string | null; calls: MadeCall[] }
+export interface TurnMade { writer: 'open-model' | 'search' | 'plugin' | 'mesh' | 'app' | 'router' | 'database'; model: string | null; calls: MadeCall[] }
 
 const MADE_TEXT_CHARS = 2000;
 const madeText = (v: unknown): string => {
@@ -241,6 +243,7 @@ export class NeuroclawRunner extends EventEmitter {
       return { writer: 'plugin', model: null, calls: [{ plugin, tool: 'message', ok: true, input: madeText(request), output: madeText(answer) }] };
     }
     if (answeredBy === 'runner.auto-route' || answeredBy === 'runner.chooser') return { writer: 'router', model: null, calls: [] };
+    if (answeredBy === 'runner.database') return { writer: 'database', model: null, calls: [] };
     if (answeredBy === 'runner.search-database') return { writer: 'search', model: null, calls: [] };
     if (answeredBy !== 'runner.brain') return { writer: 'plugin', model: null, calls: [] };
     const tools = this.llm.lastToolRun;

@@ -232,6 +232,7 @@ export function madeByText(details: unknown, plugins: PluginRecord[], hasGuess: 
     : by.writer === "plugin" ? "A plugin wrote it. No model wrote any of it."
     : by.writer === "mesh" ? "OneBrain, the neural mesh, wrote it. The open model did not."
     : by.writer === "app" ? "The app did: it is a fixed sentence, because no model had an answer."
+    : by.writer === "database" ? "You did: it is an answer from your popup database. No model ran."
     : by.writer === "router" ? "The auto router answered, or passed on an answer from another computer."
     : "Not recorded for this reply.";
   const calls = plugins.reduce((n, p) => n + p.calls.length, 0);

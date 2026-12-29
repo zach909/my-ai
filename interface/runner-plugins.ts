@@ -6,6 +6,7 @@
  * same effects, so with every plugin on a reply is exactly what it was:
  *
  *   runner.listen          10  the message goes into the continuous loop's queue
+ *   runner.database        14  the person's own answers: popup messages and low Neurons only (may answer)
  *   runner.picked-tools    15  the tools the person picked with + run, and answer (or the model is told to use them)
  *   runner.search-database 16  Neurons set low: the wiki, the person's notes and earlier replies, by search (may answer)
  *   runner.thorns          20  THORNS reads the intent
@@ -14,6 +15,7 @@
  *   runner.auto-route      40  auto routing: effort, where to answer, how much network (may answer)
  *   runner.chooser         50  NEUROCLAW_CHOOSER: hand a big job to a bigger computer (may answer)
  *   runner.skills          55  prompting skills the person installed that fit the message go in with it
+ *   runner.live-screen     57  while the owner shares their screen or devices, what they say goes in with the message
  *   runner.brain           60  the brain writes the reply (models && skills/llm.js, itself a chain) [required]
  *   runner.ai-edits   after 50  plugins the AI made may edit the reply
  *   runner.remember   after 100 the reply goes into the continuous loop's queue
@@ -36,7 +38,7 @@ import { chooserEnabled, routeMessage, type Route } from "../models && skills/co
 import { answerWithAppPlugin, editWithAppPlugins } from "./workbench/app-plugins.js";
 import { agentToolsOn, contextFor } from "./workbench/agent-executor.js";
 import { pickedToolsNote } from "./chat-context.js";
-import { MAX_REQUEST_CHARS, loadSafety, needsApproval, sharedToolGate } from "../models && skills/core/tool-safety.js";
+import { sharedToolGate } from "../models && skills/core/tool-safety.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { commandLoopsOn } from "../models && skills/core/command-loop.js";
 import { aiSkillOn } from "../models && skills/core/ai-skill-switch.js";
@@ -46,7 +48,11 @@ import { sharedToolZip } from "../models && skills/core/tool-zip.js";
 import { sharedBunCommands } from "../models && skills/core/bun-commands.js";
 import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoRouteContext, type AutoRouteRequest, type RouteSummary } from "../models && skills/core/auto-route.js";
 import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
+import { databaseApplies, sharedPopupDatabase } from "../models && skills/core/popup-database.js";
 import { foundReply, searchDatabaseApplies, sharedSearchDatabase } from "../models && skills/core/search-database.js";
+import { sharedLiveScreen } from "../models && skills/core/live-screen.js";
+import { sharedDevices, sharingAllowed } from "../models && skills/core/shared-devices.js";
+import { isAutonomous, isOwnerOrAdmin } from "../models && skills/core/user-context.js";
 import { configFile } from "./platform/app-paths.js";
 
 /** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
@@ -84,13 +90,15 @@ export interface RunnerTurnState {
   effort?: number | null;
   questions?: number | null;
   autoCall?: { request: AutoRouteRequest; onPlan?: (s: RouteSummary) => void; context?: AutoRouteContext } | null;
-  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; split?: SplitWish | null; onSplit?: (r: SplitResult) => void; tools?: string[]; withContext?: boolean };
+  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; popup?: boolean; split?: SplitWish | null; onSplit?: (r: SplitResult) => void; tools?: string[]; withContext?: boolean };
   /** What each tool picked with + gave back (runner.picked-tools). */
   toolRuns?: Array<{ plugin: string; ok: boolean; text: string }>;
   /** What goes to the brain; auto routing may rewrite it. */
   sendPrompt: string;
   sendEffort?: number | null;
   sendQuestions?: number | null;
+  /** The shared screen and devices in words (runner.live-screen). */
+  screen?: string;
   /** What THORNS read (runner.thorns). */
   thorns?: Awaited<ReturnType<NeuroclawLLM["thinkAbout"]>>;
   /** The auto route's plan when it ran (runner.auto-route). */
@@ -140,6 +148,18 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       run(turn) { host.injectInput(turn.state.request, "user"); },
     },
     {
+      id: "runner.database", name: "Popup database", order: 14,
+      description: "Answers from the questions and answers the person wrote (popup-database.ts). Only for the popup and for a low Neurons dial.",
+      run(turn) {
+        const s = turn.state;
+        if (forAgents(s) || s.opts?.tools?.length || s.opts?.withContext) return;
+        const popup = s.opts?.popup === true;
+        if (!popup && s.neurons == null) return;
+        const db = sharedPopupDatabase();
+        if (databaseApplies({ popup, neurons: s.neurons }, db.lowNeurons())) turn.answer = db.answer(s.request)?.answer ?? null;
+      },
+    },
+    {
       id: "runner.picked-tools", name: "Picked tools", order: 15, required: true,
       description: "Tools the person picked with + in the message box: they run on the message and answer it. With the agent tool harness on, the model is told to use them instead.",
       async run(turn) {
@@ -150,12 +170,8 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
         for (const id of picked) {
           const plugin = id.slice(id.indexOf(":") + 1);
           const name = host.pluginRegistry.getPlugin(plugin)?.name ?? plugin;
-          // A risky tool waits for a yes. The gate is named here because the web chat's registry has none of its own.
-          // An approval keeps only the start of a request and runs that, so a longer one is refused, never run cut short.
-          const tooLong = id.startsWith("plugin:") && s.request.length > MAX_REQUEST_CHARS && needsApproval(plugin, loadSafety());
-          const r = tooLong
-            ? { status: "refused", text: `Not run: this tool asks for your permission first, and a request that waits for it can be at most ${MAX_REQUEST_CHARS} characters, with what was added by @ counted in. Make it shorter or leave the @ things out.` }
-            : id.startsWith("plugin:")
+          // A risky tool waits for a yes. The gate is named here because the terminal chat's registry only has one for apps.
+          const r = id.startsWith("plugin:")
             ? await host.pluginRegistry.runTool(plugin, s.request, sharedToolGate())
             : { status: "unavailable", text: "This tool is used by the open model, which is not ready now." };
           const nothing = r.status === "ran" && r.text.trim() === s.request.trim();
@@ -279,6 +295,15 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
       },
     },
     {
+      id: "runner.live-screen", name: "Live screen and devices", order: 57,
+      description: "While the owner shares their screen, microphone, camera or other devices: what they say now, and what changed, goes in beside the message. Nothing is shared until its button is pressed.",
+      run(turn) {
+        // Only the owner's own chat: another account, or the AI thinking by itself, never gets their screen or devices.
+        if (!sharingAllowed() || turn.state.parts || !isOwnerOrAdmin() || isAutonomous()) return;
+        turn.state.screen = [sharedLiveScreen().tell(), sharedDevices().tell()].filter(Boolean).join("\n\n");
+      },
+    },
+    {
       id: "runner.brain", name: "Brain", order: 60, required: true,
       description: "The brain writes the reply: the open model when it is loaded, else the Zip Loop (itself a chain of brain.* plugins).",
       async run(turn) {
@@ -293,6 +318,7 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
             ...(s.parts && s.opts?.system?.trim() ? { system: s.opts.system } : {}),
             // What it has, so the open model can say so: the plugins switched on now, and who runs them.
             about: selfKnowledge({ plugins: host.pluginRegistry.listActivePlugins().map((p) => p?.name ?? ""), callsTools: agentToolsOn() }),
+            ...(s.screen ? { screen: s.screen } : {}),
             // Prompting skills go into the Zip Loop with the prompt (llm.generate).
             ...(s.promptingSkills && s.promptingSkills.length ? { promptingSkills: s.promptingSkills } : {}),
             // Neurons (how confident to act) is its own Zip Loop input beside the prompt.

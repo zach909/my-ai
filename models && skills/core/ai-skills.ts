@@ -225,6 +225,8 @@ export const AI_SKILLS: AiSkill[] = [
     read: yesNoRead, lessons: yesNoLessons },
   { name: "music", title: "Music mesh", hears: "message", flag: "NEUROCLAW_MUSIC_SKILL", about: "Keys, scales and chords, from its own trained mesh.", code: ["training/music/skill.mjs"], off: "Its tool is not offered.",
     read: (m) => musicState(m.trim()), lessons: musicLessons },
+  { name: "voice", title: "Voice", hears: "own", about: "Which of the words and phrases you taught it you just said: it opens the popup, types your words, or runs an action.", code: [C + "voice-net.ts"], off: "It hears none of your phrases." },
+  { name: "reader", title: "Reading aloud", hears: "own", about: "How a word it was never given sounds, from its spelling. It feeds the voices that read text aloud.", code: [C + "reading-net.ts", C + "voice-box.ts"], off: "Unknown words are read by plain spelling rules." },
   { name: "watcher", title: "Watcher", hears: "own", flag: "NEUROCLAW_AUTONOMY", about: "Whether you would want something done about what just happened.", code: ["interface/workbench/autonomy.ts"], off: "It is never sure, so things are remembered, not acted on." },
   { name: "tasks", title: "Task maker", hears: "own", about: "Whether something you said leaves a job open, and what kind of job.", code: [C + "task-net.ts"], off: "No tasks are made from what you say." },
   { name: "chooser", title: "Engine chooser", hears: "own", about: "Whether to answer here or on a computer you borrow.", code: [C + "engine-chooser.ts"], off: "It chooses with its starting weights and stops learning." },

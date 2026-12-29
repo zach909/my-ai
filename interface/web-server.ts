@@ -10,7 +10,7 @@ import { AppLauncher } from './app-launcher.js';
 import { EncryptionManager } from './encryption.js';
 import { ChatHistoryStore } from '../models && skills/core/chat-history-store.js';
 import type { NetworkStateSnapshot } from '../models && skills/core/onebrain.js';
-import { injectAmbient, isAmbientRoute } from './ambient.js';
+import { injectAmbient, isAmbientRoute, isPwaRoute } from './ambient.js';
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonStore } from '../models && skills/core/os-buttons.js';
 import { VisualAppStore } from '../models && skills/core/visual-apps.js';
@@ -18,6 +18,8 @@ import { configFile } from './platform/app-paths.js';
 import { runForPerson } from '../models && skills/core/ai-lane.js';
 import { createServerHost, type ServerRouteContext } from './server-plugins.js';
 import { sendBody } from './http-compress.js';
+import { Readable } from 'node:stream';
+import { CapturedResponse } from './captured-response.js';
 import { HttpClientError, assertJsonContentType, isAuthPublicRoute, parseJsonBody, statusForError } from './server-kit.js';
 
 export { HttpClientError, assertJsonContentType, isAuthPublicRoute, isSharedChatPublicRoute, isStorePublicRoute, isWikiPublicRoute, parseJsonBody, resolveDashboardFile, statusForError } from './server-kit.js';
@@ -631,7 +633,7 @@ export class WebServer {
     if (s.needsSetupCode) {
       el('setup-code-row').className = '';
       el('sub').textContent += ' Because you are not on the machine itself, it also needs '
-        + 'the setup code printed on that machine&#39;s console.';
+        + 'the setup code printed on that machine\u2019s console.';
     }
   }).catch(function () { say('Could not reach the server.', false); });
 
@@ -1466,6 +1468,26 @@ export class WebServer {
     };
   }
 
+  /**
+   * One of the app's own routes, called by the AI for the person it is answering (workbench/user-tools.ts), without a
+   * socket. It runs as whoever the calling code runs as, with the same limits: a regular user's AI reaches only what that
+   * user may. It never counts as coming from this machine, so what needs the person at the computer stays refused.
+   */
+  async callRoute(method: string, target: string, body?: unknown): Promise<{ status: number; text: string }> {
+    const url = new URL(target, 'http://localhost');
+    const w = who();
+    if (this.setupOnly || w.kind === 'anonymous') return { status: 401, text: '{"error":"Not logged in."}' };
+    if (w.kind === 'user' && w.role === 'user' && !userMayReach(url.pathname, method)) return { status: 403, text: '{"error":"Only the admin can do that."}' };
+    const payload = Buffer.from(JSON.stringify(body ?? {}), 'utf8');
+    const req = Object.assign(Readable.from(method === 'GET' ? [] : [payload]), {
+      method, url: url.pathname + url.search, socket: {}, headers: { host: 'localhost', accept: 'application/json', 'content-type': 'application/json' },
+    }) as unknown as http.IncomingMessage;
+    const res = new CapturedResponse(req);
+    const host = await this.routeHost();
+    if (!(await host.dispatchRoute(url.pathname, method, this.routeContext(req, res, url.pathname, method, url)))) return { status: 404, text: '{"error":"Not Found"}' };
+    return res.done;
+  }
+
   private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     let identity = null;
     try {
@@ -1528,8 +1550,9 @@ export class WebServer {
     // Bound remotely with no password set: only the login page answers, and
     // even the things that are normally public stay shut. An instance nobody
     // has claimed yet should not be publishing chat rooms to the internet.
-    // (The ambient CSS and script are the login page's own look, so they answer too.)
-    if (this.setupOnly && !isAuthPublicRoute(pathname, method) && !isAmbientRoute(pathname, method)) {
+    // (The ambient CSS and script are the login page's own look, and the install icon and manifest hold no data:
+    // someone may add the login page to a phone's Home Screen. They answer too.)
+    if (this.setupOnly && !isAuthPublicRoute(pathname, method) && !isAmbientRoute(pathname, method) && !isPwaRoute(pathname, method)) {
       this.requireAuth(req, res);
       return;
     }
