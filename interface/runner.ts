@@ -52,6 +52,10 @@ export interface EngineTurn {
   deadlineMs?: number;
   /** A person's message that may be split between several agents (core/split-chat.ts splitWish). Left out: never. */
   split?: SplitWish | null;
+  /** Tools the person picked with + for this message (chat-context.ts): "plugin:<id>" or "tool:<name>". */
+  tools?: string[];
+  /** The message carries things picked with @: it is about those, not something to look up elsewhere. */
+  withContext?: boolean;
   /** Called when the reply came from several agents. */
   onSplit?: (r: SplitResult) => void;
   /** Called with who really wrote the reply and which plugins and tools ran for it. */
@@ -223,12 +227,15 @@ export class NeuroclawRunner extends EventEmitter {
     if (turn.answer === null) throw new Error('No runner plugin answered (runner.brain always does; was it replaced by one that does not?).');
     folders.write(REPLY_FILE, cleanAppLines(turn.answer));
     opts?.onFolders?.(folders);
-    opts?.onMade?.(this.whoMade(turn.answeredBy, turn.answer, request, split));
+    opts?.onMade?.(this.whoMade(turn.answeredBy, turn.answer, request, split, turn.state.toolRuns));
     return turn.answer;
   }
 
   /** Who wrote this turn's reply and what ran for it, read off what the steps left behind. Nothing here is guessed from the reply's words. */
-  private whoMade(answeredBy: string | null, answer: string, request: string, split: SplitResult | null): TurnMade {
+  private whoMade(answeredBy: string | null, answer: string, request: string, split: SplitResult | null, picked?: Array<{ plugin: string; ok: boolean; text: string }>): TurnMade {
+    if (answeredBy === 'runner.picked-tools') {
+      return { writer: 'plugin', model: null, calls: (picked ?? []).map(r => ({ plugin: r.plugin, tool: 'message', ok: r.ok, input: madeText(request), output: madeText(r.text) })) };
+    }
     if (answeredBy === 'runner.tool-plugins' || answeredBy === 'runner.ai-steps') {
       const plugin = answeredBy === 'runner.ai-steps' ? 'ai-made' : this.pluginRegistry.explainLastRouting().handledBy ?? 'plugin';
       return { writer: 'plugin', model: null, calls: [{ plugin, tool: 'message', ok: true, input: madeText(request), output: madeText(answer) }] };

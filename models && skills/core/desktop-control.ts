@@ -26,6 +26,8 @@
  * EWMH paths), a live desktop portal, and the phone apps' side of the bridge.
  */
 
+import { readFileSync } from "node:fs";
+import os from "node:os";
 import { AccessManager, type Capability } from "./access-manager.js";
 import {
   DesktopError,
@@ -83,6 +85,29 @@ export interface DesktopProbe {
  * a window whose provenance is unknown is not the agent's.
  */
 export const AGENT_WINDOW_MARKER = "CORONA_AGENT_WINDOW";
+
+/** Apps the agent opened with the apps plugin (plugins/apps.ts), by process. Empty while that plugin is off. */
+export const agentApps = new Map<number, { id: string; name: string }>();
+
+/**
+ * On Linux: the opened app a window belongs to, as its process number, while that app is still running.
+ *
+ * Every program is started in a session of its own (`detached`), so a window counts when its process is in that session.
+ * Only titled terminals can carry the marker above, so without this the agent could open an app but not use it. A
+ * program that hands over to a copy that was already open, or whose first process ends, is not matched: its window
+ * stays the user's. So does a window from another machine, whose process number means nothing here.
+ */
+export function agentAppOf(window: { pid: number; host: string }): number | null {
+  if (process.platform !== "linux" || !agentApps.size || !(window.pid > 1) || window.host !== os.hostname()) return null;
+  try {
+    // "pid (name) state ppid pgrp session ...": the name may hold spaces and brackets, so read from its last bracket.
+    const stat = readFileSync(`/proc/${window.pid}/stat`, "utf8");
+    const session = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[3]);
+    return agentApps.has(session) && agentPids.has(session) ? session : null;
+  } catch {
+    return null;
+  }
+}
 
 export class DesktopControl {
   /**
@@ -163,8 +188,8 @@ export class DesktopControl {
       pid: w.pid,
       host: w.host,
       title: w.title,
-      // A backend that knows ownership says so; otherwise the title marker decides.
-      agentOwned: w.owned ?? w.title.includes(AGENT_WINDOW_MARKER),
+      // A backend that knows ownership says so; otherwise the title marker, or being an app the agent opened.
+      agentOwned: w.owned ?? (w.title.includes(AGENT_WINDOW_MARKER) || agentAppOf(w) !== null),
     }));
   }
 
@@ -189,8 +214,8 @@ export class DesktopControl {
    *
    * On a desktop the marker goes in the window title so listWindows() can find
    * it later. Terminals are the common case and take a title flag; anything
-   * else is launched as given and simply will not be marked, which means it is
-   * treated as the user's -- failing closed rather than open. On a phone the
+   * else is launched as given and known by its process (agentAppOf) when the apps plugin opened it. What
+   * neither covers is the user's -- failing closed rather than open. On a phone the
    * app launches the target itself; what it opens is another app's window, and
    * so is not the agent's.
    */
@@ -215,7 +240,7 @@ export class DesktopControl {
     });
     if (failed || !child.pid) throw new DesktopError(`Could not launch "${command}"${failed ? `: ${failed.message}` : "."}`);
     child.unref();
-    // Windows and macOS decide which windows are the agent's by process id (desktop/native.ts).
+    // Which windows are the agent's is decided by process: desktop/native.ts on Windows and macOS, agentAppOf() on Linux.
     agentPids.add(child.pid);
     child.once("exit", () => agentPids.delete(child.pid));
     return { pid: child.pid, marked: terminalLike };
