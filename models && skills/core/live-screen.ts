@@ -55,7 +55,7 @@ export function halve(s: Shot): Shot {
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 /** The app's own window, or the chat open in a browser. */
-const isOurs = (w: ScreenWindow) => /neuroclaw/i.test(w.app) || /^(\(\d+\) )?neuroclaw terminal\b/i.test(w.title);
+export const isOurs = (w: Pick<ScreenWindow, "app" | "title">) => /neuroclaw/i.test(w.app) || /^(\(\d+\) )?neuroclaw terminal\b/i.test(w.title);
 const called = (w: ScreenWindow) => (w.title && w.title !== w.app ? `${w.app || "a program"}: ${flat(w.title).slice(0, 120)}` : w.app || "a window");
 
 export class LiveScreen {

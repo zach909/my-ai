@@ -69,13 +69,14 @@ var ncScreen = (function () {
 `;
 
 /**
- * Microphone, camera, computer sound and what is plugged in. NeuroClaw captures them itself where the system has a
+ * Microphone, camera, computer sound, what is plugged in and what the person is doing. NeuroClaw captures them itself where the system has a
  * program for it, so a share goes on when the page changes; otherwise this page does, for as long as it is open.
  */
 export const SHARE_CLIENT_JS = `
 var ncShare = (function () {
   var NAMES = [['microphone', 'Microphone', 'How loud and how high it sounds. Not the words.'], ['camera', 'Camera', 'Light, colours and movement. Not the picture.'],
-    ['sound', 'Computer sound', 'What your speakers play: how loud, how high.'], ['computer', 'What is plugged in', 'Screens, mice, keyboards, USB, drives, battery.']];
+    ['sound', 'Computer sound', 'What your speakers play: how loud, how high.'], ['computer', 'What is plugged in', 'Screens, mice, keyboards, USB, drives, battery.'],
+    ['activity', 'What you are doing', 'The app and window in use, when you were away, and which commands run in a terminal. Not what you type.']];
   var feeds = {}, listeners = [], timer = null, last = null;
 
   function tell(s) {
@@ -198,7 +199,7 @@ var ncShare = (function () {
         var r = rows[n[0]], d = s.devices[n[0]];
         r.b.textContent = d.on ? 'Stop' : 'Share'; r.b.setAttribute('aria-pressed', String(d.on)); r.b.style.color = d.on ? '#8fe3a8' : '';
         if (Date.now() > r.held) { r.note.textContent = d.on ? d.aiGets : d.trouble || r.what; r.note.classList.toggle('err', !d.on && !!d.trouble); }
-        r.meter.hidden = !d.on || n[0] === 'camera' || n[0] === 'computer'; r.bar.style.width = d.level + '%';
+        r.meter.hidden = !d.on || n[0] === 'camera' || n[0] === 'computer' || n[0] === 'activity'; r.bar.style.width = d.level + '%';
         if (r.pic) { r.pic.hidden = !d.pictureAt; if (d.pictureAt && r.pic.dataset.at !== String(d.pictureAt)) { r.pic.dataset.at = d.pictureAt; r.pic.src = '/api/share/camera?at=' + d.pictureAt; } }
       });
       label();
@@ -294,7 +295,7 @@ export const LIVE_SCREEN_BUTTON_JS = `
   panel.appendChild(head); document.body.appendChild(panel);
   var rows = document.createElement('div'); panel.appendChild(rows);
   var more = make('a', 'share-screen-more', 'nc-dim', 'See everything the AI gets'); more.href = '/screen'; more.style.cssText = 'display:block;margin-top:12px;font-size:13px'; panel.appendChild(more);
-  d.setAttribute('aria-expanded', 'false'); d.setAttribute('aria-controls', panel.id); d.title = 'Share your microphone, camera, computer sound and other devices';
+  d.setAttribute('aria-expanded', 'false'); d.setAttribute('aria-controls', panel.id); d.title = 'Share your microphone, camera, computer sound, what you are doing and other devices';
   function show(open) { panel.hidden = !open; d.setAttribute('aria-expanded', String(open)); (open ? x : d).focus(); }
   d.addEventListener('click', function () { show(panel.hidden); });
   x.addEventListener('click', function () { show(false); });
@@ -342,7 +343,7 @@ export const SCREEN_PAGE = `<!DOCTYPE html>
 
   <section class="nc-glass" aria-labelledby="devices" id="sd-section" hidden>
     <h2 id="devices">Your devices, shared with the AI</h2>
-    <p class="nc-dim">The AI gets measurements in words with every message, shown under each device. It cannot hear what is said or see the picture. No sound is kept, and what you type is never shared.</p>
+    <p class="nc-dim">The AI gets a few words about each with every message, shown under it. It cannot hear what is said or see the picture. No sound is kept, and what you type is never shared.</p>
     <div id="sd-rows"></div>
   </section>
 

@@ -23,9 +23,15 @@ them.
 | Camera | Light, colours, and when and where something moved. Not the picture. |
 | Computer sound | The same as the microphone, for what your speakers play. Needs `ffmpeg`. |
 | What is plugged in | Screens, mice, keyboards, controllers, cameras, sound cards, USB, drives, battery, network. By name, with no serial numbers or addresses, and what was plugged in or out. |
+| What you are doing | The app in use and its window title, the time in each app since your last message, when you were away, and which commands run in your terminals. |
 
 - NeuroClaw captures with `arecord` or `ffmpeg` where the system has them, so sharing goes on when you change pages.
   Otherwise the page itself captures the microphone and camera, and that stops when you leave the page.
+- **What you are doing** leaves out private things. Commands are told by name (`git push`, `python3 train.py`), never with
+  their other arguments, which can hold passwords. A private browser window and a password manager are told without their
+  title. Other titles are told, and those can name a page or a file.
+- A command that ends within 2 seconds can be missed. On Wayland, the window comes from the accessibility service, and the
+  time away is known on GNOME only.
 - Not shared: what you type (that would be a keylogger), the clipboard, and your location.
 
 ## Live stream

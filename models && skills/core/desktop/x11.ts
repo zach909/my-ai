@@ -562,6 +562,27 @@ export class X11 {
     return p.format === 32 && p.value.length >= 4 ? p.value.readUInt32LE(0) || null : null;
   }
 
+  /** The program and title of the window in use, or null when the window manager names none. */
+  async activeWindowNames(): Promise<{ app: string; title: string } | null> {
+    const id = await this.activeWindow();
+    if (id === null) return null;
+    const [w, cls] = await Promise.all([this.describeWindow(id), this.getText(id, "WM_CLASS")]);
+    return { app: (cls ?? "").split("\0").filter(Boolean).pop() ?? "", title: w.title };
+  }
+
+  /** Milliseconds since the last key or mouse movement (the MIT-SCREEN-SAVER extension), or null without it. */
+  async idleMs(): Promise<number | null> {
+    const name = Buffer.from("MIT-SCREEN-SAVER", "latin1");
+    const body = Buffer.alloc(4 + name.length + PAD(name.length));
+    body.writeUInt16LE(name.length, 0);
+    name.copy(body, 4);
+    const has = await this.request(this.frame(98, 0, body)); // QueryExtension
+    if (!has[8]) return null;
+    const drawable = Buffer.alloc(4);
+    drawable.writeUInt32LE(this.root, 0);
+    return (await this.request(this.frame(has[9], 1, drawable))).readUInt32LE(16); // QueryInfo: ms since user input
+  }
+
   async inputFocus(): Promise<number> {
     const r = await this.request(this.frame(43, 0, Buffer.alloc(0)));
     return r.readUInt32LE(8);
