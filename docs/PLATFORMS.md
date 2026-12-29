@@ -48,6 +48,7 @@ and the permissions each OS prompts for.
 | Coding-agent workbench | yes | yes | yes | yes | yes | yes |
 | Agent tool harness | yes | yes | yes | yes | yes | yes |
 | Wake hooks | yes | yes | yes | yes | yes | yes |
+| TypeScript automations | yes | yes | yes | yes | yes | yes |
 | Forever guesser for commands | yes | yes | yes | yes | yes | yes |
 | Runtime and file commands | yes | yes | yes | yes | yes | yes |
 | Command loops with a seed | yes | yes | yes | yes | yes | yes |

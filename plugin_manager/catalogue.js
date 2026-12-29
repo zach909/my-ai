@@ -188,7 +188,7 @@ export const CATALOGUE = [
       'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
       'interface/workbench/sessions.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/teams.ts', 'interface/workbench/text-utils.ts',
       'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/trust.ts',
-      'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/wake-hooks.ts',
+      'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
       'interface/workbench/workbench.ts',
     ],
   },

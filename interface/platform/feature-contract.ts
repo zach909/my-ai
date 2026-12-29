@@ -73,6 +73,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/wake-hooks.test.mjs')],
   },
   {
+    id: 'automations', title: 'TypeScript automations', description: 'Small TypeScript programs that run by themselves when something happens: each file says when (any of the 19 kinds of wake hook) and what, and runs its own code at once without waking the AI, which it can ask, give a job, or leave out. Written on the Automations tab of the chat page from four starters, or by the AI (make_automation). A file does nothing until the owner turns it on, and stops when its text changes. Runs in Bun (or Node) in its own process, one at a time, with a time limit, under the kill switch. NEUROCLAW_AUTOMATIONS=0 turns them off; with none turned on, nothing happens.',
+    implementation: ['interface/workbench/automations.ts', 'interface/workbench/wake-hooks.ts', 'interface/route-plugins/automations.ts', 'interface/boot-plugins.ts', 'interface/harness-ui.ts', 'docs/AUTOMATIONS.md'],
+    routes: ['GET /api/automations', 'POST /api/automations'],
+    needs: ENGINE, tests: [n('test/platform/automations.test.mjs')],
+  },
+  {
     id: 'forever-guess', title: 'Forever guesser for commands', description: 'Before the AI runs a shell command it guesses whether the command ends by itself or runs forever (a server, a watcher, tail -f, an endless loop), from rules, the real runs on this machine and a small byte-trigram network that learns from every run. A command guessed to run forever is left running as a background job and the AI is told to keep going (job_output and job_stop read and stop it); one guessed to end that prints "listening on" or "ready" while still running is handed to the background too. A guess, not a proof (the halting problem): about 96% right on the commands it was checked on and 81% on a list it was never tuned on. Off by default: NEUROCLAW_FOREVER_GUESS=on.',
     implementation: ['models && skills/core/forever-guess.ts', 'models && skills/core/forever-guess-data.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/agent-tools.ts', 'plugins/terminal.ts'],
     routes: [],
