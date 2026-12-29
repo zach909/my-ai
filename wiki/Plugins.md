@@ -53,6 +53,7 @@ below are plain names, not links.
 | [Reality](Reality) | A map of every galaxy down to every particle, that you can run |
 | [Apps](Apps) | Opens and uses the apps installed on your computer, by name (off by default) |
 | [Database](Database) | Tables of your own data, and what the mapper wrote down |
+| [Code](Code) | Write code, keep it and run it |
 | Radios | Radio streaming |
 | Voice Activation | Voice command activation |
 | App Diagnostics | Application monitoring |

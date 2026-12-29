@@ -27,6 +27,7 @@ import { ImageExtension, VideoExtension, GameExtension, SelfHealExtension, Skill
 import { ResearchPlugin } from "./research.js";
 import { WikiPlugin } from "./wiki.js";
 import { DatabasePlugin } from "./database.js";
+import { CodePlugin } from "./code.js";
 import { MemoryTopicsPlugin } from "./memory-topics.js";
 import { TerminalPlugin } from "./terminal.js";
 import { DesktopPlugin } from "./desktop.js";
@@ -76,6 +77,7 @@ export { ImageExtension, VideoExtension, GameExtension, SelfHealExtension, Skill
 export { ResearchPlugin } from "./research.js";
 export { WikiPlugin } from "./wiki.js";
 export { DatabasePlugin } from "./database.js";
+export { CodePlugin } from "./code.js";
 export { MemoryTopicsPlugin } from "./memory-topics.js";
 export { TerminalPlugin } from "./terminal.js";
 export { DesktopPlugin } from "./desktop.js";
@@ -138,6 +140,7 @@ export function createPluginInstance(
   if (lower === "research") return new ResearchPlugin(definition);
   if (lower === "wiki") return new WikiPlugin(definition);
   if (lower === "database") return new DatabasePlugin(definition);
+  if (lower === "code") return new CodePlugin(definition);
   if (lower === "memory-topics" || lower === "memory topics") return new MemoryTopicsPlugin(definition);
   if (lower === "terminal") return new TerminalPlugin(definition);
   if (lower === "tools") return new ToolsPlugin(definition);
@@ -191,6 +194,8 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   wiki: { id: "wiki", name: "Wiki", type: "api-connection", capabilities: ["wiki"] },
   // Tables of rows the person and the AI keep together, in SQLite files in the data folder (models && skills/core/databases.ts).
   database: { id: "database", name: "Database", type: "api-connection", capabilities: ["database", "tables", "sql"], description: 'Tables of data the person keeps. Request "database help" lists the commands.' },
+  // Code files the person and the AI keep together, run in the sandbox once the owner allows it (interface/workbench/code-files.ts).
+  code: { id: "code", name: "Code", type: "api-connection", capabilities: ["code-files"], description: 'Code files the person keeps, and running them. Request "code help" lists the commands.' },
   // Memory as a tree of topic folders with notes in them, which the agent files into, updates and searches itself.
   "memory-topics": { id: "memory-topics", name: "Memory Topics", type: "api-connection", capabilities: ["memory-topics", "memory-search"] },
   // Already referenced as a dispatch candidate in plugin_manager/registry.ts's

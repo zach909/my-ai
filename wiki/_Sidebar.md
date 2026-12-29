@@ -34,6 +34,7 @@
 - [[Reality|Reality]]
 - [[Database|Database]]
 - [[Apps|Apps]]
+- [[Code|Code]]
 - [[Knowledge-Training|Knowledge Training]]
 - [[Memory-Topics|Memory Topics]]
 - [[Prompt-Memory|Prompt Memory]]
