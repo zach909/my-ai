@@ -435,7 +435,10 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
       if (own.take(line)) return; // an answer to the launcher's own status question, or one for the popup
       if (TO_WINDOW.test(line)) toWindow(line);
     });
-    engine.on('exit', (code) => { if (!stopping) { tray.failed(`The engine stopped (exit code ${code}).`); toWindow(`FAILED ${b64(`The engine stopped (exit code ${code}). Details are in ${logFile}`)}`); } });
+    engine.on('exit', (code) => {
+      // Just updated and the engine never came up: 75 tells scripts/self-update.mjs to put the version before back.
+      if (!stopping && !engineReady && process.env.NEUROCLAW_JUST_UPDATED) { stopping = true; log(`the new version's engine stopped while starting (exit code ${code})`); tray.close(); try { host?.kill(); } catch { /* gone */ } process.exit(75); }
+      if (!stopping) { tray.failed(`The engine stopped (exit code ${code}).`); toWindow(`FAILED ${b64(`The engine stopped (exit code ${code}). Details are in ${logFile}`)}`); } });
     log(`engine started (pid ${engine.pid}), no network port`);
   }
   writeFileSync(pidFile, JSON.stringify({ launcherPid: process.pid, enginePid: engine?.pid ?? null, at: new Date().toISOString(), ...(tray.show ? { show: 'SIGUSR2' } : {}) }));
@@ -506,8 +509,17 @@ async function main() {
   const logFile = path.join(dataDir, 'logs', 'server.log');
   // Running straight from the source tree (`npm run app`: NEUROCLAW_APP_HOME is the repo itself) there is nothing to
   // copy, and copying a folder onto itself would only delete and recreate dist/.
-  if (path.resolve(home) === path.resolve(payload)) log(`running from the source tree in ${home}`);
-  else {
+  if (path.resolve(home) === path.resolve(payload)) {
+    log(`running from the source tree in ${home}`);
+    // Its own updates (scripts/self-update.mjs): switch to a new version that was prepared earlier, then keep looking
+    // for the next one while the window is open. Only for the main window, and never the reason a start fails.
+    if (!noWindow && !args.includes('--embedded') && windowShape(args).instance === 'launcher') {
+      const updates = await import(pathToFileURL(path.join(HERE, 'self-update.mjs')).href).catch(() => null);
+      const switched = await updates?.applyReady({ root: home, dataDir, port, log }).catch((e) => { log(`update: ${e.message}`); return false; });
+      if (switched) { process.exitCode = await updates.handOver({ root: home, dataDir, script: fileURLToPath(import.meta.url), args, log }); return; }
+      try { updates?.keepChecking({ root: home, dataDir }); } catch (e) { log(`update: ${e.message}`); }
+    }
+  } else {
     let sync;
     try { sync = syncAppHome({ payloadDir: payload, homeDir: home }); }
     catch (e) { return fatal(`Could not prepare the app's folder (${home}): ${e.message}`, logFile, noWindow); }
