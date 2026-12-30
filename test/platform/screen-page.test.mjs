@@ -124,7 +124,7 @@ test('answer by itself: off until pressed, then a change goes to the AI and its 
     await sleep(14000);
     third.kill();
     await until(() => pg.eval('window.asked.length === 2'), 'it is asked again');
-    await pg.eval(`(() => { const i = document.getElementById('message-input') || document.querySelector('#input-area textarea'); i.value = 'hello'; document.getElementById('send-btn').click(); })()`);
+    await pg.eval(`(() => { const i = document.getElementById('input'); i.value = 'hello'; document.getElementById('send-btn').click(); })()`);
     await until(() => pg.eval(`window.stopped === 1 && document.getElementById('chat-container').textContent.includes('to your message')`), 'the message ended it and was answered');
   } finally { second.kill(); third?.kill(); }
   // Without the model the engine says so, and there is nothing to answer when nothing changed.
