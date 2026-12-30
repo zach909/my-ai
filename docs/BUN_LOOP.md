@@ -87,8 +87,48 @@ much worse, because the model learned to read and write longer pieces.
 
 Command code is on by default. Single bytes are off.
 
-What does not go through it: the mesh (it reads raw bits through the Zip Loop, and answers only while no open model is
-loaded), and the learned yes/no neurons, which read the model's state and write no words.
+## The mesh talks in command code too
+
+Owner, 2026-12-30: "All communications must come in or out from the bun code loop. No other ways. No tokenizer." The mesh
+writes the reply while Kimi is not chosen, which is the default (`OWN_NETWORK.md`). Its bit neurons used to get a gzip
+archive and had to write one back. Now they get the same code as Kimi, as plain bytes, one bit at a time
+(`models && skills/core/mesh-code.ts`):
+
+| | before | now |
+| --- | --- | --- |
+| a message | an archive with `prompt/prompt.txt` | ``hear(`hi`)``, with ``rules(`..`)`` in front for skills and dials |
+| a reply | an archive with `output/` | ``say(`..`)`` |
+| a tool's input | `plugins/terminal/run.json` in the archive | `terminal.run({"command":"ls"})` |
+| what a tool gave back | an archive | the call, then ``result(`..`)`` |
+| the never-stopping loop | `User: hi`, `AI: hello` | ``hear(`hi`)``, ``say(`hello`)`` |
+
+Tools the mesh runs through its tool neurons are in the Bun command log now, like every other command. The first byte
+that cannot be command code ends the reply, and noise is never shown. An untaught mesh still says that it has nothing
+trained to say: this changes the door, not what it knows. `NEUROCLAW_ZIP_LOOP=on` brings the archive back.
+
+## What is still outside
+
+`node scripts/check-bun-loop.mjs --list` prints every place in the code that touches an AI directly, and why. It is part of
+`npm run lint` and of the tests, and fails when a new one is added. Outside the loop today:
+
+| what | why it is still there |
+| --- | --- |
+| `/api/zip-loop/run`, `/api/doorways` (voice and face of an extension), `/api/ports` | raw files, sound and pictures, sent there on purpose |
+| Prompt Memory's measurements | runs a long prompt against a short stand-in, when asked |
+| Kimi's yes/no neurons (research, feature skills, memory topics) | taught on plain turns; they write no words |
+| questions Kimi writes itself while a memory or a net skill is taught | plain text, never shown to anyone |
+| numbers from the repo's other AIs that are connected to Kimi | numbers, not words |
+| the vector the mesh gets next to the bytes | numbers made from the letters |
+| the mesh's lanes in `NEUROCLAW_COMMAND_LOOPS=on` (off by default) | several places at once still travel as small zips |
+| Kimi's word table | single bytes made its answers much worse (table above) |
+| `NEUROCLAW_COMMAND_IO=off`, `NEUROCLAW_ZIP_LOOP=on`, `NEUROCLAW_KIMI_THINK=on` | switches someone sets by hand |
+
+**`NEUROCLAW_ONLY_BUN_LOOP=on`** closes them: the addresses answer 409, the three switches do nothing, the neurons and the
+questions go through command code, connected AIs are not asked, and Kimi reads and writes single bytes, so there is no
+tokenizer anywhere. Three things stay open: Prompt Memory's measurements, the vector next to the bytes and
+the mesh's lanes in `NEUROCLAW_COMMAND_LOOPS=on`. It is off by
+default because it makes Kimi worse: with single bytes its answers were noise, and nobody measured its yes/no neurons on
+command code. Without Kimi it changes no answers.
 
 ## Where to see them
 
@@ -110,4 +150,4 @@ the turn is gone. The AI's own background thinking is not kept.
 - Kimi runs commands by itself only with `NEUROCLAW_AGENT_TOOLS=1`. Without it, `plugins/in` and `plugins/out` hold what
   the app's own plugins ran for the message.
 - The built-in prompting skills are not put in: they describe steps of the agent's own loop, not something to tell a model.
-- With `NEUROCLAW_ZIP_LOOP=on` the Zip Loop packs its own archive and makes its own prediction, as before.
+- With `NEUROCLAW_ZIP_LOOP=on` (and `NEUROCLAW_ONLY_BUN_LOOP` off) the Zip Loop packs its own archive and makes its own prediction, as before.

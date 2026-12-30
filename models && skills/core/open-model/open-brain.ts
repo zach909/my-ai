@@ -48,6 +48,7 @@ import type { ChatTurn, ToolCall } from "./chat-format.js";
 import { SAY } from "./command-io.js";
 import { drawOutOn } from "./draw-out.js";
 import { CODE_FILE, currentTurn } from "../bun-loop.js";
+import { onlyBunLoop } from "../runtime.js";
 import { sharedBunCommands } from "../bun-commands.js";
 import type { LoopBrain, LoopView } from "../command-loop.js";
 import { researchSkillOn } from "./research-skill.js";
@@ -568,7 +569,8 @@ export class OpenBrain {
 
   /** Writes the reply with what the repo's own connected AIs say about the message (core/ai-skills.ts). */
   private withAnswers(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
-    const connected = this.ready && this.choice ? connectedAiSkills(this.choice.dir) : [];
+    // They speak to Kimi in numbers, not commands, so with only the Bun loop open they are not asked.
+    const connected = !onlyBunLoop() && this.ready && this.choice ? connectedAiSkills(this.choice.dir) : [];
     const said = [...turns].reverse().find((t) => t.role === "user")?.content;
     if (!connected.length || !said) return this.write(turns, options);
     return readAiSkills(said, connected.filter((n) => !options.answers?.[n]))
