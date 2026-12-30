@@ -5,7 +5,8 @@
  *
  *   node scripts/release/build-readme.mjs [--check]
  *
- * Output:  docs/media/{hero,mesh,experts,bits,learning,private,extensions}.svg   and   docs/index.html
+ * Output:  docs/media/{hero,mesh,experts,bits,learning,private,extensions,icon}.svg   and   docs/index.html
+ * docs/index.html is also the website's home page: GitHub Pages serves docs/ from main (docs/.nojekyll: as it is).
  * --check  fails when a committed file differs from what this script writes.
  *
  * The look is the project's (AGENTS.md): soft coral on warm dark, no blue, everything round, system rounded type,
@@ -263,18 +264,20 @@ for (const [id, label, primary] of BUTTONS) {
 `;
 }
 
-// ---- the HTML README ----
-// Real files only: the newest published release (fixed names from latest-aliases.mjs), the three older Android
-// .apk files, and the source archive.
+// ---- the HTML README, which is also the website (GitHub Pages serves docs/ from main) ----
+// GitHub Pages serves only what is in docs/, so a link to anything outside it, or to a .md file, goes to GitHub.
+// A download is listed only when its file is really published; the rest say so instead of having a dead button.
 const REL = `${APP_URL}/releases/download`;
-const LATEST = `${APP_URL}/releases/latest/download`;
+const BLOB = `${APP_URL}/blob/main`;
 const downloads = [
-  ['Linux', 'Debian and Ubuntu .deb, or .tar.gz for any distribution', [['.deb', `${LATEST}/neuroclaw-linux-x64.deb`], ['.tar.gz', `${LATEST}/neuroclaw-linux-x64.tar.gz`]]],
-  ['Windows', 'Installer .exe, or a .zip to run in place', [['.exe', `${LATEST}/neuroclaw-windows-x64.exe`], ['.zip', `${LATEST}/neuroclaw-windows-x64.zip`]]],
-  ['macOS', 'Apple silicon. Unsigned: right-click the app and choose Open the first time', [['.dmg', `${LATEST}/neuroclaw-macos-arm64.dmg`], ['.zip', `${LATEST}/neuroclaw-macos-arm64.zip`]]],
-  ['Android', 'Sideload the .apk', [['.apk', `${LATEST}/neuroclaw-android-any.apk`], ['older build .apk', `${REL}/neuroclaw-android-old.apk/old.apk`], ['website wrapper .apk', `${REL}/neuroclaw-android-website.apk/website.apk`]]],
-  ['Chrome', 'Load it unpacked from chrome://extensions', [['.zip', `${LATEST}/neuroclaw-chrome-extension.zip`]]],
-  ['Source code', 'Run it with bun run app', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
+  ['Source code', 'For Linux, best on Debian. Unzip it and start it with Bun, as shown below', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
+  ['Android', 'Sideload the .apk. The AI on the phone has nothing trained to say yet', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`]]],
+  ['iPhone', 'No App Store app. NeuroClaw on your computer can sit on the Home Screen', [['How to add it', `${BLOB}/docs/IPHONE.md`]]],
+];
+const status = [
+  ['Works today', 'The app in its own window, its pages and tools, extensions, and training your own small networks.'],
+  ['Not yet', 'Conversation on its own network. Ask it "hi" and it says it has nothing trained to say yet.'],
+  ['Optional', 'Choose Kimi, an open model that also runs on your computer, in Settings and it can chat. It is a big download.'],
 ];
 const features = [
   ['mesh', 'Neural mesh', 'Neurons linked through hubs that relay each signal, which you can watch travel.'],
@@ -284,16 +287,23 @@ const features = [
   ['private', 'Local-first and private', 'One engine on your computer in its own window. No account, no cloud, no open network port.'],
   ['extensions', 'Extensions and skills', 'Plug a skill in, change it or combine it without touching the core.'],
 ];
-const dlHtml = downloads.map(([os, note, links, primary]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${f}">Download ${label}</a>`).join('')}</div></div>`).join('\n');
+const statusHtml = status.map(([h, p]) => `<div class="card dl"><h3>${h}</h3><p class="dim">${p}</p></div>`).join('\n');
+const dlHtml = downloads.map(([os, note, links]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${f}">${label.startsWith('.') ? `Download ${label}` : label}</a>`).join('')}</div></div>`).join('\n');
 const featHtml = features.map(([f, h, p]) => `<article class="card feat reveal"><img src="media/${f}.svg" alt="${h}" width="480" height="300" loading="lazy"><h3>${h}</h3><p class="dim">${p}</p></article>`).join('\n');
 
+files['docs/media/icon.svg'] = readFileSync(path.join(ROOT, 'public/icon.svg'), 'utf8');
 files['docs/index.html'] = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NeuroClaw</title>
-<meta name="description" content="A local-first AI agent on your own computer. Download it for Linux, Windows, macOS, Android or Chrome.">
+<meta name="description" content="A local-first AI agent on your own computer. It runs on Linux, with its own neural network and no account.">
+<meta name="theme-color" content="${C.bg0}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NeuroClaw">
+<meta property="og:description" content="A local-first AI agent on your own computer.">
+<link rel="icon" type="image/svg+xml" href="media/icon.svg">
 <style>
 :root{--bg0:${C.bg0};--bg1:${C.bg1};--text:${C.text};--dim:${C.dim};--coral:${C.coral};--soft:${C.soft};--deep:${C.deep};--line:${C.line};--green:${C.green};--spring:cubic-bezier(.34,1.56,.64,1)}
 *{box-sizing:border-box}
@@ -328,6 +338,7 @@ h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:64px 0 20px;text-align:center}
 .reveal.in{opacity:1;transform:none}
 .note{max-width:760px;margin:40px auto 0;padding:22px 26px;text-align:center}
 .links{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.cta{margin-top:22px}
 footer{margin-top:48px;text-align:center}
 a{color:var(--soft)}
 a:visited{color:var(--soft)}
@@ -341,13 +352,19 @@ code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 <img src="media/hero.svg" alt="A cord of beads turning end over end around a glowing sphere with a small green agent inside" width="480" height="360">
 <h1>NeuroClaw</h1>
 <p class="dim">A local-first AI agent on your own computer, powered by OneBrain, a neural mesh engine. No account, no cloud, no tokenizer.</p>
+<div class="links cta"><a class="btn primary" href="#get">Get NeuroClaw</a><a class="btn" href="${APP_URL}">Source on GitHub</a></div>
 </section>
 
-<h2>Download</h2>
+<h2>Where it stands</h2>
+<section class="downloads" aria-label="Where it stands">
+${statusHtml}
+</section>
+
+<h2 id="get">Get NeuroClaw</h2>
 <section class="downloads" aria-label="Downloads">
 ${dlHtml}
 </section>
-<p class="dim" style="text-align:center;margin-top:14px">Every button points at a file that exists today. Desktop installers and the Chrome extension are not published yet, and there is no App Store app for iPhone and iPad (the web app is in docs/IPHONE.md).</p>
+<p class="dim" style="text-align:center;margin-top:14px">Ready-made installers for Linux, Windows and macOS, and the Chrome extension, are not published yet.</p>
 
 <h2>What it does</h2>
 <section class="features">
@@ -355,15 +372,16 @@ ${featHtml}
 </section>
 
 <section class="card note">
-<p><strong>Run it from source:</strong> <code>bun run app</code> opens it in its own window. <code>bun run package</code> builds the installer for your system.</p>
-<p class="dim">This is an educational project and it is in beta. We are not responsible for your actions or what the code does. By continuing you agree with this statement and the <a href="../PRIVACY.md">privacy policy</a> and <a href="../TERMS.md">terms and conditions</a>. Please spread the word.</p>
+<p><strong>Run it from source.</strong> You need <a href="https://bun.sh">Bun</a>. In the unzipped folder, <code>bun run app</code> opens NeuroClaw in its own window, and <code>bun run package</code> builds the installer for your system.</p>
+<p class="dim">This is an educational project and it is in beta. We are not responsible for your actions or what the code does. By continuing you agree with this statement and the <a href="${BLOB}/PRIVACY.md">privacy policy</a> and <a href="${BLOB}/TERMS.md">terms and conditions</a>. Please spread the word.</p>
 </section>
 
 <footer>
 <div class="links">
-<a class="btn" href="FILE_GUIDE.md">What every file does</a>
-<a class="btn" href="DEEP_DIVES.md">Engine deep-dives</a>
-<a class="btn" href="PLATFORMS.md">Platforms</a>
+<a class="btn" href="${BLOB}/wiki/Home.md">Wiki</a>
+<a class="btn" href="${BLOB}/docs/FILE_GUIDE.md">What every file does</a>
+<a class="btn" href="${BLOB}/docs/DEEP_DIVES.md">Engine deep-dives</a>
+<a class="btn" href="${BLOB}/docs/PLATFORMS.md">Platforms</a>
 <a class="btn" href="${APP_URL}">Source on GitHub</a>
 </div>
 </footer>
