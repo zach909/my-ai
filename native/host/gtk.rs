@@ -2,6 +2,8 @@
 // If they are missing it says so and exits with code 3; the launcher turns that into a plain message.
 
 use crate::common::*;
+use crate::screen_fit;
+use crate::screen_line::Rect;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr, CString};
 use std::ptr::null_mut;
@@ -117,9 +119,130 @@ struct Optional {
     permission_allow: Option<unsafe extern "C" fn(P)>,
 }
 
+/// What it takes to follow the screen's size (screen_fit.rs). Without one of these the window opens at a fixed size.
+struct Screens {
+    display: unsafe extern "C" fn() -> P,
+    seat: unsafe extern "C" fn(P) -> P,
+    pointer: unsafe extern "C" fn(P) -> P,
+    pointer_at: unsafe extern "C" fn(P, *mut P, *mut c_int, *mut c_int),
+    monitor_at_point: unsafe extern "C" fn(P, c_int, c_int) -> P,
+    monitor_at_window: unsafe extern "C" fn(P, P) -> P,
+    workarea: unsafe extern "C" fn(P, *mut Rect),
+    gdk_window: unsafe extern "C" fn(P) -> P,
+    window_state: unsafe extern "C" fn(P) -> c_uint,
+    get_size: unsafe extern "C" fn(P, *mut c_int, *mut c_int),
+    resize: unsafe extern "C" fn(P, c_int, c_int),
+    get_position: unsafe extern "C" fn(P, *mut c_int, *mut c_int),
+    move_to: unsafe extern "C" fn(P, c_int, c_int),
+    maximize: unsafe extern "C" fn(P),
+    set_zoom: unsafe extern "C" fn(P, f64),
+    timeout_add: unsafe extern "C" fn(c_uint, unsafe extern "C" fn(P) -> c_int, P) -> c_uint,
+    default_screen: unsafe extern "C" fn() -> P,
+}
+
+impl Screens {
+    unsafe fn load(libs: &[P]) -> Option<Screens> {
+        Some(Screens {
+            display: sym(libs, "gdk_display_get_default")?,
+            seat: sym(libs, "gdk_display_get_default_seat")?,
+            pointer: sym(libs, "gdk_seat_get_pointer")?,
+            pointer_at: sym(libs, "gdk_device_get_position")?,
+            monitor_at_point: sym(libs, "gdk_display_get_monitor_at_point")?,
+            monitor_at_window: sym(libs, "gdk_display_get_monitor_at_window")?,
+            workarea: sym(libs, "gdk_monitor_get_workarea")?,
+            gdk_window: sym(libs, "gtk_widget_get_window")?,
+            window_state: sym(libs, "gdk_window_get_state")?,
+            get_size: sym(libs, "gtk_window_get_size")?,
+            resize: sym(libs, "gtk_window_resize")?,
+            get_position: sym(libs, "gtk_window_get_position")?,
+            move_to: sym(libs, "gtk_window_move")?,
+            maximize: sym(libs, "gtk_window_maximize")?,
+            set_zoom: sym(libs, "webkit_web_view_set_zoom_level")?,
+            timeout_add: sym(libs, "g_timeout_add")?,
+            default_screen: sym(libs, "gdk_screen_get_default")?,
+        })
+    }
+
+    unsafe fn area(&self, monitor: P) -> Option<Rect> {
+        if monitor.is_null() { return None; }
+        let mut r = Rect { x: 0, y: 0, w: 0, h: 0 };
+        (self.workarea)(monitor, &mut r);
+        (r.w > 0 && r.h > 0).then_some(r)
+    }
+
+    /// The free area of the screen the mouse is on: where the desktop is about to put the window.
+    unsafe fn area_to_open_on(&self) -> Option<Rect> {
+        let display = (self.display)();
+        let (mut x, mut y) = (0, 0);
+        let seat = (self.seat)(display);
+        let pointer = if seat.is_null() { null_mut() } else { (self.pointer)(seat) };
+        if !pointer.is_null() { (self.pointer_at)(pointer, null_mut(), &mut x, &mut y); }
+        self.area((self.monitor_at_point)(display, x, y))
+    }
+}
+
+/// GDK_WINDOW_STATE_ withdrawn, iconified, maximized, fullscreen, tiled: the desktop decides the size, not this program.
+const PLACED_BY_DESKTOP: c_uint = 1 | 2 | 4 | 16 | 256;
+
+/// The window or a screen changed: look a moment later, once, when it has settled (a window being dragged changes all the time).
+unsafe fn look_soon() {
+    let Some(s) = STATE.get() else { return };
+    if let Some(screens) = &s.screens {
+        if !s.looking.swap(true, Ordering::Relaxed) { (screens.timeout_add)(200, on_look, null_mut()); }
+    }
+}
+
+unsafe extern "C" fn on_window_changed(_window: P, _event: P, _data: P) -> c_int {
+    look_soon();
+    0
+}
+
+unsafe extern "C" fn on_screens_changed(_screen: P, _data: P) {
+    look_soon();
+}
+
+/// Draws the page at the size that fits the window, and gives the window the same share of a new screen as of the last.
+unsafe extern "C" fn on_look(_data: P) -> c_int {
+    let s = st();
+    let Some(screens) = &s.screens else { return 0 };
+    let window = s.window as P;
+    let (mut w, mut h) = (0, 0);
+    (screens.get_size)(window, &mut w, &mut h);
+    let mut seen = s.seen.lock().unwrap();
+    if seen.size != (w, h) {
+        // Still being resized: look again when it has stopped.
+        seen.size = (w, h);
+        return 1;
+    }
+    s.looking.store(false, Ordering::Relaxed);
+    (screens.set_zoom)(s.view as P, screen_fit::zoom((w, h), s.own_size));
+    let gdk_window = (screens.gdk_window)(window);
+    if gdk_window.is_null() || (screens.window_state)(gdk_window) & PLACED_BY_DESKTOP != 0 { return 0; }
+    let Some(area) = screens.area((screens.monitor_at_window)((screens.display)(), gdk_window)) else { return 0 };
+    let before = seen.area.replace(area);
+    let Some(before) = before.filter(|b| (b.w, b.h) != (area.w, area.h)) else { return 0 };
+    let size = screen_fit::moved_size(before, area, (w, h), s.own_size);
+    if size != (w, h) { (screens.resize)(window, size.0, size.1); }
+    let (mut x, mut y) = (0, 0);
+    (screens.get_position)(window, &mut x, &mut y);
+    let place = screen_fit::moved_place(area, (x, y), size);
+    if place != (x, y) { (screens.move_to)(window, place.0, place.1); } // Wayland places windows itself and ignores this
+    0
+}
+
+/// What the window's size was last fitted to.
+struct Seen {
+    area: Option<Rect>,
+    size: (c_int, c_int),
+}
+
 struct State {
     api: Api,
     opt: Optional,
+    screens: Option<Screens>,
+    own_size: Option<(i32, i32)>,
+    seen: Mutex<Seen>,
+    looking: std::sync::atomic::AtomicBool,
     view: usize,
     window: usize,
     page: String,
@@ -463,7 +586,17 @@ pub fn run(options: &WindowOptions) {
         let window = (api.gtk_window_new)(0);
         (api.gtk_window_set_title)(window, c(&options.title).as_ptr());
         if let Some(set_icon_name) = opt.set_icon_name { set_icon_name(window, c("neuroclaw").as_ptr()); }
-        (api.gtk_window_set_default_size)(window, options.width, options.height);
+        // The size comes from the screen (screen_fit.rs), and follows it from then on (on_look).
+        let screens = Screens::load(&libs);
+        let area = screens.as_ref().and_then(|s| s.area_to_open_on());
+        let size = match area {
+            Some(area) => screen_fit::opening_size(area, options.size),
+            None => options.size.unwrap_or((1100, 800)),
+        };
+        (api.gtk_window_set_default_size)(window, size.0, size.1);
+        if let (Some(s), Some(area)) = (&screens, area) {
+            if options.size.is_none() && screen_fit::fills(area) { (s.maximize)(window); }
+        }
         if options.keep_above { if let Some(f) = opt.keep_above { f(window, 1); } }
         if options.undecorated { if let Some(f) = opt.set_decorated { f(window, 0); } }
         if options.fullscreen { if let Some(f) = opt.fullscreen { f(window); } }
@@ -499,6 +632,15 @@ pub fn run(options: &WindowOptions) {
         (api.g_signal_connect_data)(context, c("download-started").as_ptr(), on_download_started as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(window, c("destroy").as_ptr(), on_destroy as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(window, c("delete-event").as_ptr(), on_delete as P, null_mut(), null_mut(), 0);
+        if let Some(s) = &screens {
+            (s.set_zoom)(view, screen_fit::zoom(size, options.size));
+            for change in ["configure-event", "window-state-event"] {
+                (api.g_signal_connect_data)(window, c(change).as_ptr(), on_window_changed as P, null_mut(), null_mut(), 0);
+            }
+            for change in ["size-changed", "monitors-changed"] {
+                (api.g_signal_connect_data)((s.default_screen)(), c(change).as_ptr(), on_screens_changed as P, null_mut(), null_mut(), 0);
+            }
+        }
         (api.gtk_container_add)(window, view);
         (api.webkit_web_view_load_html)(view, c(&starting_page()).as_ptr(), std::ptr::null());
         // Started at sign-in (--hidden): everything inside is ready, the window itself stays hidden until SHOW
@@ -509,7 +651,7 @@ pub fn run(options: &WindowOptions) {
         let _line = if options.screen_line { crate::screen_line::start_beside() } else { None };
 
         let gtk_main = api.gtk_main;
-        let _ = STATE.set(State { api, opt, view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
+        let _ = STATE.set(State { api, opt, screens, own_size: options.size, seen: Mutex::new(Seen { area, size }), looking: std::sync::atomic::AtomicBool::new(false), view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
         std::thread::spawn(|| {
             read_engine(|m| post(Msg::In(m)));
             post(Msg::Quit); // the launcher closed its end: the app is shutting down

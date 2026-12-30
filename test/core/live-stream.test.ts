@@ -71,8 +71,8 @@ describe('the stream', () => {
 describe('the turn the model gets', () => {
   it('starts with the person, says who sent it, and knows when there was nothing to say', () => {
     const t = liveTurns([{ id: 1, at: 1000, text: 'Screen: opened files' }], 'THE SHARE', [{ role: 'assistant', content: 'hi' }, { role: 'user', content: 'hello' }, { role: 'tool', content: 'x' }], 4000)
-    expect(t.map(x => x.role)).toEqual(['system', 'user', 'user'])
-    expect(t[2].content).toMatch(/^THE SHARE[\s\S]*3 s ago: Screen: opened files[\s\S]*I did not write this/)
+    expect(t.map(x => x.role)).toEqual(['system', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user'])
+    expect(t.at(-1)!.content).toMatch(/^THE SHARE\n\nOur chat before this:\nYou: hi\nMe: hello\n\n[\s\S]*I did not write it[\s\S]*3 s ago: Screen: opened files/)
     expect(['OK', 'ok.', '"Okay"', '', ' '].map(nothingToSay)).toEqual([true, true, true, true, true])
     expect(['OK, your build failed.', 'Milk'].map(nothingToSay)).toEqual([false, false])
   })

@@ -13,6 +13,8 @@ mod common;
 #[cfg(target_os = "linux")]
 mod gtk;
 #[cfg(target_os = "linux")]
+mod screen_fit;
+#[cfg(target_os = "linux")]
 mod screen_line;
 
 fn main() {

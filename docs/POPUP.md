@@ -7,6 +7,11 @@ popup and low Neurons, and database is editable".
 installed apps, and searches of your chats, the wiki and the web (your SearXNG). Arrow keys or a click pick one. Enter
 with nothing picked asks the AI as before. `interface/popup-actions.ts`.
 
+**Size.** The popup and the main window take their size from the screen they open on, and follow it when the screen
+changes or the window goes to another one (`native/host/screen_fit.rs`). The popup is 360x300 on an ordinary screen and
+larger, contents too, on a big one. The main window opens on most of the screen, and fills one smaller than about
+1200x700. A maximised or full-screen window is left alone.
+
 **Database.** Questions and answers you write, on `/popup-database` (type "database" in the popup). An entry answers at
 once, without the AI, when the message says the same as one of its questions. It is used only in the popup, and in chat
 when the Neurons dial is under 50 (the number can be changed on the page). A dial nobody touched does not count as low.
