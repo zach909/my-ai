@@ -576,6 +576,7 @@ export class NeuroclawSystem {
         if (attached.skipped) console.warn(`Tool neurons for "${id}" skipped: ${attached.skipped}`);
       }
       this.toolNeurons = layer;
+      this.llm.meshCommands = () => layer.commands();
     } catch (e) {
       console.warn("Tool neurons could not be attached:", e);
     }

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { currentAi, personWaiting, stopSignal } from "./core/ai-lane.js";
-import { GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
+import { CODE_FILE, GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
 import { zipLoopOn } from "./core/runtime.js";
 import { neuronsText } from "./core/neurons.js";
 import { effortText } from "./core/effort.js";
@@ -24,7 +24,9 @@ import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
-import { commandIoOn } from "./core/open-model/command-io.js";
+import { HEAR, SAY, commandIoOn, speak } from "./core/open-model/command-io.js";
+import { callsAsTree, meshCode, meshCodeOn, runMeshCode } from "./core/mesh-code.js";
+import { sharedBunCommands } from "./core/bun-commands.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -116,6 +118,8 @@ export class NeuroclawLLM {
     lastZipLoopFiles = [];
     /** The Zip Loop's output archive from the last generate(), or null. */
     lastZipLoopOutput = null;
+    /** The commands the mesh may write besides say: its tool neurons, "plugin.tool" (src/index.ts sets it). */
+    meshCommands = () => [];
     /** What the open model did for the last generate() (timings, pieces), or null when the Zip Loop answered. */
     lastOpenModelRun = null;
     /** The last chat reply's agent tool run (interface/workbench/tool-loop.ts), or null when the harness did not answer. */
@@ -1017,7 +1021,7 @@ function addBrainPlugins(chain, llm) {
             async run(turn) {
                 const s = turn.state;
                 s.embedding = s.embedding ?? new Float32Array(llm.config.embeddingDim);
-                s.thinkResult = await llm.brain.think(Buffer.from(s.prompt, 'utf-8'), s.embedding);
+                s.thinkResult = await llm.brain.think(Buffer.from(meshCodeOn() ? speak(HEAR, s.prompt) : s.prompt, 'utf-8'), s.embedding);
                 s.stateVec = new Float32Array(llm.config.hiddenDim);
                 for (let i = 0; i < Math.min(s.thinkResult.hiddenState.length, llm.config.hiddenDim); i++)
                     s.stateVec[i] = s.thinkResult.hiddenState[i] ?? 0;
@@ -1053,21 +1057,37 @@ function addBrainPlugins(chain, llm) {
             },
         },
         {
-            id: "brain.zip-loop", name: "Zip Loop", order: 60, required: true,
-            description: "OneBrain writes the reply through its own Zip Loop doorway (prompt, prompting skills and dials in; output/ read back). Silent: a fixed sentence says so.",
+            id: "brain.zip-loop", name: "The mesh's own words", order: 60, required: true,
+            description: "OneBrain writes the reply itself, in Bun command code: rules and hear in, say out (core/mesh-code.ts). With NEUROCLAW_ZIP_LOOP=on through a zip archive instead. Silent: a fixed sentence says so.",
             async run(turn) {
                 // The person stopped the reply (core/chat-stop.ts): nothing answers in its place, and nothing is learned from it.
                 stopSignal()?.throwIfAborted();
-                // Bun commands are the default runtime (core/runtime.ts, owner 2026-12-18): with the open model answering,
-                // nothing goes through the doorway unless NEUROCLAW_ZIP_LOOP=on. Only while the open model is not ready
-                // (or is turned off) does the mesh write the reply through it, on either runtime: it is the mesh's only
-                // way to say anything, and the skills grafted into it at boot answer that way.
+                // The mesh writes the reply only while the open model is not ready or turned off. What goes through its bit
+                // neurons is Bun command code (owner, 2026-12-30: "All communications must come in or out from the bun code
+                // loop"); the zip archive is behind NEUROCLAW_ZIP_LOOP=on.
                 // "You have two AIs... I do not want the LLM. I want one brain." What comes back is whatever the SAME
                 // mesh brain.think just thought with actually wrote to output/. Every output byte read is a full
                 // settle() of the mesh, so GENERATE_MAX_TICKS bounds the reply; the input copy is capped at
                 // ONE_BRAIN_PROMPT_CHAR_CAP characters because the doorway's cost is per bit of archive.
                 const s = turn.state;
                 const { zipFiles } = llm.zipFilesFor(s.prompt, s.options);
+                if (meshCodeOn()) {
+                    const engine = llm.brain.getHyper(), t0 = Date.now();
+                    const run = await runMeshCode(new ZipLoopInterface(engine, zipLoopIdsFor(engine)), meshCode(zipFiles), {
+                        maxBytes: GENERATE_MAX_TICKS,
+                        commands: llm.meshCommands(),
+                        ...(typeof s.options.deadlineMs === 'number' ? { deadline: t0 + s.options.deadlineMs } : {}),
+                    });
+                    llm.lastZipLoopOutput = callsAsTree(run.calls);
+                    stopSignal()?.throwIfAborted();
+                    if (run.text && personWaiting()) {
+                        const mine = currentTurn();
+                        mine?.write(CODE_FILE, [mine.read(CODE_FILE), run.source].filter(Boolean).join("\n"));
+                        sharedBunCommands().record({ plugin: "mesh", command: SAY, input: { text: run.text }, output: run.text, ms: Date.now() - t0 });
+                    }
+                    turn.answer = run.text || ONE_BRAIN_SILENT_REPLY;
+                    return;
+                }
                 const zip = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
                 const oneBrainRun = await runUntilStoppedAsync(zip, { files: zipFiles }, {
                     quietTicks: 32,

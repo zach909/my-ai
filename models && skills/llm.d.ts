@@ -190,6 +190,8 @@ export declare class NeuroclawLLM {
     lastZipLoopFiles: string[];
     /** The Zip Loop's output archive from the last generate(), or null. */
     lastZipLoopOutput: import("./core/zip-halt.js").ZipTree | null;
+    /** The commands the mesh may write besides say ("plugin.tool"). */
+    meshCommands: () => string[];
     /** The last chat reply's agent tool run, or null when the tool harness did not answer. */
     lastToolRun: import("../interface/workbench/tool-loop.js").LoopResult | null;
     toolLoop: ((req: { system: string; history: import("./core/open-model/chat-format.js").ChatTurn[]; prompt: string; maxTokens: number; effort?: number | null; questions?: number | null }) => Promise<{ text: string; result: import("../interface/workbench/tool-loop.js").LoopResult } | null>) | null;

@@ -6,6 +6,7 @@ import { RLMTrainer } from './rlm.js';
 import { ValueRangeAllocator } from './value-range.js';
 import { QuantumNeuralNet } from './onebrain.js';
 import { ZipIOSystem } from './zip-io.js';
+import { wordsOf } from './mesh-code.js';
 import { AlignmentVeto, type VetoDecision } from './alignment-veto.js';
 import type { NeuronState } from '../../interface/types.js';
 import { pluginExtensions } from '../../plugins/index.js';
@@ -492,6 +493,8 @@ export class NeuroPipeline {
       await this.zipIO!.ingest(inputText);
     }
 
+    // What was said, for choosing skills and subjects: the text without the commands around it (mesh-code.ts).
+    const words = inputText ? wordsOf(inputText) : undefined;
     const steps: PipelineStep[] = [];
     const pipelineStart = Date.now();
 
@@ -503,7 +506,7 @@ export class NeuroPipeline {
     let routerScores = new Map<string, number>();
     {
       const t0 = Date.now();
-      const selection = this.skillRouter!.select(inputText && inputText.trim() ? inputText : inputVec);
+      const selection = this.skillRouter!.select(words && words.trim() ? words : inputVec);
       selectedPlugins = selection.ids;
       routerScores = selection.scores;
       steps.push({
@@ -544,7 +547,7 @@ export class NeuroPipeline {
       // budget set it.
       const budgetRates = this.getValueLearningRates();
       const districtPlan = this.districts
-        ? this.districts.shape(inputText && inputText.trim() ? inputText : inputVec, budgetRates, routerScores)
+        ? this.districts.shape(words && words.trim() ? words : inputVec, budgetRates, routerScores)
         : null;
       openDistricts = districtPlan ? districtPlan.open.map((o) => o.id) : [];
       const hyperResult = this.hyperEngine!.process(

@@ -448,7 +448,7 @@ export const CATALOGUE = [
       'models && skills/core/agent-workspace.ts', 'models && skills/core/ai-lane.ts',
       'models && skills/core/auto-continue.ts', 'models && skills/core/auto-route.ts',
       'models && skills/core/bun-commands.ts', 'models && skills/core/shell-icons.ts', 'models && skills/core/byte-view.ts', 'models && skills/core/program-file.ts',
-      'models && skills/core/runtime-engine.ts', 'models && skills/core/runtime-engine-host.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/command-loop.ts', 'models && skills/core/loop-net.ts', 'models && skills/core/loop-net-lessons.ts', 'models && skills/core/loop-net-kernel.ts', 'models && skills/core/loop-net.txt', 'models && skills/core/coding-jobs.ts',
+      'models && skills/core/runtime-engine.ts', 'models && skills/core/runtime-engine-host.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/mesh-code.ts', 'models && skills/core/command-loop.ts', 'models && skills/core/loop-net.ts', 'models && skills/core/loop-net-lessons.ts', 'models && skills/core/loop-net-kernel.ts', 'models && skills/core/loop-net.txt', 'models && skills/core/coding-jobs.ts',
       'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts',
       'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
       'models && skills/core/run-clock.ts', 'models && skills/core/scheduler.ts',
@@ -705,7 +705,7 @@ export const CATALOGUE = [
     what: 'What the build and git read.',
     files: [
       '.bin/*', '.claude/*', '.githooks/*', '.github/*', '.gitattributes', '.gitconfig', '.gitignore',
-      '.no-browser-baseline.json', '.npmrc', '.stylelintrc.json', '.third-party-allowlist.json', 'components.json',
+      '.no-browser-baseline.json', '.bun-loop-baseline.json', '.npmrc', '.stylelintrc.json', '.third-party-allowlist.json', 'components.json',
       'docker-compose.dev.yml', 'package.json', 'requirements.txt', 'tsconfig.backend.json', 'tsconfig.json',
       'tsconfig.node.json', 'vitest.config.ts',
     ],
