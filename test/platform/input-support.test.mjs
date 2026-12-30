@@ -130,8 +130,10 @@ test('mouse: a click on Send sends, and hovering a message shows its actions', {
     await pg.click('#send-btn');
     await pg.waitFor(`${userCount} > ${before}`);
     assert.match(await pg.eval(lastUserText), /clicked/);
-    await hover(pg, '#chat-container .message.user .nc-body');
-    await pg.waitFor(toolsVisible('#chat-container .message.user'), 5000);
+    // A message just sent still moves (about 45 px, and again when the answer comes), so the mouse follows it like a hand does.
+    const shown = toolsVisible('#chat-container .message.user');
+    for (const end = Date.now() + 5000; !(await pg.eval(shown)) && Date.now() < end;) { await hover(pg, '#chat-container .message.user .nc-body'); await sleep(100); }
+    assert.equal(await pg.eval(shown), true, 'hovering a message shows its actions');
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });
