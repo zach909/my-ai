@@ -133,7 +133,9 @@ command code. Without Kimi it changes no answers.
 ## Where to see them
 
 - The three dots on a reply list the folders of that turn.
-- **Zip** on a reply downloads them, next to the reply, its formats and the prompts to send next.
+- **Zip** on a reply opens them in the chat, next to the reply, the guess at your next message and the prompts to send
+  next. **Download zip** inside saves it all, with the spoken copy and the reply in every format
+  (`POST /api/chat/bundle`, with `view: true` for the list).
 - **Zip** under your own message opens it in the chat: what you wrote, what was sent if that differs, the folders the AI
   was given with it, and the AI's guess at it. **Download zip** inside saves it (`POST /api/chat/bundle/message`,
   `interface/message-bundle.ts`).

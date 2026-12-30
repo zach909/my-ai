@@ -5,7 +5,7 @@ import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
 import { buildAttachmentNote, isBatchId } from '../uploads.js';
 import { buildContextNote, parsePickedTools } from '../chat-context.js';
-import { buildResponseBundle, bundleEntries, reviewStep } from '../response-bundle.js';
+import { buildResponseBundle, bundleEntries, bundleView, reviewStep } from '../response-bundle.js';
 import { dataDir, isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { hasChatActions, ideasFor } from '../workbench/chat-tools.js';
 import { commandViews, messageFiles } from '../message-bundle.js';
@@ -25,7 +25,7 @@ import { sourceSkillsFor } from '../sources.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
 import { modeWish } from '../../models && skills/core/team-modes.js';
-import { BUN_FOLDERS, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
+import { BUN_FOLDERS, CODE_FILE, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
 import { cleanAppLines } from '../../models && skills/core/open-model/open-brain.js';
 import type { TurnMade } from '../runner.js';
 import type { ServerPlugin } from '../server-plugins.js';
@@ -38,9 +38,9 @@ const guessBehind = (message: unknown, response: unknown): { predicted: string; 
   const predicted = turnBehind(message, response)?.read(GUESS_FILE);
   return predicted ? { predicted, source: 'model' } : null;
 };
-/** The folders the page keeps with a reply. What the page has already (the reply, the calls) or cannot have yet (the guess) is left out, and so is the shared screen: the page saves the chat to disk. */
+/** The folders the page keeps with a reply. What the page has already (the reply's text, the calls) or cannot have yet (the guess) is left out, and so is the shared screen: the page saves the chat to disk. */
 const keptFolders = (t: BunTurn): Array<{ path: string; text: string }> => t.files()
-  .filter(f => ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction, BUN_FOLDERS.screen].some(d => f.path.startsWith(d)))
+  .filter(f => f.path === CODE_FILE || ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction, BUN_FOLDERS.screen].some(d => f.path.startsWith(d)))
   .slice(0, 24).map(f => ({ path: f.path, text: f.text.slice(0, 1000) }));
 
 export const chatRoutes: ServerPlugin = {
@@ -301,16 +301,22 @@ export const chatRoutes: ServerPlugin = {
     },
     // POST /api/chat/bundle — one reply as a zip: response/, plugins/ and prompts/ (see interface/response-bundle.ts).
     // Takes what the page already has ({ message?, response, details? }); it runs nothing and asks the mesh nothing.
+    // With view: true the text files come back as { files: [{ path, text }], more } for the page to show.
     {
       match: (pathname, method) => pathname === '/api/chat/bundle' && method === 'POST',
       handle: async ({ server, req, res }) => {
         try {
-          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; asked?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; prediction?: unknown; actualNext?: unknown } | null;
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; asked?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; prediction?: unknown; actualNext?: unknown; view?: unknown } | null;
           if (!body || typeof body.response !== 'string' || !body.response) {
             server.sendJson(res, { error: 'Send { "response": "<what the agent said>" }.' }, 400);
             return true;
           }
-          const zip = buildResponseBundle({ message: body.message, response: body.response, details: body.details, definitions: body.definitions, edits: body.edits, prediction: body.prediction ?? guessBehind(body.asked ?? body.message, body.response) ?? (typeof body.actualNext === 'string' && body.actualNext.trim() ? null : await server.currentNextMessageGuess()), actualNext: body.actualNext });
+          // The kept turn has each folder whole; the page's copy is cut short, and is used once the turn is gone.
+          const whole = turnBehind(body.asked ?? body.message, body.response)?.files();
+          const details = whole ? { ...(body.details && typeof body.details === 'object' ? body.details as object : {}), folders: whole.filter(f => !f.path.startsWith(BUN_FOLDERS.screen)) } : body.details;
+          const input = { message: body.message, response: body.response, details, definitions: body.definitions, edits: body.edits, prediction: body.prediction ?? guessBehind(body.asked ?? body.message, body.response) ?? (typeof body.actualNext === 'string' && body.actualNext.trim() ? null : await server.currentNextMessageGuess()), actualNext: body.actualNext };
+          if (body.view === true) { server.sendJson(res, bundleView(input)); return true; }
+          const zip = buildResponseBundle(input);
           server.setSecurityHeaders(res);
           res.writeHead(200, {
             'Content-Type': 'application/zip',
