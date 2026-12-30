@@ -1,5 +1,8 @@
 # Imagination
 
+> The owner's brief says that the AI has imagination and nothing more about how. What this page describes was built, but the
+> owner has not confirmed it as the design. Ask before adding to it.
+
 Two things a brain does, built into the one [[Neuron-Mesh|mesh]]:
 
 1. **Recalling is rebuilding.** A memory is not played back from one place. It is put together again from pieces, and each time different neurons carry it, so each rebuild lands a little differently.

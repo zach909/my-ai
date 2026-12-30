@@ -1,5 +1,8 @@
 # Neuroclaw Implementation Status
 
+> Older document, kept for its detail. The owner's design next to what the code does today is in `ARCHITECTURE.md`; where the
+> two differ, that one is right.
+
 ## Project Summary
 
 Complete AI system with neural networks, machine learning, quantization, and extension capabilities. The system is **85% complete** with all core components implemented. Remaining work focuses on UI, testing, and final integration.
