@@ -54,14 +54,25 @@ export function sharedLiveStream(): LiveStream {
   return shared;
 }
 
-/** The turn the model gets. What was seen and heard goes in as information, the way it does beside a message. */
+/** How a live turn ends. The same words in the examples, so that a small model sees what is meant. */
+const ask = (lines: string[]) => `This was sent by itself, I did not write it. Just now:\n${lines.map(l => `- ${l}`).join("\n")}\n\nAnything I should know? If not, answer only: OK`;
+/** Told only in words, the small Kimi answered OK to a full disk and to failed tests. Shown these, it speaks up (measured 2026-12-29). */
+const EXAMPLES: Array<[string, string]> = [
+  ["2 s ago: Screen: opened Files: Downloads", "OK"],
+  ['1 s ago: Screen: new on screen: "Battery at 5 percent"', "Your battery is at 5 percent. Plug it in soon."],
+  ["3 s ago: Microphone: a sound started, loud", "OK"],
+  ["2 s ago: Screen: opened Printer: 2 pages could not be printed", "Two pages did not print. Check the printer's paper and try again."],
+];
+
+/** The turns the model gets. What was seen and heard goes in as information, the way it does beside a message. */
 export function liveTurns(events: LiveEvent[], shares: string, history: Array<{ role: string; content: string }>, now = Date.now()): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const turns = history.filter(h => (h.role === "user" || h.role === "assistant") && h.content.trim()).slice(-12).map(h => ({ role: h.role as "user" | "assistant", content: h.content.slice(0, 4000) }));
-  while (turns.length && turns[0].role === "assistant") turns.shift();
+  // As text in the last turn: as turns of their own they came between the examples and the question, and it answered OK to
+  // the failed tests it had been asked to watch for.
+  const chat = history.filter(h => (h.role === "user" || h.role === "assistant") && h.content.trim()).slice(-6).map(h => `${h.role === "user" ? "Me" : "You"}: ${h.content.trim().slice(0, 600)}`);
   return [
-    { role: "system", content: "You are NeuroClaw, a personal AI on its owner's own computer. The owner shares their screen or devices with you live, and you may speak up by yourself. You are helpful, direct and brief." },
-    ...turns,
-    { role: "user", content: `${shares}\n\nJust now:\n${events.slice(-12).map(e => `- ${Math.max(0, Math.round((now - e.at) / 1000))} s ago: ${e.text}`).join("\n")}\n\nI did not write this message: it was sent because something I share changed. If there is something useful to tell me about it, say it in one or two sentences. If not, answer only: OK` },
+    { role: "system", content: "You are NeuroClaw, a personal AI on its owner's own computer. The owner shares their screen or devices with you live, and you may speak up by yourself: about problems, warnings, results, and what they asked you to watch for. You are helpful, direct and brief." },
+    ...EXAMPLES.flatMap(([seen, said]) => [{ role: "user" as const, content: ask([seen]) }, { role: "assistant" as const, content: said }]),
+    { role: "user", content: `${shares}\n\n${chat.length ? `Our chat before this:\n${chat.join("\n")}\n\n` : ""}${ask(events.slice(-12).map(e => `${Math.max(0, Math.round((now - e.at) / 1000))} s ago: ${e.text}`))}` },
   ];
 }
 

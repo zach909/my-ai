@@ -99,7 +99,8 @@ export const screenRoutes: ServerPlugin = {
               if (!openBrain().ready) return send({ error: 'Only Kimi can answer by itself, and it is not on. Choose it in Settings, General, AI model.' }, 503);
               if (!stream.mayAnswer()) return send({ error: `The AI already answered by itself ${PER_HOUR} times in the last hour.` }, 429);
               const history = (Array.isArray(body.history) ? body.history : []).filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string');
-              const turns = liveTurns(events, [screen.tell(), share.tell()].filter(Boolean).join('\n\n'), history), turn = beginTurn(body.turn);
+              // preview, not tell: the person's next message must still hear of these changes, also when nothing was said about them.
+              const turns = liveTurns(events, [screen.preview(), share.preview()].filter(Boolean).join('\n\n'), history), turn = beginTurn(body.turn);
               server.thinkingTurns++;
               try {
                 // incognito: what it saw and heard is learned from by nothing and written nowhere.
