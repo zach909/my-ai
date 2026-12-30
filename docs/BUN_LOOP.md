@@ -1,4 +1,26 @@
-# The Bun command loop's folders
+# The Bun command loop
+
+## The design, and what is missing
+
+The owner's design (project brief, 2026-12-30):
+
+1. It takes an input and makes it a zip or Bun.
+2. It breaks that down into commands. The commands correspond to neurons, handled one command at a time.
+3. Output works the same way.
+4. Everything must go through it. The network's only exits are Bun commands and yes/no neurons, and there is no tokenizer.
+
+**This design is the authority. Where the code differs, the code is wrong**, not the design. The differences today:
+
+| The design | The code today |
+| --- | --- |
+| an input is broken down into commands | a whole message goes in as one command, ``hear(`..`)`` |
+| a neuron for each command, one at a time | built, off by default: `NEUROCLAW_COMMAND_LOOPS=on` (`COMMAND_LOOPS.md`) |
+| everything goes through it | files, sound, pictures and a few more go around it: "What is still outside" below |
+| no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, still uses its own word table: single bytes made its answers much worse |
+
+The rest of this page is how the code works now.
+
+## The loop's folders
 
 The Zip Loop packs a turn into an archive with a folder for each kind of thing. The Bun command loop (the default,
 `models && skills/core/runtime.ts`) has the same folders now, as plain text files in memory

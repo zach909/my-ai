@@ -1,5 +1,11 @@
 # Quantum Neural Net
 
+> **To be replaced.** The owner finds the quantum wave system too complicated and out of date, and wants it simplified and
+> brought back as something better. The replacement is not chosen yet, so ask before building one, and do not extend this one.
+> It must not lose what the wave layer did in the repo's test: memory retention 0.941 with it and 0.808 without, recall 0.944
+> and 0.767. It did not help guessing the next message (0.377 with, 0.356 without; lower is better). That test was on an
+> untrained mesh (`benchmarks/REPORT.md`). This is not related to the hive mind's votes.
+
 Every neuron carries a unique wave signature; a neuron's input determines its wave amplitude, and the signature identifies it during interference calculations — the design notes' example is literal: "Neuron 2 has a wave signature of 4.5 and an amplitude of 10." This is §5 / the Quantum Neural Network background system, and it runs on ordinary hardware today while leaving a natural path to real quantum backends later.
 
 ## Overview

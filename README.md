@@ -25,6 +25,16 @@ One app for every platform, built from this one codebase. Each button downloads 
 
 iPhone and iPad: there is no App Store app, but NeuroClaw on your computer can sit on the Home Screen as a web app: [docs/IPHONE.md](docs/IPHONE.md). All platforms and what each can do: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
+## The idea
+
+NeuroClaw is not a normal chatbot. The goal is an AI of your own that is there all the time, remembers, makes its own skills
+and learns from its mistakes, on your own computer. **The network is the architecture, and a model such as Kimi is a part that
+fits into it.** Bun commands are the way in and out.
+
+It is not finished. By default only NeuroClaw's own network answers, and it cannot hold a conversation yet; Kimi can, and you
+choose it in Settings > General > AI model ([docs/OWN_NETWORK.md](docs/OWN_NETWORK.md)). The design next to what works today:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## What it does
 
 Open [`docs/index.html`](docs/index.html) in a browser for the full animated page. Here is the same thing in pictures:

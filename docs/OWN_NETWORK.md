@@ -14,6 +14,31 @@ anywhere. Kimi's code and any Kimi already on the computer stay where they are.
   in one chat, research, sight.
 - `install.sh` and `bun run setup` no longer download Kimi by themselves.
 
+## Kimi's place
+
+Kimi is just a model (owner, 2026-12-30). The network is the architecture, and Kimi is a part that fits into it, with net
+skills around it (`AI_SKILLS.md`). It runs on this computer; nothing is sent to another company's servers.
+
+| Model | State |
+| --- | --- |
+| **Kimi K3.1 Pro** | The one the owner wants. Its weights are in this repository's releases, in parts under 2 GB (`ai-kimi-k3.1-pro-mx4`, `-2`, `-3`). **It cannot answer yet:** its own kinds of layer are not written (`KIMI_RUNS` is `false` in `open-brain.ts`). It takes about 1.2 to 2 TB of disk. |
+| **Kimi Linear 48B** | Runs. `bun scripts/open-model.mjs get` picks it when about 42 GB of disk is free. |
+| **Moonlight 16B** | Runs. The small fallback, about 14 GB, shrunk further while it downloads when the disk is short. |
+
+With Kimi chosen it reads and writes Bun command code. The Zip Loop is behind `NEUROCLAW_ZIP_LOOP=on`. Kimi runs commands by
+itself only with `NEUROCLAW_AGENT_TOOLS=1`.
+
+## Speed target
+
+**A plain "hi" is answered in under 5 minutes on Zach's PC.** It once took 12 hours.
+
+- Measured with Kimi Linear 48B on 4 cloud cores, after the fixes in PR #1143: the very first "hi" took 176 seconds, later
+  ones 36 to 46. **Not measured on Zach's PC yet**, so the target is not shown to be met there.
+- A reply has a limit of 5 minutes, counted from when the person asked (`NEUROCLAW_REPLY_TIMEOUT_MS`). At the limit Kimi
+  stops and keeps what it wrote, so the limit alone does not mean the target is met.
+- Downloads go to the SSD, not to memory, and when memory is full the SSD is used. Settings > General > AI model, or
+  `NEUROCLAW_MODEL_STORE`: `auto` (the default) uses the SSD, and memory only when the SSD is full; `ssd` never uses memory.
+
 ## Kimi back
 
 Settings > General > AI model > Who answers: Kimi. It takes effect the next time the app starts, and Kimi is downloaded if it

@@ -25,11 +25,12 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 ### Foreground Systems (Processing & Reasoning)
 - [[Mixture of Experts|MoE]] - Efficient routing to specialized processing units
 - [[Auto Route|Auto-Route]] - Picks effort, where to answer and how many network islands run, per message; Instant and Optimize prompt
-- [[Hub System|Neuron-Mesh]] - Neurons linked through hubs that relay signals
+- [[Hub System|Neuron-Mesh]] - Neurons linked through hubs that relay signals (the design; the live mesh is still all-to-all)
 - [[Hyper-Dimensional Thinking|Hyperdimensional]] - Multi-ball neuron states
-- [[Zip I/O Loop|Zip-IO]] - Extended context capacity through looped inputs/outputs
+- [Bun Loop](../docs/BUN_LOOP.md) - Bun commands, the one way in and out of the AI
+- [[Zip I/O Loop|Zip-IO]] - The older loop, off by default
 - [[Ports and port skills|Ports]] - Every neuron in or out is a numbered port; install a port skill for six more, each its own Zip Loop
-- [[Quantum Neural Net|Quantum-Net]] - Quantum-ready architecture
+- [[Quantum Neural Net|Quantum-Net]] - To be replaced by something simpler
 
 ### Extension System
 - [[Extension Builder|Builder]] - Visual interface for creating extensions
@@ -71,8 +72,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 ## Quick Links
 
 - [Main Repository](https://github.com/zach909/my-ai)
-- [Skills Repository](https://github.com/zach909/.my-ai/tree/skills)
-- [Architecture Documentation](../ARCHITECTURE.md)
+- [Architecture Documentation](../docs/ARCHITECTURE.md)
 - [README](../README.md)
 
 ---
