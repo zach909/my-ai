@@ -19,6 +19,7 @@
  * Nothing here is third-party: node built-ins and this repository's own modules only.
  */
 import { spawn } from 'node:child_process';
+import { whenStopped } from '../../models && skills/core/ai-lane.js';
 import { lookup } from 'node:dns/promises';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -190,9 +191,12 @@ export function runShell(command: string, cwd: string, timeoutMs: number): Promi
     child.stdout.on('data', add);
     child.stderr.on('data', add);
     const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, timeoutMs);
-    child.on('error', (e) => { clearTimeout(timer); resolve(`Could not start the shell: ${e.message}`); });
+    // The reply was stopped or its time limit passed: the command ends with it.
+    const free = whenStopped(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } });
+    child.on('error', (e) => { clearTimeout(timer); free(); resolve(`Could not start the shell: ${e.message}`); });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
+      free();
       let text = out.length > MAX_BASH_OUTPUT ? out.slice(0, MAX_BASH_OUTPUT) : out;
       if (cut || out.length > MAX_BASH_OUTPUT) text += `\n[output cut at ${MAX_BASH_OUTPUT} characters]`;
       const tail = timedOut ? `[stopped after ${Math.round(timeoutMs / 1000)} s]` : signal ? `[ended by ${signal}]` : `[exit code ${code}]`;

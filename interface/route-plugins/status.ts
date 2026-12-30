@@ -108,7 +108,8 @@ export const statusRoutes: ServerPlugin = {
           .filter((r) => (!since || r.startedAt >= since - 2000) && (!kind || r.kind === kind))
           .map((r) => ({ ...r, elapsed: formatSpan(r.elapsedMs), left: formatSpan(r.guess.remainingMs, { round: 'minutes' }) }));
         // The time limit the person gave the chat reply being written (pace.ts), which they may change (POST /api/time-limit).
-        const limitAt = openBrain().timeLimitNow();
+        const { newestTurnLimit } = await import('../../models && skills/core/chat-stop.js');
+        const limitAt = openBrain().timeLimitNow() ?? newestTurnLimit();
         const limitLeftMs = limitAt === null ? null : Math.max(0, limitAt - now);
         // ?next=1: the guess for a run of that kind not started yet, the time shown before sending (the person may type their own).
         const { estimateRemaining } = await import('../../models && skills/core/run-clock.js');
@@ -128,7 +129,10 @@ export const statusRoutes: ServerPlugin = {
         const body = await server.parseBody(req, 4096).catch(() => null) as { ms?: unknown } | null;
         const ms = body?.ms === null ? null : parseTimeLimit(body?.ms);
         if (body?.ms !== null && ms === null) { server.sendJson(res, { error: 'ms must be a time in milliseconds (1 s to 1 day), or null for no limit' }, 400); return true; }
-        const ok = openBrain().setTimeLimit(ms === null ? null : Date.now() + ms);
+        const { moveTurnLimit } = await import('../../models && skills/core/chat-stop.js');
+        // While a tool or research runs the model writes nothing, and the turn's limit can still be moved.
+        const at = ms === null ? null : Date.now() + ms;
+        const ok = openBrain().setTimeLimit(at) || moveTurnLimit(at);
         server.sendJson(res, ok ? { ok, limitLeftMs: ms } : { ok, error: 'no reply is being written right now' }, ok ? 200 : 409);
         return true;
       },

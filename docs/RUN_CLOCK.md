@@ -30,3 +30,21 @@ API: `GET /api/run-clock[?kind=chat|task][&since=<ms>]`.
 The popup has no browser in it: clicking the pill asks the engine (`POST /api/open-app`) to bring up the main window,
 the popup window loads no page but `/pill`, opens no links, and has no right-click menu (`page_window_allows` in
 `native/host/common.rs`).
+
+## "Answer in" holds everything the AI runs
+
+Zach (Dec 30): "make it limit what runs". A time typed into "Answer in" counts from when the message is sent, and holds the
+whole turn, not only the model's words (`models && skills/core/chat-stop.ts`, `turnLimit()` in `core/ai-lane.ts`):
+
+- **The model**: every reply the turn asks of it ends at the limit, also in incognito chats and between agents.
+- **Tools**: the last quarter of the time is kept for writing the answer. From then on no tool starts, one still running
+  is stopped, and a shell command, test run or sandbox run it started is ended with it. A command left running on
+  purpose as a background job (a server) stays.
+- **Your own network** stops writing at the limit.
+- **The guess at your next message** gets only the time the answer left.
+- **Anything else** (research, a plugin, a borrowed computer): half a second after the limit the turn is stopped and you
+  get what was written so far.
+
+What is not held: learning (memory notes, net skills, snapshots, the improvement job). It runs after the answer, steps
+aside when you write, and cutting it off would make the AI worse. Without a time in the box nothing changes. Clicking the
+timer moves the limit while it answers, also while a tool runs.

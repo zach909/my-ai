@@ -33,7 +33,7 @@
  */
 import { readAiSkills } from "../ai-skills.js";
 import { connectedAiSkills, type ConnectResult } from "./ai-connect.js";
-import { currentAi, personWaitedMs, personWaiting, stopSignal } from "../ai-lane.js";
+import { currentAi, limitLeftMs, outsideLimit, personWaitedMs, personWaiting, stopSignal, turnLimit, type TurnLimit } from "../ai-lane.js";
 import { configFile } from "../../../interface/platform/app-paths.js";
 import { modelThreads } from "../hardware-flags.js";
 import { MAX_BATCH } from "./batch-decode.js";
@@ -297,10 +297,18 @@ const TURN_REST_MS = 15_000;
  * for the model to load and for other work is part of it. Undefined when nobody is waiting or there is no limit.
  */
 export function personTimeLeft(): number | undefined {
+  // The turn's own time limit ("Answer in") takes the place of the usual one.
+  const left = limitLeftMs();
+  if (personWaiting() && left !== Infinity) return Math.max(1, left);
   const all = replyTimeoutMs();
   if (!personWaiting() || !all) return undefined;
   return Math.max(1000, all - Math.min(TURN_REST_MS, all / 10) - personWaitedMs());
 }
+/** When a reply must be done by its turn's limit, which may have been moved since the caller read it; else by the caller's own. */
+const limitOf = (timeLimitAt: number | null | undefined): number | null => {
+  const turn = turnLimit();
+  return turn ? turn.at : typeof timeLimitAt === "number" ? timeLimitAt : null;
+};
 const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => {
   const ms = typeof deadlineMs === "number" ? deadlineMs : replyTimeoutMs();
   return ms > 0 ? { deadline: Date.now() + ms } : {};
@@ -334,7 +342,7 @@ export interface AiActivity { ai: string; pieces: number; ms: number; together: 
  */
 export class OpenBrain {
   /** Replies waiting to be written together (parallelAiOn). */
-  private waiting: Array<{ turns: ChatTurn[]; options: ChatOptions; ai: string | null; signal?: AbortSignal; resolve: (r: ChatResult) => void; reject: (e: Error) => void }> = [];
+  private waiting: Array<{ turns: ChatTurn[]; options: ChatOptions; ai: string | null; signal?: AbortSignal; limitAt: number | null; resolve: (r: ChatResult) => void; reject: (e: Error) => void }> = [];
   private drainSet = false;
   /** Who is writing now, by request id. */
   private readonly writing = new Map<number, { ai: string; pieces: number; since: number; together: number }>();
@@ -342,6 +350,8 @@ export class OpenBrain {
   private readonly cancel = new Int32Array(new SharedArrayBuffer(4));
   /** The time limit of the reply being written (brain-worker.ts reads it before every piece): [request id, due at or 0]. */
   private readonly limit = new Float64Array(new SharedArrayBuffer(16));
+  /** The turn that limit belongs to, so moving one moves the other. */
+  private limitTurn: TurnLimit | undefined;
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; onText?: (t: string) => void }>();
   private status: BrainStatus;
@@ -602,11 +612,14 @@ export class OpenBrain {
     const ai = currentAi();
     if (parallelAiOn()) {
       return new Promise<ChatResult>((resolve, reject) => {
-        this.waiting.push({ turns, options, ai, signal, resolve, reject });
+        this.waiting.push({ turns, options, ai, signal, limitAt: limitOf(options.timeLimitAt), resolve, reject });
         this.scheduleDrain(ai ? gatherMs() : 0);
       });
     }
-    const { onText, deadlineMs, timeLimitAt, ...rest } = options;
+    const { onText, deadlineMs: ownMs, timeLimitAt, ...rest } = options;
+    const turn = turnLimit();
+    // With a time limit on the turn, that is the limit of a reply that has none of its own.
+    const deadlineMs = ownMs ?? (limitOf(timeLimitAt) === null ? undefined : 0);
     // The time a person's reply may take includes waiting its turn; background work is timed from when it starts.
     const due = personWaiting() ? withDeadline(deadlineMs) : null;
     const run = (id: number) => {
@@ -614,7 +627,8 @@ export class OpenBrain {
       const over = this.stopWith(signal, id);
       this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
       // A person's reply may be given a time limit, also while it writes (setTimeLimit).
-      if (personWaiting() || typeof timeLimitAt === "number") { this.limit[1] = typeof timeLimitAt === "number" ? timeLimitAt : 0; this.limit[0] = id; }
+      const at = limitOf(timeLimitAt);
+      if (personWaiting() || at !== null) { this.limit[1] = at ?? 0; this.limit[0] = id; this.limitTurn = turn; }
       return this.call<ChatResult>({
         type: "chat",
         turns,
@@ -633,8 +647,10 @@ export class OpenBrain {
    */
   async predictNext(reply: string, o: { maxTokens?: number; deadlineMs?: number; stale?: () => boolean } = {}): Promise<ChatResult | null> {
     if (!this.ready) return null;
-    const run = () => (o.stale?.() ? Promise.resolve(null)
-      : this.call<ChatResult | null>({ type: "predict-next", reply, options: { maxTokens: o.maxTokens ?? 24, deadline: Date.now() + (o.deadlineMs ?? 60_000) } }));
+    // The guess is part of the turn: with a time limit it gets what the reply left of it, and none when nothing is left.
+    const at = turnLimit()?.at ?? Infinity;
+    const run = () => (o.stale?.() || Date.now() >= at ? Promise.resolve(null)
+      : this.call<ChatResult | null>({ type: "predict-next", reply, options: { maxTokens: o.maxTokens ?? 24, deadline: Math.min(at, Date.now() + (o.deadlineMs ?? 60_000)) } }));
     const r = await this.enqueue(run, { stops: true, background: true, once: true, follows: true });
     return r && r.stoppedBy !== "stopped" ? r : null;
   }
@@ -661,6 +677,7 @@ export class OpenBrain {
     const id = this.limit[0];
     if (!id || !this.writing.has(id)) return false;
     this.limit[1] = at === null ? 0 : at;
+    this.limitTurn?.set(at);
     return true;
   }
 
@@ -696,7 +713,7 @@ export class OpenBrain {
     const items = take.map((t) => {
       const id = this.nextId++;
       const over = this.stopWith(t.signal, id);
-      const { onText, deadlineMs, timeLimitAt, ...rest } = t.options;
+      const { onText, deadlineMs, timeLimitAt: _at, ...rest } = t.options;
       this.writing.set(id, { ai: t.ai ?? "chat", pieces: 0, since: Date.now(), together: take.length });
       this.pending.set(id, {
         resolve: (r: ChatResult) => { over(); this.writing.delete(id); t.resolve(r); },
@@ -704,7 +721,9 @@ export class OpenBrain {
         onText: (text: string) => { const a = this.writing.get(id); if (a) a.pieces++; onText?.(text); },
       });
       // Written together, a reply keeps to its time limit by ending at it (it cannot shrink alone).
-      return { id, turns: t.turns, options: { ...rest, ...(typeof timeLimitAt === "number" ? { deadline: timeLimitAt } : withDeadline(deadlineMs)) } };
+      const own = deadlineMs !== undefined || t.limitAt === null ? withDeadline(deadlineMs).deadline : undefined;
+      const due = Math.min(own ?? Infinity, t.limitAt ?? Infinity);
+      return { id, turns: t.turns, options: { ...rest, ...(due < Infinity ? { deadline: due } : {}) } };
     });
     const batchId = this.nextId++;
     await new Promise<void>((resolve) => {
@@ -902,7 +921,8 @@ export class OpenBrain {
     const turns = readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l) as { u: string; a: string }]; } catch { return []; } });
     if (turns.length < every || !this.ready || this.snapping || this.growing) return false;
     this.snapping = true;
-    void this.snapshot(turns)
+    // Memory, not part of the answer: the answer's time limit does not cut it short.
+    void outsideLimit(() => this.snapshot(turns))
       .then((r) => { if (r) console.log(`[snapshot] ${r.installed ? "kept in the weights" : "did not take"} (${r.baseLoss.toFixed(3)} -> ${r.finalLoss.toFixed(3)})`); })
       .catch((err) => console.warn(`[snapshot] not made: ${(err as Error).message}`))
       .finally(() => { this.snapping = false; });
