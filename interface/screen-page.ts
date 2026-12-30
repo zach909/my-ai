@@ -11,13 +11,13 @@
 /** Shared by the chat page and /screen: start, stop and feed a share. */
 export const LIVE_SCREEN_CLIENT_JS = `
 var ncScreen = (function () {
-  var stream = null, video = null, pump = null, listeners = [], last = null, timer = null;
+  var stream = null, video = null, pump = null, listeners = [], last = null, timer = null, told = 0;
 
   function call(method, path, body) {
     return fetch(path, method === 'GET' ? {} : { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw Object.assign(new Error(j.error || 'It did not work.'), { needsPage: j.needsPage }); return j; }); });
   }
-  function tell(s) { last = s; listeners.forEach(function (f) { f(s); }); return s; }
+  function tell(s) { last = s; told++; listeners.forEach(function (f) { f(s); }); return s; }
   function letGo() {
     if (pump) clearInterval(pump);
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
@@ -52,7 +52,8 @@ var ncScreen = (function () {
   }
   function stop() { letGo(); return call('POST', '/api/live-screen/stop').then(tell); }
   function refresh() {
-    return call('GET', '/api/live-screen').then(function (s) { if (!s.sharing && stream) letGo(); return tell(s); });
+    var t = told;
+    return call('GET', '/api/live-screen').then(function (s) { if (t !== told) return last; if (!s.sharing && stream) letGo(); return tell(s); });
   }
   function schedule() {
     if (timer) return;
@@ -77,15 +78,16 @@ var ncShare = (function () {
   var NAMES = [['microphone', 'Microphone', 'How loud and how high it sounds. Not the words.'], ['camera', 'Camera', 'Light, colours and movement. Not the picture.'],
     ['sound', 'Computer sound', 'What your speakers play: how loud, how high.'], ['computer', 'What is plugged in', 'Screens, mice, keyboards, USB, drives, battery.'],
     ['activity', 'What you are doing', 'The app and window in use, when you were away, and which commands run in a terminal. Not what you type.']];
-  var feeds = {}, listeners = [], timer = null, last = null;
+  var feeds = {}, listeners = [], timer = null, last = null, told = 0;
 
   function tell(s) {
-    last = s;
+    last = s; told++;
     Object.keys(feeds).forEach(function (d) { if (!s.devices[d].on) letGo(d); });
     listeners.forEach(function (f) { f(s); });
     return s;
   }
-  function refresh() { return ncScreen.call('GET', '/api/share').then(tell); }
+  // An answer that comes in after a newer one is old news: it would show a device as off that was just switched on.
+  function refresh() { var t = told; return ncScreen.call('GET', '/api/share').then(function (s) { return t === told ? tell(s) : last; }); }
   function anyOn(s) { return NAMES.some(function (n) { return s.devices[n[0]].on; }); }
   function schedule() {
     if (timer) return;
@@ -158,6 +160,8 @@ var ncShare = (function () {
       return ask(d, e.message);
     }).then(function (s) { schedule(); return tell(s); });
   }
+  // Everything, also what this page does not know is on.
+  function stopAll() { Object.keys(feeds).forEach(letGo); return ncScreen.call('POST', '/api/share/stop').then(tell); }
   function stop(d) { letGo(d); return ncScreen.call('POST', '/api/share/stop', { device: d }).then(tell); }
 
   // The list of devices with a switch each, and one for everything. Used in the chat and on /screen.
@@ -187,8 +191,10 @@ var ncShare = (function () {
       all.disabled = true;
       var on = !full(), jobs = Promise.resolve();
       // The screen first: a page may only ask for it while the click is fresh.
-      if (on !== state.screen) jobs = (on ? ncScreen.start() : ncScreen.stop()).catch(function () {});
-      NAMES.forEach(function (n) { jobs = jobs.then(function () { return state.devices[n[0]].on === on ? null : press(n[0], on); }); });
+      if (on) {
+        jobs = ncScreen.start().catch(function () {});
+        NAMES.forEach(function (n) { jobs = jobs.then(function () { return state.devices[n[0]].on ? null : press(n[0], true); }); });
+      } else jobs = Promise.all([ncScreen.stop(), stopAll()].map(function (p) { return p.catch(function () {}); }));
       jobs.then(function () { all.disabled = false; });
     });
     function label() { all.textContent = full() ? 'Stop sharing everything' : 'Share everything'; }
