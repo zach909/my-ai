@@ -15,7 +15,7 @@ One app for every platform, built from this one codebase. Each button downloads 
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-linux-x64.deb"><img src="docs/media/btn-linux-deb.svg" alt="Download for Linux (.deb)" width="224"></a>
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-windows-x64.exe"><img src="docs/media/btn-windows-exe.svg" alt="Download for Windows (.exe)" width="224"></a>
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-macos-arm64.dmg"><img src="docs/media/btn-macos-dmg.svg" alt="Download for macOS (.dmg)" width="224"></a>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-any.apk"><img src="docs/media/btn-android-apk.svg" alt="Download for Android (.apk)" width="224"></a>
+<a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk"><img src="docs/media/btn-android-apk.svg" alt="Download for Android (.apk)" width="224"></a>
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-chrome-extension.zip"><img src="docs/media/btn-chrome-zip.svg" alt="Chrome extension (.zip)" width="224"></a>
 </p>
 
