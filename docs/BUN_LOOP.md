@@ -13,7 +13,7 @@ The owner's design (project brief, 2026-12-30):
 
 | The design | The code today |
 | --- | --- |
-| an input is broken down into commands | a whole message goes in as one command, ``hear(`..`)`` |
+| an input is broken down into commands | NeuroClaw's own network: a ``hear(`..`)`` for each paragraph of the message (`speakParts`, `core/mesh-code.ts`). Kimi still gets a whole message as one command: its answers change a lot with how the commands are written, so that has to be measured on the real model first |
 | a neuron for each command, one at a time | built, off by default: `NEUROCLAW_COMMAND_LOOPS=on` (`COMMAND_LOOPS.md`) |
 | everything goes through it | files, sound, pictures and a few more go around it: "What is still outside" below |
 | no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, still uses its own word table: single bytes made its answers much worse |

@@ -123,9 +123,32 @@ The exam is randomly generated, so the AI cannot pass it by remembering it:
 - **Changes itself.** A kind the AI passes (85%+) gets harder next run; one it fails (35% or less) gets easier. Kinds it fails are drawn more often, kinds it passes less often.
 - **Checks itself.** The exact reference solver must score 100% or the exam aborts. A memoriser that knows only the taught facts must score about 0%. The report also gives the gap between taught and fresh problems.
 - **Two tracks.** *Anchor* problems always use level 1 and equal weights, so the anchor score is comparable between runs and is the number to watch across model changes. *Adaptive* problems follow the current level and weights and show where the AI is weak now.
+- **Easy to make, hard to solve.** 20 problems like the locks of encryption (`--hard N`), in a section of their own so the scores above keep their meaning. *factor*: two primes are multiplied, find one of them. *power*: `g` to a secret power leaves `y` when divided by `p`, find the power. Making and checking one takes a few steps; going through the numbers one by one does not find any within 1,000 tries, and the numbers grow with the level. They are far smaller than real encryption, so a good method can solve them. The solver never gets the answer. The arithmetic network only has inputs for `a + b`, `a - b` and `a * b`, so it answers none of them; a solver of your own can (it gets `parts: { n }` or `parts: { g, y, p }`).
 - **Replay.** `--seed N` replays a seed; `--recipe report.json` replays a whole earlier exam and changes nothing.
 - **Your own solver.** `--solver path/to/solver.mjs`, a module whose default export is `({ train, T, seed, dist }) => ({ name, solve(problem) })`. `solve` returns a number, or `null` for "no answer".
 
 `scripts/model-change-test.mjs` is the trigger. "The model" is `asi_core/`, `models && skills/`, `model && skills manager/` and `training/`. A change is big at 20 changed lines (`--min-lines`), counting uncommitted edits, and small edits add up. It rebuilds the backend first so the exam never measures a stale `dist/`, runs the exam, saves the anchor score with the git state to `.neuroclaw/mutating-tests/history.jsonl`, and reports a regression only when the anchor score falls below the median of the last 5 runs by more than chance (about 2.5 standard errors). `bun run test` runs it too.
 
 It is not hooked into git commits or pushes: `.githooks/` and `.claude/settings.json` are guard files only the owner may edit.
+
+## Hubs or all-to-all (2026-12-30)
+
+`node benchmarks/connection_ops_benchmark.mjs --compare wiring --seeds 8 --budget 10000` asks whether neurons that talk
+through hubs (the owner's design, `NEUROCLAW_MESH_HUBS=on`) learn as well as neurons all wired to each other. Same
+training for each (keep a random weight change if it helps), 64 examples to learn from, scored on 256 unseen ones. Middle
+result of 8 seeds, lower is better:
+
+| Task | all: 16 neurons, 120 connections | hubs: 16 neurons, 18 connections | few: 7 neurons, 21 connections | hubs better than all |
+| --- | --- | --- | --- | --- |
+| linear | 0.0321 | **0.0047** | 0.0049 | 7 of 8 |
+| product | 0.1320 | **0.0829** | 0.1106 | 5 of 8 |
+| square | 0.1510 | **0.0445** | 0.1011 | 7 of 8 |
+| sine | 0.0491 | **0.0378** | 0.0414 | 6 of 8 |
+| larger of two | 0.0675 | **0.0338** | 0.0486 | 7 of 8 |
+| distance | 0.0932 | 0.0559 | **0.0485** | 6 of 8 |
+| sign of the product (xor) | **0.2416** | 0.5360 | 0.5729 | 3 of 8 |
+
+Hubs were better on 6 of 7 tasks, with 85% fewer connections and about half the time. On the last one, the hardest, they were much
+worse. Part of the win comes from simply having fewer connections: 7 neurons with about as many connections as the hubs come
+close on most tasks. These are toy tasks on a tiny mesh, not the whole AI, so hubs stay **off by default**.
+With 2,000 tries and 12 seeds the picture was the same, except that sine was a tie.

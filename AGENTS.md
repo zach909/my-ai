@@ -6,13 +6,14 @@ The owner has said this many times and it must never need saying again.
 - **If a task seems to need third-party code, stop and ask.** Do not pick a library and add it. Do not add a dependency to get past a failing step.
 - **The only exception is one the owner named:** web search through an open-source SearXNG instance. It is a service the owner runs; nothing from it is vendored or imported. Everything else needs a fresh yes.
 - **Ollama is banned.** Do not use, call, install, start, configure, vendor, import or reference Ollama in any form: no Ollama server, CLI, HTTP endpoint, client library, model files or Go source. The earlier exception for an Ollama model over HTTP is revoked. Do not substitute a similar local-model runner (llama.cpp, LM Studio, vLLM and so on) either; ask first. Only a fresh, explicit yes from the owner can lift this ban.
-- **No tokenizer.** Text, audio, and images all enter the mesh as the raw bits they are through the Zip Loop. Do not add word or subword tokenizers, outside embeddings, or speech-to-text (no Whisper, Vosk, Wispr Flow or similar).
+- **No tokenizer.** Text, audio, and images all enter the mesh as the raw bits they are. Text goes in and comes out as Bun command code (`docs/BUN_LOOP.md`); the Zip Loop is behind `NEUROCLAW_ZIP_LOOP=on`. Do not add word or subword tokenizers, outside embeddings, or speech-to-text (no Whisper, Vosk, Wispr Flow or similar).
+- **NeuroClaw's own network answers; Kimi is just a model (owner, 2026-12-27 and 2026-12-30).** With nothing set, only NeuroClaw's own network answers, and no open model is loaded or downloaded. It cannot hold a conversation yet. The network is the architecture, and Kimi is a part that fits into it, with net skills around it. Kimi answers only when chosen in Settings > General > AI model, or with `NEUROCLAW_OPEN_MODEL=kimi-best` (`docs/OWN_NETWORK.md`). This wins over the older notes below where they differ.
 - **The open brain (owner-approved exception, 2026-12-05).** The owner asked for chat replies to come from an open-source model, with its weights run inside NeuroClaw's own framework, because the mesh alone will not hold a useful conversation. What that allows, and nothing more:
-  - **Third-party WEIGHTS only, never code.** The model is Qwen3 (0.6B by default, 1.7B optional), Apache-2.0, downloaded from Hugging Face on first use (or `bun scripts/open-model.mjs fetch`) into `~/.neuroclaw/open-models/`, converted into this repo's own text weights format, and never committed. Every line that reads, converts and runs it is this repo's own: `models && skills/core/open-model/` (GGUF reader, text weights, piece table, a WebAssembly SIMD kernel written byte by byte, the transformer, the thread pool). No runner, library or toolchain (no Ollama, llama.cpp, transformers, ONNX, WebLLM, wabt). The check above still applies to all of it.
-  - **The open model's own piece table** (`tokenizer.ts`) is allowed for the open model only, because its weights mean nothing without it. The mesh, the Zip Loop and everything else still read raw bytes; do not use the piece table anywhere else.
-  - **The mesh keeps running around it.** `llm.js` still runs THORNS, the UnifiedBrain pass, value feedback, RLM and memory extensions on every message; only the reply's words come from the open model, and when it is not ready or fails, the Zip Loop answers as before. `NEUROCLAW_OPEN_MODEL=off` turns it off.
+  - **Third-party WEIGHTS only, never code.** The first model was Qwen3 (0.6B or 1.7B), Apache-2.0, now used only when asked for by name (`NEUROCLAW_OPEN_MODEL=qwen3-0.6b`); it is downloaded from Hugging Face (`bun scripts/open-model.mjs fetch`) into `~/.neuroclaw/open-models/`, converted into this repo's own text weights format, and never committed. Every line that reads, converts and runs it is this repo's own: `models && skills/core/open-model/` (GGUF reader, text weights, piece table, a WebAssembly SIMD kernel written byte by byte, the transformer, the thread pool). No runner, library or toolchain (no Ollama, llama.cpp, transformers, ONNX, WebLLM, wabt). The check above still applies to all of it.
+  - **The open model's own piece table** (`tokenizer.ts`) is allowed for the open model only, because its weights mean nothing without it. The mesh, its Bun command code, the Zip Loop and everything else still read raw bytes; do not use the piece table anywhere else.
+  - **The mesh keeps running around it.** `llm.js` still runs THORNS, the UnifiedBrain pass, value feedback, RLM and memory extensions on every message; only the reply's words come from the open model, when it is chosen, and when it is not ready or fails, the mesh answers. `NEUROCLAW_OPEN_MODEL=off` (the default) means the own network only.
   - **Kimi K3.1 Pro (owner's choice, 2026-12-05)** is the base the owner wants: its weights (Moonshot AI) are read by byte range while they download (`kimi-convert.ts`, our own safetensors reader) and written as text, never stored whole and never committed. Each of its experts is an island of the AI (`islands/blk.L/expert.N/`). No API of any kind: the owner counts remote APIs under this rule. Running K3.1's own layer types (KDA, MLA, latent experts) is not written yet.
-  - **The small Kimi is the AI (owner, 2026-12-06: "use a small ai", "fits GitHub", "get ai").** Moonlight 16B-A3B Instruct (Moonshot AI, MIT): 64 islands a layer, Kimi's own piece table. `bun scripts/open-model.mjs get` downloads it from this repo's pre-release `ai-moonlight-16b-q4` (text weights in parts under 2 GB, built by `.github/workflows/small-ai-weights.yml` with this repo's own converter and checked on real text before publishing), or converts from Moonshot's files when the disk is short. It runs on `kimi-model.ts` (DeepSeek V3 layers: MLA with rope, routed islands, shared experts; Kimi Linear's KDA too). Weights stay out of git; release files are not git.
+  - **The small Kimi is the fallback when Kimi is chosen (owner, 2026-12-06: "use a small ai", "fits GitHub", "get ai").** `bun scripts/open-model.mjs get` picks Kimi Linear 48B when about 42 GB of disk is free, and otherwise this one. Moonlight 16B-A3B Instruct (Moonshot AI, MIT): 64 islands a layer, Kimi's own piece table. It is downloaded from this repo's pre-release `ai-moonlight-16b-q4` (text weights in parts under 2 GB, built by `.github/workflows/small-ai-weights.yml` with this repo's own converter and checked on real text before publishing), or converts from Moonshot's files when the disk is short. It runs on `kimi-model.ts` (DeepSeek V3 layers: MLA with rope, routed islands, shared experts; Kimi Linear's KDA too). Weights stay out of git; release files are not git.
   - **Kimi talks through a network (owner, 2026-12-19: "make the part that talks run in my code").** The reply path (word table, every layer's attention and islands, the output layer, choosing the next word) is a network of neuron groups and connections in `<model>/net/net.txt` (`kimi-net.ts`), and `kimi-model.ts` runs a piece by walking that file. The built file gives bit-identical replies to the old fixed program, which stays behind `NEUROCLAW_KIMI_NET=off`. `bun scripts/open-model.mjs net` shows it.
   - **Net skills on the open model** (`net-skills.ts`) are the owner's added-on neurons: a plain small network after the last layer with an on/off gate. The model grows them itself from what the person tells it, and one is installed only if held-out text scores better (the repeat loop).
 - **Check before claiming.** Before saying something is or is not third-party, or is or is not in the repo, look at the files. Do not describe code from memory.
@@ -95,22 +96,22 @@ None required. The app is local-first. No external API keys needed to boot.
 
 ## Hard rule: no third-party models or code for anything the network itself should do
 The user has said this many times, explicitly: do not bring in a third-party model,
-library, or service to do work that belongs to NeuroClaw's own neural mesh or Zip
-Loop. No Whisper, no cloud STT/TTS APIs, no third-party ML packages, nothing
+library, or service to do work that belongs to NeuroClaw's own neural mesh or its Bun
+command loop. No Whisper, no cloud STT/TTS APIs, no third-party ML packages, nothing
 downloaded or `npm install`ed to replace or sit in front of the network's own
 reasoning. This is a standing rule, not a one-time answer to one request.
 - Voice-to-text buttons use only the OS's own first-party API (Android
   `SpeechRecognizer`, iOS `SFSpeechRecognizer`/`AVAudioEngine` via `Speech`/
   `AVFoundation`) purely to turn speech into a text string in the input box.
   That string then goes through `brain.send(text)` exactly like typed text —
-  through the real bit-level Zip Loop, no tokenizer, nothing short-circuited.
+  as Bun command code, bit by bit, no tokenizer, nothing short-circuited.
 - Before adding any new dependency (npm, pip, Gradle, CocoaPods/SPM) ask
   whether it does cognition/understanding work the mesh should be doing
-  instead. If so, don't add it — extend the mesh/Zip Loop/skills instead,
+  instead. If so, don't add it — extend the mesh/Bun loop/skills instead,
   even if that's slower or more work.
 - There is no tokenizer for the mesh anywhere in this repo (`tokenizer.js` was deleted,
-  not disabled) and it must stay that way: text is raw bits through
-  the Zip Loop everywhere the mesh reads it. The one exception is the open
+  not disabled) and it must stay that way: text is raw bits, as Bun
+  command code, everywhere the mesh reads it. The one exception is the open
   model's own piece table (`models && skills/core/open-model/tokenizer.ts`),
   owner-approved on 2026-12-05 with the open brain (see the first section).
 

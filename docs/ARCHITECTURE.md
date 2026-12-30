@@ -38,11 +38,11 @@ fits. It runs on the person's own computer. Which Kimi can run today, and who an
 
 ### The design, and what the code does today
 
-Checked by reading the code on 2026-12-30 (commit 26512d4). Nothing in this table was run or measured for it.
+Checked by reading the code on 2026-12-30 (commit 26512d4). Of this table, only the hubs, the hive's votes, the Bun loop's paragraphs and the math test were run or measured for it.
 
 | Part | The design | Today |
 | --- | --- | --- |
-| Neural mesh | Neurons talk through hubs, not each one wired to every other. The network settles into one overall state instead of only going layer by layer. The AI connects new neurons and separates old ones. | It settles. The live TypeScript mesh is still **all-to-all** (`connectionDensity` 1.0, `onebrain.ts`). Hubs exist only in the Python reference mesh, off by default (`hub_topology`, `asi_core/neural_mesh.py`). |
+| Neural mesh | Neurons talk through hubs, not each one wired to every other. The network settles into one overall state instead of only going layer by layer. The AI connects new neurons and separates old ones. | It settles. **Hubs are built, off by default**: `NEUROCLAW_MESH_HUBS=on` wires the brain's settling mesh (`NeuronMesh`) through about √N hubs. On small learning tasks hubs did better than all-to-all on most and worse on one (`benchmarks/README.md`, "Hubs or all-to-all"), which is not yet proof for the whole AI. The large engine that hears and writes (`HyperDimensionalEngine`) is still **all-to-all** either way. |
 | Rounding | When quantized, a neuron with many connections is rounded down and one with few is rounded up. | Built, off by default: `NEUROCLAW_CONNECTIVITY_ROUNDING=on` or `graded`. It did not beat plain rounding (`connectivity-rounding.ts`). |
 | Pulsed neurons | Each neuron has a threshold. Over it, it fires. Under it, it holds. Held too long, it disappears. | Not in the live mesh. The Python `asi_core/neural_core.py` neuron fires over a threshold and its charge leaks away over time, which is close but has no "held too long" rule. |
 | Elastic core | All of the AI is elastic. Every connection and every neuron has a value: a high value changes slowly, a low one quickly. | A zero-sum value per neuron (`value-range.ts`, `onebrain.ts`; wiki/Elastic-Value-Budget.md). |
@@ -52,13 +52,13 @@ Checked by reading the code on 2026-12-30 (commit 26512d4). Nothing in this tabl
 | Plugins | Input and output only: camera, microphone, files, browser, notifications. The intelligence stays inside the AI. | `plugins/`, `PLUGIN_HOST.md`. |
 | Skills | Abilities inside the AI that join the experts. | Every AI in the repo is a net skill with a switch: `AI_SKILLS.md`. |
 | Computer control | Anything a person can do, in the app or outside it, under the same rules. | Agent tools, off by default: `NEUROCLAW_AGENT_TOOLS=1` (`AGENT_TOOLS.md`). Risky ones ask first. |
-| Bun loop | Everything in and out becomes Bun commands. Each command has a neuron, one command at a time. | Commands are the default, but not yet the whole design: `BUN_LOOP.md`. |
+| Bun loop | Everything in and out becomes Bun commands. Each command has a neuron, one command at a time. | Commands are the default, and NeuroClaw's own network gets a message as one command for each paragraph. Not yet the whole design: `BUN_LOOP.md`. |
 | Memory and context | Keep snapshots of how the AI was thinking and put them in again. Use normal context too, and save everything. When the context is too big, put it all into the network, take out what it plays in reverse, and use that as the context. | Kimi's memory snapshot is off by default (`NEUROCLAW_KIMI_SNAPSHOT=on`). Writing an old chat back out is off by default (`NEUROCLAW_DRAW_OUT=on`, `DRAW_OUT.md`); it does not run the network backwards. |
-| Hive mind | A voting system about who has power. The first agent, the dictator, has it all. It splits into more and more agents, each with a tiny slice, and tells everyone how much vote they have. Agents talk with tools. | Different so far. `hive-mind.ts` splits a fixed trust budget each time an agent joins, but in a project hive every agent has exactly **one equal vote** and trust does not buy votes (`project-hive.ts`). |
+| Hive mind | A voting system about who has power. The first agent, the dictator, has it all. It splits into more and more agents, each with a tiny slice, and tells everyone how much vote they have. Agents talk with tools. | In a project hive the first agent starts with all 100 votes, gives each agent it adds 10 of them, and tells everyone how much they have. Changes to the team need more than half of the vote. Checking work is the exception: each checker counts once (`project-hive.ts`, wiki/Commons.md). The size of a slice is a guess, not the owner's number. Hive agents do not talk with tools yet. |
 | Imagination | The AI has imagination. | `imagination.ts` rebuilds memories from different neurons each time and mixes pieces of 2 to 6 real ones, always marked `imagined`. Nothing calls it yet, and it is not confirmed as the owner's design (wiki/Imagination.md). |
 | Quantum wave system | **To be replaced** by something simpler. It has nothing to do with the hive's votes. | Still in the code (section 1.12 below). |
 | Store | The AI is connected to the Store. | See "The Store" below. |
-| Success test | In essence a math test: problems that are very easy to make and very hard to solve, like encryption. | `bun run bench:math` makes a new math exam each time, so it cannot be passed by remembering. It has no "easy to make, hard to solve" problems yet. |
+| Success test | In essence a math test: problems that are very easy to make and very hard to solve, like encryption. | `bun run bench:math` makes a new math exam each time, so it cannot be passed by remembering. It has a section of problems that are easy to make and hard to solve: split a product of two primes, find a secret power. The arithmetic network has no way to read those yet, so it answers none (`benchmarks/README.md`). |
 
 ### The Store
 
@@ -170,7 +170,7 @@ Not decided or not confirmed. **Do not fill these in by guessing, and do not bui
 - **Integration**: `NeuroclawSystem.processQuery` routes each query — summarize → compressed context, recall → chat-history retrieval, heal → self-heal + health report — and otherwise falls through to grounded neural generation. Verified by the `Capability routing / IntentRouter (Section 6)` smoke suite.
 
 #### 1.5 All-to-All Connectivity (NeuronMesh)
-> The design has moved to hubs. This section describes the live mesh, which is still all-to-all (see the table above).
+> The design has moved to hubs. This section describes the live mesh, which is all-to-all unless `NEUROCLAW_MESH_HUBS=on` (see the table above).
 
 - **Purpose**: Non-linear, autonomous computation with infinite context
 - **Mechanism**: Each neuron connects to every other neuron

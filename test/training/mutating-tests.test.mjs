@@ -9,8 +9,8 @@ import { mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MutatingRun, LEDGER_CAP, MAX_LEVEL } from '../../benchmarks/lib/mutating-tests.mjs';
-import { buildExam, evalParts, FAMILY, T } from '../../benchmarks/lib/math-problems.mjs';
-import { reference, memoriser } from '../../benchmarks/lib/math-solvers.mjs';
+import { HARD_FAMILY, asked, buildExam, buildHard, checkHard, evalParts, FAMILY, isPrime, powMod, T } from '../../benchmarks/lib/math-problems.mjs';
+import { reference, memoriser, search } from '../../benchmarks/lib/math-solvers.mjs';
 import { droppedBeyondChance, changeSince } from '../../scripts/model-change-test.mjs';
 
 const tmp = () => join(mkdtempSync(join(tmpdir(), 'mutating-tests-')), 'state.json');
@@ -144,4 +144,42 @@ test('with no earlier tested state, a change counts as big (the first run is alw
 test('the exam is built from numbers within T for the chain and anchor kinds', () => {
   const exam = buildExam(new MutatingRun({ seed: 9, persist: false }), { n: 200 });
   for (const p of exam.test.filter((q) => q.kind === 'chain')) assert.ok(p.parts.operands.every((x) => x >= 0 && x <= T));
+});
+
+const hardAt = (level, seed, n = 20) => buildHard(new MutatingRun({ recipe: { seed, families: { [HARD_FAMILY]: { level, weights: {}, recent: [] } } } }), { n });
+
+test('hard problems: every one accepts its own answer and no wrong one, at every level, and the numbers stay exact', () => {
+  for (let level = 1; level <= MAX_LEVEL; level++) for (const p of hardAt(level, 7 + level)) {
+    assert.ok(checkHard(p, p.answer), p.text);
+    for (const wrong of [p.answer + 1, 0, 1, -p.answer, p.parts.n, 1.5, null]) assert.ok(!checkHard(p, wrong), `${p.text} took ${wrong}`);
+    if (p.kind === 'factor') { assert.ok(isPrime(p.answer) && isPrime(p.parts.n / p.answer)); assert.ok(checkHard(p, p.parts.n / p.answer), 'the other prime is right too'); }
+    assert.ok(Object.values(p.parts).every(Number.isSafeInteger));
+  }
+});
+
+test('hard problems: easy to make, not found by plain search or by remembering, and harder at each level', () => {
+  for (const level of [1, 3, MAX_LEVEL]) {
+    const hard = hardAt(level, 40 + level), plain = search(), m = memoriser({ train: [] });
+    assert.ok(hard.every((p) => plain.solve(asked(p)) === null && m.solve(asked(p)) === null));
+  }
+  const size = (level) => hardAt(level, 3).reduce((s, p) => s + p.answer, 0);
+  assert.ok(size(MAX_LEVEL) > 100 * size(1));
+  // search is a real solver: with enough tries it does find level-1 answers
+  assert.ok(hardAt(1, 5, 4).every((p) => checkHard(p, search(200000).solve(asked(p)))));
+});
+
+test('hard problems: the solver never sees the answer, and they leave the rest of the exam as it was', () => {
+  for (const p of hardAt(1, 2)) assert.ok(!('answer' in asked(p)));
+  const alone = texts(buildExam(new MutatingRun({ seed: 11, persist: false }), { n: 120 }));
+  const run = new MutatingRun({ seed: 11, persist: false }), withHard = buildExam(run, { n: 120 });
+  const hard = buildHard(run);
+  assert.deepEqual(texts(withHard), alone);
+  assert.ok(hard.length === 20 && hard.every((p) => !p.parts.ops));
+});
+
+test('isPrime and powMod agree with doing it the slow way', () => {
+  const slow = (n) => { if (n < 2) return false; for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; };
+  for (let n = 0; n < 5000; n++) assert.equal(isPrime(n), slow(n), String(n));
+  assert.ok(!isPrime(3215031751) && !isPrime(561));                    // numbers that fool weaker tests
+  for (const [g, x, p] of [[3, 20, 1019], [7, 0, 13], [1000003, 5, 999983]]) { let v = 1n; for (let i = 0; i < x; i++) v = (v * BigInt(g)) % BigInt(p); assert.equal(powMod(g, x, p), Number(v)); }
 });

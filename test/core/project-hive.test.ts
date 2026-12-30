@@ -1,5 +1,5 @@
 /**
- * The hive: one AI that grows into a collective of equals, where every
+ * The hive: one AI with the whole vote that gives each agent it adds a slice, where every
  * decision is a vote, good agents are cloned, bad ones deleted, and the last
  * ones standing are merged when the goal is done.
  */
@@ -12,8 +12,8 @@ import {
 } from '../../models && skills/core/projects.js'
 import {
   staffHive, growHive, runHive, startHiveRun, mergeHive, getHive, hiveView, isHiveRunning, holdVote, scoreOf,
-  parseVerdict, parseYesNo, parseHelp, decide, removalCarries,
-  MIN_AGENTS, MIN_COUNCIL, MAX_AGENTS, REVIEWERS, ANY_FOLDER, SOLO_LIMIT, type HiveDeps, type HiveAgentRecord,
+  parseVerdict, parseYesNo, parseHelp, decide, motionCarries,
+  MIN_AGENTS, MIN_COUNCIL, MAX_AGENTS, REVIEWERS, ANY_FOLDER, SOLO_LIMIT, TOTAL_VOTE, VOTE_SLICE, type HiveDeps, type HiveAgentRecord,
 } from '../../models && skills/core/project-hive.js'
 import type { AgentLearner } from '../../models && skills/core/hive-learning.js'
 import type { CoreArrays } from '../../models && skills/core/shared-mesh.js'
@@ -109,11 +109,14 @@ describe('reading replies', () => {
     expect(decide([null, null])).toBe('undecided')
   })
 
-  it('a motion needs a strict majority of ALL who may vote; a muddled reply counts as no', () => {
-    expect(removalCarries(['yes', 'yes'])).toBe(true)
-    expect(removalCarries(['yes', 'no'])).toBe(false)
-    expect(removalCarries(['yes', null])).toBe(false)
-    expect(removalCarries(['yes', 'yes', null])).toBe(true)
+  it('a motion needs more than half of the vote of ALL who may vote; a muddled reply counts as no', () => {
+    expect(motionCarries(['yes', 'yes'], [10, 10])).toBe(true)
+    expect(motionCarries(['yes', 'no'], [10, 10])).toBe(false)
+    expect(motionCarries(['yes', null], [10, 10])).toBe(false)
+    expect(motionCarries(['yes', 'no', 'no'], [80, 10, 10])).toBe(true)
+    expect(motionCarries(['no', 'yes', 'yes'], [80, 10, 10])).toBe(false)
+    expect(motionCarries(['yes', 'no', 'no', null], [40, 20, 20, 20])).toBe(false)
+    expect(motionCarries([], [])).toBe(false)
   })
 
   it('an agent\'s score leans to the middle until there is evidence', () => {
@@ -129,11 +132,11 @@ describe('starting as one AI', () => {
     const p = twoFolderProject()
     const h = staffHive(p.id, deps({ think: agreeable }))
     expect(h.agents).toHaveLength(1)
-    expect(h.agents[0]).toMatchObject({ name: 'Original', parent: null, generation: 0, folder: ANY_FOLDER, value: 100 })
+    expect(h.agents[0]).toMatchObject({ name: 'Original', parent: null, generation: 0, folder: ANY_FOLDER, value: 100, vote: TOTAL_VOTE })
     expect(h.events[0].text).toMatch(/starts as one AI/)
   })
 
-  it('asks for help on a big project: an agent per folder, all variants of the Original, equal to start', async () => {
+  it('asks for help on a big project: an agent per folder, all variants of the Original, of equal value to start', async () => {
     const p = twoFolderProject()
     const d = deps({ think: agreeable })
     const h = await growHive(p.id, d)
@@ -143,7 +146,9 @@ describe('starting as one AI', () => {
     expect(h.agents.every(a => a.value === h.agents[0].value)).toBe(true)
     expect(sum(h.agents.map(a => a.value))).toBeCloseTo(100, 4)
     expect(h.events.map(e => e.text).join(' ')).toMatch(/chose to get help/)
-    expect(h.events.map(e => e.text).join(' ')).toMatch(/every decision is a vote/)
+    // The Original keeps the rest of the vote, gives each new agent a slice, and tells everyone what they have.
+    expect(h.agents.map(a => a.vote)).toEqual([TOTAL_VOTE - 2 * VOTE_SLICE, VOTE_SLICE, VOTE_SLICE])
+    expect(h.events.map(e => e.text).join(' ')).toMatch(/every decision is a vote.*Original 80, Frontend agent 10, Checker 3 10/)
   })
 
   it('can choose to start alone, and still adds enough variants to be checked', async () => {
@@ -212,13 +217,13 @@ describe('working a project', () => {
     expect(sum(h.merge!.agents.map(a => a.share))).toBeCloseTo(1, 5)
   })
 
-  it('every agent has one vote: a tie rejects however much value each reviewer holds', async () => {
+  it('checking work is not a question of power: a tie rejects however much vote and value each reviewer holds', async () => {
     const p = createProject({ title: 'Tie', pot: 10, tasks: [{ title: 'only', folder: 'A' }] }, pctx)
     const d = deps({ think: agreeable })
     const h = await growHive(p.id, d)
     const [author, r1, r2] = h.agents
     const stored = getHive(p.id, hfile)!
-    stored.agents.forEach((a, i) => { a.value = [5, 90, 5][i] })
+    stored.agents.forEach((a, i) => { a.value = [5, 90, 5][i]; a.vote = [5, 90, 5][i] })
     writeJsonAtomic(hfile, { hives: [stored] })
     const replies: Record<string, string> = { [r1.id]: 'ACCEPT', [r2.id]: 'REJECT' }
     const think: HiveDeps['think'] = async (a, prompt) => (isReview(prompt) ? replies[a.id] : isVote(prompt) ? 'NO' : 'my work')
@@ -318,13 +323,39 @@ describe('working a project', () => {
 })
 
 describe('votes', () => {
-  it('carry only with a strict majority of everyone allowed to vote, one vote each', async () => {
+  it('count for as much as each agent holds, and each agent is told how much that is', async () => {
     const p = twoFolderProject()
     const h = await growHive(p.id, deps({ think: agreeable }))
     const say = (yesFor: string[]): HiveDeps['think'] => async (a) => (yesFor.includes(a.id) ? 'YES' : 'NO')
     const ids = h.agents.map(a => a.id)
-    expect(await holdVote(h, deps({ think: say(ids.slice(0, 2)) }), 'Do it?', null, 1)).toMatchObject({ carried: true, yes: 2, no: 1, voters: 3 })
-    expect(await holdVote(h, deps({ think: say(ids.slice(0, 1)) }), 'Do it?', null, 1)).toMatchObject({ carried: false, yes: 1, voters: 3 })
+    // In a small team the Original decides, against everyone else if it comes to that.
+    expect(await holdVote(h, deps({ think: say([ids[0]]) }), 'Do it?', null, 1)).toMatchObject({ carried: true, yes: 80, no: 20, total: 100, voters: 3 })
+    expect(await holdVote(h, deps({ think: say(ids.slice(1)) }), 'Do it?', null, 1)).toMatchObject({ carried: false, yes: 20, no: 80 })
+    // When it is about the Original, the Original has no say.
+    expect(await holdVote(h, deps({ think: say(ids.slice(1)) }), 'Remove it?', ids[0], 1)).toMatchObject({ carried: true, yes: 20, no: 0, total: 20, voters: 2 })
+    const told: string[] = []
+    await holdVote(h, deps({ think: async (a, q) => { told.push(`${a.name}: ${q}`); return 'NO' } }), 'Do it?', null, 1)
+    expect(told[0]).toMatch(/^Original: .*You hold 80 of the 100 votes/s)
+    expect(told[1]).toMatch(/^Frontend agent: .*You hold 10 of the 100 votes/s)
+  })
+
+  it('the bigger the team, the less the Original can decide alone', async () => {
+    const p = createProject({ title: 'Wide', pot: 100, tasks: Array.from({ length: 8 }, (_, i) => ({ title: `job ${i}`, folder: `F${i}` })) }, pctx)
+    const h = await growHive(p.id, deps({ think: agreeable }))
+    expect(h.agents).toHaveLength(MAX_AGENTS)
+    expect(sum(h.agents.map(a => a.vote))).toBeCloseTo(TOTAL_VOTE, 4)
+    expect(h.agents[0].vote).toBeLessThan(TOTAL_VOTE / 2)
+    const only: HiveDeps['think'] = async a => (a.id === h.agents[0].id ? 'YES' : 'NO')
+    expect((await holdVote(h, deps({ think: only }), 'Do it?', null, 1)).carried).toBe(false)
+  })
+
+  it('a hive saved when every agent had one equal vote gets its slices dealt out when it is read', async () => {
+    const p = twoFolderProject()
+    await growHive(p.id, deps({ think: agreeable }))
+    const old = JSON.parse(JSON.stringify(getHive(p.id, hfile)!))
+    for (const a of old.agents) delete a.vote
+    writeJsonAtomic(hfile, { hives: [old] })
+    expect(getHive(p.id, hfile)!.agents.map(a => a.vote)).toEqual([80, 10, 10])
   })
 
   it('the one a vote is about does not vote on it, and retired or deleted agents have no vote', async () => {
@@ -358,6 +389,9 @@ describe('cloning the good, deleting the bad', () => {
     expect(h.events.some(e => e.kind === 'clone')).toBe(true)
     expect(h.agents.filter(a => a.removedAt === null).length).toBeLessThanOrEqual(MAX_AGENTS)
     expect(getProject(p.id, pctx)!.status).toBe('complete')
+    // The copy's vote comes out of its parent's, so all the vote together never changes.
+    expect(sum(h.agents.map(a => a.vote))).toBeCloseTo(TOTAL_VOTE, 4)
+    expect(copy.vote).toBeGreaterThan(0)
     // The copy shares its parent's standing instead of printing new standing: the total is still fixed.
     expect(sum(h.agents.filter(a => a.removedAt === null && a.retiredAt === null).map(a => a.value))).toBeCloseTo(100, 2)
   })
@@ -401,6 +435,9 @@ describe('cloning the good, deleting the bad', () => {
     const bad = h.agents.find(a => a.name === 'B agent')!
     expect(bad.removedAt).not.toBeNull()
     expect(bad.removedReason).toMatch(/voted out/)
+    // Its vote went back to the Original.
+    expect(bad.vote).toBe(0)
+    expect(sum(h.agents.map(a => a.vote))).toBeCloseTo(TOTAL_VOTE, 4)
     expect(forgotten).toContain(bad.id)
     expect(getProject(p.id, pctx)!.status).toBe('complete')
     // Only agents still on the team are in the merge: the deleted one's learning is not. (Since the agents run in

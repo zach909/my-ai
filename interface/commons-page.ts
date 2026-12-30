@@ -445,7 +445,7 @@ export const COMMONS_PAGE = `<!DOCTYPE html>
 
   function renderHive(D, p, h) {
     D.appendChild(el('h3', { text: 'The hive' }));
-    D.appendChild(el('p', { class: 'nc-dim', text: 'The hive starts as one AI. It decides whether it needs help, then adds variants of itself, because nobody can check their own work. After that every decision is a vote and every agent has one: good agents are cloned, ones that keep failing are deleted, and when there is less work than agents some step down. When every task is done, what the last ones learned is averaged into the shared network, not swapped in for it. The hive only checks AI work: a person\\'s hand-in is checked by a person.' }));
+    D.appendChild(el('p', { class: 'nc-dim', text: 'The hive starts as one AI. It decides whether it needs help, then adds variants of itself, because nobody can check their own work. The first AI starts with the whole vote, gives each new one a small slice and tells it how much it has. After that every decision is a vote: good agents are cloned, ones that keep failing are deleted, and when there is less work than agents some step down. When every task is done, what the last ones learned is averaged into the shared network, not swapped in for it. The hive only checks AI work: a person\\'s hand-in is checked by a person.' }));
     var running = h && h.state === 'running';
     var row = [];
     row.push(btn(running ? 'Working...' : (h && h.agents.length ? 'Run the hive again' : 'Run the hive'), function () {
@@ -465,7 +465,7 @@ export const COMMONS_PAGE = `<!DOCTYPE html>
       var gone = a.removedAt !== null;
       var left = a.retiredAt !== null;
       var sub = (a.folder === '*' ? 'Any folder · ' : a.folder ? 'Folder: ' + a.folder + ' · ' : 'Checker · ') + (a.parent ? 'variant of ' + nameOf[a.parent] + ' · ' : 'the Original · ') + a.accepted + ' accepted, ' + a.rejected + ' sent back, checked ' + a.reviewed + ' · taught ' + a.taught + (a.helpers ? ' · ' + a.helpers + ' sub-AI' + (a.helpers > 1 ? 's' : '') : '');
-      D.appendChild(item(a.name, gone ? a.removedReason : sub, [chip(gone ? 'deleted' : left ? 'stepped down' : 'value ' + fix(a.value), gone || left ? '' : 'hot')], gone || left ? 'gone' : ''));
+      D.appendChild(item(a.name, gone ? a.removedReason : sub, [chip(gone ? 'deleted' : left ? 'stepped down' : 'vote ' + fix(a.vote) + ' · value ' + fix(a.value), gone || left ? '' : 'hot')], gone || left ? 'gone' : ''));
     });
     if (h.merge) {
       D.appendChild(el('p', { class: 'on', text: 'Merged ' + h.merge.agents.length + ' agents into one contributor (' + h.merge.file + '). ' + (h.merge.push === 'queued' ? 'Being pushed to GitHub.' : (h.merge.reason || '')) }));

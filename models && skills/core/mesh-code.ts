@@ -7,7 +7,7 @@
  * reply had to come back as one. Now the same code goes through the mesh's two bit neurons, one bit at a time:
  *
  *   In    rules(`Confidence: ...`)      the skills and dials for this message, when there are any
- *         hear(`hi`)                    what the person said
+ *         hear(`hi`)                    what the person said, one command for each paragraph
  *         terminal.run({..})            a tool that ran, and
  *         result(`..`)                  what came back
  *   Out   say(`Hello!`)                 what it tells the person
@@ -30,11 +30,18 @@ import { onlyBunLoop, zipLoopOn } from "./runtime.js";
 export const meshCodeOn = (env: NodeJS.ProcessEnv = process.env): boolean =>
   onlyBunLoop(env) || (!zipLoopOn(env) && !/^(0|off|false|no)$/i.test((env.NEUROCLAW_COMMAND_IO ?? "").trim()));
 
+/**
+ * Text broken down into commands: one for each paragraph, in order (owner: an input becomes Bun, "then breaks it down into
+ * commands ... one command at a time"). wordsOf() gives the text back. An empty line ends a paragraph; several empty lines in a row may come back as fewer.
+ */
+export const speakParts = (name: string, text: string): string =>
+  text.split("\n\n").filter((t) => t.trim()).map((t) => speak(name, t)).join("\n") || speak(name, text);
+
 /** What one message is for the mesh. `files` is the turn as llm.js lays it out: the prompt, and a file for each skill and dial. */
 export function meshCode(files: Record<string, string>): string {
   const rules: string[] = [], heard: string[] = [];
   for (const [path, text] of Object.entries(files)) if (text.trim()) (path.startsWith(ZIP_FOLDERS.prompt) ? heard : rules).push(text);
-  return [...(rules.length ? [speak("rules", rules.join("\n"))] : []), ...heard.map((t) => speak(HEAR, t))].join("\n");
+  return [...(rules.length ? [speak("rules", rules.join("\n"))] : []), ...heard.map((t) => speakParts(HEAR, t))].join("\n");
 }
 
 /** A command that ran and what came of it, the way the mesh hears it. */
