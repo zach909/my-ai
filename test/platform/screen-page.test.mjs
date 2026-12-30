@@ -93,6 +93,29 @@ test('share everything turns on the screen and every device there is', { skip: n
   await until(async () => !(await (await fetch(on.url + '/api/live-screen')).json()).sharing && (await (await fetch(on.url + '/api/share')).json()).aiGets === '', 'all of it stopped');
 });
 
+test('stop sharing everything stops what the page wrongly thinks is off, and a late answer changes nothing', { skip: noScreen }, async () => {
+  const pg = await browser.newPage();
+  await pg.goto(on.url + '/screen');
+  await until(() => pg.eval(`!!document.querySelector('#sd-rows .ns-all')`), 'the list is there');
+  for (const device of ['microphone', 'computer']) await post(on, '/api/share/start', { device, page: true });
+  await post(on, '/api/live-screen/start');
+  // Every look at the devices says that the microphone is off, as an old answer would.
+  await pg.eval(`(() => { const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (String(u) !== '/api/share' || (o && o.method)) return r; const j = await r.json(); j.devices.microphone.on = false; return new Response(JSON.stringify(j)); }; })()`);
+  await pg.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
+  await until(() => pg.eval(`document.querySelector('[data-device=computer]').textContent === 'Stop' && document.querySelector('[data-device=microphone]').textContent === 'Share'`), 'the page is wrong about the microphone');
+  await pg.eval(`document.querySelector('#sd-rows .ns-all').click()`);
+  await until(async () => !(await (await fetch(on.url + '/api/live-screen')).json()).sharing, 'the screen stopped');
+  await until(() => pg.eval(`!document.querySelector('#sd-rows .ns-all').disabled`), 'it is done');
+  const { devices } = await (await fetch(on.url + '/api/share')).json();
+  assert.deepEqual(Object.keys(devices).filter((d) => devices[d].on), []);
+  // A look that was sent before a press and answered after it.
+  await pg.eval(`(() => { const real = window.fetch; window.fetch = (u, o) => { const r = real(u, o); return String(u) === '/api/share' && !(o && o.method) ? r.then((x) => new Promise((ok) => setTimeout(() => ok(x), 1500))) : r; }; document.dispatchEvent(new Event('visibilitychange')); setTimeout(() => document.querySelector('[data-device=computer]').click(), 200); })()`);
+  await until(() => pg.eval(`document.querySelector('[data-device=computer]').textContent === 'Stop'`), 'it is shared');
+  await sleep(1600);
+  assert.equal(await pg.eval(`document.querySelector('[data-device=computer]').textContent`), 'Stop');
+  await post(on, '/api/share/stop');
+});
+
 test('answer by itself: off until pressed, then a change goes to the AI and its answer lands in the chat; a message ends it', { skip: noScreen }, async () => {
   const pg = await browser.newPage();
   await pg.goto(on.url + '/');
@@ -124,7 +147,7 @@ test('answer by itself: off until pressed, then a change goes to the AI and its 
     await sleep(14000);
     third.kill();
     await until(() => pg.eval('window.asked.length === 2'), 'it is asked again');
-    await pg.eval(`(() => { const i = document.getElementById('message-input') || document.querySelector('#input-area textarea'); i.value = 'hello'; document.getElementById('send-btn').click(); })()`);
+    await pg.eval(`(() => { const i = document.getElementById('input'); i.value = 'hello'; document.getElementById('send-btn').click(); })()`);
     await until(() => pg.eval(`window.stopped === 1 && document.getElementById('chat-container').textContent.includes('to your message')`), 'the message ended it and was answered');
   } finally { second.kill(); third?.kill(); }
   // Without the model the engine says so, and there is nothing to answer when nothing changed.

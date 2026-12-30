@@ -131,3 +131,75 @@ export function buildExam(run, { n = 200 } = {}) {
   for (const p of test) if (p.parts.ops.length === 1 && taught.has(`${p.parts.operands[0]}|${p.parts.ops[0]}|${p.parts.operands[1]}`)) throw new Error(`leak: exam problem "${p.text}" is a taught fact`);
   return { T, train, seen, test };
 }
+
+// ---- easy to make, hard to solve --------------------------------------------------------------------------------
+//
+// Owner, 2026-12-30: "Make problems that are really easy to make and really hard to solve, like encryption."
+//
+//   factor   two primes are multiplied (one step). Asked: which two? The lock RSA is built on.
+//   power    g is raised to a secret x, modulo a prime p. Asked: x. The lock Diffie-Hellman is built on.
+//
+// Making one takes a few steps and checking an answer takes one; finding it by trying takes thousands of tries at level 1
+// and many more at each level. They are a section of their own (family math-hard, own random stream), so the
+// anchor, adaptive and overall scores of the exam above mean what they always meant.
+// The numbers are far below real encryption: a good method can solve them, going through the numbers one by one cannot.
+
+export const HARD_FAMILY = 'math-hard';
+/** Tries the plain-search baseline gets. No problem here has its answer within them. */
+export const SEARCH_TRIES = 1000;
+
+export function powMod(base, exp, mod) {
+  let b = BigInt(base) % BigInt(mod), e = BigInt(exp), out = 1n; const m = BigInt(mod);
+  for (; e > 0n; e >>= 1n) { if (e & 1n) out = (out * b) % m; b = (b * b) % m; }
+  return Number(out);
+}
+/** Exact for every number used here (Miller-Rabin with the first 12 primes is proven far beyond 2^53). */
+export function isPrime(n) {
+  if (!Number.isSafeInteger(n) || n < 2) return false;
+  const small = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+  for (const p of small) { if (n === p) return true; if (n % p === 0) return false; }
+  let d = n - 1, s = 0; while (d % 2 === 0) { d /= 2; s++; }
+  const N = BigInt(n);
+  return small.every((a) => {
+    let x = BigInt(powMod(a, d, n));
+    if (x === 1n || x === N - 1n) return true;
+    for (let i = 1; i < s; i++) { x = (x * x) % N; if (x === N - 1n) return true; }
+    return false;
+  });
+}
+/** A whole number in lo..hi. One draw of r() has 32 bits, too few for the larger numbers here (every one would be even), so it takes two. */
+const wide = (r, lo, hi) => lo + Math.floor(((Math.floor(r() * 2 ** 26) * 2 ** 26 + Math.floor(r() * 2 ** 26)) / 2 ** 52) * (hi - lo + 1));
+const drawPrime = (r, bits, ok = () => true) => { for (;;) { const p = wide(r, 2 ** (bits - 1), 2 ** bits - 1); if (p % 2 && isPrime(p) && ok(p)) return p; } };
+
+const MAKE_HARD = {
+  factor(r, level) {
+    const bits = 10 + 2 * level, p = drawPrime(r, bits), q = drawPrime(r, bits, (x) => x !== p);
+    return { text: `${p * q} is two prime numbers multiplied together. What is one of them?`, parts: { n: p * q }, answer: Math.min(p, q) };
+  },
+  power(r, level) {
+    // p = 2q + 1 with q prime: then the powers of g only start to repeat after q of them, so there is no short way round.
+    const p = drawPrime(r, 14 + 4 * level, (x) => isPrime((x - 1) / 2));
+    const g = wide(r, 2, p - 2), x = wide(r, SEARCH_TRIES + 1, (p - 1) / 2 - 1), y = powMod(g, x, p);
+    return { text: `${g} to the power x leaves ${y} when divided by ${p}. What is x?`, parts: { g, y, p }, answer: x };
+  },
+};
+export const HARD_KINDS = Object.keys(MAKE_HARD);
+
+/** Is this an answer? Any right one counts (either prime; any x that gives y). One step, and it does not need the kept answer. */
+export function checkHard({ kind, parts }, said) {
+  if (!Number.isSafeInteger(said)) return false;
+  if (kind === 'factor') return said > 1 && said < parts.n && parts.n % said === 0;
+  return said > 0 && powMod(parts.g, said, parts.p) === parts.y;
+}
+
+/** `n` new hard problems at the family's level: { id, kind, text, parts, answer, level }. Hand a solver asked(p), not p. */
+export function buildHard(run, { n = 20 } = {}) {
+  const r = run.rngFor('hard-items'), level = run.level(HARD_FAMILY), out = [];
+  while (out.length < n) {
+    const kind = HARD_KINDS[out.length % HARD_KINDS.length], p = MAKE_HARD[kind](r, level);
+    if (run.claim(p.text)) out.push({ id: `h${out.length}`, kind, level, ...p });
+  }
+  return out;
+}
+/** What a solver sees of a hard problem: everything but the answer. */
+export const asked = ({ answer, ...rest }) => rest;

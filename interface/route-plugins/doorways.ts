@@ -1,6 +1,7 @@
 /** Plugin "doorways-routes". Doorways: other ways into and out of the mesh, declared by extensions. */
 
 import type { ServerPlugin } from '../server-plugins.js';
+import { ONLY_BUN_LOOP_NOTE, onlyBunLoop } from '../../models && skills/core/runtime.js';
 
 export const doorwaysRoutes: ServerPlugin = {
   id: 'doorways-routes',
@@ -26,6 +27,7 @@ export const doorwaysRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/doorways/send' && method === 'POST',
       handle: async ({ server, req, res }) => {
+        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         try {
           const body = (await server.parseBody(req)) as { name?: unknown; data?: unknown } | null;
           if (typeof body?.name !== 'string' || typeof body?.data !== 'string') {
@@ -44,6 +46,7 @@ export const doorwaysRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/doorways/receive' && method === 'POST',
       handle: async ({ server, req, res }) => {
+        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         try {
           const body = (await server.parseBody(req)) as { name?: unknown; bytes?: unknown } | null;
           if (typeof body?.name !== 'string' || typeof body?.bytes !== 'number') {

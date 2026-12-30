@@ -13,9 +13,9 @@
  * byte. Kimi gets its own pieces directly instead of through its zip translator (the same answers). The mesh still
  * runs on every message (UnifiedBrain's pass in llm.generate), freezing and thawing a conversation's neurons still
  * works, and every explicit Zip Loop tool (POST /api/zip-loop/run and /file, Prompt Memory, scripts/zip-kimi.mjs,
- * zip-live) still works when called. One thing stays on both runtimes: while the open model is not ready (or is
- * turned off), the mesh writes the reply through its doorway, because that is the only way the mesh can say
- * anything and the skills grafted into it at boot answer that way.
+ * zip-live) still works when called. While the open model is not ready (or is turned off) the mesh writes the reply,
+ * and it reads and writes the same command code (mesh-code.ts; owner, 2026-12-30: "All communications must come in or
+ * out from the bun code loop").
  *
  * Zip Loop (NEUROCLAW_ZIP_LOOP=on). Everything as it was before: every message, skill instruction, correction and
  * tool result is packed into an archive and fed through the mesh's two bit neurons in the background; continuous
@@ -30,8 +30,18 @@ export type Runtime = "bun" | "zip";
 
 const ON = /^(1|on|true|yes|zip)$/i;
 
+/**
+ * NEUROCLAW_ONLY_BUN_LOOP=on closes every way into and out of the AI that is not Bun command code, also the ones that
+ * make it worse (docs/BUN_LOOP.md lists them): no Zip Loop, no plain text, no word table for Kimi. Off by default.
+ */
+export const onlyBunLoop = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_ONLY_BUN_LOOP ?? "").trim());
+
+/** What an address that feeds the mesh some other way answers while only the Bun loop is open. */
+export const ONLY_BUN_LOOP_NOTE = "NEUROCLAW_ONLY_BUN_LOOP is on: the AI is reached only through Bun commands, so this way in is closed.";
+
 /** True only with NEUROCLAW_ZIP_LOOP=on (or 1/true/yes/zip), or NEUROCLAW_RUNTIME=zip. Off by default. */
 export function zipLoopOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (onlyBunLoop(env)) return false;
   if (ON.test((env.NEUROCLAW_ZIP_LOOP ?? "").trim())) return true;
   return /^zip(-loop)?$/i.test((env.NEUROCLAW_RUNTIME ?? "").trim());
 }

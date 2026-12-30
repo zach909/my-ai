@@ -1,5 +1,6 @@
 /** Plugin "zip-loop-routes". The Zip Loop: a file in, a file out. */
 import path from 'node:path';
+import { ONLY_BUN_LOOP_NOTE, onlyBunLoop } from '../../models && skills/core/runtime.js';
 import { builtInPromptingSkills } from '../../models && skills/core/prompting-skills.js';
 import { listInstalled } from '../../models && skills/core/prompting-skill-store.js';
 import { type NetworkStateSnapshot } from '../../models && skills/core/onebrain.js';
@@ -13,6 +14,7 @@ export const zipLoopRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/zip-loop/file' && method === 'POST',
       handle: async ({ server, req, res, url: parsedUrl }) => {
+        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         // "zip loop no file size limit" -- no ceiling here either. Used to
         // match the transcription route's 25MB cap; removed so a large
         // recording or any other real file goes through the doorway whole.
@@ -65,6 +67,7 @@ export const zipLoopRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/zip-loop/run' && method === 'POST',
       handle: async ({ server, req, res }) => {
+        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         try {
           // No ceiling: "zip loop no file size limit" -- a real file (already
           // base64-encoded by POST /api/zip-loop/file, or a packed archive)

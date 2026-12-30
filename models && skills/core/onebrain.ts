@@ -1163,6 +1163,25 @@ export interface MeshConfig {
    * With it off, ops can still be set and saved, but propagate() ignores them.
    */
   connectionOps?: boolean;
+  /**
+   * How the neurons are wired. 'all' (the default): every neuron to every
+   * other, at connectionDensity. 'hubs': about sqrt(N) neurons are hubs, linked
+   * to each other; every other neuron is linked to one hub only, so signals
+   * travel neuron -> its hub -> other hub -> neuron (the owner's design,
+   * 2026-12-30). connectionDensity is not used then. The settle needs at least
+   * 3 steps for a signal to cross the mesh. Results of the comparison:
+   * benchmarks/README.md, "Hubs or all-to-all".
+   */
+  wiring?: MeshWiring;
+}
+
+export type MeshWiring = 'all' | 'hubs';
+
+/** NEUROCLAW_MESH_HUBS=on: the brain's settling mesh talks through hubs. Off by default. */
+export function meshWiringFromEnv(env?: Record<string, string | undefined>): MeshWiring {
+  // `process` is read through globalThis so this file stays importable from browser code.
+  const e = env ?? ((globalThis as any).process?.env as Record<string, string | undefined> | undefined) ?? {};
+  return /^(1|on|true|yes)$/i.test((e.NEUROCLAW_MESH_HUBS ?? '').trim()) ? 'hubs' : 'all';
 }
 
 /** Cap on a node's retained settle trace when recordHistory is on. Bounded so
@@ -1252,6 +1271,10 @@ export class NeuronMesh {
    * propagate() when an activeGroups set is passed in.
    */
   private nodeGroups: Map<number, string> = new Map();
+  /** The hub neurons, and how many neurons hang on each. Empty unless wiring is 'hubs'. */
+  private hubLoad: Map<number, number> = new Map();
+  /** The hub of every neuron that is not a hub itself. Empty unless wiring is 'hubs'. */
+  private hubOf: Map<number, number> = new Map();
 
   // Performance cache for CSR layout
   private cacheValid: boolean = false;
@@ -1330,6 +1353,7 @@ export class NeuronMesh {
       learningRate: config.learningRate ?? 0.01,
       seed: config.seed ?? 42,
       parallelMinNodes: config.parallelMinNodes,
+      wiring: config.wiring ?? 'all',
     };
     if (config.parallelMinNodes !== undefined) this.parallelMinNodes = config.parallelMinNodes;
     this.connectionOpsOn = config.connectionOps ?? connectionOpsFlagFromEnv();
@@ -1347,6 +1371,11 @@ export class NeuronMesh {
       };
       this.nodes.set(id, node);
       tempIds.push(id);
+    }
+    if (this.config.wiring === 'hubs') {
+      for (const id of tempIds) this.joinHubs(id, tempIds.length);
+      this.refreshCache();
+      return;
     }
     // connectionDensity was accepted and then ignored here: this loop wired
     // every pair unconditionally, so a mesh constructed with density 0.3 came
@@ -1366,6 +1395,54 @@ export class NeuronMesh {
       }
     }
     this.refreshCache();
+  }
+
+  // ---- hubs -------------------------------------------------------------------
+
+  /** How many hubs a mesh of `n` neurons has. */
+  private static hubsFor(n: number): number { return Math.ceil(Math.sqrt(n)); }
+
+  /** A new link both ways. Its size fits a hub with about as many links as neurons per hub. */
+  private link(a: number, b: number): void {
+    const weight = (this.rand() * 2 - 1) * Math.sqrt(1 / NeuronMesh.hubsFor(this.nodes.size));
+    this.nodes.get(a)!.connections.set(b, weight);
+    this.nodes.get(b)!.connections.set(a, weight);
+  }
+
+  /** Makes a neuron a hub: linked to every other hub. */
+  private makeHub(id: number): void {
+    for (const hub of this.hubLoad.keys()) this.link(id, hub);
+    this.hubLoad.set(id, 0);
+  }
+
+  /** Links a neuron to the hub with the fewest neurons on it. */
+  private attachToHub(id: number): void {
+    let best = -1, load = Infinity;
+    for (const [hub, n] of this.hubLoad) if (n < load) { best = hub; load = n; }
+    this.link(id, best);
+    this.hubOf.set(id, best);
+    this.hubLoad.set(best, load + 1);
+  }
+
+  /** Wires a neuron that has no links yet: as a hub while a mesh of `size` has too few, else to one hub. */
+  private joinHubs(id: number, size: number): void {
+    if (this.hubLoad.size < NeuronMesh.hubsFor(size)) this.makeHub(id);
+    else this.attachToHub(id);
+  }
+
+  /** The hub neurons' ids. Empty when every neuron is wired to every other. */
+  getHubIds(): number[] { return [...this.hubLoad.keys()]; }
+
+  /** Call after `id` left the mesh. The neurons of a hub that left go to the other hubs; the last hub's become new ones. */
+  private leaveHubs(id: number): void {
+    const own = this.hubOf.get(id);
+    if (own !== undefined) { this.hubOf.delete(id); this.hubLoad.set(own, this.hubLoad.get(own)! - 1); return; }
+    if (!this.hubLoad.delete(id)) return;
+    for (const [spoke, hub] of [...this.hubOf]) {
+      if (hub !== id) continue;
+      this.hubOf.delete(spoke);
+      this.joinHubs(spoke, this.nodes.size);
+    }
   }
 
   /**
@@ -2071,7 +2148,8 @@ export class NeuronMesh {
   /**
    * @param group Section 2.1: optional skill/expert label. Purely a router
    *   gating tag — the node is wired all-to-all at connectionDensity exactly
-   *   like any ungrouped node, with zero effect on topology.
+   *   like any ungrouped node, with zero effect on topology. With wiring
+   *   'hubs' the node joins one hub (or becomes one) instead.
    */
   addNode(layer: number, group?: string): number {
     const id = this.nextId++;
@@ -2086,7 +2164,8 @@ export class NeuronMesh {
     this.nodes.set(id, node);
     if (group !== undefined) this.nodeGroups.set(id, group);
 
-    for (const [, other] of this.nodes) {
+    if (this.config.wiring === 'hubs') this.joinHubs(id, this.nodes.size);
+    else for (const [, other] of this.nodes) {
       if (other.id !== id && this.rand() < this.config.connectionDensity) {
         const weight = (this.rand() * 2 - 1) * Math.sqrt(1 / this.nodes.size);
         node.connections.set(other.id, weight);
@@ -2109,6 +2188,7 @@ export class NeuronMesh {
     this.edgeOps.delete(id);
     for (const m of this.edgeOps.values()) m.delete(id);
     this.nodeCombine.delete(id);
+    this.leaveHubs(id);
     this.cacheValid = false;
     return true;
   }
@@ -2194,6 +2274,27 @@ export class NeuronMesh {
         const newNeighborId = idMap.get(oldNeighborId);
         if (newNeighborId !== undefined) newNode.connections.set(newNeighborId, weight);
       }
+    }
+
+    // With hubs, the two meshes meet through them: the absorbed hubs (or, from
+    // a mesh without hubs, its first neuron) are linked to the hubs here.
+    if (this.config.wiring === 'hubs') {
+      const mine = this.getHubIds();
+      const joining = other.hubLoad.size ? other.getHubIds() : [...other.nodes.keys()].slice(0, 1);
+      for (const oldId of joining) {
+        const hub = idMap.get(oldId)!;
+        for (const h of mine) this.link(hub, h);
+        this.hubLoad.set(hub, other.hubLoad.get(oldId) ?? 0);
+      }
+      for (const [spoke, hub] of other.hubOf) this.hubOf.set(idMap.get(spoke)!, idMap.get(hub)!);
+      if (!other.hubLoad.size) for (const oldId of other.nodes.keys()) {
+        if (oldId === joining[0]) continue;
+        const hub = idMap.get(joining[0])!;
+        this.hubOf.set(idMap.get(oldId)!, hub);
+        this.hubLoad.set(hub, this.hubLoad.get(hub)! + 1);
+      }
+      this.cacheValid = false;
+      return idMap;
     }
 
     // New cross-connections between self's original nodes and the

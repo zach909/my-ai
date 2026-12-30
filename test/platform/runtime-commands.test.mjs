@@ -248,7 +248,9 @@ test('system calls: this computer, a file, no private addresses, and nothing odd
 
 test('each command has its own neuron out and its own pair in; firing runs it, and only its own pair hears the answer', async () => {
   const { HyperDimensionalEngine, ZipLoopInterface } = await core('onebrain');
-  const N = await core('tool-neurons'), { unpackZip } = await core('zip-halt');
+  const N = await core('tool-neurons'), { readProgram } = await core('open-model/command-io');
+  // a result comes back as Bun command code: the call, then result(`..`)
+  const resultOf = (heard) => { const { calls, cut } = readProgram(Buffer.from(heard).toString('utf8'), new Set(['result'])); assert.equal(cut, false); return [calls[0].name, calls.at(-1).arguments.text]; };
   const { createPluginInstance, pluginExtensions } = await import(dist('plugins/index.js'));
   const CHAT = { bit0In: 0, bit1In: 1, bit0Out: 2, bit1Out: 3, sendIn: 4, sendOut: 5 };
   const engine = new HyperDimensionalEngine({ neuronCount: 16, dimensions: 8, propagationSteps: 24, convergenceThreshold: 0.01, hyperGain: 1, hyperAdd: 1, hyperWaveGain: 1, hyperWaveAdd: 1, waveGain: 0.1, connectionBias: true });
@@ -287,8 +289,9 @@ test('each command has its own neuron out and its own pair in; firing runs it, a
   assert.deepEqual(gateSaw, ['runtime-commands', 'runtime-commands']);
   await layer.idle();
   const mine = layer.channelFor('runtime-commands', 'open_binary_stream');
-  const tree = unpackZip(heardOn(mine));
-  assert.match(JSON.parse(tree.files[N.toolResultPath('runtime-commands', 'open_binary_stream')]).result, /6e 65 75 72 6f 6e/);
+  const [name, text] = resultOf(heardOn(mine));
+  assert.equal(name, 'runtime-commands.open_binary_stream');
+  assert.match(text, /6e 65 75 72 6f 6e/);
   const others = new Set(channels.filter((c) => !['open_binary_stream', 'overwrite_and_save'].includes(c.tool)).flatMap((c) => [c.bit0In, c.bit1In]));
   assert.ok(!drives.flat().some((n) => others.has(n)), 'no other command hears it');
 
@@ -300,7 +303,7 @@ test('each command has its own neuron out and its own pair in; firing runs it, a
   assert.equal(r.steps[0].ok, true);
   await layer.idle();
   assert.ok(drives.some((d) => d.length === 1 && d[0] === layer.neuronFor('runtime-commands', 'handle_system_calls')), 'out');
-  assert.match(JSON.stringify(unpackZip(heardOn(layer.channelFor('runtime-commands', 'handle_system_calls'))).files), /processor threads/, 'in');
+  assert.match(resultOf(heardOn(layer.channelFor('runtime-commands', 'handle_system_calls')))[1], /processor threads/, 'in');
   assert.equal(layer.getStats().lastError, null);
   // the risky-tool list knows the plugin, so the real gate holds it as well
   assert.ok((await core('tool-safety')).RISKY_TOOLS.some((x) => x.id === 'runtime-commands' && x.level === 'high'));

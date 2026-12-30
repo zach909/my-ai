@@ -15,7 +15,7 @@ One app for every platform, built from this one codebase. Each button downloads 
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-linux-x64.deb"><img src="docs/media/btn-linux-deb.svg" alt="Download for Linux (.deb)" width="224"></a>
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-windows-x64.exe"><img src="docs/media/btn-windows-exe.svg" alt="Download for Windows (.exe)" width="224"></a>
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-macos-arm64.dmg"><img src="docs/media/btn-macos-dmg.svg" alt="Download for macOS (.dmg)" width="224"></a>
-<a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-android-any.apk"><img src="docs/media/btn-android-apk.svg" alt="Download for Android (.apk)" width="224"></a>
+<a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk"><img src="docs/media/btn-android-apk.svg" alt="Download for Android (.apk)" width="224"></a>
 <a href="https://github.com/zach909/my-ai/releases/latest/download/neuroclaw-chrome-extension.zip"><img src="docs/media/btn-chrome-zip.svg" alt="Chrome extension (.zip)" width="224"></a>
 </p>
 
@@ -24,6 +24,16 @@ One app for every platform, built from this one codebase. Each button downloads 
 <p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>bun run app</code>)</p>
 
 iPhone and iPad: there is no App Store app, but NeuroClaw on your computer can sit on the Home Screen as a web app: [docs/IPHONE.md](docs/IPHONE.md). All platforms and what each can do: [docs/PLATFORMS.md](docs/PLATFORMS.md).
+
+## The idea
+
+NeuroClaw is not a normal chatbot. The goal is an AI of your own that is there all the time, remembers, makes its own skills
+and learns from its mistakes, on your own computer. **The network is the architecture, and a model such as Kimi is a part that
+fits into it.** Bun commands are the way in and out.
+
+It is not finished. By default only NeuroClaw's own network answers, and it cannot hold a conversation yet; Kimi can, and you
+choose it in Settings > General > AI model ([docs/OWN_NETWORK.md](docs/OWN_NETWORK.md)). The design next to what works today:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What it does
 

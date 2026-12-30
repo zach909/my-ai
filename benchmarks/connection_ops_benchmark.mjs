@@ -15,8 +15,17 @@
  * Scored on a held-out test set. Several tasks, several seeds. Includes a
  * plain linear task as a control, where ops have nothing to add.
  *
+ * With --compare wiring it asks another question in the same way (owner,
+ * 2026-12-30: "Communication goes through hubs"): plain connections only, and
+ * the arms differ in how the neurons are wired:
+ *
+ *   all   16 neurons, every one wired to every other (120 connections)
+ *   hubs  16 neurons through 4 hubs (18 connections)
+ *   few    7 neurons, every one wired to every other (21 connections): about
+ *          as many connections as hubs, spent on fewer neurons
+ *
  * Run: node scripts/build-backend.mjs && node benchmarks/connection_ops_benchmark.mjs
- * Options: --seeds N --budget N --json path
+ * Options: --compare wiring --seeds N --budget N --json path
  */
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
@@ -97,8 +106,40 @@ function train(arm, task, seed) {
   return { train: loss, test: mse(mesh, testSet), ms: Date.now() - t0, opsKept: ops.edges.map((e) => e[2].op), combineKept: ops.combine.map((c) => c[1].op) };
 }
 
+/** Hubs or all-to-all: one arm on one task. The inputs and the output are the last neurons, so in the hub arm none of them is a hub. */
+const WIRING = { all: { nodes: 16, wiring: 'all' }, hubs: { nodes: 16, wiring: 'hubs' }, few: { nodes: 7, wiring: 'all' } };
+function trainWiring(arm, task, seed) {
+  const { nodes, wiring } = WIRING[arm], r = rng(seed * 7919 + 13);
+  const trainSet = data(TASKS[task], TRAIN, rng(seed)), testSet = data(TASKS[task], TEST, rng(seed + 1000));
+  const mesh = new NeuronMesh({ nodeCount: nodes, wiring, seed, connectionOps: false, activationFn: 'tanh', propagationSteps: 6, convergenceThreshold: 0 });
+  const links = mesh.getTopology().edges.map(([a, b]) => [a, b]);
+  const start = new Map(Array.from({ length: nodes }, (_, id) => [id, 0]));
+  const err = (set) => { let s = 0; for (const [x, y] of set) { start.set(nodes - 1, x[0]); start.set(nodes - 2, x[1]); const d = (mesh.propagate(start).finalStates.get(nodes - 3) ?? 0) - y; s += d * d; } return s / set.length; };
+  let loss = err(trainSet); const t0 = Date.now();
+  for (let step = 0; step < BUDGET; step++) {
+    const [a, b] = links[Math.floor(r() * links.length)], w = mesh.getNode(a).connections.get(b);
+    mesh.updateConnection(a, b, w + 0.3 * gauss(r));
+    const l = err(trainSet);
+    if (l < loss) loss = l; else mesh.updateConnection(a, b, w);
+  }
+  return { train: loss, test: err(testSet), ms: Date.now() - t0, links: links.length };
+}
+
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const results = {};
+if (arg('compare', '') === 'wiring') {
+  const only = arg('task', ''), arms = Object.keys(WIRING);
+  console.log(`hubs or all-to-all: ${BUDGET} loss evaluations, ${SEEDS} seeds, 6 settle steps, median error on ${TEST} unseen samples (lower is better)\n`);
+  console.log(`task                    ${arms.map((a) => a.padStart(9)).join('')}   hubs better than all   than few   ms ${arms.join('/')}`);
+  for (const task of Object.keys(TASKS).filter((t) => t.includes(only))) {
+    const runs = Object.fromEntries(arms.map((a) => [a, Array.from({ length: SEEDS }, (_, i) => trainWiring(a, task, i + 1))]));
+    const wins = (a) => runs.hubs.filter((h, i) => h.test < runs[a][i].test).length;
+    results[task] = runs;
+    console.log(`${task.padEnd(24)}${arms.map((a) => median(runs[a].map((x) => x.test)).toFixed(4).padStart(9)).join('')}   ${`${wins('all')}/${SEEDS} seeds`.padStart(20)}   ${`${wins('few')}/${SEEDS}`.padStart(8)}   ${arms.map((a) => Math.round(median(runs[a].map((x) => x.ms)))).join('/')}`);
+  }
+  if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ config: { BUDGET, SEEDS, TRAIN, TEST, WIRING }, results }, null, 2));
+  process.exit(0);
+}
 console.log(`connection ops benchmark: ${NODES}-neuron mesh, ${STEPS} settle steps, ${BUDGET} loss evaluations (classic ${CLASSIC_BUDGET}), ${SEEDS} seeds, ${TRAIN} train / ${TEST} test samples\n`);
 console.log('task                     guess-the-mean   classic test MSE   ops test MSE   ops better on   time classic/ops');
 for (const task of Object.keys(TASKS)) {

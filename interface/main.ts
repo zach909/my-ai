@@ -89,17 +89,9 @@ async function registerRealPlugins(pluginRegistry: PluginRegistry): Promise<void
     }
   }
 
-  // The terminal chat has no way to say yes, so there only the apps plugin has a gate: nothing it does to an app happens
-  // unasked. The web chat replaces this with the full gate (startWeb).
-  if (pluginExtensions.apps) {
-    pluginRegistry.setGate({
-      check: (id, input, _score, acts) => (id === "apps" ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
-      checkAsync: async (id, input, _score, acts) => (id === "apps" ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
-    });
-  }
-  // This registry has no approval gate of its own, so chat would reach risky tools without asking. What the apps plugin does
-  // to an app asks first, and so do the AI's own mouse and keyboard once they are switched on. Every other plugin is let
-  // through here exactly as before. One gate for both: setGate() replaces the one before it.
+  // The terminal chat has no way to say yes, so there only two things have a gate: what the apps plugin does to an app, and
+  // the AI's own mouse and keyboard once they are switched on. The web chat replaces this with the full gate (startWeb).
+  // One gate for both: setGate() replaces the one before it.
   const asks = (id: string) => id === "apps" || (id === "multi-input" && aiHandsOn());
   pluginRegistry.setGate({
     check: (id, input, _score, acts) => (asks(id) ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),

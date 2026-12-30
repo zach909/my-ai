@@ -452,8 +452,8 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine'], ['remoteEngine']], tests: [n('test/platform/mobile-native.test.mjs'), n('test/platform/mobile-ui.test.mjs')], onlyOn: ['android', 'ios'],
   },
   {
-    id: 'desktop-app', title: 'Desktop app (launcher and installers)', description: 'Open from the Start menu, application menu or Dock: starts the bundled engine and shows the interface in its own window, like any other app. On macOS and Linux that window is native (the system\'s own web view) and the engine is reached through a pipe, with no browser and no network port.',
-    implementation: ['scripts/desktop-launcher.mjs', 'interface/platform/embedded-transport.ts', 'native/host/main.rs', 'scripts/build-window-host.mjs', 'scripts/release/macos/NeuroClawHost.swift', 'scripts/release/stage-app.mjs', 'scripts/release/app-home.mjs', 'scripts/release/package-linux.mjs', 'scripts/release/package-windows.mjs', 'scripts/release/package-macos.mjs'],
+    id: 'desktop-app', title: 'Desktop app (launcher and installers)', description: 'Open from the Start menu, application menu or Dock: starts the bundled engine and shows the interface in its own window, like any other app. On macOS and Linux that window is native (the system\'s own web view) and the engine is reached through a pipe, with no browser and no network port. On Linux the window takes its size from the screen and follows it when the screen changes.',
+    implementation: ['scripts/desktop-launcher.mjs', 'interface/platform/embedded-transport.ts', 'native/host/main.rs', 'native/host/screen_fit.rs', 'scripts/build-window-host.mjs', 'scripts/release/macos/NeuroClawHost.swift', 'scripts/release/stage-app.mjs', 'scripts/release/app-home.mjs', 'scripts/release/package-linux.mjs', 'scripts/release/package-windows.mjs', 'scripts/release/package-macos.mjs'],
     routes: [],
     needs: [['localEngine', 'installWithoutTerminal']], tests: [n('test/platform/packaging.test.mjs'), n('test/platform/embedded.test.mjs'), n('test/platform/launcher-window.test.mjs')], onlyOn: ['windows', 'linux', 'macos'],
   },

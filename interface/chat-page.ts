@@ -511,6 +511,19 @@ ${HIVE_BAR_CSS}
 ${CODE_PANEL_CSS}
 ${PEOPLE_CSS}
 ${SHARE_CSS}
+  /* A short window or screen (a phone on its side, an old small phone): the bars become one line each, swiped sideways,
+     so most of the height is left for the chat. */
+  @media (max-height: 600px) {
+    #header { padding: 6px 16px; border-radius: 0 0 26px 26px; }
+    #header > div, #nc-ideas, #nc-hive:has(> #nc-hive-list:empty) { flex-wrap: nowrap !important; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+    #header > div { min-width: 0; padding: 2px 0; gap: 8px !important; }
+    #header > div > *, #nc-ideas > *, #nc-hive:has(> #nc-hive-list:empty) > :not(#nc-hive-list) { flex: 0 0 auto; }
+    #nc-ideas, #nc-hive { padding: 4px 16px 0; }
+    #nc-ideas-list:not(:empty) { display: flex; gap: 8px; }
+    #chat-container { padding-top: 12px; padding-bottom: 12px; }
+    #input-area { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  }
+  @media (max-height: 600px) and (min-width: 521px) { #header { flex-wrap: nowrap !important; gap: 16px; } #header h1 { white-space: nowrap; } }
 </style>
 </head>
 <body>
@@ -914,17 +927,25 @@ ${TEAM_MODE_CLIENT_JS}
     };
   }
 
-  /** The zip of your message, opened in the bubble: each file closed until clicked, and a button to download it all. */
-  function zipPanel(entry, text) {
+  /** What the zip of a reply is made from (interface/response-bundle.ts). The message you sent after it, if any, scores its guess. */
+  function replyZipBody(entry, text) {
+    let actualNext = undefined;
+    const here = entry ? chatHistory.indexOf(entry) : -1;
+    for (let i = here + 1; here >= 0 && i < chatHistory.length; i++) if (chatHistory[i].role === 'user') { actualNext = ncVisuals.plain(chatHistory[i].content); break; }
+    return { message: questionBefore(entry), asked: questionBefore(entry, true), response: ncVisuals.plain(text), details: (entry && entry.details) || undefined, prediction: (entry && entry.prediction) || undefined, actualNext };
+  }
+
+  /** A zip opened in the bubble: each file closed until clicked, and a button to download it all. */
+  function zipPanel(title, url, make, name) {
     const box = document.createElement('div');
     const head = document.createElement('h4');
-    head.textContent = 'Zip of this message';
+    head.textContent = title;
     box.appendChild(head);
     const list = document.createElement('div');
     list.className = 'none';
     list.textContent = 'Opening…';
     box.appendChild(list);
-    const ask = (view) => fetch('/api/chat/bundle/message', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign(messageZipBody(entry, text), { view })) })
+    const ask = (view) => fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign(make(), { view })) })
       .then((r) => { if (!r.ok) throw new Error('no zip'); return r; });
     ask(true).then((r) => r.json()).then((d) => {
       list.className = '';
@@ -940,15 +961,22 @@ ${TEAM_MODE_CLIENT_JS}
         item.appendChild(body);
         list.appendChild(item);
       });
+      if (d.more && d.more.length) {
+        const more = document.createElement('div');
+        more.className = 'none zip-more';
+        more.textContent = 'Only in the download: ' + d.more.join(', ') + '.';
+        list.appendChild(more);
+      }
       const get = document.createElement('button');
       get.type = 'button';
       get.className = 'zip-save';
       get.textContent = 'Download zip';
       get.onclick = async () => {
         get.disabled = true;
-        try { saveBlob(await (await ask(false)).blob(), 'neuroclaw-message.zip'); }
-        catch { get.textContent = 'Download failed'; setTimeout(() => { get.textContent = 'Download zip'; }, 2000); }
-        finally { get.disabled = false; }
+        // The app's window saves without showing anything, so the button says it did.
+        try { saveBlob(await (await ask(false)).blob(), name); get.textContent = 'Downloaded'; }
+        catch { get.textContent = 'Download failed'; }
+        finally { get.disabled = false; setTimeout(() => { get.textContent = 'Download zip'; }, 2000); }
       };
       box.appendChild(get);
     }).catch(() => { list.textContent = 'The zip could not be opened. Close it and try again.'; });
@@ -1508,35 +1536,8 @@ ${TEAM_MODE_CLIENT_JS}
       };
       ts.appendChild(dots);
 
-      // Zip, next to the dots: this reply as response/, plugins/ and prompts/ (interface/response-bundle.ts).
-      const zip = document.createElement('button');
-      zip.className = 'dots-btn';
-      zip.textContent = 'Zip';
-      zip.title = 'Download this reply as a zip: its folders, the response, the plugins it used, a guess at your next message and prompts to send next';
-      zip.setAttribute('aria-label', 'Download this reply as a zip');
-      zip.onclick = async () => {
-        const question = questionBefore(entry);
-        // The message the person sent after this reply, if there is one: the guess in prediction/ is scored against it.
-        let actualNext = undefined;
-        if (entry) {
-          const here = chatHistory.indexOf(entry);
-          for (let i = here + 1; i < chatHistory.length; i++) {
-            if (chatHistory[i].role === 'user') { actualNext = ncVisuals.plain(chatHistory[i].content); break; }
-          }
-        }
-        zip.disabled = true;
-        try {
-          const r = await fetch('/api/chat/bundle', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ message: question, asked: questionBefore(entry, true), response: ncVisuals.plain(current), details: entry && entry.details, prediction: (entry && entry.prediction) || undefined, actualNext })
-          });
-          if (!r.ok) throw new Error('no zip');
-          saveBlob(await r.blob(), 'neuroclaw-reply.zip');
-        } catch { zip.textContent = 'Zip failed'; setTimeout(() => { zip.textContent = 'Zip'; }, 2000); }
-        finally { zip.disabled = false; }
-      };
-      ts.appendChild(zip);
+      // Zip, next to the dots: this reply as response/, plugins/ and prompts/ (interface/response-bundle.ts), opened in the bubble with a download inside.
+      panelButton(ts, div, 'Zip', 'View this reply as a zip', 'zip-view', () => zipPanel('Zip of this reply', '/api/chat/bundle', () => replyZipBody(entry, current), 'neuroclaw-reply.zip'));
       if (entry) panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this reply', 'commands-view', () => commandsPanel(entry));
 
       // The code in the reply, to run or to open on the Code page (interface/code-page.ts).
@@ -1553,7 +1554,7 @@ ${TEAM_MODE_CLIENT_JS}
     }
     if (type === 'user' && entry && !ncPeople.made(entry)) {
       // Zip, under your own message too: opens what is in it (interface/message-bundle.ts), with a download inside.
-      panelButton(ts, div, 'Zip', 'View this message as a zip', 'zip-view', () => zipPanel(entry, current));
+      panelButton(ts, div, 'Zip', 'View this message as a zip', 'zip-view', () => zipPanel('Zip of this message', '/api/chat/bundle/message', () => messageZipBody(entry, current), 'neuroclaw-message.zip'));
       panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this message', 'commands-view', () => commandsPanel(answerTo(entry)));
     }
     const stamp = document.createElement('span');

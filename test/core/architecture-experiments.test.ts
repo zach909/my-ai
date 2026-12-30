@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NeuronMesh, HyperDimensionalEngine, ZipLoopInterface, QuantumNeuralNet } from '../../models && skills/core/onebrain';
+import { NeuronMesh, meshWiringFromEnv, HyperDimensionalEngine, ZipLoopInterface, QuantumNeuralNet } from '../../models && skills/core/onebrain';
 import { CodeToNetCompiler, CodeNet } from '../../models && skills/core/code-to-net';
 import { ZipSpeaker } from '../../models && skills/core/zip-speech';
 import { RLMTrainer } from '../../models && skills/core/rlm';
@@ -37,6 +37,55 @@ describe('Architecture experiments', () => {
     expect(topo.nodeCount).toBe(n);
     expect(topo.nodes.every(x => x.connections.size === n - 1)).toBe(true);
     expect(topo.nodes.every(x => !x.connections.has(x.id))).toBe(true);
+  });
+
+  /** Every neuron that is no hub has one link, to a hub; every hub is linked to every other hub; links go both ways. */
+  const hubsHold = (mesh: NeuronMesh) => {
+    const nodes = new Map(mesh.getTopology().nodes.map(n => [n.id, n]));
+    const hubs = new Set(mesh.getHubIds());
+    expect([...hubs].every(h => nodes.has(h))).toBe(true);
+    for (const [id, n] of nodes) {
+      for (const to of n.connections.keys()) expect(nodes.get(to)!.connections.has(id)).toBe(true);
+      const toHubs = [...n.connections.keys()].filter(x => hubs.has(x));
+      if (hubs.has(id)) expect(toHubs.length).toBe(hubs.size - 1);
+      else { expect(n.connections.size).toBe(1); expect(toHubs.length).toBe(1); }
+    }
+  };
+
+  it('E01b hub wiring: neurons talk through hubs, also after the mesh grows, shrinks and absorbs another', () => {
+    const mesh = new NeuronMesh({ nodeCount: 16, wiring: 'hubs', seed: 42 });
+    expect(mesh.getHubIds().length).toBe(4);
+    expect(mesh.getTopology().edgeCount).toBe(6 + 12);
+    hubsHold(mesh);
+    for (let i = 0; i < 9; i++) { mesh.addNode(0, 'coding'); hubsHold(mesh); }
+    expect(mesh.getHubIds().length).toBe(5);
+    mesh.removeNode(mesh.getHubIds()[0]); hubsHold(mesh);
+    mesh.removeNode(mesh.getTopology().nodes.at(-1)!.id); hubsHold(mesh);
+    mesh.mergeFrom(new NeuronMesh({ nodeCount: 9, wiring: 'hubs', seed: 7 })); hubsHold(mesh);
+    for (const h of mesh.getHubIds()) { mesh.removeNode(h); hubsHold(mesh); }
+    while (mesh.getTopology().nodeCount) { mesh.removeNode(mesh.getHubIds()[0]); hubsHold(mesh); }
+    mesh.addNode(0); hubsHold(mesh);
+  });
+
+  it('E01c a signal crosses a hub mesh, and an absorbed mesh without hubs is reached through one neuron', () => {
+    const reach = (mesh: NeuronMesh, from: number, to: number) => {
+      const at = (x: number) => mesh.propagate(new Map([...mesh.getTopology().nodes.map(n => [n.id, 0] as [number, number]), [from, x]])).finalStates.get(to)!;
+      return Math.abs(at(1) - at(-1));
+    };
+    const mesh = new NeuronMesh({ nodeCount: 16, wiring: 'hubs', seed: 42, activationFn: 'tanh', propagationSteps: 6, convergenceThreshold: 0 });
+    expect(reach(mesh, 14, 15)).toBeGreaterThan(1e-6);
+    const ids = mesh.mergeFrom(new NeuronMesh({ nodeCount: 4, seed: 7 }));
+    expect(mesh.getHubIds()).toContain(ids.get(0));
+    expect(reach(mesh, 15, ids.get(3)!)).toBeGreaterThan(1e-9);
+    mesh.removeNode(ids.get(0)!);
+    expect(reach(mesh, 15, ids.get(3)!)).toBeGreaterThan(1e-9);
+  });
+
+  it('E01d hubs are off unless asked for', () => {
+    expect(meshWiringFromEnv({})).toBe('all');
+    expect(meshWiringFromEnv({ NEUROCLAW_MESH_HUBS: 'off' })).toBe('all');
+    expect(meshWiringFromEnv({ NEUROCLAW_MESH_HUBS: 'on' })).toBe('hubs');
+    expect(new NeuronMesh({ nodeCount: 5 }).getHubIds()).toEqual([]);
   });
 
   it('E02 same seed gives the same mesh and the same propagation', () => {

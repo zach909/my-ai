@@ -47,8 +47,9 @@ export function messageFiles(input: MessageBundleInput, now = new Date()): Array
   const status = input.status === "read" ? "read" : input.status === "failed" ? "not delivered" : input.status === "sent" ? "sent" : undefined;
   files.push({ path: "message/about.json", text: JSON.stringify({ sentAt: sentAt && !Number.isNaN(sentAt.getTime()) ? sentAt.toISOString() : undefined, status, edited: input.edited === true, characters: message.length }, null, 2) + "\n" });
 
-  // foldersFromDetails keeps only the known folders that go in, and drops any path that is not one of them.
-  for (const f of foldersFromDetails({ folders: input.folders })) files.push({ path: f.path, text: line(f.text) });
+  // foldersFromDetails keeps only the known folders, and drops any path that is not one of them. The reply's own code
+  // (response/commands.txt) is one of those, and belongs in the reply's zip.
+  for (const f of foldersFromDetails({ folders: input.folders })) if (!f.path.startsWith("response/")) files.push({ path: f.path, text: line(f.text) });
 
   const guess = resolvePrediction(input.prediction, "", now).predicted;
   if (guess) files.push({ path: "prediction/guess.md", text: line(guess) });
