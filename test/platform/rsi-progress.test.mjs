@@ -118,6 +118,7 @@ test('a real cycle writes its try to the history, kept or not', async (t) => {
     deps: { sandbox: (fn) => fn('/nowhere'), train: () => ({ ok: true, summary: { score: 0.5 } }), runnerGate: () => ({ ok: true, passed: 1 }), examGate: () => ({ ok: true, examScore }) },
   });
   assert.equal((await run(0.01)).rewarded, false);
+  await new Promise((r) => setTimeout(r, 5)); // a real try takes minutes; two in one millisecond would count as one
   assert.equal((await run(0.4)).rewarded, true);
   const rows = P.readJsonLines(path.join(path.dirname(scoreboardPath), 'rsi-history.jsonl'));
   assert.deepEqual(rows.map((r) => [r.name, r.kept, r.exam]), [['fake.mjs', false, 0.01], ['fake.mjs', true, 0.4]]);
