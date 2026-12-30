@@ -511,6 +511,19 @@ ${HIVE_BAR_CSS}
 ${CODE_PANEL_CSS}
 ${PEOPLE_CSS}
 ${SHARE_CSS}
+  /* A short window or screen (a phone on its side, an old small phone): the bars become one line each, swiped sideways,
+     so most of the height is left for the chat. */
+  @media (max-height: 600px) {
+    #header { padding: 6px 16px; border-radius: 0 0 26px 26px; }
+    #header > div, #nc-ideas, #nc-hive:has(> #nc-hive-list:empty) { flex-wrap: nowrap !important; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+    #header > div { min-width: 0; padding: 2px 0; gap: 8px !important; }
+    #header > div > *, #nc-ideas > *, #nc-hive:has(> #nc-hive-list:empty) > :not(#nc-hive-list) { flex: 0 0 auto; }
+    #nc-ideas, #nc-hive { padding: 4px 16px 0; }
+    #nc-ideas-list:not(:empty) { display: flex; gap: 8px; }
+    #chat-container { padding-top: 12px; padding-bottom: 12px; }
+    #input-area { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  }
+  @media (max-height: 600px) and (min-width: 521px) { #header { flex-wrap: nowrap !important; gap: 16px; } #header h1 { white-space: nowrap; } }
 </style>
 </head>
 <body>

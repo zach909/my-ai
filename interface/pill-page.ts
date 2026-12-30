@@ -37,29 +37,30 @@ export function pillPage(): string {
 :root { --bg: #0e0e0e; --bg2: #151515; --accent: #b9b9b9; --soft: #d8d8d8; --ink: #f0f0f0; --line: rgba(235, 235, 235, 0.2); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
-body { display: grid; place-content: center; gap: 16px; padding: 18px; color: var(--ink); font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; background: radial-gradient(120% 120% at 50% 20%, rgba(168, 168, 168, 0.22), transparent 60%), radial-gradient(120% 90% at 50% 40%, var(--bg2) 0%, var(--bg) 75%); }
-#stage { display: grid; gap: 14px; justify-items: center; animation: pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+body { display: grid; place-content: center; grid-template-columns: minmax(0, 324px); gap: 16px; padding: 18px; color: var(--ink); font-family: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif; background: radial-gradient(120% 120% at 50% 20%, rgba(168, 168, 168, 0.22), transparent 60%), radial-gradient(120% 90% at 50% 40%, var(--bg2) 0%, var(--bg) 75%); }
+#stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: center; animation: pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 #stage.bye { animation: bye 0.28s ease-in both; }
 @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.6); } to { opacity: 1; transform: none; } }
 @keyframes bye { to { opacity: 0; transform: translateY(6px) scale(0.6); } }
-#row { display: flex; gap: 8px; align-items: center; }
+/* The window is smaller on a small screen: nothing here is wider or taller than it. */
+#row { display: flex; max-width: 100%; gap: 8px; align-items: center; }
 #row .nc-emoji-btn { min-width: 40px; min-height: 40px; font-size: 18px; }
-#ask { width: 240px; font: inherit; color: var(--ink); background: rgba(244, 244, 244, 0.07); border: 1px solid var(--line); border-radius: 999px; padding: 10px 18px; outline: none; backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset; transition: border-color 0.2s, background 0.2s; }
+#ask { width: 240px; min-width: 0; font: inherit; color: var(--ink); background: rgba(244, 244, 244, 0.07); border: 1px solid var(--line); border-radius: 999px; padding: 10px 18px; outline: none; backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset; transition: border-color 0.2s, background 0.2s; }
 #ask::placeholder { color: rgba(240, 240, 240, 0.62); }
 #ask:focus { border-color: rgba(185, 185, 185, 0.6); background: rgba(185, 185, 185, 0.1); }
 #hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; display: flex; align-items: center; gap: 6px; }
 #hint .nc-think-word { font-size: 12px; }
 #hint .nc-run-time { font-size: 11px; }
-#list { width: 320px; max-height: 188px; overflow-y: auto; display: grid; gap: 4px; scrollbar-width: thin; }
+#list { width: min(320px, 100%); max-height: min(188px, calc(100vh - 130px)); overflow-y: auto; display: grid; gap: 4px; scrollbar-width: thin; }
 #list:empty, #say:empty { display: none; }
 #list button { font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: rgba(244, 244, 244, 0.05); border: 1px solid transparent; border-radius: 999px; padding: 7px 14px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; min-width: 0; transition: background 0.2s, border-color 0.2s; }
 #list button:hover, #list button[aria-selected="true"] { background: rgba(185, 185, 185, 0.16); border-color: rgba(185, 185, 185, 0.5); }
 #list .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
 #list .d { color: rgba(240, 240, 240, 0.62); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 30px; }
-#say { width: 320px; max-height: 150px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; padding: 12px 16px; border-radius: 24px; background: rgba(244, 244, 244, 0.07); border: 1px solid var(--line); scrollbar-width: thin; }
+#say { width: min(320px, 100%); max-height: min(150px, calc(100vh - 130px)); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; padding: 12px 16px; border-radius: 24px; background: rgba(244, 244, 244, 0.07); border: 1px solid var(--line); scrollbar-width: thin; }
 .finding #pill { display: none; }
 #hint button { font: inherit; font-size: 12px; color: #d8d8d8; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
-#cmds .nc-cmds { margin-top: -6px; max-width: 300px; gap: 1px; }
+#cmds .nc-cmds { margin-top: -6px; max-width: min(300px, 100%); gap: 1px; }
 #cmds .nc-cmd { font-size: 11px; }
 ${LED_PILL_CSS}
 ${CHAT_KIT_CSS}
