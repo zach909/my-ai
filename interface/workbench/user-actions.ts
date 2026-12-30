@@ -310,6 +310,12 @@ export const PERSON_ONLY: Record<string, string> = {
   '/api/thinking': 'the page shows the AI thinking', '/api/thinking/': 'the page shows the AI thinking', '/api/ai-activity': 'the page shows the AI thinking', '/api/hive-agents': 'the page draws with it',
   '/api/time-limit': 'the time limit on a reply is the person\'s', '/api/task-skills/settings': 'it lets the AI learn without being asked',
   '/api/open-model/prepare': 'it downloads the model', '/api/task-training': 'it trains for a long time', '/api/yes-no/': 'the network answers it', '/api/nets/:id/view': 'the net maker page draws with it', '/api/nets/:id/step': 'nets.improve does it', '/api/nets/:id/freeze': 'the net maker page works with it',
+  '/api/binary': 'it reaches every file on this computer (the AI has its own file tools, which ask)', '/api/binary/': 'it reaches every file on this computer (the AI has its own file tools, which ask)',
+  '/api/live-screen': 'sharing the screen is the person\'s yes', '/api/live-screen/': 'sharing the screen is the person\'s yes',
+  '/api/live-stream': 'the AI gets it by itself while something is shared', '/api/live-stream/': 'the AI gets it by itself while something is shared',
+  '/api/share': 'sharing a device is the person\'s yes', '/api/share/': 'sharing a device is the person\'s yes',
+  '/api/ai-mouse': 'the ai-mouse commands do it', '/api/ai-mouse/': 'the AI does not switch its own mouse on',
+  '/api/popup/': 'the popup works with it', '/api/voice-skill': 'it listens for the person', '/api/voices': 'how the app reads aloud is the person\'s choice', '/api/voices/': 'the page reads aloud with it',
   '/api/lab/': 'the lab page works with it', '/api/shared-chat/': 'it would have the AI ask itself',
 };
 
