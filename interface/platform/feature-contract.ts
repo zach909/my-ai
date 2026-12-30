@@ -590,7 +590,7 @@ export const FEATURES: Feature[] = [
     needs: [['localEngine']], tests: [v('test/core/agent-protocol.test.ts')],
   },
   {
-    id: 'port-skills', title: 'Port skills and lanes', description: 'Every neuron that carries something in or out of the mesh is a numbered port (Ports 1-9 are built in). A port skill is a net skill that grafts six more neurons, a lane: its own Zip Loop on its own place in the zip archive (`ports/<name>/`), Ports 10 and up. Install more skills, get more ports. Lanes run at the same time, in turn bit by bit, so a short message is not held up behind a long one; raw bits only, no tokenizer.',
+    id: 'port-skills', title: 'Port skills and lanes', description: 'Every neuron that carries something in or out of the mesh is a numbered port (Ports 1-9 are built in). A port skill is a net skill that grafts six more neurons, a lane: its own Zip Loop on its own place in the zip archive (`ports/<name>/`), Ports 10 and up. Install more skills, get more ports. Lanes run at the same time, in turn bit by bit, so a short message is not held up behind a long one; what goes in and out is Bun command code, bit by bit, no tokenizer.',
     implementation: ['models && skills/core/ports.ts', 'models && skills/core/port-lanes.ts', 'models && skills/core/port-skill.ts', 'models && skills/core/zip-halt.ts', 'src/index.ts', 'interface/web-server.ts', 'interface/route-plugins/ports.ts'],
     routes: ['GET /api/ports', 'POST /api/ports/install', 'POST /api/ports/send', 'POST /api/ports/receive', 'POST /api/ports/run'],
     needs: ENGINE, tests: [v('test/core/ports.test.ts'), n('test/platform/port-lanes.test.mjs'), n('test/platform/port-routes.test.mjs')],

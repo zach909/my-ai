@@ -1,11 +1,11 @@
 {
   "interface/route-plugins/zip-loop.ts": {
     "ways": 2,
-    "why": "OUTSIDE the loop: POST /api/zip-loop/run, a file in and a file out. Closed by NEUROCLAW_ONLY_BUN_LOOP=on."
+    "why": "Part of the Bun loop: a folder goes to the mesh as file(..) commands, and its files come back the same way. The archive is for NEUROCLAW_ZIP_LOOP=on."
   },
   "interface/server-plugins.ts": {
     "ways": 1,
-    "why": "OUTSIDE the loop: Prompt Memory measures a stand-in for a long prompt on the mesh, when asked."
+    "why": "Part of the Bun loop: gives Prompt Memory the mesh to measure on; what goes in is command code."
   },
   "models && skills/core/context-replay.ts": {
     "ways": 1,
@@ -17,7 +17,7 @@
   },
   "models && skills/core/doorways.ts": {
     "ways": 3,
-    "why": "OUTSIDE the loop: doorways an extension declares (voice, face), raw bytes. Closed by NEUROCLAW_ONLY_BUN_LOOP=on."
+    "why": "Part of the Bun loop: an extension's doorway (voice, face) hears <name>.hear({..}) and speaks <name>.say({..}). Bare bits only with NEUROCLAW_COMMAND_IO=off or the Zip Loop."
   },
   "models && skills/core/mesh-code.ts": {
     "ways": 3,
@@ -89,11 +89,11 @@
   },
   "models && skills/core/port-lanes.ts": {
     "ways": 3,
-    "why": "OUTSIDE the loop: port skills' own lanes (/api/ports), raw bytes. Closed by NEUROCLAW_ONLY_BUN_LOOP=on."
+    "why": "Part of the Bun loop: a port skill's lane hears and speaks command code. Bare bits only with NEUROCLAW_COMMAND_IO=off or the Zip Loop."
   },
   "models && skills/core/prompt-memory.ts": {
     "ways": 1,
-    "why": "OUTSIDE the loop: Prompt Memory measures a stand-in for a long prompt on the mesh, when asked."
+    "why": "Part of the Bun loop: a long prompt and its stand-in go in as command code. The bits that come back are only compared, never shown."
   },
   "models && skills/core/zip-halt.ts": {
     "ways": 7,
@@ -101,7 +101,7 @@
   },
   "models && skills/core/zip-io.ts": {
     "ways": 1,
-    "why": "Zip Loop only (NEUROCLAW_ZIP_LOOP=on). What was said, fed to the mesh to learn from."
+    "why": "Part of the Bun loop: what was said goes in as hear(`..`) to learn from. The archive is for NEUROCLAW_ZIP_LOOP=on."
   },
   "models && skills/core/zip-speech.ts": {
     "ways": 2,
@@ -137,6 +137,6 @@
   },
   "src/index.ts": {
     "ways": 3,
-    "why": "Zip Loop only (NEUROCLAW_ZIP_LOOP=on). Replays of old chats; and the doorway the hive agents' lessons go through."
+    "why": "Zip Loop only (NEUROCLAW_ZIP_LOOP=on) for replays of old chats; and the mesh the hive agents' lessons go to, as hear(`..`)."
   }
 }

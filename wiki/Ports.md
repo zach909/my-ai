@@ -17,13 +17,13 @@ Installing one grafts six neurons into the live mesh like any [[Skills|net skill
 
 ## Each lane has its own place in the zip
 
-A lane works on the folder `ports/<name>/` of the zip archive (`ZIP_FOLDERS.ports`). `sendPlaces(tree)` takes each lane's files out of one archive, packs them with the same `packZip` the main loop uses, and sends them; a lane with nothing in its place does nothing. Everything goes through as raw bits: no tokenizer, no outside embedding, no speech-to-text.
+A lane works on the folder `ports/<name>/` of the zip archive (`ZIP_FOLDERS.ports`). `sendPlaces(tree)` takes each lane's files out of one archive, and sends them as Bun commands, a `file({..})` for each; a lane with nothing in its place does nothing. Bytes sent to a lane go in as `mic.hear({"bytes":".."})` and come out as `mic.say({"bytes":".."})`, and what is no command does not come out. All of it goes through bit by bit: no tokenizer, no outside embedding, no speech-to-text. With `NEUROCLAW_ZIP_LOOP=on` a lane gets a zip (`packZip`) or the bare bits, as before.
 
 ## They work at the same time
 
 The mesh is one engine, so two loops cannot tick on two CPU cores. What changed is that they no longer wait for each other's whole message. One pump takes a turn for each lane in rotation: a bit for each lane that is sending, a byte for each lane that is reading, then lets the event loop run. A 2-byte message on one lane finishes while a 24-byte message on another is still going, even though the long one was sent first (tested, `test/platform/port-lanes.test.mjs`). The pump holds the same lock as the main Zip Loop and the learner, so nothing else settles the engine in the middle of a round.
 
-**What this does not give you.** Lanes have private ports, not private wires: the mesh is all-to-all, so a bit going in on one lane is felt a little by the others. Measured on an untrained 12-neuron mesh, a busy lane next door moved another lane's neuron energies by less than 0.0001. That says nothing yet about a trained mesh. And lanes that do not yet have anything trained behind them read back whatever the mesh is oscillating, exactly as the extra doorways do.
+**What this does not give you.** Lanes have private ports, not private wires: the mesh is all-to-all, so a bit going in on one lane is felt a little by the others. Measured on an untrained 12-neuron mesh, a busy lane next door moved another lane's neuron energies by less than 0.0001. That says nothing yet about a trained mesh. And lanes that do not yet have anything trained behind them say nothing: what the mesh does there by itself is no command, so it is stopped at the door, exactly as with the extra doorways.
 
 ## Routes
 

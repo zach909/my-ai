@@ -3,7 +3,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { currentAi, personWaiting, stopSignal } from "./core/ai-lane.js";
 import { CODE_FILE, GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
-import { zipLoopOn } from "./core/runtime.js";
+import { onlyBunLoop, zipLoopOn } from "./core/runtime.js";
 import { neuronsText } from "./core/neurons.js";
 import { effortText } from "./core/effort.js";
 import { questionsText } from "./core/questions.js";
@@ -25,7 +25,7 @@ import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
 import { HEAR, SAY, commandIoOn } from "./core/open-model/command-io.js";
-import { callsAsTree, meshCode, meshCodeOn, runMeshCode, speakParts } from "./core/mesh-code.js";
+import { callsAsTree, meshCode, meshCodeOn, runMeshCode, speakParts, treeCode } from "./core/mesh-code.js";
 import { sharedBunCommands } from "./core/bun-commands.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
@@ -1006,6 +1006,8 @@ function addBrainPlugins(chain, llm) {
             description: "The prompt's last byte as the mesh's input vector (the trainer's learned embedding, or a fixed one).",
             run(turn) {
                 const s = turn.state;
+                // Numbers made from the letters beside the commands: closed when only the Bun loop is open (core/runtime.ts).
+                if (onlyBunLoop()) { s.embedding = new Float32Array(llm.config.embeddingDim); return; }
                 const promptBytes = bytesOf(s.prompt);
                 const lastByteId = (promptBytes[promptBytes.length - 1] ?? 32) + BYTE_ID_OFFSET;
                 const rawEmb = llm.trainer.getEmbedding(lastByteId) ??
@@ -1122,6 +1124,10 @@ function addBrainPlugins(chain, llm) {
                 if (!toolFiles)
                     return;
                 const watch = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
+                if (meshCodeOn()) {
+                    await runMeshCode(watch, treeCode({ files: zipFiles }), { maxBytes: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
+                    return;
+                }
                 await runUntilStoppedAsync(watch, { files: zipFiles }, { quietTicks: 8, maxTicks: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
             },
         },

@@ -6,7 +6,8 @@
  * is first used, and a bad declaration costs only itself.
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
+import { bytesCode } from '../../models && skills/core/mesh-code.js'
 import { DoorwayRegistry, DoorwayError, MAX_DOORWAYS } from '../../models && skills/core/doorways.js'
 
 /**
@@ -54,9 +55,14 @@ function fakeEngine() {
     driven,
     neurons: () => neuronCount,
     /** The mesh says this byte, one flip of the ramp per bit. */
-    say(byte: number) {
+    say(...bytes: number[]) {
       readTick = -1
-      script = Array.from({ length: 8 }, (_, k) => ({ bit: ((byte >> (7 - k)) & 1) as 0 | 1, toggle: (k % 2 === 0 ? 1 : 0) as 0 | 1 }))
+      script = bytes.flatMap(byte => Array.from({ length: 8 }, (_, k) => ({ bit: ((byte >> (7 - k)) & 1) as 0 | 1, toggle: (k % 2 === 0 ? 1 : 0) as 0 | 1 })))
+    },
+    /** The bits that went in, as text: a tick that drives the ramp or not, on the 0 or the 1 neuron. */
+    heard(bit0In: number, bit1In: number) {
+      const bits = driven.filter(d => d.includes(bit0In) || d.includes(bit1In)).map(d => (d.includes(bit1In) ? 1 : 0))
+      return Buffer.from(Array.from({ length: bits.length >> 3 }, (_, i) => bits.slice(i * 8, i * 8 + 8).reduce((a, b) => (a << 1) | b, 0))).toString('utf8')
     },
   }
 }
@@ -126,7 +132,12 @@ describe('declaring from an extension', () => {
   })
 })
 
+/** Bytes the way a doorway says them. */
+const said = (name: string, ...bytes: number[]) => [...Buffer.from(bytesCode(`${name}.say`, Uint8Array.from(bytes)))]
+
 describe('using a doorway', () => {
+  afterEach(() => { delete process.env.NEUROCLAW_ZIP_LOOP })
+
   it('adds no neurons until it is used, then six, and only once', async () => {
     const f = fakeEngine()
     const r = new DoorwayRegistry(() => f.engine)
@@ -141,7 +152,7 @@ describe('using a doorway', () => {
     expect(r.list()[0].neurons).toHaveLength(6)
   })
 
-  it('puts raw bits in on its own neurons and not the Zip Loop neurons', async () => {
+  it('puts bits in on its own neurons and not the Zip Loop neurons', async () => {
     const f = fakeEngine()
     const r = new DoorwayRegistry(() => f.engine)
     r.declare({ name: 'mic', kind: 'audio', direction: 'in' })
@@ -152,10 +163,23 @@ describe('using a doorway', () => {
     const used = f.driven.flat()
     expect(used.length).toBeGreaterThan(0)
     expect(used.every(id => mine.has(id))).toBe(true)
+    const [bit0In, bit1In] = r.list()[0].neurons
+    expect(f.heard(bit0In, bit1In)).toBe('mic.hear({"bytes":"gA=="})')
+    expect(r.list()[0].bytesIn).toBe(1)
+  })
+
+  it('puts the bare bits in on the Zip Loop runtime', async () => {
+    process.env.NEUROCLAW_ZIP_LOOP = 'on'
+    const f = fakeEngine()
+    const r = new DoorwayRegistry(() => f.engine)
+    r.declare({ name: 'mic', kind: 'audio', direction: 'both' })
+    await r.send('mic', new Uint8Array([0b10000000]))
     // MSB first: the first bit is a 1, so the first tick drives bit1In (the second neuron) and the ramp.
     const [bit0In, bit1In, , , rampIn] = r.list()[0].neurons
     expect(f.driven[0]).toEqual([bit1In, rampIn].sort((a, b) => a - b))
     expect(f.driven[1]).toEqual([bit0In])
+    f.say(65)
+    expect(Array.from(await r.receive('mic', 1))).toEqual([65])
   })
 
   it('numbers its six neurons as Ports 1-6 and counts the bits through each', async () => {
@@ -164,14 +188,17 @@ describe('using a doorway', () => {
     r.declare({ name: 'mic', kind: 'audio', direction: 'both' })
     expect(r.list()[0].ports).toEqual([])
     await r.send('mic', new Uint8Array([0b10110000]))
-    f.say(0b01000000)
+    const out = said('mic', 0b01000000)
+    f.say(...out)
     await r.receive('mic', 1)
     const info = r.list()[0]
     const [bit0In, bit1In, bit0Out, bit1Out, toggleIn, toggleOut] = info.neurons
     expect(info.ports.map(p => [p.port, p.neuron])).toEqual([[1, bit0In], [2, bit1In], [3, toggleIn], [4, bit0Out], [5, bit1Out], [6, toggleOut]])
     const count = (n: number) => info.ports.find(p => p.port === n)!.count
-    expect([count(1), count(2), count(3)]).toEqual([5, 3, 8])
-    expect([count(4), count(5), count(6)]).toEqual([7, 1, 8])
+    const bits = (code: number[]) => { const ones = code.reduce((n, b) => n + b.toString(2).replace(/0/g, '').length, 0); return [code.length * 8 - ones, ones, code.length * 8] }
+    expect([count(1), count(2), count(3)]).toEqual(bits([...Buffer.from(bytesCode('mic.hear', Uint8Array.of(0b10110000)))]))
+    // It is read only as far as the byte it asked for: the closing marks are still to come.
+    expect([count(4), count(5), count(6)]).toEqual(bits(out.slice(0, -3)))
   })
 
   it('gives two doorways different neurons', async () => {
@@ -190,7 +217,7 @@ describe('using a doorway', () => {
     const r = new DoorwayRegistry(() => f.engine)
     r.declare({ name: 'speaker', kind: 'audio', direction: 'out' })
     await r.receive('speaker', 1).catch(() => undefined)   // opens it
-    f.say(0b01000001)
+    f.say(...said('speaker', 0b01000001))
 
     const out = await r.receive('speaker', 1)
 
@@ -202,8 +229,23 @@ describe('using a doorway', () => {
     const f = fakeEngine()
     const r = new DoorwayRegistry(() => f.engine)
     r.declare({ name: 'speaker', kind: 'audio', direction: 'out' })
-    f.say(0xff)
+    f.say(...said('speaker', 0xff))
     expect((await r.receive('speaker', 4)).length).toBe(1)
+  })
+
+  it('gives sound in parts out of one command, and nothing at all for noise', async () => {
+    const f = fakeEngine()
+    const r = new DoorwayRegistry(() => f.engine)
+    r.declare({ name: 'speaker', kind: 'audio', direction: 'out' })
+    const sound = Array.from({ length: 10 }, (_, i) => i * 25)
+    f.say(...said('speaker', ...sound))
+    const parts = [await r.receive('speaker', 4), await r.receive('speaker', 4), await r.receive('speaker', 4)]
+    expect(parts.map(p => p.length)).toEqual([4, 4, 2])
+    expect(parts.flatMap(p => [...p])).toEqual(sound)
+    f.say(0xff, 0x12, 0x80)
+    expect((await r.receive('speaker', 4)).length).toBe(0)
+    f.say(...said('mic', 1, 2, 3))
+    expect((await r.receive('speaker', 4)).length).toBe(0)
   })
 
   it('keeps each direction to what it was declared for', async () => {

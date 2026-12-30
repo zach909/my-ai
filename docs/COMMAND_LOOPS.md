@@ -56,7 +56,8 @@ and are not in the repository.
 
 **On the mesh** (`plugins/command-neurons.ts`, `meshBrain` in `core/command-loop.ts`). Each of the 14 commands and each of the
 agent's 14 built-in commands has a neuron, and one pair hears what came back. A zip loop's seed is its lane (`zip2` is the
-port lane `zip2`, with its own neurons and the folder `ports/zip2/`). These neurons are wired, not taught: an earlier try to
+port lane `zip2`, with its own neurons). What it reads and writes there is command code; with `NEUROCLAW_ZIP_LOOP=on` it is a
+small zip, in the folder `ports/zip2/`. These neurons are wired, not taught: an earlier try to
 teach the mesh which command to fire failed (`ONEBRAIN_CHAT_AND_TOOLS.md`). Nothing in the app starts a mesh loop yet. One
 that fires by itself is held for approval in Settings > Safety.
 

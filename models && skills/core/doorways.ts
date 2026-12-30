@@ -8,7 +8,10 @@
  * Builder. A doorway here is a ZipLoopInterface on six fresh neurons, so every
  * one of them speaks the same bit-level language, and nothing in between turns
  * the bytes into anything else: no tokenizer, no outside embedding, no
- * speech-to-text. A kind is a label for people and for routing ("audio",
+ * speech-to-text. They travel inside a Bun command, mic.hear({"bytes":".."}) in and
+ * speaker.say({"bytes":".."}) out (mesh-code.ts; owner, 2026-12-30: everything goes
+ * through the Bun loop), so noise that is no command does not come out. With
+ * NEUROCLAW_ZIP_LOOP=on or NEUROCLAW_COMMAND_IO=off they go in and out bare. A kind is a label for people and for routing ("audio",
  * "image"); it never changes how the bytes go in. Its six neurons are Ports 1-6, numbered the same way as the Zip
  * Loop's (ports.ts), and each doorway counts what goes through each port.
  *
@@ -28,6 +31,8 @@
 
 import { ZipLoopInterface, type HyperDimensionalEngine } from "./onebrain.js";
 import { DoorwayLock } from "./doorway-lock.js";
+import { BytesReader, bytesCode, doorCommand, meshCodeOn, readBytesCode } from "./mesh-code.js";
+import { HEAR, SAY } from "./open-model/command-io.js";
 import { PortTracker, portsOfDoorway, type PortActivity, type PortSpec } from "./ports.js";
 
 export type DoorwayDirection = "in" | "out" | "both";
@@ -68,6 +73,8 @@ const NEURONS_PER_DOORWAY = 6;
 interface Opened {
   zip: ZipLoopInterface;
   neurons: number[];
+  /** Reads its say() commands. Kept between calls: sound is fetched in parts, and a part can end in the middle of one. */
+  reader: BytesReader;
 }
 
 /** Neurons already given to a doorway, per engine: opening one twice must not keep growing the network. */
@@ -169,7 +176,7 @@ export class DoorwayRegistry {
     return this.specs.has(name.trim().toLowerCase());
   }
 
-  /** Put raw bytes into a doorway, bit by bit. Nothing turns them into tokens. */
+  /** Put raw bytes into a doorway as one hear() command, bit by bit. Nothing turns them into tokens. */
   async send(name: string, bytes: Uint8Array): Promise<{ bytes: number }> {
     const spec = this.require(name);
     if (spec.direction === "out") throw new DoorwayError(`Doorway "${spec.name}" only sends out; nothing can be put into it.`);
@@ -177,18 +184,19 @@ export class DoorwayRegistry {
     if (bytes.length > MAX_SEND_BYTES) throw new DoorwayError(`That is ${bytes.length} bytes; one call may carry at most ${MAX_SEND_BYTES}.`);
     return this.lock.run(() => {
       const opened = this.open(spec.name);
-      opened.zip.sendBytes(bytes);
+      const sent = meshCodeOn() ? Buffer.from(bytesCode(doorCommand(spec.name, HEAR), bytes)) : bytes;
+      opened.zip.sendBytes(sent);
       const counts = this.counts.get(spec.name)!;
       counts.bytesIn += bytes.length;
-      this.portUse.get(spec.name)?.recordBytes("in", bytes);
+      this.portUse.get(spec.name)?.recordBytes("in", sent);
       return { bytes: bytes.length };
     });
   }
 
   /**
-   * Read up to `count` bytes the mesh is saying on a doorway. Fewer come back
-   * when the network stops sending (its ramp stops flipping), which is how it
-   * ends a message.
+   * Read up to `count` bytes the mesh is saying on a doorway, out of its say()
+   * commands. Fewer come back when the network stops sending (its ramp stops
+   * flipping), which is how it ends a message, or when what it sends is no command.
    */
   async receive(name: string, count: number): Promise<Uint8Array> {
     const spec = this.require(name);
@@ -197,9 +205,9 @@ export class DoorwayRegistry {
     if (count > MAX_RECEIVE_BYTES) throw new DoorwayError(`One call may read at most ${MAX_RECEIVE_BYTES} bytes.`);
     return this.lock.run(() => {
       const opened = this.open(spec.name);
-      const out = opened.zip.receiveBytes(count);
+      const { bytes: out, through } = meshCodeOn() ? readBytesCode(opened.zip, opened.reader, count) : { bytes: opened.zip.receiveBytes(count), through: null };
       this.counts.get(spec.name)!.bytesOut += out.length;
-      this.portUse.get(spec.name)?.recordBytes("out", out);
+      this.portUse.get(spec.name)?.recordBytes("out", through ?? out);
       return out;
     });
   }
@@ -224,7 +232,7 @@ export class DoorwayRegistry {
     if (neurons.length !== NEURONS_PER_DOORWAY) throw new DoorwayError("The mesh would not grow to hold the doorway.");
     const [bit0In, bit1In, bit0Out, bit1Out, toggleIn, toggleOut] = neurons;
     const zip = new ZipLoopInterface(engine, { bit0In, bit1In, bit0Out, bit1Out, toggleIn, toggleOut });
-    const opened = { zip, neurons };
+    const opened = { zip, neurons, reader: new BytesReader(doorCommand(name, SAY)) };
     byName.set(name, opened);
     return opened;
   }

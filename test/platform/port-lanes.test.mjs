@@ -5,6 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dist } from './helpers.mjs';
+for (const k of ['NEUROCLAW_ZIP_LOOP', 'NEUROCLAW_RUNTIME', 'NEUROCLAW_COMMAND_IO', 'NEUROCLAW_ONLY_BUN_LOOP']) delete process.env[k];
+const { bytesCode, treeCode } = await import(dist('models && skills/core/mesh-code.js'));
 
 const { HyperDimensionalEngine } = await import(dist('models && skills/core/onebrain.js'));
 const { PortLanes, LaneError, placeOf } = await import(dist('models && skills/core/port-lanes.js'));
@@ -105,10 +107,11 @@ test('lanes work at the same time: a short message on one lane is not held up be
   assert.equal(info.big.bytesIn, 24);
   assert.equal(info.small.bytesIn, 2);
   // Counts per port: every bit ticks the lane's send-in port (12 for the first lane), ones on bit-1-in (11), zeros on bit-0-in (10).
-  assert.equal(info.big.ports[2].count, 24 * 8);
-  assert.equal(info.big.ports[0].count + info.big.ports[1].count, 24 * 8);
+  const bits = (name, n) => bytesCode(`${name}.hear`, bytes(n)).length * 8; // the bytes travel inside a command
+  assert.equal(info.big.ports[2].count, bits('big', 24));
+  assert.equal(info.big.ports[0].count + info.big.ports[1].count, bits('big', 24));
   assert.equal(info.small.ports[2].port, 18);
-  assert.equal(info.small.ports[2].count, 16);
+  assert.equal(info.small.ports[2].count, bits('small', 2));
   assert.equal(info.big.busy + info.small.busy, 0);
 });
 
@@ -140,9 +143,11 @@ test('each lane takes the files of its own place in the zip, and lanes with noth
   const sent = await lanes.sendPlaces(tree);
   assert.deepEqual(sent.map(s => [s.lane, s.files]).sort(), [['cam', 2], ['mic', 2]]);
   const info = Object.fromEntries(lanes.list().map(l => [l.name, l]));
-  assert.equal(info.mic.bytesIn, packZip(placeOf(tree, 'ports/mic/')).length);
-  assert.equal(info.cam.bytesIn, packZip(placeOf(tree, 'ports/cam/')).length);
+  assert.equal(info.mic.bytesIn, treeCode(placeOf(tree, 'ports/mic/')).length);
+  assert.equal(info.cam.bytesIn, treeCode(placeOf(tree, 'ports/cam/')).length);
   assert.equal(info.idle.bytesIn, 0);
+  process.env.NEUROCLAW_ZIP_LOOP = 'on';
+  try { assert.equal((await lanes.sendPlaces(tree)).find(s => s.lane === 'mic').bytes, packZip(placeOf(tree, 'ports/mic/')).length); } finally { delete process.env.NEUROCLAW_ZIP_LOOP; }
 });
 
 test('bad input is refused before a single bit goes in', async () => {

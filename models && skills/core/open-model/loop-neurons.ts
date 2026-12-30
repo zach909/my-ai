@@ -22,8 +22,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { LoopJob } from "./loop-neurons-data.js";
-import { DOCUMENT_COMMANDS, splitSeed, withSeed, type CommandLoop, type LoopBrain, type LoopCommand, type LoopView } from "../command-loop.js";
-import { CommandGate, readProgram, speak, type Gated } from "./command-io.js";
+import { DOCUMENT_COMMANDS, heard, loopCode, loopGate, readLoopCommand, type CommandLoop, type LoopBrain, type LoopCommand, type LoopView } from "../command-loop.js";
+import { speak, type Gated } from "./command-io.js";
 import type { ChatTurn } from "./chat-format.js";
 import { netSkillsDir } from "./net-skills.js";
 
@@ -55,33 +55,16 @@ export const LOOP_RULES = [
   ...EXAMPLES.map(([job, did, file, next]) => `${heard("run1", job, did, file)}\n=> run1.${next}`),
 ].join("\n");
 
-/** The three things a loop hears, with its seed. */
-function heard(seed: string, job: string, did: string, file: string): string {
-  return [["hear", job], ["did", did], ["file", file]].map(([name, text]) => speak(withSeed(seed, name), text)).join("\n");
-}
-
 /** What a loop hears, as command code with its seed. */
 export function loopTurns(view: LoopView): ChatTurn[] {
-  const did = view.did.map((d) => `${d.code} // ${d.ok ? "" : "not done: "}${d.result}`).join("\n") || "nothing yet";
   return [
     { role: "system", content: speak("rules", LOOP_RULES) },
-    { role: "user", content: heard(view.seed, view.job, did, view.file) },
+    { role: "user", content: loopCode(view) },
   ];
 }
 
 const MOST_WORDS = 160;
-/** The commands whose input is one text, with this loop's seed. */
-const speaking = (view: LoopView): Set<string> => new Set(view.ring.filter((c) => c.input === "text").map((c) => withSeed(view.seed, c.name)));
-/** The gate for one step of a loop: only these commands, only with its seed, and only one of them. */
-export const loopGate = (view: LoopView, commands: readonly LoopCommand[] = view.ring): CommandGate =>
-  new CommandGate(commands.map((c) => withSeed(view.seed, c.name)), speaking(view), 1, false);
-/** The command Kimi wrote through loopGate, without its seed; null when it was cut off or carries another loop's seed. */
-export function readLoopCommand(view: LoopView, source: string): { command: string; input: Record<string, unknown> } | null {
-  const c = readProgram(source, speaking(view)).calls[0];
-  if (!c) return null;
-  const { seed, command } = splitSeed(c.name);
-  return seed === view.seed ? { command, input: (c.arguments ?? {}) as Record<string, unknown> } : null;
-}
+export { loopGate, readLoopCommand };
 
 // ---- Kimi as what answers ---------------------------------------------------------
 

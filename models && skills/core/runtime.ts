@@ -36,9 +36,6 @@ const ON = /^(1|on|true|yes|zip)$/i;
  */
 export const onlyBunLoop = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_ONLY_BUN_LOOP ?? "").trim());
 
-/** What an address that feeds the mesh some other way answers while only the Bun loop is open. */
-export const ONLY_BUN_LOOP_NOTE = "NEUROCLAW_ONLY_BUN_LOOP is on: the AI is reached only through Bun commands, so this way in is closed.";
-
 /** True only with NEUROCLAW_ZIP_LOOP=on (or 1/true/yes/zip), or NEUROCLAW_RUNTIME=zip. Off by default. */
 export function zipLoopOn(env: NodeJS.ProcessEnv = process.env): boolean {
   if (onlyBunLoop(env)) return false;

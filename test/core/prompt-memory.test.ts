@@ -408,7 +408,27 @@ describe('the live mesh as a runner', () => {
     }
   }
 
-  it('feeds the archive, reads what comes back, and puts the mesh back every time', async () => {
+  it('feeds the files as Bun command code; only commands count with only the Bun loop open', async () => {
+    const { mesh, handle } = fakeMesh()
+    const tree: ZipTree = { files: { 'prompt/ask.txt': 'hi', 'notes.txt': 'a' } }
+    const code = 'file({"path":"notes.txt","text":"a"})\nhear(`hi`)'
+    expect(packedSize(tree)).toBe(code.length)
+    expect(Array.from(await doorwayRunner(handle).run(tree))).toEqual([code.length, 41, 0x21])
+    expect(Buffer.from(mesh.sent).toString()).toBe(code)
+    expect(mesh.state).toBe('start')
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'on'
+    try { expect((await doorwayRunner(handle).run(tree)).length).toBe(0) } finally { delete process.env.NEUROCLAW_ONLY_BUN_LOOP }
+  })
+
+  it('a stand-in checked as an archive is stale for a mesh that hears code', () => {
+    const { handle } = fakeMesh()
+    const now = doorwayRunner(handle).fingerprint()
+    process.env.NEUROCLAW_ZIP_LOOP = 'on'
+    try { expect(doorwayRunner(handle).fingerprint()).not.toBe(now) } finally { delete process.env.NEUROCLAW_ZIP_LOOP }
+  })
+
+  it('on the Zip Loop runtime it feeds the archive, reads what comes back, and puts the mesh back every time', async () => {
+    process.env.NEUROCLAW_ZIP_LOOP = 'on'
     const { mesh, handle } = fakeMesh()
     const runner = doorwayRunner(handle, { outputBytes: 16 })
     const tree: ZipTree = { files: { 'prompt/ask.txt': 'hi' } }
@@ -421,6 +441,7 @@ describe('the live mesh as a runner', () => {
     expect(mesh.restored).toEqual(['start', 'start'])
     await runner.run(tree)
     expect(mesh.restored.length).toBe(4)
+    delete process.env.NEUROCLAW_ZIP_LOOP
   })
 
   it('refuses a trial the mesh could not be put back for', async () => {

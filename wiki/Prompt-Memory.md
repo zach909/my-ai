@@ -7,7 +7,7 @@ big archive  ──Zip Loop──▶  output
 stand-in     ──Zip Loop──▶  the same output (or as close as you asked for)
 ```
 
-The stand-in is an ordinary archive: the same `ZipTree` that `packZip` turns into the gzip the doorway always takes, so it looks like a zip to the loop and nothing downstream has to know. It is made **only by removing** things from the big archive, never by writing new text, so everything in it was in the original.
+The stand-in is an ordinary archive: the same `ZipTree` that `packZip` turns into the gzip the doorway always takes, so it looks like a zip to the loop and nothing downstream has to know. While the Bun loop runs (the default), both go into the mesh as Bun commands made from that archive, not as the gzip. It is made **only by removing** things from the big archive, never by writing new text, so everything in it was in the original.
 
 You can add to it ("extra talking"), but the stored stand-in never changes: `use` gives you a fresh copy with your extra files added, and refuses to overwrite a file the stand-in already has.
 
