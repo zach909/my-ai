@@ -5,7 +5,7 @@
  *
  *   node scripts/release/build-readme.mjs [--check]
  *
- * Output:  docs/media/{hero,mesh,experts,bits,learning,private,extensions,icon}.svg   and   docs/index.html
+ * Output:  docs/media/{hero,mesh,experts,bits,learning,private,extensions}.svg   and   docs/index.html
  * docs/index.html is also the website's home page: GitHub Pages serves docs/ from main (docs/.nojekyll: as it is).
  * --check  fails when a committed file differs from what this script writes.
  *
@@ -291,7 +291,6 @@ const statusHtml = status.map(([h, p]) => `<div class="card dl"><h3>${h}</h3><p 
 const dlHtml = downloads.map(([os, note, links]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${f}">${label.startsWith('.') ? `Download ${label}` : label}</a>`).join('')}</div></div>`).join('\n');
 const featHtml = features.map(([f, h, p]) => `<article class="card feat reveal"><img src="media/${f}.svg" alt="${h}" width="480" height="300" loading="lazy"><h3>${h}</h3><p class="dim">${p}</p></article>`).join('\n');
 
-files['docs/media/icon.svg'] = readFileSync(path.join(ROOT, 'public/icon.svg'), 'utf8');
 files['docs/index.html'] = `<!doctype html>
 <html lang="en">
 <head>
@@ -303,7 +302,6 @@ files['docs/index.html'] = `<!doctype html>
 <meta property="og:type" content="website">
 <meta property="og:title" content="NeuroClaw">
 <meta property="og:description" content="A local-first AI agent on your own computer.">
-<link rel="icon" type="image/svg+xml" href="media/icon.svg">
 <style>
 :root{--bg0:${C.bg0};--bg1:${C.bg1};--text:${C.text};--dim:${C.dim};--coral:${C.coral};--soft:${C.soft};--deep:${C.deep};--line:${C.line};--green:${C.green};--spring:cubic-bezier(.34,1.56,.64,1)}
 *{box-sizing:border-box}
