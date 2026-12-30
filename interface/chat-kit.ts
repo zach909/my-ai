@@ -397,6 +397,9 @@ export const CHAT_KIT_CSS = `
     animation: ncPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   #nc-toast[hidden] { display: none; }
+  /* On a short screen the note lies over buttons: taps go through it, except on a button of its own (Undo). */
+  #nc-toast { pointer-events: none; }
+  #nc-toast button { pointer-events: auto; }
   #nc-toast button {
     background: rgba(185,185,185, 0.16); color: #d8d8d8;
     border: 1px solid rgba(185,185,185, 0.5); border-radius: 999px;

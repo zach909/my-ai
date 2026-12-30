@@ -45,6 +45,8 @@ export const CHAT_LIST_CSS = `
   @media (min-width: 1000px) {
     body.ncc-open { padding-left: 290px; }
     body.ncc-open #nc-chats { box-shadow: none; }
+    /* The bar over the chat has less room beside the list: it takes a second line before anything is cut off. */
+    body.ncc-open #header, body.ncc-open #header > div { flex-wrap: wrap; gap: 8px; }
   }
   .ncc-top { display: flex; gap: 8px; align-items: center; }
   .ncc-top h2 { font-size: 15px; font-weight: 600; flex: 1; }
@@ -65,7 +67,8 @@ export const CHAT_LIST_CSS = `
   .ncc-row { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
   .ncc-row:hover, .ncc-row:focus-within { background: rgba(240,240,240,0.06); }
   .ncc-row.current { background: rgba(240,240,240,0.12); }
-  .ncc-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; padding: 7px 8px; cursor: pointer; }
+  /* "button": the page's body has the same class while the list is open, and must not get this look (its bars would shrink to the middle). */
+  button.ncc-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; padding: 7px 8px; cursor: pointer; }
   .ncc-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ncc-badge { font-size: 12px; opacity: 0.75; }
   .ncc-more { background: none; border: none; color: var(--text); opacity: 0; cursor: pointer; padding: 4px 8px; font-size: 15px; }
