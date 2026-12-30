@@ -24,8 +24,8 @@ import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
-import { HEAR, SAY, commandIoOn, speak } from "./core/open-model/command-io.js";
-import { callsAsTree, meshCode, meshCodeOn, runMeshCode } from "./core/mesh-code.js";
+import { HEAR, SAY, commandIoOn } from "./core/open-model/command-io.js";
+import { callsAsTree, meshCode, meshCodeOn, runMeshCode, speakParts } from "./core/mesh-code.js";
 import { sharedBunCommands } from "./core/bun-commands.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
@@ -1021,7 +1021,7 @@ function addBrainPlugins(chain, llm) {
             async run(turn) {
                 const s = turn.state;
                 s.embedding = s.embedding ?? new Float32Array(llm.config.embeddingDim);
-                s.thinkResult = await llm.brain.think(Buffer.from(meshCodeOn() ? speak(HEAR, s.prompt) : s.prompt, 'utf-8'), s.embedding);
+                s.thinkResult = await llm.brain.think(Buffer.from(meshCodeOn() ? speakParts(HEAR, s.prompt) : s.prompt, 'utf-8'), s.embedding);
                 s.stateVec = new Float32Array(llm.config.hiddenDim);
                 for (let i = 0; i < Math.min(s.thinkResult.hiddenState.length, llm.config.hiddenDim); i++)
                     s.stateVec[i] = s.thinkResult.hiddenState[i] ?? 0;

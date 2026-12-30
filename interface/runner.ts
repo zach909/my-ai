@@ -15,8 +15,8 @@ import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { cleanAppLines, openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
-import { HEAR, SAY, commandIoOn, speak } from "../models && skills/core/open-model/command-io.js";
-import { meshCodeOn } from "../models && skills/core/mesh-code.js";
+import { HEAR, SAY, commandIoOn } from "../models && skills/core/open-model/command-io.js";
+import { meshCodeOn, speakParts } from "../models && skills/core/mesh-code.js";
 import { pluginOf, setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { REPLY_FILE, inTurn, sharedBunLoop, type BunTurn } from "../models && skills/core/bun-loop.js";
 import { personWaiting } from "../models && skills/core/ai-lane.js";
@@ -382,7 +382,7 @@ export class NeuroclawRunner extends EventEmitter {
     // Bun command code: hear(`..`) for what the person said, say(`..`) for what the AI said (core/mesh-code.ts). In the
     // embedding a reserved dimension carries who has been talking.
     const text = queued.length > 0
-      ? queued.map(q => (meshCodeOn() ? speak(q.speaker === 'ai' ? SAY : HEAR, q.text) : formatTurn(q.speaker, q.text))).join('\n')
+      ? queued.map(q => (meshCodeOn() ? speakParts(q.speaker === 'ai' ? SAY : HEAR, q.text) : formatTurn(q.speaker, q.text))).join('\n')
       : undefined;
     const embedding = new Float32Array(this.continuousEmbeddingDim);
     if (queued.length > 0) {
