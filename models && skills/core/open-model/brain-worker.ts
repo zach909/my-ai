@@ -41,6 +41,8 @@ import { kimiBrain, loadLoopNeurons } from "./loop-neurons.js";
 import { YES, type LoopView } from "../command-loop.js";
 import { aiSkillOn } from "../ai-skill-switch.js";
 import { CommandGate, HEAR, SAY, commandIoOn, commandTurns, kimiBytesOn, readProgram, sayStream, type Gated } from "./command-io.js";
+import { onlyCode, type TwoDoors } from "./only-code.js";
+import { onlyBunLoop } from "../runtime.js";
 import { loadResearchSkill, questionStates } from "./research-skill.js";
 import { receiveSharedSkills } from "./shared-learning.js";
 import { DRAWN_PIECES, DRAW_ASK, DrawnOut, drawOutOn, fitTurns, oldTurns, wholeDrawing, worthDrawing } from "./draw-out.js";
@@ -213,6 +215,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       const o = { threads: msg.threads as number | undefined, maxContext: msg.maxContext as number | undefined };
       // A folder of Kimi's own files (config.json + tiktoken.model) runs on kimi-model.ts.
       model = isModelFolder(msg.dir as string) ? new OpenModel(msg.dir as string, o) : (new KimiLinearModel(msg.dir as string, o) as unknown as OpenModel);
+      if (onlyBunLoop() && (model as unknown) instanceof KimiLinearModel) onlyCode(model as unknown as TwoDoors, gated, inPieces);
       modelDir = msg.dir as string;
       attachSkills();
       drawnOut = new DrawnOut();

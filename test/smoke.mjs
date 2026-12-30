@@ -936,12 +936,12 @@ async function testContinuousOutputLoop() {
     let transcript = '';
     for await (const chunk of runner.getPipeline().getZipIO().getFullContext()) transcript += chunk;
     check(
-      transcript.includes('User: what is the mesh'),
-      'Continuous loop: the user\'s turn reaches the pipeline labelled "User:"',
+      transcript.includes('hear(`what is the mesh`)'),
+      'Continuous loop: the user\'s turn reaches the pipeline as hear(`..`)',
     );
     check(
-      transcript.includes('AI: every neuron wired to every other'),
-      'Continuous loop: the AI\'s turn reaches the pipeline labelled "AI:"',
+      transcript.includes('say(`every neuron wired to every other`)'),
+      'Continuous loop: the AI\'s turn reaches the pipeline as say(`..`)',
     );
   }
 

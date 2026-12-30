@@ -14,14 +14,13 @@ import { mkdtempSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HyperDimensionalEngine, ZipLoopInterface } from '../../models && skills/core/onebrain.js';
-import { runUntilStopped, unpackZip } from '../../models && skills/core/zip-halt.js';
+import { runUntilStopped } from '../../models && skills/core/zip-halt.js';
+import { readProgram } from '../../models && skills/core/open-model/command-io.js';
 import {
   ToolNeuronLayer,
   toolCallPath,
-  toolErrorPath,
   toolInputGroup,
   toolOutputGroup,
-  toolResultPath,
 } from '../../models && skills/core/tool-neurons.js';
 import { AccessManager } from '../../models && skills/core/access-manager.js';
 import type { DesktopControl } from '../../models && skills/core/desktop-control.js';
@@ -86,6 +85,14 @@ function bytesOn(drives: number[][], channel: { bit0In: number; bit1In: number }
 }
 
 const immediate = () => Promise.resolve();
+
+/** What came back from `command`, read off the bytes the network heard: the call, then result(`..`) (core/mesh-code.ts). */
+function resultOf(heard: Uint8Array, command: string): string {
+  const { calls, cut } = readProgram(Buffer.from(heard).toString('utf8'), new Set(['result']));
+  expect(cut).toBe(false);
+  expect(calls.map(c => c.name)).toEqual([command, 'result']);
+  return (calls[1].arguments as { text: string }).text;
+}
 
 describe('plugin tools', () => {
   it('the terminal has its own tools, including writing a new file', async () => {
@@ -224,9 +231,7 @@ describe('tool neurons: every tool is a neuron, every plugin has its own input',
     // And what went in, read back off the neurons bit by bit, is the result itself.
     const heard = bytesOn(watch.drives, terminalIn);
     expect([...heard]).toEqual([...layer.packResult(event)]);
-    const tree = unpackZip(heard)!;
-    const body = JSON.parse(tree.files[toolResultPath('terminal', 'write_file')]);
-    expect(body.result.path).toBe(join(dir, 'r.txt'));
+    expect(JSON.parse(resultOf(heard, 'terminal.write_file')).path).toBe(join(dir, 'r.txt'));
     expect(layer.getStats().resultsFed).toBe(1);
   });
 
@@ -255,8 +260,7 @@ describe('tool neurons: every tool is a neuron, every plugin has its own input',
     await layer.idle();
     watch.stop();
     const desktopIn = layer.channelFor('desktop')!;
-    const tree = unpackZip(bytesOn(watch.drives, desktopIn))!;
-    expect(JSON.parse(tree.files[toolResultPath('desktop', 'list_windows')]).result[0].title).toBe('agent term');
+    expect(JSON.parse(resultOf(bytesOn(watch.drives, desktopIn), 'desktop.list_windows'))[0].title).toBe('agent term');
   });
 
   it('two tools on two plugins fire from one input at once', async () => {
@@ -279,8 +283,7 @@ describe('tool neurons: every tool is a neuron, every plugin has its own input',
 
     expect(out.stdout.trim()).toBe('from-chat');
     expect(watch.drives[0]).toEqual([runNeuron]);
-    const tree = unpackZip(bytesOn(watch.drives, layer.channelFor('terminal')!))!;
-    expect(JSON.parse(tree.files[toolResultPath('terminal', 'run')]).result.stdout.trim()).toBe('from-chat');
+    expect(JSON.parse(resultOf(bytesOn(watch.drives, layer.channelFor('terminal')!), 'terminal.run')).stdout.trim()).toBe('from-chat');
     expect(layer.history().at(-1)).toMatchObject({ tool: 'run', origin: 'message' });
     // Felt, not asked for again: driving the neuron did not latch a new call.
     expect(layer.fired()).toEqual([]);
@@ -331,8 +334,9 @@ describe('tool neurons: every tool is a neuron, every plugin has its own input',
 
     expect(event.ok).toBe(false);
     expect(existsSync(join(dir, 'no.txt'))).toBe(false);
-    const tree = unpackZip(bytesOn(watch.drives, guarded.channelFor('terminal')!))!;
-    expect(JSON.parse(tree.files[toolErrorPath('terminal', 'write_file')]).error).toContain('files.write');
+    const refusal = resultOf(bytesOn(watch.drives, guarded.channelFor('terminal')!), 'terminal.write_file');
+    expect(refusal).toMatch(/^failed: /);
+    expect(refusal).toContain('files.write');
   });
 
   it('keeps the newest results when too many are waiting', async () => {
@@ -356,9 +360,7 @@ describe('tool neurons: every tool is a neuron, every plugin has its own input',
       plugin: 'terminal', tool: 'run', args: {}, origin: 'direct', ok: true,
       result: 'x'.repeat(5000), startedAt: 0, endedAt: 0,
     });
-    const body = JSON.parse(unpackZip(packed)!.files[toolResultPath('terminal', 'run')]);
-    expect(body.result.length).toBe(1024);
-    expect(body.truncated).toBe(5000 - 1024);
+    expect(resultOf(packed, 'terminal.run')).toBe(`${'x'.repeat(1024)} (${5000 - 1024} more characters)`);
   });
 
   it('a whole Zip Loop run fires the tool neuron; with no arguments in its output the tool refuses, and that goes back in', async () => {

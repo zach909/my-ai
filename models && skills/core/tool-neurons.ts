@@ -48,6 +48,8 @@ import type { HyperDimensionalEngine } from "./onebrain.js";
 import { DoorwayLock } from "./doorway-lock.js";
 import { MAX_MESH_NEURONS, waveForMeaning } from "./net-skill-graft.js";
 import { packZip, ZIP_FOLDERS, type ZipTree } from "./zip-halt.js";
+import { meshCodeOn, resultCode } from "./mesh-code.js";
+import { sharedBunCommands } from "./bun-commands.js";
 import { think } from "./thinking-stream.js";
 
 // ─── The plugin side, seen structurally ─────────────────────────────────
@@ -633,6 +635,10 @@ export class ToolNeuronLayer {
     const neuron = this.neurons.get(`${event.plugin}.${event.tool}`);
     const channel = neuron?.channel ?? this.channels.get(event.plugin);
     this.calls.push(event);
+    // What the network does is a Bun command like any other (bun-commands.ts). Calls made elsewhere are written down there.
+    if (event.origin === "network" || event.origin === "message") {
+      sharedBunCommands().record({ plugin: event.plugin, command: event.tool, input: event.args, output: event.ok ? event.result : event.error ?? "failed", ok: event.ok, ms: event.endedAt - event.startedAt });
+    }
     think({ kind: "neuron-call", source: "tool-neurons", title: `${event.origin === "network" ? "network" : event.origin} command ${event.plugin}.${event.tool}${neuron ? ` (neuron #${neuron.neuronId})` : ""}`, detail: (() => { try { return JSON.stringify({ args: event.args, ok: event.ok, result: event.result, error: event.error }); } catch { return ""; } })(), data: { plugin: event.plugin, tool: event.tool, origin: event.origin, ok: event.ok, neuronId: neuron?.neuronId } });
     if (this.calls.length > HISTORY_LIMIT) this.calls.splice(0, this.calls.length - HISTORY_LIMIT);
     if (event.origin === "network") this.stats.networkCalls++;
@@ -678,8 +684,19 @@ export class ToolNeuronLayer {
     while (this.pumping) await this.pumping;
   }
 
-  /** The archive a result goes back in as -- the same zipped shape as everything else that enters the network. */
+  /** The commands the network may write, "plugin.tool": one for each tool neuron. */
+  commands(): string[] { return [...this.neurons.keys()]; }
+
+  /**
+   * What a result goes back in as: Bun command code, the call and its result(`..`) (mesh-code.ts), or with the Zip Loop
+   * the same zipped shape as everything else that enters the network there.
+   */
   packResult(event: ToolCallEvent): Uint8Array {
+    if (meshCodeOn()) {
+      const { value, truncated } = event.ok ? clip(event.result, this.maxResultChars) : { value: `failed: ${event.error ?? "no reason given"}`, truncated: 0 };
+      const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
+      return new Uint8Array(Buffer.from(resultCode(`${event.plugin}.${event.tool}`, event.args, truncated ? `${text} (${truncated} more characters)` : text), "utf8"));
+    }
     const files: Record<string, string> = {};
     if (event.ok) {
       const { value, truncated } = clip(event.result, this.maxResultChars);

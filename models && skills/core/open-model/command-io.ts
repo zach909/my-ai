@@ -33,7 +33,7 @@
  * Node built-ins and this repository's own modules only.
  */
 import type { ChatTurn, ToolCall } from "./chat-format.js";
-import { zipLoopOn } from "../runtime.js";
+import { onlyBunLoop, zipLoopOn } from "../runtime.js";
 
 const on = (v: string | undefined): boolean => /^(1|on|true|yes)$/i.test((v ?? "").trim());
 /**
@@ -42,6 +42,7 @@ const on = (v: string | undefined): boolean => /^(1|on|true|yes)$/i.test((v ?? "
  * they write in ways of their own.
  */
 export const commandIoOn = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  if (onlyBunLoop(env)) return true;
   const set = (env.NEUROCLAW_COMMAND_IO ?? "").trim();
   return set ? on(set) : !zipLoopOn(env) && !on(env.NEUROCLAW_KIMI_THINK);
 };
@@ -50,7 +51,7 @@ export const commandIoOn = (env: NodeJS.ProcessEnv = process.env): boolean => {
  * only what it writes. Part of command code, so it needs that on.
  */
 export const kimiBytesOn = (side: "in" | "out", env: NodeJS.ProcessEnv = process.env): boolean =>
-  commandIoOn(env) && (on(env.NEUROCLAW_KIMI_BYTES) || (env.NEUROCLAW_KIMI_BYTES ?? "").trim().toLowerCase() === side);
+  commandIoOn(env) && (onlyBunLoop(env) || on(env.NEUROCLAW_KIMI_BYTES) || (env.NEUROCLAW_KIMI_BYTES ?? "").trim().toLowerCase() === side);
 
 /** The command that speaks to the person. Its input is one text; every other command takes an object. */
 export const SAY = "say";
