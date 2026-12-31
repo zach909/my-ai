@@ -68,7 +68,7 @@ export const chatRoutes: ServerPlugin = {
     },
     {
       match: (pathname, method) => pathname === '/api/chat' && method === 'POST',
-      handle: async ({ server, req, res, method }) => {
+      handle: async ({ server, req, res, method, fromThisMachine }) => {
         server.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
         // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
         let clockRun: number | undefined; let clockOk = false; let found = false; let modeUsed = false;
@@ -195,7 +195,7 @@ export const chatRoutes: ServerPlugin = {
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body), ...((body as { goOn?: unknown } | null)?.goOn === true ? [GO_ON_SKILL] : [])], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: route, onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...((body as { voice?: unknown } | null)?.voice === true && fromThisMachine(req) ? { voice: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {
             // The time limit passed: what it wrote by then is the answer.
             if (turn.outOfTime) {

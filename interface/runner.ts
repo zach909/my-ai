@@ -56,6 +56,8 @@ export interface EngineTurn {
   deadlineMs?: number;
   /** Typed in the Ctrl+Alt+Space popup: the popup database may answer it (core/popup-database.ts). */
   popup?: boolean;
+  /** Asked by voice, at this computer: a look around goes in beside it (core/voice-look.ts). */
+  voice?: boolean;
   /** A person's message that may be split between several agents (core/split-chat.ts splitWish). Left out: never. */
   split?: SplitWish | null;
   /** Tools the person picked with + for this message (chat-context.ts): "plugin:<id>" or "tool:<name>". */
