@@ -8,6 +8,9 @@
  *   /submit, /submit 2            send the picked one, or number 2
  *
  *   ncHive.command(text)   true when it was one of these
+ * Suggest a message sits behind the plus button (chat-plus.ts). The row shows once the hive has something to say.
+ *
+ *   ncHive.on()            whether the hive's tools are on
  *   ncHive.stop()          end a round of the minds. False when none is running
  *   ncHive.clear()         the chat has moved on
  *
@@ -15,7 +18,7 @@
  */
 export const HIVE_BAR_CSS = `
   #nc-hive { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 24px 0; background: rgba(20,23,28,.4); backdrop-filter: blur(30px); font-size: 13px; }
-  #nc-hive[hidden], body.ncp-on #nc-hive { display: none; }
+  #nc-hive[hidden], body.ncp-on #nc-hive, #nc-hive:has(> #nc-hive-note:empty):has(> #nc-hive-list:empty) { display: none; }
   #nc-hive .nc-pill { color: #f0f0f0; background: rgba(240,240,240,.07); border-color: rgba(235,235,235,.2); }
   #nc-hive .nc-pill:hover:enabled { background: rgba(185,185,185,.28); }
   #nc-hive .nc-pill.primary, #nc-hive .nc-pill[aria-pressed="true"] { color: #d8d8d8; background: rgba(185,185,185,.16); border-color: rgba(185,185,185,.5); }
@@ -31,7 +34,7 @@ export const HIVE_BAR_CSS = `
 export const HIVE_BAR_HTML = `
 <div id="nc-hive" role="group" aria-label="Hive mind" hidden>
   <span class="nc-dim">Hive</span>
-  <button type="button" class="nc-pill" id="nc-hive-suggest" title="Each mind suggests a message you could send next (/suggest)">Suggest a message</button>
+  <button type="button" class="upload-btn" id="nc-hive-suggest" hidden title="Each mind suggests a message you could send next (/suggest)">Suggest a message</button>
   <button type="button" class="nc-pill" id="nc-hive-vote" disabled title="The minds vote on the messages shown (/vote). Your own choices: /vote Which is best: tea | coffee">Vote</button>
   <button type="button" class="nc-pill" id="nc-hive-submit" disabled title="Send the picked message (/submit)">Submit</button>
   <button type="button" class="nc-pill stop" id="nc-hive-stop" hidden>Stop</button>
@@ -141,7 +144,7 @@ window.ncHive = (function () {
   submitBtn.onclick = function () { submit(); };
   stopBtn.onclick = stop;
   draw();
-  fetch('/api/chat/hive').then(function (r) { return r.json(); }).then(function (d) { bar.hidden = d.on !== true; }).catch(function () {});
-  return { command: command, stop: stop, clear: clear };
+  fetch('/api/chat/hive').then(function (r) { return r.json(); }).then(function (d) { bar.hidden = suggestBtn.hidden = d.on !== true; }).catch(function () {});
+  return { on: function () { return !bar.hidden; }, command: command, stop: stop, clear: clear };
 })();
 `;
