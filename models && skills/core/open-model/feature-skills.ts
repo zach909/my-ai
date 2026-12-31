@@ -31,7 +31,7 @@
  * real Moonlight that found 83 of 103 needed skills in requests never seen, the trained gates 61 (Dec 26, 29 skills).
  * Teaching tries both and keeps the better one.
  *
- * Taught by the repeat loop (`bun scripts/open-model.mjs feature-skills`):
+ * Taught by the repeat loop (`node scripts/open-model.mjs feature-skills`):
  * passes over requests, keeping the round that scores best on requests it did
  * not train on, then the whole thing is scored on requests held out from all
  * of that. Saved as readable text: net-skills/features/features.txt.

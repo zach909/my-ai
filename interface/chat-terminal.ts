@@ -1,6 +1,6 @@
 /**
- * The terminal chat: the app's chat, in a terminal. `npm run chat`, `node dist/interface/main.js chat`, and what
- * `npm run app` opens when no window can (no display, no WebKitGTK, over SSH). No browser, no port, no window.
+ * The terminal chat: the app's chat, in a terminal. `node --run chat`, `node dist/interface/main.js chat`, and what
+ * `node --run app` opens when no window can (no display, no WebKitGTK, over SSH). No browser, no port, no window.
  *
  * It talks to the same AI as the window's chat, the same way (interface/main.ts `startChat` builds the same core and
  * calls the same runner as POST /api/chat): the open model writes the reply when it is loaded, on Bun commands (the
@@ -16,7 +16,7 @@
  *   Ctrl+D on an empty line quits · Ctrl+L clears the screen · Ctrl+A/E start/end · Ctrl+U/K cut before/after ·
  *   Ctrl+W cut a word. Commands: see SLASH below or /help.
  *
- * Piped input (`echo hi | npm run chat`) gets plain replies, one per line read, with no colour and no prompt.
+ * Piped input (`echo hi | node --run chat`) gets plain replies, one per line read, with no colour and no prompt.
  *
  * Colours are the project's palette (silver on dark, green and pink; no blue, no orange); NO_COLOR turns them off.
  * Everything but the loop at the bottom (formatting, the line editor, wrapping, command parsing) is a pure function, so
@@ -529,7 +529,7 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
     let streamed = '';
     let dots = 0;
     const label = nameLine('assistant', started, p);
-    // The thinking icon: a dot walking inside a speech bubble (the same picture as `bun scripts/open-model.mjs chat`,
+    // The thinking icon: a dot walking inside a speech bubble (the same picture as `node scripts/open-model.mjs chat`,
     // scripts/think-icon.mjs), then the run clock (core/run-clock.ts): the time so far, rolling up from seconds to
     // minutes, hours, days, weeks and months, and a guess of how much longer.
     const THINK = ['(·  )', '( · )', '(  ·)', '( · )'];

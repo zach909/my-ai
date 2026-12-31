@@ -66,9 +66,9 @@ It gets no more passes over the lessons than a skill of fixed size (18), and it 
 text it never learned from gets better and ordinary text does not get worse.
 
 ```
-NEUROCLAW_GROW_SKILLS=on bun scripts/open-model.mjs skill pets "Your dog is called Pickle." "Your cat is called Olive."
-NEUROCLAW_GROW_SKILLS=on bun scripts/open-model.mjs skill pets "Your cat is afraid of the vacuum."   # extends it
-bun scripts/open-model.mjs skills
+NEUROCLAW_GROW_SKILLS=on node scripts/open-model.mjs skill pets "Your dog is called Pickle." "Your cat is called Olive."
+NEUROCLAW_GROW_SKILLS=on node scripts/open-model.mjs skill pets "Your cat is afraid of the vacuum."   # extends it
+node scripts/open-model.mjs skills
 ```
 
 ## A bug this turned up (fixed for everyone, not behind the switch)
@@ -122,9 +122,9 @@ to 0.0002%.
 Run it yourself (about 30 minutes to read, then 3 to 8 minutes a run):
 
 ```
-bun benchmarks/grow_skill_benchmark.mjs read /tmp/states
-bun benchmarks/grow_skill_benchmark.mjs again /tmp/states --job features --way fixed --seed 1 --lessons 160 --lr 3e-4
-bun benchmarks/grow_skill_benchmark.mjs table /tmp/states
+node benchmarks/grow_skill_benchmark.mjs read /tmp/states
+node benchmarks/grow_skill_benchmark.mjs again /tmp/states --job features --way fixed --seed 1 --lessons 160 --lr 3e-4
+node benchmarks/grow_skill_benchmark.mjs table /tmp/states
 ```
 
 ## Next step

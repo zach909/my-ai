@@ -11,14 +11,15 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import path from 'node:path';
 
 const APP = path.resolve(process.argv[2] ?? '');
 const SHOTS = path.resolve(process.argv[3] ?? path.join(tmpdir(), 'nc-ios'));
 const ID = 'ai.neuroclaw.NeuroClaw';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const simctl = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+// Apple's own tool can hang for half an hour on a busy Mac, so it gets five minutes.
+const simctl = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 });
 const notice = (t) => console.log(process.env.GITHUB_ACTIONS ? `::notice title=iPhone app in the simulator::${t}` : t);
 const fail = (t) => { throw new Error(t); };
 
@@ -52,9 +53,15 @@ const devices = Object.values(JSON.parse(simctl('list', 'devices', 'available', 
 const phone = devices.filter((d) => /^iPhone/.test(d.name)).at(-1) ?? fail('this Xcode has no iPhone simulator');
 console.log(`simulator: ${phone.name}`);
 if (phone.state !== 'Booted') simctl('boot', phone.udid);
-simctl('bootstatus', phone.udid);
+execFileSync('xcrun', ['simctl', 'bootstatus', phone.udid], { stdio: 'ignore', timeout: 900_000 }); // the first start of a simulator is slow
 
 try {
+  // A simulator started for the first time does its own work for minutes (indexing, first-run set-up) and leaves nothing
+  // for an app: the same app took from 18 to 739 s to start on GitHub's Macs. So wait for the Mac to calm down first.
+  const cores = availableParallelism(), settling = Date.now();
+  while (loadavg()[0] > cores && Date.now() - settling < 480_000) await sleep(5000);
+  const calm = `waited ${Math.round((Date.now() - settling) / 1000)} s for the simulator, load then ${loadavg()[0].toFixed(1)} on ${cores} cores`;
+  console.log(calm);
   simctl('install', phone.udid, APP);
   // The app's own settings file. `defaults` asks the system's copy first; the file in the app's folder may be written later.
   const kept = (key) => {
@@ -64,10 +71,10 @@ try {
   };
   let base, cookie;
   const ask = (p, init = {}) => fetch(base + p, { ...init, headers: { cookie, ...init.headers }, signal: AbortSignal.timeout(120_000) });
-  const open = async () => {
+  const open = async (seconds) => {
     const started = Date.now();
     simctl('launch', phone.udid, ID);
-    await until('the server inside the app', 120, async () => {
+    await until(`the server inside the app (${calm})`, seconds, async () => {
       base = `http://127.0.0.1:${kept('phoneServerPort')}`;
       cookie = `nc_phone=${kept('phoneToken')}`;
       const r = await fetch(`${base}/api/status`, { headers: { cookie }, signal: AbortSignal.timeout(5000) });
@@ -78,7 +85,7 @@ try {
     return ((Date.now() - started) / 1000).toFixed(1);
   };
 
-  const first = await open();
+  const first = await open(480);
   if ((await fetch(`${base}/`)).status !== 403) fail('a request without the app\'s secret was answered');
   const home = await (await ask('/')).text();
   if (!/id="input"/.test(home)) fail('the chat page is not the chat page');
@@ -96,11 +103,11 @@ try {
   if (!saved.ok) fail(`a setting was not saved: ${saved.status} ${(await saved.text()).slice(0, 200)}`);
   const words = await until('the chat on the screen', 60, () => { const t = screen(phone.udid, 'chat'); return /Type a message|Send/i.test(t) && t; });
   simctl('terminate', phone.udid, ID);
-  const again = await open();
+  const again = await open(120);
   const after = (await (await ask('/api/app-settings')).json()).settings?.appearance?.reduceMotion;
   if (after !== 'on') fail('a saved setting was gone after the app was closed and opened');
 
-  notice(`${phone.name}: started in ${first} s, again in ${again} s; "hi" answered in ${chat} s with "${reply.response.replace(/\s+/g, ' ').slice(0, 90)}"; on screen: ${words.slice(0, 300)}`);
+  notice(`${phone.name}: started in ${first} s, again in ${again} s; "hi" answered in ${chat} s (${calm}) with "${reply.response.replace(/\s+/g, ' ').slice(0, 90)}"; on screen: ${words.slice(0, 300)}`);
 } catch (e) {
   let seen = '';
   try { seen = screen(phone.udid, 'failed'); } catch { /* the first error is the one that matters */ }

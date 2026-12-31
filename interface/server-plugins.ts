@@ -192,13 +192,13 @@ const promptMemory: Plugin = {
       // The live mesh, held for the whole search: every trial drives the same doorway chat and learning use.
       withRunner: async (work) => {
         const { PromptMemoryError, doorwayRunner } = await import('../models && skills/core/prompt-memory.js');
-        const { ZipLoopInterface, zipLoopIdsFor } = await import('../models && skills/core/onebrain.js');
+        const { meshDoor } = await import('../models && skills/core/writing-neurons.js');
         const system = await liveSystem();
         system.pipeline.ensureReady();
         const engine = system.pipeline.getHyperEngine();
         if (!engine) throw new PromptMemoryError('The network has not run yet, so there is no mesh to try archives on. Ask it something first.', 409);
         return system.promptFeed.lock().run(() => work(doorwayRunner({
-          doorway: new ZipLoopInterface(engine, zipLoopIdsFor(engine)),
+          doorway: meshDoor(engine, system.llm.meshWriters),
           capture: () => engine.captureNetworkState(),
           restore: (snapshot) => engine.restoreNetworkState(snapshot as Parameters<typeof engine.restoreNetworkState>[0]),
         })));

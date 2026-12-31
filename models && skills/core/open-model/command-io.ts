@@ -447,8 +447,8 @@ function stringEnd(text: string, at: number): number {
 /** Line breaks and tabs typed as they are inside strings, written the way JSON has them. */
 const plainBreaks = (code: string): string => code.replace(/"(?:[^"\\]|\\[^])*"/g, (s) => s.replace(/\n/g, "\\n").replace(/\t/g, "\\t"));
 
-/** Reads a program the gate let through. Text that is not command code gives no commands and no words. */
-export function readProgram(source: string, speaking: ReadonlySet<string> = new Set([SAY, HEAR])): Program {
+/** Reads a program the gate let through. Text that is not command code gives no commands and no words. `starts` gets where each command begins, `ends` where the closing backtick of each text is. */
+export function readProgram(source: string, speaking: ReadonlySet<string> = new Set([SAY, HEAR]), starts: number[] = [], ends: number[] = []): Program {
   const calls: ToolCall[] = [], said: string[] = [];
   let cut = false, i = 0;
   while (i < source.length) {
@@ -456,6 +456,7 @@ export function readProgram(source: string, speaking: ReadonlySet<string> = new 
     const m = /^([A-Za-z_][\w.-]*)\(/.exec(source.slice(i));
     if (!m) { cut = true; break; }
     const name = m[1], from = i + m[0].length;
+    starts.push(i);
     if (speaking.has(name)) {
       if (source[from] !== "`") { cut = true; break; }
       const end = textEnd(source, from + 1);
@@ -468,6 +469,7 @@ export function readProgram(source: string, speaking: ReadonlySet<string> = new 
       }
       const text = plainText(source.slice(from + 1, end + 1)).slice(0, -1);
       said.push(text);
+      ends.push(end);
       calls.push({ name, arguments: { text } });
       i = end + 2;
       continue;

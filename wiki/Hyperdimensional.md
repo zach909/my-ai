@@ -61,7 +61,7 @@ The live pipeline reads `PipelineConfig.firingMode`, else the `NEUROCLAW_FIRING_
 
 Three seeds for the zip run, five for recall; per-seed hallucination at a single setting ranges about 10 points, so differences under ~5 points are noise. Above 0.8 it gets slower again, not faster: with very few neurons speaking the wave term settles into a slow oscillation and the settle runs to its ceiling. The quality probes are small scripted tasks on a fresh mesh, not a trained agent; measure on your own network before relying on `saver`.
 
-**Not done yet.** Only `HyperDimensionalEngine`, the live network, has thresholds. The plain `NeuronMesh`, `ElasticCoreBlock` and the Python `asi_core` reference mesh do not. The phone bundle (`mobile/brain/bundle`) is generated and needs `npm run build:phone-brain` to pick this up.
+**Not done yet.** Only `HyperDimensionalEngine`, the live network, has thresholds. The plain `NeuronMesh`, `ElasticCoreBlock` and the Python `asi_core` reference mesh do not. The phone bundle (`mobile/brain/bundle`) is generated and needs `node --run build:phone-brain` to pick this up.
 
 Engineering note: this is one of the hottest paths in the live pipeline, and its performance history is logged concretely in `.jules/bolt.md` — flattening from nested objects to interleaved `Float32Array` buffers with sequential (not strided) access cut processing time from ~38ms to ~28ms for a typical configuration, and pre-fetching `.subarray()` views outside the hot loop reduced GC pressure further.
 
@@ -71,7 +71,7 @@ The Python trainable mesh (see [[Neuron-Mesh]]) doesn't wrap this in a separate 
 
 ## Verifying it
 
-`npm test` (`test/smoke.mjs`)'s `testHyperdimensional` and `testInputFlagNoveltyLiveCorrection` cover novelty detection, the self-input flag, and live correction directly. `benchmarks/hyper_benchmark.ts` measures the engine's `process()` throughput (`npx tsx benchmarks/hyper_benchmark.ts`).
+`node --run test` (`test/smoke.mjs`)'s `testHyperdimensional` and `testInputFlagNoveltyLiveCorrection` cover novelty detection, the self-input flag, and live correction directly. `benchmarks/hyper_benchmark.ts` measures the engine's `process()` throughput (`npx tsx benchmarks/hyper_benchmark.ts`).
 
 ## See Also
 

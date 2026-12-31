@@ -147,7 +147,7 @@ export async function startThinking(command, { env = process.env, stream = proce
   };
   process.stdout.write = wrap(process.stdout);
   process.stderr.write = wrap(process.stderr);
-  // Bun's console does not go through process.stdout.write, so console.* is routed here too.
+  // A console that does not go through process.stdout.write is routed here too.
   console.log = (...a) => process.stdout.write(`${format(...a)}\n`);
   console.info = console.log;
   console.warn = (...a) => process.stderr.write(`${format(...a)}\n`);

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * self-improve.mjs — the autonomous self-improvement loop `npm run server`
+ * self-improve.mjs — the autonomous self-improvement loop `node --run server`
  * launches alongside the web backend.
  *
- * "when you run npm run server it will do autonomous improvements, it will
+ * "when you run node --run server it will do autonomous improvements, it will
  * improve its skills, push them to GitHub... it will run improvement
  * algorithms that you can use to improve, making it code stuff and learn...
  * this will be pushed to GitHub, then the third stage where it has a
@@ -99,7 +99,7 @@ const SCOREBOARD_PATH = path.join(ROOT, 'extension-builder', 'self-improvement-s
 // NEUROCLAW_SELF_IMPROVE_BRANCH env var skill-agent.mjs/skill-drill-agent.mjs
 // read (those two stay on 'main', unchanged): once a capability-exam gate
 // stands in front of a reward, an exam-gated candidate lands on `beta`
-// instead, and a `beta`-tracking sandbox checkout (`npm run server` on
+// instead, and a `beta`-tracking sandbox checkout (`node --run server` on
 // that branch) picks it up automatically via update-check.mjs's existing
 // fast-forward auto-pull.
 export const TARGET_BRANCH = process.env.NEUROCLAW_SELF_IMPROVE_TARGET_BRANCH || 'beta'

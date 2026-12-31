@@ -6,37 +6,27 @@ How to run NeuroClaw, the local-first agent built on the OneBrain neural mesh en
 
 ## Requirements
 
-- **Node.js** 22 or newer (the dev container uses `node:22-slim`).
-- **Bun** ([bun.sh](https://bun.sh)). It compiles the backend, so there are no packages to install. npm is not used.
+- **Node.js** 22 or newer, and no other program. It builds and runs the app; the first build downloads the TypeScript compiler (`scripts/get-tools.mjs`).
 - **No GPU, no API keys, no secrets.** The app is local-first and boots without any external service.
 - Python is optional. `asi_core/` (stdlib only) is a standalone reference implementation and is not part of the web runtime. `model && skills manager/` holds the NeuroLang DSL/runtime and some legacy files (see the root README).
 
 ## Development
 
 ```bash
-bun run dev
+node --run dev
 ```
 
-If `npm install` crashes inside npm ("Cannot read properties of null (reading 'isDescendantOf')" or "'edgesOut'"), you do not need npm: `bun run app` works with nothing installed, and `bun run setup` installs the test tools. The `isDescendantOf` crash comes from running npm on a `node_modules` that Bun made with links.
+npm, Docker and Bun are not used: `node --run app` works with nothing installed, and `node --run setup` installs the test tools.
 
-`bun run dev` (`scripts/dev.mjs`) compiles the backend (with Bun, or with `tsc` when the TypeScript package is installed) and runs it on `127.0.0.1:7861`. The backend serves the terminal page at `/`, the dashboard at `/app` and `/api/*` itself, so the browser talks to a single origin. Open http://localhost:7861. `NEUROCLAW_WEB_PORT` and `NEUROCLAW_WEB_HOST` change the port and bind address; the Docker setup below uses them to serve on port 3000.
-
-### Docker
-
-```bash
-docker compose -f docker-compose.dev.yml up -d
-```
-
-A single `web` service on `node:22-slim` with the repo bind-mounted at `/app`. First boot runs `npm install`.
+`node --run dev` (`scripts/dev.mjs`) compiles the backend and runs it on `127.0.0.1:7861`. The backend serves the terminal page at `/`, the dashboard at `/app` and `/api/*` itself, so the browser talks to a single origin. Open http://localhost:7861. `NEUROCLAW_WEB_PORT` and `NEUROCLAW_WEB_HOST` change the port and bind address.
 
 - `NEUROCLAW_AUTO_UPDATE=0` disables the startup git fetch/pull so the working tree is never touched.
 - `NEUROCLAW_SELF_UPDATE=0` (or Settings > Updates > "Update by itself") stops the desktop app updating itself from `main` (`scripts/self-update.mjs`). It only applies to a git checkout on `main`; `node scripts/self-update.mjs` checks now, `--status` says what the last check found.
-- `CHOKIDAR_USEPOLLING=true` enables hot reload under a bind mount.
 
 ## Production server
 
 ```bash
-bun run RSI
+node --run RSI
 ```
 
 `scripts/server.mjs` builds and starts the production backend, prints a read-only startup resource diagnostic and an update check, and launches the autonomous background agents alongside it (self-improvement loop, skill-creation agent, skill-drill agent, conversation-learning agent, peer-sync listener). All of them are torn down together when the server exits.
@@ -44,7 +34,7 @@ bun run RSI
 ### Start on demand
 
 ```bash
-bun run launch
+node --run launch
 ```
 
 `scripts/launcher.mjs` is a tiny process meant to be left running (for example, started at login) on the backend's port. It does nothing until the first request, then answers with a "Starting…" page, frees the port, and spawns `scripts/server.mjs` detached.
@@ -70,13 +60,9 @@ WantedBy=multi-user.target
 
 Adjust `User`, `WorkingDirectory`, and the `node` path for your machine, then `systemctl daemon-reload && systemctl enable --now <unit>`. Logs: `journalctl -u <unit> -f`.
 
-## Static build
+## Phone brain
 
-```bash
-bun run build
-```
-
-Runs `vite build` then `scripts/finalize-static-build.mjs`. `bun run build:phone-brain` builds the phone-sized brain from `mobile/brain/`.
+`node --run build:phone-brain` builds the phone-sized brain from `mobile/brain/`.
 
 ## Desktop app and live USB
 
@@ -86,21 +72,19 @@ Runs `vite build` then `scripts/finalize-static-build.mjs`. `bun run build:phone
 ## Verifying
 
 ```bash
-bun run test                 # smoke + vitest integration + install-script test
-bun run lint             # types, eslint, stylelint
-bun run bench            # OneBrain hyperdimensional and mesh benchmarks (needs bun)
+node --run test                 # smoke + vitest integration + install-script test
+node --run lint             # types, eslint, stylelint
 ```
 
 Health check for a running dev server (it must follow redirects):
 
 ```bash
-curl -sL http://localhost:7861/ -o /dev/null -w '%{http_code}\n'   # expect 200 (under Docker also on :3000; it asks for a password)
+curl -sL http://localhost:7861/ -o /dev/null -w '%{http_code}\n'   # expect 200
 ```
 
 ## Troubleshooting
 
-- **"Bun is needed to build NeuroClaw"**: install it from [bun.sh](https://bun.sh). It is found on `PATH` or in `~/.bun/bin`.
-- **Hot reload not firing in Docker**: set `CHOKIDAR_USEPOLLING=true`.
+- **"NeuroClaw could not be built"**: the first build downloads the TypeScript compiler, so it needs the internet once.
 - **Working tree changed unexpectedly at startup**: the startup update check can pull. Set `NEUROCLAW_AUTO_UPDATE=0`.
 - **Health check returns 307**: `/` redirects to `/app`. Follow redirects (`curl -L`).
 

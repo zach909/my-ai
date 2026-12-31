@@ -11,7 +11,7 @@
  *   again    drawn out twice: the second time from the first
  *
  *   node scripts/build-backend.mjs
- *   CORONA_DATA_DIR=... bun scripts/draw-out-bench.mjs [model folder] [--chats 1,2] [--ways drawn,today] [--out file.jsonl]
+ *   CORONA_DATA_DIR=... node scripts/draw-out-bench.mjs [model folder] [--chats 1,2] [--ways drawn,today] [--out file.jsonl]
  *
  * Temperature 0, command code in and out, as in the app.
  */

@@ -1,8 +1,8 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * What the real model makes of naming and merging chats (core/chat-tidy.ts), on chats written for this check.
  *
- *   bun scripts/chat-tidy-check.mjs [names|merges|new-merges]
+ *   node scripts/chat-tidy-check.mjs [names|merges|new-merges]
  *
  * Names are printed to be read by a person. Merges are counted: pairs that are one subject, and pairs that only share
  * words. A wrong merge is worse than a missed one, so the two are counted apart.

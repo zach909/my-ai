@@ -52,6 +52,7 @@ and the permissions each OS prompts for.
 | Runtime and file commands | yes | yes | yes | yes | yes | yes |
 | Code tools for the AI | yes | yes | yes | yes | yes | yes |
 | Command loops with a seed | yes | yes | yes | yes | yes | yes |
+| A neuron for everything there is to write | yes | yes | yes | yes | yes | yes |
 | Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
 | Agent prompter | yes | yes | yes | yes | yes | yes |
@@ -205,7 +206,7 @@ of platform (the desktop launcher, the extension, phone sync) is `no` elsewhere 
 | macOS | `NeuroClaw.app` in `neuroclaw-<v>-macos-arm64.dmg` and `.zip` | Drag to Applications; opens from Finder or the Dock | Same: a newer `.dmg`. A signed, notarised release needs Apple credentials (below). |
 | ChromeOS / Chrome | `neuroclaw-chrome-extension-<v>.zip` | Chrome Web Store (when published) or Load unpacked | Chrome updates a published extension itself. A developer-mode install does not update. |
 | Android | `neuroclaw-<v>-android-any.apk` (debug-signed) | Sideload | Through the store you install from once it is on Google Play. A sideloaded debug APK does not update itself. |
-| iPhone, iPad (web app) | none: the server's own pages | `bun run phone` on the computer, then Safari > Share > Add to Home Screen ([IPHONE.md](IPHONE.md)). It needs that computer running and on the same network. | Always the computer's version. |
+| iPhone, iPad (web app) | none: the server's own pages | `node --run phone` on the computer, then Safari > Share > Add to Home Screen ([IPHONE.md](IPHONE.md)). It needs that computer running and on the same network. | Always the computer's version. |
 | iOS (native) | `neuroclaw-<v>-iphone-unsigned.ipa` and a simulator app (CI) | Apple installs only signed apps: the **iPhone app** workflow signs it and sends it to TestFlight once your Apple developer key is set, or a Mac with Xcode installs it ([IPHONE.md](IPHONE.md)) | TestFlight, when you run the workflow again. |
 
 An installer or `.dmg` never changes itself when the source changes. A new version exists only when the pipeline builds
@@ -273,7 +274,7 @@ merged or published without you.
 
 ## Tests: what ran, what did not
 
-Run them: `npm run test:platform` (builds the backend, then `node --test "test/platform/*.test.mjs"`). Node's built-in runner, no
+Run them: `node --run test:platform` (builds the backend, then `node --test "test/platform/*.test.mjs"`). Node's built-in runner, no
 packages. The browser tests drive a real Chromium over the DevTools protocol (`test/platform/browser.mjs`, about 150 lines);
 without Chrome or Chromium they are reported as skipped with the reason, and CI sets `NEUROCLAW_REQUIRE_BROWSER=1` so a
 missing browser fails there instead.
@@ -358,7 +359,7 @@ so its exact rendering logic was re-run standalone against the real `adapters.ts
    this document's tests prove the older pages; treat them as a first pass, not a finished audit.
 4. **The phone apps' on-phone brain** (`mobile/brain/bundle/neuroclaw-brain.js`) is now rebuilt by this project's own
    bundler and verified in a bare `vm.createContext({})` sandbox (init, chat, teach/ask, a full export/import round trip).
-   Rebuild it with `npm run build:phone-brain` after any engine change reachable from `mobile/brain/src/index.ts`; nothing
+   Rebuild it with `node --run build:phone-brain` after any engine change reachable from `mobile/brain/src/index.ts`; nothing
    does that automatically yet, so a forgotten rebuild is a real way for the phone app to drift from the PC.
 5. **Root/system access on Linux** (`models && skills/core/linux-privilege-broker.ts`) only has a real adapter for one
    operation: a systemd unit action via `pkexec`, gated by a user-controlled allowlist (Settings > Access). The tool

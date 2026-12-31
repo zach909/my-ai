@@ -40,7 +40,7 @@
  *        3. extensions/<slug>.source.json -- the same skill unquantized ("source code")
  *        4. test/skills/<slug>.test.ts    -- an auto-generated regression test for it
  *        5. drill-weights/<slug>.json     -- kept "constantly improving" by
- *           scripts/skill-drill-agent.mjs, a separate `npm run server`
+ *           scripts/skill-drill-agent.mjs, a separate `node --run server`
  *           agent that drills this skill (real, fresh problems for
  *           categories it recognizes -- see
  *           drill-generators/arithmetic.mjs -- or a content-regression

@@ -48,7 +48,7 @@ function modelFor(speed: BrowserJob['speed']): LoopModel | { notReady: string } 
   const brain = openBrain();
   if (!brain.ready) {
     const st = brain.getStatus();
-    return { notReady: `Your AI is not ready yet (${st.state}${st.detail ? `: ${st.detail}` : ''}). Load it in Settings, or run bun scripts/open-model.mjs get.` };
+    return { notReady: `Your AI is not ready yet (${st.state}${st.detail ? `: ${st.detail}` : ''}). Load it in Settings, or run node scripts/open-model.mjs get.` };
   }
   const think = SPEEDS[speed].think;
   return async (turns, opts) => {

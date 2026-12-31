@@ -27,35 +27,33 @@ async function garden(o) {
   return s;
 }
 
-for (const bunSqlite of process.versions.bun ? [false, true] : [false]) {
-  test(`tables, rows, search and undo${bunSqlite ? ' (bun:sqlite)' : ''}`, async () => {
-    const s = await garden({ bunSqlite });
-    const [t] = await s.tables('garden');
-    assert.deepEqual([t.name, t.rows, t.editable, t.columns.map((c) => c.name)], ['plants', 3, true, ['id', 'name', 'height', 'my "note"']]);
-    const find = async (search) => (await s.rows('garden', 'plants', { search })).rows.map((r) => r.values[1]);
-    assert.deepEqual(await find('tom'), ['Tomato']);
-    assert.deepEqual(await find("fern 12"), ["Bob's fern"], 'every word, in any column');
-    assert.deepEqual(await find('0%'), ["Bob's fern"], '% and _ are plain characters');
-    assert.deepEqual((await s.rows('garden', 'plants', { sort: 'height', desc: true, limit: 1 })).rows[0].values[1], 'Tomato');
+test('tables, rows, search and undo', async () => {
+  const s = await garden();
+  const [t] = await s.tables('garden');
+  assert.deepEqual([t.name, t.rows, t.editable, t.columns.map((c) => c.name)], ['plants', 3, true, ['id', 'name', 'height', 'my "note"']]);
+  const find = async (search) => (await s.rows('garden', 'plants', { search })).rows.map((r) => r.values[1]);
+  assert.deepEqual(await find('tom'), ['Tomato']);
+  assert.deepEqual(await find("fern 12"), ["Bob's fern"], 'every word, in any column');
+  assert.deepEqual(await find('0%'), ["Bob's fern"], '% and _ are plain characters');
+  assert.deepEqual((await s.rows('garden', 'plants', { sort: 'height', desc: true, limit: 1 })).rows[0].values[1], 'Tomato');
 
-    await s.update('garden', 'plants', 1, { height: null });
-    assert.equal(await s.deleteRows('garden', 'plants', [2, 3]), 2);
-    assert.deepEqual(await values(s, 'select id, height from plants'), [[1, null]]);
-    await s.undo('garden');
-    assert.equal((await values(s, 'select * from plants')).length, 3);
-    await s.undo('garden');
-    assert.deepEqual(await values(s, 'select height from plants where id = 1'), [[40]]);
-    await s.redo('garden');
-    assert.deepEqual(await values(s, 'select height from plants where id = 1'), [[null]]);
+  await s.update('garden', 'plants', 1, { height: null });
+  assert.equal(await s.deleteRows('garden', 'plants', [2, 3]), 2);
+  assert.deepEqual(await values(s, 'select id, height from plants'), [[1, null]]);
+  await s.undo('garden');
+  assert.equal((await values(s, 'select * from plants')).length, 3);
+  await s.undo('garden');
+  assert.deepEqual(await values(s, 'select height from plants where id = 1'), [[40]]);
+  await s.redo('garden');
+  assert.deepEqual(await values(s, 'select height from plants where id = 1'), [[null]]);
 
-    await s.remove('garden');
-    assert.deepEqual([s.list(), s.deleted()], [[], ['garden']]);
-    await s.undo('garden');
-    assert.equal((await values(s, 'select * from plants')).length, 3);
-    await assert.rejects(s.update('garden', 'plants', 99, { name: 'x' }), /not there any more/);
-    await assert.rejects(s.insert('garden', 'plants', [{ colour: 'red' }]), /no column called colour.*It has: id, name/);
-  });
-}
+  await s.remove('garden');
+  assert.deepEqual([s.list(), s.deleted()], [[], ['garden']]);
+  await s.undo('garden');
+  assert.equal((await values(s, 'select * from plants')).length, 3);
+  await assert.rejects(s.update('garden', 'plants', 99, { name: 'x' }), /not there any more/);
+  await assert.rejects(s.insert('garden', 'plants', [{ colour: 'red' }]), /no column called colour.*It has: id, name/);
+});
 
 test('numbers too big for JavaScript, bytes and repeated names come back readable', async () => {
   const s = await garden();

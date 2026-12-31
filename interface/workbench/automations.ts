@@ -19,15 +19,16 @@
  *   - The kill switch stops the running ones and keeps the rest from starting. NEUROCLAW_AUTOMATIONS=0 turns all off.
  *   - One that starts over 100 times in a minute (it sets itself off) is turned off.
  *
- * Runs in Bun, or in Node where Bun is missing. No packages are ever fetched. Node built-ins and this repository's own
+ * Runs in Node, which this app runs in too; the TypeScript is made plain JavaScript first (plain-javascript.ts). No packages are ever fetched. Node built-ins and this repository's own
  * modules only.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
+import { CodeMistake, plainJavaScript } from '../../models && skills/core/plain-javascript.js';
 import { AUTOMATION_FILE, AUTOMATION_MAX, AUTOMATION_NAME } from '../../models && skills/core/store-automation.js';
 import { StoreInstallError, type KindInstaller } from '../../models && skills/core/store-install.js';
 import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
@@ -189,7 +190,7 @@ const end = (m) => process.stdout.write(line(m), () => process.exit(0));
 const s = await start;
 try {
   process.chdir(homedir());
-  const m = await import('./automation.ts');
+  const m = await import('./automation.mjs');
   if (typeof m.default !== 'function') throw new Error('It has no "export default async function (event, nc) { ... }".');
   if (s.describe) end({ end: true, value: { when: m.when, minutes: m.minutes, description: m.description } });
   else {
@@ -208,45 +209,13 @@ try {
 
 // ── what runs it ──
 
-export interface Runtime { bin: string; args: string[]; name: 'bun' | 'node' }
-let bunBin: string | null | undefined;
-function findBun(): string | null {
-  if (bunBin !== undefined) return bunBin;
-  if (process.versions.bun) return (bunBin = process.execPath);
-  const places = ['bun', path.join(process.env.BUN_INSTALL || path.join(os.homedir(), '.bun'), 'bin', 'bun')];
-  return (bunBin = places.find(p => spawnSync(p, ['--version'], { stdio: 'ignore', windowsHide: true }).status === 0) ?? null);
-}
-let nodeRt: Runtime | null | undefined;
-/** A Node that reads TypeScript by itself (22.7 and newer), or null. */
-function findNode(): Runtime | null {
-  if (nodeRt !== undefined) return nodeRt;
-  const args = ['--experimental-transform-types', '--disable-warning=ExperimentalWarning'];
-  const bins = [process.versions.bun ? '' : process.execPath, 'node'].filter(Boolean);
-  const bin = bins.find(b => spawnSync(b, [...args, '-e', '0'], { stdio: 'ignore', windowsHide: true }).status === 0);
-  return (nodeRt = bin ? { bin, args, name: 'node' } : null);
-}
-/** Bun first (this app's runtime), with fetching packages switched off; Node when there is no Bun. */
-export function runtimeFor(prefer?: 'bun' | 'node'): Runtime | null {
-  const bun = prefer === 'node' ? null : findBun();
-  return bun ? { bin: bun, args: ['--no-install'], name: 'bun' } : prefer === 'bun' ? null : findNode();
-}
+/** The Node this app runs in. A test may pass another. */
+export interface Runtime { bin: string; args: string[] }
+export const thisNode = (): Runtime => ({ bin: process.execPath, args: [] });
 
-/**
- * Does it read as TypeScript? Null when it does (or when there is no Node to ask: turning it on finds out then).
- * Only Node's --check is used, because it reads the file without running any of it.
- */
+/** Does it read as TypeScript? Null when it does. None of it is run. */
 export function syntaxProblem(code: string): string | null {
-  const node = findNode();
-  if (!node) return null;
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'nc-automation-'));
-  try {
-    writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    const file = path.join(dir, 'automation.ts');
-    writeFileSync(file, code);
-    const r = spawnSync(node.bin, [...node.args, '--check', file], { encoding: 'utf8', timeout: 15_000, env: plainEnv() });
-    if (r.status === 0 || r.error) return null;
-    return String(r.stderr).split('\n').filter(l => l.trim() && !/^\s+at |^Node\.js/.test(l)).map(l => l.replace(file, 'line').replace('file://', '')).slice(0, 5).join('\n') || 'It does not read as TypeScript.';
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  try { plainJavaScript(code); return null; } catch (e) { return e instanceof CodeMistake && e.line ? `line ${e.line}: ${e.message}` : (e as Error).message; }
 }
 
 function plainEnv(): NodeJS.ProcessEnv {
@@ -273,7 +242,7 @@ export interface AutomationsOptions {
   doors: AutomationDoors;
   dataDir?: string;
   autonomy?: () => AutonomyDeps;
-  runtime?: () => Runtime | null;
+  runtime?: () => Runtime;
   env?: NodeJS.ProcessEnv;
   /** Tests: how long one minute of the time limit is. */
   minuteMs?: number;
@@ -451,15 +420,16 @@ export class Automations {
   /** Start its process with this exact text and wait for the end. No event: only read what it says about itself. */
   private launch(name: string, code: string, event: AutomationEvent | null, minutes: number): Promise<Ended> {
     const t0 = Date.now();
-    const rt = (this.o.runtime ?? runtimeFor)();
-    if (!rt) return Promise.resolve({ error: 'Bun was not found on this computer, and automations run in it.', output: '', ms: 0 });
+    const rt = (this.o.runtime ?? thisNode)();
+    let js: string;
+    try { js = plainJavaScript(code); } catch { return Promise.resolve({ error: `It does not read as TypeScript: ${syntaxProblem(code)}`, output: '', ms: 0 }); }
     const parent = path.join(this.dir, 'running');
     let dir: string;
     try {
       mkdirSync(parent, { recursive: true });
       dir = mkdtempSync(path.join(parent, `${name}-`));
       writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-      writeFileSync(path.join(dir, 'automation.ts'), code);
+      writeFileSync(path.join(dir, 'automation.mjs'), js);
       writeFileSync(path.join(dir, 'runner.mjs'), RUNNER);
     } catch (e) { return Promise.resolve({ error: `It could not be started: ${(e as Error).message}`, output: '', ms: 0 }); }
 

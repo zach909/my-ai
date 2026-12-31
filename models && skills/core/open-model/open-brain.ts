@@ -15,7 +15,7 @@
  * (gguf.ts, text-weights.ts, tokenizer.ts, kernel.ts, pool.ts, model.ts).
  * Nothing is installed; no model runner is used.
  *
- * Getting the weights: the first time chat needs them (or `bun scripts/open-model.mjs fetch`),
+ * Getting the weights: the first time chat needs them (or `node scripts/open-model.mjs fetch`),
  * the model file is downloaded from Hugging Face over HTTPS with the runtime's
  * own fetch(), converted into text files (text-weights.ts) under
  * ~/.neuroclaw/open-models/<id>/, and the download is deleted. Nothing goes in
@@ -131,7 +131,7 @@ export function modelsRoot(): string {
   return modelStore() === "ram" ? ramRoot() : diskRoot();
 }
 
-/** Kimi K3.1 Pro, written by `bun scripts/open-model.mjs kimi` (kimi-convert.ts). */
+/** Kimi K3.1 Pro, written by `node scripts/open-model.mjs kimi` (kimi-convert.ts). */
 export const KIMI_ID = "kimi-k3.1-pro";
 /**
  * True once model.ts runs Kimi K3.1's own layers (KDA, MLA, latent experts).
@@ -141,7 +141,7 @@ export const KIMI_RUNS = false;
 
 /**
  * The small Kimi (Moonlight 16B-A3B, Moonshot AI, MIT): got with
- * `bun scripts/open-model.mjs get` from this repo's GitHub release
+ * `node scripts/open-model.mjs get` from this repo's GitHub release
  * (kimi-get.ts) and run by kimi-model.ts. Once it is here it is the AI.
  */
 export const SMALL_KIMI = "moonlight-16b";
@@ -491,23 +491,23 @@ export class OpenBrain {
       try {
         if (choice.id === KIMI_BEST) {
           const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
-          if (!allow) throw new Error("Kimi is not here yet (run: bun scripts/open-model.mjs get)");
+          if (!allow) throw new Error("Kimi is not here yet (run: node scripts/open-model.mjs get)");
           this.status = { state: "downloading", model: choice.id, detail: "getting Kimi from GitHub" };
           const { getBestKimi } = await import("./kimi-get.js");
           const got = await getBestKimi(modelsRoot(), { ramRoot: modelStore() === "auto" ? ramRoot() : undefined, log: (s) => { this.status.detail = s; log(s); } });
           this.choice = choice = { id: got.model, dir: got.dir, entry: null };
         } else if (choice.id === SMALL_KIMI && !smallKimiReady()) {
           const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
-          if (!allow) throw new Error("the small Kimi is not here yet (run: bun scripts/open-model.mjs get)");
+          if (!allow) throw new Error("the small Kimi is not here yet (run: node scripts/open-model.mjs get)");
           this.status = { state: "downloading", model: choice.id, detail: "getting the small Kimi from GitHub" };
           const { getSmallKimi } = await import("./kimi-get.js");
           await getSmallKimi({ out: choice.dir, log: (s) => { this.status.detail = s; log(s); } });
         } else if (choice.id === KIMI_LINEAR && !kimiLinearReady()) {
-          throw new Error("Kimi Linear is not here yet (run: bun scripts/open-model.mjs get)");
+          throw new Error("Kimi Linear is not here yet (run: node scripts/open-model.mjs get)");
         } else if (!isModelFolder(choice.dir) && choice.id !== SMALL_KIMI && choice.id !== KIMI_LINEAR) {
           if (!choice.entry) throw new Error(`${choice.dir} is not a model folder`);
           const allow = opts.allowDownload ?? process.env.NEUROCLAW_OPEN_MODEL_DOWNLOAD !== "0";
-          if (!allow) throw new Error(`weights not downloaded yet (run: bun scripts/open-model.mjs fetch ${choice.id})`);
+          if (!allow) throw new Error(`weights not downloaded yet (run: node scripts/open-model.mjs fetch ${choice.id})`);
           const gguf = path.join(modelsRoot(), `${choice.id}.gguf`);
           if (!existsSync(gguf)) {
             this.status = { state: "downloading", model: choice.id, detail: `downloading ${choice.entry.title} (${Math.round(choice.entry.bytes / 1e6)} MB)`, progress: 0 };

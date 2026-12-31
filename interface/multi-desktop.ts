@@ -10,6 +10,7 @@
  * do not duplicate it elsewhere.
  */
 
+import { bannedProgram } from '../models && skills/core/banned-programs.js';
 import { execSync, spawn, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { pickWorkspaces, type WorkspaceBackend, type WorkspaceKind } from '../models && skills/core/desktop/workspaces.js';
@@ -406,7 +407,7 @@ export class MultiDesktopManager {
    * disturbing whichever desktop is currently focused.
    */
   launchOnDesktop(command: string, desktopId: string = 'ai'): void {
-    if (isBlockedCommand(command)) return;
+    if (isBlockedCommand(command) || bannedProgram(command)) return;
     if (typeof desktopId !== 'string' || !/^[a-zA-Z0-9_]+$/.test(desktopId)) {
       throw new Error('Security Error: Invalid desktopId.');
     }
