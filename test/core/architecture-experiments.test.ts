@@ -221,9 +221,18 @@ describe('Architecture experiments', () => {
     const qa = qOf(r, A), qb = qOf(r, B);
     return { aRight: qa[0] > qa[1], bRight: qb[1] > qb[0] };
   }
-  const tally = async (overlap: number, replay: boolean, runs = 12) => {
+  // The trainer draws its start and its replays from Math.random, so 12 fresh runs missed the 0.9 line by chance about
+  // once in 40 test runs. Each run now has a seed of its own (same result every time), and there are more of them.
+  const tally = async (overlap: number, replay: boolean, runs = 60) => {
     let a = 0, b = 0;
-    for (let i = 0; i < runs; i++) { const res = await learnTwoTasks(overlap, replay); if (res.aRight) a++; if (res.bRight) b++; }
+    const random = Math.random;
+    try {
+      for (let i = 0; i < runs; i++) {
+        let s = (i + 1) * 2654435761 >>> 0;
+        Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+        const res = await learnTwoTasks(overlap, replay); if (res.aRight) a++; if (res.bRight) b++;
+      }
+    } finally { Math.random = random; }
     return { a: a / runs, b: b / runs };
   };
 
