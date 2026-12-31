@@ -1090,6 +1090,7 @@ function addBrainPlugins(chain, llm) {
                     const run = await runMeshCode(new ZipLoopInterface(engine, zipLoopIdsFor(engine)), meshCode(zipFiles), {
                         maxBytes: GENERATE_MAX_TICKS,
                         commands: llm.meshCommands(),
+                        ...(typeof s.options.onText === "function" ? { onText: s.options.onText } : {}),
                         ...deadlineFor(s.options.deadlineMs, t0),
                     });
                     llm.lastZipLoopOutput = callsAsTree(run.calls);

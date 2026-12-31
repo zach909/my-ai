@@ -49,6 +49,14 @@ test('skills taught on a model\'s state wake for what they were taught, stay shu
   skills.layer = 9;
   const back = F.FeatureSkills.fromText(skills.toText('test'));
   assert.equal(back.layer, 9);
+  // Which way it read the requests stays with it: as command code, or as plain turns in a file from before.
+  assert.equal(back.code, false);
+  skills.code = true;
+  assert.equal(F.FeatureSkills.fromText(skills.toText()).code, true);
+  assert.equal(F.FeatureSkills.fromText(skills.toText().replace('reads commands\n', '')).code, false);
+  const read = [], model = { chatIds: (t) => { read.push(t.at(-1).content); return [1, 2]; }, hiddenStates: () => [new Float32Array(2), new Float32Array(2)] };
+  F.requestFeatures(model, 'hi', 0, true);
+  assert.equal(read[0], 'hear(`hi`)');
   assert.deepEqual(F.scoreFeatureSkills(back, lab(heldOut)).found, r.found);
   // connections are learned between skills that come together
   const i = back.names.indexOf('make-skin'), j = back.names.indexOf('make-picture');

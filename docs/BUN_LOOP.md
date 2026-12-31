@@ -111,6 +111,28 @@ much worse, because the model learned to read and write longer pieces.
 
 Command code is on by default. Single bytes are off.
 
+Kimi's small jobs, plain against command code, on the same model (2026-12-30):
+
+| Job | Plain | Command code |
+| --- | --- | --- |
+| Which tools a request needs, 84 requests it was not taught on | 57 exactly right | 61 exactly right |
+| Memory: the right note first, 20 questions about 10 notes | 9 | 12 |
+| Memory: opened for nothing, 12 ordinary messages | 2 | 2 |
+| Memory: usable questions Kimi wrote for the notes, of 30 | 9 | 20 |
+
+So both are in command code now. The samples are small: this shows that it is not worse, not how much better it is. A memory or
+feature skills taught before keep their own way of reading, which is in their file (`reads`).
+
+## Live, and heard at once
+
+Owner, 2026-12-31: "Add live stream. And no block for sending messages".
+
+- **Live.** The words of a `say` are shown while they are written, in the chat and in the popup (`GET /api/chat/live`). When
+  the agent's tools are on, the words come when the last step is done, as before.
+- **Heard at once.** What you send while Kimi writes ends that reply where it is, and Kimi goes on with your new message, the
+  half reply and your earlier message in front of it (`POST /api/chat/hear`). While the AI does something that must not be cut
+  off (a tool, a job in a file, several agents), or your own network answers, the message is read right after.
+
 ## The mesh talks in command code too
 
 Owner, 2026-12-30: "All communications must come in or out from the bun code loop. No other ways. No tokenizer." The mesh
@@ -165,8 +187,8 @@ worse for it. Kimi's sums run in a thread of their own in the same program, beca
 
 | what | why it is still there |
 | --- | --- |
-| Kimi's yes/no neurons (research, feature skills, memory topics) | taught on plain turns; they write no words |
-| questions Kimi writes itself while a memory or a net skill is taught | plain text, never shown to anyone |
+| Kimi's research neuron, and memories and feature skills written before December 31, 2026 | taught on plain turns; they write no words |
+| questions Kimi writes itself while a net skill is taught | plain text, never shown to anyone |
 | numbers from the repo's other AIs that are connected to Kimi | numbers, not words |
 | the vector the mesh gets next to the bytes | numbers made from the letters; without them its learning has nothing to compare |
 | Prompt Memory's comparison | what goes in is command code; what comes out is compared bit by bit, also when it is no command, and never shown |

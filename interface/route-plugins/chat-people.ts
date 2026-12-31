@@ -3,7 +3,7 @@ import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { openBrain, cleanAppLines, personTimeLeft } from '../../models && skills/core/open-model/open-brain.js';
 import { parseTimeLimit } from '../../models && skills/core/open-model/pace.js';
-import { beginTurn, isTurnId, stopTurn } from '../../models && skills/core/chat-stop.js';
+import { beginTurn, hearNow, isTurnId, stopTurn, watchTurn } from '../../models && skills/core/chat-stop.js';
 import { cleanLines, cleanPeople, goReply, goTurns, type ChatPerson } from '../../models && skills/core/people-chat.js';
 import { sharedRunClock } from '../../models && skills/core/run-clock.js';
 import { dataDir } from '../../models && skills/core/user-context.js';
@@ -87,6 +87,45 @@ export const chatPeopleRoutes: ServerPlugin = {
         const body = await server.parseBody(req, 4096).catch(() => null) as { turn?: unknown } | null;
         if (!isTurnId(body?.turn)) { server.sendJson(res, { error: 'Say which turn to stop.' }, 400); return true; }
         server.sendJson(res, { stopped: stopTurn(body.turn) });
+        return true;
+      },
+    },
+    // POST /api/chat/hear { turn } -> { heard }: the person wrote again. A reply that is only words ends here, so the new
+    // message is read at once; { heard: false } means the AI is doing something that is not cut off, and it is read after that.
+    {
+      match: (pathname, method) => pathname === '/api/chat/hear' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        const body = await server.parseBody(req, 4096).catch(() => null) as { turn?: unknown } | null;
+        if (!isTurnId(body?.turn)) { server.sendJson(res, { error: 'Say which turn.' }, 400); return true; }
+        server.sendJson(res, { heard: hearNow(body.turn) });
+        return true;
+      },
+    },
+    // GET /api/chat/live?turn=ID: the words of a reply while they are written, as events { text } with all of it so far, then
+    // { over: true }. The id is the page's own random one, so only who asked can watch. The reply itself still comes from
+    // the request that asked for it.
+    {
+      match: (pathname, method) => pathname === '/api/chat/live' && method === 'GET',
+      handle: async ({ server, req, res, url }) => {
+        const id = url.searchParams.get('turn');
+        if (!isTurnId(id)) { server.sendJson(res, { error: 'Say which turn.' }, 400); return true; }
+        let latest = '', sent = '', timer: ReturnType<typeof setTimeout> | null = null, last = 0;
+        const write = (e: unknown) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`); } catch { /* the page went away */ } };
+        // At most ten times a second, however fast the words come.
+        const flush = () => { timer = null; last = Date.now(); const text = cleanAppLines(latest); if (text !== sent) { sent = text; write({ text }); } };
+        let off: (() => void) | null = null;
+        const done = () => { if (timer) clearTimeout(timer); clearInterval(ping); off?.(); off = null; };
+        const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* closed */ } }, 15_000);
+        off = watchTurn(id, (text, over) => {
+          latest = text;
+          if (over) { if (timer) clearTimeout(timer); flush(); write({ over: true }); done(); res.end(); return; }
+          timer ??= setTimeout(flush, Math.max(0, last + 100 - Date.now()));
+        });
+        if (!off) { done(); server.sendJson(res, { error: 'Too many replies are being watched.' }, 503); return true; }
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+        res.write('retry: 2000\n\n');
+        req.on('close', done);
+        res.on('error', done);
         return true;
       },
     },

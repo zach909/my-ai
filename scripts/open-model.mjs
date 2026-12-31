@@ -444,14 +444,15 @@ if (cmd === 'status') {
   const { train, heldOut } = F.splitExamples([...F.featureExamples(), ...F.madeToolExamples(made)]);
   const cache = cacheFile && existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
   const layer = F.featureLayer(model);
-  if (cache.__layer !== undefined && cache.__layer !== layer) { log(`the cache was read at layer ${cache.__layer}; starting again`); for (const k of Object.keys(cache)) delete cache[k]; }
-  cache.__layer = layer;
+  // Requests are read as command code, the way the chat is (docs/BUN_LOOP.md): 61 of 84 right on Moonlight, 57 as plain turns.
+  if (cache.__layer !== undefined && (cache.__layer !== layer || cache.__reads !== 'commands')) { log('the cache was read in another way; starting again'); for (const k of Object.keys(cache)) delete cache[k]; }
+  cache.__layer = layer; cache.__reads = 'commands';
   log(`reading each request at layer ${layer || 'final'}${model.layerCount ? ` of ${model.layerCount}` : ''}`);
   const t0 = Date.now();
   let done = 0;
   const kimiFeatures = (e) => {
     if (!cache[e.text]) {
-      cache[e.text] = Array.from(F.requestFeatures(model, e.text, layer));
+      cache[e.text] = Array.from(F.requestFeatures(model, e.text, layer, true));
       done++;
       if (done % 20 === 0) { log(`read ${done} requests (${((Date.now() - t0) / 1000 / done).toFixed(1)} s each)`); if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache)); }
     }
@@ -461,7 +462,7 @@ if (cmd === 'status') {
   if (cacheFile) writeFileSync(cacheFile, JSON.stringify(cache));
   log(`read ${train.length + heldOut.length} requests in ${((Date.now() - t0) / 60000).toFixed(1)} min`);
   const k = F.teachFeatureSkills(defs, kTrain, { log, examplesFrom: kTrain[0].f.length / 2 });
-  k.skills.layer = layer;
+  k.skills.layer = layer; k.skills.code = true;
   const byte = (e) => ({ f: F.byteFeatures(e.text), skills: e.skills, text: e.text });
   const b = F.teachFeatureSkills(defs, train.map(byte), { examplesFrom: 0 });
   const kr = F.scoreFeatureSkills(k.skills, kHeld), br = F.scoreFeatureSkills(b.skills, heldOut.map(byte));

@@ -8,12 +8,32 @@
  * Off by default because those neurons were taught on plain turns and nobody measured how they do on command code.
  */
 import type { ChatTurn } from "./chat-format.js";
-import { SAY, commandTurns, readProgram, type Gated } from "./command-io.js";
+import { onlyBunLoop } from "../runtime.js";
+import { CommandGate, SAY, commandTurns, readProgram, type Gated } from "./command-io.js";
 
 /** The two doors of a model that has a chat format of its own (kimi-model.ts). */
 export interface TwoDoors {
   chatIds(turns: ChatTurn[], bytes?: boolean): number[];
   generate(prompt: number[], o?: { gated?: Gated; maxTokens?: number }): { text: string };
+}
+
+/**
+ * The same model with a small job's turns read, and its answer written, as command code, while everyone else who holds it is not
+ * touched. The memory uses it (memory-skill.ts): on the real Moonlight 16B that was no worse (docs/BUN_LOOP.md).
+ */
+export function inCode<M extends TwoDoors>(model: M): M {
+  if (onlyBunLoop()) return model; // onlyCode() did it to the model itself
+  return new Proxy(model, {
+    get(t, p) {
+      if (p === "chatIds") return (turns: ChatTurn[]) => t.chatIds(commandTurns(turns));
+      if (p === "generate") return (prompt: number[], o: Parameters<TwoDoors["generate"]>[1] = {}) => {
+        const r = t.generate(prompt, { ...o, gated: { gate: new CommandGate([SAY]) } as Gated });
+        return { ...r, text: readProgram(r.text).text };
+      };
+      const v = Reflect.get(t, p, t) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
 }
 
 /** Turns that commandTurns() made already: written once, never a command inside a command. */
