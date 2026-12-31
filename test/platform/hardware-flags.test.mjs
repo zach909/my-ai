@@ -27,6 +27,15 @@ test('one line sets all of them; more threads than the computer has are cut to w
   assert.equal(parseHardware('cpu=99', 64).flags.cpu, 16);
 });
 
+test('"amd" is the AMD processor and graphics in one; a later part wins; it is never chosen by itself', () => {
+  assert.deepEqual(parseHardware('amd', 12), { flags: { cpu: null, gpu: 'amd' }, problems: [] });
+  assert.deepEqual(parseHardware('AMD,cpu=6', 12).flags, { cpu: 6, gpu: 'amd' });
+  assert.deepEqual(parseHardware('amd,gpu=off', 12).flags, { cpu: null, gpu: 'off' });
+  assert.equal(parseHardware('npu=amd,amd=1', 12).problems.length, 2);
+  assert.deepEqual(readHardware({ NEUROCLAW_HARDWARE: 'amd' }, { cpu: '4', gpu: 'off' }, 12).flags, { ...AUTO, gpu: 'amd' });
+  assert.equal(readHardware({}, { gpu: 'amd' }, 12).flags.gpu, 'amd', 'from Settings');
+});
+
 test('a part that makes no sense is named and left out, and the rest still counts', () => {
   const r = parseHardware('cpu=0,gpu=on,xpu=1,ram,native=off', 12);
   assert.deepEqual(r.flags, { native: false });
@@ -68,7 +77,11 @@ test('graphics cards are read from Linux\'s own files; a virtual screen is not a
     writeFileSync(path.join(dir, 'card1', 'device', 'device'), '0x15e7\n');
     writeFileSync(path.join(dir, 'card1', 'device', 'uevent'), 'DRIVER=amdgpu\nPCI_CLASS=30000\n');
     writeFileSync(path.join(dir, 'card1', 'device', 'mem_info_vram_total'), String(512 * 2 ** 20));
-    assert.deepEqual(findGpus(dir), [{ name: 'AMD graphics (0x15e7)', driver: 'amdgpu', vramMB: 512 }]);
+    assert.deepEqual(findGpus(dir), [{ name: 'AMD graphics (0x15e7)', driver: 'amdgpu', vramMB: 512, builtIn: null }]);
+    for (const [format, builtIn] of [[1, false], [2, true], [3, true]]) {
+      writeFileSync(path.join(dir, 'card1', 'device', 'gpu_metrics'), Buffer.from([128, 0, format, 2]));
+      assert.equal(findGpus(dir)[0].builtIn, builtIn);
+    }
     assert.deepEqual(findGpus(path.join(dir, 'missing')), []);
   } finally { removeDir(dir); }
 });
@@ -143,6 +156,39 @@ test('the Python quantizer leaves the GPU out when told, from the flag or from S
   } finally { removeDir(dir); }
 });
 
+test('the Python quantizer plans for an AMD card only when told: its own memory, or normal memory when built in', () => {
+  const dir = tempDir('nc-hwamd-');
+  try {
+    const card = (n, format, totalMB, usedMB, vendor = '0x1002') => {
+      const d = path.join(dir, 'drm', `card${n}`, 'device');
+      mkdirSync(d, { recursive: true });
+      const files = { vendor: `${vendor}\n`, device: `0x000${n}\n`, mem_info_vram_total: String(totalMB * 2 ** 20), mem_info_vram_used: String(usedMB * 2 ** 20), gpu_metrics: Buffer.from([128, 0, format, 1]) };
+      for (const [k, v] of Object.entries(files)) writeFileSync(path.join(d, k), v);
+    };
+    writeFileSync(path.join(dir, 'nvidia-smi'), '#!/bin/sh\necho "Card A, 4000"\n', { mode: 0o755 });
+    const run = (hardware) => {
+      const code = `import importlib.util as u, sys
+s = u.spec_from_file_location("hw", "quantize/hardware.py"); m = u.module_from_spec(s); sys.modules["hw"] = m; s.loader.exec_module(m)
+real = m._amd; m._amd = lambda: real(${JSON.stringify(path.join(dir, 'drm'))})
+h = m.detect_hardware(); print(h.gpu_name, h.gpu_vram_mb, h.usable_mb() == int(h.ram_available_mb * 0.6))`;
+      const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, CORONA_DATA_DIR: dir, NEUROCLAW_HARDWARE: hardware };
+      for (const k of ['NEUROCLAW_SETTINGS_FILE', 'NEUROCLAW_MEM_MB', 'NEUROCLAW_GPU_VRAM_MB']) delete env[k];
+      const r = spawnSync('python3', ['-c', code], { cwd: ROOT, env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    assert.equal(run('amd'), 'None 0 True', 'no AMD card');
+    card(0, 1, 24000, 0, '0x10de');
+    card(1, 2, 512, 100);
+    assert.equal(run('amd'), 'AMD graphics (0x0001) 0 True', 'built in: normal memory');
+    card(2, 1, 16000, 1000);
+    assert.equal(run('amd'), 'AMD graphics (0x0002) 15000 False', 'the separate card, its free memory');
+    assert.equal(run('cpu=2,gpu=amd'), 'AMD graphics (0x0002) 15000 False');
+    assert.equal(run('amd,gpu=off'), 'None 0 True');
+    assert.equal(run(''), 'Card A 4000 False', 'nothing set: AMD is not looked at');
+  } finally { removeDir(dir); }
+});
+
 test('over HTTP: the switches save, and the report says what set them and that there is no GPU code', async () => {
   const dataDir = tempDir('nc-hwweb-');
   const srv = await startServer({ dataDir });
@@ -156,5 +202,9 @@ test('over HTTP: the switches save, and the report says what set them and that t
     assert.equal(r.from.ram, 'automatic');
     assert.match(r.note, /no GPU, NPU or TPU code/);
     assert.equal((await api(srv.url, '/api/app-settings', { method: 'POST', body: { hardware: { cpu: '7000' } } })).status, 400);
+    assert.equal((await api(srv.url, '/api/app-settings', { method: 'POST', body: { hardware: { gpu: 'amd' } } })).status, 200);
+    const amd = (await api(srv.url, '/api/hardware')).json;
+    assert.equal(amd.flags.gpu, 'amd');
+    assert.match(amd.note, /gpu=amd is set/);
   } finally { await srv.stop(); removeDir(dataDir); }
 });
