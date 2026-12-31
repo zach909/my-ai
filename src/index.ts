@@ -25,6 +25,7 @@ import { DoorwayLock } from "../models && skills/core/doorway-lock.js";
 /** Where something the mesh learns from came from. "web" is always refused -- see learnFrom(). */
 export type LearnSource = "user" | "response" | "correction" | "skill" | "file" | "tool" | "web";
 import { ZipLoopInterface, zipLoopIdsFor, type NetworkStateSnapshot } from "../models && skills/core/onebrain.js";
+import { attachWritingNeurons, meshDoor, writingNeuronsOn } from "../models && skills/core/writing-neurons.js";
 import { packZip } from "../models && skills/core/zip-halt.js";
 import { EmpathyEngine } from "../models && skills/core/empathy.js";
 import { HiveMind, SharedBlackboard, type HiveAgent } from "../models && skills/core/hive-mind.js";
@@ -570,11 +571,16 @@ export class NeuroclawSystem {
    * NEUROCLAW_TOOL_NEURONS=0 leaves them out. With NEUROCLAW_RUNTIME_COMMANDS=on
    * the 13 runtime commands add 39 more (one out and two in for each). With
    * NEUROCLAW_COMMAND_LOOPS=on every document command and every built-in agent
-   * command has one too (30 with the pair their results come back on).
+   * command has one too (30 with the pair their results come back on). With
+   * NEUROCLAW_WRITING_NEURONS=on every letter, sign and command there is to
+   * write has one: 261 more (core/writing-neurons.ts).
    */
   attachToolNeurons(): void {
     if (this.toolNeurons || process.env.NEUROCLAW_TOOL_NEURONS === "0") return;
     try {
+      // Before the tools, which then need no 0 and 1 of their own, and before the first message, so the mesh does not grow in
+      // the middle of one. No room: meshDoor says so and keeps the 0 and 1.
+      if (writingNeuronsOn()) attachWritingNeurons(this.pipeline.ensureBrain());
       const layer = new ToolNeuronLayer(this.pipeline.ensureBrain(), {
         lock: this.promptFeed.lock(),
         access: sharedAccessManager(),
@@ -596,6 +602,7 @@ export class NeuroclawSystem {
         else this.llm.kimiPart = kimi;
       }
       this.llm.meshCommands = () => layer.commands();
+      this.llm.meshWriters = () => layer.writers();
     } catch (e) {
       console.warn("Tool neurons could not be attached:", e);
     }
@@ -1997,7 +2004,7 @@ export class NeuroclawSystem {
   zipDoorway(): ZipLoopInterface | null {
     const engine = this.pipeline.getHyperEngine();
     if (!engine || engine.getNeuronCount() <= ZIP_BIT_NEURONS) return null;
-    return new ZipLoopInterface(engine, zipLoopIdsFor(engine));
+    return meshDoor(engine, this.llm.meshWriters);
   }
 
   private hiveLearnerInstance: AgentLearner | null = null;

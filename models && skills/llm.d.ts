@@ -193,6 +193,7 @@ export declare class NeuroclawLLM {
     lastZipLoopOutput: import("./core/zip-halt.js").ZipTree | null;
     /** The commands the mesh may write besides say ("plugin.tool"). */
     meshCommands: () => string[];
+    meshWriters: () => Array<[string, number]>;
     kimiPart: import("./core/kimi-part.js").KimiPart | null;
     /** The last chat reply's agent tool run, or null when the tool harness did not answer. */
     lastToolRun: import("../interface/workbench/tool-loop.js").LoopResult | null;
