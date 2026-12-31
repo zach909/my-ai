@@ -1,11 +1,13 @@
 /** NeuroClaw builds with Bun alone: no node_modules, no npm (scripts/build-backend.mjs, scripts/build-backend-bun.mjs). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 import { findBun } from '../../scripts/find-bun.mjs';
+import { BUILDS, fromZip } from '../../scripts/release/use-bun.mjs';
 import { ROOT, removeDir, tempDir } from './helpers.mjs';
 
 const bun = findBun();
@@ -61,4 +63,38 @@ test('with neither TypeScript nor Bun the build says what to get, and does not t
     assert.equal(r.status, 1);
     assert.match(r.stderr, /Bun is needed.*https:\/\/bun\.sh/);
   } finally { removeDir(dir); }
+});
+
+const NAMES_NPM = new Set(['scripts/check-no-third-party.mjs', 'scripts/tool-call-dataset.mjs']);
+test('nothing that runs starts npm: workflows, containers, the live USB image, scripts', () => {
+  const files = execFileSync('git', ['ls-files', '-z', '.github/workflows', 'docker-compose*.yml', 'live-usb', 'scripts', 'package.json'], { cwd: ROOT, encoding: 'utf8' }).split('\0')
+    // The third-party check names npm to refuse it; the dataset has it as an example of what a person types.
+    .filter((f) => f && !f.endsWith('.md') && !NAMES_NPM.has(f) && existsSync(path.join(ROOT, f)));
+  assert.ok(files.length > 50, 'the files are looked at');
+  const found = [];
+  for (const f of files) {
+    readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((line, i) => {
+      if (/^\s*(#|\/\/|\/?\*)/.test(line)) return; // a comment
+      if (/\bnpm (ci|install|run|exec|test)\b|\bnpx |\/npm\b|^npm$|npm_config|(spawn|exec)\w*\(\s*['"]npm/.test(line)) found.push(`${f}:${i + 1} ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
+test('Bun is taken out of its release zip without an unzip program', () => {
+  // A zip as release tools write it: a folder entry, a packed file and a stored one.
+  const entry = (name, data, method) => ({ name: Buffer.from(name), packed: method ? deflateRawSync(data) : data, method });
+  const entries = [entry('bun-x/', Buffer.alloc(0), 0), entry('bun-x/notes', Buffer.from('no'), 0), entry('bun-x/bun', Buffer.from('the program'.repeat(50)), 8)];
+  const local = [], central = []; let at = 0;
+  for (const e of entries) {
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(e.name.length, 26); h.writeUInt16LE(4, 28);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(e.method, 10); c.writeUInt32LE(e.packed.length, 20); c.writeUInt16LE(e.name.length, 28); c.writeUInt32LE(at, 42);
+    local.push(h, e.name, Buffer.alloc(4), e.packed); central.push(c, e.name); at += 34 + e.name.length + e.packed.length;
+  }
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(at, 16);
+  const zip = Buffer.concat([...local, ...central, end]);
+  assert.equal(fromZip(zip, 'bun').toString(), 'the program'.repeat(50));
+  assert.equal(fromZip(zip, 'bun.exe'), null);
+  assert.equal(fromZip(Buffer.from('not a zip'), 'bun'), null);
+  for (const [platform, [, sum]] of Object.entries(BUILDS)) assert.match(sum, /^[0-9a-f]{64}$/, platform);
 });

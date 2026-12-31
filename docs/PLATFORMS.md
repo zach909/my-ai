@@ -272,7 +272,7 @@ merged or published without you.
 
 ## Tests: what ran, what did not
 
-Run them: `npm run test:platform` (builds the backend, then `node --test "test/platform/*.test.mjs"`). Node's built-in runner, no
+Run them: `bun run test:platform` (builds the backend, then `node --test "test/platform/*.test.mjs"`). Node's built-in runner, no
 packages. The browser tests drive a real Chromium over the DevTools protocol (`test/platform/browser.mjs`, about 150 lines);
 without Chrome or Chromium they are reported as skipped with the reason, and CI sets `NEUROCLAW_REQUIRE_BROWSER=1` so a
 missing browser fails there instead.
@@ -357,7 +357,7 @@ so its exact rendering logic was re-run standalone against the real `adapters.ts
    this document's tests prove the older pages; treat them as a first pass, not a finished audit.
 4. **The phone apps' on-phone brain** (`mobile/brain/bundle/neuroclaw-brain.js`) is now rebuilt by this project's own
    bundler and verified in a bare `vm.createContext({})` sandbox (init, chat, teach/ask, a full export/import round trip).
-   Rebuild it with `npm run build:phone-brain` after any engine change reachable from `mobile/brain/src/index.ts`; nothing
+   Rebuild it with `bun run build:phone-brain` after any engine change reachable from `mobile/brain/src/index.ts`; nothing
    does that automatically yet, so a forgotten rebuild is a real way for the phone app to drift from the PC.
 5. **Root/system access on Linux** (`models && skills/core/linux-privilege-broker.ts`) only has a real adapter for one
    operation: a systemd unit action via `pkexec`, gated by a user-controlled allowlist (Settings > Access). The tool

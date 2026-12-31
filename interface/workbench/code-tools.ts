@@ -366,7 +366,7 @@ export function testCommand(root: string, opts: { file?: string; name?: string }
 
   if (pkg || familyOf(opts.file ?? '') === 'js') {
     const script = pkg?.scripts?.test && !/no test specified/.test(pkg.scripts.test) ? pkg.scripts.test : '';
-    const manager = has('bun.lock') || has('bun.lockb') ? 'bun run' : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : onPath('npm') || !onPath('bun') ? 'npm' : 'bun run';
+    const manager = has('bun.lock') || has('bun.lockb') ? 'bun run' : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : onPath('bun') || !onPath('npm') ? 'bun run' : 'npm';
     if (!opts.file && !opts.name && script) return { command: `${manager} test` };
     if (!ext || familyOf(opts.file!) === 'js') {
       const body = opts.file && !isDir ? text(opts.file) : '';

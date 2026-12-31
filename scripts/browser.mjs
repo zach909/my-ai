@@ -27,7 +27,7 @@ async function api(path, body) {
   try {
     res = await fetch(`${SERVER}${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
   } catch (e) {
-    throw new Error(`No NeuroClaw server at ${SERVER} (${e.cause?.code || e.message}). Start it with npm run RSI, or set NEUROCLAW_SERVER.`);
+    throw new Error(`No NeuroClaw server at ${SERVER} (${e.cause?.code || e.message}). Start it with bun run RSI, or set NEUROCLAW_SERVER.`);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `The server answered ${res.status}.`);

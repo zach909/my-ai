@@ -33,7 +33,7 @@ After installation, you can start Neuroclaw in **3 ways**:
 
 ## Which hardware the AI uses
 
-One flag, on any run command: `npm run app -- --hardware=cpu=6,gpu=off,npu=off,tpu=off,ram=4096,native=off`. The same line in `NEUROCLAW_HARDWARE` works too, and Settings > General > Hardware has the ones that do something. Leave a part out, or write `auto`, and it stays as it was. `bun scripts/open-model.mjs hardware` shows this computer's hardware and what is set.
+One flag, on any run command: `bun run app --hardware=cpu=6,gpu=off,npu=off,tpu=off,ram=4096,native=off`. The same line in `NEUROCLAW_HARDWARE` works too, and Settings > General > Hardware has the ones that do something. Leave a part out, or write `auto`, and it stays as it was. `bun scripts/open-model.mjs hardware` shows this computer's hardware and what is set.
 
 The AI runs on the CPU. It has no GPU, NPU or TPU code yet: `gpu` only changes how the Python quantizer sizes a model, and `npu` and `tpu` change nothing today. Details: `models && skills/core/hardware-flags.ts`.
 

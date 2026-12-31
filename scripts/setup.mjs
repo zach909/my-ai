@@ -17,6 +17,7 @@
  *      get). Resumable and best-effort: the app gets it on first start if
  *      this fails. By default NeuroClaw's own network answers and nothing is
  *      downloaded.
+ * `--ci` (the workflows, the live USB image) stops after step 2: no git hooks, no Kimi.
  * Node built-ins only.
  */
 import { spawnSync } from 'node:child_process';
@@ -30,7 +31,8 @@ const NODE_MODULES = path.join(ROOT, 'node_modules');
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml'];
 const TOOLS = ['typescript', 'vitest', '@types/node'];
 // Plain folders whatever the person's own Bun settings say; see .npmrc.
-const INSTALL = ['install', '--linker', 'hoisted', '--no-save'];
+const CI = process.argv.includes('--ci');
+const INSTALL = ['install', '--linker', 'hoisted', '--no-save', ...(CI ? ['--ignore-scripts'] : [])];
 
 const say = (msg) => process.stdout.write(`[setup] ${msg}\n`);
 
@@ -77,8 +79,9 @@ if (!ok) {
   process.exit(1);
 }
 
-run(process.execPath, [path.join(ROOT, 'scripts', 'install-hooks.mjs')]);
+if (!CI) run(process.execPath, [path.join(ROOT, 'scripts', 'install-hooks.mjs')]);
 say('done: typescript, vitest and @types/node are installed.');
+if (CI) process.exit(0);
 
 if (process.env.NEUROCLAW_SKIP_KIMI === '1' || !/kimi|moonlight/i.test(process.env.NEUROCLAW_OPEN_MODEL ?? '')) {
   say('Your own network answers, so Kimi was not downloaded. To use Kimi: Settings > General > AI model, or NEUROCLAW_OPEN_MODEL=kimi-best.');

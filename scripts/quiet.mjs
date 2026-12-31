@@ -3,7 +3,7 @@
  * quiet.mjs -- `--quiet` for the run commands: start in the background, print nothing more, keep running after the
  * terminal is closed.
  *
- *   bun run app --quiet          (or: npm run app --quiet, node scripts/app.mjs --quiet)
+ *   bun run app --quiet          (or: node scripts/app.mjs --quiet)
  *   bun run app --stop           stop it again (for the app, Quit in NeuroClaw's top bar icon does the same)
  *   bun run background           what is running in the background, with its log file
  *   bun run stop                 stop everything that was started with --quiet
@@ -15,10 +15,6 @@
  * engine, the window, training workers) is in that copy's process group, so stopping it stops all of them.
  * A record in ~/.neuroclaw/background/<command>.json says what is running; a second `--quiet` start of the same
  * command while it runs only says so.
- *
- * npm takes `--quiet` and `--stop` for itself (`--quiet` is its own "loglevel warn", and an unknown `--stop` becomes
- * npm_config_stop) and does not pass them on, so they are read back from what npm leaves in the environment. A
- * loglevel of warn set in an .npmrc or NPM_CONFIG_LOGLEVEL is not taken for the flag.
  *
  * Opens no browser and no window of its own. Node built-ins only.
  */
@@ -36,22 +32,9 @@ const recordDir = (env) => path.join(dataDir(env), 'background');
 /** A command's name as a file name: "train:auto" -> "train-auto". */
 export function slug(name) { return String(name).replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'run'; }
 
-/** Does any npm config file set loglevel itself? Then a loglevel of warn is not our flag. */
-function loglevelConfigured(env, read) {
-  if (env.NPM_CONFIG_LOGLEVEL) return true;
-  const files = [env.npm_config_userconfig, env.npm_config_globalconfig, env.npm_config_local_prefix && path.join(env.npm_config_local_prefix, '.npmrc')];
-  return files.some((f) => { if (!f) return false; try { return /^\s*loglevel\s*=/m.test(read(f)); } catch { return false; } });
-}
-
-/**
- * What was asked for: { quiet, stop }. Pure apart from reading npm's config files (passed in for tests).
- * `--quiet` / `--stop` on the command line, or npm's traces of them when npm ran the command.
- */
-export function asked(argv = process.argv.slice(2), env = process.env, read = (f) => readFileSync(f, 'utf8')) {
-  const viaNpm = !!env.npm_lifecycle_event;
-  const quiet = argv.some((a) => QUIET_FLAGS.has(a)) || (viaNpm && env.npm_config_loglevel === 'warn' && !loglevelConfigured(env, read));
-  const stop = argv.includes('--stop') || (viaNpm && env.npm_config_stop === 'true');
-  return { quiet, stop };
+/** What was asked for on the command line: { quiet, stop }. */
+export function asked(argv = process.argv.slice(2)) {
+  return { quiet: argv.some((a) => QUIET_FLAGS.has(a)), stop: argv.includes('--stop') };
 }
 
 /** The arguments the background copy gets: the same, without the quiet flag. */
@@ -81,8 +64,8 @@ export function running(env = process.env) {
 
 /** How to stop `name` again, as the person would type it. */
 function stopHint(name, env) {
-  const run = /^npm\//.test(env.npm_config_user_agent ?? '') ? 'npm run' : 'bun run';
-  return env.npm_lifecycle_event ? `${run} ${env.npm_lifecycle_event} -- --stop` : `node ${path.relative(process.cwd(), process.argv[1]) || process.argv[1]} --stop`;
+  // Bun names the script it runs in npm_lifecycle_event.
+  return env.npm_lifecycle_event ? `bun run ${env.npm_lifecycle_event} --stop` : `node ${path.relative(process.cwd(), process.argv[1]) || process.argv[1]} --stop`;
 }
 
 /** Stop one background run and everything it started (its whole process group). Resolves true when it is gone. */
@@ -115,11 +98,11 @@ export async function runQuietlyIfAsked({ name, self = null, argv = process.argv
   const id = slug(name || env.npm_lifecycle_event || path.basename(process.argv[1] || 'run', '.mjs'));
   const file = path.join(recordDir(env), `${id}.json`);
   if (inBackground) {
-    // The background copy: take the record off when it ends, so `npm run background` stays true.
+    // The background copy: take the record off when it ends, so `bun run background` stays true.
     process.on('exit', () => { const r = readRecord(file); if (r && r.pid === process.pid) rmSync(file, { force: true }); });
     return { background: true };
   }
-  const want = asked(argv, env);
+  const want = asked(argv);
   if (want.stop) {
     const rec = readRecord(file);
     if (rec && alive(rec.pid)) {
@@ -160,7 +143,7 @@ export async function runQuietlyIfAsked({ name, self = null, argv = process.argv
   process.exit(0);
 }
 
-// `node scripts/quiet.mjs` (npm run background): list; `--stop-all` (npm run stop): stop them all.
+// `node scripts/quiet.mjs` (bun run background): list; `--stop-all` (bun run stop): stop them all.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const list = running();
   if (process.argv.includes('--stop-all')) {

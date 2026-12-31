@@ -4,7 +4,7 @@ services:
     working_dir: /app
     volumes:
       - ./:/app
-    # `npm run dev` (scripts/dev.mjs) builds the TS backend (tsc -> dist/) and
+    # scripts/dev.mjs builds the TS backend with Bun (-> dist/) and
     # runs it in the foreground. The backend serves the terminal page (/), the
     # dashboard (/app) and /api/* itself, on its one port, 7861. The host
     # publishes that same backend as both :7861 and :3000, so http://localhost:3000
@@ -20,7 +20,7 @@ services:
     # The host side of the port is bound to loopback only.
     # NEUROCLAW_AUTO_UPDATE=0 stops the startup git fetch/pull from touching
     # the bind-mounted working tree.
-    command: sh -c "npm install && npm run dev"
+    command: sh -c "node scripts/release/use-bun.mjs --to /usr/local/bin && node scripts/dev.mjs"
     ports:
       - "127.0.0.1:3000:7861"
       - "127.0.0.1:7861:7861"

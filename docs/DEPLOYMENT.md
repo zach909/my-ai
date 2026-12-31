@@ -27,7 +27,7 @@ If `npm install` crashes inside npm ("Cannot read properties of null (reading 'i
 docker compose -f docker-compose.dev.yml up -d
 ```
 
-A single `web` service on `node:22-slim` with the repo bind-mounted at `/app`. First boot runs `npm install`.
+A single `web` service on `node:22-slim` with the repo bind-mounted at `/app`. First boot gets Bun (`scripts/release/use-bun.mjs`, checked by its SHA-256); npm is not used.
 
 - `NEUROCLAW_AUTO_UPDATE=0` disables the startup git fetch/pull so the working tree is never touched.
 - `NEUROCLAW_SELF_UPDATE=0` (or Settings > Updates > "Update by itself") stops the desktop app updating itself from `main` (`scripts/self-update.mjs`). It only applies to a git checkout on `main`; `node scripts/self-update.mjs` checks now, `--status` says what the last check found.

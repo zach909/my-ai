@@ -306,24 +306,24 @@ describe('End-to-End Query Processing', () => {
 
 ### All Tests
 ```bash
-npm test
+bun run test
 ```
 
 ### Specific Component
 ```bash
-npm test -- mesh-engine.test.ts
-npm test -- alignment-veto.test.ts
-npm test -- integration.test.ts
+bun run test:integration mesh-engine.test.ts
+bun run test:integration alignment-veto.test.ts
+bun run test:integration integration.test.ts
 ```
 
 ### With Coverage
 ```bash
-npm test -- --coverage
+bun run test:integration --coverage
 ```
 
 ### Performance Profile
 ```bash
-npm test -- --perf
+bun run test:integration --perf
 ```
 
 ## Test Utilities
@@ -386,8 +386,8 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       - uses: actions/setup-node@v2
-      - run: npm install
-      - run: npm test -- --coverage
+      - run: bun run setup
+      - run: bun run test:integration --coverage
       - uses: codecov/codecov-action@v2
 ```
 

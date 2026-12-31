@@ -101,22 +101,20 @@ could not be. Please report back (or just fix it directly) if something
 here doesn't come up the way this document says it should; the most
 likely failure points are noted below.
 
-## Why :7861, and why the build tools stay installed
+## Why :7861, and why Bun is on the image
 
 The backend serves the whole app itself, on :7861 -- the home chat at `/`,
 Settings at `/settings`, and the API under `/api` -- using Node built-ins
 only. There is no separate frontend server (the React/Vite dashboard that used
-to be served on :3000 was removed from the project). `npm run dev` (which
+to be served on :3000 was removed from the project). `scripts/dev.mjs` (which
 `neuroclaw-dev.service` runs) rebuilds the backend and starts it on :7861 in
 the foreground, and NeuroClaw's own window (built once in the chroot hook by
 `scripts/build-window-host.mjs`) attaches to it full screen.
 
-That rebuild happens on every boot, and it needs the TypeScript compiler, so
-the image keeps the build tools named in `package.json` (`typescript`,
-`vitest`, and what they depend on) installed. There is no "prune to
-production" step. No lockfile is committed, so the build hook installs them
-with `npm install --ignore-scripts --legacy-peer-deps` (the same command CI
-runs) and not `npm ci`, which refuses to run without a lockfile.
+That rebuild happens on every boot, and Bun does it, so the build hook puts one
+fixed version of Bun in `/usr/local/bin` (`scripts/release/use-bun.mjs --to
+/usr/local/bin`, checked by its SHA-256). No packages are installed and npm is
+not used.
 
 > **Fixed in this revision:** an earlier version of these files still waited
 > for a Vite server on :3000 that no longer exists (so the kiosk would sit on
@@ -127,12 +125,12 @@ runs) and not `npm ci`, which refuses to run without a lockfile.
 
 - **Node.js version.** Debian stable's own `nodejs` package can lag behind
   what this project expects. If `config/hooks/live/
-  0100-neuroclaw-setup.hook.chroot`'s `npm install` fails during the build,
-  check `node -v` inside the chroot and consider swapping the `nodejs`/
-  `npm` entries in `config/package-lists/neuroclaw.list.chroot` for the
+  0100-neuroclaw-setup.hook.chroot` fails during the build, check `node -v`
+  inside the chroot and consider swapping the `nodejs` entry in
+  `config/package-lists/neuroclaw.list.chroot` for the
   [NodeSource](https://github.com/nodesource/distributions) repository
   instead, added as an extra `lb config` apt source.
-- **First boot on very slow hardware.** `npm run dev` runs a `tsc` build
+- **First boot on very slow hardware.** `scripts/dev.mjs` builds the backend
   on every boot (nothing under
   `/opt/neuroclaw` persists between boots on a plain live session) --
   the openbox autostart script waits for `:7861` to actually answer
