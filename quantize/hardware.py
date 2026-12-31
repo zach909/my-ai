@@ -91,11 +91,11 @@ def _simd():
 
 
 def _gpu_switch():
-    """The gpu switch of the one hardware setting (models && skills/core/hardware-flags.ts): "off", a card's number, or
+    """The gpu switch of the one hardware setting (models && skills/core/hardware-flags.ts): "off", "amd", a card's number, or
     None for automatic. NEUROCLAW_HARDWARE="gpu=off" wins over the app's Settings."""
     value = None
     for part in re.split(r"[,\s]+", os.environ.get("NEUROCLAW_HARDWARE", "")):
-        key, _, v = part.partition("=")
+        key, _, v = ("gpu", "=", "amd") if part.lower() == "amd" else part.partition("=")  # "amd" alone: CPU and GPU in one
         if key.lower() == "gpu" and v:
             value = v
     if value is None:
@@ -109,6 +109,8 @@ def _gpu_switch():
     value = str(value).strip().lower()
     if value in ("off", "no", "none", "false"):
         return "off"
+    if value == "amd":
+        return "amd"
     return int(value) if re.fullmatch(r"[0-9]+", value) else None
 
 
@@ -133,10 +135,43 @@ def _nvidia(switch=None):
         return None, 0
 
 
+def _amd(sys_dir="/sys/class/drm"):
+    """Name, free memory in MB and a note for the AMD card with the most free memory, from the amdgpu driver's own files.
+    Free memory is 0 when the graphics share normal memory with the processor, or when the driver does not say."""
+    def read(file):
+        with open(file, encoding="utf-8") as f:
+            return f.read().strip()
+    best = None
+    try:
+        cards = sorted(n for n in os.listdir(sys_dir) if re.fullmatch(r"card[0-9]+", n))
+    except OSError:
+        cards = []
+    for card in cards:
+        d = os.path.join(sys_dir, card, "device")
+        try:
+            if read(os.path.join(d, "vendor")) != "0x1002":
+                continue
+            name = f"AMD graphics ({read(os.path.join(d, 'device'))})"
+        except OSError:
+            continue
+        free, separate = 0, False
+        try:
+            with open(os.path.join(d, "gpu_metrics"), "rb") as f:
+                separate = f.read(3)[2:] == b"\x01"  # the format byte: 1 for a separate card, 2 and 3 for built-in graphics
+            if separate:
+                free = (int(read(os.path.join(d, "mem_info_vram_total"))) - int(read(os.path.join(d, "mem_info_vram_used")))) // MB
+        except (OSError, ValueError):
+            pass
+        note = None if free > 0 else "AMD graphics: planning for normal memory (shared with the processor, or its own memory is unknown)"
+        if best is None or free > best[1]:
+            best = (name, max(free, 0), note)
+    return best or (None, 0, "no AMD card found")
+
+
 def detect_hardware() -> Hardware:
     """Environment overrides (for tests and for forcing a tier on purpose):
     NEUROCLAW_MEM_MB = pretend usable-memory pool, NEUROCLAW_GPU_VRAM_MB.
-    NEUROCLAW_HARDWARE="gpu=off" (or a card number) says which GPU to plan for."""
+    NEUROCLAW_HARDWARE="gpu=off" (or "amd", or a card number) says which GPU to plan for."""
     system = platform.system()
     arch = platform.machine().lower()
     notes = []
@@ -151,10 +186,15 @@ def detect_hardware() -> Hardware:
     mobile = "ANDROID_ROOT" in os.environ or "ANDROID_DATA" in os.environ or hasattr(sys, "getandroidapilevel")
     unified = system == "Darwin" and arch in ("arm64", "aarch64")
     switch = _gpu_switch()
-    gpu, vram = _nvidia(switch)
+    if switch == "amd":
+        gpu, vram, note = _amd()
+        if note:
+            notes.append(note)
+    else:
+        gpu, vram = _nvidia(switch)
     if switch == "off":
         notes.append("GPU left out by the hardware switch gpu=off")
-    elif switch is not None and not gpu:
+    elif isinstance(switch, int) and not gpu:
         notes.append(f"no NVIDIA card number {switch}")
     if unified:
         gpu = gpu or "Apple silicon GPU (unified memory)"

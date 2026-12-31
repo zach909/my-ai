@@ -116,7 +116,7 @@ if (cmd === 'status') {
   const { hardwareReport, HARDWARE_SWITCHES } = await load('../hardware-flags');
   const r = hardwareReport();
   console.log(`CPU: ${r.cpu.model}, ${r.cpu.threads} threads`);
-  console.log(`GPU: ${r.gpus.length ? r.gpus.map((g, i) => `${i}: ${g.name}, driver ${g.driver}${g.vramMB ? `, ${g.vramMB} MB` : ''}`).join('; ') : 'none found'}`);
+  console.log(`GPU: ${r.gpus.length ? r.gpus.map((g, i) => `${i}: ${g.name}, driver ${g.driver}${g.vramMB ? `, ${g.vramMB} MB` : ''}${g.builtIn ? ', built into the processor' : ''}`).join('; ') : 'none found'}`);
   for (const [kind, chips] of [['NPU', r.npus], ['TPU', r.tpus]]) console.log(`${kind}: ${chips.map((c) => `${c.name}, driver ${c.driver}`).join('; ') || 'none found'}`);
   for (const s of HARDWARE_SWITCHES) console.log(`  ${s.padEnd(7)} ${String(r.flags[s] === null ? 'auto' : r.flags[s] === false || (s === 'ram' && r.flags[s] === 0) ? 'off' : r.flags[s]).padEnd(6)} (${r.from[s]})`);
   for (const p of r.problems) console.log(`  left out ${p}`);
