@@ -54,6 +54,7 @@ and the permissions each OS prompts for.
 | Command loops with a seed | yes | yes | yes | yes | yes | yes |
 | Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
+| Agent prompter | yes | yes | yes | yes | yes | yes |
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Sandbox and self-learning plugins, skills and net skills | yes | yes | yes | yes | yes | yes |
@@ -70,6 +71,7 @@ and the permissions each OS prompts for.
 | Split one chat between several agents | yes | yes | yes | yes | yes | yes |
 | Team modes (Subagents, Boost, Workflows, Swarm, Teamwork) | yes | yes | yes | yes | yes | yes |
 | Hive mind tools (suggest a message, vote, submit) | yes | yes | yes | yes | yes | yes |
+| Hive mind in a chat | yes | yes | yes | yes | yes | yes |
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
 | Chats that name and merge themselves | yes | yes | yes | yes | yes | yes |
 | Several people in one chat | yes | yes | yes | yes | yes | yes |

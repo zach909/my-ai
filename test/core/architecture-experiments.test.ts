@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NeuronMesh, meshWiringFromEnv, HyperDimensionalEngine, ZipLoopInterface, QuantumNeuralNet } from '../../models && skills/core/onebrain';
+import { NeuronMesh, meshWiringFromEnv, pulsedFromEnv, HyperDimensionalEngine, ZipLoopInterface, QuantumNeuralNet } from '../../models && skills/core/onebrain';
 import { CodeToNetCompiler, CodeNet } from '../../models && skills/core/code-to-net';
 import { ZipSpeaker } from '../../models && skills/core/zip-speech';
 import { RLMTrainer } from '../../models && skills/core/rlm';
@@ -86,6 +86,49 @@ describe('Architecture experiments', () => {
     expect(meshWiringFromEnv({ NEUROCLAW_MESH_HUBS: 'off' })).toBe('all');
     expect(meshWiringFromEnv({ NEUROCLAW_MESH_HUBS: 'on' })).toBe('hubs');
     expect(new NeuronMesh({ nodeCount: 5 }).getHubIds()).toEqual([]);
+  });
+
+  /** One neuron (1) fed by another (0) that is quiet after the first step; no biases, a plain relu. */
+  const pair = (weight: number, steps: number, pulsed: { threshold: number; maxHold: number }) => {
+    const mesh = new NeuronMesh({ nodeCount: 2, seed: 1, activationFn: 'relu', propagationSteps: steps, convergenceThreshold: 0, pulsed });
+    for (const id of [0, 1]) mesh.getNode(id)!.bias = 0;
+    mesh.removeNode(mesh.addNode(0)); // so the mesh reads the biases again
+    mesh.updateConnection(0, 1, weight);
+    return { mesh, send: (x: number) => mesh.propagate(new Map([[0, x], [1, 0]]), undefined, undefined, true).finalStates };
+  };
+
+  it('E01e pulsed neurons: over the threshold it fires and is empty again', () => {
+    const { mesh, send } = pair(0.6, 1, { threshold: 0.5, maxHold: 3 });
+    expect(send(1).get(1)).toBeCloseTo(0.6, 5);
+    expect(mesh.heldSignal(1)).toBe(0);
+  });
+
+  it('E01f under the threshold it sends nothing, holds, and fires once enough has come in', () => {
+    const { mesh, send } = pair(0.3, 1, { threshold: 0.5, maxHold: 3 });
+    expect(send(1).get(1)).toBe(0);
+    expect(mesh.heldSignal(1)).toBeCloseTo(0.3, 5);
+    expect(send(1).get(1)).toBeCloseTo(0.6, 5);
+    expect(mesh.heldSignal(1)).toBe(0);
+  });
+
+  it('E01g held too long, the signal is gone and the neuron stays, with its connections', () => {
+    const { mesh, send } = pair(0.3, 1, { threshold: 0.5, maxHold: 3 });
+    send(1);
+    for (let i = 0; i < 2; i++) { send(0); expect(mesh.heldSignal(1)).toBeCloseTo(0.3, 5); }
+    send(0);
+    expect(mesh.heldSignal(1)).toBe(0);
+    expect(send(1).get(1)).toBe(0); // it starts again from empty
+    expect(mesh.getTopology().nodeCount).toBe(2);
+    expect(mesh.getNode(1)!.connections.get(0)).toBeCloseTo(0.3, 5);
+    mesh.clearHeld();
+    expect(mesh.heldSignal(1)).toBe(0);
+  });
+
+  it('E01h pulses are off unless asked for, and work with hubs', () => {
+    expect([pulsedFromEnv({}), pulsedFromEnv({ NEUROCLAW_PULSED_NEURONS: 'on' })]).toEqual([false, true]);
+    expect(() => new NeuronMesh({ nodeCount: 2, pulsed: { threshold: 0 } })).toThrow(/threshold/);
+    const mesh = new NeuronMesh({ nodeCount: 16, seed: 3, wiring: 'hubs', pulsed: true, activationFn: 'swish' });
+    expect(finite(mesh.propagate(new Map([[0, 1], [9, -1]])).finalStates.values())).toBe(true);
   });
 
   it('E02 same seed gives the same mesh and the same propagation', () => {
@@ -178,9 +221,18 @@ describe('Architecture experiments', () => {
     const qa = qOf(r, A), qb = qOf(r, B);
     return { aRight: qa[0] > qa[1], bRight: qb[1] > qb[0] };
   }
-  const tally = async (overlap: number, replay: boolean, runs = 12) => {
+  // The trainer draws its start and its replays from Math.random, so 12 fresh runs missed the 0.9 line by chance about
+  // once in 40 test runs. Each run now has a seed of its own (same result every time), and there are more of them.
+  const tally = async (overlap: number, replay: boolean, runs = 60) => {
     let a = 0, b = 0;
-    for (let i = 0; i < runs; i++) { const res = await learnTwoTasks(overlap, replay); if (res.aRight) a++; if (res.bRight) b++; }
+    const random = Math.random;
+    try {
+      for (let i = 0; i < runs; i++) {
+        let s = (i + 1) * 2654435761 >>> 0;
+        Math.random = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+        const res = await learnTwoTasks(overlap, replay); if (res.aRight) a++; if (res.bRight) b++;
+      }
+    } finally { Math.random = random; }
     return { a: a / runs, b: b / runs };
   };
 

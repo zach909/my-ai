@@ -33,7 +33,7 @@ export const TEAM_MODE_CLIENT_JS = `
 window.ncTeamMode = (function () {
   var MODES = ${JSON.stringify(TEAM_MODES)};
   var pick = document.getElementById('team-mode'), note = document.getElementById('team-mode-note');
-  var instant = document.getElementById('route-instant'), split = document.getElementById('route-split');
+  var instant = document.getElementById('route-instant'), split = document.getElementById('route-split'), hive = document.getElementById('route-hive');
   var times = {}, modelOff = false;
   function find(id) { return MODES.find(function (m) { return m.id === id; }); }
   function now() { return instant.checked ? undefined : pick.value || undefined; }
@@ -47,8 +47,8 @@ window.ncTeamMode = (function () {
     var m = find(now());
     pick.disabled = instant.checked;
     pick.classList.toggle('on', !!m);
-    // The mode decides who does what, so Split has nothing to do.
-    split.disabled = instant.checked || !!m;
+    // The mode decides who does what, so Split and Hive have nothing to do.
+    split.disabled = hive.disabled = instant.checked || !!m;
     note.hidden = !m;
     if (!m) return;
     var text = note.firstChild, name = document.createElement('b');
