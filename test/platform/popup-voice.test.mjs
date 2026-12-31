@@ -254,6 +254,15 @@ test('the database page adds, edits and deletes entries', { skip, timeout: 60_00
   } finally { await pg.close(); }
 });
 
+test('asked for by hand, the popup command closes a voice line the app window opened', { skip: process.platform !== 'linux' && 'Linux only' }, async () => {
+  const dir = tempDir('nc-close-'); const start = (page) => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '--', '--page', page, '--screen-line'], { stdio: 'ignore' });
+  const line = start('/pill?voice=1'), other = start('/pill'); await sleep(300);
+  try {
+    spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'popup.mjs'), '--close'], { env: { ...process.env, CORONA_DATA_DIR: dir } });
+    assert.ok(await until(() => line.signalCode === 'SIGTERM')); assert.equal(other.signalCode, null, 'nothing else is touched');
+  } finally { line.kill(); other.kill(); removeDir(dir); }
+});
+
 test('the look around: a picture and the words, nothing of private windows, nothing when it is off', async () => {
   const { VoiceLook } = await import(core('voice-look.js'));
   const win = (app, title, items = [], active = false) => ({ app, pid: 1, title, active, items: items.map((text) => ({ role: 'label', text, x: 0, y: 0, width: 1, height: 1 })) });
@@ -275,7 +284,7 @@ test('the look around: a picture and the words, nothing of private windows, noth
   now += 60_000; windows = [win('Writer', 'a', [], true)];
   const slow = look.take(); look.clear(); await slow;
   assert.equal(look.status().at, null, 'forgotten while it was looking');
-  await look.take(); on = false; assert.equal(await look.tell(), ''); assert.equal(look.picture(), null, 'switched off: the last look is gone');
+  await look.take(); on = false; assert.equal(look.picture(), null, 'no longer allowed: the kept picture is not shown either'); assert.equal(await look.tell(), ''); assert.equal(look.picture(), null, 'switched off: the last look is gone');
 });
 
 const hasBus = process.platform === 'linux' && spawnSync('dbus-daemon', ['--version'], { stdio: 'ignore' }).status === 0;
