@@ -40,6 +40,8 @@ The project includes encryption-related code, but encryption is not necessarily 
 
 Retention depends on the feature and configuration. Deleting the application may not delete backups, exports, logs, or data stored by external services. Deletion from a remote destination may require action by the service or computer that received the information.
 
+**Password detector.** What looks like a password, PIN, one-time code or key is replaced with "[password hidden]" before the AI reads a message, an attached file, a tool result or the words on a shared screen, and before the message is saved. It runs on your computer, by rules, and can miss some. It does not change files or chats saved before. See `docs/PASSWORD_DETECTOR.md`.
+
 ## 6. Children's information
 
 The project is not represented as a service designed for children. Operators who make it available to children must assess and meet applicable age, consent, and privacy requirements.

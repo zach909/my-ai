@@ -14,6 +14,7 @@
  * POST bodies must be JSON (parseBody), so a web page cannot post here; and the server sends no CORS header, so a web
  * page cannot read the answers. The extension can, because it has permission for this server's address.
  */
+import { hideFound } from '../models && skills/core/password-detector.js';
 import type * as http from 'node:http';
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
 import { forToolLoop } from '../models && skills/core/open-model/command-io.js';
@@ -51,7 +52,7 @@ function modelFor(speed: BrowserJob['speed']): LoopModel | { notReady: string } 
   }
   const think = SPEEDS[speed].think;
   return async (turns, opts) => {
-    const r = await brain.chat(turns, { maxTokens: opts.maxTokens, think, ...(opts.commands ? { commands: opts.commands } : {}) });
+    const r = await brain.chat(turns.map(t => ({ ...t, content: hideFound(t.content) })), { maxTokens: opts.maxTokens, think, ...(opts.commands ? { commands: opts.commands } : {}) });
     return forToolLoop(r.text, r.calls);
   };
 }

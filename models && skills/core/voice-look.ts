@@ -14,6 +14,7 @@
  * and forgotten after ten minutes. With a private browser window or a password manager open there is no picture and those
  * windows are left out. Password boxes, typing and the clipboard are never read.
  */
+import { hideTyped } from "./password-detector.js";
 import { statfs } from "node:fs/promises";
 import os from "node:os";
 import { sharedAccessManager } from "./access-settings.js";
@@ -99,7 +100,7 @@ export class VoiceLook {
     ];
     const says = active ? [...new Set(active.items.map(i => flat(i.text)).filter(Boolean))].join("\n") : "";
     const head = facts.join("\n").slice(0, NOTE_CHARS), room = NOTE_CHARS - head.length - 40;
-    this.last = { at: this.parts.now(), picture, trouble, text: says && room > 80 ? `${head}\nThe window in use says:\n${says.length > room ? `${says.slice(0, room)}...` : says}` : head };
+    this.last = { at: this.parts.now(), picture, trouble, text: hideTyped(says && room > 80 ? `${head}\nThe window in use says:\n${says.length > room ? `${says.slice(0, room)}...` : says}` : head) };
     if (this.forget) clearTimeout(this.forget);
     this.forget = setTimeout(() => this.clear(), KEPT_MS);
     this.forget.unref?.();

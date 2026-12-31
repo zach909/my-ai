@@ -38,6 +38,7 @@
  * No libraries, no embeddings service: word overlap over what is on disk.
  */
 
+import { hideTyped } from "./password-detector.js";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { dataDir } from "./user-context.js";
@@ -397,7 +398,7 @@ export class MemoryFolders {
 
   /** Lines for the agent's perception step: where a note lives and what it is about (its written summary, else the part that matched). */
   digest(query: string, limit = 5): string[] {
-    return this.search(query, limit).map(h => `memory/${h.path}: ${h.title} — ${h.hasSummary ? h.summary : h.snippet}`);
+    return this.search(query, limit).map(h => hideTyped(`memory/${h.path}: ${h.title} — ${h.hasSummary ? h.summary : h.snippet}`));
   }
 
   /** Notes that have no written summary yet, newest change first. This is the AI's to-do list for summarising. */
