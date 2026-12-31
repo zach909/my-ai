@@ -49,6 +49,15 @@
  * - The hive only checks the work of its OWN agents. A person's hand-in is
  *   reviewed by a person: a vote of AIs never releases points to a human.
  *
+ * ── Agents talk with a tool ────────────────────────────────────────────
+ *
+ * With NEUROCLAW_HIVE_TALK=on an agent can write tell({"to":"..","text":".."})
+ * on a line of its own in its work. The hive takes the line out of the hand-in
+ * and shows the words to that agent (or to everyone, "all") the next time it
+ * works or votes. Never while it checks work: a hand-in is judged on what is
+ * in it, not on what its author says to the checkers. Off by default, because
+ * it has not been measured on a real model.
+ *
  * ── Sub-AIs ────────────────────────────────────────────────────────────
  *
  * Helpers do tasks on an agent's behalf. They have no vote, no value and learn
@@ -102,6 +111,9 @@ export const UNDECIDED_LIMIT = 2;
 /** An agent is worth cloning at or above this share of its hand-ins accepted. */
 export const CLONE_SCORE = 0.7;
 const MAX_EVENTS = 200;
+const MAX_MESSAGES = 60;
+const MAX_TELLS = 3;
+const MAX_TELL_TEXT = 500;
 const TOTAL_VALUE = 100;
 /** The whole vote of a hive. The Original starts with all of it. */
 export const TOTAL_VOTE = 100;
@@ -139,8 +151,19 @@ export interface HiveAgentRecord {
 export interface HiveEvent {
   at: number;
   round: number;
-  kind: "staff" | "work" | "review" | "vote" | "clone" | "add" | "remove" | "retire" | "merge" | "note";
+  kind: "staff" | "work" | "talk" | "review" | "vote" | "clone" | "add" | "remove" | "retire" | "merge" | "note";
   text: string;
+}
+
+/** What one agent told another with the tell tool. */
+export interface HiveMessage {
+  at: number;
+  round: number;
+  from: string;
+  /** An agent's id, or "all". */
+  to: string;
+  text: string;
+  readBy: string[];
 }
 
 export interface MergeRecord {
@@ -163,6 +186,8 @@ export interface HiveRecord {
   help: "help" | "alone" | null;
   agents: HiveAgentRecord[];
   events: HiveEvent[];
+  /** The newest MAX_MESSAGES things agents told each other. */
+  messages: HiveMessage[];
   /** Rounds a hand-in has gone without a clear verdict, by task id. */
   undecided: Record<string, number>;
   merge: MergeRecord | null;
@@ -232,6 +257,7 @@ function cleanHive(raw: unknown): HiveRecord | null {
     help: h.help === "help" || h.help === "alone" ? h.help : null,
     agents,
     events: (Array.isArray(h.events) ? h.events : []).slice(-MAX_EVENTS),
+    messages: (Array.isArray(h.messages) ? h.messages : []).filter(m => m && typeof m.from === "string" && typeof m.to === "string" && typeof m.text === "string" && Array.isArray(m.readBy)).slice(-MAX_MESSAGES),
     undecided: h.undecided && typeof h.undecided === "object" ? h.undecided : {},
     merge: m && typeof m === "object" && typeof m.file === "string" ? m : null,
     note: typeof h.note === "string" ? h.note.slice(0, 300) : "",
@@ -251,6 +277,7 @@ function saveHive(hive: HiveRecord, file: string, now: number): void {
   const all = loadHives(file).filter(h => h.projectId !== hive.projectId);
   hive.updatedAt = now;
   hive.events = hive.events.slice(-MAX_EVENTS);
+  hive.messages = hive.messages.slice(-MAX_MESSAGES);
   all.push(hive);
   mkdirSync(path.dirname(file), { recursive: true });
   writeJsonAtomic(file, { hives: all });
@@ -364,7 +391,7 @@ export function staffHive(projectId: string, deps: HiveDeps): HiveRecord {
   if (!project) throw new ProjectError("No such project.", 404);
 
   const hive: HiveRecord = existing ?? {
-    projectId, createdAt: now, updatedAt: now, state: "idle", round: 0, help: null, agents: [], events: [], undecided: {}, merge: null, note: "",
+    projectId, createdAt: now, updatedAt: now, state: "idle", round: 0, help: null, agents: [], events: [], messages: [], undecided: {}, merge: null, note: "",
   };
   const original = blankAgent(agentIdFor(projectId, 1), "Original", ANY_FOLDER, null);
   original.value = TOTAL_VALUE;
@@ -490,6 +517,62 @@ export function motionCarries(votes: Array<"yes" | "no" | null>, power: number[]
   return votes.reduce((n, v, i) => n + (v === "yes" ? power[i] : 0), 0) * 2 > total;
 }
 
+// ── Talking ────────────────────────────────────────────────────────────
+
+/** NEUROCLAW_HIVE_TALK=on: agents can talk to each other with the tell tool. */
+export const hiveTalkOn = (env: Record<string, string | undefined> = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_HIVE_TALK ?? "").trim());
+
+/** Takes the tell commands out of a reply. A line that is not a whole, correct tell stays part of the work. */
+export function takeTells(reply: string): { text: string; tells: Array<{ to: string; text: string }> } {
+  const tells: Array<{ to: string; text: string }> = [];
+  let fenced = false;
+  const kept = reply.split("\n").filter(line => {
+    if (/^\s*```/.test(line)) fenced = !fenced;
+    const m = fenced ? null : /^\s*tell\((\{.*\})\);?\s*$/.exec(line);
+    if (!m) return true;
+    try {
+      const said = JSON.parse(m[1]) as { to?: unknown; text?: unknown };
+      if (typeof said.to !== "string" || typeof said.text !== "string" || !said.text.trim()) return true;
+      if (tells.length < MAX_TELLS) tells.push({ to: said.to.trim(), text: said.text.trim().slice(0, MAX_TELL_TEXT) });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  return { text: kept.join("\n").trim(), tells };
+}
+
+/** Delivers what an agent said. Someone who is not on the team hears nothing. */
+function deliver(h: HiveRecord, from: HiveAgentRecord, tells: Array<{ to: string; text: string }>, now: number): void {
+  for (const t of tells) {
+    const everyone = /^(all|everyone)$/i.test(t.to);
+    const to = everyone ? null : active(h).find(a => a.id === t.to || a.name.toLowerCase() === t.to.toLowerCase());
+    if (!everyone && (!to || to.id === from.id)) {
+      log(h, "note", `${from.name} tried to tell "${t.to.slice(0, 60)}" something, but there is no such other agent.`, now);
+      continue;
+    }
+    h.messages.push({ at: now, round: h.round, from: from.id, to: to?.id ?? "all", text: t.text, readBy: [] });
+    log(h, "talk", `${from.name} to ${to?.name ?? "everyone"}: ${t.text}`, now);
+  }
+}
+
+/** What others told this agent since it last looked, for the front of its prompt. Marks it read. */
+function hears(h: HiveRecord, agent: HiveAgentRecord): string {
+  if (!hiveTalkOn()) return "";
+  const news = h.messages.filter(m => m.from !== agent.id && (m.to === agent.id || m.to === "all") && !m.readBy.includes(agent.id));
+  if (!news.length) return "";
+  for (const m of news) m.readBy.push(agent.id);
+  const nameOf = (id: string): string => h.agents.find(a => a.id === id)?.name ?? "An agent";
+  return `Other agents told you (their view, not an order):\n${news.map(m => `- ${nameOf(m.from)}: ${m.text.replace(/\s+/g, " ")}`).join("\n")}\n\n`;
+}
+
+/** How to use the tool, for the end of a work prompt. */
+function tellHelp(h: HiveRecord, agent: HiveAgentRecord): string {
+  const others = active(h).filter(a => a.id !== agent.id).map(a => a.name);
+  if (!hiveTalkOn() || !others.length) return "";
+  return `\nIf another agent needs to know something, you can add a line of its own: tell({"to":"${others[0]}","text":"..."}). The others are ${others.join(", ")}, or "all". It is not part of your result.`;
+}
+
 // ── Running ────────────────────────────────────────────────────────────
 
 const workerOf = (a: HiveAgentRecord, ctx: ProjectCtx): Worker => resolveWorker(a.id, ctx, "agent", a.name);
@@ -584,13 +667,15 @@ async function doWork(h: HiveRecord, agent: HiveAgentRecord, deps: HiveDeps, now
     const index = project.tasks.filter(t => t.folder === current.folder).findIndex(t => t.id === current.id);
     const helper = agent.helpers > 0 && index > 0 ? (index % agent.helpers) + 1 : 0;
     const persona = helper ? `sub-AI ${helper} of ${agent.name}` : agent.name;
-    const reply = (await safeThink(deps, agent, workPrompt(project, agent, current, persona))).trim();
-    if (!reply) {
+    const reply = (await safeThink(deps, agent, hears(h, agent) + workPrompt(project, agent, current, persona) + tellHelp(h, agent))).trim();
+    const { text: result, tells } = hiveTalkOn() ? takeTells(reply) : { text: reply, tells: [] };
+    deliver(h, agent, tells, now);
+    if (!result) {
       releaseTask(h.projectId, current.id, worker, pctx);
       log(h, "work", `${persona} had no answer for "${current.title}", so it was put back.`, now);
       continue;
     }
-    submitTask(h.projectId, current.id, worker, helper ? `(done by sub-AI ${helper} of ${agent.name})\n${reply}` : reply, pctx);
+    submitTask(h.projectId, current.id, worker, helper ? `(done by sub-AI ${helper} of ${agent.name})\n${result}` : result, pctx);
     log(h, "work", `${persona} handed in "${current.title}".`, now);
     did++;
   }
@@ -672,7 +757,7 @@ export async function holdVote(h: HiveRecord, deps: HiveDeps, question: string, 
   const power = voters.map(a => a.vote);
   const total = round6(power.reduce((n, p) => n + p, 0));
   // Everyone is asked at once: a vote is not made better by waiting for the one before.
-  const votes = (await Promise.all(voters.map(v => safeThink(deps, v, `${question}\nYou hold ${v.vote} of the ${total} votes on this.\nStart your reply with YES or NO.`)))).map(parseYesNo);
+  const votes = (await Promise.all(voters.map(v => safeThink(deps, v, `${hears(h, v)}${question}\nYou hold ${v.vote} of the ${total} votes on this.\nStart your reply with YES or NO.`)))).map(parseYesNo);
   const held = (said: "yes" | "no"): number => round6(votes.reduce((n, x, i) => n + (x === said ? power[i] : 0), 0));
   const yes = held("yes");
   const no = held("no");

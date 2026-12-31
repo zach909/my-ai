@@ -50,3 +50,26 @@ for (const agent of ['skill-agent', 'skill-drill-agent']) {
     }
   })
 }
+
+test('learning-synchronizer (the autonomous-learning agent): publishes to beta, refuses main, honours the dry run', () => {
+  const probe = (env) => {
+    const code = `
+      const m = await import(${JSON.stringify(`${ROOT}scripts/learning-synchronizer.mjs`)});
+      const calls = [];
+      const r = await m.publishNetSkills([${JSON.stringify(`${ROOT}package.json`)}], (files, msg, branch) => { calls.push([files[0].relPath, branch]); return { ok: true }; });
+      console.log(JSON.stringify({ r, calls }));
+    `
+    const res = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: ROOT, encoding: 'utf8', timeout: 60000,
+      env: { ...process.env, NEUROCLAW_SELF_IMPROVE_BRANCH: '', NEUROCLAW_SELF_IMPROVE_PUSH: '', ...env },
+    })
+    assert.equal(res.status, 0, res.stderr)
+    return JSON.parse(res.stdout.trim().split('\n').pop())
+  }
+  assert.deepEqual(probe({}).calls, [['extension-builder/net-skills/package.json', 'beta']])
+  for (const b of ['main', 'master']) {
+    const p = probe({ NEUROCLAW_SELF_IMPROVE_BRANCH: b })
+    assert.deepEqual([p.r.ok, p.r.refused, p.calls], [false, true, []], b)
+  }
+  assert.deepEqual(probe({ NEUROCLAW_SELF_IMPROVE_PUSH: '0' }).calls, [])
+})

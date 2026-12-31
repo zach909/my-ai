@@ -11,6 +11,7 @@
  */
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { parallelAiOn } from '../../models && skills/core/open-model/open-brain.js';
+import { hiveChat, hiveMindOn } from '../../models && skills/core/hive-chat.js';
 import { MAX_PARTS, ROLES, runParts, splitChat, splitMode, tidyParts, type Role, type SplitOptions, type SplitResult, type SplitWish, type SplitWorker, type Team } from '../../models && skills/core/split-chat.js';
 import { teamModeChat, teamModesOn } from '../../models && skills/core/team-modes.js';
 import { agentToolsOn, contextFor, openModelLoop, toolsFor, type HarnessDeps, type PluginAccess } from './agent-executor.js';
@@ -19,7 +20,7 @@ import { runToolLoop, type LoopModel } from './tool-loop.js';
 import { findAgent } from './agents.js';
 import type { EngineCall, Workbench } from './workbench.js';
 
-export interface SplitRequest { wish: SplitWish; system: string; history: ChatTurn[]; prompt: string; maxTokens: number; deadlineMs?: number }
+export interface SplitRequest { wish: SplitWish; system: string; history: ChatTurn[]; prompt: string; maxTokens: number; deadlineMs?: number; onText?: (t: string) => void }
 
 /** What an agent may not do: start more agents, or stop to ask the person. */
 const NOT_FOR_AGENTS = new Set(['agent', 'split_chat', 'ask_user']);
@@ -81,17 +82,18 @@ function setup(deps: HarnessDeps): { model: LoopModel; work?: SplitWorker; concu
 
 /** The chat hook (llm.js openModelReply): the whole message split, or null to answer it the ordinary way. */
 export async function splitTurn(req: SplitRequest, deps: HarnessDeps): Promise<SplitResult | null> {
-  // A team mode has its own switch, already part of the wish on the way in; read again here so `off` holds everywhere.
-  const on = req.wish.mode ? teamModesOn() : splitMode() !== 'off';
+  // A team mode and the hive mind have switches of their own, already part of the wish on the way in; read again here so `off` holds everywhere.
+  const { mode, kind } = req.wish;
+  const on = mode ? teamModesOn() : kind === 'hive' ? hiveMindOn() : splitMode() !== 'off';
   const s = on ? setup(deps) : null;
   if (!s) return null;
   // One checkpoint for the reply, as an ordinary one has, so undo puts back what every agent changed.
   const opened = !!s.wb && !s.wb.checkpoints.open;
   if (opened) s.wb!.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
-    return await (req.wish.mode ? teamModeChat : splitChat)(req.wish, {
+    return await (mode ? teamModeChat : kind === 'hive' ? hiveChat : splitChat)(req.wish, {
       prompt: req.prompt, system: req.system, history: req.history, model: s.model, work: s.work, concurrency: s.concurrency, maxTokens: req.maxTokens,
-      ...(req.deadlineMs !== undefined ? { totalMs: req.deadlineMs } : {}),
+      ...(req.deadlineMs !== undefined ? { totalMs: req.deadlineMs } : {}), ...(req.onText ? { onText: req.onText } : {}),
     });
   } finally { if (opened) s.wb!.checkpoints.end(); }
 }

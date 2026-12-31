@@ -39,7 +39,13 @@ export function moveTurnLimit(at: number | null): boolean {
 /** When the newest turn being answered must be done, or null. */
 export const newestTurnLimit = (): number | null => newest()?.at ?? null;
 
-const running = new Map<string, { ctl: AbortController; text: () => string; onlyWords: boolean }>();
+/** How much of a reply is written before it gives way to a new message. */
+export const HEAR_AFTER = 60;
+/** End a reply the person has written after, once it has said something. */
+const giveWay = (t: { ctl: AbortController; text: () => string; onlyWords: boolean; next: boolean }): void => {
+  if (t.next && t.onlyWords && t.text().trim().length >= HEAR_AFTER) t.ctl.abort(new ChatStopped());
+};
+const running = new Map<string, { ctl: AbortController; text: () => string; onlyWords: boolean; next: boolean }>();
 /** Who watches a reply being written, by turn. A watcher may come before its turn does. */
 const watchers = new Map<string, Set<(text: string, over: boolean) => void>>();
 const MAX_WATCHED = 200;
@@ -63,11 +69,15 @@ export function watchTurn(id: string, tell: (text: string, over: boolean) => voi
 /**
  * The person wrote again while this reply is being written: it ends here, so that the AI hears them at once. Only for a reply
  * that is nothing but words (`onlyWords`): a tool, a job in a file or a team at work is never cut off this way.
+ *
+ * It first gets to write HEAR_AFTER characters. Cut off before its first words, both messages stand together, and the real
+ * Kimi then answered only the first one ("Write a long story" and then "What is 12 + 30?" gave the story).
  */
 export function hearNow(id: string): boolean {
   const turn = running.get(id);
   if (!turn?.onlyWords || turn.ctl.signal.aborted) return false;
-  turn.ctl.abort(new ChatStopped());
+  turn.next = true;
+  giveWay(turn);
   return true;
 }
 /** Stops that came before their turn did: it stops as soon as it arrives. */
@@ -109,7 +119,7 @@ export function beginTurn(id: unknown): StoppableTurn {
   const ctl = new AbortController();
   const known = isTurnId(id) && !running.has(id) ? id : null;
   let text = "", whole: string | null = null, at: number | null = null, over = false;
-  const entry = { ctl, text: () => whole ?? text, onlyWords: false };
+  const entry = { ctl, text: () => whole ?? text, onlyWords: false, next: false };
   if (known) {
     running.set(known, entry);
     if (early.delete(known)) ctl.abort(new ChatStopped());
@@ -133,7 +143,7 @@ export function beginTurn(id: unknown): StoppableTurn {
     get text() { return whole ?? text; },
     get onlyWords() { return entry.onlyWords; },
     set onlyWords(v) { entry.onlyWords = v; },
-    hear(more) { if (!ctl.signal.aborted) { text += more; tellWatchers(known, text); } },
+    hear(more) { if (!ctl.signal.aborted) { text += more; tellWatchers(known, text); giveWay(entry); } },
     run<T>(fn: () => T | Promise<T>): Promise<T> {
       return new Promise<T>((resolve, reject) => {
         if (ctl.signal.aborted) { reject(ctl.signal.reason as Error); return; }
