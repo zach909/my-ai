@@ -184,13 +184,14 @@ var ncCollab = (function () {
     });
   }
 
-  // The same buttons as behind +, and Add context. A press works the real one.
+  // The same buttons as behind +. A press works the real one.
   function drawActs() {
     var box = $('nco-acts');
     box.textContent = '';
-    [].slice.call(document.querySelectorAll('#nc-ctx-buttons button, #plus-tools button, #input-area > #share-screen-btn, #input-area > #share-devices-btn')).forEach(function (b, i) {
-      if (b.hidden || b.id === 'plus-pick') return;
-      var name = b.textContent.trim() === '@' ? 'Add context' : b.textContent.trim();
+    [].slice.call(document.querySelectorAll('#plus-tools button, #input-area > #share-screen-btn, #input-area > #share-devices-btn')).forEach(function (b, i) {
+      // Ideas and the hive's suggestions are for a chat with you and the AI alone; the tools have their own list below.
+      if (b.hidden || b.id === 'plus-pick' || (ncPeople.on() && /^nc-(ideas-btn|hive-suggest)$/.test(b.id))) return;
+      var name = b.textContent.trim();
       var mine = button('act' + (b.id || i), 'nco-btn', name, function () {
         if (narrow()) close(); // it opens something of its own, or goes on in the message box
         b.click();

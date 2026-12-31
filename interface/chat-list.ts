@@ -20,7 +20,7 @@
  *              are kept inside it, so "Take apart" brings them back.
  *   Incognito  kept only in this page's memory: never sent to /api/chats, never in localStorage, and answered by the
  *              open model with no learning, memory, tools or logs (runner.generateIncognito). Closing or reloading
- *              the page forgets it.
+ *              the page forgets it, and so does its age: 24 hours after it was made it is deleted (INCOGNITO_KEEP_MS).
  *
  * The chats themselves live on the server (GET/PUT /api/chats), the same store the terminal chat (`node --run chat`)
  * writes, so a chat started in one shows up in the other. The code is kept in this page's memory only, sent with
@@ -31,6 +31,9 @@
  */
 
 import { CHAT_ICONS_CLIENT_JS, CHAT_ICONS_CSS, CHAT_ICONS_HTML } from './chat-icons.js';
+
+/** How long an incognito chat is kept, counted from when it was made (owner, 2026-12-31: "Auto delete incognito after 24 hours"). */
+export const INCOGNITO_KEEP_MS = 24 * 60 * 60 * 1000;
 
 export const CHAT_LIST_CSS = `
   #ncc-toggle { margin-left: 8px; background: none; border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
@@ -106,7 +109,7 @@ export const CHAT_LIST_HTML = `
     <h2>Chats</h2>
     <button type="button" class="ncc-btn primary" id="ncc-new" title="Start a new chat (Ctrl+Shift+O)">New chat</button>
   </div>
-  <label class="ncc-incog" title="Incognito: the chat is kept only in this page's memory. Nothing is saved, learned or remembered, and it is gone when the page closes."><input type="checkbox" id="ncc-incognito"> Incognito (memory only)</label>
+  <label class="ncc-incog" title="Incognito: the chat is kept only in this page's memory. Nothing is saved, learned or remembered, and it is gone when the page closes, or 24 hours after it was made."><input type="checkbox" id="ncc-incognito"> Incognito (memory only)</label>
   <label for="ncc-find" class="sr-only">Find a chat</label>
   <input id="ncc-find" type="search" placeholder="Find a chat" autocomplete="off">
   <div id="ncc-list" role="list" aria-label="Chats, grouped by the AI"></div>
@@ -132,9 +135,9 @@ export const CHAT_LIST_BANNER_HTML = `<div id="ncc-banner" role="status" hidden>
 export const CHAT_LIST_CLIENT_JS = `${CHAT_ICONS_CLIENT_JS}
 window.ncChats = (function () {
   var listEl, findEl, incogEl, panel, toggleBtn, banner, showHiddenBtn, forgetBtn;
-  var api = null;              // what the page gives install(): get(), set(entries, people), people(), keepHistory(), busy()
+  var api = null;              // what the page gives install(): get(), set(entries, people), people(), keepHistory(), busy(), typing(), forget()
   var chats = [];              // summaries from the server
-  var ram = [];                // incognito chats: { id, title, entries, people, updatedAt } -- this page's memory only
+  var ram = [];                // incognito chats: { id, title, entries, people, createdAt, updatedAt } -- this page's memory only
   var current = null;          // { id, incognito, locked }
   var code = null;             // the chat lock code, in this page's memory only, once typed
   var lockCodeSet = false;
@@ -146,6 +149,31 @@ window.ncChats = (function () {
   var auto = { name: false, merge: false }; // what the AI does by itself (Settings), as the server last said
   var autoSeen = null;         // the server's count of what it did, when the list was last read
   var ramNameTimer = null;
+
+  function addRam(id, people) {
+    var now = Date.now();
+    ram.unshift({ id: id, title: 'New chat', entries: [], people: people || null, createdAt: now, updatedAt: now });
+  }
+  // Out of memory for good: no copy of the chat waits in the timer that would have had it named.
+  function dropRam(gone) {
+    clearTimeout(ramNameTimer);
+    ram = ram.filter(function (c) { return gone.indexOf(c) < 0; });
+  }
+  // Incognito chats are deleted 24 hours after they were made. Looked at every 20 s and when the page comes back into view
+  // (a computer that slept runs no timers). The one on screen waits for an answer being written, or words being typed.
+  function dropOldRam() {
+    var now = Date.now();
+    var gone = ram.filter(function (c) { return now - c.createdAt >= ${INCOGNITO_KEEP_MS} && !(current && current.id === c.id && (api.busy() || api.typing())); });
+    if (!gone.length) return;
+    dropRam(gone);
+    var shown = gone.find(function (c) { return current && current.id === c.id; });
+    if (!shown) { render(); return; }
+    api.forget();
+    var id = newId();
+    addRam(id);
+    setCurrent({ id: id, incognito: true, locked: false }, []);
+    if (shown.entries.length) note('This incognito chat was 24 hours old, so it was deleted.');
+  }
 
   function newId() {
     try { if (window.crypto && crypto.randomUUID) return 'c-' + crypto.randomUUID(); } catch (e) { /* fall through */ }
@@ -315,7 +343,7 @@ window.ncChats = (function () {
     var says = document.createElement('span');
     banner.appendChild(says);
     says.textContent = c.incognito
-      ? 'Incognito: this chat is only in this page\\u2019s memory. Nothing is saved, learned or remembered, and it is gone when you close or reload the page.'
+      ? 'Incognito: this chat is only in this page\\u2019s memory. Nothing is saved, learned or remembered, and it is gone when you close or reload the page, or 24 hours after it was made.'
       : c.locked ? 'Locked chat: encrypted on disk with your chat lock code.'
         : merged.length ? 'Merged from ' + merged.length + ' chats: ' + merged.map(function (m) { return m.title; }).join(', ') + '.' : '';
     if (merged.length && !c.locked) {
@@ -332,7 +360,7 @@ window.ncChats = (function () {
     if (api && api.busy()) return;
     flush();
     var c = { id: newId(), incognito: !!incognito, locked: false };
-    if (c.incognito) ram.unshift({ id: c.id, title: 'New chat', entries: [], updatedAt: Date.now() });
+    if (c.incognito) addRam(c.id);
     setCurrent(c, []);
     closeOnSmallScreens();
   }
@@ -358,7 +386,7 @@ window.ncChats = (function () {
     var r = ram.find(function (c) { return c.id === id; });
     if (r) {
       if (action === 'rename') { r.title = extra.name; r.named = true; render(); }
-      if (action === 'delete') { ram = ram.filter(function (c) { return c.id !== id; }); if (current && current.id === id) startNew(true); else render(); }
+      if (action === 'delete') { dropRam([r]); if (current && current.id === id) startNew(true); else render(); }
       return Promise.resolve();
     }
     var needsCode = action === 'lock' || action === 'unlock' || (action === 'unhide' && lockCodeSet) || ((action === 'delete' || action === 'rename') && (chats.find(function (c) { return c.id === id; }) || {}).locked);
@@ -601,7 +629,7 @@ window.ncChats = (function () {
     incogEl.onchange = function () {
       if (api.busy()) { incogEl.checked = !!(current && current.incognito); return; }
       if (incogEl.checked) {
-        if (current && !current.incognito && !api.get().length && !chats.some(function (c) { return c.id === current.id; })) { ram.unshift({ id: current.id, title: 'New chat', entries: [], people: api.people(), updatedAt: Date.now() }); setCurrent({ id: current.id, incognito: true, locked: false }, [], api.people()); }
+        if (current && !current.incognito && !api.get().length && !chats.some(function (c) { return c.id === current.id; })) { addRam(current.id, api.people()); setCurrent({ id: current.id, incognito: true, locked: false }, [], api.people()); }
         else startNew(true);
       } else if (current && current.incognito) {
         startNew(false);
@@ -647,6 +675,8 @@ window.ncChats = (function () {
     lookForChanges();
     setInterval(lookForChanges, 20000);
     document.addEventListener('visibilitychange', lookForChanges);
+    setInterval(dropOldRam, 20000);
+    document.addEventListener('visibilitychange', dropOldRam);
   }
 
   return {

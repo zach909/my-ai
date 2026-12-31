@@ -23,6 +23,7 @@
  * spec calls out. No external APIs; embeddings and storage are local.
  */
 
+import { hideTyped } from "./password-detector.js";
 import { sharedBrainOpen } from "./user-context.js";
 import { altOn, altParam } from "./alt-components.js";
 import { SimHasher } from "./alt/simhash.js";
@@ -159,6 +160,7 @@ export class LongTermMemory {
     if (!sharedBrainOpen()) {
       return { id: opts.id ?? "not-stored", content: "", sparse: { indices: [], values: [], norm: 0 }, timestamp: Date.now(), importance: 0, tags: [], accessCount: 0, lastAccess: 0 };
     }
+    content = hideTyped(content); // a password is never a memory (password-detector.ts)
     const id = opts.id ?? `mem-${Date.now()}-${++this.seq}`;
     const now = Date.now();
     // Built, used, and dropped: the dense vector is a step on the way to the

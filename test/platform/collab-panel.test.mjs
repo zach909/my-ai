@@ -210,7 +210,7 @@ test('on a phone it covers the chat, fits, and makes room when a tool needs it',
         small: [...p.querySelectorAll('button, .nco-check, .nco-mode')].filter((e) => e.offsetParent && e.offsetHeight < 44).map((e) => e.textContent) }; })()`);
     assert.deepEqual(fit, { page: true, panel: true, inside: true, small: [] });
     await shot(pg, 'phone.png');
-    await pg.eval(`[...document.querySelectorAll('#nco-acts button')].find((b) => b.textContent === 'Add context').click(); true`);
+    await pg.eval(`[...document.querySelectorAll('#nco-acts button')].find((b) => b.textContent === 'Context').click(); true`);
     assert.equal(await pg.eval('ncCollab.isOpen()'), false);
     assert.equal(await pg.eval('document.activeElement.id'), 'input');
     assert.deepEqual(pg.errors, []);

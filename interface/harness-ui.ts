@@ -62,6 +62,7 @@ export const HARNESS_CSS = `
   .nc-pill:active { transform: scale(.95); }
   .nc-pill.primary, .nc-pill[aria-pressed="true"] { background: rgba(227,169,157,.16); border-color: rgba(227,169,157,.5); color: #efd0c8; }
   .nc-pill.stop { border-color: rgba(255,154,168,.6); color: #ffc9d0; }
+  #nc-ideas:has(> #nc-ideas-list:empty) { display: none !important; }
   #nc-asks, #nc-ideas {
     position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
     padding: 8px 24px 0; background: rgba(20,23,28,.4); backdrop-filter: blur(30px); font-size: 13px;
@@ -191,9 +192,10 @@ export const HARNESS_BAR_HTML = `
   </div>
 </div>
 <div id="nc-asks" hidden aria-live="polite"></div>
+<!-- chat-plus.ts moves the button and the switch behind the plus button. The row shows while it holds something. -->
 <div id="nc-ideas" role="group" aria-label="Ideas for what to say next">
-  <button type="button" class="nc-pill" id="nc-ideas-btn" title="Three things you might say next">💡 Ideas</button>
-  <label class="nc-dim" style="font-size:12px"><input type="checkbox" id="nc-ideas-auto"> after every reply</label>
+  <button type="button" class="upload-btn" id="nc-ideas-btn" title="Three things you might say next">Ideas</button>
+  <label class="route-opt" title="Three things you might say next, after each answer"><input type="checkbox" id="nc-ideas-auto"><span>Ideas after every reply</span></label>
   <span id="nc-ideas-list"></span>
 </div>`;
 

@@ -8,7 +8,7 @@ beside the chat on a wide window and covers it on a phone. Closed until you open
   you let it ([PEOPLE_CHAT.md](PEOPLE_CHAT.md)).
 - **AIs on each message**: one AI, or a team mode with what it does and how long to expect
   ([TEAM_MODES.md](TEAM_MODES.md)), and the Split and Hive boxes. Not used in a chat with several people.
-- **Tools**: the buttons from behind **+** (files, folders, screen and the rest), Add context, and a list of the tools
+- **Tools**: the buttons from behind **+** (context, files, screen and the rest), and a list of the tools
   that are switched on, with a search. Up to 4 picked tools go with your next message
   ([CHAT_CONTEXT.md](CHAT_CONTEXT.md)). Picking one runs nothing.
 

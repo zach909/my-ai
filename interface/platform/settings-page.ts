@@ -205,7 +205,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       setting('3D look', 'Messages, buttons and panels stand out in 3D and turn a little with the mouse. Turn off for the flat look.', toggle('depth', st.appearance.depth, function (v) { return save({ appearance: { depth: v } }); }, '3D look'), 'depth'),
       setting('Reduce motion', 'Follow my device uses your system setting. Reduce motion keeps the ring nearly still.', rm, 'reduceMotion'),
       h('h3', { text: 'Chat' }),
-      setting('Remember chats', 'Keeps your chats in the chat list. Off: every new chat starts incognito, kept only in memory and gone when the page closes.', toggle('keepLocalHistory', st.chat.keepLocalHistory, function (v) {
+      setting('Remember chats', 'Keeps your chats in the chat list. Off: every new chat starts incognito, kept only in memory and gone when the page closes or after 24 hours.', toggle('keepLocalHistory', st.chat.keepLocalHistory, function (v) {
         return save({ chat: { keepLocalHistory: v } }).then(function () { try { localStorage.setItem('nc_keep_hist', v ? '1' : '0'); if (!v) localStorage.removeItem('nc_hist'); } catch (e) { /* storage blocked */ } });
       }, 'Remember chats'), 'keepLocalHistory'),
       setting('Name chats by themselves', 'The AI gives each chat a short name once it has been quiet for a minute. A name you type is never replaced. Locked, hidden and several-people chats are left alone. Works while Kimi answers (below).', toggle('autoName', st.chat.autoName, function (v) { return save({ chat: { autoName: v } }); }, 'Name chats by themselves'), 'autoName'),

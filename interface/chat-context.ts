@@ -1,10 +1,11 @@
 /**
- * "@" and "+" in the message box.
+ * "@", "+" and "/" in the message box: each opens a list.
  *
  * Typing @ (or pressing the @ button) opens a list of things the message can carry with it: a file of the workspace, a
  * file attached earlier, a wiki page, an earlier chat, or one message of it. Typing + opens the list of tools; the tools
  * picked are the ones used for that message (loop plugin runner.picked-tools). What is picked waits above the box, as
- * attached files do, and goes with the next message.
+ * attached files do, and goes with the next message. Typing / at the start of a message lists the commands the chat
+ * understands (SLASH_COMMANDS); picking one only writes it in the box, and sending it is still up to the person.
  *
  * The page only ever sends names (kind and id). The text is read here, when the message is answered, and only from places
  * the lists offer: hidden and locked chats, chats with made-up people, files outside the workspace and key files are never
@@ -17,6 +18,8 @@ import path from 'node:path';
 import { BasePlugin } from '../plugin_manager/sdk.js';
 import type { ChatHistoryStore, ChatThread } from '../models && skills/core/chat-history-store.js';
 import { listWikiPages, readWikiPage } from '../models && skills/core/wiki-store.js';
+import { splitMode } from '../models && skills/core/split-chat.js';
+import { TEAM_MODES, teamModesOn } from '../models && skills/core/team-modes.js';
 import { dataDir, isOwnerOrAdmin } from '../models && skills/core/user-context.js';
 import { isBatchId, looksLikeText, uploadTarget, uploadsRoot } from './uploads.js';
 import { confine } from './workbench/paths.js';
@@ -233,6 +236,22 @@ export function toolItems(query: string, registry: Registry, own: Array<{ name: 
     .sort((a, b) => b.s - a.s || a.t.label.localeCompare(b.t.label)).slice(0, q ? 12 : 60).map(x => x.t);
 }
 
+// ── / commands ──
+
+/** `where`: any chat, only one with you and the AI (not one with several people), or only while the hive's tools are on. */
+export interface SlashCommand { name: string; args?: string; /** It does nothing without words after it. */ needsWords?: boolean; hint: string; where: 'any' | 'one' | 'hive' }
+
+/** What / offers. Only commands something already reads: people-chat.ts, hive-tools-bar.ts, split-chat.ts and team-modes.ts. */
+export const slashCommands = (env: NodeJS.ProcessEnv = process.env): SlashCommand[] => [
+  { name: 'stop', hint: 'End the answer being written', where: 'any' },
+  { name: 'go', args: 'name or all', hint: 'Make an AI write the next message', where: 'any' },
+  ...(splitMode(env) === 'off' ? [] : [{ name: 'split', args: 'message', needsWords: true, hint: 'Give each part of the message to its own agent', where: 'one' as const }]),
+  ...(teamModesOn(env) ? TEAM_MODES.map(m => ({ name: m.id, args: 'message', needsWords: true, hint: m.what, where: 'one' as const })) : []),
+  { name: 'suggest', hint: 'Each mind of the hive suggests a message you could send', where: 'hive' },
+  { name: 'vote', args: 'question: this | that', hint: 'The hive votes on its suggestions, or on your own choices', where: 'hive' },
+  { name: 'submit', args: 'number', hint: 'Send the suggestion that is picked, or the one with that number', where: 'hive' },
+];
+
 /** What the model is told when it picks and runs the tools itself (NEUROCLAW_AGENT_TOOLS). */
 export function pickedToolsNote(ids: string[]): string {
   const names = ids.map(id => (id.startsWith('plugin:') ? `use_plugin with the plugin "${id.slice(7)}"` : id.slice(5)));
@@ -243,8 +262,9 @@ export function pickedToolsNote(ids: string[]): string {
  * The page side. It never uses a backslash that is not doubled or a template placeholder: it is placed inside the page's
  * own template string.
  *
- * ncContext.install({ input, area, before, chatId, send }) puts the list, the tray and the two buttons in place.
  * toggle(sign, item) adds or removes one without the list (collab-panel.ts), has(sign, item) says whether it waits.
+ * ncContext.install({ input, area, chatId, send, say, can, modelOff }) puts the list and the tray in place. can(where) says whether
+ * a command works in the chat on screen, modelOff() whether Kimi is off. press(sign) opens a list as if the sign was typed.
  * pending() says what waits, take() hands it over and empties the tray: { context: [...], tools: [...] }.
  */
 export const CONTEXT_CLIENT_JS = `
@@ -253,6 +273,10 @@ var ncContext = (function () {
   var KIND = { file: 'File', wiki: 'Wiki', chat: 'Chat', message: 'Message' };
   var GROUP = { file: 'Files', wiki: 'Wiki pages', chat: 'Earlier chats', message: 'Messages' };
   // @ or + at the start of a word, then what is typed after it. "me@home", "C++" and "2 + 2" are ordinary text.
+  var COMMANDS = ${JSON.stringify(slashCommands())};
+  // A command is only read at the start of a message, so "and/or" and "/home/me" open nothing.
+  var COMMAND = new RegExp('^\\\\s*/([a-z-]*)$', 'i');
+  var LABEL = { '@': 'Add context', '+': 'Pick a tool', '/': 'Pick a command' };
   var TOKEN = new RegExp('(^|\\\\s)([@+])((?:[^\\\\s@+0-9][^@+\\\\n]{0,40})?)$');
   var picked = { '@': [], '+': [] };
   var o, box, tray, items = [], at = -1, open = null, shut = null, timer = 0, asked = 0, waiting = false, enter = false;
@@ -260,7 +284,8 @@ var ncContext = (function () {
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function token() {
     if (o.input.selectionStart !== o.input.selectionEnd) return null;
-    var head = o.input.value.slice(0, o.input.selectionStart), m = TOKEN.exec(head);
+    var head = o.input.value.slice(0, o.input.selectionStart), after = o.input.value.charAt(head.length), c = COMMAND.exec(head), m = TOKEN.exec(head);
+    if (c) return after.trim() ? null : { sign: '/', q: c[1].toLowerCase(), from: head.length - c[1].length - 1, to: head.length };
     return m ? { sign: m[2], q: m[3], from: head.length - m[3].length - 1, to: head.length } : null;
   }
   function close() {
@@ -286,11 +311,11 @@ var ncContext = (function () {
   function draw() {
     box.textContent = '';
     if (!items.length && open.q) { box.hidden = true; o.input.setAttribute('aria-expanded', 'false'); mark(-1); return; }
-    box.setAttribute('aria-label', open.sign === '@' ? 'Add context' : 'Pick a tool');
+    box.setAttribute('aria-label', LABEL[open.sign]);
     if (!items.length) box.appendChild(el('div', 'nc-ctx-group', open.sign === '@' ? 'Nothing to add yet' : 'No tools are switched on'));
     var group = null;
     items.forEach(function (it, i) {
-      var g = open.sign === '+' ? 'Tools for this message' : GROUP[it.kind];
+      var g = open.sign === '+' ? 'Tools for this message' : open.sign === '/' ? 'Commands' + (o.modelOff() ? '. All but /stop need Kimi, which is off' : '') : GROUP[it.kind];
       if (g !== group) { group = g; box.appendChild(el('div', 'nc-ctx-group', g)); }
       var row = el('div', 'nc-ctx-row');
       row.id = 'nc-ctx-' + i; row.setAttribute('role', 'option');
@@ -302,7 +327,14 @@ var ncContext = (function () {
     box.hidden = false; box.scrollTop = 0; place();
     o.input.setAttribute('aria-expanded', 'true');
     // Enter picks only when it is plain that a name is being typed. After a bare sign or a space it still sends.
-    mark(items.length && open.q && open.q.indexOf(' ') < 0 ? 0 : -1);
+    // Nor does it pick a command that is typed out and ready to go: "/stop" and Enter stops.
+    var ready = open.sign === '/' && items.some(function (it) { return it.name === open.q && !it.needsWords; });
+    mark(items.length && open.q && open.q.indexOf(' ') < 0 && !ready ? 0 : -1);
+  }
+  function commands(q) {
+    return COMMANDS.filter(function (c) { return c.name.indexOf(q) === 0 && o.can(c.where); }).map(function (c) {
+      return { id: c.name, name: c.name, needsWords: c.needsWords, label: '/' + c.name + (c.args ? ' ' + c.args : ''), hint: c.hint };
+    });
   }
   async function look() {
     var t = open, mine = ++asked, got = [];
@@ -322,8 +354,11 @@ var ncContext = (function () {
     if (!t) { shut = null; if (open) close(); return; }
     if (shut === t.sign + t.from) return;
     if (open && open.sign === t.sign && open.from === t.from && open.q === t.q) { open.to = t.to; return; }
-    open = t; waiting = true;
-    clearTimeout(timer); timer = setTimeout(look, 90);
+    clearTimeout(timer);
+    open = t;
+    // The commands are here already, so there is nothing to wait for.
+    if (t.sign === '/') { asked++; waiting = enter = false; items = commands(t.q); if (items.length || !t.q) draw(); else close(); return; }
+    waiting = true; timer = setTimeout(look, 90);
   }
   function room(sign) {
     if (picked[sign].length < MAX[sign]) return true;
@@ -338,6 +373,15 @@ var ncContext = (function () {
   function pick(i) {
     var it = items[i], t = token() || open;
     if (!it || !t) return;
+    if (t.sign === '/') {
+      var rest = o.input.value.slice(t.to), head = o.input.value.slice(0, t.from) + '/' + it.name + ' ';
+      o.input.value = head + rest.replace(/^ /, '');
+      o.input.setSelectionRange(head.length, head.length);
+      close();
+      o.input.focus();
+      o.input.dispatchEvent(new Event('input'));
+      return;
+    }
     if (!room(t.sign)) return;
     picked[t.sign].push(it);
     var v = o.input.value;
@@ -374,7 +418,7 @@ var ncContext = (function () {
     else if (e.key === 'Tab' && !e.shiftKey) { pick(at < 0 ? 0 : at); stop(); }
     else if (e.key === 'Enter' && !e.shiftKey && at >= 0) { pick(at); stop(); }
   }
-  /** The @ button and Tools behind the plus button: the sign goes in at the caret, as if typed. */
+  /** Context and Tools behind the plus button (chat-plus.ts): the sign goes in at the caret, as if typed. */
   function press(sign) {
     var i = o.input, a = i.selectionStart, head = i.value.slice(0, a);
     var t = token();
@@ -393,15 +437,6 @@ var ncContext = (function () {
     document.body.appendChild(box);
     tray = el('div'); tray.id = 'nc-ctx-tray'; tray.hidden = true; tray.setAttribute('aria-live', 'polite');
     o.area.parentNode.insertBefore(tray, o.area);
-    var wrap = el('span'); wrap.id = 'nc-ctx-buttons'; 
-    // The button for + is in the panel of the plus button (chat-plus.ts).
-    [['@', 'Add context: a file, a wiki page, an earlier chat or message']].forEach(function (b) {
-      var btn = el('button', 'upload-btn', b[0]);
-      btn.type = 'button'; btn.title = b[1]; btn.setAttribute('aria-label', b[1]);
-      btn.onclick = function () { press(b[0]); };
-      wrap.appendChild(btn);
-    });
-    o.area.insertBefore(wrap, o.before);
     o.input.setAttribute('aria-controls', 'nc-ctx'); o.input.setAttribute('aria-autocomplete', 'list'); o.input.setAttribute('aria-expanded', 'false');
     o.input.setAttribute('role', 'combobox');
     o.input.addEventListener('keydown', keys, true);
@@ -423,8 +458,6 @@ var ncContext = (function () {
 `;
 
 export const CONTEXT_CSS = `
-  #nc-ctx-buttons { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-  #nc-ctx-buttons .upload-btn { min-width: 44px; padding: 10px 0; font-size: 16px; }
   #nc-ctx-tray {
     position: relative; z-index: 1;
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;

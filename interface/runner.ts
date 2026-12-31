@@ -25,6 +25,7 @@ import { REPLY_FILE, inTurn, sharedBunLoop, type BunTurn } from "../models && sk
 import { limitLeftMs, personWaiting } from "../models && skills/core/ai-lane.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
+import { hideFound, hideTyped } from "../models && skills/core/password-detector.js";
 import { redactSecrets } from "./workbench/passwords.js";
 import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
 import { splitTool, splitTurn } from "./workbench/split-turn.js";
@@ -62,6 +63,8 @@ export interface EngineTurn {
   split?: SplitWish | null;
   /** Tools the person picked with + for this message (chat-context.ts): "plugin:<id>" or "tool:<name>". */
   tools?: string[];
+  /** The person chose to let the AI read what looks like a password in this message ("Send it anyway"). */
+  secretsOk?: boolean;
   /** The message carries things picked with @: it is about those, not something to look up elsewhere. */
   withContext?: boolean;
   /** Called when the reply came from several agents. */
@@ -201,7 +204,7 @@ export class NeuroclawRunner extends EventEmitter {
   async generateText(prompt: string): Promise<string> {
     if (!this.running) await this.start();
     // Its own thinking: folders of its own, forgotten when it is done, so nothing of it lands in a person's turn.
-    return inTurn(sharedBunLoop().open(false), () => this.llm.generate(prompt, {}));
+    return inTurn(sharedBunLoop().open(false), () => this.llm.generate(hideFound(prompt), {}));
   }
 
   async generate(
@@ -220,8 +223,11 @@ export class NeuroclawRunner extends EventEmitter {
     // then the request. Intent and plugin routing must read only the request: matched against the whole message, a
     // word in AGENTS.md ("web search through ...") sent EVERY turn to the Research plugin, so "hello" got a search
     // of the rules back. With `opts.request` the model answers the request too, given the rules and turns as such.
-    const request = opts?.request?.trim() ? opts.request : prompt;
     const parts = !!opts?.request?.trim();
+    // Every way in ends here, so passwords are hidden here too (core/password-detector.ts), whoever called.
+    if (!opts?.secretsOk) prompt = parts ? hideFound(prompt) : hideTyped(prompt);
+    const request = parts ? (opts!.secretsOk ? opts!.request! : hideTyped(opts!.request!)) : prompt;
+    memoryContext = memoryContext?.map(hideFound);
     // What the tool harness did and where the chooser sent it are per turn: a turn must not show the last one's.
     this.llm.lastToolRun = null;
     this.llm.lastOpenModelRun = null;
