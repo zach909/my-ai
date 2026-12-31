@@ -16,6 +16,22 @@ Kimi, the AI that writes the replies, reads words only. With sight on, it is tol
 It knows the words it was taught and nothing else. It does not read writing in a picture, does not count, does not know
 who somebody is, and does not say where things are. Some of its words are wrong, and the line says so to Kimi.
 
+## The shared screen and camera
+
+While you share your screen or camera ([SCREENS.md](SCREENS.md)) with sight on, the eyes look at the newest picture of each
+when you send a message, about 8 seconds a picture, and the words go in with it. They do not look for an instant answer, nor
+when the AI answers by itself. The picture stays in memory, and when you stop sharing while they look, nothing is told.
+
+The net learned on photos. On a screen it names a photo that is showing, and says little or nothing about plain windows of
+text, so only words with a score of 0.3 or more are told there. The words written on the screen come from the accessibility
+service, not from the eyes.
+
+Tried in the app with Moonlight on 2026-12-31, a giraffe photo open on the screen and a surfing photo in place of the
+camera, asking what is on the screen and what the camera sees. Two answers came back: both had the camera right ("a man,
+a wave, and a surfboard"), and both listed the open windows but left the giraffe out, though the eyes had found it and
+Kimi had been told. Given the same text outside the app, Kimi named the giraffe, both for that question and for "What
+animal is on my screen?". So ask about the picture itself. Not tried with a real camera or on a Wayland desktop.
+
 ## Using it
 
     bun scripts/open-model.mjs eyes            fetch the eyes (about 900 MB)
