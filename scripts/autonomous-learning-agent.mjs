@@ -6,7 +6,7 @@
  * 1. Read recent conversations (from conversation-log.jsonl)
  * 2. Analyze them to extract domain-specific learnings
  * 3. Train domain net-skills using ExtensionBuilder
- * 4. Publish trained skills to GitHub on main branch
+ * 4. Publish trained skills to GitHub on the beta branch
  *
  * Env vars:
  *   NEUROCLAW_AUTONOMOUS_LEARNING=0           disable entirely
