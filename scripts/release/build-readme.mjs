@@ -272,12 +272,12 @@ const BLOB = `${APP_URL}/blob/main`;
 const downloads = [
   ['Source code', 'For Linux, best on Debian. Unzip it and start it with Bun, as shown below', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
   ['Android', 'Sideload the .apk. The AI on the phone has nothing trained to say yet', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`]]],
-  ['iPhone', 'No App Store app. NeuroClaw on your computer can sit on the Home Screen', [['How to add it', `${BLOB}/docs/IPHONE.md`]]],
+  ['iPhone', 'NeuroClaw on your computer can sit on the Home Screen. The app that runs on the phone itself needs an Apple account to sign it', [['How to add it', `${BLOB}/docs/IPHONE.md`]]],
 ];
 const status = [
-  ['Works today', 'The app in its own window, its pages and tools, extensions, and training your own small networks.'],
+  ['Works today', 'The app in its own window, its pages and tools, extensions, small jobs in a text file, and training your own small networks.'],
   ['Not yet', 'Conversation on its own network. Ask it "hi" and it says it has nothing trained to say yet.'],
-  ['Optional', 'Choose Kimi, an open model that also runs on your computer, in Settings and it can chat. It is a big download.'],
+  ['Optional', 'Choose Kimi, an open model that also runs on your computer, in Settings and it can chat. The smallest one is a download of about 14 GB.'],
 ];
 const features = [
   ['mesh', 'Neural mesh', 'Neurons linked through hubs that relay each signal, which you can watch travel.'],
@@ -337,6 +337,7 @@ h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:64px 0 20px;text-align:center}
 .note{max-width:760px;margin:40px auto 0;padding:22px 26px;text-align:center}
 .links{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .cta{margin-top:22px}
+.idea{margin-top:0}
 footer{margin-top:48px;text-align:center}
 a{color:var(--soft)}
 a:visited{color:var(--soft)}
@@ -351,6 +352,11 @@ code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 <h1>NeuroClaw</h1>
 <p class="dim">A local-first AI agent on your own computer, powered by OneBrain, a neural mesh engine. No account, no cloud, no tokenizer.</p>
 <div class="links cta"><a class="btn primary" href="#get">Get NeuroClaw</a><a class="btn" href="${APP_URL}">Source on GitHub</a></div>
+</section>
+
+<h2>The idea</h2>
+<section class="card note idea">
+<p>An AI of your own that is there all the time, remembers, makes its own skills and learns from its mistakes. The network is the architecture, and a model such as Kimi is a part that fits into it. It is not finished.</p>
 </section>
 
 <h2>Where it stands</h2>
