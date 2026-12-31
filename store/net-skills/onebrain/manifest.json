@@ -2,15 +2,15 @@
   "kind": "net-skills",
   "name": "onebrain",
   "title": "OneBrain",
-  "description": "A Net Skill grafted into the live mesh: 55 neurons, all-to-all with the rest of the network. Not installable as a file -- see the descriptor for what it means, and net-skill-graft.ts for how a mesh grows one.",
+  "description": "A Net Skill grafted into the live mesh: 57 neurons, all-to-all with the rest of the network. Not installable as a file -- see the descriptor for what it means, and net-skill-graft.ts for how a mesh grows one.",
   "author": "neuroclaw-agent",
   "publishedAt": "2026-10-02T21:44:59.541Z",
-  "updatedAt": "2026-12-31T18:07:55.221Z",
+  "updatedAt": "2026-12-31T23:04:45.110Z",
   "files": [
     {
       "filename": "onebrain.net-skill.json",
-      "bytes": 3573,
-      "sha256": "61a882f101a793bf51f29ac2484240f6e07c02ce81879e3a902dc9274e379ed2"
+      "bytes": 3698,
+      "sha256": "4aaded24569a5d26cee544bb03de97e7d81c171e0649bcad7c4ac949a534f5a8"
     }
   ]
 }
