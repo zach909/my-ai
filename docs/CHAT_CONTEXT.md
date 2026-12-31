@@ -1,15 +1,17 @@
-# @ for context, + for tools
+# @ for context, + for tools, / for commands
 
-In the message box of the chat page, type `@` or `+` at the start of a word, or press the **@** button, or **+** and
-then **Tools** (handy on a phone). A list opens and narrows as you type. Pick with a tap, with the arrow keys and Enter, or with Tab. Escape closes it.
-What you picked waits above the box, can be taken off again, and goes with that one message.
+In the message box of the chat page, type `@` or `+` at the start of a word, or `/` at the start of the message. Or press
+**+** and then **Context** or **Tools** (handy on a phone). A list opens and narrows as you type. Pick with a tap, with the arrow keys and Enter, or with Tab. Escape closes it.
+What you picked with @ or + waits above the box, can be taken off again, and goes with that one message. A command you
+picked is only written in the box, for you to finish and send.
 
 | Type | Offers |
 | --- | --- |
 | `@` | files of the workspace folder, files you attached before, wiki pages, earlier chats, and single messages (from three letters on) |
 | `+` | every switched-on plugin that answers a request, and the AI's own tools while it has them (`NEUROCLAW_AGENT_TOOLS=1` with the open model ready) |
+| `/` | `/stop`, `/go`, `/split`, the team modes (`/subagents`, `/boost`, `/workflows`, `/swarm`, `/teamwork`) and the hive's `/suggest`, `/vote`, `/submit`; only those that work in the chat on screen |
 
-"me@home", "C++", "2 + 2" and "+1" are ordinary text.
+"me@home", "C++", "2 + 2", "+1", "and/or" and "/home/me" are ordinary text. A command typed in full runs on the first Enter.
 
 ## What happens with it
 
@@ -33,8 +35,9 @@ Code: `interface/chat-context.ts`, `interface/route-plugins/chat-context.ts`, th
 ## The plus button
 
 The **+** button left of the message box opens a panel with everything else that adds to a message or shapes the reply:
-Tools, File, Folder, Visual, Skills, Share screen and Devices, then the Neurons, Questions and Persistence dials, the time limit and the profile,
-then Auto, Instant, Optimize prompt, Split and the team mode. The @ button, emoji and Send stay in the row, and so does a sharing button for as long as something is shared. A dot on **+**
+Context, Tools, File, Folder, Visual, Skills, Ideas, Suggest a message, Share screen and Devices, then the Neurons, Questions and Persistence dials, the time limit and the profile,
+then Auto, Instant, Optimize prompt, Split, the team mode and Ideas after every reply. Emoji and Send stay in the row, and so does a sharing button for as long as something is shared. A dot on **+**
 means a time limit, Instant, Optimize prompt, Split or a team mode is on. Escape or a tap beside the panel closes it.
+Ideas and the hive's messages show above the box once there are some.
 
 Code: `interface/chat-plus.ts`. Tests: `test/platform/chat-plus.test.mjs`.
