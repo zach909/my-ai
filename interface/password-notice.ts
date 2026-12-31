@@ -72,7 +72,11 @@ window.ncSecrets = (function () {
     if (d.state === 'saved') ncChat.toast('Saved in your password keeper: ' + names + '. The AI did not see it.', 'Undo', function () {
       Promise.all(d.kept.map(function (k) { return post({ action: 'remove', id: k.id }); })).then(function () { ncChat.toast('Taken out again.'); }, function () { ncChat.toast('Could not take it out.'); });
     });
-    else if (d.state === 'sealed') ncChat.toast('Saved, locked: ' + names + '. You see it when you unlock your password keeper. The AI did not see it.');
+    else if (d.state === 'sealed') ncChat.toast('Saved, locked: ' + names + '. You see it when you unlock your password keeper. The AI did not see it.', 'Open', function () {
+      var panel = document.getElementById('nc-auto-panel'), tab = document.querySelector('[data-tab="pw"]');
+      if (panel && panel.hidden) document.getElementById('nc-dot').click();
+      if (tab) tab.click();
+    });
     else ncChat.toast('Hidden from the AI.' + (d.error ? ' Not saved: ' + d.error : ''));
   }
   function keep(text) {

@@ -9,8 +9,8 @@ through as you typed it. The AI then reads it once, and it stays in the saved ch
 
 ## What it finds is saved for you
 
-A password, PIN or key in a message you type goes into your **password keeper** (Settings on the chat page, the passwords
-part), an encrypted file on this computer. You can copy or remove it there. The AI can see the names in the keeper, never a password.
+A password, PIN or key in a message you type goes into your **password keeper** (the small round button beside
+"Online" on the chat page, then Passwords), an encrypted file on this computer. You can copy or remove it there. The AI can see the names in the keeper, never a password.
 
 - It gets a name from your words: "my wifi password is ..." is saved as `wifi`, "password for github.com: ..." as
   `github.com`. With no name in the message it is `password-` and the date. The user name is taken along when the message has one.

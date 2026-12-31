@@ -185,6 +185,8 @@ test('the page: the first password makes the keeper, the next goes straight in, 
     await api(srv.url, '/api/passwords', { method: 'POST', body: { action: 'lock' } });
     await say('my bank pin is 9137', 3);
     await toast('/Saved, locked: bank/');
+    await pg.eval(`document.querySelector('#nc-toast button').click(); true`);
+    await pg.waitFor(`!document.getElementById('nc-auto-panel').hidden && !document.getElementById('nc-pw').hidden`);
     await pg.eval('ncChats.newChat(true); true');
     await say('my garage password is hunter22', 4);
     const open = await api(srv.url, '/api/passwords', { method: 'POST', body: { action: 'unlock', passphrase: 'correct horse battery' } });
