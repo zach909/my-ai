@@ -9,6 +9,9 @@
  * The page side (part of CHAT_KIT_CLIENT_JS): ncCmdIcon(glyph, size) -> an <svg>, glyph = { base, badge }.
  * Node built-ins and this repository's own modules only.
  */
+import { commandGlyph } from '../models && skills/core/bun-commands.js';
+import { glyphStrokes } from '../models && skills/core/stroke-glyphs.js';
+import type { WritingPiece } from '../models && skills/core/writing-neurons.js';
 
 /** 24x24 line drawings, one per base. Each is a list of SVG path `d` strings (circles written as arcs). */
 export const GLYPH_BASES: Record<string, string[]> = {
@@ -112,6 +115,14 @@ export const GLYPH_BASES: Record<string, string[]> = {
   camera: ['M3 7.500h4L9 5h6l2 2.500h4V19H3z', 'M12 9.500a3.5 3.5 0 1 0 0.01 0'],
   mic: ['M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z', 'M5.5 11a6.5 6.5 0 0 0 13 0', 'M12 17.500V21M9 21h6'],
   speaker: ['M4 9h4l5-4.500v15L8 15H4z', 'M16 9a4 4 0 0 1 0 6', 'M18.5 6.500a8 8 0 0 1 0 11'],
+  // What the AI hears, and the ways to go in a document.
+  ear: ['M7 9.500a5 5 0 0 1 10 0c0 4-4 4.500-4 8a3 3 0 0 1-5.500 1.500', 'M9.800 9.700a2.200 2.200 0 0 1 4.400 0c0 1.500-1.700 1.800-2 3.300'],
+  arrowup: ['M12 20V4', 'M5.500 10.500L12 4l6.500 6.500'],
+  arrowdown: ['M12 4v16', 'M5.500 13.500L12 20l6.500-6.500'],
+  arrowleft: ['M20 12H4', 'M10.500 5.500L4 12l6.500 6.500'],
+  arrowright: ['M4 12h16', 'M13.500 5.500L20 12l-6.500 6.500'],
+  totop: ['M4 4h16', 'M12 21V8', 'M6 14l6-6 6 6'],
+  tobottom: ['M4 20h16', 'M12 3v13', 'M6 10l6 6 6-6'],
   mouse: ['M6.5 9a5.5 5.5 0 0 1 11 0v6a5.5 5.5 0 0 1-11 0z', 'M12 6.500v4'],
 };
 
@@ -164,6 +175,63 @@ export function commandIconSvg(glyph: { base: string; badge?: string | null }, s
     + paths(base, 'nc-glyph-base')
     + (badge ? `<circle class="nc-glyph-disc" cx="18" cy="18" r="5.2"/>${paths(badge, 'nc-glyph-badge')}` : '')
     + `</svg>`;
+}
+
+// ---- neurons ----------------------------------------------------------------
+//
+// Owner, 2026-12-31: "make a icon for each neron and tool". A neuron is a cell: a body with its arms on the left and the bright
+// dot where its answer comes out on the right, as in the net skill icon. In the body stands what the neuron is for: the letter
+// it writes, or the picture of its command or tool. The body's shape says which kind it is: round for a letter or sign, six
+// corners for a byte that is no letter by itself, and a soft square for a command or a tool.
+
+const BODIES = {
+  sign: 'M12 3.500a8.500 8.500 0 1 0 0.01 0z',
+  byte: 'M12 3.200l7.600 4.400v8.800L12 20.800l-7.600-4.400V7.600z',
+  command: 'M7.500 3.500h9a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-9a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z',
+};
+const ARMS = 'M3.500 12H1M4.700 6.500L2.200 4.700M4.700 17.500l-2.500 1.800', SQUARE_ARMS = 'M3.500 12H1M3.500 7.500L1.200 6M3.500 16.500L1.200 18';
+/** Signs that have no shape of their own. */
+const SIGN_PATHS: Record<string, string> = {
+  space: 'M8 12v3h8v-3', 'new-line': 'M16 8v5H8.500M11 10.500L8.500 13l2.500 2.500', tab: 'M7.500 12h7M12 9.500l2.500 2.500-2.500 2.500M16.500 9v6',
+};
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+/** Hand-drawn characters (stroke-glyphs.ts) side by side, in the middle of the body. */
+function letters(text: string, scale: number): string {
+  const step = 5.2 * scale, left = 12 - ((text.length - 1) * step + 4 * scale) / 2;
+  // Capitals stand on 0 to 6 of the drawing's grid, and letters that hang under the line reach 8.
+  const middle = /[gjpqy,;|@Q()[\]_]/.test(text) ? 4 : 3;
+  return [...text].map((ch, i) => glyphStrokes(ch).map((s) => {
+    const at = s.map(([x, y]) => `${round2(left + i * step + x * scale)} ${round2(12 + (y - middle) * scale)}`);
+    return `M${at.join('L')}${at.length === 1 ? 'h0.01' : ''}`;
+  }).join('')).join('');
+}
+
+function neuron(kind: keyof typeof BODIES, inside: string, size: number): string {
+  return `<svg class="nc-neuron" data-kind="${kind}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">`
+    + `<path d="${BODIES[kind]}" fill="currentColor" fill-opacity="0.08"/><path d="${kind === 'command' ? SQUARE_ARMS : ARMS}"/>${inside}<circle cx="21.6" cy="12" r="1.5" fill="#fff" stroke="none"/></svg>`;
+}
+
+/** The neuron of a command or a tool, by the command's name. */
+export function toolNeuronSvg(name: string, size = 44): string {
+  const g = commandGlyph(name), badge = g.badge ? GLYPH_BADGES[g.badge] : null, base = paths(GLYPH_BASES[g.base] ?? GLYPH_BASES.command, 'nc-glyph-base');
+  // Half the size of the plain icon; the badge moves out of the picture's corner, where at this size it would hide it.
+  const shift = badge ? 6.1 : 6.6, scale = badge ? 0.42 : 0.45;
+  return neuron('command', `<g transform="translate(${shift} ${shift - (badge ? 0.6 : 0)}) scale(${scale})" stroke-width="2.200">${base}</g>`
+    + (badge ? `<g transform="translate(4.900 4.900) scale(0.620)" stroke-width="1.900">${paths(badge, 'nc-glyph-badge')}</g>` : ''), size);
+}
+
+/** The neuron of one piece of writing (core/writing-neurons.ts). */
+export function writingNeuronSvg(piece: WritingPiece, size = 44): string {
+  if (piece.kind === 'command') return toolNeuronSvg(piece.key, size);
+  if (piece.kind === 'byte') return neuron('byte', `<path d="${letters(piece.bytes[0].toString(16).toUpperCase().padStart(2, '0'), 1.05)}"/>`, size);
+  return neuron('sign', `<path stroke-width="1.400" d="${SIGN_PATHS[piece.key] ?? letters(piece.key, 1.4)}"/>`, size);
+}
+
+/** The neurons every mesh has: a 0 and a 1 in, a 0 and a 1 out, and the clocks that say when. */
+export function doorNeuronSvg(what: '0' | '1' | 'clock', way: 'in' | 'out', size = 44): string {
+  const inside = what === 'clock' ? 'M12 6.500a3.800 3.800 0 1 0 0.01 0M12 8.300v2l1.300.8' : letters(what, 1.1).replace(/(\d+(?:\.\d+)?) (\d+(?:\.\d+)?)/g, (_m, x, y) => `${x} ${round2(Number(y) - 1.8)}`);
+  return neuron('sign', `<path d="${inside}"/><path d="M9 17h6${way === 'in' ? 'M10.800 15.300L9 17l1.800 1.700' : 'M13.200 15.300L15 17l-1.800 1.700'}"/>`, size);
 }
 
 /** The icons' styles (part of CHAT_KIT_CSS). */

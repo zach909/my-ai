@@ -103,6 +103,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/command-loop.test.mjs')],
   },
   {
+    id: 'writing-neurons', title: 'A neuron for everything there is to write', description: 'The network hears and writes with a neuron for every letter, sign and command (261) and for every tool, not only one for 0 and one for 1. Every one has an icon of its own; /neurons shows them all, and which ones a text goes through. No tokenizer: single bytes and the commands of the code itself. The neurons are wired, not taught, so the network has nothing more to say with them yet. Off by default: NEUROCLAW_WRITING_NEURONS=on.',
+    implementation: ['models && skills/core/writing-neurons.ts', 'models && skills/core/mesh-code.ts', 'interface/command-icons.ts', 'interface/neurons-page.ts', 'interface/route-plugins/neurons.ts', 'docs/BUN_LOOP.md'],
+    routes: ['GET /neurons', 'GET /api/writing-neurons'],
+    needs: ENGINE, tests: [n('test/platform/writing-neurons.test.mjs')],
+  },
+  {
     id: 'search-database', title: 'Search database at low Neurons', description: 'With the Neurons dial under 50 a question is searched for first in the wiki, your own topic notes and the replies that opened earlier chats. When the search is sure the answer is there in milliseconds, with where it came from, and the AI does not run; otherwise, or when you ask the same again, the AI answers. Hidden, locked and incognito chats are never read. Off: runner.search-database in /api/loop-plugins.',
     implementation: ['models && skills/core/search-database.ts', 'interface/runner-plugins.ts', 'interface/route-plugins/chat.ts'],
     routes: ['POST /api/chat', 'POST /api/loop-plugins'],

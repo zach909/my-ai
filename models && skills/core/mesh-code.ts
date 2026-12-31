@@ -16,6 +16,8 @@
  *         speaker.say({"bytes":".."})   sound or a picture it makes
  *         terminal.run({"command":..})  a tool's input, for a tool neuron that said yes
  *
+ * With NEUROCLAW_WRITING_NEURONS=on it goes through a neuron for every letter and command instead (writing-neurons.ts).
+ *
  * The bytes are the text's own UTF-8 bytes. Nothing cuts them into words and nothing packs them.
  *
  * Out is strict, and nothing is made up: the mesh has only a 0 and a 1 to say, so unlike with Kimi there is no second
@@ -196,10 +198,14 @@ const QUIET = 8;
 const nextByte = (door: Pick<BitDoorway, "nextOutputByte">): number | null => door.nextOutputByte();
 const pause = () => new Promise<void>((r) => setImmediate(r));
 
-/** Puts `code` into the mesh, a byte at a time, and lets it learn from the whole. Gives back how many bytes that were. */
+/** Puts `code` into the mesh, a byte (or a piece) at a time, and lets it learn from the whole. Gives back how many bytes that were. */
 async function hear(door: BitDoorway, code: string, late: () => boolean = () => false): Promise<number> {
   const bytes = Buffer.from(code, "utf8");
-  if (door.sendByte && door.learnFromEvent) {
+  if (door.sendCode && door.learnFromEvent) {
+    // A neuron for every piece (writing-neurons.ts): one step of the mesh for each letter and each command.
+    for (const pieces = door.sendCode(code); !late() && !pieces.next().done;) await pause();
+    if (!late()) door.learnFromEvent();
+  } else if (door.sendByte && door.learnFromEvent) {
     for (const b of bytes) { if (late()) break; door.sendByte(b); await pause(); }
     if (!late()) door.learnFromEvent();
   } else door.sendBytes(bytes);

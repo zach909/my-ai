@@ -26,7 +26,8 @@
  * safety that could fail to cover the first.
  */
 
-import { ZipLoopInterface, zipLoopIdsFor, type HyperDimensionalEngine, type ZipLoopNeuronIds } from "./onebrain.js";
+import { ZipLoopInterface, type HyperDimensionalEngine, type ZipLoopNeuronIds } from "./onebrain.js";
+import { meshDoor } from "./writing-neurons.js";
 import { ZIP_FOLDERS, type ZipTree, DEFAULT_HALT, runUntilStoppedAsync } from "./zip-halt.js";
 import { tokenSimilarity } from "./prediction-engine.js";
 import type { DoorwayLock } from "./doorway-lock.js";
@@ -158,7 +159,7 @@ export class ContinuousLearner {
 
   private async predictNext(engine: HyperDimensionalEngine, context: string): Promise<string> {
     return this.lock.run(async () => {
-      const zip = new ZipLoopInterface(engine, this.ids ?? zipLoopIdsFor(engine));
+      const zip = this.ids ? new ZipLoopInterface(engine, this.ids) : meshDoor(engine);
       const tree: ZipTree = { files: { [PREDICT_FILE]: context } };
       const result = await runUntilStoppedAsync(
         zip,

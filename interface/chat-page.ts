@@ -2036,15 +2036,17 @@ ${TEAM_MODE_CLIENT_JS}
     onEvent: (name, data) => sendMessage('▸ ' + name + (data === null ? '' : ' ' + JSON.stringify(data)), {name, data})
   });
   ncUploads.install({ area: document.getElementById('input-area'), before: sendBtn });
-  // @ adds something to read, + picks a tool (interface/chat-context.ts).
+  // @ adds something to read, + picks a tool, / lists the commands (interface/chat-context.ts).
   ncContext.install({
-    input, area: document.getElementById('input-area'), before: sendBtn,
+    input, area: document.getElementById('input-area'),
+    can: (where) => where === 'any' || (!ncPeople.on() && (where !== 'hive' || !!(window.ncHive && ncHive.on()))),
+    modelOff: () => ncTeamMode.modelOff(),
     chatId: () => { const c = ncChats.current(); return c ? c.id : ''; },
     send: () => sendMessage(input.value),
     say: (text) => ncChat.toast(text)
   });
-  // Everything but @, emoji and Send goes behind the plus button (interface/chat-plus.ts).
-  ncPlus.install({ area: document.getElementById('input-area'), before: sendBtn, pickTools: () => ncContext.press('+') });
+  // Everything but emoji and Send goes behind the plus button (interface/chat-plus.ts).
+  ncPlus.install({ area: document.getElementById('input-area'), before: sendBtn, list: (sign) => ncContext.press(sign) });
   const clearChat = () => {
     if (confirm('Clear chat history?')) {
       chat.innerHTML = '';

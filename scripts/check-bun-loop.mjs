@@ -32,7 +32,7 @@ const SKIP = /(^|\/)(test|tests|dist|node_modules|static)\/|\.d\.ts$|\.test\.|^s
 const CODE = /\.(ts|js|mjs|cjs)$/;
 
 export const RULES = [
-  { id: 'mesh', re: /\bnew ZipLoopInterface\(|\.(sendBytes?|sendBit|nextOutputByte|receiveBytes?|receiveBits)\??\.?\(|\brunUntilStopped(Async)?\(/ },
+  { id: 'mesh', re: /\bnew (ZipLoopInterface|WritingDoor)\(|\bmeshDoor\(|\.(sendBytes?|sendBit|nextOutputByte|receiveBytes?|receiveBits)\??\.?\(|\brunUntilStopped(Async)?\(/ },
   { id: 'model', re: /\b(model|kimi|zk|m|this\.kimi)\.(generate|generateMany|readOn|lookAhead|hiddenStates|hiddenStatesAfter|stateAfter)\(/ },
   { id: 'word-table', re: /\b(pieces|table|tok|tokenizer)\.encode\w*\(|\bnew (PieceTable|RankTable)\(/ },
 ];

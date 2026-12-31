@@ -121,7 +121,7 @@ In chat the model also has `react` (one emoji on a message), `reply_to` (its ans
 `send_message` (a short message before the answer) and `suggest_replies`. Messages are named by how far back they are
 (0 = the one being answered). `/api/chat` returns them as `texting`, and the page shows them like a person's.
 
-Ideas: the 💡 button above the message box (or "after every reply") asks `POST /api/chat/ideas` for three things you
+Ideas: **Ideas** behind the chat page's **+** button (or "Ideas after every reply" there) asks `POST /api/chat/ideas` for three things you
 might say next. Tap one to put it in the box; ✕ says it was not useful. Both teach the watcher.
 Code: `interface/workbench/chat-tools.ts`, `interface/harness-ui.ts`.
 
