@@ -16,7 +16,7 @@
  *
  *   yes_i = exp(b_i + w_i . f) / sum_j exp(b_j + w_j . f)      f = Kimi's state after the last piece
  *
- * Taught by `bun scripts/open-model.mjs loop-neurons` on jobs made by code (loop-neurons-data.ts) and scored on jobs with
+ * Taught by `node scripts/open-model.mjs loop-neurons` on jobs made by code (loop-neurons-data.ts) and scored on jobs with
  * other wordings and other documents. Saved as text: net-skills/loops/neurons.txt.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

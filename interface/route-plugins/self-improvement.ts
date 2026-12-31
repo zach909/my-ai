@@ -24,7 +24,7 @@ export const selfImprovementRoutes: ServerPlugin = {
     // src/routes/app/self-improvement.tsx: "I want a graph about how
     // the agent itself is doing on these tasks, and... how good it is
     // at passing the improvement test... a test for the AI and a graph
-    // for npm run server." Reads three local, gitignored ledgers
+    // for node --run server." Reads three local, gitignored ledgers
     // directly off disk -- self-improve.mjs's own scoreboard (per-target
     // candidate scores + whether each was rewarded), skill-drill-agent.mjs's
     // quality history (per-skill held-out accuracy before/after each

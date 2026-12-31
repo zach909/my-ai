@@ -6,7 +6,7 @@ with `NEUROCLAW_RUNTIME_COMMANDS=on` (the AI also needs its tools: `NEUROCLAW_AG
 | Command | What it does here | Asks first |
 | --- | --- | --- |
 | `load_executable` | Reads a compiled program into memory and says what it is. It is not run. | outside the workspace |
-| `initialize_engine` | Starts, stops or shows a small Bun engine (JavaScriptCore) of its own. | no |
+| `initialize_engine` | Starts, stops or shows a small JavaScript engine (V8, in Node) of its own. | no |
 | `parse_and_transpile` | Turns JavaScript or TypeScript into plain JavaScript and bytecode, or says where the error is. | outside the workspace |
 | `manage_memory` | Shows, allocates (up to 256 MB a block) and frees memory in that engine. | no |
 | `handle_system_calls` | What this computer is, a file, a connection to a public address, text on the terminal. | network, terminal |

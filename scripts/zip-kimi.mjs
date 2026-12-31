@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Kimi on the zip loop, as one loop you can open: you type, the bytes go in,
  * Kimi's bytes come out as it writes, round and round. The zip-loop
@@ -6,21 +6,21 @@
  * islands; it keeps Kimi's piece table as its memory, so Kimi keeps all it
  * knows (NEUROCLAW_ZIP_TRANSLATOR_NET=on tries the small learned networks).
  *
- *   bun scripts/zip-kimi.mjs            the loop (gets Moonlight the first time)
+ *   node scripts/zip-kimi.mjs            the loop (gets Moonlight the first time)
  *
  * It multitasks: type a new task while Kimi is still on the last one. Start a
  * line with "name:" to put it in its own conversation (a plain line goes to
  * "main"). Each conversation keeps its own history. Kimi runs in helper
  * threads, one copy each; as many copies as the memory holds work at the same
  * time (NEUROCLAW_ZIP_KIMIS to choose), and the rest wait their turn.
- *   bun scripts/zip-kimi.mjs install    adds "Kimi (zip loop)" to the Linux app menu (opens in a terminal window)
- *   bun scripts/zip-kimi.mjs remove     takes it off the menu again
+ *   node scripts/zip-kimi.mjs install    adds "Kimi (zip loop)" to the Linux app menu (opens in a terminal window)
+ *   node scripts/zip-kimi.mjs remove     takes it off the menu again
  *
  * Every reply ends: at Kimi's end of turn, after NEUROCLAW_ZIP_MAX_BYTES (default 1200) bytes, or after
  * NEUROCLAW_REPLY_TIMEOUT_MS (default 5 minutes; 0 = no limit). Time to the first word and the whole reply's
  * time are printed after each reply, and a line every 10 s while a prompt is still being read.
  *
- * Runs on Bun (or Node after node scripts/build-backend.mjs). This repo's own code only.
+ * Runs on Node, after node scripts/build-backend.mjs. This repo's own code only.
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -33,15 +33,14 @@ import { takeHardwareFlag } from './hardware-flag.mjs';
 takeHardwareFlag(); // --hardware=cpu=6: what of this computer Kimi may use
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const isBun = typeof globalThis.Bun !== 'undefined';
-const base = isBun ? path.join(ROOT, 'models && skills', 'core', 'open-model') : path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
-const load = (name) => import(new URL(`file://${path.join(base, name + (isBun ? '.ts' : '.js'))}`).href);
+const base = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const load = (name) => import(new URL(`file://${path.join(base, name + '.js')}`).href);
 const [cmd] = process.argv.slice(2);
 const MENU = path.join(homedir(), '.local', 'share', 'applications', 'neuroclaw-zip-kimi.desktop');
 
 if (cmd === 'install') {
   mkdirSync(path.dirname(MENU), { recursive: true });
-  const run = isBun ? `${process.execPath} ${path.join(ROOT, 'scripts', 'zip-kimi.mjs')}` : `node ${path.join(ROOT, 'scripts', 'zip-kimi.mjs')}`;
+  const run = `node ${path.join(ROOT, 'scripts', 'zip-kimi.mjs')}`;
   writeFileSync(MENU, ['[Desktop Entry]', 'Type=Application', 'Name=Kimi (zip loop)', 'Comment=Talk to Kimi in bytes, through the zip loop', `Exec=sh -c "cd '${ROOT}' && ${run}"`, 'Terminal=true', 'Categories=Utility;', ''].join('\n'));
   console.log(`added to the app menu: ${MENU}`);
   process.exit(0);
@@ -75,7 +74,7 @@ const threads = hardwareFlags().cpu ?? cpus().length;
 const copies = Math.max(1, Number(process.env.NEUROCLAW_ZIP_KIMIS) || Math.min(Math.floor((freemem() - 2e9) / 4.5e9), Math.max(1, Math.floor(threads / 4))));
 const threadsEach = Math.max(1, Math.floor(threads / copies));
 const workers = Array.from({ length: copies }, (_, i) => {
-  const w = new Worker(new URL(`file://${path.join(ROOT, 'scripts', 'zip-kimi-worker.mjs')}`), { workerData: { base, ext: isBun ? '.ts' : '.js', dir, threads: threadsEach } });
+  const w = new Worker(new URL(`file://${path.join(ROOT, 'scripts', 'zip-kimi-worker.mjs')}`), { workerData: { base, ext: '.js', dir, threads: threadsEach } });
   w.busy = 0;
   w.index = i;
   return w;

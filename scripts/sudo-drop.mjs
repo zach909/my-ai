@@ -1,5 +1,5 @@
 /**
- * sudo-drop.mjs -- make `sudo npm run app` (and the other start scripts) safe.
+ * sudo-drop.mjs -- make `sudo node --run app` (and the other start scripts) safe.
  *
  * Started as root through sudo, NeuroClaw does not stay root: it starts itself
  * again as the person who typed sudo (SUDO_USER), with that person's home,
@@ -81,7 +81,7 @@ export function dropSudo(script, args = process.argv.slice(2), tag = '[app]') {
   if (!target) return;
   if (target.refuse) {
     // A root login (no sudo): there is nobody to switch to. Say what that means rather than stop working.
-    console.warn(`${tag} running as root without sudo: the AI has root's rights here. Start it as your own user (bun run app)`);
+    console.warn(`${tag} running as root without sudo: the AI has root's rights here. Start it as your own user (node --run app)`);
     console.warn(`${tag} or with sudo, which switches back to you; commands that need root go through Settings > Access > Administrator commands.`);
     return;
   }

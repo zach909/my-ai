@@ -22,7 +22,7 @@ This will:
 
 1. **Desktop Icon** — Click the Neuroclaw icon in your applications menu
 2. **Terminal** — Run `./start.sh` from the Neuroclaw directory
-3. **Bun** — Run `bun run app` (its own window) or `bun run dev` (the server only)
+3. **Node** — Run `node --run app` (its own window) or `node --run dev` (the server only)
 
 The app will open automatically at: **http://localhost:3000**
 
@@ -34,14 +34,13 @@ If you prefer to install manually:
 
 ### Prerequisites
 
-- **Bun** — [Download](https://bun.sh/). npm is not used.
-- **Node.js 22+** — [Download](https://nodejs.org/)
+- **Node.js 22+** — [Download](https://nodejs.org/). npm, Docker and Bun are not used.
 - **Python 3.11+** — [Download](https://python.org/)
 - **Git** — For cloning the repository
 
 ### Step 1: Install Dependencies
 
-There are no JavaScript packages to install: Bun compiles the app itself.
+There are no JavaScript packages to install: the app builds itself with Node, and downloads the TypeScript compiler the first time.
 
 ```bash
 # Install Python packages
@@ -60,10 +59,10 @@ node scripts/build-backend.mjs   # optional: every run command below does this f
 
 ```bash
 # The app in its own window
-bun run app
+node --run app
 
 # The server only, on http://localhost:7861
-bun run dev
+node --run dev
 ```
 
 ---
@@ -109,7 +108,7 @@ lsof -ti:3000 | xargs kill -9  # macOS/Linux
 
 ```bash
 # Only for the tests and the type check; the app needs no packages
-bun run setup
+node --run setup
 ```
 
 ### Python Issues
@@ -130,11 +129,11 @@ pip install -r requirements.txt
 From the repository folder, run:
 
 ```bash
-bun run uninstall
+node --run uninstall
 ```
 
 Or run `./scripts/uninstall.sh` directly. The command asks for confirmation; use
-`bun run uninstall -- --yes` to skip the prompt, or add `--dry-run` to preview.
+`node --run uninstall -- --yes` to skip the prompt, or add `--dry-run` to preview.
 
 It removes the desktop shortcut and this checkout's per-user `osai`, Atlas and
 KOS command links. It keeps the source checkout, downloaded model weights,

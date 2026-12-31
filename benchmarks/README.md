@@ -4,46 +4,29 @@ This directory contains performance benchmarks for the core neural network compo
 
 ## Running Benchmarks
 
-### All Benchmarks
-```bash
-bun run bench
-```
-
 ### Individual Benchmarks
 
+These are TypeScript files that import the TypeScript sources, and no command in `package.json` runs them today.
+
 #### HyperDimensional Engine
-```bash
-bun run bench:hyper
-```
+`benchmarks/hyper_benchmark.ts`
 Benchmarks the hyperdimensional neural engine with configurable neuron count, dimensions, and propagation steps.
 
 #### NeuronMesh
-```bash
-bun run bench:mesh
-```
+`benchmarks/mesh_benchmark.ts`
 Benchmarks the neuron mesh propagation with all-to-all connectivity.
 
 #### NeuronMesh — parallel (worker_threads)
-```bash
-bun run bench:mesh-parallel
-```
+`benchmarks/mesh_parallel_benchmark.ts`
 Compares the same dense propagate() step run serially against
 `MeshWorkerPool`, a multi-core `node:worker_threads` backend that shards
 the O(n²) weighted-sum across threads via `SharedArrayBuffer` + `Atomics`
 (see `mesh-worker-pool.ts` / `mesh-worker-thread.ts`, wired in through
-`NeuronMesh.setParallelBackend()`). Node-only (Bun works too, since both
-support `worker_threads` + shared memory); not available in a browser
-bundle. Uses a 1,000–2,000 node mesh rather than `bench:mesh`'s 200,
+`NeuronMesh.setParallelBackend()`). Node-only; not available in a browser bundle. Uses a 1,000–2,000 node mesh rather than `mesh_benchmark.ts`'s 200,
 because that's the range where the parallel win actually shows up —
 below `parallelMinNodes` the coordination overhead exceeds what
-parallelizing saves, which `bench:mesh`'s smaller mesh deliberately
+parallelizing saves, which `mesh_benchmark.ts`'s smaller mesh deliberately
 stays under.
-
-#### MoE Router
-```bash
-bun run bench:moe
-```
-Benchmarks the Mixture-of-Experts router with configurable expert count and dimensions.
 
 ## The benchmark harness (`harness.mjs`): one entry point for the model comparisons
 
@@ -111,9 +94,9 @@ Each benchmark reports:
 
 ```bash
 node scripts/build-backend.mjs
-bun run bench:math                    # one exam: fresh random problems, the arithmetic mesh is taught then examined
-bun run test:model-change             # run it only if the model code changed a lot since the last test
-bun run watch:model                   # stay running; test whenever a big change has settled
+node --run bench:math                    # one exam: fresh random problems, the arithmetic mesh is taught then examined
+node --run test:model-change             # run it only if the model code changed a lot since the last test
+node --run watch:model                   # stay running; test whenever a big change has settled
 ```
 
 The exam is randomly generated, so the AI cannot pass it by remembering it:
@@ -127,7 +110,7 @@ The exam is randomly generated, so the AI cannot pass it by remembering it:
 - **Replay.** `--seed N` replays a seed; `--recipe report.json` replays a whole earlier exam and changes nothing.
 - **Your own solver.** `--solver path/to/solver.mjs`, a module whose default export is `({ train, T, seed, dist }) => ({ name, solve(problem) })`. `solve` returns a number, or `null` for "no answer".
 
-`scripts/model-change-test.mjs` is the trigger. "The model" is `asi_core/`, `models && skills/`, `model && skills manager/` and `training/`. A change is big at 20 changed lines (`--min-lines`), counting uncommitted edits, and small edits add up. It rebuilds the backend first so the exam never measures a stale `dist/`, runs the exam, saves the anchor score with the git state to `.neuroclaw/mutating-tests/history.jsonl`, and reports a regression only when the anchor score falls below the median of the last 5 runs by more than chance (about 2.5 standard errors). `bun run test` runs it too.
+`scripts/model-change-test.mjs` is the trigger. "The model" is `asi_core/`, `models && skills/`, `model && skills manager/` and `training/`. A change is big at 20 changed lines (`--min-lines`), counting uncommitted edits, and small edits add up. It rebuilds the backend first so the exam never measures a stale `dist/`, runs the exam, saves the anchor score with the git state to `.neuroclaw/mutating-tests/history.jsonl`, and reports a regression only when the anchor score falls below the median of the last 5 runs by more than chance (about 2.5 standard errors). `node --run test` runs it too.
 
 It is not hooked into git commits or pushes: `.githooks/` and `.claude/settings.json` are guard files only the owner may edit.
 

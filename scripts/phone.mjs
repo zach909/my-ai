@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * phone.mjs -- `bun run phone`: `bun run dev`, but phones on the same network can open it too.
+ * phone.mjs -- `node --run phone`: `node --run dev`, but phones on the same network can open it too.
  *
  * It binds every network address instead of only this computer's own, so the server asks for a password (the first
  * time, the setup code it prints). The addresses to open are printed once it is listening. Meant for a home network:

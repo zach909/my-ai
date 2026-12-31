@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * system-diagnostics.mjs — read-only startup diagnostic printed when
- * `npm run server` runs: memory pressure and the processes actually
+ * `node --run server` runs: memory pressure and the processes actually
  * consuming it, "so they know if their computer is taking up a lot of
  * memory... to speed up their AI processing."
  *
@@ -9,7 +9,7 @@
  * never kills, deprioritizes, or modifies anything on the machine it
  * runs on -- per this session's own scoping decision, an app that
  * silently changes system state for anyone who clones the repo and runs
- * `npm run server` is not something to build. This only reads memory
+ * `node --run server` is not something to build. This only reads memory
  * stats and process listings and prints a report; a process using an
  * unusual amount of memory is flagged as "worth checking," never
  * diagnosed as malware -- actual malware detection needs a real

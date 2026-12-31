@@ -30,6 +30,7 @@ import { JsonRpcPeer } from './jsonrpc.js';
 import { assertEgress, isLocalHost } from './netguard.js';
 import { PROJECT_DIR, workbenchRoot } from './paths.js';
 import { SAFE_NAME } from './text-utils.js';
+import { bannedProgram } from '../../models && skills/core/banned-programs.js';
 import type { Decision, PermissionEngine } from './permissions.js';
 import { TrustStore } from './trust.js';
 
@@ -55,7 +56,10 @@ const SAFE_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SystemRoo
 /** Check one server definition; returns the reason it is not usable, or null. */
 export function validateServer(name: string, d: McpServerDef): string | null {
   if (!SAFE_NAME.test(name)) return `"${name}" is not a valid server name (a-z, 0-9, - and _).`;
-  if (d.transport === 'stdio') return Array.isArray(d.command) && d.command.length && d.command.every(c => typeof c === 'string') ? null : 'A stdio server needs a command (a list: the program, then its arguments).';
+  if (d.transport === 'stdio') {
+    if (!Array.isArray(d.command) || !d.command.length || !d.command.every(c => typeof c === 'string')) return 'A stdio server needs a command (a list: the program, then its arguments).';
+    return bannedProgram(d.command[0])?.replace('[not done] ', '') ?? null;
+  }
   if (d.transport === 'http' || d.transport === 'sse') {
     let u: URL;
     try { u = new URL(String(d.url)); } catch { return 'A url is needed.'; }

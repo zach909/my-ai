@@ -20,8 +20,9 @@
  */
 import { spawn } from 'node:child_process';
 import { whenStopped } from '../../models && skills/core/ai-lane.js';
-import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { bannedProgram } from '../../models && skills/core/banned-programs.js';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { DEFAULT_BASH_MS, guarded, MAX_BASH_MS, MAX_WRITE_BYTES, resolvePath, targetOf, ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
 import { balanced, blocksOf, FIND_CODE, definitionsOf, familyOf, isMember, lookIn, maskCode, oneDefinition, partNote, placeOf, readCode, wholeWord, type CodeFile, type Family, type Found } from './code-lookup.js';
@@ -349,7 +350,6 @@ export const CHECK_CODE: AgentTool = {
 
 const q = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) && !s.startsWith('-') ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 const rx = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const onPath = (name: string): boolean => (process.env.PATH ?? '').split(path.delimiter).some(d => { try { accessSync(path.join(d, name), constants.X_OK); return !!d; } catch { return false; } });
 const TEST_FILE = /(?:^|[._-])(?:test|spec)s?[._-]|[._-](?:test|spec)\.[a-z]+$|Tests?\.\w+$/i;
 
 /** The command that runs a project's tests, worked out from its files. A string is why there is none. */
@@ -366,7 +366,7 @@ export function testCommand(root: string, opts: { file?: string; name?: string }
 
   if (pkg || familyOf(opts.file ?? '') === 'js') {
     const script = pkg?.scripts?.test && !/no test specified/.test(pkg.scripts.test) ? pkg.scripts.test : '';
-    const manager = has('bun.lock') || has('bun.lockb') ? 'bun run' : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : onPath('npm') || !onPath('bun') ? 'npm' : 'bun run';
+    const manager = has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : 'node --run';
     if (!opts.file && !opts.name && script) return { command: `${manager} test` };
     if (!ext || familyOf(opts.file!) === 'js') {
       const body = opts.file && !isDir ? text(opts.file) : '';
@@ -377,7 +377,7 @@ export function testCommand(root: string, opts: { file?: string; name?: string }
         if (!bin(uses)) return `This project's tests use ${uses}, which is not installed here (no node_modules/.bin/${uses}).`;
         return { command: [`node_modules/.bin/${uses}`, uses === 'vitest' ? 'run' : '', opts.name ? `-t ${q(rx(opts.name))}` : '', file].filter(Boolean).join(' ') };
       }
-      if (uses === 'bun' || !onPath('node')) return onPath('bun') ? { command: ['bun test', opts.name ? `-t ${q(rx(opts.name))}` : '', file].filter(Boolean).join(' ') } : 'These tests need Bun, which is not on this computer.';
+      if (uses === 'bun') return 'These tests are written for the Bun program, which is not used here.';
       return { command: ['node --test', opts.name ? `--test-name-pattern=${q(rx(opts.name))}` : '', file].filter(Boolean).join(' ') };
     }
   }
@@ -392,7 +392,7 @@ export function testCommand(root: string, opts: { file?: string; name?: string }
   if (has('Cargo.toml')) return { command: ['cargo test', opts.name ? q(opts.name) : ''].filter(Boolean).join(' ') };
   if (has('go.mod')) return { command: ['go test', opts.name ? `-run ${q(rx(opts.name))}` : '', opts.file ? q(`./${isDir ? opts.file : path.posix.dirname(opts.file)}`) : './...'].filter(Boolean).join(' ') };
   if (!opts.file && /^test:/m.test(text('Makefile'))) return { command: 'make test' };
-  return 'No tests were found that this knows how to run (package.json, node --test, Bun, vitest, jest, pytest, unittest, cargo, go, make). Use bash with the command.';
+  return 'No tests were found that this knows how to run (package.json, node --test, vitest, jest, pytest, unittest, cargo, go, make). Use bash with the command.';
 }
 
 const KEEP = 400_000;
@@ -449,7 +449,7 @@ export function testReport(command: string, r: { code: number | null; out: strin
 
 export const RUN_TESTS: AgentTool = {
   name: 'run_tests', permission: 'bash',
-  description: 'Run the project\'s tests and say which failed. Works out the command itself (npm, Bun, node --test, vitest, jest, pytest, unittest, cargo, go, make). path runs one test file or folder, name one test. Asks first.',
+  description: 'Run the project\'s tests and say which failed. Works out the command itself (package.json, node --test, vitest, jest, pytest, unittest, cargo, go, make). path runs one test file or folder, name one test. Asks first.',
   parameters: obj({ path: { type: 'string', description: 'One test file or folder' }, name: { type: 'string', description: 'Only tests with this in their name' }, timeout_ms: { type: 'integer', description: `Stop after this long (default ${DEFAULT_BASH_MS}, at most ${MAX_BASH_MS})` } }),
   async run(a, ctx) {
     let file: string | undefined;
@@ -464,9 +464,51 @@ export const RUN_TESTS: AgentTool = {
     const cmd = testCommand(ctx.root, { file, name: str(a.name).trim() || undefined });
     if (typeof cmd === 'string') return `[not done] ${cmd}`;
     const want = Number(a.timeout_ms), ms = Math.min(MAX_BASH_MS, Math.max(1000, Number.isFinite(want) && want > 0 ? Math.floor(want) : DEFAULT_BASH_MS));
+    const banned = bannedProgram(cmd.command);
+    if (banned) return banned;
     return guarded(ctx, { tool: 'bash', target: cmd.command }, async () => { const t0 = Date.now(); const r = await runKeepingEnd(cmd.command, ctx.root, ms); return testReport(cmd.command, r, Date.now() - t0); });
   },
 };
 
-export const CODE_TOOLS: AgentTool[] = [FIND_CODE, REPLACE_CODE, RENAME_CODE, CHECK_CODE, RUN_TESTS];
+// ── project_scripts: what people use npm for, done with Node ──
+
+interface Manifest { scripts?: Record<string, unknown>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+/** The project's scripts, and which packages it names are here. */
+function projectText(root: string, pkg: Manifest): string {
+  const scripts = Object.entries(pkg.scripts ?? {}).filter(([, v]) => typeof v === 'string').map(([k, v]) => `  ${k}: ${String(v).slice(0, 200)}`);
+  const packages = Object.entries({ ...pkg.dependencies, ...pkg.devDependencies }).map(([k, range]) => {
+    let have = '';
+    try { have = String(JSON.parse(readFileSync(path.join(root, 'node_modules', k, 'package.json'), 'utf8')).version); } catch { /* not here */ }
+    return `  ${k} ${range}: ${have ? `${have} is here` : 'not here'}`;
+  });
+  return `${scripts.length ? `Scripts (${scripts.length}):\n${scripts.join('\n')}` : 'This project has no scripts.'}\n${packages.length ? `Packages it names:\n${packages.join('\n')}` : 'It needs no packages.'}`;
+}
+
+export const PROJECT_SCRIPTS: AgentTool = {
+  name: 'project_scripts', permission: 'bash',
+  description: 'What npm is used for, without npm. Without a name: the project\'s scripts (package.json) and which packages it needs are here. With a name: run that script with Node, e.g. name "build". Asks before it runs one. It installs nothing.',
+  parameters: obj({ name: { type: 'string', description: 'The script to run' }, args: { type: 'array', items: { type: 'string' }, description: 'Words to give the script' }, timeout_ms: { type: 'integer', description: `Stop after this long (default ${DEFAULT_BASH_MS}, at most ${MAX_BASH_MS})` } }),
+  async run(a, ctx) {
+    let pkg: Manifest;
+    try { pkg = JSON.parse(readFileSync(path.join(ctx.root, 'package.json'), 'utf8')) ?? {}; } catch { return '[not done] There is no package.json that can be read in this folder.'; }
+    const name = str(a.name).trim();
+    if (!name) return guarded(ctx, { tool: 'read', target: 'package.json' }, () => projectText(ctx.root, pkg));
+    const body = Object.keys(pkg.scripts ?? {}).includes(name) ? pkg.scripts![name] : null;
+    if (typeof body !== 'string') return `[not done] There is no script called ${name}. ${Object.keys(pkg.scripts ?? {}).length ? `There are: ${Object.keys(pkg.scripts!).join(', ')}.` : 'The project has none.'}`;
+    const banned = bannedProgram(body);
+    if (banned) return `${banned} The script "${name}" is: ${body}`;
+    const args = Array.isArray(a.args) ? a.args.map(String) : [];
+    // The script itself is what is asked about and run, so nobody says yes to a name alone. (`node --run` breaks on a ' in a word.)
+    const command = [body, ...args.map(q)].join(' ');
+    const want = Number(a.timeout_ms), ms = Math.min(MAX_BASH_MS, Math.max(1000, Number.isFinite(want) && want > 0 ? Math.floor(want) : DEFAULT_BASH_MS));
+    return guarded(ctx, { tool: 'bash', target: command }, async () => {
+      const t0 = Date.now(), r = await runKeepingEnd(`PATH="$PWD/node_modules/.bin:$PATH"\n${command}`, ctx.root, ms);
+      const clean = r.out.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').trim(), took = `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+      const head = r.error ? `It could not start: ${r.error}` : r.timedOut ? `Stopped after ${took}.` : r.code === 0 ? `Done in ${took}.` : `Failed (exit code ${r.code}) after ${took}.`;
+      return `${head}\n$ ${command}\n${clean.length > 6000 ? `[the last 6000 characters of ${clean.length}]\n${clean.slice(-6000)}` : clean}`.trimEnd();
+    });
+  },
+};
+
+export const CODE_TOOLS: AgentTool[] = [FIND_CODE, REPLACE_CODE, RENAME_CODE, CHECK_CODE, RUN_TESTS, PROJECT_SCRIPTS];
 export const codeTools = (env: NodeJS.ProcessEnv = process.env): AgentTool[] => (codeToolsOn(env) ? CODE_TOOLS : []);

@@ -5,7 +5,7 @@
  * want a page saying run this command, and it automatically copies to
  * clipboard."
  *
- * The real backend (`npm run server`, scripts/server.mjs) isn't something
+ * The real backend (`node --run server`, scripts/server.mjs) isn't something
  * a web page can start on its own -- there is nothing listening at all
  * once it's down, and a browser hitting a dead port just shows its own
  * connection-refused error; no web content this app controls ever runs.
@@ -161,7 +161,7 @@ function parseCookies(header) {
 }
 
 function serverCommand() {
-  return `cd ${JSON.stringify(ROOT).replace(/^"|"$/g, "'")} && bun run RSI`;
+  return `cd ${JSON.stringify(ROOT).replace(/^"|"$/g, "'")} && node --run RSI`;
 }
 
 /** Resolves once something accepts a TCP connection on `host:port`. */
