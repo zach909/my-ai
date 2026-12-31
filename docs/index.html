@@ -34,6 +34,7 @@ h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:64px 0 20px;text-align:center}
 .btn:active{transform:scale(.95)}
 .btn.primary{background:rgba(201,206,216,.16);border-color:rgba(201,206,216,.5);color:var(--soft)}
 .btn.primary:hover{background:rgba(201,206,216,.28)}
+.soon{font-size:.92rem;padding:9px 0;color:var(--text)}
 .btn:focus-visible{outline:2px solid var(--coral);outline-offset:3px}
 .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px}
 .feat{padding:14px 14px 22px;overflow:hidden}
@@ -78,8 +79,12 @@ code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 <div class="card dl"><h3>Source code</h3><p class="dim">For Linux, best on Debian. Unzip it and start it with Node, as shown below</p><div class="row"><a class="btn primary" href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip">Download .zip</a></div></div>
 <div class="card dl"><h3>Android</h3><p class="dim">Sideload the .apk. The AI on the phone has nothing trained to say yet</p><div class="row"><a class="btn primary" href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk">Download .apk</a></div></div>
 <div class="card dl"><h3>iPhone</h3><p class="dim">NeuroClaw on your computer can sit on the Home Screen. The app that runs on the phone itself needs an Apple account to sign it</p><div class="row"><a class="btn primary" href="https://github.com/zach909/my-ai/blob/main/docs/IPHONE.md">How to add it</a></div></div>
+<div class="card dl"><h3>Linux</h3><p class="dim">For Debian and Ubuntu on a 64-bit Intel or AMD computer</p><div class="row" data-file="neuroclaw-linux-x64.deb" data-label="Download .deb"><span class="soon">Not on GitHub yet</span></div></div>
+<div class="card dl"><h3>Windows</h3><p class="dim">Not signed, so Windows warns you. It opens in an Edge or Chrome window</p><div class="row" data-file="neuroclaw-windows-x64.exe" data-label="Download .exe"><span class="soon">Not on GitHub yet</span></div></div>
+<div class="card dl"><h3>Mac</h3><p class="dim">For Apple chips only. Not signed, so macOS warns you</p><div class="row" data-file="neuroclaw-macos-arm64.dmg" data-label="Download .dmg"><span class="soon">Not on GitHub yet</span></div></div>
+<div class="card dl"><h3>Chrome extension</h3><p class="dim">Unzip it, then use Load unpacked in Chrome. It needs NeuroClaw running on a computer</p><div class="row" data-file="neuroclaw-chrome-extension.zip" data-label="Download .zip"><span class="soon">Its own file is not on GitHub yet. Until then, use the browser-extension folder in the source code .zip</span></div></div>
 </section>
-<p class="dim" style="text-align:center;margin-top:14px">Ready-made installers for Linux, Windows and macOS, and the Chrome extension, are not published yet.</p>
+<p class="dim" style="text-align:center;margin-top:14px">A download marked “Not on GitHub yet” gets its button here as soon as the file is published.</p>
 
 <h2>What it does</h2>
 <section class="features">
@@ -111,6 +116,12 @@ code{background:rgba(244,246,250,.09);border-radius:999px;padding:2px 10px}
 if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});return}
 var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.15});
 els.forEach(function(e){io.observe(e)})})();
+(function(){if(!window.fetch)return;
+fetch('https://api.github.com/repos/zach909/my-ai/releases/latest').then(function(r){return r.ok?r.json():{}}).then(function(rel){
+(rel.assets||[]).forEach(function(a){var row=document.querySelector('[data-file="'+a.name+'"]');
+if(!row||a.state!=='uploaded')return;
+var link=document.createElement('a');link.className='btn primary';link.href=a.browser_download_url;link.textContent=row.getAttribute('data-label');
+row.textContent='';row.appendChild(link)})}).catch(function(){})})();
 </script>
 </body>
 </html>
