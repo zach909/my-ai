@@ -26,6 +26,7 @@ import { startBackgroundHives } from '../models && skills/core/hive-background.j
 import { autonomyLevel, autonomyOn, sharedAutonomy, triggerFired } from './workbench/autonomy.js';
 import { autonomyLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { startTaskMaker, taskMaker, taskNetAllowed } from './workbench/task-maker.js';
+import { agentPrompter, prompterAllowed, startAgentPrompter } from './workbench/agent-prompter.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { automationsOn, sharedAutomations } from './workbench/automations.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice } from './workbench/wake-hooks.js';
@@ -273,7 +274,7 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
         // its own agenda every few minutes, as the agent acting on its own; risky tools still wait in the tool gate.
         // Wake hooks (interface/workbench/wake-hooks.ts): on unless NEUROCLAW_WAKE_HOOKS=0. They need the loop to run what
         // they wake it for, so the loop is made for them too; with autonomy off it runs no rounds by itself.
-        if ((autonomyOn() || wakeHooksOn() || taskNetAllowed()) && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+        if ((autonomyOn() || wakeHooksOn() || taskNetAllowed() || prompterAllowed()) && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
           const { getNeuroclawSystem } = await import('../src/index.js');
           const registry = async () => (await getNeuroclawSystem()).pluginRegistry;
           let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
@@ -340,6 +341,23 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
         }
       },
       stop: () => { taskMaker()?.stop(); },
+    },
+    {
+      id: 'boot-agent-prompter',
+      phase: 'boot',
+      description: 'A small net that reads how the agent\'s work ended and writes its next prompt.',
+      order: 136,
+      start: async () => {
+        // The agent prompter (interface/workbench/agent-prompter.ts): on unless NEUROCLAW_AGENT_PROMPTER=0. It runs by
+        // itself all the time, like the mapper and the task maker, and what it writes waits for Accept like any task.
+        if (prompterAllowed() && !process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
+          startAgentPrompter(
+            { chats: () => server.chatHistory, sessions: () => sharedWorkbenchService().get()?.sessions ?? null, offer: (task) => autonomyLoop()?.wake(task.id) },
+            run => server.eachPerson(async () => { if (isOwnerOrAdmin()) await run(); }),
+          );
+        }
+      },
+      stop: () => { agentPrompter()?.stop(); },
     },
     {
       id: 'boot-store-catalogue',

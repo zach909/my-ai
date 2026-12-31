@@ -197,6 +197,7 @@ export const CATALOGUE = [
     files: [
       'interface/workbench/split-turn.ts', 'interface/workbench/browser-bridge.ts', 'interface/browser-routes.ts',
       'interface/workbench/agent-executor.ts', 'interface/workbench/agent-tools.ts', 'interface/workbench/agents.ts',
+      'interface/workbench/agent-prompter.ts', 'interface/workbench/net-rounds.ts',
       'interface/workbench/autonomy.ts', 'interface/workbench/bundles.ts', 'interface/workbench/chat-tools.ts',
       'interface/workbench/blank-files.ts', 'interface/workbench/blank-kinds.ts', 'interface/workbench/checkpoints.ts', 'interface/workbench/cli.ts', 'interface/workbench/commands.ts',
       'interface/workbench/compaction.ts', 'interface/workbench/context-cleaner.ts',
@@ -451,7 +452,7 @@ export const CATALOGUE = [
       'models && skills/core/bun-commands.ts', 'models && skills/core/shell-icons.ts', 'models && skills/core/byte-view.ts', 'models && skills/core/program-file.ts',
       'models && skills/core/runtime-engine.ts', 'models && skills/core/runtime-engine-host.ts', 'models && skills/core/bun-loop.ts', 'models && skills/core/mesh-code.ts', 'models && skills/core/command-loop.ts', 'models && skills/core/loop-net.ts', 'models && skills/core/loop-net-lessons.ts', 'models && skills/core/loop-net-kernel.ts', 'models && skills/core/loop-net.txt', 'models && skills/core/coding-jobs.ts',
       'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts',
-      'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
+      'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/prompt-net-data.ts', 'models && skills/core/prompt-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
       'models && skills/core/run-clock.ts', 'models && skills/core/scheduler.ts',
       'models && skills/core/script-runner.ts', 'models && skills/core/tool-neurons.ts', 'models && skills/core/kimi-part.ts',
       'models && skills/core/tool-router.ts', 'models && skills/core/tool-selector.ts',

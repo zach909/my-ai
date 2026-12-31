@@ -1173,9 +1173,28 @@ export interface MeshConfig {
    * benchmarks/README.md, "Hubs or all-to-all".
    */
   wiring?: MeshWiring;
+  /**
+   * Pulsed neurons (the owner's design). A neuron adds up what comes in. Over
+   * its threshold it fires: it sends out all it holds and starts again from
+   * empty. Under it, it sends nothing and holds. When it has held for more than
+   * maxHold steps without firing, the signal it held is gone; the neuron and
+   * its connections stay (owner, 2026-12-31). `true` takes the defaults. Off
+   * when left out; NEUROCLAW_PULSED_NEURONS=on turns it on for the brain's mesh.
+   * Connection operations are not applied to pulses.
+   */
+  pulsed?: boolean | Partial<PulseConfig>;
 }
 
+export interface PulseConfig { threshold: number; maxHold: number }
+export const PULSE_DEFAULTS: PulseConfig = { threshold: 0.5, maxHold: 8 };
+
 export type MeshWiring = 'all' | 'hubs';
+
+/** NEUROCLAW_PULSED_NEURONS=on: the neurons of the brain's settling mesh fire in pulses. Off by default. */
+export function pulsedFromEnv(env?: Record<string, string | undefined>): boolean {
+  const e = env ?? ((globalThis as any).process?.env as Record<string, string | undefined> | undefined) ?? {};
+  return /^(1|on|true|yes)$/i.test((e.NEUROCLAW_PULSED_NEURONS ?? '').trim());
+}
 
 /** NEUROCLAW_MESH_HUBS=on: the brain's settling mesh talks through hubs. Off by default. */
 export function meshWiringFromEnv(env?: Record<string, string | undefined>): MeshWiring {
@@ -1273,6 +1292,10 @@ export class NeuronMesh {
   private nodeGroups: Map<number, string> = new Map();
   /** The hub neurons, and how many neurons hang on each. Empty unless wiring is 'hubs'. */
   private hubLoad: Map<number, number> = new Map();
+  /** Pulsed neurons: null when off. */
+  private pulse: PulseConfig | null = null;
+  /** What each pulsed neuron holds, and for how many steps. Kept from one propagate() to the next. */
+  private holding: Map<number, { signal: number; steps: number }> = new Map();
   /** The hub of every neuron that is not a hub itself. Empty unless wiring is 'hubs'. */
   private hubOf: Map<number, number> = new Map();
 
@@ -1356,6 +1379,10 @@ export class NeuronMesh {
       wiring: config.wiring ?? 'all',
     };
     if (config.parallelMinNodes !== undefined) this.parallelMinNodes = config.parallelMinNodes;
+    if (config.pulsed) {
+      this.pulse = { ...PULSE_DEFAULTS, ...(config.pulsed === true ? {} : config.pulsed) };
+      if (!(this.pulse.threshold > 0) || !(this.pulse.maxHold >= 1)) throw new Error('pulsed neurons need a threshold above 0 and a maxHold of at least 1');
+    }
     this.connectionOpsOn = config.connectionOps ?? connectionOpsFlagFromEnv();
     this.nodes = new Map();
     const tempIds: number[] = [];
@@ -1395,6 +1422,60 @@ export class NeuronMesh {
       }
     }
     this.refreshCache();
+  }
+
+  // ---- pulsed neurons -----------------------------------------------------------
+
+  /** What a pulsed neuron is holding now; 0 when it holds nothing. */
+  heldSignal(id: number): number { return this.holding.get(id)?.signal ?? 0; }
+  /** Every pulsed neuron lets go of what it holds. */
+  clearHeld(): void { this.holding.clear(); }
+
+  /**
+   * The settle for pulsed neurons (MeshConfig.pulsed). A single moment of a
+   * pulsed mesh is mostly silence, so a neuron's state afterwards is its mean
+   * output over the steps. A neuron with a high value (vale) takes in less.
+   */
+  private settlePulsed(curr: Float32Array, next: Float32Array, maxIters: number, activate: (x: number) => number, activeGroups: Set<string> | undefined, vale: Map<number, number> | undefined, recordHistory: boolean) {
+    const { threshold, maxHold } = this.pulse!, nodes = this.cachedNodes, N = nodes.length;
+    const held = new Float64Array(N), steps = new Int32Array(N), total = new Float64Array(N), takes = new Float64Array(N), frozen = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      const id = nodes[i].id, h = this.holding.get(id), g = this.nodeGroups.get(id);
+      if (h) { held[i] = h.signal; steps[i] = h.steps; }
+      takes[i] = 1 - (vale?.get(id) ?? 0);
+      frozen[i] = activeGroups && g !== undefined && !activeGroups.has(g) ? 1 : 0;
+    }
+    let iteration = 0, converged = false, residual = 0;
+    while (iteration < maxIters) {
+      residual = 0;
+      let quiet = true;
+      for (let i = 0; i < N; i++) {
+        let out = 0;
+        if (frozen[i]) out = curr[i];
+        else {
+          let sum = this.biases[i];
+          for (let k = this.rowStarts[i]; k < this.rowStarts[i + 1]; k++) sum += curr[this.flatIndices[k]] * this.flatWeights[k];
+          held[i] += activate(sum) * takes[i];
+          if (Math.abs(held[i]) >= threshold) { out = held[i]; held[i] = 0; steps[i] = 0; }
+          else if (held[i] !== 0 && ++steps[i] > maxHold) { held[i] = 0; steps[i] = 0; }
+          if (held[i] !== 0) quiet = false;
+        }
+        next[i] = out;
+        total[i] += out;
+        if (recordHistory) this.historyScratch[i * maxIters + iteration] = out;
+        residual += Math.abs(out - curr[i]);
+      }
+      const tmp = curr; curr = next; next = tmp;
+      iteration++;
+      // Silence while something is held is not the end: it may still fire.
+      if (quiet && residual < this.config.convergenceThreshold) { converged = true; break; }
+    }
+    for (let i = 0; i < N; i++) {
+      if (!frozen[i]) curr[i] = total[i] / Math.max(1, iteration);
+      if (held[i] !== 0) this.holding.set(nodes[i].id, { signal: held[i], steps: steps[i] });
+      else this.holding.delete(nodes[i].id);
+    }
+    return { curr, next, iteration, converged, residual };
   }
 
   // ---- hubs -------------------------------------------------------------------
@@ -1835,6 +1916,10 @@ export class NeuronMesh {
         next.buffer as SharedArrayBuffer,
       );
 
+    if (this.pulse) {
+      const r = this.settlePulsed(curr, next, maxIters, activate, activeGroups, vale, recordHistory);
+      curr = r.curr; next = r.next; iteration = r.iteration; converged = r.converged; residual = r.residual;
+    } else
     // Connection operations (off by default): the flexible, slower settle loop.
     if (this.connectionOpsOn && this.opsPresent) {
       const r = this.settleWithOps(curr, next, maxIters, activate, activeGroups, vale, recordHistory);
@@ -2189,6 +2274,7 @@ export class NeuronMesh {
     for (const m of this.edgeOps.values()) m.delete(id);
     this.nodeCombine.delete(id);
     this.leaveHubs(id);
+    this.holding.delete(id);
     this.cacheValid = false;
     return true;
   }
