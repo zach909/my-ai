@@ -10,6 +10,7 @@
  * (.github/workflows/iphone.yml) puts the owner's own signature on it.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,7 +30,13 @@ if (made.status !== 0) {
   process.exit(1);
 }
 const app = path.join(archive, 'Products/Applications/NeuroClaw.app');
-execFileSync('codesign', ['--force', '--sign', '-', '--entitlements', path.join(IOS, 'NeuroClaw/NeuroClaw.entitlements'), app], { stdio: 'inherit' });
+const list = path.join(IOS, 'NeuroClaw/NeuroClaw.entitlements');
+const wanted = [...readFileSync(list, 'utf8').matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]);
+execFileSync('codesign', ['--force', '--sign', '-', '--entitlements', list, app], { stdio: 'inherit' });
 const kept = execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', app], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-for (const e of ['healthkit', 'homekit']) if (!kept.includes(e)) { console.log(`::error::the archive lost the ${e} entitlement`); process.exit(1); }
+const lost = ['com.apple.developer.healthkit', 'com.apple.developer.homekit'].filter((e) => !kept.includes(e));
+if (lost.length) {
+  console.log(`::error::the archive lost ${lost.join(', ')}. The project's list names ${wanted.join(', ') || 'nothing'}; the app carries: ${kept.replace(/\s+/g, ' ').slice(0, 600) || 'nothing'}`);
+  process.exit(1);
+}
 console.log(app);
