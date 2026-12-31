@@ -27,6 +27,7 @@
  */
 
 import type { HubPlugin, PluginHub } from "./kinds.js";
+import { inRound, reportError, reportPart } from "./observe.js";
 
 export type LoopPhase = "step" | "after";
 
@@ -183,6 +184,12 @@ export class LoopChain<S> {
 
   /** Runs one turn through the chain. */
   async run(state: S): Promise<LoopTurn<S>> {
+    // One message is one round for the reviewer (observe.ts); a chain inside another chain joins the round already open.
+    const asked = (state as { request?: unknown; prompt?: unknown } | null) ?? {};
+    return inRound(this.chain, String(asked.request ?? asked.prompt ?? ""), () => this.runSteps(state));
+  }
+
+  private async runSteps(state: S): Promise<LoopTurn<S>> {
     const turn: LoopTurn<S> = { state, answer: null, answeredBy: null, trace: [] };
     const l = learner;
     const token = l ? l.begin(this.chain) : null;
@@ -194,7 +201,8 @@ export class LoopChain<S> {
         if (l && !p.required && !l.use(token, p.id, p.description)) continue;
         const hadAnswer = turn.answer !== null;
         const t0 = Date.now();
-        await p.run(turn);
+        try { await p.run(turn); } catch (err) { reportError("step", p.id, err, Date.now() - t0); throw err; }
+        reportPart({ kind: "step", id: p.id, ok: true, ms: Date.now() - t0 });
         const answered = !hadAnswer && turn.answer !== null;
         if (answered && turn.answeredBy === null) turn.answeredBy = p.id;
         turn.trace.push({ id: p.id, ms: Date.now() - t0, ...(answered ? { answered: true } : {}) });

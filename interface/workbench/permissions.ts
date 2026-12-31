@@ -226,8 +226,9 @@ export const BUILTIN_RULES: PermissionConfig = {
   // it reaches only their folder, and every change can be undone. code is the code files (code-tool.ts): the same, and
   // running one needs the owner's switch on the Code page and happens in the sandbox.
   // app-look and app are what a person can do on the app's own pages (user-tools.ts): looking goes ahead, a change asks,
-  // named as `app(chats.delete*)`.
-  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git', 'database', 'code', 'runtime', 'app-look'],
+  // named as `app(chats.delete*)`. skill reads a skill's instructions (skill-files.ts); what they make the agent do is
+  // judged step by step like anything else.
+  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git', 'database', 'code', 'runtime', 'app-look', 'skill'],
   ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*', 'app'],
   // A secrets file is never read or written without a person saying so.
   deny: [],

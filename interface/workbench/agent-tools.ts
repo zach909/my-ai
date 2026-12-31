@@ -60,6 +60,8 @@ export interface ToolContext {
   asked?: { question: string; options: string[] };
   /** Where a person can answer at once (the terminal): ask_user waits for it. Null = nobody there; the job then ends with the question. */
   askUser?(question: string, options: string[]): Promise<string | null>;
+  /** Sub-agents that work while this job goes on (background-agents.ts). */
+  background?: import('./background-agents.js').BackgroundAgents;
   /** Set by the tool loop when tool search is on: load the full description of tools only listed by name. */
   loadTools?(query: string): string;
 }
@@ -103,7 +105,7 @@ export function resolvePath(root: string, p: unknown): string {
 /** The target a rule sees: relative inside the workspace (so `edit(src/**)` matches), absolute outside it. */
 export const targetOf = (root: string, abs: string): string => (isInside(root, abs) ? relPosix(root, abs) || '.' : abs);
 
-/** Run one tool body through the workbench door and turn a refusal into the tool's answer. */
+/** Run one tool body through the workbench door and turn a refusal into the tool's answer (tool-loop.ts HELD reads the words of a refusal). */
 export async function guarded(ctx: ToolContext, req: ToolRequest, fn: () => Promise<string> | string): Promise<string> {
   const out = await ctx.runTool<string>({ ...req, agent: req.agent ?? ctx.agent }, fn);
   const notes = out.notes.length ? `\n\n${out.notes.join('\n')}` : '';

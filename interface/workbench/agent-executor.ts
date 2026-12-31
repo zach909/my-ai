@@ -59,6 +59,13 @@ import { maxTools } from './harness-max.js';
 import { browserTools, browserToolsInHarness, sharedBrowserBridge } from './browser-bridge.js';
 import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.js';
 import type { AgentDef } from './agents.js';
+import { reportPart } from '../../plugin_manager/observe.js';
+import { BACKGROUND_TOOLS, BackgroundAgents } from './background-agents.js';
+import { fullToolsOn } from './full-harness.js';
+import type { LivePart } from './live-turns.js';
+import type { LoopEvent } from './tool-loop.js';
+import { partNote, partsWithNotes, scoredBy } from './part-notes.js';
+import { skillFiles, skillFileTools } from './skill-files.js';
 
 export function agentToolsOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AGENT_TOOLS ?? '').trim());
@@ -241,7 +248,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), ...(sharedAutomations() ? automationTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(plugins?.list().some(p => p.id === 'database') ? databaseTools() : []), ...(plugins?.list().some(p => p.id === 'code') ? codeTools() : []), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...codeLookupTools(), ...runtimeTools(), ...userTools(), ...(commandLoopsOn() && openBrain().ready ? loopTools(() => openBrain().loopBrain()) : []), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), ...(sharedAutomations() ? automationTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(plugins?.list().some(p => p.id === 'database') ? databaseTools() : []), ...(plugins?.list().some(p => p.id === 'code') ? codeTools() : []), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...codeLookupTools(), ...runtimeTools(), ...userTools(), ...(commandLoopsOn() && openBrain().ready ? loopTools(() => openBrain().loopBrain()) : []), ...(fullToolsOn() ? [...(wb ? skillFileTools(() => skillFiles(wb.root)) : []), ...BACKGROUND_TOOLS] : []), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
@@ -272,11 +279,32 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   return toolsForAgent(all, agent);
 }
 
-export function contextFor(call: Pick<EngineCall, 'runTool' | 'subagents' | 'agent'>, wb: Workbench | null, root: string, plugins?: PluginAccess | null): ToolContext {
+/** The loop's side of a live turn: what it says as it works, the person's stop, and what they add. */
+function liveLoop(live: LivePart | undefined) {
+  if (!live) return {};
+  live.listen();
+  return { signal: live.signal, inbox: () => live.inbox(), onEvent: (e: LoopEvent) => live.emit(e) };
+}
+
+/** What was learned about single plugins, where the model reads about use_plugin. Read inside the job's learn scope. */
+function withPluginNotes(tools: AgentTool[]): AgentTool[] {
+  if (!selfLearnOn() || !tools.some(t => t.name === 'use_plugin')) return tools;
+  const notes = partsWithNotes('plugin').map(id => ({ id, note: partNote('plugin', id) })).filter(x => x.note).slice(0, 12);
+  return notes.length ? tools.map(t => (t.name === 'use_plugin' ? { ...t, description: `${t.description} ${notes.map(n => `About ${n.id}: ${n.note}`).join(' ')}` } : t)) : tools;
+}
+
+/** A job that ended without an answer is the agent not managing it, which is for the round review to look at. */
+function reportJob(agent: string, r: LoopResult, t0: number): void {
+  const ok = r.stoppedBy === 'answer' || r.stoppedBy === 'ask';
+  reportPart({ kind: 'agent', id: agent, ok, ms: Date.now() - t0, ...(ok ? {} : { detail: r.stoppedBy === 'error' ? r.text : `ended by ${r.stoppedBy} after ${r.steps.length} steps`, held: r.stoppedBy === 'stopped' }) });
+}
+
+export function contextFor(call: Pick<EngineCall, 'runTool' | 'subagents' | 'agent' | 'live'>, wb: Workbench | null, root: string, plugins?: PluginAccess | null): ToolContext {
   return {
     root, todos: [], agent: call.agent.name,
     runTool: (req, fn) => call.runTool(req, fn),
     subagents: (jobs) => call.subagents(jobs),
+    ...(fullToolsOn() ? { background: new BackgroundAgents((jobs) => call.subagents(jobs)) } : {}),
     memory: wb ? { remember: (k, t) => wb.memory.remember(k, t), recall: (q, n) => wb.memory.recall(q, n) } : undefined,
     plugins: plugins ?? undefined,
     mcp: wb ? { call: (s, t, a, ag) => wb.mcp.call(s, t, a, ag) } : undefined,
@@ -308,13 +336,18 @@ export function toolLoopExecutor(fallback: Executor, deps: HarnessDeps): Executo
     // A sub-agent has no session: its prompt is the model's words, not the person's.
     const ctx: ToolContext = { ...contextFor(call, wb, wb?.root ?? process.cwd(), plugins), ...(call.session ? { request: call.prompt } : {}) };
     useLearnModel(() => model);
-    const run = learnScope(call.prompt, () => { const h = learnedHarness(); return runToolLoop({
-      model, system: withLearnedGuide(call.system, call.prompt), history: historyTurns(call), prompt: call.prompt, tools, ctx, pickTools: h.pick ? openModelPicker() : undefined, config: h.config,
+    const t0 = Date.now();
+    const run = learnScope(call.prompt, () => { const h = learnedHarness(); const note = partNote('agent', call.agent.name); return runToolLoop({
+      ...liveLoop(call.live),
+      model, system: withLearnedGuide(note ? `${call.system}\n\nLearned from earlier jobs: ${note}` : call.system, call.prompt), history: historyTurns(call), prompt: call.prompt, tools: withPluginNotes(tools), ctx, pickTools: h.pick ? openModelPicker() : undefined, config: h.config,
       maxTokens: call.route.effort === 'high' ? 1536 : call.route.effort === 'low' ? 512 : 1024, maxSteps: learnedSteps(undefined),
     }); });
     const r = await run.result;
+    reportJob(call.agent.name, r, t0);
+    // A job the person stopped says nothing about whether it was going well, so nothing is learned from it.
+    if (r.stoppedBy === 'stopped') return withToolsLine(r);
     selfExtendAfter(call.prompt, r, model, ctx, () => tools.map(t => t.name));
-    selfLearnAfter(call.prompt, r, model, run.used());
+    selfLearnAfter(call.prompt, r, model, scoredBy(run.used(), r.steps, call.agent.name));
     return withToolsLine(r);
   };
 }
@@ -361,15 +394,17 @@ export async function chatToolTurn(
   useLearnModel(() => model);
   const system = [withLearnedGuide(req.system, req.prompt), TEXTING_GUIDE, questionsGuide(req.questions), wb.instructions.render(wb.instructions.load(wb.root)), `Workspace folder: ${wb.root}`].filter(Boolean).join('\n\n');
   const chat = newChatActions();
+  const t0 = Date.now();
   // One checkpoint for the reply, as a workbench turn has, so undo puts back everything this reply changed.
   const opened = !wb.checkpoints.open;
   if (opened) wb.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
     const ctx = { ...contextFor(call, wb, wb.root, plugins), request: req.prompt, chat };
-    const run = learnScope(req.prompt, () => { const h = learnedHarness(); return runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools, ctx, maxTokens: req.maxTokens, maxSteps: learnedSteps(stepsForEffort(req.effort)), pickTools: h.pick ? openModelPicker() : undefined, config: h.config }); });
+    const run = learnScope(req.prompt, () => { const h = learnedHarness(); return runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools: withPluginNotes(tools), ctx, maxTokens: req.maxTokens, maxSteps: learnedSteps(stepsForEffort(req.effort)), pickTools: h.pick ? openModelPicker() : undefined, config: h.config }); });
     const result = await run.result;
+    reportJob(agent.name, result, t0);
     selfExtendAfter(req.prompt, result, model, ctx, () => tools.map(t => t.name));
-    selfLearnAfter(req.prompt, result, model, run.used());
+    selfLearnAfter(req.prompt, result, model, scoredBy(run.used(), result.steps));
     // The texting tools are not "work", so they are left out of the tools-used line.
     const work = { ...result, steps: result.steps.filter(st => !CHAT_TOOLS.some(t => t.name === st.tool)) };
     return { text: withToolsLine(work), result: { ...result, chat } };

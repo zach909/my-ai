@@ -159,6 +159,14 @@ export function buildAttachmentNote(dataDir: string, batch: unknown, files: unkn
   return lines.length ? `\n\n[Attached ${seen.size} file${seen.size === 1 ? '' : 's'}]\n${lines.join('\n')}` : '';
 }
 
+/** The files of a batch that really arrived: the name the page gave and where it is kept. */
+export function attachedFiles(dataDir: string, batch: unknown, files: unknown): Array<{ name: string; file: string }> {
+  if (!isBatchId(batch) || !Array.isArray(files)) return [];
+  return [...new Set(files.slice(0, UPLOAD_MAX_FILES).map(safeRelPath))]
+    .map(name => ({ name, file: uploadTarget(dataDir, batch, name) }))
+    .filter((f): f is { name: string; file: string } => f.file !== null && existsSync(f.file) && statSync(f.file).isFile());
+}
+
 /**
  * The page side: Attach button, File and Folder pickers, drag and drop (folders too), a tray of what
  * is waiting, and the uploader. Plain DOM, no library. It never uses a backslash or a template

@@ -1,4 +1,5 @@
 /** Every route plugin made from what used to be one 5,300-line function in web-server.ts. Order inside a plugin matters; between plugins each path belongs to one. */
+import { agentPage } from './agent-page.js';
 import { sourceViewerRoutes } from './source-viewer.js';
 import { visualAppsRoutes } from './visual-apps.js';
 import { osButtonsRoutes } from './os-buttons.js';
@@ -134,6 +135,7 @@ export const routePlugins: ServerPlugin[] = [
   builderRoutes,
   appsRoutes,
   bunCommandsRoutes,
+  agentPage,
   thinkingRoutes,
   zipLoopRoutes,
   aiMadeRoutes,

@@ -175,6 +175,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/chat-context.test.mjs')],
   },
   {
+    id: 'sight', title: 'Sight (attached pictures)', description: 'The AI is told what an attached picture (JPEG, PNG or BMP) shows: Kimi K3.1 Pro\'s own eyes, run by this project\'s code, and a small net that turns what they see into words for the message. Off by default (NEUROCLAW_SIGHT=on, after open-model.mjs eyes has fetched the eyes).',
+    implementation: ['models && skills/core/open-model/sight.ts', 'models && skills/core/open-model/sight-worker.ts', 'models && skills/core/open-model/sight-eyes.ts', 'models && skills/core/open-model/sight-words.ts', 'models && skills/core/open-model/sight-convert.ts', 'models && skills/core/format-jpeg.ts', 'interface/route-plugins/chat.ts'],
+    routes: ['POST /api/chat'],
+    needs: ENGINE, tests: [n('test/platform/sight-eyes.test.mjs')],
+  },
+  {
     id: 'auto-route', title: 'Auto route (effort, where to answer, how much network)', description: 'For each message it picks how hard to try, whether to answer on this device or a bigger computer, and how many islands of the network run (parts that are wired to each other and to nothing else, found from the weights as 0/1). Instant answers fast; Optimize prompt tidies the message first.',
     implementation: ['models && skills/core/auto-route.ts', 'models && skills/core/weight-islands.ts', 'models && skills/core/prompt-optimizer.ts', 'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts', 'interface/runner.ts'],
     routes: ['POST /api/chat'],
@@ -687,6 +693,12 @@ export const FEATURES: Feature[] = [
     implementation: ['plugin_manager/loop.ts', 'interface/runner-plugins.ts', 'interface/runner.ts', 'models && skills/llm.js'],
     routes: ['GET /api/loop-plugins', 'POST /api/loop-plugins'],
     needs: ENGINE, tests: [n('test/platform/loop-plugins.test.mjs')],
+  },
+  {
+    id: 'full-harness', title: 'The complete agent harness, with a review after every round', description: 'The /agent page and the terminal show every step of the agent as it happens; the person can stop it or add something while it works. Commands that come with it (/plan, /review, /undo, /compact and more), @file and @agent, SKILL.md skill folders, and sub-agents that work in the background. After every round of the AI, each part that took part (tool, plugin, agent, skill, answering step, address, job, hook and the AI\u2019s own parts) is reviewed: a failure becomes a short lesson that is tried and kept only when jobs go better with it, and a failure in the code becomes an open problem with its file and plugin. One switch for all of it, off by default: NEUROCLAW_HARNESS=full, /harness on, or the Setup tab of /agent.',
+    implementation: ['interface/workbench/full-harness.ts', 'interface/workbench/round-review.ts', 'interface/workbench/live-turns.ts', 'interface/workbench/slash.ts', 'interface/workbench/skill-files.ts', 'interface/workbench/background-agents.ts', 'interface/workbench/part-notes.ts', 'plugin_manager/observe.ts', 'src/part-watch.ts', 'interface/agent-page.ts', 'interface/route-plugins/agent-page.ts'],
+    routes: ['GET /agent', 'GET /api/rounds', 'POST /api/rounds', 'GET /api/workbench/commands', 'GET /api/workbench/live', 'GET /api/workbench/events', 'POST /api/workbench/stop', 'POST /api/workbench/steer', 'POST /api/workbench/harness'],
+    needs: ENGINE, tests: [n('test/platform/full-harness.test.mjs')],
   },
 ];
 

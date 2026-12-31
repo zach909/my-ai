@@ -10,6 +10,11 @@
  *   GET  /api/workbench/checkpoints            GET /api/workbench/diff?id=
  *   POST /api/workbench/undo | redo            { force? }    POST /api/workbench/rewind { id, what, session?, force? }
  *   GET  /api/workbench/usage?days=            GET /api/workbench/mcp   (what is configured and whether it is usable)
+ *   GET  /api/workbench/events                 what running turns do, as server-sent events (live-turns.ts)
+ *   GET  /api/workbench/live                   the turns running now
+ *   POST /api/workbench/stop | steer           { turn? | session?, text }  end a running turn, or add to it
+ *   GET  /api/workbench/commands               what can be typed after `/`
+ *   GET  /api/workbench/harness                its switches;  POST { on }  the one switch for all of it (full-harness.ts)
  *   GET  /share/:token                         the read-only shared transcript (the one public path; the token is the key)
  *
  * Everything under /api/workbench is for the owner or an admin. Deliberately not here: adding a tool server, installing a
@@ -19,7 +24,11 @@
 import type * as http from 'node:http';
 import { injectAmbient } from '../ambient.js';
 import type { Workbench } from './workbench.js';
+import { harnessState, setHarness } from './full-harness.js';
+import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
 import { harnessSwitches, MAX_TOOLS } from './harness-max.js';
+import type { LiveEvent } from './live-turns.js';
+import { slashList } from './slash.js';
 
 export interface WorkbenchRouteContext {
   req: http.IncomingMessage;
@@ -58,7 +67,22 @@ export async function handleWorkbenchRoutes(c: WorkbenchRouteContext): Promise<b
 
   if (method === 'GET') {
     if (p === '/api/workbench/status') return send(wb.status());
-    if (p === '/api/workbench/harness') return send({ switches: harnessSwitches(), tools: MAX_TOOLS.map(t => ({ name: t.name, permission: t.permission, description: t.description })) });
+    if (p === '/api/workbench/harness') return send({ full: harnessState(), model: openBrain().ready, switches: harnessSwitches(), tools: MAX_TOOLS.map(t => ({ name: t.name, permission: t.permission, description: t.description })) });
+    if (p === '/api/workbench/commands') return send({ commands: slashList(wb) });
+    if (p === '/api/workbench/live') return send({ lastSeq: wb.live.lastSeq, turns: wb.live.running().map(t => ({ id: t.id, session: t.session, agent: t.agent, startedAt: t.startedAt })) });
+    if (p === '/api/workbench/events') {
+      const since = Math.max(0, Number(c.url.searchParams.get('since') ?? c.req.headers['last-event-id']) || 0);
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write('retry: 2000\n\n');
+      const tell = (e: LiveEvent) => { try { res.write(`id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`); } catch { /* the page went away */ } };
+      // A number from before the app was started again means nothing here: everything kept is sent.
+      for (const e of wb.live.since(since > wb.live.lastSeq ? 0 : since)) tell(e);
+      const off = wb.live.subscribe(tell);
+      const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* closed */ } }, 15_000);
+      const done = () => { clearInterval(ping); off(); };
+      c.req.on('close', done); res.on('close', done); res.on('error', done);
+      return true;
+    }
     if (p === '/api/workbench/sessions') return send({ sessions: wb.sessions.list().slice(0, 200) });
     if (p === '/api/workbench/sessions/search') return send({ results: wb.sessions.search(c.url.searchParams.get('q') ?? '') });
     const sm = /^\/api\/workbench\/sessions\/([a-f0-9]{12})$/.exec(p);
@@ -79,6 +103,18 @@ export async function handleWorkbenchRoutes(c: WorkbenchRouteContext): Promise<b
       if (!prompt?.trim()) return send({ error: 'Say what to do (prompt).' }, 400);
       const r = await c.within(() => wb.turn({ prompt, agent: str(body.agent, 64), session: str(body.session, 12), model: str(body.model, 64) }));
       return send(r, r.blocked ? 403 : 200);
+    }
+    if (p === '/api/workbench/stop' || p === '/api/workbench/steer') {
+      const which = str(body.turn, 32) ?? str(body.session, 32);
+      const t = which ? wb.live.find(which) : null;
+      if (!t) return send({ ok: false, error: 'That turn is not running any more.' }, 409);
+      const ok = p.endsWith('/stop') ? t.stop() : t.steer(str(body.text, 8000) ?? '');
+      return send(ok ? { ok } : { ok, error: p.endsWith('/stop') ? 'It is already stopping.' : 'It cannot take anything while it works right now. Send it when this turn is done.' }, ok ? 200 : 409);
+    }
+    if (p === '/api/workbench/harness') {
+      if (typeof body.on !== 'boolean') return send({ error: 'Give on: true or false.' }, 400);
+      const r = setHarness(body.on);
+      return send({ ...r, full: harnessState(), model: openBrain().ready }, r.ok ? 200 : 409);
     }
     if (p === '/api/workbench/undo' || p === '/api/workbench/redo') { const r = p === '/api/workbench/undo' ? wb.checkpoints.undo({ force: body.force === true }) : wb.checkpoints.redo({ force: body.force === true }); return send(r, r.ok ? 200 : 409); }
     if (p === '/api/workbench/rewind') {

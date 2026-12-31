@@ -222,7 +222,7 @@ test('terminal interface: modes, sending, shell passthrough, agent cycling, scro
   for (const text of ['quit smoking tips', 'how do I exit vim', 'q']) assert.equal(TUI.reduce(typed(TUI.initialState(), text), key('enter')).effects[0].type, 'send', text);
 });
 
-test('terminal interface: @ completes files by fuzzy match, a pasted image path attaches, approvals take y or n, busy blocks sending', () => {
+test('terminal interface: @ completes files by fuzzy match, a pasted image path attaches, approvals take y or n, what is typed while busy is added, not sent', () => {
   const files = ['src/app/main.ts', 'src/lib/util.ts', 'README.md', 'docs/mainpage.md'];
   assert.equal(TUI.fuzzyRank('mn', files)[0], 'src/app/main.ts'); assert.deepEqual(TUI.fuzzyRank('zzz', files), []);
   assert.ok(TUI.fuzzyScore('rdm', 'README.md') > 0);
@@ -233,7 +233,7 @@ test('terminal interface: @ completes files by fuzzy match, a pasted image path 
   const ask = TUI.initialState({ pending: { text: 'bash ls' } });
   assert.deepEqual(TUI.reduce(ask, key('char', { ch: 'y' })).effects, [{ type: 'approve', yes: true }]); assert.deepEqual(TUI.reduce(ask, key('char', { ch: 'n' })).effects, [{ type: 'approve', yes: false }]);
   assert.deepEqual(TUI.reduce(ask, key('char', { ch: 'x' })).effects, []); assert.equal(TUI.reduce(ask, key('escape')).state.pending !== null, true);
-  assert.deepEqual(TUI.reduce(typed(TUI.initialState({ busy: true }), 'wait'), key('enter')).effects, []);
+  assert.deepEqual(TUI.reduce(typed(TUI.initialState({ busy: true }), 'wait'), key('enter')).effects, [{ type: 'steer', text: 'wait' }]);
   assert.deepEqual(TUI.parseKeys('\x1b[A\x1b[200~a b\x1b[201~\r\x7f\x03').map((k) => k.name + (k.text ?? '')), ['up', 'pasteA b'.replace('A b', 'a b'), 'enter', 'backspace', 'c']);
 });
 

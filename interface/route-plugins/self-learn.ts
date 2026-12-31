@@ -4,6 +4,7 @@ import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { learnablesFeedback, learnablesSummary, loopFeedback, setLearnable } from '../workbench/learnables.js';
 import { recentRuns as sandboxRuns } from '../workbench/sandbox.js';
 import { sharedAutonomy } from '../workbench/autonomy.js';
+import { roundReview } from '../workbench/round-review.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const selfLearnRoutes: ServerPlugin = {
@@ -31,7 +32,7 @@ export const selfLearnRoutes: ServerPlugin = {
             server.sendJson(res, made.ok ? { ok: true, made: pluginPlace(made.plugin!), cases: made.result.total } : { ok: false, error: made.reason, failures: made.result.failures }, made.ok ? 200 : 400);
             return true;
           }
-          if (body.action === 'feedback') { const good = body.good === true; server.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good), loop: await loopFeedback(good) }); return true; }
+          if (body.action === 'feedback') { const good = body.good === true; if (roundReview().listening) roundReview().feedback(good); server.sendJson(res, { ...learnFeedback(good), learnables: learnablesFeedback(good), loop: await loopFeedback(good) }); return true; }
           if (body.action === 'freeze' || body.action === 'unfreeze' || body.action === 'reset') {
             const id = typeof (body as { id?: unknown }).id === 'string' ? String((body as { id?: unknown }).id) : '';
             const ok = !!id && setLearnable(id, body.action);

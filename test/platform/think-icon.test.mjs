@@ -145,6 +145,8 @@ test('every agent tool has its own drawn icon, and every icon it names exists', 
   take((await wb('agent-tools.js')).BUILTIN_TOOLS);
   take((await wb('context-cleaner.js')).CONTEXT_TOOLS);
   take((await wb('chat-tools.js')).CHAT_TOOLS);
+  take((await wb('background-agents.js')).BACKGROUND_TOOLS);
+  take((await wb('skill-files.js')).skillFileTools(() => [{ id: 'x', name: 'x', description: '', file: '', source: 'project' }]));
   take((await wb('runtime-tools.js')).RUNTIME_COMMANDS);
   take((await wb('code-tools.js')).CODE_TOOLS);
   take((await wb('loop-tools.js')).loopTools());

@@ -33,6 +33,9 @@ import { runSubagents, type Executor as SubExecutor, type SubagentResult } from 
 import { TrustStore } from './trust.js';
 import { UsageLedger } from './usage.js';
 import { BundleStore } from './bundles.js';
+import { inRound, reportPart } from '../../plugin_manager/observe.js';
+import { sharedLiveTurns, type LivePart, type LiveTurn, type LiveTurns } from './live-turns.js';
+import { mentions, runBuiltin, runTemplateShell } from './slash.js';
 
 export interface ManagedPolicy {
   permissions?: PermissionConfig;
@@ -68,6 +71,8 @@ export interface EngineCall {
   /** Run a sub-agent job set in parallel; each gets a fresh context and only its summary returns. */
   subagents(jobs: Array<{ agent: string; prompt: string }>): Promise<SubagentResult[]>;
   runTool: Workbench['runTool'];
+  /** Says what the job does as it does it, and carries the person's stop and what they add (live-turns.ts). */
+  live?: LivePart;
 }
 export type Executor = (call: EngineCall) => Promise<string>;
 
@@ -82,6 +87,12 @@ export interface TurnResult {
   compacted?: boolean;
   warnings: string[];
   ms: number;
+  /** A command that answered at once, without the model. */
+  command?: string;
+  /** That command asks for the next message to start a new conversation. */
+  fresh?: boolean;
+  /** The person stopped it. */
+  stopped?: boolean;
 }
 
 export interface ToolRequest {
@@ -103,6 +114,8 @@ export interface WorkbenchOptions {
   approve?: (req: ToolRequest, why: string) => Promise<boolean>;
   managedFile?: string;
   compaction?: CompactOptions;
+  /** Where its turns are shown while they run; the shared one by default. */
+  live?: LiveTurns;
 }
 
 export class Workbench {
@@ -147,6 +160,9 @@ export class Workbench {
     // Every file write the app makes is checkpointed, whether or not a workbench turn started it.
     this.unobserve = onFileWillChange(p => this.trackWrite(p));
   }
+
+  /** The turns running here and what they are doing. */
+  get live(): LiveTurns { return this.opts.live ?? sharedLiveTurns(); }
 
   close(): void { this.unobserve(); this.mcp.closeAll(); this.diagnostics.closeAll(); if (this.idleTimer) clearTimeout(this.idleTimer); this.checkpoints.end(); }
 
@@ -289,46 +305,66 @@ export class Workbench {
   runHook(payload: Parameters<HookRunner['run']>[0]) { return this.hooks.run(payload); }
 
   // ── turns ──
-  async turn(req: TurnRequest): Promise<TurnResult> {
+  /** One request from start to end. For the round review it is one round (round-review.ts). */
+  turn(req: TurnRequest): Promise<TurnResult> { return inRound('workbench', req.prompt, () => this.runTurn(req)); }
+
+  private async runTurn(req: TurnRequest): Promise<TurnResult> {
     const t0 = Date.now();
     const warnings: string[] = [...this.warnings];
     const agents = this.agents();
     let prompt = req.prompt;
     let agentName = req.agent ?? 'build';
+    const known = req.session && this.sessions.get(req.session) ? req.session : null;
     const slash = parseSlash(prompt);
     if (slash) {
       const cmd = this.commands().find(c => c.name === slash.name);
-      if (cmd) { prompt = expandCommand(cmd, slash.args, { root: this.root }); if (cmd.agent) agentName = cmd.agent; }
+      if (cmd) {
+        if (cmd.agent) agentName = cmd.agent;
+        prompt = expandCommand(await runTemplateShell(cmd, (r, fn) => this.runTool(r, fn), this.root, agentName), slash.args, { root: this.root });
+      } else {
+        // The commands that come with the harness, and skills by name (slash.ts). Anything else goes to the model as typed.
+        const b0 = Date.now();
+        const a = await runBuiltin(this, slash.name, { args: slash.args, session: known, agent: agentName, dataDir: this.opts.dataDir });
+        if (a) reportPart({ kind: 'command', id: slash.name, ok: true, ms: Date.now() - b0 });
+        if (a?.text !== undefined) return { ok: a.ok !== false, text: a.text, session: a.fresh ? '' : known ?? '', agent: agentName, route: resolveRoute(findAgent(agents, agentName) ?? agents[0], this.routing(), {}), warnings: [], ms: Date.now() - t0, command: slash.name, ...(a.fresh ? { fresh: true } : {}) };
+        if (a?.prompt) { prompt = a.prompt; agentName = a.agent ?? agentName; }
+      }
     }
     const agent = findAgent(agents, agentName) ?? findAgent(agents, 'build')!;
     if (agent.name !== agentName.toLowerCase()) warnings.push(`No agent called "${agentName}"; used ${agent.name}.`);
     const route = resolveRoute(agent, this.routing(), { model: slash ? this.commands().find(c => c.name === slash.name)?.model : req.model });
 
-    const existing = req.session && this.sessions.get(req.session) ? req.session : null;
+    const existing = known;
     const submit = await this.hooks.run({ event: 'UserPromptSubmit', prompt, session: existing ?? undefined });
     warnings.push(...submit.warnings);
     // A blocked prompt leaves nothing behind: no session is made for it.
     if (submit.blocked) return { ok: false, blocked: true, text: `Blocked by a hook: ${submit.reason}`, session: existing ?? '', agent: agent.name, route, warnings, ms: Date.now() - t0 };
-    const session = existing ?? this.sessions.create({ cwd: this.root, agent: agent.name, title: prompt.replace(/\s+/g, ' ').slice(0, 60) }).id;
+    const session = existing ?? this.sessions.create({ cwd: this.root, agent: agent.name, title: req.prompt.replace(/\s+/g, ' ').slice(0, 60) }).id;
     const stored = this.sessions.get(session)!;
-    const history: Message[] = stored.messages.map(m => ({ role: m.role, content: m.content, pinned: m.pinned, summary: m.summary, files: m.files }));
+    // After a compaction the summary stands for what came before it, with the last few messages kept as they were.
+    const cutAt = stored.messages.map(m => !!m.summary).lastIndexOf(true);
+    const talk = cutAt < 0 ? stored.messages : [stored.messages[cutAt], ...stored.messages.slice(Math.max(0, cutAt - 4), cutAt).filter(m => !m.summary), ...stored.messages.slice(cutAt + 1)];
+    const history: Message[] = talk.map(m => ({ role: m.role, content: m.content, pinned: m.pinned, summary: m.summary, files: m.files }));
     if (history.length === 0) { const start = await this.hooks.run({ event: 'SessionStart', session }); warnings.push(...start.warnings); }
 
     const system = [agent.prompt, this.instructions.render(this.instructions.load(this.root)), this.memory.render(this.memory.recall(prompt)), route.effortLine, req.context, submit.notes.join('\n')]
       .filter(Boolean).join('\n\n');
 
-    const cp = this.checkpoints.begin(prompt.slice(0, 80), history.length);
+    const cp = this.checkpoints.begin(req.prompt.slice(0, 80), stored.messages.length);
     this.inTurn = true;
     let text = '', ok = true;
+    const live: LiveTurn = this.live.begin({ session, agent: agent.name, prompt: req.prompt });
     try {
       if (!this.opts.executor) throw new Error('No engine is connected to the workbench.');
       this.sessions.append(session, { role: 'user', content: prompt });
+      // What the message names with @ goes with it for the model; the conversation keeps the message as it was typed.
+      const named = await mentions(req.prompt, this, (r, fn) => this.runTool({ ...r, agent: agent.name, session }, fn), agent.name);
       text = await this.opts.executor({
-        system, history, prompt, agent, route, session,
-        subagents: (jobs) => this.subagents(jobs, 0),
+        system, history, prompt: named.text ? `${prompt}\n\n${named.text}` : prompt, agent, route, session, live,
+        subagents: (jobs) => this.subagents(jobs, 0, live),
         runTool: (r, fn) => this.runTool({ ...r, agent: r.agent ?? agent.name, session }, fn),
       });
-    } catch (e) { ok = false; text = (e as Error).message; } finally { this.inTurn = false; }
+    } catch (e) { ok = false; text = (e as Error).message; } finally { this.inTurn = false; live.end(ok && !live.stopped, live.stopped ? 'Stopped.' : ok ? '' : text); }
     const closed = this.checkpoints.end();
     const changed = closed ? Object.keys(closed.before) : [];
 
@@ -344,19 +380,22 @@ export class Workbench {
     }
     const stop = await this.hooks.run({ event: 'Stop', session, output: text.slice(0, 4000) });
     warnings.push(...stop.warnings);
-    return { ok, text, session, agent: agent.name, route, checkpoint: cp.id && closed ? closed.id : undefined, compacted, warnings, ms: Date.now() - t0 };
+    return { ok, text, session, agent: agent.name, route, checkpoint: cp.id && closed ? closed.id : undefined, compacted, warnings, ms: Date.now() - t0, ...(live.stopped ? { stopped: true } : {}) };
   }
 
-  async subagents(jobs: Array<{ agent: string; prompt: string }>, depth: number): Promise<SubagentResult[]> {
+  async subagents(jobs: Array<{ agent: string; prompt: string }>, depth: number, live?: LivePart): Promise<SubagentResult[]> {
     const agents = this.agents();
     const exec: SubExecutor = async (r) => {
       if (!this.opts.executor) throw new Error('No engine is connected to the workbench.');
+      if (live?.stopped) throw new Error('The person stopped the job.');
       const route = resolveRoute(r.agent, this.routing());
+      const mine = live?.child(r.agent.name);
+      mine?.emit({ type: 'agent', agent: r.agent.name, text: `started: ${r.prompt.slice(0, 300)}` });
       // A fresh context: no history, only the agent's own prompt, the project's instructions and the job.
       return this.opts.executor({
         system: [r.agent.prompt, this.instructions.render(this.instructions.load(this.root)), route.effortLine].filter(Boolean).join('\n\n'),
-        history: [], prompt: r.prompt, agent: r.agent, route, session: '',
-        subagents: (j) => this.subagents(j, r.depth),
+        history: [], prompt: r.prompt, agent: r.agent, route, session: '', live: mine,
+        subagents: (j) => this.subagents(j, r.depth, live),
         runTool: (rq, fn) => this.runTool({ ...rq, agent: rq.agent ?? r.agent.name }, fn),
       });
     };

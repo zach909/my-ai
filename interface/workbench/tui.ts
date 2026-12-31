@@ -5,7 +5,8 @@
  *
  *   insert mode   type; Enter sends; `!cmd` runs a shell command (through the permission rules); `@` completes a file name
  *                 by fuzzy match; Tab completes or cycles the agent mode; pasting an image path attaches the image; Esc leaves;
- *                 /quit, /exit, quit or exit on its own quits
+ *                 /quit, /exit, quit or exit on its own quits; `/` lists the commands (slash.ts)
+ *   while it works  every step is shown as it happens; what you type and send joins the job at its next step; Esc stops it
  *   normal mode   j/k or arrows scroll, g/G top/bottom, Ctrl-D/U half page, i/a insert, `:` command, `/` search, u undo, Ctrl-R redo, q quit
  *   command mode  :agent NAME  :undo  :redo  :rewind ID [code|conversation|both]  :fork  :sessions  :share  :diff ID  :quit
  *
@@ -16,6 +17,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { execLimited } from './hooks.js';
 import { renderDiff } from './diff.js';
+import { slashList } from './slash.js';
 import type { Workbench } from './workbench.js';
 
 // ── Colours (24-bit; the project's palette) ──
@@ -129,6 +131,10 @@ export interface TuiState {
   status: string;
   engine: string;
   suggestions: string[];
+  /** The names that can follow `/`. */
+  slash: string[];
+  /** What it is doing at the moment, while it works. */
+  doing: string;
   files: string[];
   attachments: string[];
   busy: boolean;
@@ -143,12 +149,14 @@ export type Effect =
   | { type: 'shell'; cmd: string }
   | { type: 'command'; name: string; args: string[] }
   | { type: 'approve'; yes: boolean }
+  | { type: 'steer'; text: string }
+  | { type: 'stop' }
   | { type: 'attach'; path: string }
   | { type: 'quit' };
 
 export const initialState = (o: Partial<TuiState> = {}): TuiState => ({
   mode: 'insert', input: '', cmd: '', lines: [], scroll: 0, agent: 'build', agents: ['build', 'plan', 'general', 'explore'], session: '', status: '', engine: 'auto',
-  suggestions: [], files: [], attachments: [], busy: false, pending: null, search: '', width: 80, height: 24, ...o,
+  suggestions: [], slash: [], doing: '', files: [], attachments: [], busy: false, pending: null, search: '', width: 80, height: 24, ...o,
 });
 
 const IMAGE = /\.(?:png|jpe?g|gif|webp|bmp)$/i;
@@ -167,12 +175,14 @@ export function reduce(s: TuiState, k: Key): { state: TuiState; effects: Effect[
   }
 
   if (s.mode === 'insert') {
-    if (k.name === 'escape') { n.mode = 'normal'; n.suggestions = []; }
+    if (k.name === 'escape') { if (n.suggestions.length) n.suggestions = []; else if (s.busy) effects.push({ type: 'stop' }); else n.mode = 'normal'; }
     else if (k.name === 'enter') {
       // `/quit`, `/exit`, `quit` or `exit` on its own leaves, as in any chat program: it was sent to the agent as a message.
       if (/^(?:\/?(?:quit|exit)|\/q)$/i.test(n.input.trim())) { effects.push({ type: 'quit' }); return { state: n, effects }; }
-      if (n.suggestions.length) { n = complete(n); }
-      else if (n.input.trim() && !s.busy) {
+      // A command that is typed out in full is sent; anything else a suggestion is open for is completed first.
+      if (n.suggestions.length && !n.slash.includes(n.input.slice(1))) { n = complete(n); }
+      else if (n.input.trim() && s.busy) { effects.push({ type: 'steer', text: n.input.trim() }); n.input = ''; n.suggestions = []; n.scroll = 0; }
+      else if (n.input.trim()) {
         const text = n.input.trim();
         if (text.startsWith('!')) effects.push({ type: 'shell', cmd: text.slice(1).trim() });
         else effects.push({ type: 'send', text, attachments: n.attachments });
@@ -230,11 +240,14 @@ export function reduce(s: TuiState, k: Key): { state: TuiState; effects: Effect[
 }
 
 function suggest(s: TuiState): TuiState {
+  const cmd = /^\/([\w:-]*)$/.exec(s.input);
+  if (cmd) return { ...s, suggestions: fuzzyRank(cmd[1], s.slash).map(x => `/${x}`) };
   const t = atToken(s.input);
   return { ...s, suggestions: t === null ? [] : fuzzyRank(t, s.files) };
 }
 function complete(s: TuiState): TuiState {
   const pick = s.suggestions[0];
+  if (pick.startsWith('/')) return { ...s, input: `${pick} `, suggestions: [] };
   return { ...s, input: s.input.replace(/@\S*$/, `@${pick} `), suggestions: [] };
 }
 function findNext(s: TuiState, dir: 1 | -1): TuiState {
@@ -299,8 +312,8 @@ export function render(s: TuiState): string {
   while (view.length < room) view.unshift('');
   const badge = s.pending ? `${COLOR.pink}${BOLD} APPROVE? y/n ${RESET}` : s.busy ? `${COLOR.deep}${BOLD} WORKING ${RESET}` : s.mode === 'insert' ? `${COLOR.green}${BOLD} INSERT ${RESET}` : s.mode === 'command' ? `${COLOR.pink}${BOLD} COMMAND ${RESET}` : `${COLOR.coral}${BOLD} NORMAL ${RESET}`;
   const prompt = s.pending ? `${COLOR.pink}${s.pending.text}${RESET}` : s.mode === 'command' ? `:${s.cmd}` : s.mode === 'insert' ? `${COLOR.coral}›${RESET} ${s.input}${s.attachments.length ? `  ${COLOR.dim}[${s.attachments.length} image${s.attachments.length > 1 ? 's' : ''}]${RESET}` : ''}` : `${COLOR.dim}i insert  : command  / search  u undo  q quit${RESET}`;
-  const sug = s.suggestions.slice(0, 4).map(f => `${COLOR.dim}  @${f}${RESET}`);
-  const foot = `${badge} ${COLOR.dim}${s.status}${RESET}`;
+  const sug = s.suggestions.slice(0, 4).map(f => `${COLOR.dim}  ${f.startsWith('/') ? '' : '@'}${f}${RESET}`);
+  const foot = `${badge} ${COLOR.dim}${(s.busy ? `${s.doing || 'thinking'}  (Esc stops, type to add something)` : s.status).slice(0, Math.max(10, w - 12))}${RESET}`;
   return [header, ...view, ...sug, foot, prompt].join('\n');
 }
 
@@ -310,7 +323,7 @@ export interface TuiIO { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream }
 /** Run the interface until the user quits. Returns the exit code. */
 export async function runTui(wb: Workbench, io: TuiIO, hooks: { approveRef: { fn: ((req: { tool: string; target?: string }, why: string) => Promise<boolean>) | null } }): Promise<number> {
   if (!io.stdin.isTTY) { io.stdout.write('The terminal interface needs a terminal. Use `neuroclaw run` in scripts.\n'); return 1; }
-  let state = initialState({ width: io.stdout.columns || 80, height: io.stdout.rows || 24, agents: wb.agents().filter(a => a.mode !== 'subagent').map(a => a.name), files: listFiles(wb.root) });
+  let state = initialState({ width: io.stdout.columns || 80, height: io.stdout.rows || 24, agents: wb.agents().filter(a => a.mode !== 'subagent').map(a => a.name), files: listFiles(wb.root), slash: slashList(wb).map(c => c.name) });
   let resolveApproval: ((yes: boolean) => void) | null = null;
   hooks.approveRef.fn = (req, why) => new Promise<boolean>(res => { resolveApproval = res; state = { ...state, pending: { text: `${req.tool}${req.target ? ` ${req.target.slice(0, 60)}` : ''} — ${why.slice(0, 60)}` } }; draw(); });
   const draw = () => io.stdout.write(`\x1b[H\x1b[2J${render(state)}`);
@@ -318,17 +331,30 @@ export async function runTui(wb: Workbench, io: TuiIO, hooks: { approveRef: { fn
   io.stdout.write('\x1b[?1049h\x1b[?2004h');
   io.stdin.setRawMode(true); io.stdin.resume(); io.stdin.setEncoding('utf8');
   draw();
+  // Every step as it happens.
+  const unhear = wb.live.subscribe(e => {
+    const by = e.by ? `${e.by}: ` : '';
+    if (e.type === 'tool') { add('system', `${by}${e.tool} ${(e.args ?? '').slice(0, 160)}`); state = { ...state, doing: `${by}${e.tool}` }; }
+    else if (e.type === 'tool-end') { state = { ...state, doing: 'thinking' }; if (!e.ok) add('system', `${by}${e.tool} did not work: ${(e.text ?? '').split('\n')[0].slice(0, 160)}`); }
+    else if (e.type === 'model') state = { ...state, doing: `${by}thinking (step ${e.step})` };
+    else if (e.type === 'text') state = { ...state, doing: `${by}${(e.text ?? '').replace(/\s+/g, ' ').slice(-60)}` };
+    else if (e.type === 'agent' && e.text) add('system', `agent ${e.agent ?? e.by}: ${e.text.slice(0, 300)}`);
+    else return;
+    draw();
+  });
   return new Promise<number>(resolve => {
-    const finish = (code: number) => { io.stdin.off('data', onData); io.stdout.off('resize', onResize); io.stdin.setRawMode(false); io.stdin.pause(); io.stdout.write('\x1b[?2004l\x1b[?1049l'); wb.close(); resolve(code); };
+    const finish = (code: number) => { unhear(); io.stdin.off('data', onData); io.stdout.off('resize', onResize); io.stdin.setRawMode(false); io.stdin.pause(); io.stdout.write('\x1b[?2004l\x1b[?1049l'); wb.close(); resolve(code); };
     const onResize = () => { state = { ...state, width: io.stdout.columns || 80, height: io.stdout.rows || 24 }; draw(); };
     const run = async (e: Effect): Promise<void> => {
       if (e.type === 'quit') return finish(0);
       if (e.type === 'approve') { resolveApproval?.(e.yes); resolveApproval = null; return; }
+      if (e.type === 'stop') { const t = wb.live.find(); if (t?.stop()) { resolveApproval?.(false); resolveApproval = null; state = { ...state, pending: null, doing: 'stopping' }; } return; }
+      if (e.type === 'steer') { if (wb.live.find()?.steer(e.text)) add('user', `(added) ${e.text}`); else state = { ...state, input: e.text, status: 'It cannot take that now. Press Enter when it is done.' }; return; }
       if (e.type === 'attach') { state = { ...state, attachments: [...state.attachments, e.path], status: `Attached ${path.basename(e.path)}` }; return; }
       if (e.type === 'send') {
         add('user', e.text); state = { ...state, busy: true }; draw();
         const r = await wb.turn({ prompt: e.text, agent: state.agent, session: state.session || undefined });
-        state = { ...state, session: r.session, engine: r.route.engine, busy: false };
+        state = { ...state, session: r.fresh ? '' : r.session || state.session, engine: r.route.engine, busy: false, doing: '', ...(r.fresh ? { lines: [] } : {}) };
         add(r.ok ? 'assistant' : 'error', r.text);
         r.warnings.forEach(x => add('system', x));
         if (r.checkpoint) { const d = wb.checkpoints.diff(r.checkpoint); if (d) add('diff', d); }
