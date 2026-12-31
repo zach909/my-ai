@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * server.mjs — `npm run RSI` (recursive self-improvement; `npm run rsi`
- * and the old name `npm run server` run the same thing): builds and starts the production
+ * server.mjs — `node --run RSI` (recursive self-improvement; `node --run rsi`
+ * and the old name `node --run server` run the same thing): builds and starts the production
  * backend, prints a read-only startup resource diagnostic and an
  * automatic update check, and launches six autonomous agents alongside
  * it: the self-improvement loop (scripts/self-improve.mjs, tunes
@@ -46,7 +46,7 @@ printDiagnostics()
 
 // Startup-time optimization: the update check (a network call, up to a
 // 15s git-fetch timeout -- real motivation: this session watched a bad
-// merge from another automated agent break `npm run server` on `main`,
+// merge from another automated agent break `node --run server` on `main`,
 // and the user's own checkout stayed broken until they pulled the fix,
 // so knowing "you're behind origin" the moment the server starts beats
 // finding out from a crash) and the backend build (a pure CPU-bound tsc

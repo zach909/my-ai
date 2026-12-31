@@ -4,12 +4,12 @@
  * the commands they issue, Bun commands, zip content before compression, Kimi's bytes through the zip translator,
  * and RSI harness stages, one dimmed line each as they happen.
  *
- *   npm run thinking                      follow the RSI harness's file (<data folder>/thinking/rsi.jsonl)
- *   npm run thinking -- --server [URL]    follow a running server's stream (GET /api/thinking/stream; default
+ *   node --run thinking                      follow the RSI harness's file (<data folder>/thinking/rsi.jsonl)
+ *   node --run thinking -- --server [URL]    follow a running server's stream (GET /api/thinking/stream; default
  *                                         http://127.0.0.1:7861; NEUROCLAW_WEB_PASSWORD is sent as Basic auth)
  *   --full                                print each event's whole content, not just its first line
  *
- * `npm run chat` shows the same view inline above each reply (/thinking on|off there).
+ * `node --run chat` shows the same view inline above each reply (/thinking on|off there).
  * Node built-ins only.
  */
 import { existsSync, statSync, openSync, readSync, closeSync, watchFile } from 'node:fs'

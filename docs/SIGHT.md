@@ -34,14 +34,14 @@ animal is on my screen?". So ask about the picture itself. Not tried with a real
 
 ## Using it
 
-    bun scripts/open-model.mjs eyes            fetch the eyes (about 900 MB)
-    bun scripts/open-model.mjs see photo.jpg   what they see, without the chat
+    node scripts/open-model.mjs eyes            fetch the eyes (about 900 MB)
+    node scripts/open-model.mjs see photo.jpg   what they see, without the chat
     NEUROCLAW_SIGHT=on                         attached pictures are looked at in the chat
 
 It is off by default. The page `/net-skills` has a switch for it too ("Sight"). JPEG, PNG and BMP are read, up to four
 pictures a message.
 
-To teach the words net on your own photos: `bun scripts/open-model.mjs sight-learn <folder> <captions.json>`. The result
+To teach the words net on your own photos: `node scripts/open-model.mjs sight-learn <folder> <captions.json>`. The result
 goes beside the eyes and is used instead of the one that comes with the app.
 
 ## Measured

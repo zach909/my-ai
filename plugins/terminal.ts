@@ -29,6 +29,7 @@ import { readItem, listCatalog, readItemFile } from "../models && skills/core/st
 import { fetchItemFile } from "../models && skills/core/store-fetch.js";
 import { applyMod, revertMod, isApplied, listAppliedMods } from "../models && skills/core/mod-apply.js";
 import { sharedAccessManager } from "../models && skills/core/access-settings.js";
+import { bannedProgram } from "../models && skills/core/banned-programs.js";
 import { foreverGuessOn, foreverNote, sharedForeverGuesser } from "../models && skills/core/forever-guess.js";
 
 const execAsync = promisify(exec);
@@ -294,6 +295,8 @@ export class TerminalPlugin extends ToolPlugin {
   }
 
   async run(cmd: string, opts: { cwd?: string; timeoutMs?: number } = {}): Promise<RunResult> {
+    const banned = bannedProgram(cmd);
+    if (banned) return { stdout: "", stderr: "", returncode: null, error: banned };
     if (isBlockedCommand(cmd)) {
       return { stdout: "", stderr: "", returncode: null, error: "Blocked: destructive command pattern detected" };
     }
@@ -350,6 +353,8 @@ export class TerminalPlugin extends ToolPlugin {
 
   /** Starts a background process, returns its PID. Throws if blocked. */
   runBg(cmd: string, cwd?: string): number {
+    const banned = bannedProgram(cmd);
+    if (banned) throw new Error(banned);
     if (isBlockedCommand(cmd)) {
       throw new Error("Blocked: destructive command pattern detected");
     }

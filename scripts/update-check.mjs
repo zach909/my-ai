@@ -10,7 +10,7 @@
  * multiple other automated agents push to this repo's `main`
  * concurrently, and a checkout that's fallen behind is exactly what
  * caused real, reported breakage earlier (a bad merge landed upstream
- * and the user's local `npm run server` kept failing until they pulled
+ * and the user's local `node --run server` kept failing until they pulled
  * the fix). Knowing "you're behind" the moment the server starts is
  * strictly better than finding out from a crash -- and applying it
  * automatically is better still, when it can be done safely.

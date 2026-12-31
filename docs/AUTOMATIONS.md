@@ -29,7 +29,7 @@ export default async function (event: Event, nc: NeuroClaw) {
 - `nc.ask(prompt)` waits for the AI's answer. `nc.task(text)` gives the AI a job and does not wait. `nc.notify(title,
   text)`, `nc.sh(command)`, and `nc.state`, an object kept between runs.
 - `export const minutes = 30` for a longer time limit (5 minutes otherwise; waiting for `nc.ask` does not count).
-- Node's and Bun's built-in modules work. Packages are not fetched, and one automation is one file.
+- Node's built-in modules work. Packages are not fetched, and one automation is one file.
 
 The files are in `workbench/automations` in NeuroClaw's data folder, so any editor works too. `neuroclaw.d.ts` beside
 them tells the editor what `event` and `nc` can do.

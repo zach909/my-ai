@@ -1,7 +1,7 @@
 /**
  * Teaches the net between the eyes and the AI (sight-words.ts) from photos and what people wrote about them.
  *
- *   bun scripts/open-model.mjs sight-learn <pictures folder> <captions.json> [--out file]
+ *   node scripts/open-model.mjs sight-learn <pictures folder> <captions.json> [--out file]
  *
  * The eyes look at every photo once; the summary of what they saw is kept in <eyes>/lessons, so a stopped run carries on.
  * One photo in ten is held out to score the net; then it learns from all of them and is written.

@@ -2,7 +2,7 @@
  * desktop-entry.mjs -- NeuroClaw's name and icon in the dock, the app menu and the task switcher (Linux).
  *
  * A desktop shows a window under an app's name and icon only when that app has a desktop entry. The .deb installs one;
- * a copy run from its source (`npm run app`) or from an unpacked folder had none, so the dock showed a nameless generic
+ * a copy run from its source (`node --run app`) or from an unpacked folder had none, so the dock showed a nameless generic
  * program. The launcher calls syncDesktopEntry() before it opens the window: it writes
  *
  *   ~/.local/share/applications/neuroclaw.desktop                     the app menu entry, which starts this same copy

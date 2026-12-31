@@ -75,7 +75,7 @@ So the trainer wiring is proved to run (tests) but its effect is measured on the
 - `test/platform/alt-components.test.mjs` (+ `test/platform/tiny-open-model.mjs`, the tiny GGUF model writer from `open-model.test.mjs`, with distinct experts as an option).
 - `benchmarks/alt_components.mjs`: the measurements above.
 
-Everything is written with Node built-ins, the Python standard library and this repo's own modules; no package was added (`npm run check:third-party` reports the same count before and after).
+Everything is written with Node built-ins, the Python standard library and this repo's own modules; no package was added (`node --run check:third-party` reports the same count before and after).
 
 ## Tests
 

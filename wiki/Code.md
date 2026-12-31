@@ -24,7 +24,7 @@ Running code is off until you turn it on with the switch on the Code page. Neith
 
 ## Good to know
 
-- It runs JavaScript (`.js`), TypeScript (`.ts`), Python (`.py`) and shell (`.sh`) with the Node or Bun, Python and shell the computer has. A web page (`.html`) is shown on the page, without internet.
+- It runs JavaScript (`.js`), TypeScript (`.ts`), Python (`.py`) and shell (`.sh`) with the Node, Python and shell the computer has. A web page (`.html`) is shown on the page, without internet.
 - A run happens in the sandbox: no internet, none of your other files, and it is stopped after 30 seconds.
 - Your files are copied in, so they can import each other. What a run makes is shown to you, and kept only if you press **Keep it**.
 - Running needs Linux. Writing and keeping files works everywhere.

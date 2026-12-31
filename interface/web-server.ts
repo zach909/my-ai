@@ -153,12 +153,12 @@ class PyTorchTrainerWorker {
 
 /**
  * Manual on/off switch for scripts/self-improve.mjs (the RSI loop) from the
- * UI. "add start RSI server button in experiments": `npm run server`
+ * UI. "add start RSI server button in experiments": `node --run server`
  * (scripts/server.mjs) already launches this loop automatically, but that
  * is only one way this backend gets started -- the desktop app spawns
  * `dist/interface/main.js web <port>` directly (see desktop-app/src/main/
  * main.js) and never touches server.mjs at all, so on the desktop app (or
- * any other launch path outside `npm run server`) the RSI loop never runs
+ * any other launch path outside `node --run server`) the RSI loop never runs
  * unless something starts it explicitly. This is that explicit start.
  *
  * One process at a time: self-improve.mjs owns a single on-disk scoreboard

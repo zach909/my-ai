@@ -87,7 +87,7 @@ Nothing waits on sync. Without the PC, everything stays on the phone until the n
 
 ## 1. Set up the PC (only for syncing)
 
-1. Run NeuroClaw as usual (`bun run dev`). The phone connects to the backend's port, **7861**, which serves the dashboard at `/app`.
+1. Run NeuroClaw as usual (`node --run dev`). The phone connects to the backend's port, **7861**, which serves the dashboard at `/app`.
 2. In NeuroClaw, set a **Remote Access password**. The phone uses it to sign in.
 3. Find the PC's address on your Wi-Fi (for example `192.168.1.20`). On the phone you will enter `http://192.168.1.20:7861`.
 
@@ -117,7 +117,7 @@ Then on the phone:
 Without a Mac: [docs/IPHONE.md](../docs/IPHONE.md) (GitHub builds and signs it, TestFlight installs it). With a Mac and Xcode:
 
 ```sh
-bun run setup && node scripts/build-backend.mjs && node scripts/release/stage-ios.mjs   # NeuroClaw's own server, its files and the icon
+node --run setup && node scripts/build-backend.mjs && node scripts/release/stage-ios.mjs   # NeuroClaw's own server, its files and the icon
 cd mobile/ios
 brew install xcodegen
 xcodegen            # creates NeuroClaw.xcodeproj
@@ -159,7 +159,7 @@ Siri here is authorization only (`INPreferences.requestSiriAuthorization`); dona
 After changing the engine, rebuild the bundle before building the apps:
 
 ```sh
-bun run build:phone-brain     # -> mobile/brain/bundle/neuroclaw-brain.js
+node --run build:phone-brain     # -> mobile/brain/bundle/neuroclaw-brain.js
 ```
 
 `test/core/phone-brain.test.ts` runs the bundle in a bare JavaScript context, with no Node and no browser features, the way a phone might.

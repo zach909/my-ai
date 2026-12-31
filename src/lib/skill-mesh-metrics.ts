@@ -1,6 +1,6 @@
 /**
  * skill-mesh-metrics.ts — "I also want a test for the AI and a graph for
- * npm run server." The real, ongoing measurement of whether trained
+ * node --run server." The real, ongoing measurement of whether trained
  * skills genuinely connecting directly into live chat (ChatBot.matchSkillMesh(),
  * see bot-service.ts) is actually working: every real chat message is
  * itself a live trial, logged here, so the Self-Improvement dashboard can

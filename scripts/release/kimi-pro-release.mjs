@@ -38,7 +38,7 @@ const tagFor = (n) => { const g = Math.ceil(n / PER_RELEASE); return g === 1 ? r
 const shardList = (n) => `${ID}-${FORMAT}.s${String(n).padStart(2, '0')}.list.txt`;
 const releaseNote = (g) => [
   `Kimi K3.1 Pro by Moonshot AI, as NeuroClaw text weights: experts kept bit for bit (Kimi's own 4-bit), everything else 8-bit; zipped parts under 2 GB.`,
-  `Part ${g} of 3. Get it with \`bun scripts/open-model.mjs get --model kimi-k3.1-pro\`, which shrinks the experts to fit the machine while downloading.`,
+  `Part ${g} of 3. Get it with \`node scripts/open-model.mjs get --model kimi-k3.1-pro\`, which shrinks the experts to fit the machine while downloading.`,
   '', `Licence: ${info.licence}. Moonshot AI's licence text and notice are in LICENSE.txt inside the weights.`,
 ].join('\n');
 

@@ -7,7 +7,7 @@
  *   node scripts/prompt-latency.mjs [--prompt "What is the capital of France?"] [--max-bytes 120]
  *                                   [--timeout 600] [--threads N] [--dir <model folder>] [--json out.json]
  *
- * Runs on Bun (the .ts sources) or Node (after node scripts/build-backend.mjs). It never downloads anything: with no
+ * Runs on Node, after node scripts/build-backend.mjs. It never downloads anything: with no
  * model folder it says so and stops. It always ends: --timeout (seconds, default 600) cuts the reply off and the
  * report says so. This repo's own code only.
  */
@@ -16,9 +16,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const isBun = typeof globalThis.Bun !== 'undefined';
-const base = isBun ? path.join(ROOT, 'models && skills', 'core', 'open-model') : path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
-const load = (name) => import(new URL(`file://${path.join(base, name + (isBun ? '.ts' : '.js'))}`).href);
+const base = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const load = (name) => import(new URL(`file://${path.join(base, name + '.js')}`).href);
 const argv = process.argv.slice(2);
 const arg = (name, d) => { const i = argv.indexOf(name); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
 
@@ -28,7 +27,7 @@ const timeoutS = Number(arg('--timeout', 600));
 const threads = arg('--threads') ? Number(arg('--threads')) : undefined;
 const { modelsRoot } = await load('open-brain');
 const dir = path.resolve(arg('--dir', path.join(modelsRoot(), 'moonlight-16b')));
-if (!existsSync(path.join(dir, 'CONVERTED.txt'))) { console.error(`no model in ${dir} (get it first: bun scripts/open-model.mjs get)`); process.exit(2); }
+if (!existsSync(path.join(dir, 'CONVERTED.txt'))) { console.error(`no model in ${dir} (get it first: node scripts/open-model.mjs get)`); process.exit(2); }
 
 const T0 = performance.now();
 const at = () => ((performance.now() - T0) / 1000).toFixed(1).padStart(6) + 's';

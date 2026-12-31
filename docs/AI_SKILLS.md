@@ -19,8 +19,8 @@ goes to the AI it watches), and AIs that only run from their own command.
 - The page `/net-skills` (Settings, More): every AI, its switch, and Connect where there are lessons.
   The icon beside each (`interface/net-skill-icon.ts`) says how it is: a lit neuron is on, a hollow one is off or not
   used yet, and a line running out of it means it is connected to Kimi.
-- `bun scripts/open-model.mjs ai-skills [<name> on|off]`
-- `bun scripts/open-model.mjs ai-connect <name>`
+- `node scripts/open-model.mjs ai-skills [<name> on|off]`
+- `node scripts/open-model.mjs ai-connect <name>`
 - `GET /api/ai-skills`; `POST /api/ai-skills` with `{ name, enabled }` or `{ name, connect: true }`
 
 The forever guesser, the yes/no questions (once you taught some) and the music mesh (once trained) have lessons. An AI

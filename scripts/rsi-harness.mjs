@@ -24,10 +24,9 @@
  *   node scripts/rsi-harness.mjs --push                 allow the reward push to NEUROCLAW_SELF_IMPROVE_TARGET_BRANCH
  *                                                       (beta by default; main/master are always refused)
  *   --cycles N  --interval MS  --scoreboard FILE  --target SCRIPT  --json
- *   bun scripts/rsi-harness.mjs ...                     the same on Bun (core modules from the TS source)
  *
  * Kill switch: NEUROCLAW_SELF_IMPROVE=0 -- the harness exits before doing anything, and a running loop stops before
- * its next cycle. `npm run RSI` runs this harness (scripts/server.mjs) with pushing on, as before.
+ * its next cycle. `node --run RSI` runs this harness (scripts/server.mjs) with pushing on, as before.
  *
  * Node built-ins and this repository's own modules only.
  */
@@ -38,9 +37,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const isBun = typeof globalThis.Bun !== 'undefined'
-const CORE = isBun ? path.join(ROOT, 'models && skills', 'core') : path.join(ROOT, 'dist', 'models && skills', 'core')
-export const loadCore = (name) => import(new URL(`file://${path.join(CORE, name + (isBun ? '.ts' : '.js'))}`).href)
+const CORE = path.join(ROOT, 'dist', 'models && skills', 'core')
+export const loadCore = (name) => import(new URL(`file://${path.join(CORE, name + '.js')}`).href)
 
 export function parseArgs(argv) {
   const o = { once: false, cycles: Infinity, dryRun: true, agent: process.env.NEUROCLAW_RSI_AGENT || 'es', interval: null, scoreboard: null, target: null, json: false }
@@ -85,7 +83,7 @@ export async function runHarness(opts, { deps, rand } = {}) {
     console.log('[rsi] disabled via NEUROCLAW_SELF_IMPROVE=0 -- exiting.')
     return []
   }
-  if (!isBun && !existsSync(path.join(CORE, 'thinking-stream.js'))) {
+  if (!existsSync(path.join(CORE, 'thinking-stream.js'))) {
     console.log('[rsi] building the backend first (dist/ is missing)...')
     const b = spawnSync('node', ['scripts/build-backend.mjs'], { cwd: ROOT, stdio: 'inherit' })
     if (b.status !== 0) throw new Error('backend build failed')
