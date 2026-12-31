@@ -49,14 +49,21 @@ export interface SplitResult {
   /** Who made the parts: the person's own words, or the AI. */
   plannedBy: "person" | "ai";
   /** sections: the parts one under the other. ai: written into one answer. last: the last part is the answer. */
-  joined: "sections" | "ai" | "last";
+  joined: "sections" | "ai" | "last" | "vote";
   ms: number;
   /** Set when a team mode made the reply (core/team-modes.ts): which one, and how many replies the model wrote for it. */
   mode?: { id: TeamMode; name: string; replies: number };
+  /** Set when the parts are a hive mind's minds, all on the same question (core/hive-chat.ts). */
+  hive?: { answers: HiveAnswer[]; agreed: number[] };
 }
+/** What one mind decided, in a few words; null when there was nothing to count. `agreed` above: the parts' ids behind the reply. */
+export interface HiveAnswer { from: string; answer: string | null }
 export type TeamMode = "subagents" | "boost" | "workflows" | "swarm" | "teamwork";
-/** asked: the person asked for agents. maybe: the message holds several asks and the Split switch is on. mode: a team mode (core/team-modes.ts). */
-export interface SplitWish { kind: "asked" | "maybe"; count?: number; mode?: TeamMode }
+/**
+ * asked: the person asked for agents. maybe: the message holds several asks and the Split switch is on. mode: a team mode (core/team-modes.ts).
+ * hive: several minds on the same question (core/hive-chat.ts); `inWords` when the message itself asks for it.
+ */
+export interface SplitWish { kind: "asked" | "maybe" | "hive"; count?: number; mode?: TeamMode; inWords?: boolean }
 
 // ── Is it worth splitting? ──────────────────────────────────────────────
 
@@ -67,14 +74,14 @@ export function splitMode(env: NodeJS.ProcessEnv = process.env): "off" | "ask" |
   return /^(1|on|true|yes|auto)$/.test(v) ? "auto" : "ask";
 }
 
-const WORD_NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, couple: 2 };
+export const WORD_NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, couple: 2 };
 const COUNT = "(?:\\d{1,2}|two|three|four|five|six|seven|eight|(?:a )?couple(?: of)?|several|multiple|many|some|a few|different|separate|more)";
 const AGENTS = "(?:sub-?)?(?:agents?|a\\.?i\\.?'?s?|helpers|workers)";
 const VERB = "(?:write|make|find|look|search|check|fix|explain|compare|plan|draft|summari[sz]e|translate|build|create|list|give|tell|show|research|design|test|review|calculate|work out|figure out|help|send|read|open|add)";
 const TEAM = new RegExp(`\\b(?:send|sends|use|have|get|spawn|start|launch|make|put|give|let|assign|with|by|between|among|across|into|to)\\b[^.?!\\n]{0,40}?\\b(${COUNT})\\s+(?:[a-z-]+\\s+){0,2}?(?:sub-?agents|agents|ais|a\\.i\\.s|helpers|workers)\\b`, "i");
 const ONE_ANOTHER = new RegExp(`\\b(?:one|an|first|1)\\s+${AGENTS}\\b[^\\n]{3,300}?\\b(?:another|other|second|2)\\s+(?:${AGENTS}\\b|one\\b|to\\b|should\\b|can\\b|will\\b|${VERB}\\b)`, "i");
 const SPLIT_CHAT = /\b(?:split|divide|break)\s+(?:up\s+)?(?:this|the|our|my)\s+(?:conversation|chat)\b/i;
-const NOT_AN_ORDER = /^\s*(?:and |so |but )?(?:how|what|what's|why|when|who|where|which|is|are|does|did|explain|tell me (?:about|how|what|why))\b|\b(?:don'?t|do not|never|without)\s+(?:send|use|split|spawn|start|divide|make)/i;
+export const NOT_AN_ORDER = /^\s*(?:and |so |but )?(?:how|what|what's|why|when|who|where|which|is|are|does|did|explain|tell me (?:about|how|what|why))\b|\b(?:don'?t|do not|never|without)\s+(?:send|use|split|spawn|start|divide|make)/i;
 
 /** The person asking for agents: how many (when said), or null. Read a sentence at a time, so a question about agents is not an order. */
 export function askedToSplit(text: string): { count?: number } | null {

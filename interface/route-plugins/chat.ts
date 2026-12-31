@@ -24,8 +24,8 @@ import { resolvePrediction, scorePrediction } from '../response-prediction.js';
 import { sharedWakeHub } from '../workbench/wake-hooks.js';
 import { sourceSkillsFor } from '../sources.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
-import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
-import { modeWish } from '../../models && skills/core/team-modes.js';
+import type { SplitResult } from '../../models && skills/core/split-chat.js';
+import { chatWish } from '../../models && skills/core/hive-chat.js';
 import { BUN_FOLDERS, CODE_FILE, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
 import { cleanAppLines, openBrain } from '../../models && skills/core/open-model/open-brain.js';
 import { agentToolsOn } from '../workbench/agent-executor.js';
@@ -74,7 +74,7 @@ export const chatRoutes: ServerPlugin = {
         let turn = beginTurn(null); // the person can stop it with /stop (POST /api/chat/stop)
         try {
           const body = await server.parseBody(req) as
-            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; hive?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
           turn = beginTurn((body as { turn?: unknown } | null)?.turn);
           // The time limit ("Answer in") counts from here and holds everything the turn runs (core/chat-stop.ts).
           const route = parseAutoRoute(body);
@@ -93,9 +93,9 @@ export const chatRoutes: ServerPlugin = {
             ? visualEventMessage(visualEvent)
             : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
           // Several agents on this message (core/split-chat.ts): asked for in words, or the Split switch is on and it holds
-          // several asks. Or one of the five team modes (core/team-modes.ts): picked on the page, or "/swarm ..." in the message.
+          // several asks. Or one of the five team modes (core/team-modes.ts), or several minds (core/hive-chat.ts): picked on the page, or "/swarm ..." or "/hive ..." in the message.
           // Read from the typed words only, so an attached file cannot ask for it.
-          const split = !visualEvent && typeof message === 'string' ? modeWish(message, body?.instant === true ? undefined : body?.mode) ?? splitWish(message, body?.split === true) : null;
+          const split = !visualEvent && typeof message === 'string' ? chatWish(message, { split: body?.split === true, hive: body?.instant !== true && body?.hive === true, mode: body?.instant === true ? undefined : body?.mode }) : null;
           let splitRun: SplitResult | undefined;
           // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
           // their names and sizes, ride in this turn.
@@ -112,7 +112,7 @@ export const chatRoutes: ServerPlugin = {
           }
           try {
             const { sharedRunClock } = await import('../../models && skills/core/run-clock.js');
-            clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null, ...(split?.mode ? { mode: split.mode } : {}) });
+            clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null, ...(split?.mode ? { mode: split.mode } : split?.kind === 'hive' ? { mode: 'hive' } : {}) });
           } catch { /* the clock never fails a turn */ }
           // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
           if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
@@ -223,10 +223,11 @@ export const chatRoutes: ServerPlugin = {
           // The routing decision rides in the same panel as the rest of "how this answer was built".
           if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
           // Which agents did what, for the same panel.
-          modeUsed = !!splitRun?.mode;
+          modeUsed = !!(splitRun?.mode || splitRun?.hive);
           if (splitRun) details = { ...(details && typeof details === 'object' ? details as object : {}), split: { ...splitRun, text: undefined, parts: splitRun.parts.map(p => ({ ...p, text: p.text.slice(0, 4000) })) } };
           // Asked for a team mode and one AI answered after all: the page says so instead of letting it pass for the mode.
           else if (split?.mode) details = { ...(details && typeof details === 'object' ? details as object : {}), modeNotUsed: split.mode };
+          else if (split?.kind === 'hive') details = { ...(details && typeof details === 'object' ? details as object : {}), modeNotUsed: 'hive' };
           // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
           const paceNow = server.runner.lastPace();
           const pace = paceNow && paceNow !== paceBefore ? paceNow : null;

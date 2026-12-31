@@ -55,8 +55,8 @@ import { sharedDevices, sharingAllowed } from "../models && skills/core/shared-d
 import { isAutonomous, isOwnerOrAdmin } from "../models && skills/core/user-context.js";
 import { configFile } from "./platform/app-paths.js";
 
-/** The person asked for several agents and the brain can do it: no tool plugin or bigger computer takes the message first. */
-const forAgents = (s: RunnerTurnState): boolean => s.opts?.split?.kind === "asked" && openBrain().ready;
+/** The person asked for several agents or the hive mind and the brain can do it: no tool plugin or bigger computer takes the message first. */
+const forAgents = (s: RunnerTurnState): boolean => (s.opts?.split?.kind === "asked" || s.opts?.split?.inWords === true) && openBrain().ready;
 
 const INSTALLED_SKILLS_MAX = 3;
 /**
