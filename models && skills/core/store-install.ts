@@ -88,6 +88,35 @@ const RECORD = "installed.json";
 const MAX_MEMORIES_PER_ITEM = 500;
 const MAX_MEMORY_CHARS = 8_000;
 
+/**
+ * A kind that is only of use somewhere else than in the installed folder: an
+ * automation has to be in the automations list. What keeps that list registers
+ * itself here (interface/boot-plugins.ts), so the Store page, the private
+ * library, chat, updates and the AI's tools all go through the same two steps.
+ */
+export interface KindInstaller {
+  /** Throws when this item may not go there. Runs before anything is downloaded or written. */
+  check(item: StoreItem, previous: InstalledRecord | null): void;
+  put(name: string, files: Map<string, Buffer>): void;
+  remove(name: string): void;
+}
+const installers = new Map<string, KindInstaller>();
+/** The kinds that cannot be installed without one. */
+const NEEDS_INSTALLER: readonly string[] = ["automations"];
+
+export function setKindInstaller(kind: string, installer: KindInstaller | null): void {
+  if (installer) installers.set(kind, installer);
+  else installers.delete(kind);
+}
+
+function installerFor(kind: string): KindInstaller | null {
+  const found = installers.get(kind) ?? null;
+  if (!found && NEEDS_INSTALLER.includes(kind)) {
+    throw new StoreInstallError(`${kind[0].toUpperCase()}${kind.slice(1)} are not running here, so this cannot be changed now. Open the app, or switch them back on.`);
+  }
+  return found;
+}
+
 /** How many files to download at once. Enough to hide latency, few enough not to look like a scraper. */
 const DOWNLOAD_CONCURRENCY = 4;
 
@@ -144,6 +173,9 @@ export async function installItem(kind: string, name: string, opts: { private?: 
   if (item.files.length === 0) throw new StoreInstallError(`"${kind}/${name}" has no files to install.`);
 
   const dir = itemInstallDir(item.kind, item.name);
+  const installer = installerFor(item.kind);
+  installer?.check(item, readInstalled(item.kind, item.name));
+  const got = new Map<string, Buffer>();
   const downloaded: string[] = [];
   const missing: Array<{ filename: string; reason: string }> = [];
   const written: InstalledRecord["files"] = [];
@@ -166,6 +198,7 @@ export async function installItem(kind: string, name: string, opts: { private?: 
     const target = path.join(dir, entry.filename);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileAtomic(target, buf);
+    if (installer) got.set(entry.filename, buf);
     written.push({ filename: entry.filename, bytes: buf.length, sha256: sha256(buf) });
   };
 
@@ -190,6 +223,8 @@ export async function installItem(kind: string, name: string, opts: { private?: 
       `Could not install "${kind}/${name}": none of its files could be obtained. ${missing[0]?.reason ?? ""}`.trim(),
     );
   }
+
+  installer?.put(item.name, got);
 
   const record: InstalledRecord = {
     kind: item.kind,
@@ -232,6 +267,7 @@ export async function rehydrateInstalled(kind: string, name: string): Promise<In
 export function uninstallItem(kind: string, name: string): boolean {
   const dir = itemInstallDir(kind, name);
   if (!existsSync(dir)) return false;
+  installerFor(kind)?.remove(name);
   rmSync(dir, { recursive: true, force: true });
   return true;
 }
