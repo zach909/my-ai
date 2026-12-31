@@ -13,6 +13,7 @@ import { openModelLoop } from '../workbench/agent-executor.js';
 import { orbMedia } from '../voice-orb.js';
 import { parseAutoRoute, type RouteSummary } from '../../models && skills/core/auto-route.js';
 import { parseEffort } from '../../models && skills/core/effort.js';
+import { OUT_OF_TIME_REPLY } from '../../models && skills/llm.js';
 import { beginTurn } from '../../models && skills/core/chat-stop.js';
 import { parseNeurons } from '../../models && skills/core/neurons.js';
 import { parseQuestions } from '../../models && skills/core/questions.js';
@@ -68,6 +69,9 @@ export const chatRoutes: ServerPlugin = {
           const body = await server.parseBody(req) as
             { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
           turn = beginTurn((body as { turn?: unknown } | null)?.turn);
+          // The time limit ("Answer in") counts from here and holds everything the turn runs (core/chat-stop.ts).
+          const route = parseAutoRoute(body);
+          turn.limit.set(route.timeLimitAt ?? null);
           // A visual panel on the page reports something: the turn is built here from the validated event, not
           // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
           // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
@@ -125,6 +129,7 @@ export const chatRoutes: ServerPlugin = {
               server.sendJson(res, { response, incognito: true, timestamp: Date.now() });
             } catch (err) {
               if (turn.stopped) { server.sendJson(res, { response: turn.text.trim(), stopped: true, incognito: true, timestamp: Date.now() }); return true; }
+              if (turn.outOfTime) { server.sendJson(res, { response: turn.text.trim() || OUT_OF_TIME_REPLY, outOfTime: true, incognito: true, timestamp: Date.now() }); return true; }
               const status = (err as { status?: number }).status === 503 ? 503 : 500;
               server.sendJson(res, { error: err instanceof Error ? err.message : String(err), incognito: true }, status);
             }
@@ -173,9 +178,16 @@ export const chatRoutes: ServerPlugin = {
             }
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
-              { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
+              { request: route, onPlan: (summary) => { autoRoute = summary; } },
               { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {
+            // The time limit passed: what it wrote by then is the answer.
+            if (turn.outOfTime) {
+              response = cleanAppLines(turn.text) || OUT_OF_TIME_REPLY;
+              activityEnd(activity, true, clip(response));
+              server.sendJson(res, { response, outOfTime: true, timestamp: Date.now() });
+              return true;
+            }
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
             // Stopped with /stop: what it wrote so far, which may be nothing.
             if (turn.stopped) { server.sendJson(res, { response: cleanAppLines(turn.text), stopped: true, timestamp: Date.now() }); return true; }

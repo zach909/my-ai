@@ -26,6 +26,7 @@
  * Node built-ins and this repository's own modules only.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { whenStopped } from '../../models && skills/core/ai-lane.js';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dataRoot } from '../platform/app-paths.js';
@@ -229,13 +230,14 @@ export async function runInSandbox(o: SandboxOptions): Promise<SandboxResult> {
     const child = spawn(cmd, args, { cwd: work, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     const killAll = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } } };
     const timer = setTimeout(() => { timedOut = true; killAll(); }, timeoutMs);
+    const free = whenStopped(() => { timedOut = true; killAll(); });
     const take = (cur: string, chunk: Buffer) => (cur.length >= maxOutput ? cur : (cur + chunk.toString('utf8')).slice(0, maxOutput));
     child.stdout!.on('data', (c: Buffer) => { stdout = take(stdout, c); });
     child.stderr!.on('data', (c: Buffer) => { stderr = take(stderr, c); });
     child.stdin!.on('error', () => undefined);
     child.stdin!.end(o.stdin ?? '');
     const done = (code: number | null, signal: string | null, err?: string) => {
-      if (settled) return; settled = true; clearTimeout(timer);
+      if (settled) return; settled = true; clearTimeout(timer); free();
       killAll();
       resolve({ ok: !timedOut && code === 0, code, signal, stdout, stderr: err ? `${stderr}${err}` : stderr, timedOut, level, files: {}, ms: Date.now() - t0 });
     };

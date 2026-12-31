@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAi, personWaiting, stopSignal } from "./core/ai-lane.js";
+import { currentAi, limitLeftMs, personWaiting, stopSignal, turnLimit } from "./core/ai-lane.js";
 import { CODE_FILE, GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
 import { onlyBunLoop, zipLoopOn } from "./core/runtime.js";
 import { neuronsText } from "./core/neurons.js";
@@ -78,6 +78,11 @@ const GENERATE_MAX_TICKS = 256;
  */
 export const ONE_BRAIN_SILENT_REPLY = 'one brain has nothing trained to say here yet.';
 /** What the person is told when the reply's time ran out before its first word: a fixed sentence, not an answer. */
+/** When the mesh must stop writing: the caller's own budget or the turn's time limit, whichever comes first. */
+const deadlineFor = (ms, from = Date.now()) => {
+    const at = Math.min(typeof ms === 'number' ? from + ms : Infinity, Date.now() + limitLeftMs());
+    return at < Infinity ? { deadline: at } : {};
+};
 export const OUT_OF_TIME_REPLY = 'I ran out of time before I could write anything. This computer is still reading my weights in: ask again, the next reply is faster. A longer time limit (Answer in) also helps.';
 // The INPUT side of a zip-loop run has no ceiling of its own (see the
 // comment where this is used) -- every character sent through the
@@ -518,8 +523,12 @@ export class NeuroclawLLM {
         });
         sharedBunLoop().follow(turn, history);
         const reply = await inTurn(turn, () => this.replyFromFolders(turn, history, options));
-        if (reply)
+        if (reply) {
             turn.write(REPLY_FILE, reply);
+            // From here on the turn only rounds off: this is the answer, also when its time limit passes meanwhile.
+            if (currentAi() === null)
+                turnLimit()?.answered(reply);
+        }
         return reply;
     }
     /** The open model's reply to one turn, read from its folders (core/bun-loop.ts). */
@@ -1078,7 +1087,7 @@ function addBrainPlugins(chain, llm) {
                     const run = await runMeshCode(new ZipLoopInterface(engine, zipLoopIdsFor(engine)), meshCode(zipFiles), {
                         maxBytes: GENERATE_MAX_TICKS,
                         commands: llm.meshCommands(),
-                        ...(typeof s.options.deadlineMs === 'number' ? { deadline: t0 + s.options.deadlineMs } : {}),
+                        ...deadlineFor(s.options.deadlineMs, t0),
                     });
                     llm.lastZipLoopOutput = callsAsTree(run.calls);
                     stopSignal()?.throwIfAborted();
@@ -1096,7 +1105,7 @@ function addBrainPlugins(chain, llm) {
                     maxTicks: GENERATE_MAX_TICKS,
                     // An absolute wall-clock cutoff, for callers that must answer in
                     // time (chat). A run cut off here reads as silent, not as a hang.
-                    ...(typeof s.options.deadlineMs === 'number' ? { deadline: Date.now() + s.options.deadlineMs } : {}),
+                    ...deadlineFor(s.options.deadlineMs),
                 });
                 // Kept so the tool-neuron layer can read a fired tool's arguments
                 // (plugins/<plugin>/<tool>.json) from what the network actually wrote.
