@@ -32,7 +32,7 @@
 
 import { ValueRangeAllocator, type ValueRangeConfig } from './value-range.js';
 import { NetSkillRouter } from './net-skill-router.js';
-import { NeuronMesh, meshWiringFromEnv, pulsedFromEnv, type MeshConfig, type MeshTopology } from './onebrain.js';
+import { NeuronMesh, meshWiringFromEnv, pulsedFromEnv, connectionFormulaFromEnv, type MeshConfig, type MeshTopology } from './onebrain.js';
 import { HyperDimensionalEngine, type HyperConfig, type HyperNeuron } from './onebrain.js';
 import { QuantumNeuralNet, type QuantumState } from './onebrain.js';
 import { ZipIOSystem } from './zip-io.js';
@@ -165,6 +165,7 @@ export class UnifiedBrain {
       connectionDensity: 1.0, // every neuron connected to every other neuron, unless NEUROCLAW_MESH_HUBS=on
       wiring: meshWiringFromEnv(),
       pulsed: pulsedFromEnv(),
+      connectionFormula: connectionFormulaFromEnv(),
       activationFn: 'swish',
     } as Partial<MeshConfig>);
 

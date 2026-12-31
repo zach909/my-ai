@@ -27,6 +27,17 @@
  * --compare pulses does the same for pulsed neurons (NEUROCLAW_PULSED_NEURONS):
  * plain, pulsed, and pulsed with hubs, 16 neurons each.
  *
+ * --compare formula does the same for the owner's connection formula
+ * (NEUROCLAW_CONNECTION_FORMULA), --nodes neurons each (6). Each arm also has what the
+ * one before it has, and spends half of its steps on it:
+ *
+ *   plain   weights only
+ *   bias    + a bias on every connection
+ *   movers  + other neurons that move the weight and the bias, one level
+ *   nested  + neurons that move those numbers in turn, any depth
+ *           (--only plain,nested runs just those; --classic-budget N gives the
+ *           plain arm more steps, for the same time as the slower arms)
+ *
  * Run: node scripts/build-backend.mjs && node benchmarks/connection_ops_benchmark.mjs
  * Options: --compare wiring --seeds N --budget N --json path
  */
@@ -129,8 +140,60 @@ function trainWiring(arm, task, seed) {
   return { train: loss, test: err(testSet), ms: Date.now() - t0, links: links.length };
 }
 
+/** The connection formula: weights as above, and from the 'bias' arm on, half of the steps change a formula instead. */
+const FORMULAS = { plain: 0, bias: 1, movers: 2, nested: 3 };
+function changedFormula(old, level, links, r) {
+  const f = old ?? { bias: 0 };
+  if (level === 1 || r() < 0.25) { f.bias = (f.bias ?? 0) + 0.3 * gauss(r); return f; }
+  const list = r() < 0.5 ? (f.weightBy ??= []) : (f.biasBy ??= []), spots = [list], movers = [];
+  for (let i = 0; i < spots.length; i++) for (const m of spots[i]) { movers.push(m); if (level === 3) spots.push(m.by ??= []); }
+  if (movers.length && r() < 0.5) movers[Math.floor(r() * movers.length)].times += 0.3 * gauss(r);
+  else spots[Math.floor(r() * spots.length)].push({ from: links[Math.floor(r() * links.length)], times: 0.3 * gauss(r) });
+  return f;
+}
+function trainFormula(arm, task, seed) {
+  const level = FORMULAS[arm], nodes = Number(arg('nodes', 6)), r = rng(seed * 7919 + 13);
+  const trainSet = data(TASKS[task], TRAIN, rng(seed)), testSet = data(TASKS[task], TEST, rng(seed + 1000));
+  const mesh = new NeuronMesh({ nodeCount: nodes, seed, connectionOps: false, connectionFormula: level > 0, activationFn: 'tanh', propagationSteps: 6, convergenceThreshold: 0 });
+  const links = mesh.getTopology().edges.map(([a, b]) => [a, b]);
+  const start = new Map(Array.from({ length: nodes }, (_, id) => [id, 0]));
+  const err = (set) => { let s = 0; for (const [x, y] of set) { start.set(nodes - 1, x[0]); start.set(nodes - 2, x[1]); const d = (mesh.propagate(start).finalStates.get(nodes - 3) ?? 0) - y; s += d * d; } return s / set.length; };
+  let loss = err(trainSet); const t0 = Date.now();
+  for (let step = 0; step < (arm === 'plain' ? CLASSIC_BUDGET : BUDGET); step++) {
+    let [a, b] = links[Math.floor(r() * links.length)], undo;
+    if (level && r() < 0.5) {
+      if (r() < 0.5) [a, b] = [b, a]; // a formula belongs to one direction
+      const old = mesh.getConnectionFormula(a, b);
+      mesh.setConnectionFormula(a, b, changedFormula(mesh.getConnectionFormula(a, b), level, [...mesh.getNode(a).connections.keys()], r));
+      undo = () => mesh.setConnectionFormula(a, b, old);
+    } else {
+      const w = mesh.getNode(a).connections.get(b);
+      mesh.updateConnection(a, b, w + 0.3 * gauss(r));
+      undo = () => mesh.updateConnection(a, b, w);
+    }
+    const l = err(trainSet);
+    if (l < loss) loss = l; else undo();
+  }
+  let depth = 0; const look = (list, d) => { for (const m of list ?? []) { depth = Math.max(depth, d); look(m.by, d + 1); } };
+  for (const [, , f] of mesh.exportConnectionFormulas()) { look(f.weightBy, 1); look(f.biasBy, 1); }
+  return { train: loss, test: err(testSet), ms: Date.now() - t0, depth };
+}
+
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const results = {};
+if (arg('compare', '') === 'formula') {
+  const only = arg('task', ''), arms = Object.keys(FORMULAS).filter((a) => !ONLY || ONLY.split(',').includes(a));
+  console.log(`the connection formula: ${arg('nodes', 6)} neurons, ${BUDGET} loss evaluations (plain ${CLASSIC_BUDGET}), ${SEEDS} seeds, median error on ${TEST} unseen samples (lower is better)\n`);
+  console.log(`task                    ${arms.map((a) => a.padStart(9)).join('')}   better than plain: ${arms.filter((a) => a !== 'plain').join('/')}   nested better than movers   depth   ms ${arms.join('/')}`);
+  for (const task of Object.keys(TASKS).filter((t) => t.includes(only))) {
+    const runs = Object.fromEntries(arms.map((a) => [a, Array.from({ length: SEEDS }, (_, i) => trainFormula(a, task, i + 1))]));
+    const wins = (a, b) => !runs[a] || !runs[b] ? '-' : runs[a].filter((x, i) => x.test < runs[b][i].test).length;
+    results[task] = runs;
+    console.log(`${task.padEnd(24)}${arms.map((a) => median(runs[a].map((x) => x.test)).toFixed(4).padStart(9)).join('')}   ${arms.filter((a) => a !== 'plain').map((a) => wins(a, 'plain')).join('/')} of ${SEEDS}   ${wins('nested', 'movers')} of ${SEEDS}   ${runs.nested ? median(runs.nested.map((x) => x.depth)) : '-'}   ${arms.map((a) => Math.round(median(runs[a].map((x) => x.ms)))).join('/')}`);
+  }
+  if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ config: { BUDGET, SEEDS, TRAIN, TEST, FORMULAS, nodes: Number(arg('nodes', 6)) }, results }, null, 2));
+  process.exit(0);
+}
 if (arg('compare', '') === 'pulses') {
   const only = arg('task', ''), arms = Object.keys(PULSES);
   console.log(`plain or pulsed neurons: ${BUDGET} loss evaluations, ${SEEDS} seeds, median error on ${TEST} unseen samples (lower is better)\n`);

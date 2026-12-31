@@ -1,6 +1,6 @@
 /**
  * `--hardware=cpu=6,gpu=off` (or `--hardware cpu=6,gpu=off`) on a run command: one flag for what the AI may use of
- * this computer. It becomes NEUROCLAW_HARDWARE, which everything the command starts inherits; what the switches mean
+ * this computer. `--hardware=amd` is the AMD processor and AMD graphics in one. It becomes NEUROCLAW_HARDWARE, which everything the command starts inherits; what the switches mean
  * is in `models && skills/core/hardware-flags.ts`. The flag wins over a NEUROCLAW_HARDWARE already set.
  *
  * `npm run app --hardware=...` without the extra `--` works too: npm keeps the flag and leaves it in the environment.

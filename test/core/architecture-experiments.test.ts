@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NeuronMesh, meshWiringFromEnv, pulsedFromEnv, HyperDimensionalEngine, ZipLoopInterface, QuantumNeuralNet } from '../../models && skills/core/onebrain';
+import { NeuronMesh, meshWiringFromEnv, pulsedFromEnv, connectionFormulaFromEnv, HyperDimensionalEngine, ZipLoopInterface, QuantumNeuralNet } from '../../models && skills/core/onebrain';
 import { CodeToNetCompiler, CodeNet } from '../../models && skills/core/code-to-net';
 import { ZipSpeaker } from '../../models && skills/core/zip-speech';
 import { RLMTrainer } from '../../models && skills/core/rlm';
@@ -129,6 +129,80 @@ describe('Architecture experiments', () => {
     expect(() => new NeuronMesh({ nodeCount: 2, pulsed: { threshold: 0 } })).toThrow(/threshold/);
     const mesh = new NeuronMesh({ nodeCount: 16, seed: 3, wiring: 'hubs', pulsed: true, activationFn: 'swish' });
     expect(finite(mesh.propagate(new Map([[0, 1], [9, -1]])).finalStates.values())).toBe(true);
+  });
+
+  // ---- E01i-l: the owner's connection formula, input * weight + bias, moved by other neurons ----
+  const FED = [0.7, -0.4, 0.9, 0]; // neurons 0, 1 and 2 feed neuron 3
+  const formulaMesh = (config = {}) => {
+    const mesh = new NeuronMesh({ nodeCount: 4, seed: 5, activationFn: 'swish', propagationSteps: 1, convergenceThreshold: 0, connectionFormula: true, ...config });
+    const sum = (extra: number) => { let s = mesh.getNode(3)!.bias; for (const [from, w] of mesh.getNode(3)!.connections) s += FED[from] * w; return s + extra; };
+    const swish = (x: number) => x / (1 + Math.exp(-x));
+    return { mesh, out: () => mesh.propagate(new Map(FED.map((v, i) => [i, v]))).finalStates.get(3)!, want: (extra: number) => swish(sum(extra)) };
+  };
+
+  it('E01i the bias is outside the brackets: it speaks even when the input is zero', () => {
+    const { mesh, out, want } = formulaMesh();
+    FED[0] = 0;
+    try {
+      expect(out()).toBeCloseTo(want(0), 5);
+      mesh.setConnectionFormula(3, 0, { bias: 0.5 });
+      expect(out()).toBeCloseTo(want(0.5), 5);
+    } finally { FED[0] = 0.7; }
+  });
+
+  it('E01j other neurons move the weight and the bias, nested to any depth, exactly as written', () => {
+    const { mesh, out, want } = formulaMesh();
+    const [a, b, c] = FED;
+    mesh.setConnectionFormula(3, 0, { weightBy: [{ from: 1, times: 0.3 }] });
+    expect(out()).toBeCloseTo(want(a * (b * 0.3)), 5);
+    mesh.setConnectionFormula(3, 0, {
+      weightBy: [{ from: 1, times: 0.3, by: [{ from: 2, times: -0.8, by: [{ from: 1, times: 1.5 }] }] }],
+      bias: 0.2, biasBy: [{ from: 2, times: 0.6, by: [{ from: 0, times: 0.4 }] }],
+    });
+    const weight = b * (0.3 + c * (-0.8 + b * 1.5)), bias = 0.2 + c * (0.6 + a * 0.4);
+    expect(out()).toBeCloseTo(want(a * weight + bias), 5);
+    let deep: any = { from: 2, times: 0.5 }, value = 0.5;
+    for (let i = 0; i < 200; i++) { deep = { from: 2, times: 0.5, by: [deep] }; value = 0.5 + c * value; }
+    mesh.setConnectionFormula(3, 0, { weightBy: [deep] });
+    expect(out()).toBeCloseTo(want(a * c * value), 5);
+    mesh.setConnectionFormula(3, 0, null);
+    expect(out()).toBeCloseTo(want(0), 5);
+  });
+
+  it('E01k formulas are off unless asked for, are checked, and stay finite', () => {
+    expect([connectionFormulaFromEnv({}), connectionFormulaFromEnv({ NEUROCLAW_CONNECTION_FORMULA: 'on' })]).toEqual([false, true]);
+    const off = formulaMesh({ connectionFormula: undefined });
+    off.mesh.setConnectionFormula(3, 0, { bias: 9 });
+    expect(off.out()).toBeCloseTo(off.want(0), 5);
+    const { mesh } = formulaMesh({ activationFn: 'relu', propagationSteps: 50 });
+    expect(() => mesh.setConnectionFormula(3, 9, { bias: 1 })).toThrow(/no connection/);
+    expect(() => mesh.setConnectionFormula(3, 0, { weightBy: [{ from: 3, times: 1 }] })).toThrow(/not connected/);
+    expect(() => mesh.setConnectionFormula(3, 0, { bias: NaN })).toThrow(/finite/);
+    const circle: any = { from: 1, times: 1 }; circle.by = [circle];
+    expect(() => mesh.setConnectionFormula(3, 0, { biasBy: [circle] })).toThrow(/circle/);
+    for (const to of [0, 1, 2, 3]) for (const from of [0, 1, 2, 3]) if (to !== from) mesh.setConnectionFormula(to, from, { weightBy: [{ from, times: 5, by: [{ from, times: 5 }] }], bias: 1 });
+    expect(finite(mesh.propagate(new Map([[0, 5]])).finalStates.values())).toBe(true);
+  });
+
+  it('E01l formulas are saved, follow a merge, lose the neurons that leave, and work with pulses and operations', () => {
+    const { mesh, out, want } = formulaMesh();
+    mesh.setConnectionFormula(3, 0, { weightBy: [{ from: 1, times: 2, by: [{ from: 2, times: 1 }] }], bias: 0.2, biasBy: [{ from: 2, times: 1 }] });
+    const saved = JSON.parse(JSON.stringify(mesh.exportConnectionFormulas()));
+    const again = formulaMesh(); again.mesh.importConnectionFormulas(saved);
+    expect(again.out()).toBe(out());
+    const home = new NeuronMesh({ nodeCount: 3, seed: 1 }), ids = home.mergeFrom(mesh);
+    expect(home.getConnectionFormula(ids.get(3)!, ids.get(0)!)!.weightBy![0]).toEqual({ from: ids.get(1), times: 2, by: [{ from: ids.get(2), times: 1 }] });
+    mesh.setConnectionOp(3, 0, { op: 'add' }); // ignored: operations are off here
+    expect(out()).toBe(again.out());
+    mesh.removeNode(2);
+    expect(mesh.getConnectionFormula(3, 0)).toEqual({ weightBy: [{ from: 1, times: 2 }], bias: 0.2 });
+    const pulsed = formulaMesh({ pulsed: { threshold: 1e-6, maxHold: 3 } });
+    pulsed.mesh.setConnectionFormula(3, 0, { weightBy: [{ from: 1, times: 2 }], bias: 0.2 });
+    expect(pulsed.out()).toBeCloseTo(pulsed.want(FED[0] * FED[1] * 2 + 0.2), 5);
+    const ops = formulaMesh({ connectionOps: true }), w = ops.mesh.getNode(3)!.connections.get(0)!;
+    ops.mesh.setConnectionOp(3, 0, { op: 'add' });
+    ops.mesh.setConnectionFormula(3, 0, { weightBy: [{ from: 1, times: 2 }], bias: 0.2 });
+    expect(ops.out()).toBeCloseTo(ops.want(FED[0] + w + FED[1] * 2 + 0.2 - FED[0] * w), 5);
   });
 
   it('E02 same seed gives the same mesh and the same propagation', () => {
