@@ -589,7 +589,7 @@ export class NeuroclawLLM {
         // Split between several agents (brain.split marked this turn). Anything wrong: one AI answers as usual.
         if (options.splitNow && this.splitLoop) {
             try {
-                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt, maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.timeLimitAt === "number" ? { deadlineMs: Math.max(1000, options.timeLimitAt - Date.now()) } : typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
+                const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt, maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.timeLimitAt === "number" ? { deadlineMs: Math.max(1000, options.timeLimitAt - Date.now()) } : typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}), ...(typeof options.onText === "function" ? { onText: options.onText } : {}) });
                 if (split && split.text.trim() && !stopSignal()?.aborted) {
                     if (typeof options.onSplit === "function")
                         options.onSplit(split);
@@ -1050,7 +1050,7 @@ function addBrainPlugins(chain, llm) {
         },
         {
             id: "brain.split", name: "Split between agents", order: 45,
-            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). A team mode the person picked (core/team-modes.ts) comes this way too, and so does the hive mind (core/hive-chat.ts). Off: one AI answers everything.",
+            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). A team mode the person picked (core/team-modes.ts), or several minds on one question (the hive mind, core/hive-chat.ts), comes this way too. Off: one AI answers everything.",
             run(turn) {
                 // Only a turn typed by a person carries `split`; an agent's or the hive's own thinking never splits again.
                 const s = turn.state;

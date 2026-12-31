@@ -217,7 +217,7 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/hive-tools.test.mjs')],
   },
   {
-    id: 'hive-chat', title: 'Hive mind in a chat', description: 'Say "ask the hive mind ..." or "/hive ...", or turn on Hive: 3 minds (up to 8) each answer the same message alone, and you get the answer most of them reached. With no majority, one more reply is written from all the answers. The three dots under the reply show what each mind said.',
+    id: 'hive-chat', title: 'Hive mind in a chat', description: 'A question you ask is answered by 3 minds; writing, jobs and small talk stay with one AI (the Hive box on the chat page turns it off). "ask the hive mind ..." or "/hive ..." works for any message. The minds (3, up to 8) each answer alone, and you get the answer most of them reached; the words of the first show while it writes. With no majority, one more reply is written from all the answers. The three dots under the reply show what each mind said.',
     implementation: ['models && skills/core/hive-chat.ts', 'interface/workbench/split-turn.ts', 'models && skills/llm.js', 'interface/runner.ts', 'interface/web-server.ts', 'docs/HIVE_MIND.md'],
     routes: ['POST /api/chat', 'GET /api/hive-agents'],
     needs: ENGINE, tests: [n('test/platform/hive-chat.test.mjs')],

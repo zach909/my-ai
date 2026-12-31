@@ -583,8 +583,8 @@ ${TEAM_MODE_NOTE_HTML}
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
     <label class="route-opt" for="route-optimize" title="Optimize prompt: tidy the message before it is sent (filler and repeats out, nothing added). Not used with Instant."><input type="checkbox" id="route-optimize"><span>Optimize prompt</span></label>
     <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
-    <label class="route-opt" for="route-hive" title="Hive: several minds each answer your message alone, and you get the answer most of them reached. Takes several times as long. Very short messages are answered the ordinary way. Saying it in words (ask the hive mind ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-hive"><span>Hive</span></label>
     ${TEAM_MODE_HTML}
+    <label class="route-opt" for="route-hive" title="Hive: when you ask a question, 3 AIs each answer it alone and you get the answer most of them reached. Right more often, but about 5 times slower. Writing, jobs and small talk stay with one AI. Saying it in words (ask the hive mind ...) works for any message. Needs Kimi. Not used with Instant."><input type="checkbox" id="route-hive"><span>Hive</span></label>
   </span>
   `)}
   <label for="input" class="sr-only">Message</label>
@@ -696,6 +696,7 @@ ${PACE_CLIENT_JS}
     routeAutoEl.disabled = routeInstantEl.checked;
     routeOptimizeEl.disabled = routeInstantEl.checked;
     routeSplitEl.disabled = routeInstantEl.checked;
+    routeHiveEl.disabled = routeInstantEl.checked;
     if (window.ncTeamMode) ncTeamMode.draw();
     // With Auto on the AI picks how often to ask, so the slider is not used.
     questionsEl.disabled = routeAutoEl.checked;
@@ -714,7 +715,7 @@ ${PACE_CLIENT_JS}
   loadRoute(routeInstantEl, 'nc-route-instant', false);
   loadRoute(routeOptimizeEl, 'nc-route-optimize', false);
   loadRoute(routeSplitEl, 'nc-route-split', false);
-  loadRoute(routeHiveEl, 'nc-route-hive', false);
+  loadRoute(routeHiveEl, 'nc-route-hive', true);
   showRoute();
 ${TEAM_MODE_CLIENT_JS}
   const clearBtn = document.getElementById('clear-btn');
@@ -757,7 +758,7 @@ ${TEAM_MODE_CLIENT_JS}
     const wrap = document.createElement('div');
     wrap.className = 'split-agents';
     const h = document.createElement('h4');
-    h.textContent = s.hive ? 'Hive mind: ' + s.parts.length + ' minds' : s.mode ? s.mode.name + ': the AI wrote ' + s.mode.replies + (s.mode.replies === 1 ? ' reply' : ' replies') + ' for this' : 'Split between ' + s.parts.length + ' agents';
+    h.textContent = s.mode ? s.mode.name + ': the AI wrote ' + s.mode.replies + (s.mode.replies === 1 ? ' reply' : ' replies') + ' for this' : s.hive ? 'Hive mind: ' + s.parts.length + ' minds' : 'Split between ' + s.parts.length + ' agents';
     wrap.appendChild(h);
     if (s.hive) {
       const how = document.createElement('div');
