@@ -583,6 +583,7 @@ ${TEAM_MODE_NOTE_HTML}
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
     <label class="route-opt" for="route-optimize" title="Optimize prompt: tidy the message before it is sent (filler and repeats out, nothing added). Not used with Instant."><input type="checkbox" id="route-optimize"><span>Optimize prompt</span></label>
     <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
+    <label class="route-opt" for="route-hive" title="Hive: several minds each answer your message alone, and you get the answer most of them reached. Takes several times as long. Very short messages are answered the ordinary way. Saying it in words (ask the hive mind ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-hive"><span>Hive</span></label>
     ${TEAM_MODE_HTML}
   </span>
   `)}
@@ -682,6 +683,7 @@ ${PACE_CLIENT_JS}
   const routeInstantEl = document.getElementById('route-instant');
   const routeOptimizeEl = document.getElementById('route-optimize');
   const routeSplitEl = document.getElementById('route-split');
+  const routeHiveEl = document.getElementById('route-hive');
   function loadRoute(el, key, fallback) {
     let v = fallback;
     try { const saved = localStorage.getItem(key); if (saved === '1' || saved === '0') v = saved === '1'; } catch (e) { /* storage may be blocked */ }
@@ -712,6 +714,7 @@ ${PACE_CLIENT_JS}
   loadRoute(routeInstantEl, 'nc-route-instant', false);
   loadRoute(routeOptimizeEl, 'nc-route-optimize', false);
   loadRoute(routeSplitEl, 'nc-route-split', false);
+  loadRoute(routeHiveEl, 'nc-route-hive', false);
   showRoute();
 ${TEAM_MODE_CLIENT_JS}
   const clearBtn = document.getElementById('clear-btn');
@@ -754,8 +757,14 @@ ${TEAM_MODE_CLIENT_JS}
     const wrap = document.createElement('div');
     wrap.className = 'split-agents';
     const h = document.createElement('h4');
-    h.textContent = s.mode ? s.mode.name + ': the AI wrote ' + s.mode.replies + (s.mode.replies === 1 ? ' reply' : ' replies') + ' for this' : 'Split between ' + s.parts.length + ' agents';
+    h.textContent = s.hive ? 'Hive mind: ' + s.parts.length + ' minds' : s.mode ? s.mode.name + ': the AI wrote ' + s.mode.replies + (s.mode.replies === 1 ? ' reply' : ' replies') + ' for this' : 'Split between ' + s.parts.length + ' agents';
     wrap.appendChild(h);
+    if (s.hive) {
+      const how = document.createElement('div');
+      const n = s.hive.agreed.length;
+      how.textContent = n ? n + ' of ' + s.parts.length + ' reached the same answer on their own.' : s.joined === 'ai' ? 'No answer had a majority, so one was written from all of them.' : 'No answer had a majority, so this is the first one.';
+      wrap.appendChild(how);
+    }
     s.parts.forEach((p) => {
       const item = document.createElement('details');
       const sum = document.createElement('summary');
@@ -769,6 +778,11 @@ ${TEAM_MODE_CLIENT_JS}
       if (p.tools && p.tools.length) { const t = document.createElement('div'); t.className = 'none'; t.textContent = 'Tools: ' + p.tools.join(', '); item.appendChild(t); }
       wrap.appendChild(item);
     });
+    if (s.hive && s.hive.answers.some((a) => a.answer)) {
+      const ul = document.createElement('ul');
+      s.hive.answers.forEach((a) => { const li = document.createElement('li'); li.textContent = a.from + ': ' + (a.answer || 'no short answer'); ul.appendChild(li); });
+      wrap.appendChild(ul);
+    }
     if (s.notes && s.notes.length) {
       const item = document.createElement('details');
       const sum = document.createElement('summary');
@@ -1909,6 +1923,7 @@ ${TEAM_MODE_CLIENT_JS}
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
           mode: ncTeamMode.now(),
+          hive: routeHiveEl.checked && !routeInstantEl.checked,
           visualEvent,
           turn: mine.turn,
           goOn: goOn || undefined,
@@ -1924,7 +1939,7 @@ ${TEAM_MODE_CLIENT_JS}
       removeThinking();
       guessLimit(); // the guess learns from this turn
       ncTeamMode.refresh();
-      if (data.details && data.details.modeNotUsed) ncChat.toast(ncTeamMode.nameOf(data.details.modeNotUsed) + (ncTeamMode.modelOff() ? ' needs Kimi, which is off. Your own network answered alone.' : ' was not used: Kimi is not ready, or no agent finished. One AI answered.'));
+      if (data.details && data.details.modeNotUsed) ncChat.toast((ncTeamMode.nameOf(data.details.modeNotUsed) || 'Hive mind') + (ncTeamMode.modelOff() ? ' needs Kimi, which is off. Your own network answered alone.' : ' was not used: Kimi is not ready, or no agent finished. One AI answered.'));
       if (data.response) {
         setReceipt(userEntry, 'read');
         const aiAt = Date.now();

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseNeurons, planNeurons, neuronsText, NEURONS_DEFAULT, NEURONS_TEXT_MAX } from '../../models && skills/core/neurons.js';
+// The line is off by default; these tests check it when switched on.
+process.env.NEUROCLAW_NEURONS_TEXT = 'on';
 import { ZIP_FOLDERS } from '../../models && skills/core/zip-halt.js';
 
 describe('neurons (how confident the AI acts)', () => {
@@ -41,5 +43,13 @@ describe('neurons (how confident the AI acts)', () => {
   it('has its own folder in the Zip Loop archive', () => {
     expect(ZIP_FOLDERS.neurons).toBe('neurons/');
     expect(Object.values(ZIP_FOLDERS)).toHaveLength(new Set(Object.values(ZIP_FOLDERS)).size);
+  });
+});
+
+describe('the Neurons line is off by default', () => {
+  it('the AI is not told the dial unless NEUROCLAW_NEURONS_TEXT is on', () => {
+    expect(neuronsText(0, {})).toBeNull();
+    expect(neuronsText(80, { NEUROCLAW_NEURONS_TEXT: 'off' })).toBeNull();
+    expect(neuronsText(80, { NEUROCLAW_NEURONS_TEXT: 'on' })).toMatch(/Do not ask\. Assume/);
   });
 });

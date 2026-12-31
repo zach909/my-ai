@@ -15,8 +15,7 @@ import { CLI } from "./cli.js";
 import { NeuroclawRunner } from "./runner.js";
 import { runForPerson } from "../models && skills/core/ai-lane.js";
 import { WebServer } from "./web-server.js";
-import { splitWish } from "../models && skills/core/split-chat.js";
-import { modeWish } from "../models && skills/core/team-modes.js";
+import { chatWish } from "../models && skills/core/hive-chat.js";
 import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
 import { aiHandsOn } from "../models && skills/core/ai-hands.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
@@ -320,7 +319,7 @@ async function startChat(): Promise<number> {
         const task = await (await getNeuroclawSystem()).taskTurn(message);
         if (task) return { text: task.text };
       } catch { /* never fail the chat for it */ }
-      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: modeWish(message) ?? splitWish(message) }));
+      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: chatWish(message) }));
       const run = runner.lastToolRun();
       const chat = run?.chat;
       return { text, texting: chat && (chat.reactions.length || chat.replyTo !== null || chat.messages.length || chat.ideas.length) ? chat : null };
