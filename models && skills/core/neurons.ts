@@ -66,7 +66,10 @@ export function planNeurons(value: unknown): NeuronsPlan {
  * Returns null when the dial was not set (or is exactly the default): the zip archive then carries no neurons
  * input at all and a reply behaves as it did before this input existed.
  */
-export function neuronsText(value: unknown): string | null {
+export function neuronsText(value: unknown, env: NodeJS.ProcessEnv = process.env): string | null {
+  // Off by default (Zach, Dec 31: "don't tell the AI how much neurons are on"): the AI is not told the dial. Set
+  // NEUROCLAW_NEURONS_TEXT=on to send the line again.
+  if (!/^(1|on|true|yes)$/i.test((env.NEUROCLAW_NEURONS_TEXT ?? "").trim())) return null;
   const set = parseNeurons(value);
   if (set === null || set === NEURONS_DEFAULT) return null;
   const p = planNeurons(set);
