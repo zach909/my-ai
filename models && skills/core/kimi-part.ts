@@ -9,6 +9,9 @@
  *               that neuron firing. When the network fires it by itself and writes kimi.hear({"text":".."}), Kimi is asked that.
  *   1 and 0     the pair on which the mesh hears what Kimi said, as command code: kimi.hear({}) and result(`..`)
  *
+ * With NEUROCLAW_WRITING_NEURONS=on there is no such pair: the answer comes in on kimi.hear's own neuron and then those of the
+ * commands and letters (writing-neurons.ts).
+ *
  * What the person reads leaves through the same step as the mesh's own words, as say(`..`).
  *
  * The neurons are wired, not taught: Kimi is called for every message, the mesh does not choose yet. Kimi's sums still run in
