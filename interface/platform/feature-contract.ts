@@ -175,8 +175,8 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/chat-context.test.mjs')],
   },
   {
-    id: 'sight', title: 'Sight (attached pictures)', description: 'The AI is told what an attached picture (JPEG, PNG or BMP) shows: Kimi K3.1 Pro\'s own eyes, run by this project\'s code, and a small net that turns what they see into words for the message. Off by default (NEUROCLAW_SIGHT=on, after open-model.mjs eyes has fetched the eyes).',
-    implementation: ['models && skills/core/open-model/sight.ts', 'models && skills/core/open-model/sight-worker.ts', 'models && skills/core/open-model/sight-eyes.ts', 'models && skills/core/open-model/sight-words.ts', 'models && skills/core/open-model/sight-convert.ts', 'models && skills/core/format-jpeg.ts', 'interface/route-plugins/chat.ts'],
+    id: 'sight', title: 'Sight (attached pictures, shared screen and camera)', description: 'The AI is told what an attached picture (JPEG, PNG or BMP), the shared screen and the shared camera show: Kimi K3.1 Pro\'s own eyes, run by this project\'s code, and a small net that turns what they see into words for the message. Off by default (NEUROCLAW_SIGHT=on, after open-model.mjs eyes has fetched the eyes).',
+    implementation: ['models && skills/core/open-model/sight.ts', 'models && skills/core/open-model/sight-worker.ts', 'models && skills/core/open-model/sight-eyes.ts', 'models && skills/core/open-model/sight-words.ts', 'models && skills/core/open-model/sight-convert.ts', 'models && skills/core/format-jpeg.ts', 'interface/route-plugins/chat.ts', 'interface/runner-plugins.ts'],
     routes: ['POST /api/chat'],
     needs: ENGINE, tests: [n('test/platform/sight-eyes.test.mjs')],
   },

@@ -8,7 +8,9 @@ Press **Share screen** beside the message box. From then on the AI gets the word
 moment, with every message you send. Press **Stop sharing** to end it. `/screen` shows the live picture and the exact text
 the AI gets.
 
-- **The AI does not see the picture.** The model that answers (Kimi) reads only text. The live picture is for you.
+- **The AI does not see the picture.** The model that answers (Kimi) reads only text. The live picture is for you. With
+  sight switched on ([SIGHT.md](SIGHT.md), off by default), the AI's eyes look at the screen and the camera when you send a
+  message, and it gets words for what they see.
 - The words come from the system's accessibility service. A program that does not support it gives only its window title.
 - Text in password boxes is not read. Other private text on the screen is, so close what you do not want read.
 
@@ -20,7 +22,7 @@ them.
 | Device | What the AI is told |
 |---|---|
 | Microphone | When there was sound, how loud and how high. Not the words: this project takes no speech-to-text. |
-| Camera | Light, colours, and when and where something moved. Not the picture. |
+| Camera | Light, colours, and when and where something moved. Not the picture. With sight on, also words for what it shows. |
 | Computer sound | The same as the microphone, for what your speakers play. Needs `ffmpeg`. |
 | What is plugged in | Screens, mice, keyboards, controllers, cameras, sound cards, USB, drives, battery, network. By name, with no serial numbers or addresses, and what was plugged in or out. |
 | What you are doing | The app in use and its window title, the time in each app since your last message, when you were away, and which commands run in your terminals. |
