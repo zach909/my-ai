@@ -11,7 +11,7 @@
  * goes through POST /api/chat like any typed message, and the answer shows live.
  *
  * The rest is behind the + in the box (or the down arrow): search actions for what is typed (interface/popup-actions.ts),
- * the main window (POST /api/open-app) and emoji. An answer in the popup database comes back at once without the AI. With
+ * voice without a wake phrase, the main window (POST /api/open-app) and emoji. An answer in the popup database comes back at once without the AI. With
  * the voice skill on (interface/voice-skill.ts) a taught phrase picks its action by voice.
  *
  * The rim is drawn by the window program (native/host/screen_line.rs). This page tells it who is talking and how loud:
@@ -104,14 +104,14 @@ ${CHAT_KIT_CSS}
   /* Words that are written and not said, as if they were said fast: up to 6 seconds. */
   function written(text) { return Array.from(String(text).slice(0, 180)).filter(function (c, i) { return i % 3 === 0; }).map(function (c) { return c === ' ' ? 2 : 4 + c.charCodeAt(0) % 5; }).join(''); }
   /* The chat comes up at the first key. Clicks reach only what is drawn. */
-  var shape = '';
+  var shape = '', watching = 0;
   function drawn() {
     if (away) return;
     var r = stage.getBoundingClientRect(), open = window.ncChat && ncChat.isOpen();
     var now = (open ? [0, 0, 1, 1] : [r.left / innerWidth, r.top / innerHeight, r.width / innerWidth, r.height / innerHeight]).map(function (n) { return Math.max(0, Math.min(1000, Math.round(n * 1000))); }).join(',');
     if (now !== shape) { shape = now; ncWindow('shape?' + now); }
   }
-  function reveal() { if (!away) return; away = false; stage.classList.remove('away'); drawn(); setInterval(drawn, 200); }
+  function reveal() { if (!away) return; away = false; stage.classList.remove('away'); drawn(); if (!watching) watching = setInterval(drawn, 200); }
   function leave() {
     stage.classList.add('bye');
     setTimeout(function () { try { window.close(); } catch (e) { /* the launcher closes it too */ } }, 300);
@@ -149,9 +149,21 @@ ${CHAT_KIT_CSS}
   function shut() { listing = false; asked++; clearTimeout(typing); show([]); }
   /* Behind the +: what fits the words in the box, the app itself, and emoji. */
   var listing = false, mine = [
+    { title: 'Start voice', detail: 'talk instead of typing', run: startVoice },
     { title: 'Open NeuroClaw', detail: 'the whole app', run: function () { fetch('/api/open-app', { method: 'POST' }).catch(function () {}).then(leave); } },
     { title: 'Emoji', detail: 'put one in the box', run: function () { shut(); emoji.click(); drawn(); } },
   ];
+  /* Talk instead of typing: the chat goes away and the rim listens. A key brings the chat back. */
+  function startVoice() {
+    shut(); rearm();
+    post('/api/voice-skill', { start: true, here: true }).then(function (r) {
+      if (r.error) { trouble(r.error); return; }
+      if (!r.started) { runAction('page:/popup-database', ''); return; } // no words taught yet: that page teaches them
+      voice = true; away = true; shape = ''; hint.textContent = ''; stage.classList.add('away'); ncWindow('shape?0,0,0,0');
+      if (!heeding) listen(true);
+      ask.focus();
+    }).catch(function () { trouble('Could not reach NeuroClaw. Is it running?'); });
+  }
   function find(now) {
     listing = true; clearTimeout(typing); var at = ++asked, q = ask.value.trim();
     if (!q) { show(mine); return; }
@@ -247,7 +259,7 @@ ${CHAT_KIT_CSS}
   var emoji = ncChat.emojiButton(ask, { onPick: rearm });
   document.getElementById('row').appendChild(emoji);
   // The voice skill: run any taught phrase heard from now on.
-  var seen = -1;
+  var seen = -1, heeding = false, hearing = false;
   /* What one taught phrase does here: write its words, take the last ones out, ask, or run an action. */
   var said = [];
   function spoken(h) {
@@ -265,22 +277,23 @@ ${CHAT_KIT_CSS}
   }
   function listen(first) {
     fetch('/api/voice-skill').then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
-      if (!v || !v.on) return;
+      heeding = !!(v && v.on);
+      if (!heeding) return;
       if (first) {
         seen = v.last ? v.last.seq : 0;
-        if (v.listening) hear();
+        if (!hearing) { hearing = true; hear(); }
       } else {
         v.heard.filter(function (h) { return h.seq > seen; }).forEach(function (h) { seen = h.seq; if (!busy && !ncSpeak.on()) spoken(h); }); // not its own voice
       }
       setTimeout(listen, 500);
-    }).catch(function () { /* no voice, the popup works the same */ });
+    }).catch(function () { heeding = false; /* no voice, the popup works the same */ });
   }
   /* The rim moves with the person's voice: each answer comes when there is talk, or after two quiet seconds. */
   function hear() {
-    fetch('/api/voice-skill/level').then(function (r) { if (!r.ok) throw new Error('no level'); return r.json(); }).then(function (d) {
+    fetch('/api/voice-skill/level').then(function (r) { if (!r.ok) throw new Error('no level'); if (!heeding) throw new Error('off'); return r.json(); }).then(function (d) {
       if (d.level && !ncSpeak.on()) rim('me', String(d.level) + String(d.level));
       hear();
-    }).catch(function () { /* the rim just stays still */ });
+    }).catch(function () { hearing = false; /* the rim just stays still */ });
   }
   listen(true);
   ask.focus(); rearm();

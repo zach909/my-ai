@@ -9,7 +9,7 @@ import { browserSkip, ensureBuilt, removeDir, startServer, tempDir } from './hel
 
 ensureBuilt();
 const skip = browserSkip();
-const IDS = ['plus-pick', 'upload-wrap', 'nc-visual-btn', 'nc-skills-open', 'neurons', 'questions', 'persistence', 'time-limit', 'dial-profile', 'route-auto', 'route-instant', 'route-optimize', 'route-split', 'team-mode'];
+const IDS = ['plus-at', 'plus-pick', 'plus-voice', 'upload-wrap', 'nc-visual-btn', 'nc-skills-open', 'nc-ideas-btn', 'nc-hive-suggest', 'neurons', 'questions', 'persistence', 'time-limit', 'dial-profile', 'route-auto', 'route-instant', 'route-optimize', 'route-split', 'team-mode', 'nc-ideas-auto'];
 let srv, browser, dir;
 before(async () => {
   if (skip) return;
@@ -23,7 +23,7 @@ const open = async (size) => {
   const pg = await browser.newPage();
   await pg.emulate(size);
   await pg.goto(srv.url + '/');
-  await pg.waitFor('window.ncChats && ncChats.current()');
+  await pg.waitFor('window.ncChats && ncChats.current() && window.ncHive && ncHive.on()');
   return pg;
 };
 const shown = (pg) => pg.eval(`!document.getElementById('plus-panel').hidden`);
@@ -34,7 +34,9 @@ for (const [name, size] of [['computer', { width: 1280, height: 800 }], ['phone'
     const pg = await open(size);
     try {
       const seen = () => pg.eval(`${JSON.stringify(IDS)}.filter((id) => document.getElementById(id).offsetWidth > 0)`);
-      assert.deepEqual(await seen(), [], 'nothing of it is in the message row');
+      assert.deepEqual(await seen(), [], 'nothing of it is in sight');
+      assert.deepEqual(await pg.eval(`['nc-ideas', 'nc-hive'].filter((id) => document.getElementById(id).offsetHeight > 0)`), [], 'nor an empty row above the box');
+      assert.deepEqual(await pg.eval(`[...document.querySelectorAll('#input-area > *')].filter((e) => e.offsetWidth > 1).map((e) => e.id || e.className)`), ['plus-btn', 'input', 'nc-emoji-btn', 'send-btn']);
       await pg.click('#plus-btn');
       assert.deepEqual(await seen(), IDS);
       const fits = await pg.eval(`(() => { const p = document.getElementById('plus-panel'), b = p.getBoundingClientRect(), out = [];
@@ -72,6 +74,23 @@ test('the panel closes on Escape, beside it and on a tool, and stays open for a 
     await pg.click('#plus-btn');
     await pg.click('#nc-visual-btn');
     assert.equal(await pg.eval(`document.getElementById('nc-bench').hidden`), false);
+    assert.deepEqual(pg.errors, []);
+  } finally { await pg.close(); }
+});
+
+test('Ideas and the hive show above the box once they have something to say', { skip, timeout: 60_000 }, async () => {
+  const pg = await open({ width: 1280, height: 800 });
+  const height = (id) => pg.eval(`document.getElementById('${id}').offsetHeight`);
+  try {
+    await pg.click('#plus-btn');
+    await pg.click('#nc-hive-suggest');
+    assert.equal(await shown(pg), false);
+    assert.match(await pg.eval(`document.getElementById('nc-hive-note').textContent`), /Say something first/);
+    assert.ok(await height('nc-hive') > 0);
+    await pg.click('#plus-btn');
+    await pg.click('#nc-ideas-btn');
+    await pg.waitFor(`document.getElementById('nc-ideas-list').textContent && document.getElementById('nc-ideas-list').textContent !== 'Thinking…'`);
+    assert.ok(await height('nc-ideas') > 0);
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });

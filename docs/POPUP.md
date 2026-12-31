@@ -39,6 +39,9 @@ File: `<data dir>/popup-database.json`. `models && skills/core/popup-database.ts
   rim around the screen and shows no window. It stays while it listens, thinks and speaks, and goes after 25 quiet seconds.
   The answer is always spoken; where no sound can be played it comes as a desktop notification. Hit a key to type instead.
   Ctrl+Alt+Space takes over from it. The switch that turns the rim off does not count here.
+- **Start voice** (Zach, Dec 31: "Add voice start"). Starts it with no wake phrase: in the menu bar icon's menu, behind the +
+  in the chat box the popup shows, and behind the + on the chat page. Listening stays on afterwards. With no words taught yet
+  it opens the page that teaches them.
 - **It types.** Teach words or whole sentences under "Words it types for you". After a wake phrase, say them with a short
   pause after each and they become your question; "send" asks, "undo" takes the last one out. Up to 60 phrases in all.
 - Other taught phrases run an action or an answer after a wake phrase, or while the popup is open.

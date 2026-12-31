@@ -149,7 +149,7 @@ export const CATALOGUE = [
       'interface/ambient.ts', 'interface/depth.ts', 'interface/avatar.ts', 'interface/avatar-character.ts', 'interface/avatar-head.ts', 'interface/thinking-icon.ts',
       'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts',
       'models && skills/core/popup-database.ts',
-      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
+      'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/password-notice.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
       'interface/ambient.ts', 'interface/avatar.ts', 'interface/thinking-icon.ts',
       'interface/thinking-page.ts', 'interface/solids.ts', 'interface/command-icons.ts', 'interface/net-skill-icon.ts', 'interface/rsi-icon.ts', 'interface/code-panel.ts', 'interface/voice-orb.ts',
       'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/harness-ui.ts', 'interface/sources.ts',
@@ -429,7 +429,7 @@ export const CATALOGUE = [
       'models && skills/core/action-log.ts', 'models && skills/core/alignment-veto.ts',
       'models && skills/core/block-list.ts', 'models && skills/core/danger-protocol.ts',
       'models && skills/core/doorway-lock.ts', 'models && skills/core/doorways.ts',
-      'models && skills/core/name-scrubber.ts', 'models && skills/core/sandbox-scope.ts',
+      'models && skills/core/name-scrubber.ts', 'models && skills/core/sandbox-scope.ts', 'models && skills/core/password-detector.ts',
       'models && skills/core/security-model.ts', 'models && skills/core/tool-safety.ts',
       'models && skills/core/vault.ts', 'models && skills/core/linux-access-inspect.ts',
       'models && skills/core/linux-privilege-broker.ts', 'models && skills/core/linux-sandbox-store.ts',
@@ -696,7 +696,7 @@ export const CATALOGUE = [
     id: 'scripts',
     what: 'The commands behind npm run: start, build, release, train, check.',
     files: [
-      'scripts/*',
+      'scripts/*', 'app.py',
     ],
   },
   {

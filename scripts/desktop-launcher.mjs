@@ -203,13 +203,14 @@ function ownRequests(T, send) {
   const SELF = 2 ** 32; const POPUP = 2 ** 33;
   let next = SELF; const waiting = new Map(); let popupOut = null;
   return {
-    ask(target) {
+    /** A GET, or a POST when there is something to send. */
+    ask(target, body) {
       const id = next++;
       if (next >= POPUP) next = SELF;
       return new Promise((resolve) => {
         const timer = setTimeout(() => { waiting.delete(id); resolve(null); }, 8000);
         waiting.set(id, (body) => { clearTimeout(timer); resolve(body); });
-        send(T.encodeRequestLine(id, { method: 'GET', target, headers: { Accept: 'application/json' }, body: Buffer.alloc(0) }));
+        send(T.encodeRequestLine(id, body ? { method: 'POST', target, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: Buffer.from(JSON.stringify(body)) } : { method: 'GET', target, headers: { Accept: 'application/json' }, body: Buffer.alloc(0) }));
       });
     },
     /** A popup window's request line: shift its id and pass it on. */
@@ -312,6 +313,12 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
       if (action === 'open') { hidden = false; toWindow('SHOW'); refresh(); }
       else if (action === 'activity') { hidden = false; toWindow(`GO ${b64('/#autonomy')}`); refresh(); }
       else if (action === 'popup') openPopup();
+      // Voice without a wake phrase. The popup is closed by it being asked for; with no words taught yet, or no way to
+      // listen, the page that teaches them and says what is wrong comes up.
+      else if (action === 'voice') {
+        if (popupUp() && !popupVoice) openPopup();
+        own.ask('/api/voice-skill', { start: true }).then((r) => { if (!r?.started) { hidden = false; toWindow(`GO ${b64('/popup-database')}`); refresh(); } });
+      }
       else if (action === 'keep') { keepRunning = !keepRunning; settings.write({ ...settings.read(), keepRunning }); toWindow(`CLOSE_TO_TRAY ${keepRunning ? 1 : 0}`); refresh(); }
       else if (action === 'login') { const want = !startAtLogin; settings.write({ ...settings.read(), startAtLogin: want }); startAtLogin = syncLogin(want); refresh(); }
       else if (action === 'desktop') {

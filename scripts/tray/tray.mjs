@@ -44,6 +44,7 @@ export function menuItems(s) {
   items.push({ id: 9, separator: true });
   items.push({ id: 10, label: s.hidden ? 'Show NeuroClaw' : 'Open NeuroClaw', action: 'open' });
   items.push({ id: 11, label: 'Quick ask (Ctrl+Alt+Space)', action: 'popup', enabled: s.state === 'ready' });
+  items.push({ id: 13, label: 'Start voice', action: 'voice', enabled: s.state === 'ready' });
   if (s.unseen > 0) items.push({ id: 12, label: `What it did by itself (${s.unseen} new)`, action: 'activity' });
   items.push({ id: 19, separator: true });
   items.push({ id: 20, label: 'Keep running here when the window closes', toggle: true, checked: !!s.keepRunning, action: 'keep' });
@@ -82,7 +83,7 @@ export function desktopName(env = process.env) {
 }
 
 /**
- * Start the icon. `onAction(action)` is called with 'open', 'popup', 'activity', 'keep', 'login', 'desktop', 'line' or 'quit'.
+ * Start the icon. `onAction(action)` is called with 'open', 'popup', 'voice', 'activity', 'keep', 'login', 'desktop', 'line' or 'quit'.
  * Resolves to a handle { backend, reason, update(status), close() }, or null when there is no session bus.
  */
 export async function startTray({ onAction, log = () => {}, env = process.env, dataDir = userDataDir(), run = spawnSync, iconSvg = [path.join(HERE, '..', '..', 'public', 'icon.svg'), path.join(HERE, 'ring.svg')].find((p) => existsSync(p)) } = {}) {

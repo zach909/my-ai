@@ -24,6 +24,7 @@ import { ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
 import { drawOutOn } from '../../models && skills/core/open-model/draw-out.js';
 import { cleanTurns, contextBudget, contextCleanOn, reportLine } from './context-cleaner.js';
 import { redactSecrets } from './passwords.js';
+import { HIDDEN_MARK } from '../../models && skills/core/password-detector.js';
 import { commandIoOn } from '../../models && skills/core/open-model/command-io.js';
 import { harnessConfig, type HarnessConfig } from './harness-config.js';
 import { commandIcon } from '../../models && skills/core/bun-commands.js';
@@ -391,6 +392,11 @@ async function toolLoop(o: LoopOptions): Promise<LoopResult> {
     } else {
       const problem = checkArgs(tool, call.arguments);
       if (problem) { result = `Wrong arguments for ${tool.name}: ${problem}`; ok = false; }
+      // Written into a file, the stand-in for a password would take the place of the real one.
+      else if ((tool.permission === 'write' || tool.permission === 'edit') && HIDDEN_MARK.test(JSON.stringify(call.arguments))) {
+        result = '[not done] "[password hidden]" stands for something in that file you are not shown, and writing it would erase the real one. Change the other lines with edit_file and leave that line out of old_text and new_text.';
+        ok = false;
+      }
       else {
         o.onEvent?.({ type: 'tool', step, tool: tool.name, args: argsLine(call.arguments) });
         try { result = await inTime(() => tool.run(call.arguments as Record<string, unknown>, o.ctx)); ok = !result.startsWith('[not done]'); }

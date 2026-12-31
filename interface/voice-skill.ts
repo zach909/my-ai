@@ -125,6 +125,21 @@ export class VoiceSkill {
     if (on) this.openMic(); else { this.look.clear(); if (!this.teaching) this.closeMic(); }
   }
 
+  /**
+   * Starts a spoken question by hand, with no wake phrase (owner, 2026-12-31: "Add voice start"). Turns listening on, and
+   * leaves it on. False when it knows no words yet: it understands only what it was taught, so that comes first.
+   * `here`: the popup asking is already on the screen, so none is opened.
+   */
+  begin(here: boolean): boolean {
+    if (!this.d.phrases.some(p => p.does !== WAKE && this.d.net?.ids.includes(p.id))) return false;
+    if (!this.d.on || !this.mic) this.setOn(true);
+    this.wokeAt = Date.now();
+    void this.look.take();
+    const problem = here ? null : this.o.onWake();
+    if (problem) throw new VoiceSkillError(problem);
+    return true;
+  }
+
   /** Waits for one utterance and keeps it as a recording of `say`. */
   async teach(say: unknown, does: unknown): Promise<{ recordings: number; ready: boolean }> {
     const name = typeof say === 'string' ? say.replace(/\s+/g, ' ').trim() : '';
