@@ -1,6 +1,7 @@
 # Command loops: a neuron for every command, a seed for every loop
 
-Off by default. `NEUROCLAW_COMMAND_LOOPS=on` switches them on.
+Jobs in a text file on your own network are on by default (since December 31, 2026). `NEUROCLAW_COMMAND_LOOPS=off` switches them
+off, and `=on` adds the loops on Kimi and the command neurons in the mesh, which nobody measured on whole jobs yet.
 
 ## The idea
 
@@ -56,18 +57,17 @@ and are not in the repository.
 
 **On the mesh** (`plugins/command-neurons.ts`, `meshBrain` in `core/command-loop.ts`). Each of the 14 commands and each of the
 agent's 14 built-in commands has a neuron, and one pair hears what came back. A zip loop's seed is its lane (`zip2` is the
-port lane `zip2`, with its own neurons and the folder `ports/zip2/`). These neurons are wired, not taught: an earlier try to
+port lane `zip2`, with its own neurons). What it reads and writes there is command code; with `NEUROCLAW_ZIP_LOOP=on` (and `NEUROCLAW_ONLY_BUN_LOOP=off`) it is a
+small zip, in the folder `ports/zip2/`. These neurons are wired, not taught: an earlier try to
 teach the mesh which command to fire failed (`ONEBRAIN_CHAT_AND_TOOLS.md`). Nothing in the app starts a mesh loop yet. One
 that fires by itself is held for approval in Settings > Safety.
 
 ## Using it
 
-With `NEUROCLAW_COMMAND_LOOPS=on`:
-
-- In chat, on your own network: `In list.txt: delete the milk line; add "buy bread" at the end`. Each job, one on a line or
+- In chat, on your own network, without any switch: `In list.txt: delete the milk line; add "buy bread" at the end`. Each job, one on a line or
   parted by `;`, gets a loop and a seed of its own. The file is looked for in the workspace. You are asked once before it is
   written, and undo puts it back.
-- With Kimi and the agent tools on, Kimi has the tool `work_in_places`, with a file and 1 to 6 jobs. Same permissions.
+- With `NEUROCLAW_COMMAND_LOOPS=on`, Kimi and the agent tools on, Kimi has the tool `work_in_places`, with a file and 1 to 6 jobs. Same permissions.
 - In a terminal, without the switch: `bun scripts/loop-net.mjs list.txt "Delete the line about milk." "Add \"salt\" at the end."`,
   or `bun scripts/open-model.mjs loops ...` for Kimi.
 

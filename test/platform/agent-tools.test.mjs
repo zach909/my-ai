@@ -39,7 +39,7 @@ function make(opts = {}) {
 }
 
 // These check the plain text form of the tool loop; the same loop in command code, the default, is in command-io.test.mjs.
-process.env.NEUROCLAW_COMMAND_IO = 'off';
+process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_COMMAND_IO = 'off';
 
 test('tool calls are read from the trained format and from the untidy ways a small model writes them', () => {
   const names = ['read_file', 'bash'];

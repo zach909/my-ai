@@ -47,7 +47,7 @@ jobs:
             echo "== loop skill on" | tee -a /mnt/out/REPORT.txt
             NEUROCLAW_LOOP_SKILL=on node scripts/open-model.mjs chat "$q" | tee -a /mnt/out/REPORT.txt
             echo "== thinking skill on" | tee -a /mnt/out/REPORT.txt
-            NEUROCLAW_KIMI_THINK=on NEUROCLAW_LOOP_SKILL=on node scripts/open-model.mjs chat "$q" | tee -a /mnt/out/REPORT.txt
+            NEUROCLAW_ONLY_BUN_LOOP=off NEUROCLAW_KIMI_THINK=on NEUROCLAW_LOOP_SKILL=on node scripts/open-model.mjs chat "$q" | tee -a /mnt/out/REPORT.txt
           done
       - if: always()
         uses: actions/upload-artifact@v4

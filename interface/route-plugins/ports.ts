@@ -1,6 +1,5 @@
 /** Plugin "ports-routes". Port skills: several Zip Loops at once, each on its own lane. */
 import { ALL_PORTS } from '../../models && skills/core/ports.js';
-import { ONLY_BUN_LOOP_NOTE, onlyBunLoop } from '../../models && skills/core/runtime.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const portsRoutes: ServerPlugin = {
@@ -25,7 +24,7 @@ export const portsRoutes: ServerPlugin = {
     },
     // ── Port skills: install one, get six more ports (core/port-skill.ts, core/port-lanes.ts) ──
     // Every lane is its own Zip Loop on its own place in the zip (`ports/<name>/`), and all of them work at once.
-    // Bytes are base64 on the wire; nothing here makes tokens out of anything.
+    // Bytes are base64 on the wire and in the Bun commands the lane hears and says; nothing here makes tokens out of anything.
     {
       match: (pathname, method) => pathname === '/api/ports/install' && method === 'POST',
       handle: async ({ server, req, res }) => {
@@ -56,7 +55,6 @@ export const portsRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/ports/send' && method === 'POST',
       handle: async ({ server, req, res }) => {
-        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         try {
           const body = (await server.parseBody(req)) as { lane?: unknown; data?: unknown } | null;
           if (typeof body?.lane !== 'string' || typeof body?.data !== 'string') {
@@ -75,7 +73,6 @@ export const portsRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/ports/receive' && method === 'POST',
       handle: async ({ server, req, res }) => {
-        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         try {
           const body = (await server.parseBody(req)) as { lane?: unknown; bytes?: unknown } | null;
           if (typeof body?.lane !== 'string' || typeof body?.bytes !== 'number') {
@@ -96,7 +93,6 @@ export const portsRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/ports/run' && method === 'POST',
       handle: async ({ server, req, res }) => {
-        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         try {
           const body = (await server.parseBody(req)) as { work?: unknown } | null;
           const work = Array.isArray(body?.work) ? body.work as Array<{ lane?: unknown; data?: unknown; receive?: unknown }> : null;

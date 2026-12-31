@@ -9,7 +9,7 @@ anywhere. Kimi's code and any Kimi already on the computer stay where they are.
 
 - **Conversation does not work yet.** Asked "hi", "What is the capital of France?", "What is 2 plus 3?" and for a short story,
   the app says "one brain has nothing trained to say here yet."
-- **Jobs in a text file do work** without Kimi, with `NEUROCLAW_COMMAND_LOOPS=on`: `COMMAND_LOOPS.md`.
+- **Jobs in a text file do work** without Kimi: `COMMAND_LOOPS.md`.
 - Everything that runs on Kimi waits until Kimi is chosen: the agent tools, thinking, memory notes in replies, several agents
   in one chat, research, sight.
 - `install.sh` and `bun run setup` no longer download Kimi by themselves.
@@ -17,7 +17,8 @@ anywhere. Kimi's code and any Kimi already on the computer stay where they are.
 ## Kimi's place
 
 Kimi is just a model (owner, 2026-12-30). The network is the architecture, and Kimi is a part that fits into it, with net
-skills around it (`AI_SKILLS.md`). It runs on this computer; nothing is sent to another company's servers.
+skills around it (`AI_SKILLS.md`). When it is chosen, the mesh has neurons for it, calls it, and hears back what it said
+(`BUN_LOOP.md`, "Kimi is a part of the network"). It runs on this computer; nothing is sent to another company's servers.
 
 | Model | State |
 | --- | --- |
@@ -25,7 +26,8 @@ skills around it (`AI_SKILLS.md`). It runs on this computer; nothing is sent to 
 | **Kimi Linear 48B** | Runs. `bun scripts/open-model.mjs get` picks it when about 42 GB of disk is free. |
 | **Moonlight 16B** | Runs. The small fallback, about 14 GB, shrunk further while it downloads when the disk is short. |
 
-With Kimi chosen it reads and writes Bun command code. The Zip Loop is behind `NEUROCLAW_ZIP_LOOP=on`. Kimi runs commands by
+With Kimi chosen it reads and writes Bun command code. It still has its own word table inside, so "no tokenizer" is true only
+without Kimi, or with `NEUROCLAW_ONLY_BUN_LOOP=on`, where its answers were noise. Kimi runs commands by
 itself only with `NEUROCLAW_AGENT_TOOLS=1`.
 
 ## Speed target

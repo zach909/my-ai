@@ -71,6 +71,8 @@ export interface ToolSpec {
   capability?: string;
   /** Results of this tool come back on a pair of input neurons of its own instead of the plugin's shared pair. */
   ownInput?: boolean;
+  /** The most characters of its result the network hears, when that is less than for other tools. */
+  resultChars?: number;
 }
 
 export interface ToolCallEvent {
@@ -693,7 +695,8 @@ export class ToolNeuronLayer {
    */
   packResult(event: ToolCallEvent): Uint8Array {
     if (meshCodeOn()) {
-      const { value, truncated } = event.ok ? clip(event.result, this.maxResultChars) : { value: `failed: ${event.error ?? "no reason given"}`, truncated: 0 };
+      const most = Math.min(this.maxResultChars, this.neurons.get(`${event.plugin}.${event.tool}`)?.spec.resultChars ?? Infinity);
+      const { value, truncated } = event.ok ? clip(event.result, most) : { value: `failed: ${event.error ?? "no reason given"}`, truncated: 0 };
       const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
       return new Uint8Array(Buffer.from(resultCode(`${event.plugin}.${event.tool}`, event.args, truncated ? `${text} (${truncated} more characters)` : text), "utf8"));
     }

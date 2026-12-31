@@ -452,7 +452,7 @@ export const CATALOGUE = [
       'models && skills/core/engine-chooser.ts', 'models && skills/core/engine-router.ts',
       'models && skills/core/task-net-data.ts', 'models && skills/core/task-net.ts', 'models && skills/core/forever-guess-data.ts', 'models && skills/core/forever-guess-held.ts', 'models && skills/core/forever-guess.ts',
       'models && skills/core/run-clock.ts', 'models && skills/core/scheduler.ts',
-      'models && skills/core/script-runner.ts', 'models && skills/core/tool-neurons.ts',
+      'models && skills/core/script-runner.ts', 'models && skills/core/tool-neurons.ts', 'models && skills/core/kimi-part.ts',
       'models && skills/core/tool-router.ts', 'models && skills/core/tool-selector.ts',
       'models && skills/core/workspace-store.ts', 'models && skills/core/plugin-library.ts',
       'models && skills/plugin-manager.js', 'models && skills/plugin-manager.d.ts',

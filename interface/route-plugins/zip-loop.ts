@@ -1,6 +1,6 @@
 /** Plugin "zip-loop-routes". The Zip Loop: a file in, a file out. */
 import path from 'node:path';
-import { ONLY_BUN_LOOP_NOTE, onlyBunLoop } from '../../models && skills/core/runtime.js';
+import { FILE, codeTree, meshCodeOn, runMeshCode, treeCode } from '../../models && skills/core/mesh-code.js';
 import { builtInPromptingSkills } from '../../models && skills/core/prompting-skills.js';
 import { listInstalled } from '../../models && skills/core/prompting-skill-store.js';
 import { type NetworkStateSnapshot } from '../../models && skills/core/onebrain.js';
@@ -14,7 +14,6 @@ export const zipLoopRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/zip-loop/file' && method === 'POST',
       handle: async ({ server, req, res, url: parsedUrl }) => {
-        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         // "zip loop no file size limit" -- no ceiling here either. Used to
         // match the transcription route's 25MB cap; removed so a large
         // recording or any other real file goes through the doorway whole.
@@ -48,8 +47,15 @@ export const zipLoopRoutes: ServerPlugin = {
         return true;
       },
     },
-    // POST /api/zip-loop/run — send an archive in through two neurons and read
+    // POST /api/zip-loop/run — send files in through two neurons and read
     // what comes back, until the network stops ITSELF.
+    //
+    // What travels is Bun command code (core/mesh-code.ts treeCode; owner,
+    // 2026-12-30: everything goes through the Bun loop): hear(`..`) for the
+    // prompt, rules(`..`) for skills, file({..}) for every other file, text or
+    // not. The answer is say(`..`) and file({..}). `reason` is then "ended",
+    // "not-code" (what it sent was no command) or "limit". The archive below is
+    // for the Zip Loop runtime (NEUROCLAW_ZIP_LOOP=on).
     //
     // The architecture is all-to-all, so there is no last layer to fall out
     // of: signal goes in and keeps bouncing. Nothing here decides when the
@@ -67,7 +73,6 @@ export const zipLoopRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/zip-loop/run' && method === 'POST',
       handle: async ({ server, req, res }) => {
-        if (onlyBunLoop()) { server.sendJson(res, { error: ONLY_BUN_LOOP_NOTE }, 409); return true; }
         try {
           // No ceiling: "zip loop no file size limit" -- a real file (already
           // base64-encoded by POST /api/zip-loop/file, or a packed archive)
@@ -204,7 +209,7 @@ export const zipLoopRoutes: ServerPlugin = {
           }
 
           const { ZipLoopInterface, zipLoopIdsFor } = await import('../../models && skills/core/onebrain.js');
-          const { runUntilStoppedAsync, DEFAULT_HALT } = await import('../../models && skills/core/zip-halt.js');
+          const { runUntilStoppedAsync, runStopCommand, DEFAULT_HALT } = await import('../../models && skills/core/zip-halt.js');
           const zip = new ZipLoopInterface(engine, zipLoopIdsFor(engine));
 
           // Capped hard. One settle per bit means an unbounded ceiling here
@@ -215,7 +220,8 @@ export const zipLoopRoutes: ServerPlugin = {
           // Said up front, because it is the number that matters: every bit is
           // one settle() of the mesh, so the send alone costs bytesIn * 8 ticks
           // before a single bit of output is read.
-          const bytesIn = packZip({ files, binary }).length;
+          const code = meshCodeOn() ? treeCode({ files, binary }) : null;
+          const bytesIn = code === null ? packZip({ files, binary }).length : Buffer.byteLength(code);
 
           // Pick up where the last run stopped, if asked and if there is anything
           // to pick up. Skipped silently when there is no saved state -- a first
@@ -232,7 +238,17 @@ export const zipLoopRoutes: ServerPlugin = {
             }
           }
 
-          const result = await runUntilStoppedAsync(zip, { files, binary }, { quietTicks, maxTicks });
+          const runCode = async (source: string) => {
+            const run = await system.promptFeed.lock().run(() => runMeshCode(zip, source, { maxBytes: maxTicks, commands: [FILE, ...system.llm.meshCommands()] }));
+            const networkState = engine.captureNetworkState();
+            return {
+              reason: run.end, complete: run.end === 'ended', sawStop: false, ticks: Buffer.byteLength(run.source), raw: Buffer.from(run.source),
+              tree: codeTree(run.calls, run.text), code: run.source, networkState, stopReport: runStopCommand(networkState, undefined),
+            };
+          };
+          const result = code === null
+            ? { ...(await runUntilStoppedAsync(zip, { files, binary }, { quietTicks, maxTicks })), code: undefined }
+            : await runCode(code);
 
           // The network's other outputs. Any terminal or desktop tool neuron that
           // fired during the run is a call, and its arguments are in the run's own
@@ -262,13 +278,15 @@ export const zipLoopRoutes: ServerPlugin = {
             // three went in, rather than inferring it from a byte count.
             contents: [...Object.keys(files), ...Object.keys(binary)].sort(),
             // What the network has to write to end its own run.
-            stopCall: STOP_CALL,
+            stopCall: code === null ? STOP_CALL : null,
             reason: result.reason,
             complete: result.complete,
             sawStop: result.sawStop,
             ticks: result.ticks,
             bytesOut: result.raw.length,
             tree: result.tree,
+            // The commands it wrote, as it wrote them. Missing on the Zip Loop runtime.
+            code: result.code,
             // Where the state went, on disk and inside the archive.
             savedNeurons,
             stateFile: NETWORK_STATE_FILE,

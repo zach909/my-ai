@@ -18,10 +18,20 @@
  * than one loop after the other. What decides yes or no is a LoopBrain: the neurons on Kimi's state (open-model/
  * loop-neurons.ts) or the command neurons of the mesh (meshBrain below).
  *
- * Off by default: NEUROCLAW_COMMAND_LOOPS=on. Pure: no files, no network, nothing from outside this repository.
+ * On for jobs in a file on the own network (ownLoopsOn); Kimi's and the mesh's loops wait for NEUROCLAW_COMMAND_LOOPS=on. Pure: no files, no network, nothing from outside this repository.
  */
+import { meshCodeOn } from "./mesh-code.js";
+import { CommandGate, readProgram, speak } from "./open-model/command-io.js";
 import { packZip, unpackZip, ZIP_FOLDERS, type ZipTree } from "./zip-halt.js";
 
+/**
+ * NeuroClaw's own network does "In list.txt: delete the milk line" in command loops by itself (loop-net.ts). On, since the
+ * owner's "only in Bun loops" (2026-12-31): it does the wordings it was taught right (docs/COMMAND_LOOPS.md) and stops at the
+ * rest. NEUROCLAW_COMMAND_LOOPS=off switches it off; =on adds the parts nobody measured on whole jobs, below.
+ */
+export const ownLoopsOn = (env: NodeJS.ProcessEnv = process.env): boolean => !/^(0|off|false|no)$/i.test((env.NEUROCLAW_COMMAND_LOOPS ?? "").trim());
+
+/** The same loops on Kimi (work_in_places) and a neuron in the mesh for every command. Off by default. */
 export const commandLoopsOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_COMMAND_LOOPS ?? "").trim());
 
 // ---- the seed ---------------------------------------------------------------
@@ -350,6 +360,30 @@ export class CommandLoops {
   }
 }
 
+// ---- what a loop hears and writes, as command code -------------------------------
+
+/** The three things a loop hears, with its seed. */
+export function heard(seed: string, job: string, did: string, file: string): string {
+  return [["hear", job], ["did", did], ["file", file]].map(([name, text]) => speak(withSeed(seed, name), text)).join("\n");
+}
+
+/** How things stand for a loop, as command code with its seed. */
+export const loopCode = (view: LoopView): string =>
+  heard(view.seed, view.job, view.did.map((d) => `${d.code} // ${d.ok ? "" : "not done: "}${d.result}`).join("\n") || "nothing yet", view.file);
+
+/** The commands whose input is one text, with this loop's seed. */
+const speaking = (view: LoopView): Set<string> => new Set(view.ring.filter((c) => c.input === "text").map((c) => withSeed(view.seed, c.name)));
+/** The gate for one step of a loop: only these commands, only with its seed, and only one of them. */
+export const loopGate = (view: LoopView, commands: readonly LoopCommand[] = view.ring): CommandGate =>
+  new CommandGate(commands.map((c) => withSeed(view.seed, c.name)), speaking(view), 1, false);
+/** The command written through loopGate, without its seed; null when it was cut off or carries another loop's seed. */
+export function readLoopCommand(view: LoopView, source: string): { command: string; input: Record<string, unknown> } | null {
+  const c = readProgram(source, speaking(view)).calls[0];
+  if (!c) return null;
+  const { seed, command } = splitSeed(c.name);
+  return seed === view.seed ? { command, input: (c.arguments ?? {}) as Record<string, unknown> } : null;
+}
+
 // ---- a loop on the mesh ----------------------------------------------------------
 
 /** The plugin the mesh's command neurons belong to (plugins/command-neurons.ts). */
@@ -357,14 +391,18 @@ export const COMMAND_NEURONS = "command-neurons";
 
 /** What a zip loop needs of the mesh: PortLanes (port-lanes.ts) and ToolNeuronLayer (tool-neurons.ts) satisfy it. */
 export interface MeshParts {
-  lanes: { send(name: string, bytes: Uint8Array): Promise<unknown>; receive(name: string, count: number): Promise<Uint8Array> };
+  lanes: {
+    sendCode(name: string, code: string): Promise<unknown>; receiveCode(name: string, gate: CommandGate, max: number): Promise<string>;
+    send(name: string, bytes: Uint8Array): Promise<unknown>; receive(name: string, count: number): Promise<Uint8Array>;
+  };
   neurons: { decide(): { options: Array<{ plugin: string; tool: string; score: number }> } };
 }
 
 /**
- * The mesh as what answers. The seed is the lane: zip2 is heard and answers on its own Zip Loop's neurons and in its own
- * folder, ports/zip2/. After it heard how things stand, each command neuron says yes when it fires. What goes into a
- * command is in the archive the lane gives back.
+ * The mesh as what answers. The seed is the lane: zip2 is heard and answers on neurons of its own. It hears the same code
+ * as Kimi does, zip2.hear(`..`) and so on, and after that each command neuron says yes when it fires. What goes into a
+ * command is what the lane then writes, zip2.write(`..`). On the Zip Loop runtime (NEUROCLAW_ZIP_LOOP=on) both travel as an
+ * archive with the folder ports/zip2/.
  *
  * The neurons are wired, not taught. An earlier try to teach the mesh which of them to fire failed
  * (docs/ONEBRAIN_CHAT_AND_TOOLS.md), so on a mesh as it is a loop is quiet or does something senseless.
@@ -373,13 +411,17 @@ export function meshBrain(mesh: MeshParts, maxBytes = 1024): LoopBrain {
   const folder = (seed: string): string => `${ZIP_FOLDERS.ports}${seed}/`;
   return {
     async look(view) {
-      const files = { "hear.txt": view.job, "did.txt": view.did.map((d) => `${d.code} // ${d.result}`).join("\n"), "file.txt": view.file };
-      const tree: ZipTree = { files: Object.fromEntries(Object.entries(files).map(([n, t]) => [folder(view.seed) + n, t])) };
-      await mesh.lanes.send(view.seed, packZip(tree));
+      if (meshCodeOn()) await mesh.lanes.sendCode(view.seed, loopCode(view));
+      else {
+        const files = { "hear.txt": view.job, "did.txt": view.did.map((d) => `${d.code} // ${d.result}`).join("\n"), "file.txt": view.file };
+        const tree: ZipTree = { files: Object.fromEntries(Object.entries(files).map(([n, t]) => [folder(view.seed) + n, t])) };
+        await mesh.lanes.send(view.seed, packZip(tree));
+      }
       const yes = new Map(mesh.neurons.decide().options.filter((o) => o.plugin === COMMAND_NEURONS).map((o) => [o.tool, o.score]));
       return (command) => yes.get(command) ?? 0;
     },
     async write(view, command) {
+      if (meshCodeOn()) return readLoopCommand(view, await mesh.lanes.receiveCode(view.seed, loopGate(view, [command]), maxBytes))?.input ?? {};
       try {
         const out = unpackZip(await mesh.lanes.receive(view.seed, maxBytes)), input = JSON.parse(out.files[`${folder(view.seed)}${command.name}.json`]) as unknown;
         return input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};

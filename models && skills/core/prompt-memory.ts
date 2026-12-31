@@ -10,9 +10,9 @@
  *   big archive  --Zip Loop-->  output
  *   stand-in     --Zip Loop-->  the same output, or as close as was asked for
  *
- * The stand-in is an ordinary archive (a `ZipTree`, packed by `packZip` into the
- * same gzip the doorway always takes), so it looks like a zip to the loop and
- * nothing downstream has to know. It is made only by REMOVING things from the
+ * The stand-in is an ordinary set of files (a `ZipTree`). It goes into the mesh
+ * the way every file does: as Bun command code (`treeCode`, mesh-code.ts), or
+ * packed by `packZip` on the Zip Loop runtime (NEUROCLAW_ZIP_LOOP=on). It is made only by REMOVING things from the
  * big archive, never by writing new text, so everything in it was in the
  * original.
  *
@@ -58,6 +58,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } fr
 import path from "node:path";
 import { dataDir } from "./user-context.js";
 import { writeFileAtomic, writeJsonAtomic } from "./atomic-write.js";
+import { FILE, meshCodeOn, reactionTo, runMeshCode, treeCode } from "./mesh-code.js";
+import { onlyBunLoop } from "./runtime.js";
 import { DEFAULT_HALT, packZip, runUntilStoppedAsync, unpackZip, type BitDoorway, type HaltConfig, type ZipTree } from "./zip-halt.js";
 
 // ── Limits ────────────────────────────────────────────────────────────────
@@ -104,6 +106,8 @@ const TRANSIENT_STATE = new Set(["states", "energies", "emaEnergy", "hasEma", "s
 /** A short name for what a mesh has learned: a digest of its snapshot without the parts that move every tick. */
 export function meshFingerprint(snapshot: unknown): string {
   const hash = createHash("sha256");
+  // A stand-in was checked in the form the mesh heard it in, so one made from zip archives has to be made again for code.
+  if (meshCodeOn()) hash.update("command code\0");
   if (snapshot && typeof snapshot === "object") {
     for (const key of Object.keys(snapshot as Record<string, unknown>).sort()) {
       if (TRANSIENT_STATE.has(key)) continue;
@@ -116,7 +120,10 @@ export function meshFingerprint(snapshot: unknown): string {
 }
 
 /**
- * The live mesh as a runner. Every trial starts from the state the mesh was in
+ * The live mesh as a runner. What goes in is Bun command code (treeCode, mesh-code.ts). What is compared is how the output
+ * neurons react, whatever they send: it is measured, never shown. With NEUROCLAW_ONLY_BUN_LOOP=on only commands count there
+ * too, and then no stand-in can be found for a mesh that was never taught to write any.
+ * Every trial starts from the state the mesh was in
  * when this was made, and puts it back afterwards, because a run learns from
  * what it is given.
  *
@@ -133,6 +140,11 @@ export function doorwayRunner(mesh: MeshHandle, config: Partial<HaltConfig> & { 
     async run(tree) {
       if (!mesh.restore(baseline)) throw new PromptMemoryError("The mesh would not go back to its starting state, so this trial cannot be compared.", 500);
       try {
+        if (meshCodeOn()) {
+          const code = treeCode(tree), room = Math.max(8, outputBytes);
+          if (!onlyBunLoop()) return await reactionTo(mesh.doorway, code, room);
+          return Buffer.from((await runMeshCode(mesh.doorway, code, { maxBytes: Buffer.byteLength(code) + room, commands: [FILE] })).source);
+        }
         const maxTicks = halt.maxTicks ?? packZip(tree).length + Math.max(8, outputBytes);
         const result = await runUntilStoppedAsync(mesh.doorway, tree, { ...DEFAULT_HALT, ...halt, maxTicks });
         return result.raw;
@@ -150,8 +162,8 @@ const cloneTree = (t: ZipTree): ZipTree => ({
   ...(t.binary && Object.keys(t.binary).length > 0 ? { binary: { ...t.binary } } : {}),
 });
 
-/** What actually goes through the doorway. */
-export const packedSize = (t: ZipTree): number => packZip(t).length;
+/** How many bytes actually go through the doorway: the files as command code, or packed on the Zip Loop runtime. */
+export const packedSize = (t: ZipTree): number => (meshCodeOn() ? Buffer.byteLength(treeCode(t)) : packZip(t).length);
 
 const digestBytes = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
 const treeDigest = (t: ZipTree): string => digestBytes(packZip(t)).slice(0, 32);

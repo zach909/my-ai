@@ -12,9 +12,9 @@ import { ensureBuilt, dist } from './helpers.mjs';
 ensureBuilt();
 process.env.CORONA_DATA_DIR = mkdtempSync(join(tmpdir(), 'mesh-code-'));
 for (const k of ['NEUROCLAW_ZIP_LOOP', 'NEUROCLAW_RUNTIME', 'NEUROCLAW_COMMAND_IO', 'NEUROCLAW_ONLY_BUN_LOOP', 'NEUROCLAW_KIMI_THINK', 'NEUROCLAW_KIMI_BYTES']) delete process.env[k];
-const { meshCode, meshCodeOn, resultCode, wordsOf, callsAsTree, runMeshCode, speakParts } = await import(dist('models && skills/core/mesh-code.js'));
+const { meshCode, meshCodeOn, resultCode, wordsOf, callsAsTree, runMeshCode, speakParts, treeCode, codeTree, bytesCode, doorCommand, BytesReader, readBytesCode, reactionTo } = await import(dist('models && skills/core/mesh-code.js'));
 const { onlyBunLoop, zipLoopOn } = await import(dist('models && skills/core/runtime.js'));
-const { CommandGate, commandIoOn, commandTurns, kimiBytesOn, SAY } = await import(dist('models && skills/core/open-model/command-io.js'));
+const { CommandGate, readProgram, commandIoOn, commandTurns, kimiBytesOn, SAY } = await import(dist('models && skills/core/open-model/command-io.js'));
 const { onlyCode } = await import(dist('models && skills/core/open-model/only-code.js'));
 const { HyperDimensionalEngine } = await import(dist('models && skills/core/onebrain.js'));
 const { ToolNeuronLayer } = await import(dist('models && skills/core/tool-neurons.js'));
@@ -93,7 +93,7 @@ test('a tool\'s result goes back into the mesh as command code; with the Zip Loo
   assert.equal(text(ev({ result: 'a.txt' })), resultCode('terminal.run', { command: 'ls' }, 'a.txt'));
   assert.equal(text(ev({ result: { a: 1 } })), 'terminal.run({"command":"ls"})\nresult(`{"a":1}`)');
   assert.match(text(ev({ ok: false, error: 'no' })), /result\(`failed: no`\)$/);
-  process.env.NEUROCLAW_ZIP_LOOP = 'on';
+  process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
   try { assert.deepEqual([...layer.packResult(ev({ result: 'a' })).slice(0, 2)], [0x1f, 0x8b]); } finally { delete process.env.NEUROCLAW_ZIP_LOOP; }
 });
 
@@ -106,10 +106,16 @@ test('the brain hears command code and an untaught mesh is silent, never noise',
   assert.deepEqual(heard, ['hear(`hello`)']);
 });
 
-test('switches: the Zip Loop and plain text stay, unless only the Bun loop is open', () => {
+test('switches: nothing goes around the Bun loop, unless NEUROCLAW_ONLY_BUN_LOOP=off opens the old ways', () => {
   assert.equal(meshCodeOn({}), true);
-  assert.equal(meshCodeOn({ NEUROCLAW_ZIP_LOOP: 'on' }), false);
-  assert.equal(meshCodeOn({ NEUROCLAW_COMMAND_IO: 'off' }), false);
+  for (const env of [{ NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_COMMAND_IO: 'off' }, { NEUROCLAW_KIMI_THINK: 'on' }]) {
+    assert.equal(zipLoopOn(env), false);
+    assert.equal(meshCodeOn(env), true);
+    assert.equal(commandIoOn(env), true);
+    assert.equal(kimiBytesOn('in', env), false, 'closing the old ways does not change how Kimi reads');
+  }
+  assert.equal(meshCodeOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: 'on' }), false);
+  assert.equal(meshCodeOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_COMMAND_IO: 'off' }), false);
   assert.equal(onlyBunLoop({}), false);
   const only = { NEUROCLAW_ONLY_BUN_LOOP: 'on', NEUROCLAW_ZIP_LOOP: 'on', NEUROCLAW_COMMAND_IO: 'off', NEUROCLAW_KIMI_THINK: 'on' };
   assert.equal(zipLoopOn(only), false);
@@ -135,6 +141,43 @@ test('only the Bun loop: Kimi\'s small jobs read and write command code too', ()
   assert.equal(kimi.generate([1], { gated: own }).text, 'say(`What is my cat called?`)', 'a reply that has its gate already is left alone');
 });
 
+test('files: the prompt is what was said, skills and dials are rules, everything else is a file, text or not', async () => {
+  const tree = { files: { 'prompt/prompt.txt': 'look', 'effort/effort.txt': 'Try hard.', 'notes/a.txt': 'say(`x`) "q"' }, binary: { 'prompt/s.wav': 'AQID' } };
+  assert.equal(treeCode(tree), 'file({"path":"notes/a.txt","text":"say(`x`) \\"q\\""})\nfile({"path":"prompt/s.wav","bytes":"AQID"})\nrules(`Try hard.`)\nhear(`look`)');
+  const out = 'file({"path":"output/a.txt","text":"hi"})\nfile({"path":"output/b.bin","bytes":"AQID"})\nfile({"path":"plugins/terminal/run.json","text":"{}"})\nsay(`Done.`)';
+  const r = await runMeshCode(door(bytes(out)), 'hear(`x`)', { maxBytes: 400, commands: ['file'] });
+  assert.equal(r.end, 'ended');
+  // A file() cannot pass for the input of a tool.
+  assert.deepEqual(codeTree(r.calls, r.text), { files: { 'output/a.txt': 'hi', 'output/reply.md': 'Done.' }, binary: { 'output/b.bin': 'AQID' } });
+  assert.equal(codeTree([]), null);
+});
+
+test('raw bytes: every length comes back the same, in parts, and only from the right command', () => {
+  assert.equal(doorCommand('mic', 'hear'), 'mic.hear');
+  assert.ok(readProgram(bytesCode(doorCommand('2nd-mic', 'say'), Uint8Array.of(1))).calls.length === 1, 'a name that starts with a digit is still code');
+  for (let n = 1; n <= 9; n++) {
+    const raw = Uint8Array.from({ length: n }, (_, i) => 255 - i * 28), code = `${bytesCode('mic.say', raw)}\n${bytesCode('mic.say', raw)}`;
+    const d = door(bytes(code)), reader = new BytesReader('mic.say'), got = [];
+    for (let part; (part = readBytesCode(d, reader, 2).bytes).length;) got.push(...part);
+    assert.deepEqual(got, [...raw, ...raw], `${n} bytes`);
+  }
+  const read = (code) => [...readBytesCode(door(bytes(code)), new BytesReader('mic.say'), 9).bytes];
+  for (const bad of ['mic.hear({"bytes":"AQID"})', 'hello', 'mic.say({"bytes":"=QID"})', 'mic.say({"bytes":"A"})']) assert.deepEqual(read(bad), [], bad);
+  assert.deepEqual(read('mic.say({"bytes":"AQIDBA==AQID"})'), [1, 2, 3, 4], 'nothing after the end');
+  // Empty commands without end do not keep it reading for ever.
+  let reads = 0;
+  const endless = { nextOutputByte: () => bytes('mic.say({"bytes":""})\n')[reads++ % 23] };
+  readBytesCode(endless, new BytesReader('mic.say'), 4);
+  assert.ok(reads < 100, String(reads));
+});
+
+test('a measurement sees the reaction as it is, up to its limit', async () => {
+  const d = door([1, 200, 3, 4]);
+  assert.deepEqual([...await reactionTo(d, 'hear(`a`)', 3)], [1, 200, 3]);
+  assert.equal(Buffer.from(d.heard).toString(), 'hear(`a`)');
+  assert.deepEqual([...await reactionTo(door([], { clocked: false }), 'x', 3)], []);
+});
+
 test('the check finds a new way round the loop', () => {
   const bad = 'const zip = new ZipLoopInterface(engine, ids);\n// zip.sendBytes(x)\nzip.sendBytes(x);\nmodel.generate(ids);\nrunner.generate(text);\npieces.encode(t);';
   assert.deepEqual(findWays(bad).map((w) => [w.line, w.rule]), [[1, 'mesh'], [3, 'mesh'], [4, 'model'], [6, 'word-table']]);
@@ -145,4 +188,42 @@ test('the check finds a new way round the loop', () => {
 
 test('nothing in the repository goes round the Bun loop that was not there before', () => {
   assert.deepEqual(compare(scan(), JSON.parse(readFileSync(BASELINE_FILE, 'utf8'))), []);
+});
+
+test('Kimi is a part of the network: the call fires its neuron, and the network hears what it said', async () => {
+  const { KimiPart, HEARD_BACK } = await import(dist('models && skills/core/kimi-part.js'));
+  const { ToolNeuronLayer } = await import(dist('models && skills/core/tool-neurons.js'));
+  const { HyperDimensionalEngine } = await import(dist('models && skills/core/onebrain.js'));
+  const engine = new HyperDimensionalEngine({ numNeurons: 8, dimensions: 4 }), layer = new ToolNeuronLayer(engine);
+  let ready = true, inside = null;
+  const kimi = new KimiPart(async (text) => { inside = await kimi.callTool('hear', { text: 'again' }, 'network'); return ready ? `you said ${text}` : null; });
+  const before = engine.getNeuronCount(), attached = layer.attach(kimi);
+  assert.equal(attached.added, 3);
+  assert.equal(engine.getNeuronCount(), before + 3);
+  assert.ok(layer.commands().includes('kimi.hear'));
+
+  const heard = [], packed = layer.packResult.bind(layer);
+  layer.packResult = (e) => { const b = packed(e); heard.push(Buffer.from(b).toString('utf8')); return b; };
+  assert.equal(await kimi.answer(async () => 'Paris.'), 'Paris.');
+  await layer.idle();
+  assert.deepEqual(heard, ['kimi.hear({})\nresult(`Paris.`)']);
+  assert.equal(layer.getStats().resultsFed, 1);
+
+  // Not ready: nobody is told that Kimi answered. A long reply is heard only in part.
+  assert.equal(await kimi.answer(async () => null), null);
+  assert.equal(layer.getStats().otherCalls, 1);
+  await kimi.answer(async () => 'x'.repeat(5000));
+  await layer.idle();
+  assert.ok(heard[1].length < HEARD_BACK + 80);
+  await assert.rejects(kimi.answer(async () => { throw new Error('stopped'); }), /stopped/);
+
+  // The network calls it by itself: one at a time, only with a text, and it ends.
+  const own = await kimi.callTool('hear', { text: 'hi' }, 'network');
+  assert.equal(own.result, 'you said hi');
+  assert.match(inside.error, /busy/);
+  assert.match((await kimi.callTool('hear', {}, 'network')).error, /no text/);
+  ready = false;
+  assert.match((await kimi.callTool('hear', { text: 'hi' }, 'network')).error, /not ready/);
+  await layer.idle();
+  layer.dispose();
 });

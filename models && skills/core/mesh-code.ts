@@ -10,7 +10,10 @@
  *         hear(`hi`)                    what the person said, one command for each paragraph
  *         terminal.run({..})            a tool that ran, and
  *         result(`..`)                  what came back
+ *         mic.hear({"bytes":".."})      sound, a picture or any other raw bytes, base64 (doorways, port lanes)
+ *         file({"path":"..","text":".."})   a file (bytes instead of text when it is not text)
  *   Out   say(`Hello!`)                 what it tells the person
+ *         speaker.say({"bytes":".."})   sound or a picture it makes
  *         terminal.run({"command":..})  a tool's input, for a tool neuron that said yes
  *
  * The bytes are the text's own UTF-8 bytes. Nothing cuts them into words and nothing packs them.
@@ -24,11 +27,11 @@ import type { BitDoorway, ZipTree } from "./zip-halt.js";
 import { ZIP_FOLDERS } from "./zip-halt.js";
 import { CommandGate, HEAR, SAY, readProgram, speak } from "./open-model/command-io.js";
 import type { ToolCall } from "./open-model/chat-format.js";
-import { onlyBunLoop, zipLoopOn } from "./runtime.js";
+import { otherWaysOpen, zipLoopOn } from "./runtime.js";
 
 /** The mesh talks in command code. Off with the Zip Loop, or with NEUROCLAW_COMMAND_IO=off (the same switch Kimi has). */
 export const meshCodeOn = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  onlyBunLoop(env) || (!zipLoopOn(env) && !/^(0|off|false|no)$/i.test((env.NEUROCLAW_COMMAND_IO ?? "").trim()));
+  !otherWaysOpen(env) || (!zipLoopOn(env) && !/^(0|off|false|no)$/i.test((env.NEUROCLAW_COMMAND_IO ?? "").trim()));
 
 /**
  * Text broken down into commands: one for each paragraph, in order (owner: an input becomes Bun, "then breaks it down into
@@ -53,6 +56,103 @@ export function wordsOf(text: string): string {
   if (!/^(hear|say)\(`/.test(text)) return text;
   const p = readProgram(text);
   return p.calls.length && !p.cut ? p.text : text;
+}
+
+// ---- things that are not words: files, sound, pictures ----------------------
+
+/** The command a file travels in, both ways. */
+export const FILE = "file";
+/** The folders of an archive that tell the AI how to go about a message, next to the message itself. */
+const GUIDANCE = [ZIP_FOLDERS.promptingSkills, ZIP_FOLDERS.neurons, ZIP_FOLDERS.effort, ZIP_FOLDERS.questions];
+
+/** The command of one doorway or lane: mic.hear, speaker.say. A name that starts with a digit gets a _ in front, as code needs. */
+export const doorCommand = (name: string, verb: typeof HEAR | typeof SAY): string => `${/^[a-z]/i.test(name) ? "" : "_"}${name}.${verb}`;
+
+/** Raw bytes as one command. Base64 stands for the bytes one to one: nothing cuts them into anything. */
+export const bytesCode = (command: string, bytes: Uint8Array): string => `${command}({"bytes":"${Buffer.from(bytes).toString("base64")}"})`;
+
+/** Files as command code: the prompt is what the person said, skills and dials are rules, every other file is a file(). */
+export function treeCode(tree: ZipTree): string {
+  const turn: Record<string, string> = {}, files: string[] = [];
+  for (const [path, text] of Object.entries(tree.files).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (path.startsWith(ZIP_FOLDERS.prompt) || GUIDANCE.some((f) => path.startsWith(f))) turn[path] = text;
+    else files.push(`${FILE}(${JSON.stringify({ path, text })})`);
+  }
+  for (const [path, bytes] of Object.entries(tree.binary ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) files.push(`${FILE}(${JSON.stringify({ path, bytes })})`);
+  // The message comes last, after what it is about.
+  return [...files, meshCode(turn)].filter(Boolean).join("\n");
+}
+
+/**
+ * What the AI wrote as files: its file() commands, a tool's input, and what it said as output/reply.md. Null for nothing.
+ * A tool's input comes only from the tool's own command, never from a file() that names the plugins folder.
+ */
+export function codeTree(calls: ToolCall[], said = ""): ZipTree | null {
+  const files: Record<string, string> = { ...callsAsTree(calls)?.files }, binary: Record<string, string> = {};
+  for (const c of calls) {
+    const { path, text, bytes } = (c.arguments ?? {}) as Record<string, unknown>;
+    if (c.name !== FILE || typeof path !== "string" || !path || path.startsWith(ZIP_FOLDERS.plugins)) continue;
+    if (typeof text === "string") files[path] = text;
+    else if (typeof bytes === "string") binary[path] = bytes;
+  }
+  if (said) files[`${ZIP_FOLDERS.output}reply.md`] = said;
+  if (Object.keys(binary).length) return { files, binary };
+  return Object.keys(files).length ? { files } : null;
+}
+
+const BODY = /^[A-Za-z0-9+/]$/;
+
+/**
+ * Reads the bytes out of name({"bytes":".."}) while they arrive, one byte of code at a time, so sound can be played before
+ * the command is finished. Several such commands may follow one another. Anything else is not taken.
+ */
+export class BytesReader {
+  private readonly open: string;
+  private static readonly CLOSE = '"})';
+  private part: "open" | "body" | "close" | "between" = "open";
+  private at = 0;
+  private four = "";
+  private ready: number[] = [];
+
+  constructor(command: string) { this.open = `${command}({"bytes":"`; }
+
+  /** Bytes that arrived and were not taken yet. */
+  get waiting(): number { return this.ready.length; }
+
+  /** The next byte of code. False when it cannot be here; the reader then starts over. */
+  push(byte: number): boolean {
+    const c = String.fromCharCode(byte);
+    if (this.part === "between") { this.part = "open"; this.at = 0; if (c === "\n") return true; }
+    if (this.part === "open") {
+      if (c !== this.open[this.at]) return this.fail();
+      if (++this.at === this.open.length) { this.part = "body"; this.four = ""; }
+      return true;
+    }
+    if (this.part === "body" && !(c === '"' && !this.four)) {
+      // "=" only fills up the last four, after two or three real ones, and then the text is over.
+      const fits = c === "=" ? this.four.length === 3 || this.four.length === 2 : BODY.test(c) && !this.four.includes("=");
+      if (!fits) return this.fail();
+      this.four += c;
+      if (this.four.length === 4) {
+        this.ready.push(...Buffer.from(this.four, "base64"));
+        if (c === "=") { this.part = "close"; this.at = 0; }
+        this.four = "";
+      }
+      return true;
+    }
+    if (this.part === "body") { this.part = "close"; this.at = 0; }
+    if (c !== BytesReader.CLOSE[this.at]) return this.fail();
+    if (++this.at === BytesReader.CLOSE.length) this.part = "between";
+    return true;
+  }
+
+  /** Up to `count` of the bytes that arrived. */
+  take(count: number): Uint8Array { return Uint8Array.from(this.ready.splice(0, count)); }
+
+  /** The most code to read for `count` bytes, so empty commands one after another cannot go on for ever. */
+  most(count: number): number { return 2 * this.open.length + 16 + 2 * count; }
+
+  private fail(): false { this.part = "open"; this.at = 0; this.four = ""; return false; }
 }
 
 /** Command calls as the tree the tool neurons take a tool's input from (tool-neurons.ts toolCallPath). Null without any. */
@@ -90,21 +190,57 @@ const LEAST_OUT = 8;
 /** Moments without a byte, after it wrote something, that count as the end on a doorway without a clock. */
 const QUIET = 8;
 
-/** Puts `code` into the mesh and reads the command code it answers with. Other work of the app gets a turn after every byte. */
-export async function runMeshCode(door: BitDoorway, code: string, o: MeshRunOptions): Promise<MeshRun> {
-  const pause = () => new Promise<void>((r) => setImmediate(r));
-  const late = () => o.deadline !== undefined && Date.now() >= o.deadline;
+/** Where the mesh's output is read. Null is a moment of silence. */
+const nextByte = (door: Pick<BitDoorway, "nextOutputByte">): number | null => door.nextOutputByte();
+const pause = () => new Promise<void>((r) => setImmediate(r));
+
+/** Puts `code` into the mesh, a byte at a time, and lets it learn from the whole. Gives back how many bytes that were. */
+async function hear(door: BitDoorway, code: string, late: () => boolean = () => false): Promise<number> {
   const bytes = Buffer.from(code, "utf8");
   if (door.sendByte && door.learnFromEvent) {
     for (const b of bytes) { if (late()) break; door.sendByte(b); await pause(); }
     if (!late()) door.learnFromEvent();
   } else door.sendBytes(bytes);
   await pause();
+  return bytes.length;
+}
+
+/**
+ * What the mesh's output neurons do after hearing `code`, command or not, at most `count` bytes. Only to compare two inputs with
+ * each other (prompt-memory.ts): nothing here is a reply, and nothing may show or run it.
+ */
+export async function reactionTo(door: BitDoorway, code: string, count: number): Promise<Uint8Array> {
+  await hear(door, code);
+  const out: number[] = [];
+  for (let quiet = 0; out.length < count && quiet < QUIET;) {
+    const b = nextByte(door);
+    if (b === null) { if (door.sendClocked) break; quiet++; } else { quiet = 0; out.push(b); }
+    await pause();
+  }
+  return Uint8Array.from(out);
+}
+
+/** Reads a doorway's say({"bytes":".."}) commands until `count` bytes came, it is silent, or it sends something else. `through` is every byte of code that came out. */
+export function readBytesCode(door: Pick<BitDoorway, "nextOutputByte">, reader: BytesReader, count: number): { bytes: Uint8Array; through: Uint8Array } {
+  const through: number[] = [];
+  for (let left = reader.most(count); left > 0 && reader.waiting < count; left--) {
+    const b = nextByte(door);
+    if (b === null) break;
+    through.push(b);
+    if (!reader.push(b)) break;
+  }
+  return { bytes: reader.take(count), through: Uint8Array.from(through) };
+}
+
+/** Puts `code` into the mesh and reads the command code it answers with. Other work of the app gets a turn after every byte. */
+export async function runMeshCode(door: BitDoorway, code: string, o: MeshRunOptions): Promise<MeshRun> {
+  const late = () => o.deadline !== undefined && Date.now() >= o.deadline;
+  const sent = await hear(door, code, late);
 
   const gate = new CommandGate([SAY, ...(o.commands ?? [])]), out: number[] = [];
   let end: MeshRun["end"] = "limit", quiet = 0;
-  for (let left = Math.max(LEAST_OUT, o.maxBytes - bytes.length); left > 0 && !late(); left--) {
-    const b = door.nextOutputByte();
+  for (let left = Math.max(LEAST_OUT, o.maxBytes - sent); left > 0 && !late(); left--) {
+    const b = nextByte(door);
     if (b === null) {
       // Before its first byte a silent mesh has not answered yet; after it, silence is the end.
       if (out.length && (door.sendClocked || ++quiet >= QUIET)) { end = "ended"; break; }
