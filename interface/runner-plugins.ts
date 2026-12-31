@@ -53,6 +53,7 @@ import { databaseApplies, sharedPopupDatabase } from "../models && skills/core/p
 import { foundReply, searchDatabaseApplies, sharedSearchDatabase } from "../models && skills/core/search-database.js";
 import { sharedVoiceSkill } from "./voice-skill.js";
 import { sharedLiveScreen } from "../models && skills/core/live-screen.js";
+import { lookAtShared } from "../models && skills/core/open-model/sight.js";
 import { sharedDevices, sharingAllowed } from "../models && skills/core/shared-devices.js";
 import { isAutonomous, isOwnerOrAdmin } from "../models && skills/core/user-context.js";
 import { configFile } from "./platform/app-paths.js";
@@ -299,10 +300,12 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
     {
       id: "runner.live-screen", name: "Live screen and devices", order: 57,
       description: "While the owner shares their screen, microphone, camera or other devices: what they say now, and what changed, goes in beside the message. Nothing is shared until its button is pressed.",
-      run(turn) {
+      async run(turn) {
         // Only the owner's own chat: another account, or the AI thinking by itself, never gets their screen or devices.
         if (!sharingAllowed() || turn.state.parts || !isOwnerOrAdmin() || isAutonomous()) return;
-        turn.state.screen = [sharedLiveScreen().tell(), sharedDevices().tell()].filter(Boolean).join("\n\n");
+        // With NEUROCLAW_SIGHT=on the eyes look too (open-model/sight.ts). That takes seconds, so not for an instant answer.
+        const seen = turn.state.autoCall?.request?.instant === true ? { screen: "", camera: "" } : await lookAtShared({ screen: () => sharedLiveScreen().latest()?.bytes ?? null, camera: () => sharedDevices().picture() });
+        turn.state.screen = [[sharedLiveScreen().tell(), seen.screen], [sharedDevices().tell(), seen.camera]].map(p => p.filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
       },
     },
     {
