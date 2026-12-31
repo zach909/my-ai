@@ -1,6 +1,6 @@
 /** Plugin "status-routes". What the app is doing: status, whether it is thinking, activity and how long a run takes. */
 import { ACTIVITY_MAX, activityLog, clip } from '../server-kit.js';
-import { openBrain, parallelAiOn } from '../../models && skills/core/open-model/open-brain.js';
+import { chosenModel, openBrain, parallelAiOn } from '../../models && skills/core/open-model/open-brain.js';
 import { solidLevel } from '../thinking-icon.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -108,12 +108,15 @@ export const statusRoutes: ServerPlugin = {
           .filter((r) => (!since || r.startedAt >= since - 2000) && (!kind || r.kind === kind))
           .map((r) => ({ ...r, elapsed: formatSpan(r.elapsedMs), left: formatSpan(r.guess.remainingMs, { round: 'minutes' }) }));
         // The time limit the person gave the chat reply being written (pace.ts), which they may change (POST /api/time-limit).
-        const limitAt = openBrain().timeLimitNow();
+        const { newestTurnLimit } = await import('../../models && skills/core/chat-stop.js');
+        const limitAt = openBrain().timeLimitNow() ?? newestTurnLimit();
         const limitLeftMs = limitAt === null ? null : Math.max(0, limitAt - now);
         // ?next=1: the guess for a run of that kind not started yet, the time shown before sending (the person may type their own).
         const { estimateRemaining } = await import('../../models && skills/core/run-clock.js');
         const next = parsedUrl.searchParams.get('next') && kind ? estimateRemaining(sharedRunClock().past(), { kind, elapsedMs: 0 }, now) : undefined;
-        server.sendJson(res, { now, runs, past: sharedRunClock().past().length, limitLeftMs, ...(next ? { next } : {}) });
+        // ?modes=1: what to expect of each of the five team modes (core/team-modes.ts), for the page's picker.
+        const modes = parsedUrl.searchParams.get('modes') ? (await import('../../models && skills/core/team-modes.js')).modeTimes(sharedRunClock().past()) : undefined;
+        server.sendJson(res, { now, runs, past: sharedRunClock().past().length, limitLeftMs, ...(next ? { next } : {}), ...(modes ? { modes, modelOff: chosenModel() === null } : {}) });
         return true;
       },
     },
@@ -126,7 +129,10 @@ export const statusRoutes: ServerPlugin = {
         const body = await server.parseBody(req, 4096).catch(() => null) as { ms?: unknown } | null;
         const ms = body?.ms === null ? null : parseTimeLimit(body?.ms);
         if (body?.ms !== null && ms === null) { server.sendJson(res, { error: 'ms must be a time in milliseconds (1 s to 1 day), or null for no limit' }, 400); return true; }
-        const ok = openBrain().setTimeLimit(ms === null ? null : Date.now() + ms);
+        const { moveTurnLimit } = await import('../../models && skills/core/chat-stop.js');
+        // While a tool or research runs the model writes nothing, and the turn's limit can still be moved.
+        const at = ms === null ? null : Date.now() + ms;
+        const ok = openBrain().setTimeLimit(at) || moveTurnLimit(at);
         server.sendJson(res, ok ? { ok, limitLeftMs: ms } : { ok, error: 'no reply is being written right now' }, ok ? 200 : 409);
         return true;
       },

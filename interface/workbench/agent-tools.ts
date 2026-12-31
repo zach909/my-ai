@@ -19,6 +19,7 @@
  * Nothing here is third-party: node built-ins and this repository's own modules only.
  */
 import { spawn } from 'node:child_process';
+import { whenStopped } from '../../models && skills/core/ai-lane.js';
 import { lookup } from 'node:dns/promises';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -26,6 +27,7 @@ import path from 'node:path';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { searxngSearch } from '../../plugins/searxng.js';
 import { assertEgress } from './netguard.js';
+import { makeBlankFile, mayMakeBlank, namedIn } from './blank-files.js';
 import { isInside, relPosix } from './paths.js';
 import { globMatch } from './text-utils.js';
 import type { ToolSpec } from './tool-protocol.js';
@@ -38,6 +40,8 @@ import { jobOutput, jobStop, runWithForeverGuess } from './forever-jobs.js';
 /** What a tool can reach. The loop builds one per job; a test builds one with plain functions. */
 export interface ToolContext {
   root: string;
+  /** The person's own words for this job. Not set for a sub-agent or a task the agent gave itself. */
+  request?: string;
   runTool<T>(req: ToolRequest, fn: () => Promise<T> | T): Promise<ToolOutcome<T>>;
   subagents?(jobs: Array<{ agent: string; prompt: string }>): Promise<SubagentResult[]>;
   memory?: { remember(kind: MemoryKind, text: string): { ok: boolean; reason?: string }; recall(query: string, limit?: number): MemoryEntry[] };
@@ -56,8 +60,6 @@ export interface ToolContext {
   asked?: { question: string; options: string[] };
   /** Where a person can answer at once (the terminal): ask_user waits for it. Null = nobody there; the job then ends with the question. */
   askUser?(question: string, options: string[]): Promise<string | null>;
-  /** Aborted when the person stops the job, so a command that is running is stopped too. */
-  signal?: AbortSignal;
   /** Sub-agents that work while this job goes on (background-agents.ts). */
   background?: import('./background-agents.js').BackgroundAgents;
   /** Set by the tool loop when tool search is on: load the full description of tools only listed by name. */
@@ -183,23 +185,23 @@ export function htmlToText(html: string): string {
 
 // ── the shell ──
 
-export function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+export function runShell(command: string, cwd: string, timeoutMs: number): Promise<string> {
   return new Promise((resolve) => {
     const child = spawn('/bin/bash', ['-c', command], { cwd, env: { ...process.env, PAGER: 'cat', GIT_PAGER: 'cat', TERM: 'dumb' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let out = '', cut = false, timedOut = false;
     const add = (b: Buffer) => { if (out.length < MAX_BASH_OUTPUT) out += b.toString('utf8'); else cut = true; };
     child.stdout.on('data', add);
     child.stderr.on('data', add);
-    const kill = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
-    const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
-    signal?.addEventListener('abort', kill, { once: true });
-    child.on('error', (e) => { clearTimeout(timer); resolve(`Could not start the shell: ${e.message}`); });
-    child.on('close', (code, ended) => {
+    const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, timeoutMs);
+    // The reply was stopped or its time limit passed: the command ends with it.
+    const free = whenStopped(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } });
+    child.on('error', (e) => { clearTimeout(timer); free(); resolve(`Could not start the shell: ${e.message}`); });
+    child.on('close', (code, signal) => {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', kill);
+      free();
       let text = out.length > MAX_BASH_OUTPUT ? out.slice(0, MAX_BASH_OUTPUT) : out;
       if (cut || out.length > MAX_BASH_OUTPUT) text += `\n[output cut at ${MAX_BASH_OUTPUT} characters]`;
-      const tail = timedOut ? `[stopped after ${Math.round(timeoutMs / 1000)} s]` : ended ? `[ended by ${ended}]` : `[exit code ${code}]`;
+      const tail = timedOut ? `[stopped after ${Math.round(timeoutMs / 1000)} s]` : signal ? `[ended by ${signal}]` : `[exit code ${code}]`;
       resolve(`${text.trimEnd()}\n${tail}`.trim());
     });
   });
@@ -215,6 +217,12 @@ export const READ_FILE: AgentTool = {
   parameters: obj({ path: { type: 'string', description: 'File path, relative to the workspace or absolute' }, offset: { type: 'integer', description: 'First line, from 1' }, limit: { type: 'integer', description: 'Most lines to return' } }, ['path']),
   async run(a, ctx) {
     const abs = resolvePath(ctx.root, a.path);
+    // The person asked for this file and it is not there: a blank one is made (blank-files.ts). It is a write, so the
+    // permission to write covers it; a no leaves the plain "No file" answer below.
+    if (ctx.request && namedIn(ctx.request, abs) && mayMakeBlank(abs)) {
+      const made = await ctx.runTool<boolean>({ tool: 'write', target: targetOf(ctx.root, abs), input: { bytes: 0 }, agent: ctx.agent }, () => makeBlankFile(abs, ctx.request!));
+      if (made.ok && made.value) return `There was no file at ${targetOf(ctx.root, abs)}, so a blank one was made there. There is nothing in it yet. Tell the person it is ready to fill in; do not make up what it says.`;
+    }
     return guarded(ctx, { tool: 'read', target: targetOf(ctx.root, abs) }, () => {
       if (!existsSync(abs)) throw new ToolError(`No file at ${targetOf(ctx.root, abs)}.`);
       const st = statSync(abs);
@@ -352,7 +360,7 @@ export const BASH: AgentTool = {
     const ms = Math.min(MAX_BASH_MS, Math.max(1000, Math.floor(num(a.timeout_ms, DEFAULT_BASH_MS))));
     // With the forever guesser on, a command that runs forever (a server, a watcher, tail -f) is left running as a job and the AI keeps going.
     if (foreverGuessOn()) return guarded(ctx, { tool: 'bash', target: command }, async () => (await runWithForeverGuess(command, ctx.root, ms)).text);
-    return guarded(ctx, { tool: 'bash', target: command }, () => runShell(command, ctx.root, ms, ctx.signal));
+    return guarded(ctx, { tool: 'bash', target: command }, () => runShell(command, ctx.root, ms));
   },
 };
 

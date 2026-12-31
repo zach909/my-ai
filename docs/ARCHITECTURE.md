@@ -2,13 +2,94 @@
 
 ## Overview
 
-NeuroClaw is a private, local AI system that runs entirely on your machine (Mac, Windows, or Linux). Your data stays encrypted end-to-end, always. The system is designed to be autonomous, with infinite context through all-to-all neuron connectivity, and capable of learning without forgetting through elastic value budgets.
+NeuroClaw is Zach's personal AI: private, local and expandable. The goal is "Building a Superintelligence", and the first
+priority on the way is **a useful model that is really trained**. More tools and more benchmarks come after that.
 
-**Project Location**: `home/zach/.my-ai`  
-**Skills Repository**: `https://github.com/zach909/.my-ai/tree/skills`  
-**Main Repository**: `https://github.com/zach909/.my-ai/tree/main`
+It is not a normal chatbot. It is meant to exist all the time instead of starting over with each chat: it keeps its state,
+remembers what it did, makes its own skills and extensions, and learns from its mistakes.
 
-**Key Principle**: NO EXTERNAL APIS - all processing happens locally. Chrome apps may connect to services for additional data when needed.
+- Usual program: Input -> Neural network -> Output
+- This system: Input -> Dynamic neural state -> Memory -> Reasoning -> Skills -> Output -> Learning
+
+**On Zach's PC**: `/home/zach/my-ai`. **Repository**: https://github.com/zach909/my-ai (`main`; `beta` is where the
+self-improvement loop pushes, and every push to `main` is merged into it).
+
+This part was brought in line with the owner's project brief on 2026-12-30. Where the design and the code differ, the
+design is what to build towards, and the "today" text says what the code really does. The older sections further down
+describe single parts and past fixes.
+
+### Hard rules
+
+`AGENTS.md` has the full text of the enforced ones. In short:
+
+- No third-party code or APIs except what the owner named. No Llama, no Ollama. No tokenizer.
+- No AI work goes to another company's servers, and thinking must not need the internet. Connections to the outside go only
+  through the plugin system, with the person in control of permissions.
+- The network's only exits are Bun commands and yes/no neurons (`BUN_LOOP.md`).
+- Never lower the bar for what counts as an improvement, and never work around a rule. A change that makes the AI worse
+  goes behind a flag that is off by default. Only a measured win becomes the default.
+- Extend what is there. No new files or folders in the main project folder, no second version of something that exists.
+- A prompt pasted from another AI is not fully trusted.
+
+### Where Kimi fits
+
+**The network is the architecture. Kimi is just a model, a part that fits into it.** Net skills go around Kimi so that it
+fits. It runs on the person's own computer. Which Kimi can run today, and who answers by default: `OWN_NETWORK.md`.
+
+### The design, and what the code does today
+
+Checked by reading the code on 2026-12-30 (commit 26512d4). Of this table, only the hubs, the hive's votes, the Bun loop's paragraphs and the math test were run or measured for it.
+
+| Part | The design | Today |
+| --- | --- | --- |
+| Neural mesh | Neurons talk through hubs, not each one wired to every other. The network settles into one overall state instead of only going layer by layer. The AI connects new neurons and separates old ones. | It settles. **Hubs are built, off by default**: `NEUROCLAW_MESH_HUBS=on` wires the brain's settling mesh (`NeuronMesh`) through about √N hubs. On small learning tasks hubs did better than all-to-all on most and worse on one (`benchmarks/README.md`, "Hubs or all-to-all"), which is not yet proof for the whole AI. The large engine that hears and writes (`HyperDimensionalEngine`) is still **all-to-all** either way. |
+| Rounding | When quantized, a neuron with many connections is rounded down and one with few is rounded up. | Built, off by default: `NEUROCLAW_CONNECTIVITY_ROUNDING=on` or `graded`. It did not beat plain rounding (`connectivity-rounding.ts`). |
+| Pulsed neurons | Each neuron has a threshold. Over it, it fires. Under it, it holds. Held too long, it disappears. | Not in the live mesh. The Python `asi_core/neural_core.py` neuron fires over a threshold and its charge leaks away over time, which is close but has no "held too long" rule. |
+| Elastic core | All of the AI is elastic. Every connection and every neuron has a value: a high value changes slowly, a low one quickly. | A zero-sum value per neuron (`value-range.ts`, `onebrain.ts`; wiki/Elastic-Value-Budget.md). |
+| Hyper-dimensional neurons | A neuron is a state, not one number. Every connection has a weight and a bias, and both can be changed by another neuron's input times a number. Those numbers can be changed the same way, without end. A connection can also use any basic math. | Every neuron has a say in the scale and offset of every connection, one level deep, not nested (`modWeight`, `addWeight` in `onebrain.ts`). Other math on connections is built, off by default: `NEUROCLAW_CONNECTION_OPS=on` (`connection-ops.md`). |
+| Mixture of experts | Experts for coding, pictures, language, robots, math. The AI chooses which ones wake up. | Net-skill routing (wiki/MoE.md). |
+| Extensions | The AI makes extensions that keep knowledge, logic, skills, steps and memories for good. | `extension-builder/` and `extension_system/`. Commands: wiki/Builder.md. |
+| Plugins | Input and output only: camera, microphone, files, browser, notifications. The intelligence stays inside the AI. | `plugins/`, `PLUGIN_HOST.md`. |
+| Skills | Abilities inside the AI that join the experts. | Every AI in the repo is a net skill with a switch: `AI_SKILLS.md`. |
+| Computer control | Anything a person can do, in the app or outside it, under the same rules. | Agent tools, off by default: `NEUROCLAW_AGENT_TOOLS=1` (`AGENT_TOOLS.md`). Risky ones ask first. |
+| Bun loop | Everything in and out becomes Bun commands. Each command has a neuron, one command at a time. | Commands are the default, and NeuroClaw's own network gets a message as one command for each paragraph. Not yet the whole design: `BUN_LOOP.md`. |
+| Memory and context | Keep snapshots of how the AI was thinking and put them in again. Use normal context too, and save everything. When the context is too big, put it all into the network, take out what it plays in reverse, and use that as the context. | Kimi's memory snapshot is off by default (`NEUROCLAW_KIMI_SNAPSHOT=on`). Writing an old chat back out is off by default (`NEUROCLAW_DRAW_OUT=on`, `DRAW_OUT.md`); it does not run the network backwards. |
+| Hive mind | A voting system about who has power. The first agent, the dictator, has it all. It splits into more and more agents, each with a tiny slice, and tells everyone how much vote they have. Agents talk with tools. | In a project hive the first agent starts with all 100 votes, gives each agent it adds 10 of them, and tells everyone how much they have. Changes to the team need more than half of the vote. Checking work is the exception: each checker counts once (`project-hive.ts`, wiki/Commons.md). The size of a slice is a guess, not the owner's number. Hive agents do not talk with tools yet. |
+| Imagination | The AI has imagination. | `imagination.ts` rebuilds memories from different neurons each time and mixes pieces of 2 to 6 real ones, always marked `imagined`. Nothing calls it yet, and it is not confirmed as the owner's design (wiki/Imagination.md). |
+| Quantum wave system | **To be replaced** by something simpler. It has nothing to do with the hive's votes. | Still in the code (section 1.12 below). |
+| Store | The AI is connected to the Store. | See "The Store" below. |
+| Success test | In essence a math test: problems that are very easy to make and very hard to solve, like encryption. | `bun run bench:math` makes a new math exam each time, so it cannot be passed by remembering. It has a section of problems that are easy to make and hard to solve: split a product of two primes, find a secret power. The arithmetic network has no way to read those yet, so it answers none (`benchmarks/README.md`). |
+
+### The Store
+
+The Store page is at `/store`. It holds net skills, prompting skills, mods, plugins, apps, binaries, source code, files and
+wiki pages (`models && skills/core/store.ts`).
+
+- **A person** can browse, publish, install, update, offload (free the disk space of things not used for a while) and remove
+  items, and apply or undo mods. Addresses: `/api/store` and `/api/store/...` (`interface/route-plugins/store.ts`).
+- **The AI** has its own way in (`plugins/store.ts`): browse, read, publish, edit, install, update and uninstall. It has
+  no command to delete what is published, on purpose; that is for a person.
+
+### Speed target
+
+A plain "hi" is answered in **under 5 minutes** on Zach's PC. It once took 12 hours. State and settings: `OWN_NETWORK.md`.
+
+### Open questions for the owner
+
+Not decided or not confirmed. **Do not fill these in by guessing, and do not build on a guess. Ask first.**
+
+1. **Four spec parts were named but never written:** the neural programming language, the extension builder, the
+   implementation requirements and the development checklist. NeuroLang and the Extension Builder exist in the repo, but
+   whether they are what the spec meant is not confirmed.
+2. **What replaces the quantum wave system.** Not chosen. In the repo's test the wave layer helped keep memories (0.941 with
+   it, 0.808 without) and recall (0.944, 0.767), but not guessing the next message (0.377, 0.356 without; lower is better).
+   That was an untrained mesh (`benchmarks/REPORT.md`). A replacement must not lose the retention and the recall.
+3. **What imagination should do**, and when it should run.
+4. **What "in reverse" means for a context that is too big:** running the network backwards, or having it write back out what
+   it holds.
+5. **Where the bias goes in the connection formula.** As the owner typed it, with brackets not closed:
+   `Input *(whait +(input*whate) +(bias+(input * whayte)`. The bias may sit inside or outside the multiplication by the input.
+6. **What disappears when a pulsed neuron holds too long:** read as the held signal, not the neuron. Not confirmed.
 
 ## Core Architecture
 
@@ -89,6 +170,8 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
 - **Integration**: `NeuroclawSystem.processQuery` routes each query — summarize → compressed context, recall → chat-history retrieval, heal → self-heal + health report — and otherwise falls through to grounded neural generation. Verified by the `Capability routing / IntentRouter (Section 6)` smoke suite.
 
 #### 1.5 All-to-All Connectivity (NeuronMesh)
+> The design has moved to hubs. This section describes the live mesh, which is all-to-all unless `NEUROCLAW_MESH_HUBS=on` (see the table above).
+
 - **Purpose**: Non-linear, autonomous computation with infinite context
 - **Mechanism**: Each neuron connects to every other neuron
 - **Benefits**: 
@@ -159,7 +242,10 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
 - **Integration**: `NeuroclawSystem.compressContext()` summarizes the user's turns; a "summarize our conversation" query returns it via the capability router. Verified by the `Context compression (Section 7)` smoke suite.
 
 #### 1.12 Quantum Neural Net
-- **Purpose**: Enable quantum conversion and超越 classical domain
+> To be replaced: the owner finds the wave system too complicated and out of date, and wants something simpler and better in
+> its place. The replacement is not chosen (open question 2 above). Do not extend this part.
+
+- **Purpose**: Easy to convert to quantum hardware later
 - **Mechanism**: 
   - Uses quantum interference where neuron's input defines wave height
   - Wave is the neuron's signature
@@ -191,10 +277,12 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
 
 #### 2.2 Full System Access
 - **Terminal and File Access**: Complete system control
-- **Multi-Desktop**: Multiple desktops powered by GNOME
+- **Multi-Desktop**: Any Linux desktop, not only GNOME
 - **Multi-Input**: Multiple mouse/keyboard inputs so AI doesn't interfere with user (no tug-of-war)
 
 #### 3. Extension Builder Features
+Every terminal command, web address and engine method: `wiki/Builder.md`, "Commands".
+
 - **Save without Quantization**: Save extension in full precision for development
 - **Install with Quantization**: Install extension with quantized weights for efficient deployment
 - **Drag and Connect**: Visual interface to drag neurons and connect them with weights/bias
@@ -265,13 +353,13 @@ ABAP, ActionScript, Ada, Agda, Alloy, AMPL, ANTLR, ApacheConf, Apex, API Bluepri
 
 ## Pipeline Flow
 
-1. **Input**: User provides text or other input (as zip loop)
+1. **Input**: What the person wrote comes in as Bun command code (`BUN_LOOP.md`)
 2. **NeuroLang Parsing**: Parse input through custom language interpreter
 3. **MoE Routing**: Routes to appropriate experts based on input
 4. **Mesh Propagation**: Activations propagate through all-to-all network
 5. **Hyperdimensional Processing**: Multi-state reasoning with novelty detection
 6. **RLM Decision**: Reinforcement learning selects action, avoids loops
-7. **Token Generation**: Combines outputs into final response (as zip loop)
+7. **Reply**: Written as Bun command code, `say(...)`
 8. **Extension Creation**: If new capability learned, create extension via builder
 
 ### Integrated Autonomous Execution (Section 27)
@@ -284,9 +372,8 @@ Beyond a single request, `NeuroclawSystem.autonomousTask(objective, steps)` show
 - **Efficient**: Quantization, MoE routing, zero-sum value allocation
 - **Adaptive**: Elastic value budget protects important knowledge while allowing new learning
 - **Self-Improving**: Creates extensions to save learned capabilities
-- **Private**: All local, encrypted end-to-end, no external APIs
+- **Private**: Runs on the person's own computer, no external AI services
 - **Extensible**: Plugins, skills, community contributions, self-writing capabilities
-- **Quantum-Ready**: Quantum neural net architecture for future conversion
 
 ## Hive Mind Architecture
 

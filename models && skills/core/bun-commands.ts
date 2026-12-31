@@ -15,6 +15,7 @@
 import { sharedRunClock } from "./run-clock.js";
 import { think } from "./thinking-stream.js";
 import { FILE_CHARS, currentTurn } from "./bun-loop.js";
+import { shellGlyph } from "./shell-icons.js";
 
 export interface BunCommand {
   /** Where the command belongs: "agent" for the harness's own tools, a plugin, or mcp-<server>. */
@@ -160,8 +161,12 @@ export class BunCommandLog {
     if (this === shared) currentTurn()?.command({ plugin: entry.plugin, command: entry.command, input: asText(c.input, FILE_CHARS), output: asText(c.output, FILE_CHARS), ok: entry.ok });
     if (this === shared) think({ kind: "command", source: "bun-commands", title: `${entry.plugin}/${entry.command} -> ${entry.ok ? "ok" : "failed"}${entry.ms !== null ? ` (${entry.ms} ms)` : ""}`, detail: entry.output ? `in: ${entry.input}\nout: ${entry.output}` : entry.input, data: { state: entry.ok ? "ok" : "failed", ms: entry.ms } });
     if (this.items.length > MAX_COMMANDS) this.items = this.items.slice(-MAX_COMMANDS);
+    for (const fn of this.listeners) { try { fn(entry); } catch { /* a listener never fails a command */ } }
     return entry;
   }
+  private readonly listeners = new Set<(c: BunCommand) => void>();
+  /** Be told about every command that finishes. Returns the function that stops it. */
+  onDone(fn: (c: BunCommand) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   /** The newest `n` commands, oldest first. */
   recent(n = MAX_COMMANDS): BunCommand[] { return this.items.slice(-Math.max(0, n)); }
   /** The commands that finished after number `seq` (0: all that are kept), in the order they finished. */
@@ -182,7 +187,8 @@ export const sharedBunCommands = (): BunCommandLog => (shared ??= new BunCommand
  */
 export const COMMAND_ICONS: Record<string, string> = {
   // Reading, navigation and discovery
-  code: "🧩", skill: "📘", agent_start: "🛫", agent_result: "🛬", agent_stop: "🛑",
+  skill: "📘", agent_start: "🛫", agent_result: "🛬", agent_stop: "🛑",
+  work_in_places: "📍",
   read_file: "📖", read_files: "📚", open_file: "📖", list_dir: "📁", list_files: "🗂️",
   glob: "🔎", grep: "🔍", search: "🔍", find: "🧭", inspect: "🔬", explore: "🧭",
   // Writing and file changes
@@ -201,16 +207,25 @@ export const COMMAND_ICONS: Record<string, string> = {
   // Planning, reasoning, memory and collaboration
   todo_write: "📋", plan: "🗺️", think: "🧠", reason: "💭",
   remember: "🧠", recall: "💭", agent: "🤖", delegate: "👥",
-  dispatch: "🧩", use_plugin: "🧩", make_tool: "🛠️", message: "💬", notify: "🔔",
+  dispatch: "🧩", use_plugin: "🧩", make_tool: "🛠️", message: "💬", say: "💬", notify: "🔔",
   // Document/navigation commands
   "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
   // The rest of the agent tools (workbench/*), so none is left with the plain glyph
   job_output: "📟", job_stop: "🛑", sandbox_run: "🧪", research: "📚", list_extensions: "🧩", add_connector: "🔌",
-  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇",
+  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇", make_automation: "🤹", list_automations: "🗂️", app_actions: "🎛️", app_do: "👆",
   kos_apps: "🪟", kos_open: "🖥️", kos_layer: "🧱", kos_plan: "🗺️", make_picture: "🖼️", make_skin: "🎨", use_skin: "🖌️",
-  password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", react: "😊", reply_to: "↩️", suggest_replies: "💡",
+  password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", database: "🗄️", code: "👩‍💻", react: "😊", reply_to: "↩️", suggest_replies: "💡",
   context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
   pin_context: "📌", unpin_context: "📍", zipped_context: "🗃️", unzip_context: "📂",
+  // The runtime and file commands (workbench/runtime-tools.ts)
+  load_executable: "💿", initialize_engine: "🔥", parse_and_transpile: "🔣", manage_memory: "🧮", handle_system_calls: "☎️", resolve_modules: "🕸️",
+  // The code tools (workbench/code-tools.ts)
+  find_code: "🧭", replace_code: "🪄", rename_code: "🏷️", check_code: "🩺",
+  open_binary_stream: "🎞️", render_viewport: "🔲", move_cursor: "🎯", scroll_page: "↕️", search_pattern: "🔦", toggle_view_mode: "🔁", overwrite_and_save: "🖊️",
+  // The browser extension's tools (workbench/browser-bridge.ts)
+  read_page: "📰", page_text: "📃", click: "👆", type: "⌨️", press_key: "🎹", scroll: "↕️", select_option: "🔽", fill_form: "🖊️", upload_file: "📤",
+  navigate: "🧭", wait: "⏳", wait_for_person: "🙋", screenshot: "📸", list_tabs: "🗂️", open_tab: "🌐", switch_tab: "🔀", close_tab: "❎",
+  extract_table: "📊", extract_links: "🔗", inspect_dom: "🔬", console_logs: "🐞", network_requests: "📶", set_viewport: "📱", compare_design: "🆚", record_gif: "🎞️", save_data: "💾",
 };
 const DEFAULT_COMMAND_ICON = "❯";
 
@@ -258,30 +273,53 @@ export function commandLine(c: BunCommand): string {
 export interface CommandGlyph { base: string; badge: string | null }
 export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   // files and the shell
+  // several loops in one file (workbench/loop-tools.ts)
+  work_in_places: ["doc", "swap"],
   read_file: ["doc", "eye"], write_file: ["doc", "plus"], edit_file: ["pencil"], list_dir: ["folder"],
   glob: ["folder", "find"], grep: ["doc", "find"], bash: ["terminal"], job_output: ["terminal", "eye"], job_stop: ["terminal", "stop"],
   sandbox_run: ["cube", "play"],
   // the web and looking things up
   web_search: ["globe", "find"], web_fetch: ["link"], research: ["book", "find"],
+  // the browser: one window, and a badge for what is done in it
+  browse: ["browser"], read_page: ["browser", "eye"], page_text: ["browser", "list"], find: ["browser", "find"], click: ["browser", "click"], type: ["browser", "type"],
+  press_key: ["browser", "keys"], scroll: ["browser", "updown"], select_option: ["browser", "choose"], fill_form: ["browser", "form"], upload_file: ["browser", "up"],
+  navigate: ["browser", "next"], wait: ["browser", "wait"], wait_for_person: ["browser", "person"], screenshot: ["browser", "camera"], list_tabs: ["browser", "tabs"],
+  open_tab: ["browser", "plus"], switch_tab: ["browser", "swap"], close_tab: ["browser", "x"], extract_table: ["browser", "table"], extract_links: ["browser", "chain"],
+  inspect_dom: ["browser", "code"], console_logs: ["browser", "prompt"], network_requests: ["browser", "signal"], set_viewport: ["browser", "size"],
+  compare_design: ["browser", "halves"], record_gif: ["browser", "record"], save_data: ["browser", "save"],
   // planning, memory, helpers
   todo_write: ["checklist"], remember: ["brain", "plus"], recall: ["brain", "out"], agent: ["robot"],
-  agent_start: ["robot", "play"], agent_result: ["robot", "eye"], agent_stop: ["robot", "stop"], skill: ["book"], code: ["map", "find"],
+  agent_start: ["robot", "play"], agent_result: ["robot", "eye"], agent_stop: ["robot", "stop"], skill: ["book"],
   use_plugin: ["puzzle", "play"], list_extensions: ["puzzle", "list"], add_connector: ["plug", "plus"],
   make_tool: ["wrench", "plus"], make_self_tool: ["wrench", "star"], make_prompt_skill: ["bulb", "plus"], improve_plugin: ["puzzle", "star"], make_plugin: ["puzzle", "plus"],
   // self-started tasks and quiet triggers (autonomy)
   add_task: ["flag", "plus"], finish_task: ["flag", "check"], list_tasks: ["flag", "list"],
   plant_trigger: ["bolt", "plus"], remove_trigger: ["bolt", "x"], list_triggers: ["bolt", "list"],
   wake_me: ["bell", "plus"], list_wake_hooks: ["bell", "list"], remove_wake_hook: ["bell", "x"],
+  make_automation: ["bolt", "code"], list_automations: ["bolt", "play"],
+  // the app's own buttons (workbench/user-tools.ts)
+  app_actions: ["grid", "list"], app_do: ["grid", "click"],
   // KOS
   kos_apps: ["grid"], kos_open: ["window", "play"], kos_layer: ["window", "plus"], kos_plan: ["window", "check"], kos_cli: ["window", "list"],
   // pictures, skins, passwords, music
   make_picture: ["image", "plus"], make_skin: ["brush", "plus"], use_skin: ["brush", "play"],
   password_fill: ["key", "play"], password_list: ["key", "list"], password_new: ["key", "plus"], music: ["note"],
+  // the databases
+  database: ["database"],
+  // the code files
+  code: ["doc", "code"],
   // chat (AI texting)
   react: ["smile"], reply_to: ["reply"], send_message: ["plane"], suggest_replies: ["bulb"],
   // the context tools
   context_status: ["stack", "eye"], compact_context: ["stack", "minus"], clean_context: ["broom"], drop_tool_results: ["stack", "x"],
   save_context: ["stack", "save"], pin_context: ["pin"], unpin_context: ["pin", "x"], zipped_context: ["zip", "eye"], unzip_context: ["zip", "out"],
+  // the code tools (workbench/code-tools.ts)
+  find_code: ["map", "find"], replace_code: ["pencil", "code"], rename_code: ["pencil", "swap"], check_code: ["doc", "check"], run_tests: ["flask", "play"],
+  // the runtime and file commands (workbench/runtime-tools.ts): a picture of its own for each
+  load_executable: ["chip"], initialize_engine: ["power"], parse_and_transpile: ["convert"], manage_memory: ["ram"],
+  handle_system_calls: ["syscall"], resolve_modules: ["modules"],
+  open_binary_stream: ["bytes"], render_viewport: ["viewport"], move_cursor: ["target"], scroll_page: ["scroll"],
+  search_pattern: ["bytefind"], toggle_view_mode: ["toggle"], overwrite_and_save: ["disk"],
   // plugins dispatch and Kimi document commands
   dispatch: ["puzzle"], message: ["chat"], "@goto": ["map"], "@read": ["doc", "eye"], "@write": ["doc", "plus"], "@search": ["doc", "find"], "@list": ["folder", "list"],
   // common Bun / project commands
@@ -289,16 +327,21 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   git_push: ["branch", "out"], git_diff: ["branch", "list"], notify: ["bell"], plan: ["map"], think: ["brain"],
 };
 
-/** The icon to draw for a command, by name (namespaced plugin and MCP names included). */
-export function commandGlyph(name: string): CommandGlyph {
+/**
+ * The icon to draw for a command, by name (namespaced plugin and MCP names included). With its `code`, a terminal
+ * command gets the picture of the program it runs (shell-icons.ts).
+ */
+export function commandGlyph(name: string, code?: CommandCode): CommandGlyph {
   const raw = String(name ?? "").trim().toLowerCase();
+  const program = code?.lang === "shell" ? shellGlyph(code.text.replace(/^\$ /, "")) : null;
+  if (program) return program;
   const hit = COMMAND_GLYPHS[raw] ?? COMMAND_GLYPHS[normalizeCommandName(raw)];
   if (hit) return { base: hit[0], badge: hit[1] ?? null };
   const key = normalizeCommandName(raw).replace(/[- ]/g, "_");
   const badge = /delete|remove|drop|discard/.test(key) ? "x" : /add|create|new|make/.test(key) ? "plus" : /list|status|show|view/.test(key) ? "list" : /stop|kill|cancel/.test(key) ? "stop" : null;
   const base: Array<[RegExp, string]> = [
     [/password|secret|key/, "key"], [/git|commit|branch|merge|push|pull/, "branch"], [/test|spec|assert/, "flask"],
-    [/build|compile|bundle/, "hammer"], [/install|download|fetch_model|get/, "download"], [/web|browser|url|http|navigate/, "globe"],
+    [/build|compile|bundle/, "hammer"], [/install|download|fetch_model|get/, "download"], [/browser|browse|navigate/, "browser"], [/web|url|http/, "globe"],
     [/search|query|grep|find/, "magnifier"], [/file|read|write|edit|doc/, "doc"], [/dir|folder|tree/, "folder"],
     [/shell|bash|exec|command|run/, "terminal"], [/memory|remember|recall|brain|think/, "brain"], [/agent|delegate|hive/, "robot"],
     [/plugin|skill|tool/, "puzzle"], [/task|job/, "flag"], [/trigger|hook|watch/, "bolt"], [/message|reply|chat|send/, "chat"],

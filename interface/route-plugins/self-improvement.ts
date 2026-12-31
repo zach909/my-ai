@@ -1,7 +1,12 @@
 /** Plugin "self-improvement-routes". Self-improvement: its page, the ledgers, and the RSI loop's start and stop. */
 import { isSelfImprovementTab, selfImprovementTab } from '../self-improvement-data.js';
 import { selfImprovementPage } from '../platform/self-improvement-page.js';
+import { readGoal, readJsonLines, rsiProgress, rsiTries, saveGoal } from '../rsi-progress.js';
+import { rsiIconSvg } from '../rsi-icon.js';
+import { dataFile } from '../../models && skills/core/user-context.js';
 import type { ServerPlugin } from '../server-plugins.js';
+
+const goalFile = (): string => dataFile('rsi-goal.json');
 
 export const selfImprovementRoutes: ServerPlugin = {
   id: 'self-improvement-routes',
@@ -55,6 +60,39 @@ export const selfImprovementRoutes: ServerPlugin = {
           return true;
         }
         server.sendJson(res, selfImprovementTab(tab, await server.readSelfImprovementLedgers()));
+        return true;
+      },
+    },
+    // GET /api/self-improvement/rsi -- the goal and the two graphs at the top of the page (interface/rsi-progress.ts).
+    {
+      match: (pathname, method) => pathname === '/api/self-improvement/rsi' && method === 'GET',
+      handle: async ({ server, res }) => {
+        const tries = rsiTries(
+          await server.readSelfImprovementLedgers(),
+          readJsonLines('extension-builder/rsi-history.jsonl'),
+          readJsonLines('daily-improvement/log.jsonl'),
+        );
+        server.sendJson(res, { goal: readGoal(goalFile()), ...rsiProgress(tries) });
+        return true;
+      },
+    },
+    // POST /api/self-improvement/goal {target: 1..100, text?} -- the goal that sizes the RSI icon.
+    {
+      match: (pathname, method) => pathname === '/api/self-improvement/goal' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        const goal = saveGoal(goalFile(), await server.parseBody(req, 4096) as { text?: unknown; target?: unknown } | null);
+        if (goal) server.sendJson(res, goal);
+        else server.sendJson(res, { error: 'target must be a whole number from 1 to 100, and text at most 200 characters' }, 400);
+        return true;
+      },
+    },
+    // GET /rsi-icon.svg[?goal=0..100] -- the RSI icon as a picture; without a goal it is drawn at the saved one.
+    {
+      match: (pathname, method) => pathname === '/rsi-icon.svg' && method === 'GET',
+      handle: async ({ res, url }) => {
+        const asked = url.searchParams.get('goal');
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-cache' });
+        res.end(rsiIconSvg(asked === null || !Number.isFinite(Number(asked)) ? readGoal(goalFile()).target : Number(asked), 200));
         return true;
       },
     },

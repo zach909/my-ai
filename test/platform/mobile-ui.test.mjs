@@ -75,6 +75,54 @@ for (const size of SIZES) {
   });
 }
 
+test('a short screen keeps most of its height for the chat, with every button still reachable', { skip, timeout: 120_000 }, async () => {
+  for (const size of [{ name: 'old small phone', width: 320, height: 568, room: 0.4 }, { name: 'phone on its side', width: 844, height: 390, room: 0.4 }, { name: 'netbook', width: 1024, height: 600, room: 0.6 }]) {
+    const pg = await open({ ...size, mobile: size.width < 900, scale: 1 }, '/');
+    try {
+      await settle(pg);
+      const m = await pg.eval(`(() => ({ chat: document.getElementById('chat-container').clientHeight / innerHeight, sw: document.documentElement.scrollWidth,
+        bottom: document.getElementById('input-area').getBoundingClientRect().bottom }))()`);
+      assert.ok(m.chat >= size.room, `${size.name}: the chat gets ${Math.round(m.chat * 100)}% of the height`);
+      assert.ok(m.sw <= size.width && m.bottom <= size.height + 1, `${size.name}: the page is larger than the screen`);
+      for (const id of ['clear-btn', 'search-btn', 'settings-link']) {
+        assert.ok(await pg.eval(`(() => { const e = document.getElementById('${id}'); e.scrollIntoView({ inline: 'center', block: 'nearest' }); const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`), `${size.name}: ${id} can be swiped to and tapped`);
+      }
+    } finally { await pg.close(); }
+  }
+});
+
+test('with the chat list open the bars fill the rest of the window and nothing is cut off', { skip, timeout: 120_000 }, async () => {
+  for (const width of [1000, 1120, 1600]) {
+    const pg = await open({ width, height: 800 }, '/');
+    try {
+      await pg.eval(`document.body.classList.contains('ncc-open') || document.getElementById('ncc-toggle').click(); true`);
+      await pg.waitFor(`document.body.classList.contains('ncc-open')`);
+      await settle(pg, 900);
+      const m = await pg.eval(`(() => { const left = parseFloat(getComputedStyle(document.body).paddingLeft);
+        const w = (id) => document.getElementById(id).offsetWidth;
+        return { left, bars: ['header', 'chat-container', 'input-area'].map(w), out: [...document.querySelectorAll('#header *, #input-area *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && getComputedStyle(e).visibility !== 'hidden' && (r.left < left - 1 || r.right > innerWidth + 1); }).map((e) => e.id || e.tagName) }; })()`);
+      assert.equal(m.left, 290, 'the list is beside the chat');
+      assert.deepEqual(m.bars, [width - 290, width - 290, width - 290], `${width}px: the bars are as wide as the space`);
+      assert.deepEqual(m.out, [], `${width}px: cut off`);
+    } finally { await pg.close(); }
+  }
+});
+
+test('the popup fits its window at every size it can open at, with a full list of actions too', { skip, timeout: 120_000 }, async () => {
+  // Page sizes: the window's size divided by how large it is drawn (native/host/screen_fit.rs).
+  for (const [width, height] of [[240, 160], [320, 240], [360, 300], [480, 400]]) {
+    const pg = await open({ width, height }, '/pill');
+    try {
+      await settle(pg);
+      const out = `[...document.querySelectorAll('#row *, #hint, #pill, #list, #say')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1); }).map((e) => e.id || e.className)`;
+      assert.deepEqual(await pg.eval(out), [], `${width}x${height}`);
+      await pg.type('#ask', 'set');
+      await pg.waitFor('document.querySelectorAll("#list button").length > 0');
+      assert.deepEqual(await pg.eval(out), [], `${width}x${height} with the list`);
+    } finally { await pg.close(); }
+  }
+});
+
 test('home: type, send, and the real engine answers; the chat survives within the page and Clear empties it', { skip, timeout: 120_000 }, async () => {
   const pg = await open(SIZES[1], '/');
   try {

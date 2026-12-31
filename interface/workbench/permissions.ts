@@ -222,10 +222,14 @@ export const BUILTIN_RULES: PermissionConfig = {
   // overkill harness's own (harness-max.ts): a scratchpad / wait / ask_user / tool_search, arithmetic, the clock, and
   // read-only git run without a shell (anything that writes is refused before it runs). browse is the browser
   // extension's tools (browser-bridge.ts): the extension itself asks the person before each action, by their approval
-  // mode and site list in its side panel, so asking here too would ask twice; a deny rule here still wins. skill reads
-  // a skill's instructions (skill-files.ts); what they make the agent do is judged step by step like anything else.
-  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git', 'skill'],
-  ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*'],
+  // mode and site list in its side panel, so asking here too would ask twice; a deny rule here still wins. database is the person's own databases (database-tool.ts):
+  // it reaches only their folder, and every change can be undone. code is the code files (code-tool.ts): the same, and
+  // running one needs the owner's switch on the Code page and happens in the sandbox.
+  // app-look and app are what a person can do on the app's own pages (user-tools.ts): looking goes ahead, a change asks,
+  // named as `app(chats.delete*)`. skill reads a skill's instructions (skill-files.ts); what they make the agent do is
+  // judged step by step like anything else.
+  allow: ['read(**)', 'browse', 'search', 'todo', 'memory', 'agent', 'websearch', 'plugin', 'kos', 'chat', 'autonomy', 'extend', 'passwords', 'context', 'sandbox', 'think', 'calc', 'time', 'git', 'database', 'code', 'runtime', 'app-look', 'skill'],
+  ask: ['edit', 'write', 'delete', 'bash', 'fetch', 'fill', 'mcp:*', 'app'],
   // A secrets file is never read or written without a person saying so.
   deny: [],
   default: 'ask',

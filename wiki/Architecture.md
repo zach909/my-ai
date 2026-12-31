@@ -2,9 +2,11 @@
 
 ## System Summary
 
-NeuroClaw is a private, local AI system that runs entirely on your machine (Mac, Windows, or Linux). It is powered by **OneBrain**, the neural mesh engine that does the actual computation — all-to-all neuron connectivity, quantization, net-skill routing — described throughout this wiki. NeuroClaw the agent is composed of skills, each trained and packaged by the [[Builder|Extension Builder]] and grafted into OneBrain as a routable net-skill region (see [[MoE|Net-Skill Routing]]).
+NeuroClaw is a private, local AI system that runs on your own machine, built for Linux first (Debian and KOS). It is powered by **OneBrain**, the neural mesh engine that does the actual computation — neuron connectivity, quantization, net-skill routing — described throughout this wiki. The network is the architecture; a model such as Kimi is a part that fits into it. NeuroClaw the agent is composed of skills, each trained and packaged by the [[Builder|Extension Builder]] and grafted into OneBrain as a routable net-skill region (see [[MoE|Net-Skill Routing]]).
 
-**Key Principle**: NO EXTERNAL APIs - all processing happens locally.
+**Key Principle**: NO EXTERNAL AI SERVICES - all AI processing happens locally. Bun commands are the way in and out of the network.
+
+The owner's design next to what the code does today, the hard rules and the questions still open: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 
 ## Core Subsystems
 
@@ -47,9 +49,10 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
 - **Mechanism**: Each skill/plugin is a named region of the one mesh; the input is scored against each region's meaning and the top-k become the tick's active groups (see [[MoE|Net-Skill Routing]])
 - **Benefits**: No second gating network; a region is chosen for what it means
 
-#### 2. All-to-All Connectivity (NeuronMesh)
-- **Purpose**: Non-linear, autonomous computation with infinite context
-- **Mechanism**: Each neuron connects to every other neuron
+#### 2. Hub System (NeuronMesh)
+- **Purpose**: Non-linear, autonomous computation with a larger context
+- **Design**: Neurons talk through hubs, and the network settles into one overall state
+- **Today**: The live mesh still connects each neuron to every other (see [[Neuron-Mesh]])
 - **Benefits**: 
   - Never forgets context as new prompts are added
   - Enables autonomous operation
@@ -73,22 +76,20 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
   - Zipped version is quantized
   - Connections drawn from thesaurus, defined by dictionary
 
-#### 5. Zip I/O Loop
-- **Purpose**: Extended context and output capacity
-- **Mechanism**: Inputs/outputs run as loops
-- **Capacity**: Supports 200,000+ GB context
+#### 5. Bun Loop
+- **Purpose**: The one way in and out of the AI
+- **Mechanism**: What comes in is Bun command code, and so is what goes out ([docs/BUN_LOOP.md](../docs/BUN_LOOP.md))
+- **Zip Loop**: The older loop is off by default (`NEUROCLAW_ZIP_LOOP=on` with `NEUROCLAW_ONLY_BUN_LOOP=off`, see [[Zip-IO]])
 
 #### 6. Quantum Neural Net
-- **Purpose**: Enable quantum conversion and超越 classical domain
-- **Mechanism**: Uses quantum interference, wave signatures
-- **Why**: Easy to convert to quantum architecture
+- **To be replaced** by something simpler; the replacement is not chosen (see [[Quantum-Net]])
 
 ## Extension System
 
 ### Plugins
 - **Definition**: API connections to external services
 - **Categories**: Camera, Microphone, File System, Browser, etc.
-- **Integration**: Easy drop-in due to all-to-all connectivity
+- **Integration**: Easy drop-in because plugins only bring input and output
 
 ### Skills
 - **Definition**: Regions grafted into the mesh, chosen by net-skill routing
@@ -111,13 +112,13 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
 
 ## Pipeline Flow
 
-1. **Input**: User provides text or other input (as zip loop)
+1. **Input**: What the person wrote, as Bun command code
 2. **NeuroLang Parsing**: Parse input through custom language interpreter
 3. **Net-Skill Routing**: Switches on the skill regions the input is about
-4. **Mesh Propagation**: Activations propagate through all-to-all network
+4. **Mesh Propagation**: Activations propagate through the mesh until it settles
 5. **Hyperdimensional Processing**: Multi-state reasoning with novelty detection
 6. **RLM Decision**: Reinforcement learning selects action, avoids loops
-7. **Token Generation**: Combines outputs into final response (as zip loop)
+7. **Reply**: Written as Bun command code
 8. **Extension Creation**: If new capability learned, create extension via builder
 
 ## Key Benefits
@@ -128,7 +129,6 @@ NeuroClaw is a private, local AI system that runs entirely on your machine (Mac,
 - **Self-Improving**: Creates extensions to save learned capabilities
 - **Private**: All local, encrypted end-to-end, no external APIs
 - **Extensible**: Plugins, skills, community contributions
-- **Quantum-Ready**: Quantum neural net architecture for future conversion
 
 ---
 

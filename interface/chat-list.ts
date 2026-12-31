@@ -11,7 +11,13 @@
  *              them back into view, and asks for the chat lock code once one has been chosen.
  *   Locked     the title and messages are encrypted on disk with a key made from the chat lock code
  *              (AES-256-GCM, scrypt). Opening one asks for the code. A whole group can be locked at once.
+ *   People     several people in it, written for from anybody's side (people-chat.ts); saved with the messages, and kept
+ *              out of the groups, search and everything the AI reads, because its lines may be made up.
  *   Icon       a small drawing in front of the title (chat-icons.ts): chosen from the title until its owner picks one.
+ *   Name       the start of the first message, until its owner renames it or the AI names it (chat-tidy.ts; a switch
+ *              in Settings). The AI never replaces a name somebody typed.
+ *   Merged     several chats made into one, by hand or by the AI (also chat-tidy.ts, its own switch). The originals
+ *              are kept inside it, so "Take apart" brings them back.
  *   Incognito  kept only in this page's memory: never sent to /api/chats, never in localStorage, and answered by the
  *              open model with no learning, memory, tools or logs (runner.generateIncognito). Closing or reloading
  *              the page forgets it.
@@ -31,7 +37,7 @@ export const CHAT_LIST_CSS = `
   #ncc-toggle[aria-expanded="true"] { background: rgba(240,240,240,0.08); }
   #nc-chats {
     position: fixed; top: 0; left: 0; bottom: 0; width: 290px; z-index: 30;
-    display: flex; flex-direction: column; gap: 8px; padding: 14px 12px;
+    display: flex; flex-direction: column; gap: 8px; padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
     background: rgba(18,18,18,0.97); border-right: 1px solid var(--border);
     backdrop-filter: blur(30px); box-shadow: 8px 0 24px rgba(0,0,0,0.35);
   }
@@ -39,6 +45,8 @@ export const CHAT_LIST_CSS = `
   @media (min-width: 1000px) {
     body.ncc-open { padding-left: 290px; }
     body.ncc-open #nc-chats { box-shadow: none; }
+    /* The bar over the chat has less room beside the list: it takes a second line before anything is cut off. */
+    body.ncc-open #header, body.ncc-open #header > div { flex-wrap: wrap; gap: 8px; }
   }
   .ncc-top { display: flex; gap: 8px; align-items: center; }
   .ncc-top h2 { font-size: 15px; font-weight: 600; flex: 1; }
@@ -59,7 +67,8 @@ export const CHAT_LIST_CSS = `
   .ncc-row { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
   .ncc-row:hover, .ncc-row:focus-within { background: rgba(240,240,240,0.06); }
   .ncc-row.current { background: rgba(240,240,240,0.12); }
-  .ncc-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; padding: 7px 8px; cursor: pointer; }
+  /* "button": the page's body has the same class while the list is open, and must not get this look (its bars would shrink to the middle). */
+  button.ncc-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; padding: 7px 8px; cursor: pointer; }
   .ncc-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ncc-badge { font-size: 12px; opacity: 0.75; }
   .ncc-more { background: none; border: none; color: var(--text); opacity: 0; cursor: pointer; padding: 4px 8px; font-size: 15px; }
@@ -80,6 +89,10 @@ export const CHAT_LIST_CSS = `
   #ncc-code .row { display: flex; gap: 8px; justify-content: flex-end; }
   #ncc-banner { margin: 10px 24px 0 24px; padding: 8px 14px; border: 1px dashed rgba(240,240,240,0.35); border-radius: 14px; font-size: 12.5px; opacity: 0.9; display: flex; align-items: center; gap: 8px; }
   #ncc-banner[hidden] { display: none; }
+  #ncc-banner span { flex: 1; }
+  .ncc-rename { flex: 1; min-width: 0; background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 13px; }
+  .ncc-pick { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 1.4; padding: 8px 10px; border: 1px dashed rgba(240,240,240,0.35); border-radius: 14px; }
+  .ncc-pick span { flex: 1; }
   body.ncc-incognito #chat-container { background: repeating-linear-gradient(135deg, rgba(255,255,255,0.012) 0 14px, transparent 14px 28px); }
 ${CHAT_ICONS_CSS}`;
 
@@ -119,15 +132,20 @@ export const CHAT_LIST_BANNER_HTML = `<div id="ncc-banner" role="status" hidden>
 export const CHAT_LIST_CLIENT_JS = `${CHAT_ICONS_CLIENT_JS}
 window.ncChats = (function () {
   var listEl, findEl, incogEl, panel, toggleBtn, banner, showHiddenBtn, forgetBtn;
-  var api = null;              // what the page gives install(): get(), set(entries), keepHistory(), busy()
+  var api = null;              // what the page gives install(): get(), set(entries, people), people(), keepHistory(), busy()
   var chats = [];              // summaries from the server
-  var ram = [];                // incognito chats: { id, title, entries, updatedAt } -- this page's memory only
+  var ram = [];                // incognito chats: { id, title, entries, people, updatedAt } -- this page's memory only
   var current = null;          // { id, incognito, locked }
   var code = null;             // the chat lock code, in this page's memory only, once typed
   var lockCodeSet = false;
   var showHidden = false;
   var openMenu = null;
   var saveTimer = null;
+  var renaming = null;         // { id, value }: the chat whose name is being typed
+  var merging = null;          // { id, title }: the chat waiting for a second one to be picked
+  var auto = { name: false, merge: false }; // what the AI does by itself (Settings), as the server last said
+  var autoSeen = null;         // the server's count of what it did, when the list was last read
+  var ramNameTimer = null;
 
   function newId() {
     try { if (window.crypto && crypto.randomUUID) return 'c-' + crypto.randomUUID(); } catch (e) { /* fall through */ }
@@ -226,20 +244,51 @@ window.ncChats = (function () {
         chats = j.chats || [];
         lockCodeSet = !!j.lockCodeSet;
         render();
+        followMerge();
       })
       .catch(function () { /* offline: the list stays as it was */ });
   }
+  // The chat on screen was merged into another one meanwhile: show that one. Not in the middle of an answer.
+  function followMerge() {
+    if (!current || current.incognito || api.busy() || saveTimer || chats.some(function (c) { return c.id === current.id; })) return;
+    var into = holding(current.id);
+    if (into) { current = null; open(into.id); note('This chat was merged with another one about the same thing.'); }
+  }
+  function holding(id) {
+    return chats.find(function (c) { return (c.was || []).indexOf(id) >= 0 || (c.merged || []).some(function (m) { return m.id === id; }); });
+  }
+  // What the AI did by itself since the list was last read (names, merges) shows up without a reload.
+  function lookForChanges() {
+    if (document.hidden) return;
+    call('GET', '/api/chats-auto').then(function (j) {
+      if (j.__status !== 200) return;
+      auto = { name: !!j.name, merge: !!j.merge };
+      var news = autoSeen !== null && j.changes !== autoSeen;
+      autoSeen = j.changes;
+      if (news) refresh();
+    }).catch(function () { /* offline */ });
+  }
+  // An incognito chat is named without being saved: the server is asked for a name and keeps nothing.
+  function nameRamLater(r) {
+    clearTimeout(ramNameTimer);
+    if (!auto.name || r.named || r.people || !r.entries.length || r.entries[r.entries.length - 1].role === 'user') return;
+    ramNameTimer = setTimeout(function () {
+      call('POST', '/api/chats-auto', { messages: r.entries.slice(0, 6).map(function (e) { return { role: e.role, content: String(e.content || '').slice(0, 2000) }; }) }).then(function (j) {
+        if (j.name && !r.named) { r.title = j.name; r.named = true; render(); }
+      }).catch(function () { /* it keeps its first words */ });
+    }, 60000);
+  }
   function saveNow() {
     saveTimer = null;
-    if (!current || current.incognito || !api) return;
+    if (!current || current.incognito || !api) return Promise.resolve();
     var entries = api.get();
-    if (!entries.length && !chats.some(function (c) { return c.id === current.id; })) return;
+    if (!entries.length && !api.people() && !chats.some(function (c) { return c.id === current.id; })) return Promise.resolve();
     var id = current.id;
-    call('PUT', '/api/chats/' + encodeURIComponent(id), { messages: toWire(entries) }).then(function (j) {
+    return call('PUT', '/api/chats/' + encodeURIComponent(id), { messages: toWire(entries), people: api.people() }).then(function (j) {
       if (j.__status !== 200) { if (j.lock) note(j.error); return; }
       var known = chats.some(function (c) { return c.id === id; });
       if (!known) refresh();
-      else { chats = chats.map(function (c) { return c.id === id ? Object.assign({}, c, j.chat, c.locked ? { title: titleOf(entries) } : {}) : c; }); render(); }
+      else { chats = chats.map(function (c) { return c.id === id ? Object.assign({}, c, j.chat) : c; }); render(); }
     });
   }
   /** Called by the page after every change to the transcript. Incognito chats are only touched in memory. */
@@ -247,24 +296,36 @@ window.ncChats = (function () {
     if (!current) return;
     if (current.incognito) {
       var r = ram.find(function (c) { return c.id === current.id; });
-      if (r) { r.entries = api.get(); r.title = titleOf(r.entries); r.updatedAt = Date.now(); render(); }
+      if (r) { r.entries = api.get(); r.people = api.people(); if (!r.named) r.title = titleOf(r.entries); r.updatedAt = Date.now(); render(); nameRamLater(r); }
       return;
     }
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 350);
   }
-  function flush() { if (saveTimer) { clearTimeout(saveTimer); saveNow(); } }
+  function flush() { if (!saveTimer) return Promise.resolve(); clearTimeout(saveTimer); return saveNow(); }
 
-  function setCurrent(c, entries) {
+  function setCurrent(c, entries, people) {
     current = c;
     try { if (!c.incognito) localStorage.setItem('nc_chat_current', c.id); } catch (e) { /* not kept */ }
     document.body.classList.toggle('ncc-incognito', !!c.incognito);
     incogEl.checked = !!c.incognito;
-    banner.hidden = !c.incognito && !c.locked;
-    banner.textContent = c.incognito
+    var merged = c.merged || [];
+    banner.hidden = !c.incognito && !c.locked && !merged.length;
+    banner.textContent = '';
+    var says = document.createElement('span');
+    banner.appendChild(says);
+    says.textContent = c.incognito
       ? 'Incognito: this chat is only in this page\\u2019s memory. Nothing is saved, learned or remembered, and it is gone when you close or reload the page.'
-      : c.locked ? 'Locked chat: encrypted on disk with your chat lock code.' : '';
-    api.set(entries);
+      : c.locked ? 'Locked chat: encrypted on disk with your chat lock code.'
+        : merged.length ? 'Merged from ' + merged.length + ' chats: ' + merged.map(function (m) { return m.title; }).join(', ') + '.' : '';
+    if (merged.length && !c.locked) {
+      var apart = document.createElement('button');
+      apart.type = 'button'; apart.className = 'ncc-btn'; apart.textContent = 'Take apart';
+      apart.title = 'Bring the original chats back as they were';
+      apart.onclick = function () { takeApart(c.id); };
+      banner.appendChild(apart);
+    }
+    api.set(entries, people || null);
     render();
   }
   function startNew(incognito) {
@@ -280,13 +341,13 @@ window.ncChats = (function () {
     if (current && current.id === id) { closeOnSmallScreens(); return; }
     flush();
     var r = ram.find(function (c) { return c.id === id; });
-    if (r) { setCurrent({ id: id, incognito: true, locked: false }, r.entries); closeOnSmallScreens(); return; }
+    if (r) { setCurrent({ id: id, incognito: true, locked: false }, r.entries, r.people); closeOnSmallScreens(); return; }
     var s = chats.find(function (c) { return c.id === id; });
     var go = function () {
       return call('GET', '/api/chats/' + encodeURIComponent(id)).then(function (j) {
         if (j.__status !== 200 || !j.chat) { if (j.lock) { code = null; } note(j.error || 'That chat could not be opened.'); return; }
         if (j.chat.locked) chats = chats.map(function (c) { return c.id === id ? Object.assign({}, c, { title: j.chat.title }) : c; });
-        setCurrent({ id: id, incognito: false, locked: !!j.chat.locked }, fromWire(j.chat.messages));
+        setCurrent({ id: id, incognito: false, locked: !!j.chat.locked, merged: j.chat.merged }, fromWire(j.chat.messages), j.chat.people);
         closeOnSmallScreens();
       });
     };
@@ -296,22 +357,40 @@ window.ncChats = (function () {
   function act(id, action, extra) {
     var r = ram.find(function (c) { return c.id === id; });
     if (r) {
+      if (action === 'rename') { r.title = extra.name; r.named = true; render(); }
       if (action === 'delete') { ram = ram.filter(function (c) { return c.id !== id; }); if (current && current.id === id) startNew(true); else render(); }
       return Promise.resolve();
     }
-    var needsCode = action === 'lock' || action === 'unlock' || (action === 'unhide' && lockCodeSet) || (action === 'delete' && (chats.find(function (c) { return c.id === id; }) || {}).locked);
+    var needsCode = action === 'lock' || action === 'unlock' || (action === 'unhide' && lockCodeSet) || ((action === 'delete' || action === 'rename') && (chats.find(function (c) { return c.id === id; }) || {}).locked);
     var why = action === 'lock' ? 'Type the chat lock code to lock this chat.' : action === 'unlock' ? 'Type the chat lock code to unlock this chat for good.' : 'Type the chat lock code.';
     var gate = needsCode ? ensureCode(why) : Promise.resolve(true);
     return gate.then(function (ok) {
       if (!ok) return;
-      if (current && current.id === id) flush();
-      return call('POST', '/api/chats/' + encodeURIComponent(id), Object.assign({ action: action }, extra)).then(function (j) {
+      return flush().then(function () { return call('POST', '/api/chats/' + encodeURIComponent(id), Object.assign({ action: action }, extra)); }).then(function (j) {
         if (j.__status !== 200) { if (j.lock && j.__status === 403) code = null; note(j.error || 'That did not work.'); return; }
         if (action === 'delete' && current && current.id === id) startNew(false);
-        if (current && current.id === id && (action === 'lock' || action === 'unlock')) { current.locked = action === 'lock'; setCurrent(current, api.get()); }
+        if (current && current.id === id && (action === 'lock' || action === 'unlock')) { current.locked = action === 'lock'; setCurrent(current, api.get(), api.people()); }
         if (action === 'hide' && current && current.id === id) note('Hidden. It stays out of the list, search and the AI\\u2019s groups until you show hidden chats.');
-        return refresh();
+        return refresh().then(function () { return j; });
       });
+    });
+  }
+
+  // Merging and taking apart change which chats there are, so the chat on screen moves along with its words.
+  function mergeWith(id, other) {
+    merging = null;
+    if (api.busy()) { note('Wait until the answer is finished, then merge.'); render(); return; }
+    act(id, 'merge', { with: other }).then(function (j) {
+      if (j && j.chat) note('Merged into one chat. "Take apart" brings the two back.');
+    });
+  }
+  function takeApart(id) {
+    if (api.busy()) { note('Wait until the answer is finished.'); return; }
+    var onScreen = current && current.id === id;
+    act(id, 'unmerge').then(function (j) {
+      if (!j || !j.chats) return;
+      if (onScreen) { current = null; open(j.chats[0]); }
+      note(j.chats[0] === id ? 'The original chats are back. What was written after the merge stays in this one.' : 'The original chats are back.');
     });
   }
 
@@ -344,10 +423,16 @@ window.ncChats = (function () {
     if (c.pinned) marks.push(['\\ud83d\\udccc', 'Pinned']);
     if (c.locked) marks.push(['\\ud83d\\udd12', 'Locked']);
     if (c.hidden) marks.push(['\\ud83d\\ude48', 'Hidden']);
+    if (c.people) marks.push(['\\ud83d\\udc65', (c.people.people ? c.people.people.length : c.people) + ' people']);
+    if (c.merged && c.merged.length) marks.push(['\\ud83d\\udd17', 'Merged from ' + c.merged.length + ' chats']);
     if (kind === 'ram') marks.push(['\\ud83d\\udd76\\ufe0f', 'Incognito']);
     marks.forEach(function (m) { var s = document.createElement('span'); s.className = 'ncc-badge'; s.textContent = m[0]; s.title = m[1]; s.setAttribute('aria-label', m[1]); b.appendChild(s); });
     b.setAttribute('aria-current', current && current.id === c.id ? 'true' : 'false');
-    b.onclick = function () { open(c.id); };
+    b.onclick = function () {
+      if (!merging) { open(c.id); return; }
+      if (kind !== 'chat' || c.locked || c.hidden || c.people) { note('That chat cannot be merged. Locked, hidden, incognito and several-people chats stay as they are.'); return; }
+      if (c.id !== merging.id) mergeWith(merging.id, c.id);
+    };
     var more = document.createElement('button');
     more.type = 'button';
     more.className = 'ncc-more';
@@ -369,17 +454,20 @@ window.ncChats = (function () {
       ic.onclick = function (e) { e.stopPropagation(); pickIcon(c); };
     }
     line.appendChild(ic);
-    line.appendChild(b);
+    line.appendChild(renaming && renaming.id === c.id ? renameBox(c) : b);
     line.appendChild(more);
     wrap.appendChild(line);
     if (openMenu === c.id) {
       var menu = document.createElement('div');
       menu.className = 'ncc-menu';
       var add = function (label, fn, cls) { var x = document.createElement('button'); x.type = 'button'; x.textContent = label; if (cls) x.className = cls; x.onclick = function (e) { e.stopPropagation(); fn(x); }; menu.appendChild(x); };
+      if (kind !== 'new') add('Rename', function () { openMenu = null; renaming = { id: c.id, value: c.locked ? '' : c.title || '', fresh: true }; render(); });
       if (kind !== 'ram') {
         add(c.pinned ? 'Unpin' : 'Pin', function () { openMenu = null; act(c.id, c.pinned ? 'unpin' : 'pin'); });
         add(c.hidden ? 'Show' : 'Hide', function () { openMenu = null; act(c.id, c.hidden ? 'unhide' : 'hide'); });
         if (!c.locked) add('Icon', function () { pickIcon(c); });
+        if (kind === 'chat' && !c.locked && !c.hidden && !c.people) add('Merge with\\u2026', function () { openMenu = null; merging = { id: c.id, title: c.title }; render(); });
+        if (c.merged && c.merged.length) add('Take apart', function () { openMenu = null; takeApart(c.id); });
         add(c.locked ? 'Unlock' : 'Lock', function () { openMenu = null; act(c.id, c.locked ? 'unlock' : 'lock'); });
       }
       add('Delete', function (x) {
@@ -389,6 +477,26 @@ window.ncChats = (function () {
       wrap.appendChild(menu);
     }
     return wrap;
+  }
+  // The list may be drawn again while somebody types, so what is typed lives in "renaming", not in the box.
+  function renameBox(c) {
+    var box = document.createElement('input');
+    box.className = 'ncc-rename';
+    box.maxLength = 80;
+    box.value = renaming.value;
+    box.setAttribute('aria-label', 'New name for ' + (c.title || 'this chat'));
+    box.oninput = function () { renaming.value = box.value; };
+    var done = function (keep) {
+      if (!renaming || renaming.id !== c.id) return;
+      var name = renaming.value.replace(/\\s+/g, ' ').trim();
+      renaming = null;
+      if (keep && name && (name !== c.title || c.locked)) act(c.id, 'rename', { name: name });
+      render();
+    };
+    box.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); done(true); } if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+    // A redraw takes the box away too; that is not somebody leaving it.
+    box.onblur = function () { setTimeout(function () { if (box.isConnected) done(true); }, 0); };
+    return box;
   }
   function group(title, items, kind, tools, aiMade) {
     if (!items.length) return;
@@ -415,7 +523,20 @@ window.ncChats = (function () {
     if (!listEl) return;
     var q = (findEl.value || '').trim().toLowerCase();
     var match = function (c) { return !q || String(c.title || '').toLowerCase().indexOf(q) >= 0; };
+    var caret = document.activeElement && document.activeElement.className === 'ncc-rename' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     listEl.textContent = '';
+    if (merging) {
+      var pick = document.createElement('div');
+      pick.className = 'ncc-pick';
+      pick.setAttribute('role', 'status');
+      var ask = document.createElement('span');
+      ask.textContent = 'Pick the chat to merge with \\u201c' + (merging.title || 'this chat') + '\\u201d.';
+      var stop = document.createElement('button');
+      stop.type = 'button'; stop.className = 'ncc-btn'; stop.textContent = 'Cancel';
+      stop.onclick = function () { merging = null; render(); };
+      pick.appendChild(ask); pick.appendChild(stop);
+      listEl.appendChild(pick);
+    }
     var server = chats.filter(match);
     // The chat being written that the server does not have yet (no message sent) is shown on top.
     if (current && !current.incognito && !chats.some(function (c) { return c.id === current.id; })) group('This chat', [{ id: current.id, title: 'New chat' }], 'new');
@@ -444,6 +565,11 @@ window.ncChats = (function () {
       e.className = 'ncc-empty';
       e.textContent = q ? 'No chat has that in its title.' : 'No chats yet. Say something and this one is saved here; the AI sorts chats into groups as they grow.';
       listEl.appendChild(e);
+    }
+    var typing = listEl.querySelector('.ncc-rename');
+    if (typing) {
+      typing.focus({ preventScroll: true });
+      if (renaming.fresh) { typing.select(); renaming.fresh = false; } else if (caret) typing.setSelectionRange(caret[0], caret[1]);
     }
   }
   function setHiddenBtn() {
@@ -475,7 +601,7 @@ window.ncChats = (function () {
     incogEl.onchange = function () {
       if (api.busy()) { incogEl.checked = !!(current && current.incognito); return; }
       if (incogEl.checked) {
-        if (current && !current.incognito && !api.get().length && !chats.some(function (c) { return c.id === current.id; })) { ram.unshift({ id: current.id, title: 'New chat', entries: [], updatedAt: Date.now() }); setCurrent({ id: current.id, incognito: true, locked: false }, []); }
+        if (current && !current.incognito && !api.get().length && !chats.some(function (c) { return c.id === current.id; })) { ram.unshift({ id: current.id, title: 'New chat', entries: [], people: api.people(), updatedAt: Date.now() }); setCurrent({ id: current.id, incognito: true, locked: false }, [], api.people()); }
         else startNew(true);
       } else if (current && current.incognito) {
         startNew(false);
@@ -515,8 +641,12 @@ window.ncChats = (function () {
       try { last = localStorage.getItem('nc_chat_current'); } catch (e) { /* none */ }
       var found = chats.find(function (c) { return c.id === last && !c.locked; });
       if (found && api.keepHistory()) open(found.id);
+      else if (last && holding(last) && api.keepHistory()) open(holding(last).id);
       else startNew(!api.keepHistory());
     });
+    lookForChanges();
+    setInterval(lookForChanges, 20000);
+    document.addEventListener('visibilitychange', lookForChanges);
   }
 
   return {

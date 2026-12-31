@@ -16,6 +16,7 @@
  */
 import type * as http from 'node:http';
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
+import { forToolLoop } from '../models && skills/core/open-model/command-io.js';
 import { isOwnerOrAdmin } from '../models && skills/core/user-context.js';
 import { BROWSER_TOOL_DEFS, BrowserJobs, SPEEDS, browserTools, jobView, sharedBrowserBridge, type BrowserJob } from './workbench/browser-bridge.js';
 import { BUILTIN_TOOLS, type AgentTool } from './workbench/agent-tools.js';
@@ -49,7 +50,10 @@ function modelFor(speed: BrowserJob['speed']): LoopModel | { notReady: string } 
     return { notReady: `Your AI is not ready yet (${st.state}${st.detail ? `: ${st.detail}` : ''}). Load it in Settings, or run bun scripts/open-model.mjs get.` };
   }
   const think = SPEEDS[speed].think;
-  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens, think })).text;
+  return async (turns, opts) => {
+    const r = await brain.chat(turns, { maxTokens: opts.maxTokens, think, ...(opts.commands ? { commands: opts.commands } : {}) });
+    return forToolLoop(r.text, r.calls);
+  };
 }
 
 /** The harness tools a browser job gets beside the browser ones: its task list, memory and scratchpad. */

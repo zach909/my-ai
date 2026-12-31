@@ -448,7 +448,7 @@ class TestSensors(Home):
 
 class TestTheToolDescription(Home):
     SAMPLES = {"words": ["descaling"], "kind": "data", "ref": "recipe", "text": ["espresso", "descaling"], "x": 0, "y": 0, "z": 0,
-               "radius": 100, "name": "n", "value": 5, "paths": ["SAMPLE_FILE"], "limit": 5}
+               "radius": 100, "name": "n", "value": 5, "paths": ["SAMPLE_FILE"], "limit": 5, "place": ["earth"]}
 
     def tools(self):
         return json.loads((PKG / "tool.json").read_text())["tools"]
@@ -461,7 +461,7 @@ class TestTheToolDescription(Home):
             self.assertIn(cmd, sub, t["name"])
         self.assertEqual({t["name"] for t in self.tools() if not t["mutates"]},
                          {"atlas_find", "atlas_about", "atlas_similar", "atlas_near", "atlas_stats", "atlas_recent",
-                          "atlas_timeline", "atlas_files", "atlas_prompts"})
+                          "atlas_timeline", "atlas_files", "atlas_prompts", "atlas_reality"})
 
     def test_the_read_only_tools_really_change_nothing_and_every_tool_gives_json(self):
         self.ok("put", "recipe", "espresso", "machine", "descaling", "needs", "citric", "acid")

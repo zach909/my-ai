@@ -308,6 +308,9 @@ export function ackermann(m: number, n: number): number {
   if (m === 1) return n + 2;
   if (m === 2) return 2 * n + 3;
   if (m === 3) return fin(Math.pow(2, n + 3) - 3);
+  // Only A(4, 0), A(4, 1) and A(5, 0) are below BOUND. The rest reach it, so skip the deep recursion that finds
+  // that out (over a millisecond a call for a large m, and a mesh makes thousands of calls).
+  if (m > 5 || n > (m === 4 ? 1 : 0)) return BOUND - 3;
   return fin(hyper(m, 2, n + 3) - 3);
 }
 /** Sudan function F_n(x, y). */

@@ -40,10 +40,11 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { netSkillsDir } from "./net-skills.js";
+import { aiSkillOn } from "../ai-skill-switch.js";
 import type { ChatTurn } from "./chat-format.js";
 import { keyTerms } from "../researcher.js";
 
-export function researchSkillOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_RESEARCH_SKILL ?? ""); }
+export function researchSkillOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_RESEARCH_SKILL ?? "") && aiSkillOn("research"); }
 export function researchGrowOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_RESEARCH_GROW ?? ""); }
 export function researchSkillFile(modelDir: string): string { return path.join(netSkillsDir(modelDir), "research", "research.txt"); }
 

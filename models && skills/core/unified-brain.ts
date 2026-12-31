@@ -5,7 +5,7 @@
  *   - Value system (ValueRangeAllocator): zero-sum elastic plasticity budget.
  *   - Net-skill routing (NetSkillRouter): which skill regions run, chosen by
  *     what each region means -- no separate gating network.
- *   - Nonlinear mesh (NeuronMesh): every neuron connected to every other
+ *   - Nonlinear mesh (NeuronMesh; NEUROCLAW_MESH_HUBS=on: through hubs): every neuron connected to every other
  *     neuron, moving away from linear computing.
  *   - Hyperdimensional thinking (HyperDimensionalEngine): multi-ball-state
  *     memory and novelty detection.
@@ -32,10 +32,11 @@
 
 import { ValueRangeAllocator, type ValueRangeConfig } from './value-range.js';
 import { NetSkillRouter } from './net-skill-router.js';
-import { NeuronMesh, type MeshConfig, type MeshTopology } from './onebrain.js';
+import { NeuronMesh, meshWiringFromEnv, type MeshConfig, type MeshTopology } from './onebrain.js';
 import { HyperDimensionalEngine, type HyperConfig, type HyperNeuron } from './onebrain.js';
 import { QuantumNeuralNet, type QuantumState } from './onebrain.js';
 import { ZipIOSystem } from './zip-io.js';
+import { wordsOf } from './mesh-code.js';
 import { QuantumLayer, resolvePqcConfig, pqcLimits, DEFAULT_PQC_CONFIG, type PqcConfig } from './quantum-pqc.js';
 import { pluginExtensions } from '../../plugins/index.js';
 import { PROGRAMMING_SKILLS } from '../programming-skills.js';
@@ -161,7 +162,8 @@ export class UnifiedBrain {
 
     this.mesh = new NeuronMesh({
       nodeCount: this.config.meshNodes,
-      connectionDensity: 1.0, // every neuron connected to every other neuron
+      connectionDensity: 1.0, // every neuron connected to every other neuron, unless NEUROCLAW_MESH_HUBS=on
+      wiring: meshWiringFromEnv(),
       activationFn: 'swish',
     } as Partial<MeshConfig>);
 
@@ -300,7 +302,8 @@ export class UnifiedBrain {
 
     // Which skill regions this input is about: by the text when the bytes
     // are text, otherwise by the embedding.
-    const text = inputBytes.toString('utf-8');
+    // The bytes are command code (hear(`..`), mesh-code.ts); the skills are chosen by the words in it.
+    const text = wordsOf(inputBytes.toString('utf-8'));
     const selection = this.skills.select(text.trim() ? text : embedding);
     const activeExperts = selection.ids;
     // Each selected region's share of the match, so applyValueFeedback's

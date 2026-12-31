@@ -218,11 +218,11 @@ test('tool calls go into the zip at the tool neurons\' places, secrets left out,
   log.record({ plugin: 'agent', tool: 'bash', input: { command: 'ls' }, response: 'a b', ok: true });
   assert.equal(log.size, 0, 'off while the harness is off');
   assert.equal(TZ.toolZipOn({ NEUROCLAW_AGENT_TOOLS: '1' }), false, 'off on the default runtime, Bun commands');
-  assert.equal(TZ.toolZipOn({ NEUROCLAW_AGENT_TOOLS: '1', NEUROCLAW_ZIP_LOOP: 'on' }), true, 'part of the harness on the Zip Loop');
-  assert.equal(TZ.toolZipOn({ NEUROCLAW_AGENT_TOOLS: '1', NEUROCLAW_ZIP_LOOP: 'on', NEUROCLAW_TOOL_ZIP: '0' }), false);
+  assert.equal(TZ.toolZipOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_AGENT_TOOLS: '1', NEUROCLAW_ZIP_LOOP: 'on' }), true, 'part of the harness on the Zip Loop');
+  assert.equal(TZ.toolZipOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_AGENT_TOOLS: '1', NEUROCLAW_ZIP_LOOP: 'on', NEUROCLAW_TOOL_ZIP: '0' }), false);
   assert.equal(TZ.toolZipOn({ NEUROCLAW_TOOL_ZIP: '1' }), true, 'its own switch still turns it on');
   process.env.NEUROCLAW_AGENT_TOOLS = '1';
-  process.env.NEUROCLAW_ZIP_LOOP = 'on';
+  process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
   TZ.setToolZipRedactor((t) => t.split('hunter2-long').join('[password hidden]'));
   for (let i = 0; i < 20; i++) log.record({ plugin: 'Weather Plugin', tool: 'now', input: `q${i}`, response: `r${i}`, ok: true });
   log.record({ plugin: 'agent', tool: 'bash', input: { command: 'ls' }, response: 'a b', ok: true });
@@ -255,10 +255,10 @@ test('Bun commands are the default runtime; the Zip Loop is behind NEUROCLAW_ZIP
   assert.equal(RT.runtime({}), 'bun');
   assert.equal(RT.zipLoopOn({}), false);
   assert.equal(RT.runtimeLabel({}), 'Bun commands');
-  for (const v of ['on', '1', 'true', 'yes', 'ON']) assert.equal(RT.zipLoopOn({ NEUROCLAW_ZIP_LOOP: v }), true, v);
-  for (const v of ['off', '0', '', 'no']) assert.equal(RT.zipLoopOn({ NEUROCLAW_ZIP_LOOP: v }), false, v);
-  assert.equal(RT.runtime({ NEUROCLAW_RUNTIME: 'zip' }), 'zip');
-  assert.equal(RT.runtimeLabel({ NEUROCLAW_ZIP_LOOP: 'on' }), 'Zip Loop');
+  for (const v of ['on', '1', 'true', 'yes', 'ON']) assert.equal(RT.zipLoopOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: v }), true, v);
+  for (const v of ['off', '0', '', 'no']) assert.equal(RT.zipLoopOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: v }), false, v);
+  assert.equal(RT.runtime({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_RUNTIME: 'zip' }), 'zip');
+  assert.equal(RT.runtimeLabel({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: 'on' }), 'Zip Loop');
 });
 
 test('every command the AI runs is written down as text, bounded, secrets left out', async () => {

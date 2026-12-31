@@ -100,6 +100,9 @@ export const RISKY_TOOLS: readonly RiskyTool[] = [
   { id: "calendar", label: "Calendar", why: "Reads or changes your calendar.", level: "medium" },
   { id: "call-history", label: "Call history", why: "Reads who you have called.", level: "medium" },
   { id: "account-info", label: "Account info", why: "Reads details of your accounts.", level: "medium" },
+  { id: "runtime-commands", label: "Runtime commands", why: "Loads programs into memory, connects to the network and changes bytes in files.", level: "high" },
+  { id: "command-neurons", label: "Command neurons", why: "Lets a neuron of the network run the agent's own commands: files, the shell, the web.", level: "high" },
+  { id: "apps", label: "Apps", why: "Opens apps on your computer, and types and clicks in the ones it opened.", level: "high" },
   // The agent tool loop (interface/workbench/agent-tools.ts): tool servers, and any of its tools without an entry above.
   { id: "agent-tools", label: "Agent tools", why: "Runs tool-server tools and other agent tools that have no entry of their own.", level: "high" },
 ];
@@ -230,7 +233,7 @@ export class SafetyError extends Error {
 
 export const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_APPROVALS = 50;
-const MAX_REQUEST_CHARS = 600;
+export const MAX_REQUEST_CHARS = 600;
 
 export type GateDecision = { allow: true } | { allow: false; message: string; approvalId: string };
 
@@ -347,6 +350,11 @@ export class ToolGate implements ToolGateLike {
     if (!needsApproval(pluginId, s) || !pointed) return { allow: true };
     this.sweep();
     const id = normalizeToolId(pluginId);
+    // A yes runs the request as it is kept here. Cut short it would be another request ("run" of half a script), so a
+    // longer one is refused. A call the waiting loop runs itself (inline) keeps its own arguments and may be shortened.
+    if (!inline && String(input ?? "").length > MAX_REQUEST_CHARS) {
+      return { allow: false, approvalId: "", message: `[Not run] ${RISK_BY_ID.get(id)?.label ?? id} asks for your permission first, and a request that waits for it can be at most ${MAX_REQUEST_CHARS} characters, attached files and @ things included. Make it shorter.` };
+    }
     const request = String(input ?? "").slice(0, MAX_REQUEST_CHARS);
     // Asking twice for the same thing is one question, not two.
     let a = this.approvals.find(x => x.status === "pending" && x.toolId === id && x.request === request && !!x.inline === inline);

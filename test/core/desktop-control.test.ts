@@ -67,7 +67,7 @@ describe('probing with no display', () => {
   })
 
   it('never throws, because reporting is the whole point of it', async () => {
-    process.env.DISPLAY = ':98' // nothing is listening there
+    process.env.DISPLAY = ':89' // nothing is listening there: the test files' own Xvfb servers start at :90
     const probe = await new DesktopControl(new AccessManager()).probe()
     expect(probe.usable).toBe(false)
     expect(probe.backend).toBe('x11')
@@ -99,16 +99,16 @@ describe('refusing, and saying why', () => {
   })
 
   it('tells an unreachable display apart from a missing one', async () => {
-    process.env.DISPLAY = ':98'
+    process.env.DISPLAY = ':89'
     const control = new DesktopControl(new AccessManager(defaultGrants()))
     const err = await control.listWindows().catch(e => e)
     expect(err).toBeInstanceOf(DisplayUnreachable)
     expect(err).not.toBeInstanceOf(NoDisplay)
-    expect(err.message).toContain(':98')
+    expect(err.message).toContain(':89')
   })
 
   it('refuses input synthesis that nobody granted, even with a display present', async () => {
-    process.env.DISPLAY = ':98'
+    process.env.DISPLAY = ':89'
     // defaultGrants deliberately withholds mouse and keyboard control.
     const control = new DesktopControl(new AccessManager(defaultGrants()))
     await expect(control.typeInto('0x01', 'hello')).rejects.toThrow(AccessDenied)

@@ -344,7 +344,7 @@ export interface BitDoorway {
 
 /** What one feed did, or why it did not happen. */
 export interface PromptFeedReport {
-  /** Bytes of the packed archive that actually went in. */
+  /** Bytes that actually went in: of the command code, or of the archive on the Zip Loop runtime. */
   bytes: number;
   /** True when a newer prompt replaced this one before it started. */
   superseded: boolean;
@@ -361,9 +361,9 @@ export interface PromptFeedReport {
  * ZipLoopInterface: two input neurons meaning 1 and 0, one settle per bit.
  * Text going into the ring buffer never touched a neuron.
  *
- * This closes that. A prompt is packed into an archive -- an actual file,
- * gzipped, exactly the form /api/zip-loop/run streams -- and the bytes go
- * through the doorway, so what the network is asked is something it hears
+ * This closes that. A text goes in as Bun command code, hear(`..`), like a
+ * chat message (mesh-code.ts; on the Zip Loop runtime as a gzipped archive,
+ * NEUROCLAW_ZIP_LOOP=on) and the bytes go through the doorway, so what the network is asked is something it hears
  * bit by bit rather than a string appended to a buffer beside it.
  *
  * ── Why this never blocks the caller ────────────────────────────────────
@@ -445,7 +445,7 @@ export class PromptMeshFeed {
   busy(): boolean { return this.running; }
 
   /**
-   * Pack `text` as a file and stream it into the mesh. Returns at once.
+   * Stream `text` into the mesh. Returns at once.
    *
    * Never throws: a prompt failing to reach the mesh is not a reason to fail
    * the message it came from. It is recorded in error() instead.
@@ -489,8 +489,9 @@ export class PromptMeshFeed {
       // prompt arriving before it exists is ordinary.
       return 0;
     }
-    const { packZip } = await import("./zip-halt.js");
-    const packed = packZip({ files: { [label]: text } });
+    // hear(`..`) as Bun command code (mesh-code.ts); an archive only on the Zip Loop runtime.
+    const { meshCodeOn, speakParts } = await import("./mesh-code.js");
+    const packed = meshCodeOn() ? Buffer.from(speakParts("hear", text), "utf8") : (await import("./zip-halt.js")).packZip({ files: { [label]: text } });
     // Held for the whole stream, not just the final learnFromEvent(): a
     // predict/learn call landing mid-stream would settle() the same engine
     // this loop is still driving, which is exactly the interleaving the lock

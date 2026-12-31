@@ -26,6 +26,7 @@ import { format } from 'node:util';
 export const THINK_ICONS = {
   // looking around: a quarter-lit circle turning
   status: { frames: ['◐', '◓', '◑', '◒'], ms: 140, verb: 'checking the AI' },
+  hardware: { frames: ['╺[▪]╸', '╸[▫]╺'], ms: 200, verb: 'looking at this computer' },
   // downloading: dots falling into a filling tray
   fetch: { frames: ['⡀', '⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'], ms: 120, verb: 'downloading the model' },
   get: { frames: ['⠁', '⠂', '⠄', '⡀', '⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿', '⣀'], ms: 110, verb: 'getting the AI' },
@@ -45,18 +46,35 @@ export const THINK_ICONS = {
   // sending: an arrow leaving
   share: { frames: ['·  ', '·→ ', '· →', '·  '], ms: 170, verb: 'sharing a skill' },
   // growing a skill: a signal running along three neurons
-  skill: { frames: ['●─○─○', '○─●─○', '○─○─●', '○─●─○'], ms: 150, verb: 'growing a net skill' },
+  skill: { frames: ['Y···', '·N··', '··N·', '···Y'], ms: 150, verb: 'growing a net skill' },
   // Kimi's reply path as a network (net.txt): a signal passing through a small web of nodes
   net: { frames: ['●╶┬╴○', '○╶┼╴○', '○╶┴╴●', '○╶┼╴○'], ms: 140, verb: 'building Kimi\'s network' },
+  // remembering: a note slotted into a row and kept
+  memory: { frames: ['▫▫▫', '▪▫▫', '▪▪▫', '▪▪▪', '▪▪▫', '▪▫▫'], ms: 160, verb: 'looking through its memory' },
+  // thinking before answering: a thought going round before it is said
+  'thinking-skill': { frames: ['◌ ·', '◍ ·', '● ·', '● ›'], ms: 170, verb: 'learning when to think first' },
+  // translating: a word passing between two sides
+  'translator-skills': { frames: ['«· »', '«·›»', '« ·»', '«‹·»'], ms: 160, verb: 'teaching the translators' },
   skills: { frames: ['○ ○ ○', '● ○ ○', '● ● ○', '● ● ●'], ms: 160, verb: 'listing net skills' },
+  // the memory skill: a note being taken into the box where notes are kept
+  memory: { frames: ['▫ ▭', ' ▫▭', '  ▣', '  ▭'], ms: 180, verb: 'looking through its memory' },
+  'thinking-skill': { frames: ['○   ', '○ · ', '○ ··', '○ · '], ms: 190, verb: 'teaching when to think first' },
+  'translator-skills': { frames: ['a→□', 'a⇢□', 'b→□', 'b⇢□'], ms: 170, verb: 'teaching the translators' },
   'train-island': { frames: ['◜', '◝', '◞', '◟'], ms: 110, verb: 'training an island' },
   'research-skill': { frames: ['⌕  ', ' ⌕ ', '  ⌕', ' ⌕ '], ms: 170, verb: 'teaching when to look things up' },
+  'loop-neurons': { frames: ['yes··', '·no··', '··no·', '··yes'], ms: 130, verb: 'teaching the command neurons' },
+  loops: { frames: ['↻1 ·2', '·1 ↻2', '↺1 ·2', '·1 ↺2'], ms: 160, verb: 'going round the commands' },
   'feature-skills': { frames: ['◆─◇─◇', '◇─◆─◇', '◇─◇─◆', '◇─◆─◇'], ms: 130, verb: 'teaching the features' },
   'loop-skill': { frames: ['↻', '↺'], ms: 260, verb: 'teaching the loop skill' },
   meanings: { frames: ['◇', '◈', '◆', '◈'], ms: 160, verb: 'finding shared meanings' },
   'neuron-code': { frames: ['⟨ ⟩', '⟨/⟩', '⟨ ⟩', '⟨·⟩'], ms: 200, verb: 'writing neuron code' },
   'island-switch': { frames: ['◯', '◉'], ms: 220, verb: 'switching an island' },
   'skill-switch': { frames: ['○', '●'], ms: 220, verb: 'switching a skill' },
+  'ai-skills': { frames: ['○ ○', '● ○', '● ●', '○ ●'], ms: 200, verb: 'looking at every AI' },
+  memory: { frames: ['▫▫▫', '▪▫▫', '▪▪▫', '▪▪▪'], ms: 200, verb: 'remembering' },
+  'thinking-skill': { frames: ['◔', '◑', '◕', '●'], ms: 220, verb: 'teaching when to think first' },
+  'translator-skills': { frames: ['a→▢', 'a↔▢', 'a←▢'], ms: 200, verb: 'teaching the translators' },
+  'ai-connect': { frames: ['○  ●', '○─ ●', '○──●'], ms: 170, verb: 'connecting an AI to Kimi' },
   // the other Bun scripts
   'kimi-doc': { frames: ['✎   ', '✎·  ', '✎·· ', '✎···'], ms: 200, verb: 'Kimi is writing the document' },
   'zip-kimi': { frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'], ms: 90, verb: 'getting Kimi for the zip loop' },

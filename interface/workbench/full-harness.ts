@@ -5,7 +5,7 @@
  * the one that turns them on together:
  *
  *   NEUROCLAW_AGENT_TOOLS   the tool loop itself                   NEUROCLAW_HARNESS_MAX   every extra tool and safeguard
- *   NEUROCLAW_FULL_TOOLS    code lookup, skills, background agents NEUROCLAW_SANDBOX       a sealed place to run code
+ *   NEUROCLAW_FULL_TOOLS    skills, background agents              NEUROCLAW_SANDBOX       a sealed place to run code
  *   NEUROCLAW_SELF_LEARN    learning from how tasks go             NEUROCLAW_ROUND_REVIEW  the review after every round
  *
  * On the page /agent, with `/harness on`, or NEUROCLAW_HARNESS=full in the environment (which wins over the page).
@@ -24,7 +24,7 @@ import { workbenchRoot } from './paths.js';
 export const PARTS: Array<{ env: string; value: string; what: string }> = [
   { env: 'NEUROCLAW_AGENT_TOOLS', value: '1', what: 'Uses tools: files, commands, the web, memory, plugins' },
   { env: 'NEUROCLAW_HARNESS_MAX', value: 'on', what: 'Extra tools, a plan first, a check of the answer, a time limit' },
-  { env: 'NEUROCLAW_FULL_TOOLS', value: 'on', what: 'Code lookup, skill folders, agents that work in the background' },
+  { env: 'NEUROCLAW_FULL_TOOLS', value: 'on', what: 'Skill folders, and agents that work in the background' },
   { env: 'NEUROCLAW_SANDBOX', value: 'on', what: 'A sealed place to run code in' },
   { env: 'NEUROCLAW_SELF_LEARN', value: 'on', what: 'Learns from how tasks go, and keeps only what did better' },
   { env: 'NEUROCLAW_ROUND_REVIEW', value: 'on', what: 'Reviews every round: what each part did, and what to change' },
@@ -33,7 +33,7 @@ export const PARTS: Array<{ env: string; value: string; what: string }> = [
 const isOn = (v: string | undefined): boolean => /^(1|on|true|yes|full|max)$/i.test((v ?? '').trim());
 const isOff = (v: string | undefined): boolean => /^(0|off|false|no)$/i.test((v ?? '').trim());
 
-/** Code lookup, skill folders and background agents: with the rest of the extras unless set by itself. */
+/** Skill folders and background agents: with the rest of the extras unless set by itself. */
 export function fullToolsOn(env: NodeJS.ProcessEnv = process.env): boolean {
   const v = env.NEUROCLAW_FULL_TOOLS;
   return isOn(v) || (!isOff(v) && harnessMaxOn(env));

@@ -28,8 +28,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { netSkillsDir } from "./net-skills.js";
+import { aiSkillOn } from "../ai-skill-switch.js";
 
-export function loopSkillOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_LOOP_SKILL ?? ""); }
+export function loopSkillOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_LOOP_SKILL ?? "") && aiSkillOn("loop"); }
 export function loopSkillFile(modelDir: string): string { return path.join(netSkillsDir(modelDir), "loop", "loop.txt"); }
 
 /** Kimi's state, scaled to unit size per number, so one set of weights fits every layer of loudness. */

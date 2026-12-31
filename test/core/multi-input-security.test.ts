@@ -41,13 +41,9 @@ describe("MultiInputPlugin Security & Validation", () => {
       ).rejects.toThrow("Security Error: Text exceeds maximum length limit of 1000 characters.");
     });
 
-    test("allows valid text payload", async () => {
-      const res = (await plugin.onMessage({ type: "type", text: "Hello World!" })) as {
-        typed: number;
-        text: string;
-      };
-      expect(res.typed).toBe(12);
-      expect(res.text).toBe("Hello World!");
+    test("refuses to type when no independently routed virtual keyboard exists", async () => {
+      await expect(plugin.onMessage({ type: "type", text: "Hello World!" }))
+        .rejects.toThrow("No virtual keyboard selected");
     });
   });
 
@@ -80,22 +76,32 @@ describe("MultiInputPlugin Security & Validation", () => {
       ).rejects.toThrow("Security Error: Button must be 1, 2, or 3.");
     });
 
-    test("allows valid click and moveto coordinates", async () => {
-      const moveRes = (await plugin.onMessage({ type: "moveto", x: 500, y: 300 })) as {
-        moved: boolean;
-        x: number;
-        y: number;
-      };
-      expect(moveRes.moved).toBe(true);
-      expect(moveRes.x).toBe(500);
-      expect(moveRes.y).toBe(300);
+    test("validates coordinates but refuses input without an independent virtual mouse", async () => {
+      await expect(plugin.onMessage({ type: "moveto", x: 500, y: 300 }))
+        .rejects.toThrow("No virtual mouse selected");
+      await expect(plugin.onMessage({ type: "click", button: 1, x: 100, y: 200 }))
+        .rejects.toThrow("No virtual mouse selected");
+    });
+  });
 
-      const clickRes = (await plugin.onMessage({ type: "click", button: 1, x: 100, y: 200 })) as {
-        clicked: boolean;
-        button: number;
+  describe("independent device safety", () => {
+    test("does not float or reassign the user's physical input devices", async () => {
+      const result = await plugin.onMessage({ type: "isolate-input" }) as {
+        isolated: boolean; physicalDevicesChanged: boolean;
       };
-      expect(clickRes.clicked).toBe(true);
-      expect(clickRes.button).toBe(1);
+      expect(result.isolated).toBe(false);
+      expect(result.physicalDevicesChanged).toBe(false);
+    });
+
+    test("creates separately addressable mouse and keyboard records", async () => {
+      const mouse = await plugin.onMessage({ type: "create-mouse", name: "AI Pointer A" }) as { device: { id: string; type: string } };
+      const keyboard = await plugin.onMessage({ type: "create-keyboard", name: "AI Keyboard A" }) as { device: { id: string; type: string } };
+      expect(mouse.device.type).toBe("mouse");
+      expect(keyboard.device.type).toBe("keyboard");
+      expect(mouse.device.id).not.toBe(keyboard.device.id);
+      const listed = await plugin.onMessage({ type: "list-devices" }) as { devices: Array<{ id: string }> };
+      expect(listed.devices.map(device => device.id)).toContain(mouse.device.id);
+      expect(listed.devices.map(device => device.id)).toContain(keyboard.device.id);
     });
   });
 

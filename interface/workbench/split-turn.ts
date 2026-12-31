@@ -6,10 +6,13 @@
  * up; a coder or helper can also change files and run commands. Every call still goes through the workbench's own
  * permissions, approvals, hooks and checkpoints, exactly as a tool call in an ordinary reply. Agents cannot start more
  * agents or stop to question the person.
+ *
+ * The five team modes (core/team-modes.ts) come through the same door, with the same model, tools and undo.
  */
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { parallelAiOn } from '../../models && skills/core/open-model/open-brain.js';
 import { MAX_PARTS, ROLES, runParts, splitChat, splitMode, tidyParts, type Role, type SplitOptions, type SplitResult, type SplitWish, type SplitWorker, type Team } from '../../models && skills/core/split-chat.js';
+import { teamModeChat, teamModesOn } from '../../models && skills/core/team-modes.js';
 import { agentToolsOn, contextFor, openModelLoop, toolsFor, type HarnessDeps, type PluginAccess } from './agent-executor.js';
 import { guarded, type AgentTool } from './agent-tools.js';
 import { runToolLoop, type LoopModel } from './tool-loop.js';
@@ -52,7 +55,7 @@ export function toolWorker(model: LoopModel, wb: Workbench, plugins: PluginAcces
       runTool: ((r, fn) => wb.runTool({ ...r, agent: r.agent ?? agent.name }, fn)) as EngineCall['runTool'],
       subagents: async () => [],
     };
-    const tools = [...(await toolsFor(agent, wb, plugins)).filter(t => !NOT_FOR_AGENTS.has(t.name)), ...teamTools(part.name, team)];
+    const tools = [...(await toolsFor(agent, wb, plugins)).filter(t => !NOT_FOR_AGENTS.has(t.name)), ...(team.names.length > 1 ? teamTools(part.name, team) : [])];
     const r = await runToolLoop({
       plugin: `agents/${part.name.toLowerCase()}`, model, tools, ctx: contextFor(call, wb, wb.root, plugins),
       system: `${turns[0].content}\n\nWorkspace folder: ${wb.root}`, history: turns.slice(1, -1), prompt: turns[turns.length - 1].content,
@@ -78,13 +81,15 @@ function setup(deps: HarnessDeps): { model: LoopModel; work?: SplitWorker; concu
 
 /** The chat hook (llm.js openModelReply): the whole message split, or null to answer it the ordinary way. */
 export async function splitTurn(req: SplitRequest, deps: HarnessDeps): Promise<SplitResult | null> {
-  const s = splitMode() === 'off' ? null : setup(deps);
+  // A team mode has its own switch, already part of the wish on the way in; read again here so `off` holds everywhere.
+  const on = req.wish.mode ? teamModesOn() : splitMode() !== 'off';
+  const s = on ? setup(deps) : null;
   if (!s) return null;
   // One checkpoint for the reply, as an ordinary one has, so undo puts back what every agent changed.
   const opened = !!s.wb && !s.wb.checkpoints.open;
   if (opened) s.wb!.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
-    return await splitChat(req.wish, {
+    return await (req.wish.mode ? teamModeChat : splitChat)(req.wish, {
       prompt: req.prompt, system: req.system, history: req.history, model: s.model, work: s.work, concurrency: s.concurrency, maxTokens: req.maxTokens,
       ...(req.deadlineMs !== undefined ? { totalMs: req.deadlineMs } : {}),
     });

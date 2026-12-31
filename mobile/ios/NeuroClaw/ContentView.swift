@@ -18,7 +18,7 @@ struct ContentView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             let pending = brain.pending
-                            Text("NeuroClaw runs on this phone and syncs with your PC when it can reach it.")
+                            Text("This screen talks to the phone's smaller network and syncs with your PC when it can reach it.")
                                 .font(.footnote).foregroundStyle(.secondary)
                             if pending.turns + pending.photos > 0 {
                                 Text("Waiting to sync: \(pending.turns) turn(s), \(pending.photos) photo(s).")
@@ -61,7 +61,7 @@ struct ContentView: View {
             }
             .navigationTitle("NeuroClaw")
             .toolbar {
-                Menu("Web app") {
+                Menu("PC's pages") {
                     Button("Open") { webPath = "/"; showWeb = true }
                     Button("Settings") { webPath = "/settings"; showWeb = true }
                 }.disabled(brain.serverURL.isEmpty)

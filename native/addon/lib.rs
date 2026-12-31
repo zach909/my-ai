@@ -6,6 +6,7 @@
 //!
 //! Exports:
 //!   kind() -> "native-avx2" | "native-neon-dot" | "native"
+//!   setMeshThreads(n): the most threads hyperRows and the others may use
 //!   matmul(mem: Uint8Array, w, s, xq, xs, y, rows, cols, ntok, ystride)
 //!     the q8 matmul over `mem` (a view of the model's WebAssembly memory),
 //!     every pointer a byte offset into it, exactly as kernel.ts takes them.
@@ -13,6 +14,9 @@
 //!     the fused island half (native/fused.rs): gate and up rows i0..i1 dotted
 //!     with the input, silu(gate)*up, quantized to 8 bits into aq/as; offsets
 //!     into `mem` like matmul. i0, i1 multiples of 32 (a thread's slice).
+//!   addRows(mem, w, s, g: Float32Array, out: Float32Array, count)
+//!     the way back through the output layer (native/grad.rs); w and s offsets
+//!     into `mem` like matmul; g and out hold `count` sums one after the other.
 //!   hyperRows(...), numericUpdate(...), ojaLearn(...)
 //!     the two hot loops of HyperDimensionalEngine.settle() (native/hyper.rs);
 //!     arguments as in native-kernels.ts, every array checked for type and size.
@@ -23,6 +27,8 @@ mod q8;
 mod hyper;
 #[path = "../fused.rs"]
 mod fused;
+#[path = "../grad.rs"]
+mod grad;
 
 use std::ffi::{c_char, c_void};
 use std::ptr;
@@ -60,6 +66,14 @@ unsafe extern "C" fn js_kind(env: Env, _info: CallbackInfo) -> Value {
     let mut out = ptr::null_mut();
     napi_create_string_utf8(env, k.as_ptr() as *const c_char, k.len(), &mut out);
     out
+}
+
+unsafe extern "C" fn js_set_mesh_threads(env: Env, info: CallbackInfo) -> Value {
+    let mut a = Args::new(env, info, 1);
+    let n = a.size(0);
+    if let Some(e) = a.done() { return e; }
+    hyper::set_max_threads(n);
+    ptr::null_mut()
 }
 
 unsafe extern "C" fn js_matmul(env: Env, info: CallbackInfo) -> Value {
@@ -321,6 +335,32 @@ unsafe extern "C" fn js_swiglu_q8(env: Env, info: CallbackInfo) -> Value {
     ptr::null_mut()
 }
 
+unsafe extern "C" fn js_add_rows(env: Env, info: CallbackInfo) -> Value {
+    // (mem, w, s, g, out, count)
+    let mut a = Args::new(env, info, 6);
+    let mem: &mut [u8] = a.array(0, UINT8, 0);
+    let (w, s) = (a.size(1), a.size(2));
+    let g: &mut [f32] = a.array(3, FLOAT32, 0);
+    let out: &mut [f32] = a.array(4, FLOAT32, 0);
+    let count = a.size(5);
+    if let Some(e) = a.done() {
+        return e;
+    }
+    if count == 0 || g.len() % count != 0 || out.len() % count != 0 {
+        return throw(env, "addRows: g and out must each hold `count` rows of one length");
+    }
+    let (rows, cols) = (g.len() / count, out.len() / count);
+    let len = mem.len();
+    let fits = |off: usize, bytes: Option<usize>| bytes.and_then(|b| off.checked_add(b)).map_or(false, |end| end <= len);
+    let cells = rows.checked_mul(cols);
+    if cols % q8::GROUP != 0 || s % 4 != 0 || !fits(w, cells) || !fits(s, cells.map(|c| c / q8::GROUP * 4)) {
+        return throw(env, "addRows: a range falls outside the memory, is misaligned, or is not in groups of 32");
+    }
+    let b = mem.as_ptr();
+    grad::add_rows(b.add(w) as *const i8, b.add(s) as *const f32, g, out, count);
+    ptr::null_mut()
+}
+
 unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
     let mut f = ptr::null_mut();
     let mut n = name.as_bytes().to_vec();
@@ -333,8 +373,10 @@ unsafe fn export(env: Env, exports: Value, name: &str, cb: Callback) {
 #[no_mangle]
 pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Value {
     export(env, exports, "kind", js_kind);
+    export(env, exports, "setMeshThreads", js_set_mesh_threads);
     export(env, exports, "matmul", js_matmul);
     export(env, exports, "swigluQ8", js_swiglu_q8);
+    export(env, exports, "addRows", js_add_rows);
     export(env, exports, "hyperRows", js_hyper_rows);
     export(env, exports, "numericUpdate", js_numeric_update);
     export(env, exports, "ojaLearn", js_oja_learn);

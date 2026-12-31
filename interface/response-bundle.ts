@@ -101,7 +101,7 @@ export function pluginsFromDetails(details: unknown): PluginRecord[] {
   return [...byPlugin.values()];
 }
 
-const FOLDER_PATH = /^(?:prompting-skills|net-skills|neurons|effort|questions|memory|prompt|plugins\/last)(?:\/[A-Za-z0-9_@-][A-Za-z0-9._@-]{0,79}){1,3}$/;
+const FOLDER_PATH = /^(?:response\/commands\.txt|(?:prompting-skills|net-skills|neurons|effort|questions|memory|prompt|plugins\/last)(?:\/[A-Za-z0-9_@-][A-Za-z0-9._@-]{0,79}){1,3})$/;
 
 /** The turn's folders from its details (route-plugins/chat.ts keptFolders). A path outside the known folders is dropped. */
 export function foldersFromDetails(details: unknown): Array<{ path: string; text: string }> {
@@ -228,16 +228,19 @@ export function madeByText(details: unknown, plugins: PluginRecord[], hasGuess: 
   const by = isObj(details) && isObj(details.madeBy) ? details.madeBy : {};
   const model = typeof by.model === "string" && by.model ? ` (${clip(by.model.replace(/\s+/g, " "), 100)})` : "";
   const writer = by.writer === "open-model" ? `The open model${model} wrote it.`
+    : by.writer === "search" ? "The search database found it. No model wrote it for this message."
     : by.writer === "plugin" ? "A plugin wrote it. No model wrote any of it."
     : by.writer === "mesh" ? "OneBrain, the neural mesh, wrote it. The open model did not."
     : by.writer === "app" ? "The app did: it is a fixed sentence, because no model had an answer."
+    : by.writer === "database" ? "You did: it is an answer from your popup database. No model ran."
     : by.writer === "router" ? "The auto router answered, or passed on an answer from another computer."
     : "Not recorded for this reply.";
   const calls = plugins.reduce((n, p) => n + p.calls.length, 0);
   return [
     "# Who made this", "",
     `- **The reply (response/reply.md):** ${writer}`,
-    "- **The folders and every other file:** the app, the same way for every reply. No model opened or arranged them.",
+    "- **The folders and every other file:** the app, the same way for every reply, except where a line here says otherwise. No model opened or arranged them.",
+    ...(foldersFromDetails(details).some((f) => f.path === "response/commands.txt") ? ["- **response/commands.txt:** the model. It is the command code it wrote the reply in."] : []),
     `- **plugins/:** ${calls ? `the app's record of ${calls} call${calls === 1 ? "" : "s"} that really ran` : "empty, because no plugin or tool was recorded for this reply"}.`,
     `- **prediction/:** ${hasGuess ? "the guess at your next message" : "empty, because there was no guess"}.`,
     "- **prompts/:** the app's standard list, plus prompts about the plugins that ran and buttons from the reply.",
@@ -352,6 +355,24 @@ export function bundleEntries(input: BundleInput, now = new Date()): ZipEntry[] 
   };
   add("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
   return files;
+}
+
+export interface BundleView { files: Array<{ path: string; text: string }>; more: string[] }
+
+/**
+ * What the Zip button on a reply shows: every text file as it is in the download, and, in words, what is only in the
+ * download (the spoken copy and the hundreds of formats, which would bury the rest of the list).
+ */
+export function bundleView(input: BundleInput, now = new Date()): BundleView {
+  const files: BundleView["files"] = [], more: string[] = [];
+  let formats = 0;
+  for (const e of bundleEntries(input, now)) {
+    if (e.name.startsWith("response/formats/")) formats += e.name === "response/formats/index.json" ? 0 : 1;
+    else if (e.name === "response/reply.wav") more.push("response/reply.wav (the reply, spoken)");
+    else files.push({ path: e.name, text: e.data.toString("utf8") });
+  }
+  if (formats) more.push(`response/formats/ (the reply in ${formats} file formats)`);
+  return { files, more };
 }
 
 /** The zip. Throws if `response` is not a string. */

@@ -36,7 +36,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
+import { loadNativeAddon } from "./native-addon.js";
 import { MAX_LOADS, MatmulPool } from "./pool.js";
+import { islandRamMB, modelThreads } from "../hardware-flags.js";
 import { AttentionPool, attentionThreads, sharedFloats, toShared } from "./attention-pool.js";
 import { slotCacheFits, slotParts, slotSize } from "./island-loader.js";
 import { matrixShape, readMatrixInto, readVector } from "./text-weights.js";
@@ -45,6 +47,7 @@ import { RankTable, kimiLinearChatIds } from "./kimi-tokenizer.js";
 import type { ChatTurn } from "./chat-format.js";
 import { loadMeaningMap, meaningSpaceOn } from "./meanings.js";
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { pickGated } from "./command-io.js";
 import { PacedRun, SizePacer, islandsFloor } from "./pace.js";
 import { kimiNetOn, loadKimiNet, type KimiNet } from "./kimi-net.js";
 
@@ -246,7 +249,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    * file read and parse. Same numbers either way; only speed and memory use
    * change. Used when the disk has no room for the slot cache; size then: what
    * the machine has free at start less this model's own memory and 3 GB, at
-   * most 12 GB. NEUROCLAW_KIMI_RAM_MB sets a size (0 turns it off).
+   * most 12 GB. NEUROCLAW_KIMI_RAM_MB, or ram= in NEUROCLAW_HARDWARE, sets a size (0 turns it off).
    */
   private readonly ram = new Map<string, Uint8Array>();
   private ramLeft = 0;
@@ -316,11 +319,10 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     // Without room for those files the RAM tier gets what is free once this model's own memory (top: weights, slots and buffers, allocated just
     // below) is taken, less 3 GB for everything else. Counting free memory before that allocation gave the tier the
     // model's own 3-4 GB twice, and a 16 GB machine ran out of memory part way through the first replies.
-    const ramMB = process.env.NEUROCLAW_KIMI_RAM_MB !== undefined && process.env.NEUROCLAW_KIMI_RAM_MB !== "" ? Number(process.env.NEUROCLAW_KIMI_RAM_MB)
-      : slotCacheFits(dir, c.layers, c.experts, slotSize(c.expertFfn, c.dim)) ? 0 : Math.min(12288, Math.max(0, (freemem() - top - 3e9) / 2 ** 20));
+    const ramMB = islandRamMB() ?? (slotCacheFits(dir, c.layers, c.experts, slotSize(c.expertFfn, c.dim)) ? 0 : Math.min(12288, Math.max(0, (freemem() - top - 3e9) / 2 ** 20)));
     this.ramLeft = Number.isFinite(ramMB) ? Math.max(0, ramMB) * 2 ** 20 : 0;
 
-    const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
+    const threads = Math.max(1, Math.min(opts.threads ?? modelThreads() ?? Math.min(8, cpus().length || 1), 16));
     const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";
     this.kernel = createKernel(top, { forceJs: opts.forceJs, shared });
     this.kernelKind = this.kernel.kind;
@@ -403,25 +405,40 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
   get memoryBytes(): number { return this.kernel.memory.buffer.byteLength; }
 
   /** A conversation in Kimi Linear's turn format, ready for the reply. */
-  chatIds(turns: ChatTurn[]): number[] {
-    return kimiLinearChatIds(this.pieces, turns);
+  chatIds(turns: ChatTurn[], bytes = false): number[] {
+    return kimiLinearChatIds(this.pieces, turns, bytes);
   }
 
   /** How many pieces of conversation are held now (changes when anything else is read). */
   get heldPieces(): number { return this.cached.length; }
+  /** How many pieces of `prompt` would have to be read: all but the beginning that is held already. */
+  toRead(prompt: number[]): number {
+    const from = this.memory?.ids.length ?? 0;
+    let same = 0;
+    while (same < prompt.length && this.cached[from + same] === prompt[same]) same++;
+    return prompt.length - same;
+  }
 
   /**
-   * A short look ahead: what the person says next, read on from the conversation as it is held right after a reply, so
-   * it costs only its own few pieces. Null when there is no room. The conversation is put back as it was afterwards:
+   * A short look ahead: what the person says next, read on from the conversation as it is held right after a reply.
+   * Null when there is no room.
+   */
+  lookAhead(o: SampleOptions = {}): GenerateResult | null {
+    const mark = (m: string) => this.pieces.idOf(m);
+    return this.readOn([mark("<|im_end|>"), mark("<|im_user|>"), ...(o.gated?.only ? this.pieces.encodeBytes("user") : this.pieces.encode("user")), mark("<|im_middle|>")], o);
+  }
+
+  /**
+   * Reads `next` on from the conversation as it is held and writes what follows, so it costs only its own few pieces.
+   * Null when nothing is held or there is no room. The conversation is put back as it was afterwards:
    * KDA layers keep one running state, and without this the next message would find a state that has heard more than
    * was said, and the whole chat would be read again. (MLA layers keep a row per piece; rows past the end are not used.)
    */
-  lookAhead(o: SampleOptions = {}): GenerateResult | null {
-    const mark = (m: string) => this.pieces.idOf(m), cached = this.cached.slice();
-    const next = [...cached.slice(this.memory?.ids.length ?? 0), mark("<|im_end|>"), mark("<|im_user|>"), ...this.pieces.encode("user"), mark("<|im_middle|>")];
-    if (!cached.length || next.some((id) => id < 0) || cached.length + 8 + (o.maxTokens ?? 512) > this.maxContext) return null;
+  readOn(next: number[], o: SampleOptions = {}): GenerateResult | null {
+    const cached = this.cached.slice();
+    if (!cached.length || next.some((id) => id < 0) || cached.length + next.length + 4 + (o.maxTokens ?? 512) > this.maxContext) return null;
     const kda = this.layers.map((L) => (L.attn.kind === "kda" ? { state: L.attn.state.slice(), convHist: L.attn.convHist.slice() } : null));
-    try { return this.generate(next, o); }
+    try { return this.generate([...cached.slice(this.memory?.ids.length ?? 0), ...next], o); }
     finally {
       this.cached = cached;
       this.layers.forEach((L, i) => { if (L.attn.kind === "kda") { L.attn.state.set(kda[i]!.state); L.attn.convHist.set(kda[i]!.convHist); } });
@@ -753,7 +770,9 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const atOnce = Math.max(1, Math.min(MAX_LOADS, this.slots.length >> 1));
     let ready: Slot[] = [];
     for (let i = 0; i < todo.length; i++) {
-      if (i % atOnce === 0) { this.checkStop(); ready = this.islandsReady(l, todo.slice(i, i + atOnce).map(([e]) => e)); }
+      // asked before every island (a time limit may end the reply while it reads a long message): at most one island late
+      this.checkStop();
+      if (i % atOnce === 0) ready = this.islandsReady(l, todo.slice(i, i + atOnce).map(([e]) => e));
       const isl = ready[i % atOnce], who = todo[i][1];
       const res = this.swiglu(isl.gateUp, isl.down, who.map(([t]) => normed[t]));
       who.forEach(([t, w], i) => { const o = out[t], r = res[i]; for (let j = 0; j < c.dim; j++) o[j] += w * r[j]; });
@@ -947,7 +966,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     if ((same < this.cached.length && !rowsOnly) || same < base.length) { this.restoreMemory(); same = base.length; }
     // The kept state after the instructions is used only when it reaches further than what already matches.
     const open = this.openingLength(ids);
-    if (open > same && this.restoreOpening(ids.slice(0, open))) same = open;
+    if (open > same && (this.restoreOpening(ids.slice(0, open), null) || (this.islandsNow !== null && this.restoreOpening(ids.slice(0, open), this.islandsNow)))) same = open;
     this.cached = ids.slice(0, same);
     let logits: Float32Array | null = null;
     for (let i = same; i < ids.length;) {
@@ -957,7 +976,7 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
       logits = this.forward(chunk, i, end >= ids.length);
       this.cached.push(...chunk);
       i = end;
-      if (i === open) this.saveOpening(ids.slice(0, open));
+      if (i === open) this.saveOpening(ids.slice(0, open), this.islandsNow);
     }
     return { logits: logits!, reused: same - base.length };
   }
@@ -977,11 +996,15 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     return words > 0 && words < ids.length ? words : end + 1;
   }
 
-  /** What the state after an opening depends on besides its pieces: a kept state made under other settings is never used. */
-  private openingKey(ids: number[]): string {
+  /**
+   * What the state after an opening depends on besides its pieces: a kept state made under other settings is never
+   * used. `islands`: the islands a time limit left on when it was read (pace.ts), null for the whole AI. A reply
+   * starts from the whole AI's reading when there is one (also a shrunk reply), else from one read at its own size.
+   */
+  private openingKey(ids: number[], islands: number | null = null): string {
     const skills = this.netSkills.filter((s) => s.enabled && s.side === "in").map((s) => JSON.stringify((s as { info?: unknown }).info ?? "in"));
     const h = createHash("sha256");
-    h.update(JSON.stringify([this.config.name, this.config.layers, this.config.dim, [...this.islandsOff].sort(), skills, this.net?.lines ?? "fixed", this.meaningMap ? "meanings" : "", this.islandsNow, ids]));
+    h.update(JSON.stringify([this.config.name, this.config.layers, this.config.dim, [...this.islandsOff].sort(), skills, this.net?.lines ?? "fixed", this.meaningMap ? "meanings" : "", ...(islands === null ? [] : [islands]), ids]));
     return h.digest("hex").slice(0, 32);
   }
 
@@ -1001,8 +1024,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
    * its own few pieces and not the whole instructions again, also after a restart. The numbers are the exact ones
    * reading them again would give. The newest OPENINGS_KEPT stay.
    */
-  private saveOpening(ids: number[]): void {
-    const dir = path.join(this.dir, "openings"), file = path.join(dir, `${this.openingKey(ids)}.bin`), tmp = `${file}.${process.pid}.tmp`;
+  private saveOpening(ids: number[], islands: number | null = null): void {
+    const dir = path.join(this.dir, "openings"), file = path.join(dir, `${this.openingKey(ids, islands)}.bin`), tmp = `${file}.${process.pid}.tmp`;
     try {
       const parts = this.openingParts(ids.length).map((p) => Buffer.from(p.buffer, p.byteOffset, p.byteLength));
       mkdirSync(dir, { recursive: true });
@@ -1015,8 +1038,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
-  private restoreOpening(ids: number[]): boolean {
-    const file = path.join(this.dir, "openings", `${this.openingKey(ids)}.bin`);
+  private restoreOpening(ids: number[], islands: number | null = null): boolean {
+    const file = path.join(this.dir, "openings", `${this.openingKey(ids, islands)}.bin`);
     try {
       if (!existsSync(file)) return false;
       const b = readFileSync(file), parts = this.openingParts(ids.length);
@@ -1211,36 +1234,75 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
+  /**
+   * The state after reading a whole chat prompt, as the skills that decide something about it see it. The pieces stay
+   * read: writing the reply to the same prompt carries on from them. Null when `shouldStop` ended it.
+   */
+  stateAfter(prompt: number[], shouldStop?: () => boolean): Float32Array | null {
+    const outer = this.stopAsked;
+    this.stopAsked = shouldStop ?? outer;
+    try {
+      this.prefill(prompt);
+      return this.lastHidden!.slice();
+    } catch (err) {
+      if (!(err instanceof ReplyStopped)) throw err;
+      this.resetCache();
+      return null;
+    } finally { this.stopAsked = outer; }
+  }
+
   /** Loss of `target` after final state `h`, and its gradient with respect to h (net skills train through this). */
   headLoss(h: Float32Array, target: number, wantGrad = true): { loss: number; dh: Float32Array | null } {
-    const c = this.config, dim = c.dim, F = this.F, I8 = this.I8, y0 = this.y / 4;
+    return this.headLosses([h], [target], wantGrad)[0];
+  }
+
+  /** headLosses' working space, kept between calls: five megabytes a call would otherwise pile up faster than they are cleared. */
+  private wordErrors: Float32Array | null = null;
+
+  /** headLoss for many states: the same numbers, much quicker, because the word scores' matrix is read once for several of them. */
+  headLosses(hs: Float32Array[], targets: number[], wantGrad = true): Array<{ loss: number; dh: Float32Array | null }> {
+    if (hs.length > MAX_BATCH) return [...this.headLosses(hs.slice(0, MAX_BATCH), targets, wantGrad), ...this.headLosses(hs.slice(MAX_BATCH), targets.slice(MAX_BATCH), wantGrad)];
+    const c = this.config, dim = c.dim, n = hs.length, ng = dim / GROUP;
     const normed = new Float32Array(dim);
-    this.rmsnorm(normed, h, this.outNorm);
-    this.quantizeRow(normed, 0, dim);
-    this.mm(this.output, 1);
-    const V = this.output.rows;
-    let max = -Infinity;
-    for (let i = 0; i < V; i++) if (F[y0 + i] > max) max = F[y0 + i];
-    let sum = 0;
-    for (let i = 0; i < V; i++) sum += Math.exp(F[y0 + i] - max);
-    const loss = -(F[y0 + target] - max - Math.log(sum));
-    if (!wantGrad) return { loss, dh: null };
-    const dn = new Float32Array(dim), ng = dim / GROUP;
-    for (let i = 0; i < V; i++) {
-      let g = Math.exp(F[y0 + i] - max) / sum;
-      if (i === target) g -= 1;
-      if (Math.abs(g) < 1e-6) continue;
-      const w = this.output.w + i * dim, sOff = (this.output.s / 4) + i * ng;
-      for (let k = 0; k < dim; k++) dn[k] += g * I8[w + k] * F[sOff + ((k / GROUP) | 0)];
+    hs.forEach((h, t) => { this.rmsnorm(normed, h, this.outNorm); this.quantizeRow(normed, t, dim); });
+    this.mm(this.output, n);
+    const F = this.F, I8 = this.I8, V = this.output.rows;
+    const losses: number[] = [], g = wantGrad ? (this.wordErrors ??= new Float32Array(MAX_BATCH * V)).subarray(0, n * V) : new Float32Array(0), dns = new Float32Array(wantGrad ? n * dim : 0);
+    for (let t = 0; t < n; t++) {
+      const y0 = this.y / 4 + t * V;
+      let max = -Infinity;
+      for (let i = 0; i < V; i++) if (F[y0 + i] > max) max = F[y0 + i];
+      let sum = 0;
+      for (let i = 0; i < V; i++) sum += Math.exp(F[y0 + i] - max);
+      losses.push(-(F[y0 + targets[t]] - max - Math.log(sum)));
+      if (!wantGrad) continue;
+      for (let i = 0; i < V; i++) g[t * V + i] = Math.exp(F[y0 + i] - max) / sum;
+      g[t * V + targets[t]] -= 1;
     }
-    let ss = 0;
-    for (let k = 0; k < dim; k++) ss += h[k] * h[k];
-    const r = 1 / Math.sqrt(ss / dim + c.eps);
-    let dot = 0;
-    for (let k = 0; k < dim; k++) dot += dn[k] * this.outNorm[k] * h[k];
-    const dh = new Float32Array(dim), k3 = (r * r * r * dot) / dim;
-    for (let k = 0; k < dim; k++) dh[k] = r * this.outNorm[k] * dn[k] - h[k] * k3;
-    return { loss, dh };
+    if (!wantGrad) return losses.map((loss) => ({ loss, dh: null }));
+    // In Rust where it can run, about ten times as fast: teaching a skill spends most of its time here.
+    const addRows = loadNativeAddon()?.addRows;
+    if (addRows) addRows(new Uint8Array(I8.buffer), this.output.w, this.output.s, g, dns, n);
+    else for (let t = 0; t < n; t++) for (let i = 0; i < V; i++) {
+      const gi = g[t * V + i];
+      if (Math.abs(gi) < 1e-6) continue;
+      const w = this.output.w + i * dim, sOff = (this.output.s / 4) + i * ng;
+      for (let q = 0, k = 0; q < ng; q++) {
+        const gs = gi * F[sOff + q];
+        for (const end = k + GROUP; k < end; k++) dns[t * dim + k] += gs * I8[w + k];
+      }
+    }
+    return hs.map((h, t) => {
+      const dn = dns.subarray(t * dim, (t + 1) * dim);
+      let ss = 0;
+      for (let k = 0; k < dim; k++) ss += h[k] * h[k];
+      const r = 1 / Math.sqrt(ss / dim + c.eps);
+      let dot = 0;
+      for (let k = 0; k < dim; k++) dot += dn[k] * this.outNorm[k] * h[k];
+      const dh = new Float32Array(dim), k3 = (r * r * r * dot) / dim;
+      for (let k = 0; k < dim; k++) dh[k] = r * this.outNorm[k] * dn[k] - h[k] * k3;
+      return { loss: losses[t], dh };
+    });
   }
 
   /** Average negative log-likelihood (nats per piece) of `text`. */
@@ -1313,6 +1375,9 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     try { return fn(); } finally { swap(); }
   }
 
+  /** Do some reading of something else, and have the chat that is held back afterwards, exactly as it was. */
+  aside<T>(fn: () => T): T { return this.withSequence(this.newSequence(), fn); }
+
   prefillSequence(seq: KimiSequence, prompt: number[]): { logits: Float32Array; reused: number } {
     return this.withSequence(seq, () => this.prefill(prompt));
   }
@@ -1353,7 +1418,8 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     const eos = new Set(this.config.eosIds);
     for (let step = 0; step < maxTokens; step++) {
       if (o.shouldStop?.()) { stoppedBy = "stopped"; break; }
-      const next = this.chooseNext(logits, out, rng, o);
+      const pick = (p: SampleOptions) => this.chooseNext(logits, out, rng, p);
+      const next = o.gated ? pickGated(o.gated, logits, o, eos, (id) => this.pieces.decodeBytes([id]), (id) => this.pieces.isMarker(id), pick) : pick(o);
       if (eos.has(next)) { stoppedBy = "end"; break; }
       out.push(next);
       if (o.onText) {

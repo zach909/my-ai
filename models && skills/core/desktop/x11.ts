@@ -103,8 +103,8 @@ export function parseXauthority(buf: Buffer): AuthEntry[] {
   return out;
 }
 
-function findAuth(addr: DisplayAddress): { name: string; data: Buffer } | null {
-  const file = process.env.XAUTHORITY || `${os.homedir()}/.Xauthority`;
+function findAuth(addr: DisplayAddress, authFile?: string): { name: string; data: Buffer } | null {
+  const file = authFile || process.env.XAUTHORITY || `${os.homedir()}/.Xauthority`;
   let entries: AuthEntry[];
   try {
     entries = parseXauthority(fs.readFileSync(file));
@@ -189,6 +189,7 @@ export class X11 {
   private setupDone = false;
   private atomCache = new Map<string, number>();
   private xtest: number | null | undefined;
+  private xinput: number | null | undefined;
   setup!: X11Setup;
   /** Called with each raw 32-byte event, for windows this connection created. */
   onEvent: ((event: Buffer) => void) | null = null;
@@ -204,7 +205,7 @@ export class X11 {
   }
 
   /** Connect to `display` (default $DISPLAY), authenticate and read the server's setup. */
-  static async connect(display: string | undefined = process.env.DISPLAY): Promise<X11> {
+  static async connect(display: string | undefined = process.env.DISPLAY, authFile?: string): Promise<X11> {
     if (!display) throw new X11Unreachable("DISPLAY is not set.");
     const addr = parseDisplay(display);
     let sock: net.Socket;
@@ -218,7 +219,7 @@ export class X11 {
       x.setupResolve = resolve;
       x.setupReject = reject;
     });
-    const auth = findAuth(addr);
+    const auth = findAuth(addr, authFile);
     const name = Buffer.from(auth?.name ?? "", "latin1");
     const data = auth?.data ?? Buffer.alloc(0);
     const hello = Buffer.alloc(12 + name.length + PAD(name.length) + data.length + PAD(data.length));
@@ -243,8 +244,8 @@ export class X11 {
   }
 
   /** Run `fn` against a fresh connection and always close it. */
-  static async with<T>(fn: (x: X11) => Promise<T>, display?: string): Promise<T> {
-    const x = await X11.connect(display);
+  static async with<T>(fn: (x: X11) => Promise<T>, display?: string, authFile?: string): Promise<T> {
+    const x = await X11.connect(display, authFile);
     try {
       return await fn(x);
     } finally {
@@ -561,6 +562,27 @@ export class X11 {
     return p.format === 32 && p.value.length >= 4 ? p.value.readUInt32LE(0) || null : null;
   }
 
+  /** The program and title of the window in use, or null when the window manager names none. */
+  async activeWindowNames(): Promise<{ app: string; title: string } | null> {
+    const id = await this.activeWindow();
+    if (id === null) return null;
+    const [w, cls] = await Promise.all([this.describeWindow(id), this.getText(id, "WM_CLASS")]);
+    return { app: (cls ?? "").split("\0").filter(Boolean).pop() ?? "", title: w.title };
+  }
+
+  /** Milliseconds since the last key or mouse movement (the MIT-SCREEN-SAVER extension), or null without it. */
+  async idleMs(): Promise<number | null> {
+    const name = Buffer.from("MIT-SCREEN-SAVER", "latin1");
+    const body = Buffer.alloc(4 + name.length + PAD(name.length));
+    body.writeUInt16LE(name.length, 0);
+    name.copy(body, 4);
+    const has = await this.request(this.frame(98, 0, body)); // QueryExtension
+    if (!has[8]) return null;
+    const drawable = Buffer.alloc(4);
+    drawable.writeUInt32LE(this.root, 0);
+    return (await this.request(this.frame(has[9], 1, drawable))).readUInt32LE(16); // QueryInfo: ms since user input
+  }
+
   async inputFocus(): Promise<number> {
     const r = await this.request(this.frame(43, 0, Buffer.alloc(0)));
     return r.readUInt32LE(8);
@@ -755,6 +777,12 @@ export class X11 {
 
   /** The whole screen, or a rectangle of it, as PNG bytes. */
   async screenshot(region?: { x: number; y: number; width: number; height: number }): Promise<Buffer> {
+    const p = await this.pixels(region);
+    return encodePng(p.width, p.height, p.rgb);
+  }
+
+  /** The same as tightly-packed RGB, for a caller that compares pictures before it makes a file of one. */
+  async pixels(region?: { x: number; y: number; width: number; height: number }): Promise<{ width: number; height: number; rgb: Buffer }> {
     const { root } = this.setup;
     // Clamp to the screen: GetImage rejects a rectangle that is not wholly on it.
     const x0 = Math.max(0, Math.floor(region?.x ?? 0));
@@ -775,7 +803,7 @@ export class X11 {
     const fmt = this.setup.formats.find(f => f.depth === depth);
     if (!visual || !fmt) throw new X11Error(`The screen uses a pixel format this client cannot read (depth ${depth}).`);
     const rgb = convertPixels(reply.subarray(32), width, height, fmt.bitsPerPixel, fmt.scanlinePad, this.setup.imageByteOrder, visual);
-    return encodePng(width, height, rgb);
+    return { width, height, rgb };
   }
 
   // ── input ───────────────────────────────────────────────────────────────
@@ -818,10 +846,139 @@ export class X11 {
     this.send(this.frame(major, 2, body)); // minor opcode 2 = FakeInput
   }
 
+  // ── more than one mouse (the X Input Extension, version 2) ──────────────
+  //
+  // An X display can have several mice at once, each with its own cursor and its own keyboard: "master" devices. XTEST's
+  // plain motion, button and key events do NOT take a device number: the server ignores that field for them and moves
+  // the connection's "client pointer", which is the person's own mouse unless the connection says otherwise. So input for
+  // a second mouse goes: tell the server which master this connection drives (XISetClientPointer), read it back, and only
+  // then send the event. Checked against a real server in test/core/x11-second-mouse.test.ts.
+
+  private async xinputOpcode(): Promise<number> {
+    if (this.xinput === undefined) {
+      const name = Buffer.from("XInputExtension", "latin1");
+      const body = Buffer.alloc(4 + name.length + PAD(name.length));
+      body.writeUInt16LE(name.length, 0);
+      name.copy(body, 4);
+      const r = await this.request(this.frame(98, 0, body));
+      this.xinput = r[8] ? r[9] : null;
+      if (this.xinput !== null) {
+        const v = Buffer.alloc(4);
+        v.writeUInt16LE(2, 0);
+        v.writeUInt16LE(2, 2);
+        const reply = await this.request(this.frame(this.xinput, 47, v)); // XIQueryVersion
+        if (reply.readUInt16LE(8) < 2) this.xinput = null;
+      }
+    }
+    if (this.xinput === null) throw new X11Error("This display does not offer more than one mouse (no X Input Extension 2).");
+    return this.xinput;
+  }
+
+  /** Every mouse and keyboard of the display. `use` 1 and 2 are master pointers and keyboards; `attachment` is the other half of the pair. */
+  async inputDevices(): Promise<Array<{ id: number; use: number; attachment: number; name: string }>> {
+    const r = await this.request(this.frame(await this.xinputOpcode(), 48, Buffer.alloc(4))); // XIQueryDevice, all devices
+    const out: Array<{ id: number; use: number; attachment: number; name: string }> = [];
+    let off = 32;
+    for (let i = r.readUInt16LE(8); i > 0; i--) {
+      const classes = r.readUInt16LE(off + 6), nameLen = r.readUInt16LE(off + 8);
+      out.push({ id: r.readUInt16LE(off), use: r.readUInt16LE(off + 2), attachment: r.readUInt16LE(off + 4), name: r.toString("utf8", off + 12, off + 12 + nameLen) });
+      off += 12 + nameLen + PAD(nameLen);
+      for (let c = 0; c < classes; c++) off += r.readUInt16LE(off + 2) * 4;
+    }
+    return out;
+  }
+
+  /** Add a mouse with a keyboard of its own to this display (what `xinput create-master` does). It stays after this connection closes: removeMaster() takes it away. */
+  async addMaster(name: string): Promise<{ pointer: number; keyboard: number }> {
+    const label = Buffer.from(name, "utf8");
+    if (!label.length || label.length > 80 || (await this.inputDevices()).some(d => d.name === `${name} pointer`)) throw new X11Error(`"${name}" cannot be the name of a new mouse.`);
+    const size = label.length + PAD(label.length);
+    const body = Buffer.alloc(12 + size);
+    body[0] = 1; // one change
+    body.writeUInt16LE(1, 4); // AddMaster
+    body.writeUInt16LE((8 + size) / 4, 6);
+    body.writeUInt16LE(label.length, 8);
+    body[10] = 1; // also seen by programs that know one mouse only
+    body[11] = 1; // enabled
+    label.copy(body, 12);
+    this.send(this.frame(await this.xinputOpcode(), 43, body)); // XIChangeHierarchy
+    await this.sync();
+    const devices = await this.inputDevices();
+    const pointer = devices.find(d => d.name === `${name} pointer`), keyboard = devices.find(d => d.name === `${name} keyboard`);
+    if (!pointer || !keyboard) throw new X11Error("The display did not make a second mouse.");
+    return { pointer: pointer.id, keyboard: keyboard.id };
+  }
+
+  /** Take away a mouse addMaster() made. The person's own pair is refused. */
+  async removeMaster(pointerId: number): Promise<void> {
+    const masters = (await this.inputDevices()).filter(d => d.use === 1).map(d => d.id);
+    if (!masters.includes(pointerId)) return;
+    if (pointerId === Math.min(...masters)) throw new X11Error("That is the person's own mouse. It was left alone.");
+    const body = Buffer.alloc(16);
+    body[0] = 1;
+    body.writeUInt16LE(2, 4); // RemoveMaster
+    body.writeUInt16LE(3, 6);
+    body.writeUInt16LE(pointerId, 8);
+    body[10] = 2; // anything attached to it floats
+    this.send(this.frame(await this.xinputOpcode(), 43, body));
+    await this.sync();
+  }
+
+  /** The child of the root that holds this window: the window itself, or the frame its window manager put around it. */
+  async frameOf(window: number): Promise<number> {
+    let at = window;
+    for (let i = 0; i < 20; i++) {
+      const body = Buffer.alloc(4);
+      body.writeUInt32LE(at, 0);
+      const parent = (await this.request(this.frame(15, 0, body))).readUInt32LE(12); // QueryTree
+      if (parent === this.root || parent === 0) return at;
+      at = parent;
+    }
+    return at;
+  }
+
+  /** Where one mouse's cursor is, and the top-level window under it. */
+  async pointerOf(pointerId: number): Promise<{ x: number; y: number; window: number }> {
+    const body = Buffer.alloc(8);
+    body.writeUInt32LE(this.root, 0);
+    body.writeUInt16LE(pointerId, 4);
+    const r = await this.request(this.frame(await this.xinputOpcode(), 40, body)); // XIQueryPointer
+    return { x: Math.round(r.readInt32LE(16) / 65536), y: Math.round(r.readInt32LE(20) / 65536), window: r.readUInt32LE(12) };
+  }
+
+  /**
+   * Drive this master device (a pointer, or a keyboard: its paired pointer is found) from now on, on this connection only.
+   * Refuses the display's own first pair, which is the person's mouse and keyboard.
+   */
+  private async driveMaster(deviceId: number): Promise<{ pointer: number; keyboard: number }> {
+    const devices = await this.inputDevices();
+    const masters = devices.filter(d => d.use === 1 || d.use === 2);
+    const device = masters.find(d => d.id === deviceId);
+    if (!device) throw new X11Error(`Device ${deviceId} is not a mouse or keyboard of its own on this display.`);
+    const pointer = device.use === 1 ? device.id : device.attachment;
+    const keyboard = device.use === 1 ? device.attachment : device.id;
+    const persons = Math.min(...masters.filter(d => d.use === 1).map(d => d.id));
+    if (pointer === persons) throw new X11Error("That is the person's own mouse and keyboard, not the AI's. Nothing was sent.");
+    const major = await this.xinputOpcode();
+    const body = Buffer.alloc(8);
+    body.writeUInt16LE(pointer, 4); // window None: this connection
+    this.send(this.frame(major, 44, body)); // XISetClientPointer
+    await this.sync();
+    const now = await this.request(this.frame(major, 45, Buffer.alloc(4))); // XIGetClientPointer
+    if (now.readUInt16LE(10) !== pointer) throw new X11Error("The display did not hand over the AI's own mouse. Nothing was sent.");
+    return { pointer, keyboard };
+  }
+
   /** Move the pointer to absolute screen coordinates. */
   async movePointer(screenX: number, screenY: number): Promise<void> {
     await this.fakeInput(6, 0, Math.round(screenX), Math.round(screenY));
     await this.sync();
+  }
+
+  /** Move one mouse of several, and no other. */
+  async movePointerOnDevice(screenX: number, screenY: number, deviceId: number): Promise<void> {
+    await this.driveMaster(deviceId);
+    await this.movePointer(screenX, screenY);
   }
 
   /** Move the pointer to absolute screen coordinates and press/release a button. */
@@ -831,6 +988,83 @@ export class X11 {
     await this.fakeInput(4, button);
     await this.fakeInput(5, button);
     await this.sync();
+  }
+
+  /** Click with one mouse of several, and no other. */
+  async clickAtOnDevice(screenX: number, screenY: number, button: number, deviceId: number): Promise<void> {
+    await this.driveMaster(deviceId);
+    await this.clickAt(screenX, screenY, button);
+  }
+
+  /** Press or release a button of one mouse of several. */
+  async buttonOnDevice(button: number, pressed: boolean, deviceId: number): Promise<void> {
+    if (!Number.isInteger(button) || button < 1 || button > 9) throw new X11Error(`"${button}" is not a mouse button.`);
+    await this.driveMaster(deviceId);
+    await this.button(button, pressed);
+  }
+
+  /** Press or release a button where the pointer is. */
+  async button(button: number, pressed: boolean): Promise<void> {
+    if (!Number.isInteger(button) || button < 1 || button > 9) throw new X11Error(`"${button}" is not a mouse button.`);
+    await this.fakeInput(pressed ? 4 : 5, button);
+    await this.sync();
+  }
+
+  /** The window one keyboard of several types into; 0 when it has none. */
+  async keyboardFocus(keyboardId: number): Promise<number> {
+    const body = Buffer.alloc(4);
+    body.writeUInt16LE(keyboardId, 0);
+    const window = (await this.request(this.frame(await this.xinputOpcode(), 50, body))).readUInt32LE(8); // XIGetFocus
+    return window > 3 ? window : 0; // 1 to 3 are "wherever the mouse is" and the like, not windows
+  }
+
+  /** Point one keyboard of several at a window. */
+  async setKeyboardFocus(window: number, keyboardId: number): Promise<void> {
+    const body = Buffer.alloc(12);
+    body.writeUInt32LE(window, 0);
+    body.writeUInt16LE(keyboardId, 8);
+    this.send(this.frame(await this.xinputOpcode(), 49, body)); // XISetFocus
+    await this.sync();
+  }
+
+  /** A second keyboard starts with no window to type into: give it the one under its own mouse. The person's focus stays. */
+  private async aimKeyboard(deviceId: number): Promise<void> {
+    const { pointer, keyboard } = await this.driveMaster(deviceId);
+    const under = (await this.pointerOf(pointer)).window;
+    if (!under) throw new X11Error("The AI's mouse is not over a window, so there is nowhere for it to type.");
+    await this.setKeyboardFocus(under, keyboard);
+    await this.sync();
+  }
+
+  /** Press a key, or several held together, by name: "Return", "ctrl+s", "alt+F4". */
+  async pressKeys(combo: string, deviceId = 0): Promise<void> {
+    if (deviceId !== 0) await this.aimKeyboard(deviceId);
+    const { syms } = await this.keyboardMapping();
+    const codes = parseKeys(combo).map(sym => {
+      const i = [0, 1].map(col => syms.findIndex(row => row[col] === sym)).find(n => n >= 0);
+      if (i === undefined) throw new X11Error(`This keyboard has no key for "${combo}".`);
+      return this.setup.minKeycode + i;
+    });
+    for (const code of codes) await this.fakeInput(2, code);
+    for (const code of [...codes].reverse()) await this.fakeInput(3, code);
+    await this.sync();
+  }
+
+  /** The windows on screen that a program opened as windows of their own (not menus or tips), bottom to top. */
+  async topLevels(): Promise<Array<{ id: number; dialog: boolean }>> {
+    const out: Array<{ id: number; dialog: boolean }> = [];
+    for (const id of await this.queryTree(this.root)) {
+      try {
+        const body = Buffer.alloc(4);
+        body.writeUInt32LE(id, 0);
+        const a = await this.request(this.frame(3, 0, body)); // GetWindowAttributes
+        if (a[26] !== 2 || a[27]) continue; // not viewable, or override-redirect (a menu, a tip)
+        out.push({ id, dialog: (await this.getProperty(id, "WM_TRANSIENT_FOR")).value.length >= 4 });
+      } catch (e) {
+        if (!(e instanceof X11Error) || e instanceof X11Unreachable) throw e; // it closed while we looked
+      }
+    }
+    return out;
   }
 
   async keyboardMapping(): Promise<{ perKeycode: number; syms: number[][] }> {
@@ -867,7 +1101,8 @@ export class X11 {
    * for -- most non-Latin text, emoji -- is typed by temporarily binding an
    * unused keycode to it, then putting that keycode back.
    */
-  async typeText(text: string, delayMs = 12): Promise<void> {
+  async typeText(text: string, delayMs = 12, deviceId = 0): Promise<void> {
+    if (deviceId !== 0) await this.aimKeyboard(deviceId);
     const { perKeycode, syms } = await this.keyboardMapping();
     const first = this.setup.minKeycode;
     const find = (sym: number, column: number) => {
@@ -924,6 +1159,27 @@ export function keysymFor(ch: string): number | null {
   if (cp < 0x20 || cp === 0x7f) return null;
   if (cp <= 0xff) return cp; // Latin-1 keysyms equal their code point
   return 0x01000000 + cp; // Unicode keysym
+}
+
+const KEY_NAMES: Record<string, number> = {
+  ctrl: 0xffe3, control: 0xffe3, shift: 0xffe1, alt: 0xffe9, super: 0xffeb, meta: 0xffeb,
+  enter: 0xff0d, return: 0xff0d, tab: 0xff09, escape: 0xff1b, esc: 0xff1b, backspace: 0xff08, delete: 0xffff, insert: 0xff63,
+  space: 0x20, left: 0xff51, up: 0xff52, right: 0xff53, down: 0xff54, home: 0xff50, end: 0xff57, pageup: 0xff55, pagedown: 0xff56,
+};
+
+/** "ctrl+shift+t" as keysyms, in the order they are held down. */
+export function parseKeys(combo: string): number[] {
+  const parts = combo.trim() === "+" ? ["+"] : combo.trim().split("+").map(p => p.trim());
+  if (parts.length > 5) throw new X11Error("At most five keys at once.");
+  return parts.map(p => {
+    const named = KEY_NAMES[p.toLowerCase()];
+    if (named) return named;
+    const f = /^f([1-9]|1[0-2])$/i.exec(p);
+    if (f) return 0xffbd + Number(f[1]);
+    const sym = [...p].length === 1 ? keysymFor(parts.length > 1 ? p.toLowerCase() : p) : null;
+    if (sym === null) throw new X11Error(`"${p}" is not a key name.`);
+    return sym;
+  });
 }
 
 function channel(mask: number): { shift: number; bits: number } {

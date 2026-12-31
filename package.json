@@ -10,6 +10,7 @@
     "chat": "node scripts/build-backend.mjs && node dist/interface/main.js chat",
     "workbench": "node scripts/build-backend.mjs && node dist/interface/main.js tui",
     "dev": "node scripts/dev.mjs",
+    "phone": "node scripts/phone.mjs",
     "RSI": "node scripts/server.mjs",
     "rsi": "node scripts/server.mjs",
     "server": "node scripts/server.mjs",
@@ -23,11 +24,12 @@
     "check:third-party": "node scripts/check-no-third-party.mjs",
     "check:plugins": "node scripts/check-plugins.mjs",
     "check:no-browser": "node scripts/check-no-browser.mjs",
+    "check:bun-loop": "node scripts/check-bun-loop.mjs",
     "build:native": "node scripts/build-native.mjs",
     "prepare": "node scripts/install-hooks.mjs",
     "setup": "node scripts/setup.mjs",
     "lint:types": "tsc -p tsconfig.backend.json --noEmit",
-    "lint": "node scripts/check-no-third-party.mjs && node scripts/check-no-browser.mjs && node scripts/check-plugins.mjs && tsc -p tsconfig.backend.json --noEmit",
+    "lint": "node scripts/check-no-third-party.mjs && node scripts/check-no-browser.mjs && node scripts/check-plugins.mjs && node scripts/check-bun-loop.mjs && tsc -p tsconfig.backend.json --noEmit",
     "test:smoke": "node scripts/build-backend.mjs && node test/smoke.mjs",
     "test:integration": "vitest run",
     "test:install": "bash test/install-sh.test.sh",
@@ -49,7 +51,9 @@
     "release:version": "node scripts/release/version.mjs",
     "release:extension": "node scripts/release/build-extension.mjs",
     "build:phone-brain": "node scripts/release/build-mobile-brain.mjs",
-    "rate": "node training/rating/run.mjs"
+    "rate": "node training/rating/run.mjs",
+    "uninstall": "bash scripts/uninstall.sh",
+    "uninstall:neuroclaw": "bash scripts/uninstall.sh"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",

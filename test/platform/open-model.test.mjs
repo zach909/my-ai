@@ -298,16 +298,26 @@ test('chat history from the page comes back as clean turns', () => {
   assert.equal(cleanAppLines('ok\n\nConfidence: 12%'), 'ok');
 });
 
-test('NEUROCLAW_OPEN_MODEL chooses the model or turns it off', () => {
-  const before = process.env.NEUROCLAW_OPEN_MODEL;
+test('nothing configured: only the own network answers; Settings or NEUROCLAW_OPEN_MODEL choose Kimi', () => {
+  const before = process.env.NEUROCLAW_OPEN_MODEL, dataBefore = process.env.CORONA_DATA_DIR, data = mkdtempSync(path.join(tmpdir(), 'nc-brain-'));
+  const settings = (text) => { mkdirSync(path.join(data, 'config'), { recursive: true }); writeFileSync(path.join(data, 'config', 'settings.json'), text); };
   try {
+    process.env.CORONA_DATA_DIR = data;
     process.env.NEUROCLAW_OPEN_MODEL = 'off';
     assert.equal(chosenModel(), null);
     process.env.NEUROCLAW_OPEN_MODEL = 'qwen3-1.7b';
     assert.equal(chosenModel().id, 'qwen3-1.7b');
     delete process.env.NEUROCLAW_OPEN_MODEL;
-    assert.match(chosenModel().id, /^(kimi-best|kimi-linear-48b|moonlight-16b)$/, 'nothing configured: Kimi');
+    assert.equal(chosenModel(), null);
+    settings('{"model":{"brain":"own"}}'); assert.equal(chosenModel(), null);
+    settings('{ broken'); assert.equal(chosenModel(), null);
+    settings('{"model":{"brain":"kimi"}}'); assert.equal(chosenModel().id, 'kimi-best');
+    process.env.NEUROCLAW_OPEN_MODEL = 'off';
+    assert.equal(chosenModel(), null, 'the flag wins');
   } finally {
+    if (dataBefore === undefined) delete process.env.CORONA_DATA_DIR;
+    else process.env.CORONA_DATA_DIR = dataBefore;
+    rmSync(data, { recursive: true, force: true });
     if (before === undefined) delete process.env.NEUROCLAW_OPEN_MODEL;
     else process.env.NEUROCLAW_OPEN_MODEL = before;
   }
@@ -562,6 +572,8 @@ test('Kimi: the expert format is picked from the free disk, a started run keeps 
   try {
     process.env.CORONA_DATA_DIR = data;
     delete process.env.NEUROCLAW_OPEN_MODEL;
+    mkdirSync(path.join(data, 'config'));
+    writeFileSync(path.join(data, 'config', 'settings.json'), '{"model":{"brain":"kimi"}}');
     assert.equal(choose().id, 'kimi-best', 'no Kimi yet: the best Kimi this computer holds is got (never Qwen)');
     assert.equal(new OpenBrain().getStatus().model, 'kimi-best');
     const kdir = path.join(data, 'open-models', KIMI_ID);

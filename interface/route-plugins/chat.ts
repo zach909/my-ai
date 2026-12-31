@@ -1,16 +1,20 @@
 /** Plugin "chat-routes". The chat: a message in, a reply out, ideas, corrections, reply bundles, the voice orb and attachments. */
-import { ZipError, readZip } from '../../models && skills/core/zip-archive.js';
+import { ZipError, readZip, writeZip } from '../../models && skills/core/zip-archive.js';
 import { activityEnd, activityStart, clip, profileWithMemory } from '../server-kit.js';
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
 import { buildAttachmentNote, isBatchId } from '../uploads.js';
-import { buildResponseBundle, bundleEntries, reviewStep } from '../response-bundle.js';
+import { buildContextNote, parsePickedTools } from '../chat-context.js';
+import { buildResponseBundle, bundleEntries, bundleView, reviewStep } from '../response-bundle.js';
 import { dataDir, isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { hasChatActions, ideasFor } from '../workbench/chat-tools.js';
+import { commandViews, messageFiles } from '../message-bundle.js';
 import { openModelLoop } from '../workbench/agent-executor.js';
 import { orbMedia } from '../voice-orb.js';
 import { parseAutoRoute, type RouteSummary } from '../../models && skills/core/auto-route.js';
 import { parseEffort } from '../../models && skills/core/effort.js';
+import { OUT_OF_TIME_REPLY } from '../../models && skills/llm.js';
+import { beginTurn } from '../../models && skills/core/chat-stop.js';
 import { parseNeurons } from '../../models && skills/core/neurons.js';
 import { parseQuestions } from '../../models && skills/core/questions.js';
 import { parseVisualEvent, plainText, visualEventMessage, visualSkillsFor } from '../visuals.js';
@@ -21,8 +25,10 @@ import { sharedWakeHub } from '../workbench/wake-hooks.js';
 import { sourceSkillsFor } from '../sources.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
-import { BUN_FOLDERS, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
-import { cleanAppLines } from '../../models && skills/core/open-model/open-brain.js';
+import { modeWish } from '../../models && skills/core/team-modes.js';
+import { BUN_FOLDERS, CODE_FILE, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
+import { cleanAppLines, openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { agentToolsOn } from '../workbench/agent-executor.js';
 import type { TurnMade } from '../runner.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -34,10 +40,16 @@ const guessBehind = (message: unknown, response: unknown): { predicted: string; 
   const predicted = turnBehind(message, response)?.read(GUESS_FILE);
   return predicted ? { predicted, source: 'model' } : null;
 };
-/** The folders the page keeps with a reply. What the page has already (the reply, the calls) or cannot have yet (the guess) is left out. */
+/** The folders the page keeps with a reply. What the page has already (the reply's text, the calls) or cannot have yet (the guess) is left out, and so is the shared screen: the page saves the chat to disk. */
 const keptFolders = (t: BunTurn): Array<{ path: string; text: string }> => t.files()
-  .filter(f => ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction].some(d => f.path.startsWith(d)))
+  .filter(f => f.path === CODE_FILE || ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction, BUN_FOLDERS.screen].some(d => f.path.startsWith(d)))
   .slice(0, 24).map(f => ({ path: f.path, text: f.text.slice(0, 1000) }));
+
+/** For a message the person sent while the AI was still answering the one before: that answer stands in the chat as far as it got. */
+const GO_ON_SKILL = {
+  name: 'go-on', title: 'The person wrote again',
+  description: 'The person wrote this message while you were still answering the one before, so that answer stops in the middle. Answer the new message. If an earlier question is still open and still matters, answer it too.',
+};
 
 export const chatRoutes: ServerPlugin = {
   id: 'chat-routes',
@@ -58,10 +70,15 @@ export const chatRoutes: ServerPlugin = {
       handle: async ({ server, req, res, method }) => {
         server.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
         // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
-        let clockRun: number | undefined; let clockOk = false;
+        let clockRun: number | undefined; let clockOk = false; let found = false; let modeUsed = false;
+        let turn = beginTurn(null); // the person can stop it with /stop (POST /api/chat/stop)
         try {
           const body = await server.parseBody(req) as
-            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+          turn = beginTurn((body as { turn?: unknown } | null)?.turn);
+          // The time limit ("Answer in") counts from here and holds everything the turn runs (core/chat-stop.ts).
+          const route = parseAutoRoute(body);
+          turn.limit.set(route.timeLimitAt ?? null);
           // A visual panel on the page reports something: the turn is built here from the validated event, not
           // taken from the text the page chose to show. Without one, a fenced visual in the message is code the
           // page drew and the mesh never needs (its doorway keeps 200 characters), so it is replaced by "[visual]".
@@ -76,21 +93,26 @@ export const chatRoutes: ServerPlugin = {
             ? visualEventMessage(visualEvent)
             : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
           // Several agents on this message (core/split-chat.ts): asked for in words, or the Split switch is on and it holds
-          // several asks. Read from the typed words only, so an attached file cannot ask for it.
-          const split = !visualEvent && typeof message === 'string' ? splitWish(message, body?.split === true) : null;
+          // several asks. Or one of the five team modes (core/team-modes.ts): picked on the page, or "/swarm ..." in the message.
+          // Read from the typed words only, so an attached file cannot ask for it.
+          const split = !visualEvent && typeof message === 'string' ? modeWish(message, body?.instant === true ? undefined : body?.mode) ?? splitWish(message, body?.split === true) : null;
           let splitRun: SplitResult | undefined;
           // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
           // their names and sizes, ride in this turn.
           if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
             message += buildAttachmentNote(dataDir(), body.attachments.batch, body.attachments.files);
           }
+          // What was picked with @ is read now, from the names the page sent; tools picked with + run on this message.
+          const contextNote = typeof message === 'string' && message && !visualEvent ? buildContextNote((body as { context?: unknown } | null)?.context, { chats: server.chatHistory }) : '';
+          if (contextNote) message += contextNote;
+          const tools = visualEvent ? [] : parsePickedTools((body as { tools?: unknown } | null)?.tools);
           if (!message || typeof message !== 'string') {
             server.sendJson(res, { error: 'Missing message field' }, 400);
             return true;
           }
           try {
             const { sharedRunClock } = await import('../../models && skills/core/run-clock.js');
-            clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null });
+            clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null, ...(split?.mode ? { mode: split.mode } : {}) });
           } catch { /* the clock never fails a turn */ }
           // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
           if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
@@ -98,6 +120,10 @@ export const chatRoutes: ServerPlugin = {
           // from the open model alone (runner.generateIncognito): no mesh, no learning, no memory, no tools, no
           // activity log, no next-message guess, nothing written. Attachments are refused because uploading writes them.
           if ((body as { incognito?: unknown } | null)?.incognito === true) {
+            if (tools.length) {
+              server.sendJson(res, { error: 'Incognito chats use no tools: a tool keeps a record of what it did.' }, 400);
+              return true;
+            }
             if (body?.attachments || visualEvent) {
               server.sendJson(res, { error: 'Incognito chats take plain messages only: attaching a file or a panel event would write it to disk.' }, 400);
               return true;
@@ -106,9 +132,11 @@ export const chatRoutes: ServerPlugin = {
               const turns = Array.isArray(body?.history)
                 ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
                 : [];
-              const response = await runForPerson(() => server.runner.generateIncognito(message, turns));
+              const response = await turn.run(() => runForPerson(() => server.runner.generateIncognito(message, turns, { onText: turn.hear })));
               server.sendJson(res, { response, incognito: true, timestamp: Date.now() });
             } catch (err) {
+              if (turn.stopped) { server.sendJson(res, { response: turn.text.trim(), stopped: true, incognito: true, timestamp: Date.now() }); return true; }
+              if (turn.outOfTime) { server.sendJson(res, { response: turn.text.trim() || OUT_OF_TIME_REPLY, outOfTime: true, incognito: true, timestamp: Date.now() }); return true; }
               const status = (err as { status?: number }).status === 503 ? 503 : 500;
               server.sendJson(res, { error: err instanceof Error ? err.message : String(err), incognito: true }, status);
             }
@@ -149,18 +177,29 @@ export const chatRoutes: ServerPlugin = {
             // "learn how to X", or a task it already learned (task-skill.ts): research, report and install, or answer with
             // the method that held up. Anything else goes to the runner as before.
             let taskTurn: { text: string } | null = null;
-            if (typeof message === 'string') {
+            if (typeof message === 'string' && !tools.length) {
               try {
                 const { getNeuroclawSystem } = await import('../../src/index.js');
-                taskTurn = await runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message));
+                taskTurn = await turn.run(() => runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message)));
               } catch { taskTurn = null; /* never fail the chat for it */ }
             }
+            // Kimi writing words, with no tool, file job, team or panel in it: the person may write again and be heard at once.
+            turn.onlyWords = !taskTurn && !tools.length && !split && !visualEvent && !agentToolsOn() && openBrain().ready;
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-            response = taskTurn ? taskTurn.text : await runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
-              { request: parseAutoRoute(body), onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(split ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}) }));
+            response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body), ...((body as { goOn?: unknown } | null)?.goOn === true ? [GO_ON_SKILL] : [])], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+              { request: route, onPlan: (summary) => { autoRoute = summary; } },
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {
+            // The time limit passed: what it wrote by then is the answer.
+            if (turn.outOfTime) {
+              response = cleanAppLines(turn.text) || OUT_OF_TIME_REPLY;
+              activityEnd(activity, true, clip(response));
+              server.sendJson(res, { response, outOfTime: true, timestamp: Date.now() });
+              return true;
+            }
             activityEnd(activity, false, err instanceof Error ? err.message : String(err));
+            // Stopped with /stop: what it wrote so far, which may be nothing.
+            if (turn.stopped) { server.sendJson(res, { response: cleanAppLines(turn.text), stopped: true, timestamp: Date.now() }); return true; }
             throw err;
           }
           activityEnd(activity, true, clip(response));
@@ -184,7 +223,10 @@ export const chatRoutes: ServerPlugin = {
           // The routing decision rides in the same panel as the rest of "how this answer was built".
           if (autoRoute) details = { ...(details && typeof details === 'object' ? details as object : {}), autoRoute };
           // Which agents did what, for the same panel.
+          modeUsed = !!splitRun?.mode;
           if (splitRun) details = { ...(details && typeof details === 'object' ? details as object : {}), split: { ...splitRun, text: undefined, parts: splitRun.parts.map(p => ({ ...p, text: p.text.slice(0, 4000) })) } };
+          // Asked for a team mode and one AI answered after all: the page says so instead of letting it pass for the mode.
+          else if (split?.mode) details = { ...(details && typeof details === 'object' ? details as object : {}), modeNotUsed: split.mode };
           // The response time the open model measured against the Neurons dial (core/open-model/pace.ts).
           const paceNow = server.runner.lastPace();
           const pace = paceNow && paceNow !== paceBefore ? paceNow : null;
@@ -198,12 +240,14 @@ export const chatRoutes: ServerPlugin = {
           // The owner's own words teach the autonomy watcher what "wanted" looks like (autonomy.ts; only with autonomy on).
           if (autonomyOn() && isOwnerOrAdmin() && !visualEvent && typeof message === 'string') { try { teachWatcher(message, true); } catch { /* learning never fails a reply */ } }
           clockOk = true;
+          found = made?.writer === 'search';
           server.sendJson(res, { response, details, prediction, texting, timestamp: Date.now() });
         } catch (err) {
           server.sendError(res, err);
         } finally {
+          turn.end();
           server.thinkingTurns = Math.max(0, server.thinkingTurns - 1);
-          if (clockRun !== undefined) { try { (await import('../../models && skills/core/run-clock.js')).sharedRunClock().end(clockRun, clockOk); } catch { /* best effort */ } }
+          if (clockRun !== undefined) { try { const clock = (await import('../../models && skills/core/run-clock.js')).sharedRunClock(); if (found) clock.forget(clockRun); else if (!modeUsed) clock.end(clockRun, clockOk, undefined, null); else clock.end(clockRun, clockOk); } catch { /* best effort */ } }
         }
         return true;
       },
@@ -278,16 +322,22 @@ export const chatRoutes: ServerPlugin = {
     },
     // POST /api/chat/bundle — one reply as a zip: response/, plugins/ and prompts/ (see interface/response-bundle.ts).
     // Takes what the page already has ({ message?, response, details? }); it runs nothing and asks the mesh nothing.
+    // With view: true the text files come back as { files: [{ path, text }], more } for the page to show.
     {
       match: (pathname, method) => pathname === '/api/chat/bundle' && method === 'POST',
       handle: async ({ server, req, res }) => {
         try {
-          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; asked?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; prediction?: unknown; actualNext?: unknown } | null;
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; asked?: unknown; response?: unknown; details?: unknown; definitions?: unknown; edits?: unknown; prediction?: unknown; actualNext?: unknown; view?: unknown } | null;
           if (!body || typeof body.response !== 'string' || !body.response) {
             server.sendJson(res, { error: 'Send { "response": "<what the agent said>" }.' }, 400);
             return true;
           }
-          const zip = buildResponseBundle({ message: body.message, response: body.response, details: body.details, definitions: body.definitions, edits: body.edits, prediction: body.prediction ?? guessBehind(body.asked ?? body.message, body.response) ?? (typeof body.actualNext === 'string' && body.actualNext.trim() ? null : await server.currentNextMessageGuess()), actualNext: body.actualNext });
+          // The kept turn has each folder whole; the page's copy is cut short, and is used once the turn is gone.
+          const whole = turnBehind(body.asked ?? body.message, body.response)?.files();
+          const details = whole ? { ...(body.details && typeof body.details === 'object' ? body.details as object : {}), folders: whole.filter(f => !f.path.startsWith(BUN_FOLDERS.screen)) } : body.details;
+          const input = { message: body.message, response: body.response, details, definitions: body.definitions, edits: body.edits, prediction: body.prediction ?? guessBehind(body.asked ?? body.message, body.response) ?? (typeof body.actualNext === 'string' && body.actualNext.trim() ? null : await server.currentNextMessageGuess()), actualNext: body.actualNext };
+          if (body.view === true) { server.sendJson(res, bundleView(input)); return true; }
+          const zip = buildResponseBundle(input);
           server.setSecurityHeaders(res);
           res.writeHead(200, {
             'Content-Type': 'application/zip',
@@ -295,6 +345,51 @@ export const chatRoutes: ServerPlugin = {
             'Content-Length': zip.length,
           });
           res.end(zip);
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/bundle/message — one of the person's own messages as a zip (interface/message-bundle.ts): the message,
+    // what the AI was given with it, and the guess made at it before it came. { message, asked?, reply?, folders?, before?,
+    // prediction?, at?, status?, edited? }; `reply` is the answer to it, `before` the { message, response } just before it.
+    // With view: true the files come back as { files: [{ path, text }] } for the page to show. Runs nothing.
+    {
+      match: (pathname, method) => pathname === '/api/chat/bundle/message' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { message?: unknown; asked?: unknown; reply?: unknown; folders?: unknown; before?: { message?: unknown; response?: unknown }; prediction?: unknown; at?: unknown; status?: unknown; edited?: unknown; view?: unknown } | null;
+          if (!body || typeof body.message !== 'string' || !body.message) {
+            server.sendJson(res, { error: 'Send { "message": "<what you wrote>" }.' }, 400);
+            return true;
+          }
+          // The kept turn has each folder whole; the page's copy is cut short, and is used once the turn is gone.
+          const files = messageFiles({
+            message: body.message, asked: body.asked,
+            folders: turnBehind(body.asked ?? body.message, body.reply)?.files() ?? body.folders,
+            prediction: guessBehind(body.before?.message, body.before?.response) ?? body.prediction,
+            at: body.at, status: body.status, edited: body.edited,
+          });
+          if (body.view === true) { server.sendJson(res, { files }); return true; }
+          const zip = writeZip(files.map(f => ({ name: f.path, data: Buffer.from(f.text, 'utf8') })));
+          server.setSecurityHeaders(res);
+          res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="neuroclaw-message.zip"', 'Content-Length': zip.length });
+          res.end(zip);
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // POST /api/chat/commands — the Bun commands behind one reply, as code, for the "Bun commands" button next to Zip:
+    // { details } (what the page keeps with the reply) -> { commands: [{ name, icon, code, output, ok }] }. Runs nothing.
+    {
+      match: (pathname, method) => pathname === '/api/chat/commands' && method === 'POST',
+      handle: async ({ server, req, res }) => {
+        try {
+          const body = await server.parseBody(req, 2 * 1024 * 1024) as { details?: unknown } | null;
+          server.sendJson(res, { commands: commandViews(body?.details) });
         } catch (err) {
           server.sendError(res, err);
         }

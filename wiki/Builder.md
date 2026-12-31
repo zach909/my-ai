@@ -70,6 +70,52 @@ node extension-builder/build-corpus-extension.mjs --verify extension-builder/ext
   only tested against a stand-in builder (`test/platform/corpus-extension.test.mjs`); run it against the real
   engine once the backend is built.
 
+## Commands
+
+Read from the code on 2026-12-30 (commit 26512d4), not run. The code is the authority.
+
+### Terminal (`interface/cli.ts`)
+
+| Command | What it does |
+|---|---|
+| `build <name>` | New extension project: an input neuron and an output neuron, connected |
+| `builder nsearch <query>`, `nsearch <query>` | Net Search: match by meaning, and make a neuron wired to the matches |
+| `search <query>` | Search neurons by name or label |
+| `neuri <code>` | Run a [[NeuroLang]] neuron definition. `neuri` alone starts a block; a blank line runs it |
+| `save` | Save at full precision |
+| `quantize` | Save quantized |
+
+### Web (`interface/route-plugins/builder.ts`)
+
+| Address | What it does |
+|---|---|
+| GET `/builder`, `/app/builder` | The page |
+| GET `/api/builder/netsearch-generate?q=` | Net Search (`/api/netsearch-generate` still works) |
+| GET `/api/extension/list` | The extensions saved on this computer |
+| POST `/api/train` | Train on text |
+| POST `/api/extension/build` | Build an extension from NeuroLang and save it |
+| POST `/api/extension/publish` | Build a net skill and put it in the Store |
+| POST `/api/extension/register` | Install: save it |
+| POST `/api/extension/live-sync` | Follow the builder while it is being edited; nothing is written to disk |
+| POST `/api/extension/plan-requirements` | "Here is what I need, make it true" |
+| POST `/api/extension/merge-with-saved` | Average the weights with a saved one |
+| POST `/api/extension/train-pytorch` | The other way of training |
+| POST `/api/extension/generate-coding-skills` | Coding skills, checked by running the code |
+
+### Engine (`extension-builder/builder.js`, class `ExtensionBuilder`)
+
+- **Projects:** `createProject`, `getProject`, `setCurrentProject`, `getCurrentProject`, `listProjects`, `deleteProject`, `getStats`
+- **Neurons and layers:** `addNeuron`, `moveNeuron`, `deleteNeuron`, `addLayer`, `addOutputLayer`, `addAPIOutputLayer`, `addCodeNet`, `addNetSearch`, `importFromBrainSnapshot`
+- **Connections:** `connectNeurons(projectId, fromId, toId, weight, bias, locked)`, `setConnectionLocked`, `disconnectNeurons`
+- **Labels and scripts:** `dragLabel`, `addScript`, `removeScript`
+- **Search:** `searchNeurons`, `netSearch`, `reverseNetSearch`, `netSearchGenerate`
+- **Train and run:** `train`, `trainNetSearch`, `trainEchoLayer`, `getEchoLayer`, `typeModelOutput`, `answer`, `trace`
+- **Code and NeuroLang:** `importCodeToNet`, `exportCodeNet`, `parseNeuroLang`, `exportToNeuroLang`
+- **Save and install:** `saveWithoutQuantization`, `installWithQuantization`
+
+The owner's original spec names the extension builder but its text stops before that part, so what it should be beyond this
+is an open question (docs/ARCHITECTURE.md, "Open questions for the owner").
+
 ## Running a trained project, and composing skills (`extension-builder/compose.js`)
 
 The builder defines each neuron and trains it. Two pieces make that useful for more complex behaviour:

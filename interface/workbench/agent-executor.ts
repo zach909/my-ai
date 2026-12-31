@@ -20,17 +20,28 @@
  * model is told so.
  */
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { outsideLimit, stopSignal } from '../../models && skills/core/ai-lane.js';
+import { forToolLoop } from '../../models && skills/core/open-model/command-io.js';
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { HOLD_SCORE, type ToolGate } from '../../models && skills/core/tool-safety.js';
 import { BUILTIN_TOOLS, foreverJobTools, mcpTool, toolsForAgent, type AgentTool, type ToolContext } from './agent-tools.js';
 import { kosTools } from './kos-tools.js';
 import { CHAT_TOOLS, TEXTING_GUIDE, newChatActions, type ChatActions } from './chat-tools.js';
 import { AutonomyLoop, autonomyOn, autonomyTools, isKilled, recentWants, sharedAutonomy, type AgendaTask, type Checker } from './autonomy.js';
+import { automationTools, sharedAutomations } from './automations.js';
 import { sharedWakeHub, wakeHookTools, wakeHooksOn } from './wake-hooks.js';
 import { activeProfile, dialsFor, loadProfiles } from './dial-profiles.js';
+import { withoutBlankFiles } from './blank-files.js';
 import { CLEAN_CONTEXT, CONTEXT_TOOLS } from './context-cleaner.js';
 import { passwordTools } from './passwords.js';
 import { musicTools } from './music-tool.js';
+import { codeTools as codeLookupTools } from './code-tools.js';
+import { runtimeTools } from './runtime-tools.js';
+import { databaseTools } from './database-tool.js';
+import { codeTools } from './code-tool.js';
+import { userTools } from './user-tools.js';
+import { commandLoopsOn } from '../../models && skills/core/command-loop.js';
+import { loopTools } from './loop-tools.js';
 import { extensionTools, sharedExtensions } from './extensions.js';
 import { runAutonomously } from '../../models && skills/core/user-context.js';
 import { researchRunner } from '../../models && skills/core/research-chain.js';
@@ -50,7 +61,6 @@ import type { EngineCall, Executor, ToolRequest, Workbench } from './workbench.j
 import type { AgentDef } from './agents.js';
 import { reportPart } from '../../plugin_manager/observe.js';
 import { BACKGROUND_TOOLS, BackgroundAgents } from './background-agents.js';
-import { codeTool } from './code-lookup.js';
 import { fullToolsOn } from './full-harness.js';
 import type { LivePart } from './live-turns.js';
 import type { LoopEvent } from './tool-loop.js';
@@ -73,7 +83,10 @@ export interface PluginAccess { list(): Array<{ id: string; description: string 
 export function openModelLoop(): LoopModel | null {
   const brain = openBrain();
   if (!brain.ready) return null;
-  return async (turns, opts) => (await brain.chat(turns, { maxTokens: opts.maxTokens, ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}), ...(opts.onText ? { onText: opts.onText } : {}), ...(opts.signal ? { signal: opts.signal } : {}) })).text;
+  return async (turns, opts) => {
+    const r = await brain.chat(turns, { maxTokens: opts.maxTokens, ...(opts.commands ? { commands: opts.commands } : {}), ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}), ...(opts.onText ? { onText: opts.onText } : {}) });
+    return forToolLoop(r.text, r.calls);
+  };
 }
 
 /**
@@ -93,11 +106,12 @@ export function openModelPicker(): ((prompt: string, names: string[]) => Promise
 export function selfExtendAfter(prompt: string, r: LoopResult, model: LoopModel, ctx: ToolContext, known: () => string[]): void {
   if (selfExtendMode() === 'off') return;
   const log = (_k: string, text: string) => { try { sharedAutonomy().log.add('planted', text, { from: 'agent' }); } catch { /* best effort */ } };
-  void afterTask(prompt, r, {
+  // Learning, not part of the answer: the answer's time limit does not cut it short.
+  void outsideLimit(() => afterTask(prompt, r, {
     model, ctx, ext: sharedExtensions(), known, log,
     grow: async (tool) => { await openBrain().growFeatureSkill(tool); },
     improve: (byOwner) => improveHarness({ model, rounds: 1, byOwner, onLog: (line) => log('planted', `self-improvement: ${line}`) }),
-  }).catch(() => undefined);
+  })).catch(() => undefined);
 }
 
 /**
@@ -110,14 +124,15 @@ export function selfLearnAfter(prompt: string, r: LoopResult, model: LoopModel, 
   const log = (text: string) => { try { sharedAutonomy().log.add('planted', `self-learning: ${text}`, { from: 'agent' }); } catch { /* best effort */ } };
   // everything else that learns (learnables.ts): dials, made tools, and which tools and plugins work for what
   learnNotesFrom(r);
-  void settle(prompt, used ?? new Map(), r, wentWell(r), model).then(lines => lines.forEach(log)).catch(() => undefined);
-  void learnAfter(prompt, r, {
+  // Outside the answer's time limit, as above.
+  void outsideLimit(() => settle(prompt, used ?? new Map(), r, wentWell(r), model)).then(lines => lines.forEach(log)).catch(() => undefined);
+  void outsideLimit(() => learnAfter(prompt, r, {
     model, log,
     trainNet: async (name, notes, about) => {
       const res = await openBrain().makeNetSkill(name, notes, about);
       return { installed: res.installed, detail: `held-out loss ${res.baseLoss.toFixed(3)} -> ${res.finalLoss.toFixed(3)}` };
     },
-  }).catch(() => undefined);
+  })).catch(() => undefined);
 }
 
 /**
@@ -200,7 +215,8 @@ export function gateApprover(gate: () => Pick<ToolGate, 'checkAsync' | 'get' | '
     const now = g.get(id)?.status;
     if (now === 'approved') return true;
     if (now !== 'pending') return false;
-    return (await g.waitFor(id, waitMs())) === 'approved';
+    // A yes that comes after the reply was stopped or its time ran out runs nothing any more.
+    return (await g.waitFor(id, waitMs())) === 'approved' && stopSignal()?.aborted !== true;
   };
 }
 
@@ -232,7 +248,7 @@ export async function toolsFor(agent: AgentDef, wb: Workbench | null, plugins?: 
   // KOS: its apps and AI OS layers need the plugins (they run through the tool gate); plans and the read-only command line do not.
   const kos = kosTools().filter(t => !!plugins || t.name === 'kos_plan' || t.name === 'kos_cli');
   // Self-tasks and triggers only with autonomy switched on (NEUROCLAW_AUTONOMY=1), which is off by default.
-  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...(fullToolsOn() ? [codeTool(() => wb?.diagnostics ?? null), ...(wb ? skillFileTools(() => skillFiles(wb.root)) : []), ...BACKGROUND_TOOLS] : []), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
+  let all = [...BUILTIN_TOOLS.filter(t => t.name !== 'use_plugin' || !!plugins), ...kos, ...(autonomyOn() ? autonomyTools() : []), ...(wakeHooksOn() && sharedWakeHub() ? wakeHookTools() : []), ...(sharedAutomations() ? automationTools() : []), CLEAN_CONTEXT, ...CONTEXT_TOOLS, ...passwordTools(), ...musicTools(), ...(plugins?.list().some(p => p.id === 'database') ? databaseTools() : []), ...(plugins?.list().some(p => p.id === 'code') ? codeTools() : []), ...(researchRunner() ? [RESEARCH_TOOL] : []), ...foreverJobTools(), ...maxTools(), ...codeLookupTools(), ...runtimeTools(), ...userTools(), ...(commandLoopsOn() && openBrain().ready ? loopTools(() => openBrain().loopBrain()) : []), ...(fullToolsOn() ? [...(wb ? skillFileTools(() => skillFiles(wb.root)) : []), ...BACKGROUND_TOOLS] : []), ...(browserToolsInHarness() && sharedBrowserBridge().isConnected() ? browserTools() : [])];
   if (wb && wb.mcp.configs().some(c => !c.problem)) {
     try { const { tools } = await wb.mcp.tools(); all = [...all, ...tools.slice(0, 40).map(t => mcpTool(t.server, t))]; } catch { /* a tool server that will not start leaves the rest */ }
   }
@@ -288,7 +304,6 @@ export function contextFor(call: Pick<EngineCall, 'runTool' | 'subagents' | 'age
     root, todos: [], agent: call.agent.name,
     runTool: (req, fn) => call.runTool(req, fn),
     subagents: (jobs) => call.subagents(jobs),
-    ...(call.live ? { signal: call.live.signal } : {}),
     ...(fullToolsOn() ? { background: new BackgroundAgents((jobs) => call.subagents(jobs)) } : {}),
     memory: wb ? { remember: (k, t) => wb.memory.remember(k, t), recall: (q, n) => wb.memory.recall(q, n) } : undefined,
     plugins: plugins ?? undefined,
@@ -318,7 +333,8 @@ export function toolLoopExecutor(fallback: Executor, deps: HarnessDeps): Executo
     const wb = deps.workbench();
     const plugins = deps.plugins?.() ?? null;
     const tools = await toolsFor(call.agent, wb, plugins);
-    const ctx = contextFor(call, wb, wb?.root ?? process.cwd(), plugins);
+    // A sub-agent has no session: its prompt is the model's words, not the person's.
+    const ctx: ToolContext = { ...contextFor(call, wb, wb?.root ?? process.cwd(), plugins), ...(call.session ? { request: call.prompt } : {}) };
     useLearnModel(() => model);
     const t0 = Date.now();
     const run = learnScope(call.prompt, () => { const h = learnedHarness(); const note = partNote('agent', call.agent.name); return runToolLoop({
@@ -383,7 +399,7 @@ export async function chatToolTurn(
   const opened = !wb.checkpoints.open;
   if (opened) wb.checkpoints.begin(`chat: ${req.prompt.replace(/\s+/g, ' ').slice(0, 60)}`);
   try {
-    const ctx = { ...contextFor(call, wb, wb.root, plugins), chat };
+    const ctx = { ...contextFor(call, wb, wb.root, plugins), request: req.prompt, chat };
     const run = learnScope(req.prompt, () => { const h = learnedHarness(); return runToolLoop({ model, system, history: req.history, prompt: req.prompt, tools: withPluginNotes(tools), ctx, maxTokens: req.maxTokens, maxSteps: learnedSteps(stepsForEffort(req.effort)), pickTools: h.pick ? openModelPicker() : undefined, config: h.config }); });
     const result = await run.result;
     reportJob(agent.name, result, t0);
@@ -404,7 +420,8 @@ export function pluginAccessFrom(registry: {
 }): PluginAccess {
   return {
     list: () => registry.listActivePlugins().map(p => ({ id: p.id, description: String(p.description ?? p.name ?? '').slice(0, 120) })),
-    run: (id, request) => registry.runTool(id, request),
+    // The request is the model's wording, so a file it names is not one the person asked for.
+    run: (id, request) => withoutBlankFiles(() => registry.runTool(id, request)),
   };
 }
 

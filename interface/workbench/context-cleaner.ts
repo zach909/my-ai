@@ -36,7 +36,7 @@ function cutMiddle(text: string, max: number): string {
 }
 
 /** The cleaned turns and what was taken out. The input is not changed. */
-export function cleanTurns(turns: ChatTurn[], opts: { budgetChars?: number; keepTools?: number; toolChars?: number; keepRecent?: number } = {}): { turns: ChatTurn[]; report: CleanReport } {
+export function cleanTurns(turns: ChatTurn[], opts: { budgetChars?: number; keepTools?: number; toolChars?: number; keepRecent?: number; /** false: nothing is folded into a summary. */ fold?: boolean } = {}): { turns: ChatTurn[]; report: CleanReport } {
   const before = sizeOf(turns);
   const budget = opts.budgetChars ?? contextBudget();
   let dropped = 0, cut = 0;
@@ -56,7 +56,7 @@ export function cleanTurns(turns: ChatTurn[], opts: { budgetChars?: number; keep
   }
   let folded = 0;
   let final = out;
-  if (sizeOf(out) > budget) {
+  if (opts.fold !== false && sizeOf(out) > budget) {
     // A turn that carries tool calls is not handed to the summary: its calls need their answers next to them.
     const msgs: Message[] = out.map(t => ({ role: t.role, content: t.content, ...(t.toolCalls?.length ? { pinned: true } : {}) }));
     const r = compact(msgs, { budgetChars: budget, threshold: 1, keepRecent: opts.keepRecent ?? 6, summaryChars: Math.floor(budget / 6) });

@@ -48,6 +48,8 @@ import type { HyperDimensionalEngine } from "./onebrain.js";
 import { DoorwayLock } from "./doorway-lock.js";
 import { MAX_MESH_NEURONS, waveForMeaning } from "./net-skill-graft.js";
 import { packZip, ZIP_FOLDERS, type ZipTree } from "./zip-halt.js";
+import { meshCodeOn, resultCode } from "./mesh-code.js";
+import { sharedBunCommands } from "./bun-commands.js";
 import { think } from "./thinking-stream.js";
 
 // ─── The plugin side, seen structurally ─────────────────────────────────
@@ -67,6 +69,10 @@ export interface ToolSpec {
   args: string[];
   optionalArgs?: string[];
   capability?: string;
+  /** Results of this tool come back on a pair of input neurons of its own instead of the plugin's shared pair. */
+  ownInput?: boolean;
+  /** The most characters of its result the network hears, when that is less than for other tools. */
+  resultChars?: number;
 }
 
 export interface ToolCallEvent {
@@ -102,11 +108,15 @@ export interface ToolNeuron {
   key: string;
   neuronId: number;
   spec: ToolSpec;
+  /** Its own input pair (ToolSpec.ownInput); without one, results use the plugin's. */
+  channel?: ResultChannel;
 }
 
 /** A plugin's own input doorway: the pair of neurons its results arrive on. */
 export interface ResultChannel {
   plugin: string;
+  /** Set when the pair belongs to one tool of the plugin rather than to all of them. */
+  tool?: string;
   bit0In: number;
   bit1In: number;
 }
@@ -248,7 +258,7 @@ export interface ToolNeuronStats {
 }
 
 /** Neurons already given to a plugin, per engine: attaching twice must not keep growing the network. */
-const allocations = new WeakMap<HyperDimensionalEngine, Map<string, { tools: Record<string, number>; channel: ResultChannel }>>();
+const allocations = new WeakMap<HyperDimensionalEngine, Map<string, { tools: Record<string, number>; channel: ResultChannel | null; own: Record<string, ResultChannel> }>>();
 
 function allocationsFor(engine: HyperDimensionalEngine) {
   let map = allocations.get(engine);
@@ -325,7 +335,8 @@ export class ToolNeuronLayer {
 
   /**
    * Give a plugin its neurons: one output neuron per tool, and a result
-   * channel of two input neurons. Then listen to every call it makes.
+   * channel of two input neurons (one for the plugin, plus one for each tool
+   * that asks for its own). Then listen to every call it makes.
    *
    * Idempotent per engine: attaching the same plugin to the same network
    * again reuses the neurons it already has.
@@ -338,7 +349,9 @@ export class ToolNeuronLayer {
     let allocation = known.get(plugin);
 
     if (!allocation) {
-      const needed = specs.length + 2;
+      const own = specs.filter(spec => spec.ownInput);
+      const shared = own.length < specs.length || specs.length === 0;
+      const needed = specs.length + 2 * own.length + (shared ? 2 : 0);
       if (this.engine.getNeuronCount() + needed > MAX_MESH_NEURONS) {
         return {
           plugin,
@@ -363,16 +376,21 @@ export class ToolNeuronLayer {
         this.engine.setWaveSignature(id, wave.frequency, wave.phase);
         this.engine.setNeuronGroup(id, toolOutputGroup(plugin));
       });
-      const channel: ResultChannel = { plugin, bit0In: ids[specs.length], bit1In: ids[specs.length + 1] };
+      let next = specs.length;
       // Perfect enemies, exactly like the chat doorway's 1 and 0 -- but on a
       // frequency of their own, so a result and a prompt arriving together
       // are two different waves in the pool rather than one.
-      const frequency = waveForMeaning(`${plugin} results`).frequency;
-      this.engine.setWaveSignature(channel.bit0In, frequency, 0);
-      this.engine.setWaveSignature(channel.bit1In, frequency, Math.PI);
-      this.engine.setNeuronGroup(channel.bit0In, toolInputGroup(plugin));
-      this.engine.setNeuronGroup(channel.bit1In, toolInputGroup(plugin));
-      allocation = { tools, channel };
+      const pair = (tool?: string): ResultChannel => {
+        const channel: ResultChannel = { plugin, ...(tool ? { tool } : {}), bit0In: ids[next++], bit1In: ids[next++] };
+        const frequency = waveForMeaning(`${tool ? `${plugin}.${tool}` : plugin} results`).frequency;
+        this.engine.setWaveSignature(channel.bit0In, frequency, 0);
+        this.engine.setWaveSignature(channel.bit1In, frequency, Math.PI);
+        this.engine.setNeuronGroup(channel.bit0In, toolInputGroup(plugin));
+        this.engine.setNeuronGroup(channel.bit1In, toolInputGroup(plugin));
+        return channel;
+      };
+      const channel = shared ? pair() : null;
+      allocation = { tools, channel, own: Object.fromEntries(own.map(spec => [spec.name, pair(spec.name)])) };
       known.set(plugin, allocation);
     }
 
@@ -380,14 +398,14 @@ export class ToolNeuronLayer {
       const neuronId = allocation.tools[spec.name];
       if (neuronId === undefined) continue;
       const key = `${plugin}.${spec.name}`;
-      this.neurons.set(key, { plugin, tool: spec.name, key, neuronId, spec });
+      this.neurons.set(key, { plugin, tool: spec.name, key, neuronId, spec, channel: allocation.own[spec.name] });
     }
-    this.channels.set(plugin, allocation.channel);
+    if (allocation.channel) this.channels.set(plugin, allocation.channel);
     if (!this.sources.has(plugin)) {
       this.sources.set(plugin, source);
       this.unsubscribe.push(source.onToolCall(event => this.record(event)));
     }
-    return { plugin, tools: { ...allocation.tools }, channel: { ...allocation.channel }, added };
+    return { plugin, tools: { ...allocation.tools }, channel: allocation.channel && { ...allocation.channel }, added };
   }
 
   /** Stop watching the network and the plugins. The neurons stay -- they are part of the network now. */
@@ -398,10 +416,10 @@ export class ToolNeuronLayer {
   }
 
   /** Every tool neuron and result channel, for showing what the network's outputs and inputs are. */
-  layout(): { tools: Array<Omit<ToolNeuron, "spec"> & { description: string }>; channels: ResultChannel[] } {
+  layout(): { tools: Array<Omit<ToolNeuron, "spec" | "channel"> & { description: string }>; channels: ResultChannel[] } {
     return {
-      tools: [...this.neurons.values()].map(({ spec, ...rest }) => ({ ...rest, description: spec.description })),
-      channels: [...this.channels.values()].map(c => ({ ...c })),
+      tools: [...this.neurons.values()].map(({ spec, channel: _own, ...rest }) => ({ ...rest, description: spec.description })),
+      channels: [...this.channels.values(), ...[...this.neurons.values()].flatMap(n => n.channel ?? [])].map(c => ({ ...c })),
     };
   }
 
@@ -409,8 +427,9 @@ export class ToolNeuronLayer {
     return this.neurons.get(`${plugin}.${tool}`)?.neuronId;
   }
 
-  channelFor(plugin: string): ResultChannel | undefined {
-    const channel = this.channels.get(plugin);
+  /** The pair a tool's results come back on; without a tool, the plugin's shared pair. */
+  channelFor(plugin: string, tool?: string): ResultChannel | undefined {
+    const channel = (tool ? this.neurons.get(`${plugin}.${tool}`)?.channel : undefined) ?? this.channels.get(plugin);
     return channel ? { ...channel } : undefined;
   }
 
@@ -616,8 +635,12 @@ export class ToolNeuronLayer {
    */
   private record(event: ToolCallEvent): void {
     const neuron = this.neurons.get(`${event.plugin}.${event.tool}`);
-    const channel = this.channels.get(event.plugin);
+    const channel = neuron?.channel ?? this.channels.get(event.plugin);
     this.calls.push(event);
+    // What the network does is a Bun command like any other (bun-commands.ts). Calls made elsewhere are written down there.
+    if (event.origin === "network" || event.origin === "message") {
+      sharedBunCommands().record({ plugin: event.plugin, command: event.tool, input: event.args, output: event.ok ? event.result : event.error ?? "failed", ok: event.ok, ms: event.endedAt - event.startedAt });
+    }
     think({ kind: "neuron-call", source: "tool-neurons", title: `${event.origin === "network" ? "network" : event.origin} command ${event.plugin}.${event.tool}${neuron ? ` (neuron #${neuron.neuronId})` : ""}`, detail: (() => { try { return JSON.stringify({ args: event.args, ok: event.ok, result: event.result, error: event.error }); } catch { return ""; } })(), data: { plugin: event.plugin, tool: event.tool, origin: event.origin, ok: event.ok, neuronId: neuron?.neuronId } });
     if (this.calls.length > HISTORY_LIMIT) this.calls.splice(0, this.calls.length - HISTORY_LIMIT);
     if (event.origin === "network") this.stats.networkCalls++;
@@ -663,8 +686,20 @@ export class ToolNeuronLayer {
     while (this.pumping) await this.pumping;
   }
 
-  /** The archive a result goes back in as -- the same zipped shape as everything else that enters the network. */
+  /** The commands the network may write, "plugin.tool": one for each tool neuron. */
+  commands(): string[] { return [...this.neurons.keys()]; }
+
+  /**
+   * What a result goes back in as: Bun command code, the call and its result(`..`) (mesh-code.ts), or with the Zip Loop
+   * the same zipped shape as everything else that enters the network there.
+   */
   packResult(event: ToolCallEvent): Uint8Array {
+    if (meshCodeOn()) {
+      const most = Math.min(this.maxResultChars, this.neurons.get(`${event.plugin}.${event.tool}`)?.spec.resultChars ?? Infinity);
+      const { value, truncated } = event.ok ? clip(event.result, most) : { value: `failed: ${event.error ?? "no reason given"}`, truncated: 0 };
+      const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
+      return new Uint8Array(Buffer.from(resultCode(`${event.plugin}.${event.tool}`, event.args, truncated ? `${text} (${truncated} more characters)` : text), "utf8"));
+    }
     const files: Record<string, string> = {};
     if (event.ok) {
       const { value, truncated } = clip(event.result, this.maxResultChars);

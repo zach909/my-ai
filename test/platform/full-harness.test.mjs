@@ -1,6 +1,6 @@
 /**
  * The complete harness: live steps, stopping and adding while it works, the commands that come with it, @mentions, skill
- * folders, code lookup, background agents, the one switch, the review after every round, and the page.
+ * folders, background agents, the one switch, the review after every round, and the page.
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,8 @@ for (const k of ['NEUROCLAW_HARNESS', 'NEUROCLAW_AGENT_TOOLS', 'NEUROCLAW_HARNES
 ensureBuilt();
 const W = (n) => import(dist(`interface/workbench/${n}.js`));
 const { Workbench } = await W('workbench'), { runToolLoop } = await W('tool-loop'), { LiveTurns } = await W('live-turns'), BG = await W('background-agents');
-const AE = await W('agent-executor'), CL = await W('code-lookup'), SK = await W('skill-files'), FH = await W('full-harness'), RR = await W('round-review'), LE = await W('learnables'), PN = await W('part-notes'), TUI = await W('tui'), SL = await W('slash');
+const AE = await W('agent-executor'), SK = await W('skill-files'), FH = await W('full-harness'), RR = await W('round-review'), LE = await W('learnables'), PN = await W('part-notes'), TUI = await W('tui'), SL = await W('slash');
+const AL = await import(dist('models && skills/core/ai-lane.js'));
 const OB = await import(dist('plugin_manager/observe.js')), LOOP = await import(dist('plugin_manager/loop.js')), KINDS = await import(dist('plugin_manager/kinds.js')), PW = await import(dist('src/part-watch.js'));
 const write = (root, rel, text) => { const f = path.join(root, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, text); return f; };
 const call = (name, args = {}) => `<tool_call>${JSON.stringify({ name, arguments: args })}</tool_call>`;
@@ -47,7 +48,7 @@ test('every step of a turn is told as it happens, with secrets blanked', async (
 
 test('stop ends the turn in the middle of a reply; what comes after is not run', async () => {
   let aborted = false;
-  const a = agent([(_t, o) => new Promise((resolve) => { o.signal.addEventListener('abort', () => { aborted = true; setTimeout(() => resolve(call('write_file', { path: 'x.txt', content: 'no' })), 20); }); })]);
+  const a = agent([() => new Promise((resolve) => { AL.stopSignal().addEventListener('abort', () => { aborted = true; setTimeout(() => resolve(call('write_file', { path: 'x.txt', content: 'no' })), 20); }); })]);
   const p = a.wb.turn({ prompt: 'long job' });
   while (!a.live.running().length) await pause(5);
   await pause(20);
@@ -176,22 +177,6 @@ test('skill folders: listed, read by the tool, started with /name, the project w
   const wb = new Workbench({ root, dataDir: dd, executor: async (c) => c.prompt });
   assert.match((await wb.turn({ prompt: '/deploy to staging' })).text, /ship script[^]*The request: to staging/);
   wb.close(); [root, home, dd].forEach(removeDir);
-});
-
-test('code lookup: outline, find, references and map', async () => {
-  const root = tempDir('fh-code-');
-  write(root, 'src/core.ts', '/* function ghost() {} */\nexport class Engine {\n  start(x: number): void {\n    if (x) { go(); }\n  }\n}\nexport const go = async (a: string) => a;\n');
-  write(root, 'src/a.ts', "import { Engine } from './core.js';\nnew Engine().start(1);\n"); write(root, 'src/b.ts', "import { Engine, go } from './core.js';\ngo('x');\n"); write(root, 'tool.py', 'class Box:\n    def open(self):\n        pass\n');
-  const t = CL.codeTool(), ctx = { root, todos: [], runTool: async (_r, fn) => ({ ok: true, value: await fn(), notes: [] }) };
-  const out = await t.run({ action: 'outline', path: 'src/core.ts' }, ctx);
-  assert.match(out, /2 class Engine/); assert.match(out, /3 +method start/); assert.match(out, /7 function go/); assert.doesNotMatch(out, /ghost| if/);
-  assert.match(await t.run({ action: 'outline', path: 'tool.py' }, ctx), /class Box[^]*function open/);
-  assert.match(await t.run({ action: 'find', name: 'Engine' }, ctx), /^src\/core\.ts:2 class/); assert.match(await t.run({ action: 'find', name: 'engin' }, ctx), /these are close/);
-  assert.match(await t.run({ action: 'references', name: 'Engine' }, ctx), /^4 places/);
-  assert.match((await t.run({ action: 'map' }, ctx)).split('\n')[1], /src\/core\.ts \(used by 2\): Engine, go/);
-  const lsp = CL.codeTool(() => ({ lookup: async (m, f, l, c) => ({ places: [{ file: 'src/core.ts', line: 2, column: 14 }], text: `${m} ${f} ${l} ${c}` && '' }) }));
-  assert.match(await lsp.run({ action: 'find', name: 'Engine', path: 'src/a.ts', line: 1 }, ctx), /From the language server:\nsrc\/core\.ts:2:14/);
-  removeDir(root);
 });
 
 test('the one switch: off by default, turns on only what the owner did not set, and takes back only that', () => {

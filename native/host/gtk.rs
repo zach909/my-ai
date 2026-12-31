@@ -2,13 +2,15 @@
 // If they are missing it says so and exits with code 3; the launcher turns that into a plain message.
 
 use crate::common::*;
+use crate::screen_fit;
+use crate::screen_line::Rect;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr, CString};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-type P = *mut c_void;
+pub type P = *mut c_void;
 
 extern "C" {
     fn dlopen(file: *const c_char, flags: c_int) -> P;
@@ -17,7 +19,7 @@ extern "C" {
 const RTLD_NOW: c_int = 2;
 const RTLD_GLOBAL: c_int = 0x100;
 
-unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
+pub unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
     let c = CString::new(name).ok()?;
     for &l in libs {
         let p = dlsym(l, c.as_ptr());
@@ -26,6 +28,11 @@ unsafe fn sym<T: Copy>(libs: &[P], name: &str) -> Option<T> {
         }
     }
     None
+}
+
+/// Null when the library is not on this computer.
+pub unsafe fn open_lib(name: &str) -> P {
+    dlopen(c(name).as_ptr(), RTLD_NOW | RTLD_GLOBAL)
 }
 
 macro_rules! api {
@@ -91,19 +98,151 @@ struct Optional {
     response_set_status: Option<unsafe extern "C" fn(P, c_uint, *const c_char)>,
     response_set_content_type: Option<unsafe extern "C" fn(P, *const c_char)>,
     response_set_http_headers: Option<unsafe extern "C" fn(P, P)>,
+    /// These three together let a page start sound by itself (a reply read aloud), which WebKit otherwise blocks.
+    policies_new: Option<unsafe extern "C" fn(*const c_char, ...) -> P>,
+    view_type: Option<unsafe extern "C" fn() -> usize>,
+    object_new: Option<unsafe extern "C" fn(usize, *const c_char, ...) -> P>,
     set_background_color: Option<unsafe extern "C" fn(P, *const [f64; 4])>,
     set_prgname: Option<unsafe extern "C" fn(*const c_char)>,
+    set_application_name: Option<unsafe extern "C" fn(*const c_char)>,
     set_icon_name: Option<unsafe extern "C" fn(P, *const c_char)>,
     keep_above: Option<unsafe extern "C" fn(P, c_int)>,
     fullscreen: Option<unsafe extern "C" fn(P)>,
     set_decorated: Option<unsafe extern "C" fn(P, c_int)>,
     present: Option<unsafe extern "C" fn(P)>,
     hide: Option<unsafe extern "C" fn(P)>,
+    get_settings: Option<unsafe extern "C" fn(P) -> P>,
+    enable_media_stream: Option<unsafe extern "C" fn(P, c_int)>,
+    view_uri: Option<unsafe extern "C" fn(P) -> *const c_char>,
+    user_media_type: Option<unsafe extern "C" fn() -> usize>,
+    is_a: Option<unsafe extern "C" fn(P, usize) -> c_int>,
+    permission_allow: Option<unsafe extern "C" fn(P)>,
+}
+
+/// What it takes to follow the screen's size (screen_fit.rs). Without one of these the window opens at a fixed size.
+struct Screens {
+    display: unsafe extern "C" fn() -> P,
+    seat: unsafe extern "C" fn(P) -> P,
+    pointer: unsafe extern "C" fn(P) -> P,
+    pointer_at: unsafe extern "C" fn(P, *mut P, *mut c_int, *mut c_int),
+    monitor_at_point: unsafe extern "C" fn(P, c_int, c_int) -> P,
+    monitor_at_window: unsafe extern "C" fn(P, P) -> P,
+    workarea: unsafe extern "C" fn(P, *mut Rect),
+    gdk_window: unsafe extern "C" fn(P) -> P,
+    window_state: unsafe extern "C" fn(P) -> c_uint,
+    get_size: unsafe extern "C" fn(P, *mut c_int, *mut c_int),
+    resize: unsafe extern "C" fn(P, c_int, c_int),
+    get_position: unsafe extern "C" fn(P, *mut c_int, *mut c_int),
+    move_to: unsafe extern "C" fn(P, c_int, c_int),
+    maximize: unsafe extern "C" fn(P),
+    set_zoom: unsafe extern "C" fn(P, f64),
+    timeout_add: unsafe extern "C" fn(c_uint, unsafe extern "C" fn(P) -> c_int, P) -> c_uint,
+    default_screen: unsafe extern "C" fn() -> P,
+}
+
+impl Screens {
+    unsafe fn load(libs: &[P]) -> Option<Screens> {
+        Some(Screens {
+            display: sym(libs, "gdk_display_get_default")?,
+            seat: sym(libs, "gdk_display_get_default_seat")?,
+            pointer: sym(libs, "gdk_seat_get_pointer")?,
+            pointer_at: sym(libs, "gdk_device_get_position")?,
+            monitor_at_point: sym(libs, "gdk_display_get_monitor_at_point")?,
+            monitor_at_window: sym(libs, "gdk_display_get_monitor_at_window")?,
+            workarea: sym(libs, "gdk_monitor_get_workarea")?,
+            gdk_window: sym(libs, "gtk_widget_get_window")?,
+            window_state: sym(libs, "gdk_window_get_state")?,
+            get_size: sym(libs, "gtk_window_get_size")?,
+            resize: sym(libs, "gtk_window_resize")?,
+            get_position: sym(libs, "gtk_window_get_position")?,
+            move_to: sym(libs, "gtk_window_move")?,
+            maximize: sym(libs, "gtk_window_maximize")?,
+            set_zoom: sym(libs, "webkit_web_view_set_zoom_level")?,
+            timeout_add: sym(libs, "g_timeout_add")?,
+            default_screen: sym(libs, "gdk_screen_get_default")?,
+        })
+    }
+
+    unsafe fn area(&self, monitor: P) -> Option<Rect> {
+        if monitor.is_null() { return None; }
+        let mut r = Rect { x: 0, y: 0, w: 0, h: 0 };
+        (self.workarea)(monitor, &mut r);
+        (r.w > 0 && r.h > 0).then_some(r)
+    }
+
+    /// The free area of the screen the mouse is on: where the desktop is about to put the window.
+    unsafe fn area_to_open_on(&self) -> Option<Rect> {
+        let display = (self.display)();
+        let (mut x, mut y) = (0, 0);
+        let seat = (self.seat)(display);
+        let pointer = if seat.is_null() { null_mut() } else { (self.pointer)(seat) };
+        if !pointer.is_null() { (self.pointer_at)(pointer, null_mut(), &mut x, &mut y); }
+        self.area((self.monitor_at_point)(display, x, y))
+    }
+}
+
+/// GDK_WINDOW_STATE_ withdrawn, iconified, maximized, fullscreen, tiled: the desktop decides the size, not this program.
+const PLACED_BY_DESKTOP: c_uint = 1 | 2 | 4 | 16 | 256;
+
+/// The window or a screen changed: look a moment later, once, when it has settled (a window being dragged changes all the time).
+unsafe fn look_soon() {
+    let Some(s) = STATE.get() else { return };
+    if let Some(screens) = &s.screens {
+        if !s.looking.swap(true, Ordering::Relaxed) { (screens.timeout_add)(200, on_look, null_mut()); }
+    }
+}
+
+unsafe extern "C" fn on_window_changed(_window: P, _event: P, _data: P) -> c_int {
+    look_soon();
+    0
+}
+
+unsafe extern "C" fn on_screens_changed(_screen: P, _data: P) {
+    look_soon();
+}
+
+/// Draws the page at the size that fits the window, and gives the window the same share of a new screen as of the last.
+unsafe extern "C" fn on_look(_data: P) -> c_int {
+    let s = st();
+    let Some(screens) = &s.screens else { return 0 };
+    let window = s.window as P;
+    let (mut w, mut h) = (0, 0);
+    (screens.get_size)(window, &mut w, &mut h);
+    let mut seen = s.seen.lock().unwrap();
+    if seen.size != (w, h) {
+        // Still being resized: look again when it has stopped.
+        seen.size = (w, h);
+        return 1;
+    }
+    s.looking.store(false, Ordering::Relaxed);
+    (screens.set_zoom)(s.view as P, screen_fit::zoom((w, h), s.own_size));
+    let gdk_window = (screens.gdk_window)(window);
+    if gdk_window.is_null() || (screens.window_state)(gdk_window) & PLACED_BY_DESKTOP != 0 { return 0; }
+    let Some(area) = screens.area((screens.monitor_at_window)((screens.display)(), gdk_window)) else { return 0 };
+    let before = seen.area.replace(area);
+    let Some(before) = before.filter(|b| (b.w, b.h) != (area.w, area.h)) else { return 0 };
+    let size = screen_fit::moved_size(before, area, (w, h), s.own_size);
+    if size != (w, h) { (screens.resize)(window, size.0, size.1); }
+    let (mut x, mut y) = (0, 0);
+    (screens.get_position)(window, &mut x, &mut y);
+    let place = screen_fit::moved_place(area, (x, y), size);
+    if place != (x, y) { (screens.move_to)(window, place.0, place.1); } // Wayland places windows itself and ignores this
+    0
+}
+
+/// What the window's size was last fitted to.
+struct Seen {
+    area: Option<Rect>,
+    size: (c_int, c_int),
 }
 
 struct State {
     api: Api,
     opt: Optional,
+    screens: Option<Screens>,
+    own_size: Option<(i32, i32)>,
+    seen: Mutex<Seen>,
+    looking: std::sync::atomic::AtomicBool,
     view: usize,
     window: usize,
     page: String,
@@ -123,7 +262,7 @@ fn st() -> &'static State {
 unsafe fn cstr(p: *const c_char) -> String {
     if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
 }
-fn c(s: &str) -> CString {
+pub fn c(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
 }
 
@@ -153,9 +292,11 @@ unsafe fn finish(req: P, status: u16, headers: &[(String, String)], body: &[u8])
         set_type(resp, ctype.as_ptr());
         let hs = (s.api.soup_message_headers_new)(1); // SOUP_MESSAGE_HEADERS_RESPONSE
         for (k, v) in headers {
-            if k.eq_ignore_ascii_case("content-type") || k.eq_ignore_ascii_case("content-length") {
+            if k.eq_ignore_ascii_case("content-length") {
                 continue;
             }
+            // Content-Type stays in: WebKitGTK reads the type again from these headers, and with none there it
+            // refuses every stylesheet and script file of a page sent with "nosniff" (no ring, no shared look).
             (s.api.soup_message_headers_append)(hs, c(k).as_ptr(), c(v).as_ptr());
         }
         set_headers(resp, hs); // the response takes ownership of the headers
@@ -254,6 +395,25 @@ fn open_external(uri: &str) {
         // browser-ok: a link to a page outside NeuroClaw opens in the browser; that is the link's whole job.
         let _ = std::process::Command::new("xdg-open").arg(uri).spawn();
     }
+}
+
+/// The pages with the share buttons (interface/screen-page.ts). No other page of the app may use a microphone or camera.
+fn may_share(uri: &str) -> bool {
+    let Some(rest) = uri.strip_prefix("nc://") else { return false };
+    let path = rest.find('/').map_or("/", |i| &rest[i..]);
+    matches!(path.split(['?', '#']).next(), Some("/") | Some("/screen"))
+}
+
+/// Sharing the screen, microphone and camera with the AI: those two pages may ask, and only after a button there is
+/// pressed do they. For the screen the desktop still shows its own question. Every other page keeps WebKit's answer, no.
+unsafe extern "C" fn on_permission(view: P, request: P, _data: P) -> c_int {
+    let o = &st().opt;
+    let (Some(uri), Some(kind), Some(is_a), Some(allow)) = (o.view_uri, o.user_media_type, o.is_a, o.permission_allow) else { return 0 };
+    if !may_share(&cstr(uri(view))) || is_a(request, kind()) == 0 {
+        return 0;
+    }
+    allow(request);
+    1
 }
 
 /// The popup's right-click: no menu (returning TRUE stops WebKit's own).
@@ -377,12 +537,11 @@ fn die(code: i32, message: &str) -> ! {
 
 pub fn run(options: &WindowOptions) {
     unsafe {
-        let open = |name: &str| dlopen(c(name).as_ptr(), RTLD_NOW | RTLD_GLOBAL);
-        let gtk_lib = open("libgtk-3.so.0");
+        let gtk_lib = open_lib("libgtk-3.so.0");
         if gtk_lib.is_null() {
             die(3, "GTK 3 (libgtk-3-0) is not installed");
         }
-        let web_lib = ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"].iter().map(|n| open(n)).find(|h| !h.is_null());
+        let web_lib = ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"].iter().map(|n| open_lib(n)).find(|h| !h.is_null());
         let Some(web_lib) = web_lib else { die(3, "WebKitGTK (libwebkit2gtk-4.1-0) is not installed") };
         let libs = [web_lib, gtk_lib];
         let api = match Api::load(&libs) {
@@ -398,29 +557,57 @@ pub fn run(options: &WindowOptions) {
             response_set_status: sym(&libs, "webkit_uri_scheme_response_set_status"),
             response_set_content_type: sym(&libs, "webkit_uri_scheme_response_set_content_type"),
             response_set_http_headers: sym(&libs, "webkit_uri_scheme_response_set_http_headers"),
+            policies_new: sym(&libs, "webkit_website_policies_new_with_policies"),
+            view_type: sym(&libs, "webkit_web_view_get_type"),
+            object_new: sym(&libs, "g_object_new"),
             set_background_color: sym(&libs, "webkit_web_view_set_background_color"),
             set_prgname: sym(&libs, "g_set_prgname"),
+            set_application_name: sym(&libs, "g_set_application_name"),
             set_icon_name: sym(&libs, "gtk_window_set_icon_name"),
             keep_above: sym(&libs, "gtk_window_set_keep_above"),
             fullscreen: sym(&libs, "gtk_window_fullscreen"),
             set_decorated: sym(&libs, "gtk_window_set_decorated"),
             present: sym(&libs, "gtk_window_present"),
             hide: sym(&libs, "gtk_widget_hide"),
+            get_settings: sym(&libs, "webkit_web_view_get_settings"),
+            enable_media_stream: sym(&libs, "webkit_settings_set_enable_media_stream"),
+            view_uri: sym(&libs, "webkit_web_view_get_uri"),
+            user_media_type: sym(&libs, "webkit_user_media_permission_request_get_type"),
+            is_a: sym(&libs, "g_type_check_instance_is_a"),
+            permission_allow: sym(&libs, "webkit_permission_request_allow"),
         };
         // The window's application id and icon are the desktop entry's name (neuroclaw.desktop, Icon=neuroclaw), so the
         // desktop's Settings, dock and task switcher tie this window to the installed app and show its details and icon.
         if let Some(set_prgname) = opt.set_prgname { set_prgname(c("neuroclaw").as_ptr()); }
+        if let Some(set_name) = opt.set_application_name { set_name(c("NeuroClaw").as_ptr()); }
         if (api.gtk_init_check)(null_mut(), null_mut()) == 0 {
             die(4, "there is no display to open a window on");
         }
         let window = (api.gtk_window_new)(0);
         (api.gtk_window_set_title)(window, c(&options.title).as_ptr());
         if let Some(set_icon_name) = opt.set_icon_name { set_icon_name(window, c("neuroclaw").as_ptr()); }
-        (api.gtk_window_set_default_size)(window, options.width, options.height);
+        // The size comes from the screen (screen_fit.rs), and follows it from then on (on_look).
+        let screens = Screens::load(&libs);
+        let area = screens.as_ref().and_then(|s| s.area_to_open_on());
+        let size = match area {
+            Some(area) => screen_fit::opening_size(area, options.size),
+            None => options.size.unwrap_or((1100, 800)),
+        };
+        (api.gtk_window_set_default_size)(window, size.0, size.1);
+        if let (Some(s), Some(area)) = (&screens, area) {
+            if options.size.is_none() && screen_fit::fills(area) { (s.maximize)(window); }
+        }
         if options.keep_above { if let Some(f) = opt.keep_above { f(window, 1); } }
         if options.undecorated { if let Some(f) = opt.set_decorated { f(window, 0); } }
         if options.fullscreen { if let Some(f) = opt.fullscreen { f(window); } }
-        let view = (api.webkit_web_view_new)();
+        const AUTOPLAY_ALLOW: c_int = 0;
+        let view = match (opt.policies_new, opt.view_type, opt.object_new) {
+            (Some(policies_new), Some(view_type), Some(object_new)) => {
+                let policies = policies_new(c("autoplay").as_ptr(), AUTOPLAY_ALLOW, null_mut::<c_void>());
+                object_new(view_type(), c("website-policies").as_ptr(), policies, null_mut::<c_void>())
+            }
+            _ => (api.webkit_web_view_new)(),
+        };
         if let Some(set_bg) = opt.set_background_color {
             set_bg(view, &[0.067, 0.047, 0.055, 1.0]);
         }
@@ -431,6 +618,12 @@ pub fn run(options: &WindowOptions) {
         (api.webkit_security_manager_register_uri_scheme_as_secure)(security, scheme.as_ptr());
         (api.webkit_security_manager_register_uri_scheme_as_cors_enabled)(security, scheme.as_ptr());
         (api.g_signal_connect_data)(view, c("decide-policy").as_ptr(), on_policy as P, null_mut(), null_mut(), 0);
+        if !matches!(std::env::var("NEUROCLAW_SHARE").unwrap_or_default().trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no") {
+            if let (Some(get), Some(enable)) = (opt.get_settings, opt.enable_media_stream) {
+                enable(get(view), 1);
+                (api.g_signal_connect_data)(view, c("permission-request").as_ptr(), on_permission as P, null_mut(), null_mut(), 0);
+            }
+        }
         // A page window (the popup) has no right-click menu: WebKit's own one is a browser's (Back, Forward, Reload,
         // Open Link in New Window).
         if options.page != "/" {
@@ -439,14 +632,26 @@ pub fn run(options: &WindowOptions) {
         (api.g_signal_connect_data)(context, c("download-started").as_ptr(), on_download_started as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(window, c("destroy").as_ptr(), on_destroy as P, null_mut(), null_mut(), 0);
         (api.g_signal_connect_data)(window, c("delete-event").as_ptr(), on_delete as P, null_mut(), null_mut(), 0);
+        if let Some(s) = &screens {
+            (s.set_zoom)(view, screen_fit::zoom(size, options.size));
+            for change in ["configure-event", "window-state-event"] {
+                (api.g_signal_connect_data)(window, c(change).as_ptr(), on_window_changed as P, null_mut(), null_mut(), 0);
+            }
+            for change in ["size-changed", "monitors-changed"] {
+                (api.g_signal_connect_data)((s.default_screen)(), c(change).as_ptr(), on_screens_changed as P, null_mut(), null_mut(), 0);
+            }
+        }
         (api.gtk_container_add)(window, view);
         (api.webkit_web_view_load_html)(view, c(&starting_page()).as_ptr(), std::ptr::null());
         // Started at sign-in (--hidden): everything inside is ready, the window itself stays hidden until SHOW
         // (gtk_window_present shows it then).
         if options.hidden { (api.gtk_widget_show_all)(view); } else { (api.gtk_widget_show_all)(window); }
 
+        // The line around the screen shows for as long as this end of its pipe is open: until this program ends.
+        let _line = if options.screen_line { crate::screen_line::start_beside() } else { None };
+
         let gtk_main = api.gtk_main;
-        let _ = STATE.set(State { api, opt, view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
+        let _ = STATE.set(State { api, opt, screens, own_size: options.size, seen: Mutex::new(Seen { area, size }), looking: std::sync::atomic::AtomicBool::new(false), view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
         std::thread::spawn(|| {
             read_engine(|m| post(Msg::In(m)));
             post(Msg::Quit); // the launcher closed its end: the app is shutting down
@@ -475,5 +680,11 @@ mod tests {
     #[test]
     fn paths_become_file_uris() {
         assert_eq!(percent_encode("/home/a b/ü.txt"), "/home/a%20b/%C3%BC.txt");
+    }
+
+    #[test]
+    fn only_the_pages_with_share_buttons_get_the_microphone_and_camera() {
+        for ok in ["nc://app/", "nc://app", "nc://app/screen", "nc://app/?chat=1", "nc://app/screen#its"] { assert!(may_share(ok), "{ok}"); }
+        for no in ["https://example.com/", "nc://app/store", "nc://app/screen/x", "nc://app/x?a=/screen", "about:blank", ""] { assert!(!may_share(no), "{no}"); }
     }
 }

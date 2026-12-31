@@ -6,6 +6,7 @@ import { NeuroPipeline } from "../models && skills/core/pipeline.js";
 import { PluginRegistry } from "../plugin_manager/registry.js";
 import type { SkillDefinition } from "../plugin_manager/types.js";
 import { createPluginInstance, pluginExtensions } from "../plugins/index.js";
+import { HOLD_SCORE, sharedToolGate } from "../models && skills/core/tool-safety.js";
 import type { CallHistoryPlugin } from "../plugins/call-history.js";
 import type { PhoneCallsPlugin } from "../plugins/phone-calls.js";
 import { SystemAccess } from "./system-access.js";
@@ -15,7 +16,9 @@ import { NeuroclawRunner } from "./runner.js";
 import { runForPerson } from "../models && skills/core/ai-lane.js";
 import { WebServer } from "./web-server.js";
 import { splitWish } from "../models && skills/core/split-chat.js";
+import { modeWish } from "../models && skills/core/team-modes.js";
 import { PluginHub, type HubPlugin } from "../plugin_manager/kinds.js";
+import { aiHandsOn } from "../models && skills/core/ai-hands.js";
 import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 
 // Initialize the learning system at startup (loads published net-skills)
@@ -86,6 +89,15 @@ async function registerRealPlugins(pluginRegistry: PluginRegistry): Promise<void
     }
   }
 
+  // The terminal chat has no way to say yes, so there only two things have a gate: what the apps plugin does to an app, and
+  // the AI's own mouse and keyboard once they are switched on. The web chat replaces this with the full gate (startWeb).
+  // One gate for both: setGate() replaces the one before it.
+  const asks = (id: string) => id === "apps" || (id === "multi-input" && aiHandsOn());
+  pluginRegistry.setGate({
+    check: (id, input, _score, acts) => (asks(id) ? sharedToolGate().check(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+    checkAsync: async (id, input, _score, acts) => (asks(id) ? sharedToolGate().checkAsync(id, input, HOLD_SCORE, acts ?? true) : { allow: true }),
+  });
+
   // call-history reads from phone-calls' log rather than keeping its own
   // separate copy; wire that dependency once both plugins exist.
   const callHistoryInstance = pluginRegistry.getPluginInstance("call-history") as CallHistoryPlugin | undefined;
@@ -137,6 +149,9 @@ export async function bootstrap(): Promise<CLI> {
  */
 export async function startWeb(port: number, options: { listen?: boolean } = {}): Promise<WebServer> {
   const { llm, pipeline, pluginRegistry, systemAccess } = await buildCore();
+  // The chat reaches its tools through this registry, so it has the same gate as the agent's own: a risky tool waits
+  // for a yes in Settings before it runs (owner, 2026-12-29).
+  pluginRegistry.setGate(sharedToolGate());
   const runner = new NeuroclawRunner(llm, pipeline, pluginRegistry, systemAccess, systemAccess.getMultiDesktop());
   const web = new WebServer(runner);
 
@@ -290,7 +305,7 @@ async function startChat(): Promise<number> {
     // the mesh writes the reply through its doorway while the open model is not ready.
     const via = zipLoopOn() ? 'the Zip Loop' : 'Bun commands';
     if (openBrain().ready) return `Replies come from the open model (${st.model}) on ${via}; the mesh runs on every message too.`;
-    if (st.state === 'off') return 'Replies come from the mesh: the open model is turned off (NEUROCLAW_OPEN_MODEL=off).';
+    if (st.state === 'off') return 'Replies come from your own network only. It has not learned to hold a conversation yet; Settings > General > AI model switches to Kimi.';
     return `Replies come from the mesh until the open model is ready (${st.state}${st.detail ? `: ${String(st.detail).slice(0, 80)}` : ''}); then on ${via}.`;
   };
   const code = await runChatTerminal({
@@ -305,7 +320,7 @@ async function startChat(): Promise<number> {
         const task = await (await getNeuroclawSystem()).taskTurn(message);
         if (task) return { text: task.text };
       } catch { /* never fail the chat for it */ }
-      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: splitWish(message) }));
+      const text = await runForPerson(() => runner.generate(message, history.map(h => `${h.role}: ${h.content}`), undefined, null, null, null, null, { onText, split: modeWish(message) ?? splitWish(message) }));
       const run = runner.lastToolRun();
       const chat = run?.chat;
       return { text, texting: chat && (chat.reactions.length || chat.replyTo !== null || chat.messages.length || chat.ideas.length) ? chat : null };
@@ -358,7 +373,13 @@ export const modePlugins: ModePlugin[] = [
       const port = Number(portArg) || 7861;
       const host = process.env.NEUROCLAW_WEB_HOST || '127.0.0.1';
       startWeb(port)
-        .then(() => console.log(`Neuroclaw HTTP backend listening on http://${host}:${port}`))
+        .then(async (web) => {
+          console.log(`Neuroclaw HTTP backend listening on http://${host}:${port}`);
+          if (host !== '0.0.0.0' && host !== '::') return;
+          // Last of all, so the address and the code are not scrolled away by the start-up lines.
+          const { lanAddresses, lanMessage } = await import('./platform/lan-address.js');
+          console.log(lanMessage(lanAddresses(port), web.setupOnly ? web.remoteAccess.firstTimeSetupCode : null));
+        })
         .catch(err => {
           // EADDRINUSE is common and self-explanatory once you know the
           // cause: `npm run dev` and `npm run server` both default to the

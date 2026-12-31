@@ -2,7 +2,7 @@
 /**
  * The popup launcher: what Ctrl+Alt+Space runs (a shortcut AI OS mode adds on GNOME, KDE, Xfce, Cinnamon, MATE,
  * sway, i3 or Hyprland, see interface/platform/desktop-shortcuts.ts). It pops up the LED-pill window (the engine's /pill page) in its own chromeless
- * window, on top of whatever you were doing. Press the shortcut again and it closes the popup.
+ * window, on top of whatever you were doing, with a line around the edge of the screen while it is open. Press the shortcut again and it closes the popup.
  *
  * Run by hand with `npm run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default).
  *
@@ -11,11 +11,12 @@
  * has not been built yet it is built once with rustc. Nothing is installed and nothing is downloaded.
  * Written on Node built-ins only.
  *
- * Environment: NEUROCLAW_WEB_PORT (default 7861), CORONA_DATA_DIR (default ~/.neuroclaw).
+ * Environment: NEUROCLAW_WEB_PORT (default 7861), CORONA_DATA_DIR (default ~/.neuroclaw),
+ * NEUROCLAW_POPUP_LINE=0 (no line around the screen; also a switch in the menu bar icon's menu).
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,17 +46,32 @@ async function engineUp() {
   } catch { return false; }
 }
 
-/** Builds the native window program (native/target/neuroclaw-window) if it is missing. Empty string when it is there. */
+/** Is this checkout's own window program older than its source (after an update)? An installed app's program never is. */
+function windowProgramStale(exe, root = ROOT) {
+  if (path.dirname(exe) !== path.join(root, 'native', 'target')) return false;
+  const src = path.join(root, 'native', 'host');
+  try {
+    const built = statSync(exe).mtimeMs;
+    return readdirSync(src).some((f) => statSync(path.join(src, f)).mtimeMs > built);
+  } catch { return false; }
+}
+
+/**
+ * Builds the native window program (native/target/neuroclaw-window) if it is missing or older than its source. Empty
+ * string when there is one to use.
+ */
 async function ensureWindowProgram() {
   if (process.platform !== 'linux') return 'The popup window is for Linux only.';
   const { windowHostPath } = await import(new URL('./desktop-launcher.mjs', import.meta.url).href);
-  if (windowHostPath()) return '';
+  const exe = windowHostPath();
+  if (exe && !windowProgramStale(exe)) return '';
   say('Building the NeuroClaw window program first (one time)...');
   try {
     const { buildWindowHost } = await import(new URL('./build-window-host.mjs', import.meta.url).href);
     buildWindowHost();
     return '';
   } catch (e) {
+    if (exe) return ''; // the older program still opens the popup
     return `The window program could not be built (${e.message}). Run \`node scripts/build-window-host.mjs\` and read its output.`;
   }
 }
@@ -120,11 +136,12 @@ async function main() {
   const problem = (await ensureWindowProgram()) || (await ensureEngine());
   if (problem) { say(problem); process.exitCode = 1; return; }
 
+  const { popupArgs } = await import(new URL('./desktop-launcher.mjs', import.meta.url).href);
   // The launcher attaches the window to the engine on PORT and ends when the window closes. Detached, so the next
   // Ctrl+Alt+Space can close the launcher and its window together (they share one process group).
   const child = spawn(process.execPath, [
     path.join(ROOT, 'scripts', 'desktop-launcher.mjs'), '--port', String(PORT),
-    '--page', PAGE, '--title', 'NeuroClaw Popup', '--size', '340x210', '--keep-above',
+    ...popupArgs(DATA),
   ], { cwd: ROOT, detached: true, stdio: 'ignore', env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0' } });
   child.on('error', (err) => say(`Could not open the popup: ${err.message}`));
   if (child.pid) writeFileSync(PID_FILE, String(child.pid));

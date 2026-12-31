@@ -31,7 +31,7 @@ const MAX_NOTES = 40, NOTE_CHARS = 400, SHOWN_RESULT = 3000;
 
 export const ROLES = ["researcher", "coder", "writer", "checker", "helper"] as const;
 export type Role = (typeof ROLES)[number];
-const ROLE_LINE: Record<Role, string> = {
+export const ROLE_LINE: Record<Role, string> = {
   researcher: "You find things out and say what is known, what is not, and how sure you are.",
   coder: "You write working code and say in a line how to use it.",
   writer: "You write the text itself, ready to use.",
@@ -51,9 +51,12 @@ export interface SplitResult {
   /** sections: the parts one under the other. ai: written into one answer. last: the last part is the answer. */
   joined: "sections" | "ai" | "last";
   ms: number;
+  /** Set when a team mode made the reply (core/team-modes.ts): which one, and how many replies the model wrote for it. */
+  mode?: { id: TeamMode; name: string; replies: number };
 }
-/** asked: the person asked for agents. maybe: the message holds several asks and the Split switch is on. */
-export interface SplitWish { kind: "asked" | "maybe"; count?: number }
+export type TeamMode = "subagents" | "boost" | "workflows" | "swarm" | "teamwork";
+/** asked: the person asked for agents. maybe: the message holds several asks and the Split switch is on. mode: a team mode (core/team-modes.ts). */
+export interface SplitWish { kind: "asked" | "maybe"; count?: number; mode?: TeamMode }
 
 // ── Is it worth splitting? ──────────────────────────────────────────────
 
@@ -95,7 +98,7 @@ const LIST_ITEM = /^\s*(?:[-*•]|\d{1,2}[.)])\s+(\S.*)$/;
 
 const ORDER = new RegExp(`^(?:and |then |also |please |can you |could you |i want you to |i need you to )*${VERB}\\b`, "i");
 
-const listItems = (text: string): string[] => text.split("\n").map((l) => LIST_ITEM.exec(l)?.[1].trim() ?? "").filter((x) => x.split(/\s+/).length >= 2);
+export const listItems = (text: string): string[] => text.split("\n").map((l) => LIST_ITEM.exec(l)?.[1].trim() ?? "").filter((x) => x.split(/\s+/).length >= 2);
 
 /** Whether a message holds two or more separate asks. Only decides if the AI is asked for a plan; it can still say ONE. */
 export function looksMultiPart(text: string): boolean {
@@ -214,9 +217,16 @@ export function planPrompt(prompt: string, wish: SplitWish): string {
 
 const USES_EARLIER = /\b(?:based on|using|from|with) (?:the|its|this|that|these|those) (?:\w+ )?(?:research|results?|findings|facts|information|outline|draft|code|function|list)\b/i;
 
-/** The AI's plan. "one": it would rather not split. Null: not a plan. */
-export function parsePlan(reply: string): Part[] | "one" | null {
-  const lines = String(reply ?? "").split("\n").map((l) => l.replace(/[*_`]/g, "").trim()).filter(Boolean);
+const FROM_EXAMPLE = /\b(?:vegetables|planting calendar)\b/i;
+
+/** The AI's plan. "one": it would rather not split. Null: not a plan. With the message, a plan is read only up to the example. */
+export function parsePlan(reply: string, prompt?: string): Part[] | "one" | null {
+  let lines = String(reply ?? "").split("\n").map((l) => l.replace(/[*_`]/g, "").trim()).filter(Boolean);
+  // The real small Kimi, planning a runner's month, went on into the example's garden after its own four lines (Dec 28).
+  if (prompt !== undefined && !/garden|vegetable|plant|grow/i.test(prompt)) {
+    const at = lines.findIndex((l) => FROM_EXAMPLE.test(l));
+    if (at >= 0) lines = lines.slice(0, at);
+  }
   if (/^one\b[.!]?$/i.test(lines[0] ?? "")) return "one";
   const raw: Array<{ id?: number; role?: string; task: string; after: number[] }> = [];
   for (const line of lines) {
@@ -288,7 +298,19 @@ export interface SplitOptions {
 /** Agents working for a chat right now, for the background's spheres. Names only, never what they work on. */
 const live = new Map<string, { id: string; name: string; thinking: boolean }>();
 export const splitAgentsNow = (): Array<{ id: string; name: string; thinking: boolean }> => [...live.values()].map((a) => ({ ...a }));
-let runs = 0;
+let liveIds = 0;
+
+/** Shows an agent as at work (the background's spheres and the thinking pop-ups) until the function it returns is called. */
+export function showAgent(name: string, task: string): (output: string, ok: boolean, ms: number) => void {
+  const id = `chat-agent-${++liveIds}`;
+  const input = { task: head(task) };
+  live.set(id, { id, name, thinking: true });
+  const cmd = sharedBunCommands().begin({ plugin: "agents", command: name.toLowerCase(), input, at: Date.now() });
+  return (output, ok, ms) => {
+    live.delete(id);
+    sharedBunCommands().record({ plugin: "agents", command: name.toLowerCase(), input, output, ok, ms, id: cmd });
+  };
+}
 
 /** The most a split takes: NEUROCLAW_SPLIT_MAX_MS, default 10 minutes, 0 = no limit. */
 export function splitMaxMs(env: NodeJS.ProcessEnv = process.env): number {
@@ -298,7 +320,7 @@ export function splitMaxMs(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 const head = (task: string): string => (task.length > 90 ? `${task.slice(0, 89)}…` : task);
-const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n)}\n[cut]` : t);
+export const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n)}\n[cut]` : t);
 
 /** The one part everything else leads to, or null. */
 function lastOfAll(parts: Part[]): Part | null {
@@ -309,7 +331,6 @@ function lastOfAll(parts: Part[]): Part | null {
 /** Run a plan. Null when no agent got anything done, so the caller can answer the ordinary way. */
 export async function runParts(parts: Part[], o: SplitOptions, plannedBy: "person" | "ai" = "ai"): Promise<SplitResult | null> {
   const started = Date.now();
-  const run = ++runs;
   const totalMs = o.totalMs ?? splitMaxMs();
   const maxTokens = o.maxTokens ?? 512;
   const together = Math.max(1, Math.min(MAX_PARTS, o.concurrency ?? 1));
@@ -371,10 +392,7 @@ export async function runParts(parts: Part[], o: SplitOptions, plannedBy: "perso
     const t0 = Date.now();
     const bad = p.after.map((id) => results.get(id)!).find((r) => r.status !== "done");
     if (bad) { results.set(p.id, { ...p, status: "skipped", text: "", why: `it needed ${bad.name}'s part, which was not done`, ms: 0, tries: 0 }); return; }
-    const key = `split-${run}-${p.id}`;
-    live.set(key, { id: key, name: p.name, thinking: true });
-    // Shown as a running command in the thinking pop-ups, on every page that has them.
-    const cmd = sharedBunCommands().begin({ plugin: "agents", command: p.name.toLowerCase(), input: { task: head(p.task) }, at: t0 });
+    const finished = showAgent(p.name, p.task);
     let why = "", tries = 0, done: PartResult | null = null;
     while (tries < 2 && !done) {
       const ms = share();
@@ -405,8 +423,7 @@ export async function runParts(parts: Part[], o: SplitOptions, plannedBy: "perso
     }
     const res: PartResult = { ...(done ?? { ...p, status: "failed", text: "", why, tries }), ms: Date.now() - t0 } as PartResult;
     results.set(p.id, res);
-    live.delete(key);
-    sharedBunCommands().record({ plugin: "agents", command: p.name.toLowerCase(), input: { task: head(p.task) }, output: res.text || res.why || "", ok: res.status === "done", ms: res.ms, id: cmd });
+    finished(res.text || res.why || "", res.status === "done", res.ms);
   };
 
   // Every part starts as soon as what it waits for has ended and there is room.
@@ -454,7 +471,7 @@ export async function splitChat(wish: SplitWish, o: SplitOptions): Promise<Split
   if (parts.length < 2) {
     by = "ai";
     const plan = parsePlan(await o.model([{ role: "system", content: o.system }, ...(o.history ?? []), { role: "user", content: planPrompt(o.prompt, wish) }],
-      { maxTokens: Math.min(256, 48 * (wish.count ?? 4)), ...(totalMs > 0 ? { deadlineMs: Math.floor(totalMs / 4) } : {}) }).catch(() => ""));
+      { maxTokens: Math.min(256, 48 * (wish.count ?? 4)), ...(totalMs > 0 ? { deadlineMs: Math.floor(totalMs / 4) } : {}) }).catch(() => ""), o.prompt);
     if (Array.isArray(plan)) parts = wish.count ? fitParts(plan, Math.max(2, wish.count)) : plan;
     else if (wish.kind === "maybe") return null;
     else parts = fallbackParts(o.prompt);

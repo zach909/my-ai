@@ -1,6 +1,6 @@
 """Detect what this machine can hold, without needing torch or root."""
 from __future__ import annotations
-import os, platform, shutil, subprocess, sys
+import json, os, platform, re, shutil, subprocess, sys
 from dataclasses import dataclass, asdict, field
 
 MB = 1024 * 1024
@@ -90,14 +90,39 @@ def _simd():
     return sorted(flags)
 
 
-def _nvidia():
-    if not shutil.which("nvidia-smi"):
+def _gpu_switch():
+    """The gpu switch of the one hardware setting (models && skills/core/hardware-flags.ts): "off", a card's number, or
+    None for automatic. NEUROCLAW_HARDWARE="gpu=off" wins over the app's Settings."""
+    value = None
+    for part in re.split(r"[,\s]+", os.environ.get("NEUROCLAW_HARDWARE", "")):
+        key, _, v = part.partition("=")
+        if key.lower() == "gpu" and v:
+            value = v
+    if value is None:
+        root = os.environ.get("CORONA_DATA_DIR") or os.path.join(os.path.expanduser("~"), ".neuroclaw")
+        file = os.environ.get("NEUROCLAW_SETTINGS_FILE") or os.path.join(root, "config", "settings.json")
+        try:
+            with open(file, encoding="utf-8") as f:
+                value = json.load(f)["hardware"]["gpu"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+    value = str(value).strip().lower()
+    if value in ("off", "no", "none", "false"):
+        return "off"
+    return int(value) if re.fullmatch(r"[0-9]+", value) else None
+
+
+def _nvidia(switch=None):
+    """Name and free memory of the card with the most free memory, or of card number `switch`."""
+    if switch == "off" or not shutil.which("nvidia-smi"):
         return None, 0
     try:
         out = subprocess.run(
             ["nvidia-smi", "--query-gpu=name,memory.free", "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=10).stdout.strip().splitlines()
         best = None
+        if isinstance(switch, int):
+            out = out[switch:switch + 1]
         for line in out:
             name, _, free = line.rpartition(",")
             free = int(free.strip())
@@ -110,7 +135,8 @@ def _nvidia():
 
 def detect_hardware() -> Hardware:
     """Environment overrides (for tests and for forcing a tier on purpose):
-    NEUROCLAW_MEM_MB = pretend usable-memory pool, NEUROCLAW_GPU_VRAM_MB."""
+    NEUROCLAW_MEM_MB = pretend usable-memory pool, NEUROCLAW_GPU_VRAM_MB.
+    NEUROCLAW_HARDWARE="gpu=off" (or a card number) says which GPU to plan for."""
     system = platform.system()
     arch = platform.machine().lower()
     notes = []
@@ -124,7 +150,12 @@ def detect_hardware() -> Hardware:
         total, avail = _meminfo()
     mobile = "ANDROID_ROOT" in os.environ or "ANDROID_DATA" in os.environ or hasattr(sys, "getandroidapilevel")
     unified = system == "Darwin" and arch in ("arm64", "aarch64")
-    gpu, vram = _nvidia()
+    switch = _gpu_switch()
+    gpu, vram = _nvidia(switch)
+    if switch == "off":
+        notes.append("GPU left out by the hardware switch gpu=off")
+    elif switch is not None and not gpu:
+        notes.append(f"no NVIDIA card number {switch}")
     if unified:
         gpu = gpu or "Apple silicon GPU (unified memory)"
     hw = Hardware(os=system, arch=arch, cores=os.cpu_count() or 1, ram_total_mb=total,

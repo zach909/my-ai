@@ -15,11 +15,13 @@ import { cpus } from "node:os";
 import path from "node:path";
 import { GROUP, createKernel, type Kernel } from "./kernel.js";
 import { MatmulPool } from "./pool.js";
+import { modelThreads } from "../hardware-flags.js";
 import { PieceTable } from "./tokenizer.js";
 import { existsSync, readdirSync } from "node:fs";
 import { matrixFileShape, matrixShape, readConfig, readIsland, readMatrixFileInto, readMatrixInto, readMerges, readTokens, readVector, quantizeRows, writeIsland, type IslandInfo, type ModelConfig } from "./text-weights.js";
 
 import { MAX_BATCH, generateMany, type BatchModel } from "./batch-decode.js";
+import { pickGated, type Gated } from "./command-io.js";
 import { PacedRun, SizePacer, islandsFloor, type PaceReport } from "./pace.js";
 import { altOn, altParam, altStub } from "../alt-components.js";
 import { sampleMinP } from "../alt/min-p.js";
@@ -50,6 +52,8 @@ export const RUNNABLE = ["qwen3", "qwen3moe", "granitemoe", "granite", "llama"];
 
 export interface SampleOptions {
   maxTokens?: number;
+  /** The reply is command code: only pieces the gate allows are picked (command-io.ts). */
+  gated?: Gated;
   temperature?: number;
   topK?: number;
   topP?: number;
@@ -156,7 +160,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
     // room for MAX_BATCH rows of scores, so several AIs writing at once (batch-decode.ts) share the output matrix too
     this.y = take(Math.max(PREFILL_CHUNK * maxRows, MAX_BATCH * output.rows) * 4);
 
-    const threads = Math.max(1, Math.min(opts.threads ?? Math.min(8, cpus().length || 1), 16));
+    const threads = Math.max(1, Math.min(opts.threads ?? modelThreads() ?? Math.min(8, cpus().length || 1), 16));
     const shared = threads > 1 && typeof SharedArrayBuffer !== "undefined";
     this.kernel = createKernel(top, { forceJs: opts.forceJs, wasm: opts.wasm, shared });
     this.kernelKind = this.kernel.kind;
@@ -745,7 +749,7 @@ export class OpenModel implements BatchModel<OpenSequence> {
   lookAhead(o: SampleOptions = {}): GenerateResult | null {
     const start = this.pieces.idOf("<|im_start|>"), end = this.pieces.idOf("<|im_end|>"), cached = this.cached.slice();
     if (!cached.length || start < 0 || end < 0) return null;
-    const next = [...cached, end, ...this.pieces.encode("\n"), start, ...this.pieces.encode("user\n")];
+    const next = [...cached, end, ...this.pieces.encode("\n"), start, ...(o.gated?.only ? this.pieces.encodeBytes("user\n") : this.pieces.encode("user\n"))];
     if (next.length + (o.maxTokens ?? 512) > this.maxContext) return null;
     try { return this.generate(next, o); } finally { this.cached = cached; }
   }
@@ -771,7 +775,8 @@ export class OpenModel implements BatchModel<OpenSequence> {
     const eos = new Set(this.config.eosIds);
     for (let step = 0; step < maxTokens; step++) {
       if (o.shouldStop?.()) { stoppedBy = "stopped"; break; }
-      const next = sample(logits, out, rng, o);
+      const pick = (p: SampleOptions) => sample(logits, out, rng, p);
+      const next = o.gated ? pickGated(o.gated, logits, o, eos, (id) => this.pieces.decodeBytes([id]), (id) => this.pieces.isMarker(id), pick) : pick(o);
       if (eos.has(next)) { stoppedBy = "end"; break; }
       out.push(next);
       if (o.onText) {
