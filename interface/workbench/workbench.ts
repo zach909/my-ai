@@ -14,6 +14,7 @@
  * project's own settings, hooks, tool servers and language servers are read but its permission `allow` rules and its hooks
  * and servers do nothing until the owner approves that exact file with `trustProject`.
  */
+import { hideTyped } from '../../models && skills/core/password-detector.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadAgentsFrom, mergeAgents, BUILTIN_AGENTS, agentRules, findAgent, type AgentDef } from './agents.js';
@@ -310,6 +311,7 @@ export class Workbench {
 
   private async runTurn(req: TurnRequest): Promise<TurnResult> {
     const t0 = Date.now();
+    req = { ...req, prompt: hideTyped(req.prompt) }; // before it is kept or read (core/password-detector.ts)
     const warnings: string[] = [...this.warnings];
     const agents = this.agents();
     let prompt = req.prompt;
