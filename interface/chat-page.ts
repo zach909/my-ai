@@ -1178,6 +1178,8 @@ ${TEAM_MODE_CLIENT_JS}
       }
       if (!ts.querySelector('.edited-tag')) ts.appendChild(editedTag());
       close();
+      // A correction is written to memory and learned from. An incognito chat leaves nothing behind.
+      if (ncChats.incognito()) return;
       try {
         await fetch('/api/chat/correct', {
           method: 'POST',
@@ -2098,7 +2100,8 @@ ${TEAM_MODE_CLIENT_JS}
   // Nor is one with a password in it.
   function saveDraft() { try { if (input.value && !ncSecrets.clean(input.value).hidden && !(window.ncChats && ncChats.incognito())) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
   try { const d = localStorage.getItem('nc_draft'); if (d) input.value = d; } catch (e) { /* storage blocked */ }
-  input.addEventListener('input', () => { fitInput(); saveDraft(); });
+  let typedAt = 0;
+  input.addEventListener('input', () => { typedAt = Date.now(); fitInput(); saveDraft(); });
   fitInput();
   // Paste a picture or file straight into the box to attach it.
   input.addEventListener('paste', (e) => {
@@ -2183,6 +2186,16 @@ ${TEAM_MODE_CLIENT_JS}
     people: () => ncPeople.get(),
     keepHistory: () => keepHistory,
     busy: () => inFlight || addingNow > 0,
+    typing: () => !!input.value.trim() && Date.now() - typedAt < 60000,
+    // An incognito chat was deleted for its age: what the page still holds of it beside the messages goes too.
+    forget: () => {
+      input.value = ''; fitInput(); saveDraft();
+      later.clear(); goLater.length = 0; files.clear();
+      ncContext.take();
+      if (window.ncHive) ncHive.clear();
+      const ideas = document.getElementById('nc-ideas-list');
+      if (ideas) ideas.textContent = '';
+    },
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>
