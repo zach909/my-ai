@@ -148,7 +148,11 @@ function resolve(a: { path?: string; name?: string; from?: string; root?: string
 // ── requests ──
 
 /** Node is started with --expose-gc, which puts this there. */
-const collectGarbage = (): void => (globalThis as { gc?(): void }).gc?.();
+async function collectGarbage(): Promise<void> {
+  const gc = (globalThis as { gc?(): void }).gc;
+  // Newer versions of V8 give a freed block back to the system a moment later, on another thread; the second pass waits for that.
+  for (let i = 0; i < 2; i++) { gc?.(); await new Promise((done) => setTimeout(done, 20)); }
+}
 
 const OPS: Record<string, (a: any) => unknown> = {
   info: () => ({ engine: `V8 ${process.versions.v8}`, runtime: `Node ${process.versions.node}`, allocator: "V8's own, beside the system's", pid: process.pid, ...memory() }),
@@ -161,8 +165,8 @@ const OPS: Record<string, (a: any) => unknown> = {
   memory: () => memory(),
   // Filled, not only asked for: the system hands out memory only once it is written to.
   allocate: (a: { bytes: number; what?: string }) => { const b = keep(a.what || "block", a.bytes, () => Buffer.alloc(a.bytes, 0xaa)); return { block: b.id, ...memory() }; },
-  free: (a: { block: number }) => { if (!blocks.delete(a.block)) throw new Error(`There is no block ${a.block}.`); collectGarbage(); return memory(); },
-  collect: () => { const before = process.memoryUsage().rss; collectGarbage(); return { before, ...memory() }; },
+  free: async (a: { block: number }) => { if (!blocks.delete(a.block)) throw new Error(`There is no block ${a.block}.`); await collectGarbage(); return memory(); },
+  collect: async () => { const before = process.memoryUsage().rss; await collectGarbage(); return { before, ...memory() }; },
   resolve,
 };
 

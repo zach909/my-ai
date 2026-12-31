@@ -4,7 +4,10 @@
  * Otherwise (an installed app) Node's own converter does; from Node 26 on that one takes types out but cannot convert
  * enums or JSX, and says so.
  */
-import * as nodeModule from "node:module";
+
+/** Asked for this way, not imported: the phone's copy of the engine has no such module, and there this is just absent. */
+interface NodeModule { createRequire(from: string): (name: string) => unknown; stripTypeScriptTypes?(code: string, o?: { mode: string }): string }
+const nodeModule = (process as { getBuiltinModule?(name: string): unknown }).getBuiltinModule?.("node:module") as NodeModule | undefined;
 
 export type Loader = "ts" | "tsx" | "js" | "jsx";
 /** A mistake in the code itself, with where it is when that is known. */
@@ -18,7 +21,7 @@ interface Compiler {
 }
 let compiler: Compiler | null | undefined;
 function typescript(): Compiler | null {
-  if (compiler === undefined) { try { compiler = nodeModule.createRequire(import.meta.url)("typescript") as Compiler; } catch { compiler = null; } }
+  if (compiler === undefined) { try { compiler = nodeModule!.createRequire(import.meta.url)("typescript") as Compiler; } catch { compiler = null; } }
   return compiler;
 }
 
@@ -37,7 +40,7 @@ export function plainJavaScript(code: string, loader: Loader = "ts"): string {
   }
   if (loader === "js") return code;
   if (loader !== "ts") throw new CodeMistake("JSX can only be read where the TypeScript compiler is installed (node scripts/setup.mjs in a copy of the repo).");
-  const strip = (nodeModule as { stripTypeScriptTypes?(code: string, o?: { mode: string }): string }).stripTypeScriptTypes;
+  const strip = nodeModule?.stripTypeScriptTypes;
   if (!strip) throw new CodeMistake("This Node is too old to read TypeScript by itself. Use Node 22.13 or newer.");
   try { return strip(code, { mode: "transform" }); } catch (e) {
     if ((e as { code?: string }).code !== "ERR_INVALID_ARG_VALUE") throw new CodeMistake(firstLine(e));
