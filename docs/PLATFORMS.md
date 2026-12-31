@@ -64,6 +64,7 @@ and the permissions each OS prompts for.
 | Send while the AI works | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
 | @ for context, + for tools | yes | yes | yes | yes | yes | yes |
+| Sight (attached pictures) | yes | yes | yes | yes | yes | yes |
 | Auto route (effort, where to answer, how much network) | yes | yes | yes | yes | yes | yes |
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
 | Tool scripts (a script that runs features and tools) | yes | yes | yes | no | partly | partly |

@@ -48,6 +48,13 @@
  *        Teach the input and output translators (translator-skills.ts); each is installed only if it helps.
  *   bun scripts/open-model.mjs ai-skills [<name> on|off]      every AI in the repo as a net skill: list them, switch one
  *   bun scripts/open-model.mjs ai-connect <name>              teach the model to use one's answers (kept only if it helps)
+ *   bun scripts/open-model.mjs eyes [--source url-or-folder]
+ *        Fetch the AI's eyes: the picture part of Kimi K3.1 Pro (about 900 MB read, 700 MB kept). NEUROCLAW_SIGHT=on
+ *        then lets the chat look at attached pictures.
+ *   bun scripts/open-model.mjs see <picture> ...              what the eyes see in a JPEG, PNG or BMP, as words
+ *   bun scripts/open-model.mjs sight-learn <pictures folder> <captions.json> [--out file]
+ *        Teach the net that finds words for what the eyes see. The captions are in COCO's form: images [{ id, file_name }]
+ *        and annotations [{ image_id, caption }]. Stop any time; what was looked at is kept beside the eyes.
  *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
  *   bun scripts/open-model.mjs research-skill [train.tsv held.tsv]   teach the research skill (when to look things up)
  *        on Kimi's own states; each line "look<TAB>question" or "answer<TAB>question". Writes
@@ -571,6 +578,25 @@ if (cmd === 'status') {
   }
   const choice = chosenModel();
   for (const s of A.listAiSkills(choice ? (await load('ai-connect')).connectedAiSkills(choice.dir) : [])) console.log(`${s.name.padEnd(14)} ${s.state.padEnd(10)} ${s.about}${s.note ? ` ${s.note}` : ''}`);
+} else if (cmd === 'eyes') {
+  const { eyesDir } = await load('sight');
+  const r = await (await load('sight-convert')).getEyes({ out: eyesDir(), source: args.includes('--source') ? args[args.indexOf('--source') + 1] : undefined, log });
+  console.log(`the eyes are in ${eyesDir()} (${r.written} parts written, ${r.kept} already there). NEUROCLAW_SIGHT=on lets the chat use them.`);
+} else if (cmd === 'see') {
+  const S = await load('sight');
+  if (!args.length) { console.error('usage: see <picture> ...'); process.exit(2); }
+  if (!(await load('sight-convert')).eyesReady(S.eyesDir())) { console.error('no eyes here yet: bun scripts/open-model.mjs eyes'); process.exit(1); }
+  for (const file of args) {
+    const t0 = Date.now(), words = await S.seePicture(path.resolve(file));
+    console.log(`${file} (${((Date.now() - t0) / 1000).toFixed(1)} s): ${words.map((w) => `${w.word} ${w.score.toFixed(2)}`).join(', ') || 'no words'}`);
+  }
+  await S.closeEyes();
+} else if (cmd === 'sight-learn') {
+  if (args.length < 2) { console.error('usage: sight-learn <pictures folder> <captions.json> [--out file]'); process.exit(2); }
+  const { eyesDir } = await load('sight');
+  const out = args.includes('--out') ? args[args.indexOf('--out') + 1] : path.join(eyesDir(), 'sight-words.txt');
+  await (await load('sight-learn')).learnSight({ eyes: eyesDir(), pictures: args[0], captions: args[1], out, log });
+  console.log(`written to ${out}`);
 } else if (cmd === 'ai-connect') {
   const choice = chosenModel();
   if (!choice || !args[0]) { console.error('usage: ai-connect <name>'); process.exit(2); }
