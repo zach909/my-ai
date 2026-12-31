@@ -21,9 +21,10 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { syncStorePaths, type StoreSyncResult } from "./store-sync.js";
 import { writeFileAtomic, writeJsonAtomic } from "./atomic-write.js";
+import { automationDescription, automationProblem } from "./store-automation.js";
 
 /** What kinds of thing the store holds. Each is a folder under `store/`. */
-export const STORE_KINDS = ["net-skills", "prompting", "mods", "plugins", "apps", "binaries", "source", "files", "wiki"] as const;
+export const STORE_KINDS = ["net-skills", "prompting", "mods", "automations", "plugins", "apps", "binaries", "source", "files", "wiki"] as const;
 export type StoreKind = (typeof STORE_KINDS)[number];
 
 /** Human labels, used by the UI so the names live in one place. */
@@ -44,6 +45,10 @@ export const STORE_KIND_LABELS: Record<StoreKind, string> = {
   // device's own working copy of the repository, so it gets its own section
   // rather than being folded into "files" or "source".
   mods: "Mods",
+  // Small TypeScript programs that run by themselves when something happens
+  // (interface/workbench/automations.ts). Installing one adds it to this
+  // device's automations, off: it runs only once the owner turns it on there.
+  automations: "Automations",
   plugins: "Plugins & Tools",
   // Programs that call Corona's API (corona-apps.ts). An `app.json` in the item
   // lists the scopes it asks for. Installing one grants it nothing: the owner
@@ -258,6 +263,15 @@ export function publishItem(input: {
       throw new StoreError(`"${f.filename}" is larger than the ${MAX_FILE_BYTES / 1024 / 1024} MB per-file limit.`);
     }
     decoded.push({ filename: f.filename, buf });
+  }
+
+  if (kind === "automations") {
+    const problem = automationProblem(input.name, decoded.map(d => ({ filename: d.filename, bytes: d.buf.length })));
+    if (problem) throw new StoreError(problem);
+    // The code says what it does, so nobody has to write it twice.
+    if (!input.description?.trim() && !existing?.description && decoded.length) {
+      input = { ...input, description: automationDescription(decoded[0].buf.toString("utf8")) };
+    }
   }
 
   // Count what the item will weigh AFTER the update, including files being
