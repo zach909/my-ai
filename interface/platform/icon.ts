@@ -13,7 +13,7 @@
  * /app-icon-512.png), for the Chrome extension (16/32/48/128), the desktop and phone packaging, and the icon the
  * desktop launcher installs for the dock and app menu (scripts/desktop-entry.mjs), so every platform shows the same mark.
  */
-import { deflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -58,6 +58,25 @@ export function encodePng(width: number, height: number, rgba: Uint8Array): Buff
     chunk('IDAT', deflateSync(raw, { level: 9 })),
     chunk('IEND', Buffer.alloc(0)),
   ]);
+}
+
+/** The same picture with no transparency channel at all: the App Store refuses an icon that has one. Only for PNGs encodePng made. */
+export function withoutAlpha(png: Buffer): Buffer {
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  const parts: Buffer[] = [];
+  for (let at = 8; at < png.length;) {
+    const n = png.readUInt32BE(at);
+    if (png.toString('ascii', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + n));
+    at += n + 12;
+  }
+  const rgba = inflateSync(Buffer.concat(parts));
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) rgba.copy(raw, y * (width * 3 + 1) + 1 + x * 3, y * (width * 4 + 1) + 1 + x * 4, y * (width * 4 + 1) + 4 + x * 4);
+  }
+  const ihdr = Buffer.from(png.subarray(16, 29));
+  ihdr[9] = 2;
+  return Buffer.concat([png.subarray(0, 8), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
 const cache = new Map<string, Buffer>();

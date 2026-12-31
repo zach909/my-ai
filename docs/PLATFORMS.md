@@ -36,8 +36,7 @@ and what is still unfinished. The two matrices below are generated from `interfa
 
 Everything a person sees is the **same two web pages**, served by the engine: the home chat (`/`) and Settings
 (`/settings`). The desktop app shows them in its own window, the Chrome extension opens them, and the phone apps show
-them in a web view (on Android the engine and server run inside the app itself, `mobile/server`; on iOS they come from a
-server on your network for now). Change a page once and every platform shows it the next time it connects; no per-platform copy
+them in a web view (the engine and server run inside the phone app itself, `mobile/server`). Change a page once and every platform shows it the next time it connects; no per-platform copy
 exists to edit. Platform code is only the part that has to differ: starting the engine, the window, installation,
 and the permissions each OS prompts for.
 
@@ -164,7 +163,7 @@ and the permissions each OS prompts for.
 | voiceInput | partly | partly | partly | partly | yes | yes |
 | cameraCapture | partly | partly | partly | partly | yes | yes |
 | installWithoutTerminal | yes | yes | yes | yes | partly | no |
-| selfUpdate | partly | partly | partly | yes | partly | yes |
+| selfUpdate | partly | partly | partly | yes | partly | partly |
 | normalPermissions | partly | partly | partly | partly | partly | partly |
 | systemPermissions | no | partly | no | no | partly | no |
 | multiDesktop | yes | yes | yes | yes | yes | yes |
@@ -202,7 +201,7 @@ of platform (the desktop launcher, the extension, phone sync) is `no` elsewhere 
 | ChromeOS / Chrome | `neuroclaw-chrome-extension-<v>.zip` | Chrome Web Store (when published) or Load unpacked | Chrome updates a published extension itself. A developer-mode install does not update. |
 | Android | `neuroclaw-<v>-android-any.apk` (debug-signed) | Sideload | Through the store you install from once it is on Google Play. A sideloaded debug APK does not update itself. |
 | iPhone, iPad (web app) | none: the server's own pages | `bun run phone` on the computer, then Safari > Share > Add to Home Screen ([IPHONE.md](IPHONE.md)). It needs that computer running and on the same network. | Always the computer's version. |
-| iOS (native) | simulator build only (CI) | not installable on a device yet | App Store / TestFlight once there is a signed build. |
+| iOS (native) | `neuroclaw-<v>-iphone-unsigned.ipa` and a simulator app (CI) | Apple installs only signed apps: the **iPhone app** workflow signs it and sends it to TestFlight once your Apple developer key is set, or a Mac with Xcode installs it ([IPHONE.md](IPHONE.md)) | TestFlight, when you run the workflow again. |
 
 An installer or `.dmg` never changes itself when the source changes. A new version exists only when the pipeline builds
 and publishes it, and each artifact carries its application version, source commit, platform, architecture and channel
@@ -240,7 +239,7 @@ merged or published without you.
 | Windows code signing | not wired yet (needs a certificate and `signtool`) | Unsigned; SmartScreen warns on first run. The manifest marks it `unsigned`. |
 | Chrome Web Store | a Chrome developer account (one-time fee); upload the extension zip | Developer-mode install only. |
 | Google Play | a Play account and an upload key (not wired yet) | Debug-signed APK to sideload. |
-| App Store / TestFlight | an Apple developer team, certificates and provisioning (not wired yet) | Simulator build only. |
+| TestFlight (iPhone) | `APPLE_TEAM_ID`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_KEY_P8` ([IPHONE.md](IPHONE.md)) | Unsigned build only. The workflow has not been run with real keys yet. |
 
 ## Limits worth knowing
 

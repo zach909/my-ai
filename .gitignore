@@ -16,6 +16,12 @@ store/
 native/target/
 # NeuroClaw's server bundled for the phone (node scripts/release/build-mobile-server.mjs); regenerated, not source.
 mobile/server/bundle/
+# What scripts/release/stage-ios.mjs puts in the iPhone app, and the Xcode project xcodegen makes.
+mobile/ios/PhoneFiles/
+mobile/ios/Assets.xcassets/
+mobile/ios/NeuroClaw.xcodeproj/
+mobile/ios/NeuroClaw/Info.plist
+mobile/ios/build/
 
 # Runtime/test output the engine writes into a checkout; never source.
 # A clone of this repo inside itself (the integrity test requires this line).

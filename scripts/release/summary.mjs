@@ -18,7 +18,7 @@ const JOBS = [
   ['windows', 'Windows (.exe installer and .zip)', 'Not code-signed: SmartScreen will warn on first run until a signing certificate is configured.'],
   ['macos', 'macOS (.app and .dmg)', null],
   ['android', 'Android (APK)', 'Debug-signed APK for sideloading. A Play Store release needs the maintainer\'s upload key and Play account.'],
-  ['ios', 'iOS (simulator build)', 'Unsigned simulator app: it proves the code compiles. A device build and the App Store need an Apple developer team and signing certificates.'],
+  ['ios', 'iOS (simulator and unsigned iPhone build)', 'The app is started in the simulator. The iPhone build is unsigned, so an iPhone will not install it as it is: signing needs an Apple account (the iPhone app workflow, docs/IPHONE.md).'],
 ];
 
 /**
