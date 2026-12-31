@@ -6,9 +6,10 @@ const rules = (file: string, text: string): string[] => scanFile(file, text).map
 
 describe('the no-third-party lock', () => {
   // The owner accepted the findings the scan reported on 2026-12-06 as the baseline (AGENTS.md, "Accepted
-  // baseline"): 540, and raised it to 547 on 2026-12-23, the count main already had. Nothing new may be added, so the
-  // count may go down but never up. Lower this number when findings are removed; only the owner may raise it.
-  const ACCEPTED_BASELINE = 547
+  // baseline"): 540. It was 547 from 2026-12-23 until the owner allowed GNOME Shell's own modules on 2026-12-25.
+  // Nothing new may be added, so the count may go down but never up. Lower this number when findings are removed;
+  // only the owner may raise it.
+  const ACCEPTED_BASELINE = 540
 
   it('finds nothing third-party in the repo beyond the accepted baseline, and the count never rises', () => {
     const found = scanRepo().map((v: { file: string; line: number; message: string }) => `${v.file}:${v.line} ${v.message}`)
@@ -24,6 +25,12 @@ describe('the no-third-party lock', () => {
       expect(rules('a.ts', "import fs from 'node:fs'\nimport { join } from 'path'\nimport z from 'fs/promises'\n")).toEqual([])
       expect(rules('a.ts', "import { x } from './x.js'\nimport { y } from '../y'\n")).toEqual([])
       expect(rules('a.test.ts', "import { describe } from 'vitest'\nimport { defineConfig } from 'vitest/config'\n")).toEqual([])
+    })
+
+    it("allows GNOME Shell's own modules and nothing else with a scheme", () => {
+      expect(rules('a.mjs', "import Gio from 'gi://Gio'\nimport * as Main from 'resource:///org/gnome/shell/ui/main.js'\n")).toEqual([])
+      expect(rules('a.mjs', "import x from 'resource:///org/other/x.js'\n")).toEqual(['import'])
+      expect(rules('a.mjs', "import x from 'https://esm.sh/x'\n")).toEqual(['import'])
     })
 
     it('does not mistake prose or messages for imports', () => {
