@@ -86,7 +86,8 @@ const hostCall = (op, argsJson) => {
 
 let nextId = 1;
 globalThis.NativeHost = { call: hostCall };
-for (const name of ['process', 'Buffer', 'global']) { try { delete globalThis[name]; } catch { /* non-configurable */ } }
+// A web view has no SharedArrayBuffer either, unless the page is specially isolated: an app's own page is not.
+for (const name of ['process', 'Buffer', 'global', 'SharedArrayBuffer']) { try { delete globalThis[name]; } catch { /* non-configurable */ } }
 if (typeof globalThis.process !== 'undefined' || typeof globalThis.Buffer !== 'undefined') {
   realProcess.stderr.write('phone-runner: could not remove Node globals\n');
   realProcess.exit(2);
