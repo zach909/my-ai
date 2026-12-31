@@ -25,7 +25,7 @@
  */
 import type { BitDoorway, ZipTree } from "./zip-halt.js";
 import { ZIP_FOLDERS } from "./zip-halt.js";
-import { CommandGate, HEAR, SAY, readProgram, speak } from "./open-model/command-io.js";
+import { CommandGate, HEAR, SAY, readProgram, sayStream, speak } from "./open-model/command-io.js";
 import type { ToolCall } from "./open-model/chat-format.js";
 import { otherWaysOpen, zipLoopOn } from "./runtime.js";
 
@@ -183,6 +183,8 @@ export interface MeshRunOptions {
   commands?: string[];
   /** When it has to be over (ms since 1970). */
   deadline?: number;
+  /** Gets the words of its say() while they come out. */
+  onText?: (text: string) => void;
 }
 
 /** Bytes it may always write, however long the message was. */
@@ -238,6 +240,7 @@ export async function runMeshCode(door: BitDoorway, code: string, o: MeshRunOpti
   const sent = await hear(door, code, late);
 
   const gate = new CommandGate([SAY, ...(o.commands ?? [])]), out: number[] = [];
+  const live = o.onText ? sayStream(o.onText) : null, letters = new TextDecoder();
   let end: MeshRun["end"] = "limit", quiet = 0;
   for (let left = Math.max(LEAST_OUT, o.maxBytes - sent); left > 0 && !late(); left--) {
     const b = nextByte(door);
@@ -250,6 +253,7 @@ export async function runMeshCode(door: BitDoorway, code: string, o: MeshRunOpti
       if (!gate.allows(one)) { end = gate.canEnd() ? "ended" : "not-code"; break; }
       gate.take(one);
       out.push(b);
+      live?.(letters.decode(one, { stream: true }));
     }
     await pause();
   }

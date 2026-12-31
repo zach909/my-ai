@@ -151,9 +151,9 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/chat-kit.test.mjs'), n('test/platform/think-icon.test.mjs')],
   },
   {
-    id: 'send-while-working', title: 'Send while the AI works', description: 'The message box stays open while the AI thinks or writes. What you send then goes into the chat marked "Waiting its turn", and each message gets its own answer, in order, right under it. A waiting message can still be edited or deleted. Also in the Ctrl+Alt+Space popup and the terminal chat.',
-    implementation: ['interface/chat-page.ts', 'interface/pill-page.ts', 'interface/chat-terminal.ts', 'interface/uploads.ts'],
-    routes: [],
+    id: 'send-while-working', title: 'Send while the AI works', description: 'The reply is shown live while it is written (the chat page and the popup). The message box stays open, and what you send while Kimi writes is read at once: the reply stops there and it goes on with your new message. While the AI does something that must not be cut off (a tool, a job in a file, several agents) your message is marked "Waiting its turn" and is read right after. A waiting message can still be edited or deleted. Also in the Ctrl+Alt+Space popup and the terminal chat.',
+    implementation: ['interface/chat-page.ts', 'interface/pill-page.ts', 'interface/chat-terminal.ts', 'interface/uploads.ts', 'interface/route-plugins/chat-people.ts', 'models && skills/core/chat-stop.ts'],
+    routes: ['GET /api/chat/live', 'POST /api/chat/hear'],
     needs: ENGINE, tests: [n('test/platform/send-while-working.test.mjs')],
   },
   {

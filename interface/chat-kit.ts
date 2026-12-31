@@ -340,6 +340,10 @@ export const CHAT_KIT_CSS = `
   }
   .thinking.nc-typing { gap: 9px; padding: 9px 16px 9px 10px; }
   .thinking.nc-typing { flex-wrap: wrap; }
+  .nc-live { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+  .nc-live[hidden] { display: none; }
+  /* While words come it is read like a message, so it gets a ground to stand on. */
+  .thinking.nc-typing.nc-writing { background: rgba(30, 30, 30, 0.92); color: #f2f2f2; max-width: min(720px, 92%); }
   .thinking.nc-typing .nc-cmds { flex-basis: 100%; margin-top: 2px; padding-left: 4px; }
   .nc-typing i { width: 7px; height: 7px; border-radius: 50%; background: #b9b9b9; display: block; animation: ncDot 1.2s ease-in-out infinite; }
   .nc-typing i:nth-child(2) { animation-delay: 0.15s; }
@@ -774,6 +778,19 @@ function ncThinkingRoll(opts) {
   } else startPoll();
   box.stop = function () { stopped = true; if (es) es.close(); es = null; clearInterval(poll); if (cursor) cursor.stop(); box.open = false; };
   return box;
+}
+// The words of a reply while they are written (GET /api/chat/live), in el. Returns how to stop. A page that cannot stream
+// shows the reply when it is done, as before.
+function ncLiveReply(turn, el, onChange) {
+  if (typeof EventSource !== 'function') return function () {};
+  var es = new EventSource('/api/chat/live?turn=' + encodeURIComponent(turn));
+  es.onmessage = function (m) {
+    var d; try { d = JSON.parse(m.data); } catch (err) { return; }
+    if (d.over) { es.close(); return; }
+    el.textContent = d.text; el.hidden = !d.text;
+    if (onChange) onChange(d.text);
+  };
+  return function () { es.close(); };
 }
 var ncChat = (function () {
   var CATS = ${JSON.stringify(EMOJI_CATEGORIES)};
