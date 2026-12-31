@@ -696,7 +696,7 @@ export const CATALOGUE = [
     id: 'scripts',
     what: 'The commands behind npm run: start, build, release, train, check.',
     files: [
-      'scripts/*',
+      'scripts/*', 'app.py',
     ],
   },
   {
