@@ -355,11 +355,17 @@ export class LoopNet {
 
 interface Pass { T: number; reads: readonly [{ s: Float32Array; g: Float32Array }, { s: Float32Array; g: Float32Array }]; c: Float32Array; looks: Float32Array; saw: Float32Array; h: Float32Array; yes: Float32Array; see: Float32Array | null }
 
+/**
+ * How sure a command's neuron has to be before it counts as a yes. At a half, the network taught on many wordings did more
+ * things that were not asked than the one before it; at nine tenths it does fewer, and stops instead (docs/COMMAND_LOOPS.md).
+ */
+export const SURE = 0.9;
+
 /** NeuroClaw's own network as what answers in a loop. */
 export function ownBrain(net: LoopNet): LoopBrain {
   return {
     // When a command could not be done, what follows would land in the wrong place, so no neuron says yes.
-    async look(view) { if (view.did.length && !view.did[view.did.length - 1].ok) return () => 0; const { yes } = net.answer(loopBytes(view)); return (c) => yes[net.names.indexOf(c)] ?? 0; },
+    async look(view) { if (view.did.length && !view.did[view.did.length - 1].ok) return () => 0; const { yes } = net.answer(loopBytes(view)); return (c) => { const y = yes[net.names.indexOf(c)] ?? 0; return y >= SURE ? y : 0; }; },
     async write(view, command) {
       const words = net.answer(loopBytes(view)).words(command.name);
       // `type` puts words in front of the one the loop is at, so a space goes between them.
