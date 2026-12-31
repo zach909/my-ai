@@ -541,7 +541,7 @@ export const CATALOGUE = [
     files: [
       'models && skills/core/format-code.ts', 'models && skills/core/format-convert.ts',
       'models && skills/core/format-data.ts', 'models && skills/core/format-image.ts',
-      'models && skills/core/format-registry.ts',
+      'models && skills/core/format-jpeg.ts', 'models && skills/core/format-registry.ts',
     ],
   },
   {
