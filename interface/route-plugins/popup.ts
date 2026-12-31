@@ -66,6 +66,8 @@ export const popupRoutes: ServerPlugin = {
     // { notThat: true } | { show: text } (a desktop notification, for an answer that could not be played).
     // Teaching answers once the phrase was heard and learned, or after 8 quiet seconds.
     { match: (p, m) => p === '/api/voice-skill' && m === 'GET', handle: owned(() => voice().status()) },
+    // GET /api/voice-skill/level: how loud somebody talks now, held until there is talk (voice-skill.ts level).
+    { match: (p, m) => p === '/api/voice-skill/level' && m === 'GET', handle: owned(async () => ({ level: await voice().level() })) },
     // GET /api/voice-skill/picture: the screenshot of the last look around (core/voice-look.ts).
     {
       match: (p, m) => p === '/api/voice-skill/picture' && m === 'GET',

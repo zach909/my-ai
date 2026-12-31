@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * The popup launcher: what Ctrl+Alt+Space runs (a shortcut AI OS mode adds on GNOME, KDE, Xfce, Cinnamon, MATE,
- * sway, i3 or Hyprland, see interface/platform/desktop-shortcuts.ts). It pops up the LED-pill window (the engine's /pill page) in its own chromeless
- * window, on top of whatever you were doing, with a line around the edge of the screen while it is open. Press the shortcut again and it closes the popup.
+ * sway, i3 or Hyprland, see interface/platform/desktop-shortcuts.ts). It puts an orange and green rim around the edge of
+ * the screen; the first key typed brings up a small chat box (the engine's /pill page) with nothing around it, on top of
+ * whatever you were doing. Press the shortcut again and it closes.
  *
  * Run by hand with `node --run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default),
- * --voice (what a spoken wake phrase runs: only the line around the screen, the window stays hidden).
+ * --voice (what a spoken wake phrase runs: the same rim, and the answer is always spoken).
  *
  * The window is NeuroClaw's own native window (native/host, the same program as the main window, run through
  * scripts/desktop-launcher.mjs with --page /pill), never a browser (AGENTS.md, "NO BROWSER"). If the window program
@@ -13,7 +14,7 @@
  * Written on Node built-ins only.
  *
  * Environment: NEUROCLAW_WEB_PORT (default 7861), CORONA_DATA_DIR (default ~/.neuroclaw),
- * NEUROCLAW_POPUP_LINE=0 (no line around the screen; also a switch in the menu bar icon's menu).
+ * NEUROCLAW_POPUP_LINE=0 (no rim around the screen, the box is there at once; also a switch in the menu bar icon's menu).
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -126,7 +127,7 @@ const USAGE = `Usage: node scripts/popup.mjs [--open | --close | --toggle]    (o
   (no flag), --toggle   open the popup, or close it if it is already up (what Ctrl+Alt+Space does)
   --open                open the popup; leave it alone if it is already up
   --close               close the popup if it is up
-  --voice               listen for a spoken question: a line around the screen and no window
+  --voice               listen for a spoken question: a rim around the screen, no box until a key is pressed
 `;
 
 async function main() {

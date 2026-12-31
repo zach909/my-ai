@@ -181,6 +181,52 @@ impl Screens {
     }
 }
 
+/// What a window needs to show only what its page draws (`--bare`). Without one of these, or on a desktop with no
+/// see-through windows, it is an ordinary dark window.
+struct Bare {
+    set_visual: unsafe extern "C" fn(P, P),
+    set_app_paintable: unsafe extern "C" fn(P, c_int),
+    input_shape: unsafe extern "C" fn(P, P),
+    region_create: unsafe extern "C" fn() -> P,
+    region_create_rectangle: unsafe extern "C" fn(*const Rect) -> P,
+    region_destroy: unsafe extern "C" fn(P),
+    skip_taskbar: unsafe extern "C" fn(P, c_int),
+    set_position: unsafe extern "C" fn(P, c_int),
+    get_size: unsafe extern "C" fn(P, *mut c_int, *mut c_int),
+}
+
+impl Bare {
+    unsafe fn load(libs: &[P]) -> Option<(Bare, P)> {
+        let default_screen: unsafe extern "C" fn() -> P = sym(libs, "gdk_screen_get_default")?;
+        let composited: unsafe extern "C" fn(P) -> c_int = sym(libs, "gdk_screen_is_composited")?;
+        let rgba_visual: unsafe extern "C" fn(P) -> P = sym(libs, "gdk_screen_get_rgba_visual")?;
+        let screen = default_screen();
+        let visual = rgba_visual(screen);
+        if visual.is_null() || composited(screen) == 0 { return None; }
+        Some((Bare {
+            set_visual: sym(libs, "gtk_widget_set_visual")?,
+            set_app_paintable: sym(libs, "gtk_widget_set_app_paintable")?,
+            input_shape: sym(libs, "gtk_widget_input_shape_combine_region")?,
+            region_create: sym(libs, "cairo_region_create")?,
+            region_create_rectangle: sym(libs, "cairo_region_create_rectangle")?,
+            region_destroy: sym(libs, "cairo_region_destroy")?,
+            skip_taskbar: sym(libs, "gtk_window_set_skip_taskbar_hint")?,
+            set_position: sym(libs, "gtk_window_set_position")?,
+            get_size: sym(libs, "gtk_window_get_size")?,
+        }, visual))
+    }
+
+    /// Clicks reach only this part of the window (thousandths of its size); the rest of it lets them through.
+    unsafe fn clicks_in(&self, window: P, [x, y, w, h]: [i32; 4]) {
+        let (mut ww, mut wh) = (0, 0);
+        (self.get_size)(window, &mut ww, &mut wh);
+        let r = Rect { x: ww * x / 1000, y: wh * y / 1000, w: ww * w / 1000, h: wh * h / 1000 };
+        let region = if w == 0 || h == 0 { (self.region_create)() } else { (self.region_create_rectangle)(&r) };
+        (self.input_shape)(window, region);
+        (self.region_destroy)(region);
+    }
+}
+
 /// GDK_WINDOW_STATE_ withdrawn, iconified, maximized, fullscreen, tiled: the desktop decides the size, not this program.
 const PLACED_BY_DESKTOP: c_uint = 1 | 2 | 4 | 16 | 256;
 
@@ -246,6 +292,9 @@ struct State {
     view: usize,
     window: usize,
     page: String,
+    bare: Option<Bare>,
+    /// The rim around the screen: open for as long as this program runs, and told who is talking.
+    rim: Mutex<Option<std::process::ChildStdin>>,
     close_to_tray: std::sync::atomic::AtomicBool,
     pending: Mutex<HashMap<u32, usize>>,
     next: AtomicU32,
@@ -315,6 +364,18 @@ unsafe extern "C" fn on_scheme(req: P, _data: P) {
         finish(req, 404, &[("Content-Type".into(), "text/plain".into())], &not_found_body());
         return;
     };
+    if s.page != "/" {
+        if let Some(ask) = window_ask(&target) {
+            match ask {
+                Ask::Shape(part) => if let Some(b) = &s.bare { b.clicks_in(s.window as P, part); },
+                Ask::Rim(line) => if let Some(rim) = s.rim.lock().unwrap().as_mut() {
+                    let _ = std::io::Write::write_all(rim, format!("{line}\n").as_bytes());
+                },
+            }
+            finish(req, 200, &[("Content-Type".into(), "text/plain".into())], b"");
+            return;
+        }
+    }
     let method = s.opt.request_method.map(|f| cstr(f(req))).filter(|m| !m.is_empty()).unwrap_or_else(|| "GET".to_string());
     let mut headers = Vec::new();
     if let Some(get) = s.opt.request_headers {
@@ -371,7 +432,10 @@ unsafe extern "C" fn on_idle(data: P) -> c_int {
         }
         Msg::In(Incoming::CloseToTray(on)) => s.close_to_tray.store(on, Ordering::Relaxed),
         Msg::In(Incoming::Ready) => (s.api.webkit_web_view_load_uri)(s.view as P, c(&format!("{ORIGIN}{}", s.page)).as_ptr()),
-        Msg::In(Incoming::Failed(reason)) => (s.api.webkit_web_view_load_html)(s.view as P, c(&failure_page(&reason)).as_ptr(), std::ptr::null()),
+        Msg::In(Incoming::Failed(reason)) => {
+            if let Some(b) = &s.bare { b.clicks_in(s.window as P, [0, 0, 1000, 1000]); }
+            (s.api.webkit_web_view_load_html)(s.view as P, c(&failure_page(&reason)).as_ptr(), std::ptr::null());
+        }
         Msg::In(Incoming::Response { id, status, headers, body }) => {
             if let Some(req) = s.pending.lock().unwrap().remove(&id) {
                 finish(req as P, status, &headers, &body);
@@ -584,6 +648,18 @@ pub fn run(options: &WindowOptions) {
             die(4, "there is no display to open a window on");
         }
         let window = (api.gtk_window_new)(0);
+        let bare = if options.bare { Bare::load(&libs) } else { None };
+        let (mut page, mut hidden) = (options.page.clone(), options.hidden);
+        if let Some((b, visual)) = &bare {
+            (b.set_app_paintable)(window, 1);
+            (b.set_visual)(window, *visual);
+            (b.skip_taskbar)(window, 1);
+            (b.set_position)(window, 1); // GTK_WIN_POS_CENTER
+        } else if options.bare {
+            // Not see-through: woken by voice there is only the rim, and by hand the box is there from the start.
+            if page.contains("voice=1") { hidden = true; } else { page.push_str(if page.contains('?') { "&solid=1" } else { "?solid=1" }); }
+        }
+        let bare = bare.map(|(b, _)| b);
         (api.gtk_window_set_title)(window, c(&options.title).as_ptr());
         if let Some(set_icon_name) = opt.set_icon_name { set_icon_name(window, c("neuroclaw").as_ptr()); }
         // The size comes from the screen (screen_fit.rs), and follows it from then on (on_look).
@@ -598,7 +674,7 @@ pub fn run(options: &WindowOptions) {
             if options.size.is_none() && screen_fit::fills(area) { (s.maximize)(window); }
         }
         if options.keep_above { if let Some(f) = opt.keep_above { f(window, 1); } }
-        if options.undecorated { if let Some(f) = opt.set_decorated { f(window, 0); } }
+        if options.undecorated || options.bare { if let Some(f) = opt.set_decorated { f(window, 0); } }
         if options.fullscreen { if let Some(f) = opt.fullscreen { f(window); } }
         const AUTOPLAY_ALLOW: c_int = 0;
         let view = match (opt.policies_new, opt.view_type, opt.object_new) {
@@ -609,7 +685,7 @@ pub fn run(options: &WindowOptions) {
             _ => (api.webkit_web_view_new)(),
         };
         if let Some(set_bg) = opt.set_background_color {
-            set_bg(view, &[0.067, 0.047, 0.055, 1.0]);
+            set_bg(view, &if bare.is_some() { [0.0; 4] } else { [0.067, 0.047, 0.055, 1.0] });
         }
         let context = (api.webkit_web_view_get_context)(view);
         let scheme = c("nc");
@@ -644,16 +720,17 @@ pub fn run(options: &WindowOptions) {
             }
         }
         (api.gtk_container_add)(window, view);
-        (api.webkit_web_view_load_html)(view, c(&starting_page()).as_ptr(), std::ptr::null());
+        if bare.is_none() { (api.webkit_web_view_load_html)(view, c(&starting_page()).as_ptr(), std::ptr::null()); }
         // Started at sign-in (--hidden): everything inside is ready, the window itself stays hidden until SHOW
         // (gtk_window_present shows it then).
-        if options.hidden { (api.gtk_widget_show_all)(view); } else { (api.gtk_widget_show_all)(window); }
+        if let Some(b) = &bare { b.clicks_in(window, [0; 4]); }
+        if hidden { (api.gtk_widget_show_all)(view); } else { (api.gtk_widget_show_all)(window); }
 
-        // The line around the screen shows for as long as this end of its pipe is open: until this program ends.
-        let _line = if options.screen_line { crate::screen_line::start_beside() } else { None };
+        // The rim around the screen shows for as long as this end of its pipe is open: until this program ends.
+        let rim = if options.screen_line { crate::screen_line::start_beside() } else { None };
 
         let gtk_main = api.gtk_main;
-        let _ = STATE.set(State { api, opt, screens, own_size: options.size, seen: Mutex::new(Seen { area, size }), looking: std::sync::atomic::AtomicBool::new(false), view: view as usize, window: window as usize, page: options.page.clone(), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
+        let _ = STATE.set(State { api, opt, screens, own_size: options.size, seen: Mutex::new(Seen { area, size }), looking: std::sync::atomic::AtomicBool::new(false), view: view as usize, window: window as usize, page, bare, rim: Mutex::new(rim), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
         std::thread::spawn(|| {
             read_engine(|m| post(Msg::In(m)));
             post(Msg::Quit); // the launcher closed its end: the app is shutting down

@@ -49,7 +49,7 @@ export function menuItems(s) {
   items.push({ id: 20, label: 'Keep running here when the window closes', toggle: true, checked: !!s.keepRunning, action: 'keep' });
   items.push({ id: 21, label: 'Start at login', toggle: true, checked: !!s.startAtLogin, action: 'login' });
   if (s.desktopIcon !== undefined) items.push({ id: 23, label: 'Icon on the desktop', toggle: true, checked: s.desktopIcon, action: 'desktop' });
-  items.push({ id: 22, label: 'Line around the screen with Quick ask', toggle: true, checked: s.popupLine !== false, action: 'line' });
+  items.push({ id: 22, label: 'Rim around the screen with Quick ask', toggle: true, checked: s.popupLine !== false, action: 'line' });
   items.push({ id: 29, separator: true });
   items.push({ id: 30, label: 'Quit NeuroClaw', action: 'quit' });
   return items;
