@@ -552,6 +552,7 @@ ${CODE_PANEL_HTML}
     ${CHAT_LIST_HEADER_HTML}
     ${PEOPLE_HEADER_HTML}
     ${CODE_PANEL_HEADER_HTML}
+    <a class="nc-pill" href="/agent" title="The agent: give it work, watch it, see what it learned">Agent</a>
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
     <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
     <button id="clear-btn" aria-label="Clear chat history">Clear</button>

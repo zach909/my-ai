@@ -43,6 +43,11 @@ export function personWaitedMs(): number {
   return since === undefined ? 0 : Date.now() - since;
 }
 
+/** Run `fn` as work nobody waits for, also when it starts from a person's own turn (what follows on a reply): that turn's stop and time limit are not its own. */
+export function runBehind<T>(fn: () => T): T {
+  return limiting.run(undefined, () => stopping.exit(() => waiting.exit(fn)));
+}
+
 const stopping = new AsyncLocalStorage<AbortSignal>();
 
 /** Run `fn` as work the person can stop (chat-stop.ts). Everything it awaits can ask stopSignal(). */

@@ -4,6 +4,8 @@
  * the app's own execution (no system/process/OS-level data).
  */
 
+import { reportError } from '../../plugin_manager/observe.js'
+
 export interface LoggedError {
   id: string
   timestamp: number
@@ -29,6 +31,7 @@ export function logError(source: string, error: unknown, context?: Record<string
   }
 
   entries.push(entry)
+  reportError('code', source, error)
   if (entries.length > MAX_ENTRIES) {
     entries.shift()
   }

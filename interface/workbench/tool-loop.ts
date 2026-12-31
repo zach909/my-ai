@@ -15,6 +15,8 @@
  * The model is a function, so the loop has no engine of its own and a test can drive it with scripted replies.
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { reportPart } from '../../plugin_manager/observe.js';
+import { argsLine } from './live-turns.js';
 import type { ChatTurn, ToolCall } from '../../models && skills/core/open-model/chat-format.js';
 import { checkArgs, parseToolCalls, toolsPrompt } from './tool-protocol.js';
 import { limitLeftMs, runStoppable, stopSignal, turnLimit } from '../../models && skills/core/ai-lane.js';
@@ -31,7 +33,7 @@ import {
   jobTimeLimitMs, modelRetries, parallelOn, planFirstOn, repairCall, repairOn, searchTools, sleep, toolSearchOn, verifyOn,
 } from './harness-max.js';
 
-/** commands: the tools this reply may call (command-io.ts holds the model to them); none for a last answer. deadlineMs: what is left of the job's time; a model that can stop part way through a reply should stop by then. */
+/** commands: the tools this reply may call (command-io.ts holds the model to them); none for a last answer. deadlineMs: what is left of the job's time; a model that can stop part way through a reply should stop by then. onText hears the reply as it is written. */
 export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number; commands?: string[]; onText?: (t: string) => void }) => Promise<string>;
 
 export interface ToolStep {
@@ -42,7 +44,7 @@ export interface ToolStep {
   ok: boolean;
 }
 
-export interface LoopEvent { type: 'model' | 'tool' | 'answer'; step: number; tool?: string; text?: string }
+export interface LoopEvent { type: 'model' | 'text' | 'tool' | 'tool-end' | 'answer'; step: number; tool?: string; text?: string; args?: string; ok?: boolean; ms?: number }
 
 export interface LoopOptions {
   /** Source label recorded with every tool call in the Bun command log. */
@@ -63,6 +65,10 @@ export interface LoopOptions {
   onEvent?: (e: LoopEvent) => void;
   /** Return true to stop between steps (a cancelled request). */
   shouldStop?: () => boolean;
+  /** Stops the job at once, also in the middle of a reply or while it waits. */
+  signal?: AbortSignal;
+  /** What the person added while the job runs; taken before every step and before an answer is accepted. */
+  inbox?: () => string[];
   /** The self-improved settings (harness-config.ts); default the approved ones on disk. */
   config?: HarnessConfig;
   /**
@@ -135,7 +141,19 @@ const sizeOfTurns = (t: ChatTurn[]): number => t.reduce((n, x) => n + x.content.
 
 const callKey = (c: ToolCall): string => `${c.name}:${JSON.stringify(c.arguments ?? {})}`;
 
-export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
+/** The answers of a tool that was held back or refused rather than tried (Workbench.runTool's words). */
+export const HELD = /\[not done\] (?:Needs approval:|Blocked by a hook:|Denied by |The tool gate says|The reply was stopped|It was stopped: the time limit|\S+ needs approval and none was given)/;
+
+/** Runs one job. With `signal`, everything in it (the model's reply, a running command, a sub-agent) ends when the person stops it. */
+export function runToolLoop(o: LoopOptions): Promise<LoopResult> {
+  if (!o.signal) return toolLoop(o);
+  const outer = stopSignal(), both = new AbortController(), stop = () => both.abort();
+  const signals = outer ? [o.signal, outer] : [o.signal];
+  for (const s of signals) { if (s.aborted) stop(); else s.addEventListener('abort', stop, { once: true }); }
+  return runStoppable(both.signal, () => toolLoop({ ...o, signal: both.signal })).finally(() => { for (const s of signals) s.removeEventListener('abort', stop); });
+}
+
+async function toolLoop(o: LoopOptions): Promise<LoopResult> {
   const cfg = o.config ?? harnessConfig();
   const maxSteps = o.maxSteps ?? cfg.maxSteps ?? envInt('NEUROCLAW_AGENT_MAX_STEPS', 12, 1, 100);
   const resultChars = o.resultChars ?? cfg.resultChars ?? envInt('NEUROCLAW_AGENT_RESULT_CHARS', 6000, 500, 100_000);
@@ -295,7 +313,28 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   let verified = false, nudged = false;
   const log = new Transcript(o.plugin ?? 'agent', o.transcript);
   log.add('start', { prompt: o.prompt.slice(0, 4000), tools: offered.map(t => t.name), deferred: deferred.map(t => t.name), maxSteps, maxMs });
-  const done = (r: LoopResult): LoopResult => { log.add('end', { stoppedBy: r.stoppedBy, text: r.text.slice(0, 4000), steps: r.steps.length, ms: Date.now() - started }); return r; };
+  /** `p`, or null the moment the person stops the job. */
+  const orStop = <T>(p: Promise<T>): Promise<T | null> => {
+    const s = o.signal;
+    if (!s) return p;
+    if (s.aborted) { p.catch(() => undefined); return Promise.resolve(null); }
+    return new Promise<T | null>((resolve, reject) => {
+      const stop = () => resolve(null);
+      s.addEventListener('abort', stop, { once: true });
+      p.then(resolve, reject).finally(() => s.removeEventListener('abort', stop));
+    });
+  };
+  const halted = (): LoopResult => done({ text: 'Stopped.', steps, stoppedBy: 'stopped', todos: o.ctx.todos });
+  /** What arrived from outside since the last step: the person's words, and background agents that finished. */
+  const arrivals = (): number => {
+    const said = o.inbox?.() ?? [];
+    for (const t of said) { turns.push({ role: 'user', content: `The person added while you work: ${t}\nTake it into account from here on; it wins over the request where they differ.` }); log.add('steer', { text: t.slice(0, 2000) }); }
+    const back = o.ctx.background?.take() ?? [];
+    for (const b of back) turns.push({ role: 'user', content: fit(`[background agent ${b.id} (${b.agent}) ${b.ok ? 'finished' : 'failed'}]\n${b.summary}`, 'agent_result') });
+    return said.length + back.length;
+  };
+  const done = (r: LoopResult): LoopResult => {
+    if (r.stoppedBy !== 'answer') o.ctx.background?.stopAll(); log.add('end', { stoppedBy: r.stoppedBy, text: r.text.slice(0, 4000), steps: r.steps.length, ms: Date.now() - started }); return r; };
 
   /** The caller ended it, or the person typed /stop (core/chat-stop.ts). */
   const stopAsked = (): boolean => o.shouldStop?.() === true || stopSignal()?.aborted === true;
@@ -307,7 +346,9 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       // The reply's own time limit holds it too, in the model itself (open-brain.ts).
       const left = maxMs > 0 ? Math.max(1000, maxMs - (Date.now() - started)) : undefined;
       const commands = withTools ? [...byName.keys()] : [];
-      try { return await o.model(turns, { maxTokens, commands, ...(left === undefined ? {} : { deadlineMs: left }) }); }
+      let written = '', told = 0;
+      const watch = o.onEvent && o.signal ? { onText: (t: string) => { written += t; if (Date.now() - told > 300) { told = Date.now(); o.onEvent!({ type: 'text', step: steps.length, text: written.slice(-4000) }); } } } : {};
+      try { return (await orStop(o.model(turns, { maxTokens, commands, ...(left === undefined ? {} : { deadlineMs: left }), ...watch }))) ?? ''; }
       catch (e) {
         log.add('model-error', { attempt, error: (e as Error).message });
         if (attempt >= retries || stopAsked() || limitLeftMs() <= 0 || (maxMs > 0 && Date.now() - started > maxMs)) throw e;
@@ -351,7 +392,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       const problem = checkArgs(tool, call.arguments);
       if (problem) { result = `Wrong arguments for ${tool.name}: ${problem}`; ok = false; }
       else {
-        o.onEvent?.({ type: 'tool', step, tool: tool.name });
+        o.onEvent?.({ type: 'tool', step, tool: tool.name, args: argsLine(call.arguments) });
         try { result = await inTime(() => tool.run(call.arguments as Record<string, unknown>, o.ctx)); ok = !result.startsWith('[not done]'); }
         catch (e) { result = e instanceof ToolError ? `[not done] ${e.message}` : `[not done] It failed: ${(e as Error).message}`; ok = false; }
       }
@@ -359,7 +400,11 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     if (note) result = `${note}\n${result}`;
     // A saved password never reaches the model, whichever tool turned it up (passwords.ts).
     result = redactSecrets(result);
-    return { call, result, ok, ms: Date.now() - t0, liveId };
+    const ms = Date.now() - t0;
+    o.onEvent?.({ type: 'tool-end', step, tool: call.name, ok, ms, text: result.slice(0, 1500) });
+    // A tool a rule or the person did not let run has not failed; a name the model made up is the model's mistake, not a part.
+    if (tool) reportPart({ kind: 'tool', id: tool.name, ok, ms, ...(ok ? {} : { detail: result.slice(0, 600), held: HELD.test(result) }) });
+    return { call, result, ok, ms, liveId };
   };
 
   /** A result too long for the context is cut, but kept whole (zipped) so unzip_context can bring it back. */
@@ -389,7 +434,8 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
   };
 
   for (let step = 1; ; step++) {
-    if (stopAsked()) return done({ text: 'Stopped.', steps, stoppedBy: 'stopped', todos: o.ctx.todos });
+    if (stopAsked()) return halted();
+    arrivals();
     let reply: string;
     try {
       o.onEvent?.({ type: 'model', step });
@@ -397,9 +443,19 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
     } catch (e) {
       return done({ text: `The model failed: ${(e as Error).message}`, steps, stoppedBy: 'error', todos: o.ctx.todos });
     }
+    if (stopAsked()) return halted();
     log.add('model', { step, reply: reply.slice(0, 8000) });
     const parsed = parseToolCalls(reply, byName.keys());
     if (!parsed.calls.length && !parsed.broken.length) {
+      // Not finished yet when a background agent still works or the person just added something: that comes first.
+      const outOfTime = maxMs > 0 && Date.now() - started > maxMs;
+      if (step <= maxSteps && !outOfTime) {
+        const bg = o.ctx.background;
+        if (bg?.pending()) await orStop(bg.next(maxMs > 0 ? Math.max(0, maxMs - (Date.now() - started)) : 600_000));
+        if (stopAsked()) return halted();
+        const at = turns.length;
+        if (arrivals()) { if (parsed.text) turns.splice(at, 0, { role: 'assistant', content: parsed.text }); continue; }
+      }
       // Self-check (NEUROCLAW_AGENT_VERIFY): after using tools, one more look before the answer goes out.
       if (verify && !verified && steps.length && parsed.text && !toolsOver()) {
         verified = true;
@@ -450,6 +506,7 @@ export async function runToolLoop(o: LoopOptions): Promise<LoopResult> {
       log.add('tool', { step, tool: r.call.name, arguments: r.call.arguments, ok: r.ok, ms: r.ms, result: result.slice(0, 4000) });
       turns.push({ role: 'tool', content: fit(result, r.call.name) });
     }
+    if (stopAsked()) return halted();
     if (toolsOver() && !stopAsked()) return finalAnswer(parsed.text, 'time-limit');
     if (cycleNote) turns.push({ role: 'user', content: cycleNote });
     // ask_user: the job ends with the question; the person's reply is the next message.

@@ -150,6 +150,7 @@ and the permissions each OS prompts for.
 | Everything is a plugin | yes | yes | yes | yes | yes | yes |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
 | The AI runner as plugins | yes | yes | yes | yes | yes | yes |
+| The complete agent harness, with a review after every round | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->
 
 <!-- capability-matrix:begin -->

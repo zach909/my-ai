@@ -5,6 +5,7 @@ import { NetSkillMesh } from "../models && skills/core/net-skill-mesh.js";
 import * as nodeFs from "node:fs";
 import { writeFileAtomic } from "../models && skills/core/atomic-write.js";
 import { CapabilityRouter, type Ranked } from "./capability-router.js";
+import { reportError, reportPart } from "./observe.js";
 
 /**
  * How many of the ranked plugins are actually called before giving up.
@@ -440,7 +441,9 @@ export class PluginRegistry {
       return { status: v.approvalId ? "held" : "refused", text: v.message };
     }
     let result: unknown;
-    try { result = await plugin.onMessage?.(input); } catch (err) { return { status: "declined", text: `It failed: ${err instanceof Error ? err.message : String(err)}` }; }
+    const t0 = Date.now();
+    try { result = await plugin.onMessage?.(input); } catch (err) { reportError("plugin", pluginId, err, Date.now() - t0); return { status: "declined", text: `It failed: ${err instanceof Error ? err.message : String(err)}` }; }
+    if (result != null) reportPart({ kind: "plugin", id: pluginId, ok: true, ms: Date.now() - t0 });
     if (result == null) return { status: "declined", text: "That tool had nothing to do for this request." };
     this.firePluginNeurons(pluginId);
     this.lastHandledBy = pluginId;
@@ -526,6 +529,7 @@ export class PluginRegistry {
         this.lastHandledBy = null;
         return (verdict as { message: string }).message;
       }
+      const t0 = Date.now();
       try {
         const result = await plugin.onMessage?.(input);
         // A plugin with no message handler of its own inherits BasePlugin's, which hands the message straight back:
@@ -539,9 +543,10 @@ export class PluginRegistry {
           // that whatever happens to be tried first is what works.
           this.router.learn(input, pluginId);
           this.persistRouting();
+          reportPart({ kind: "plugin", id: pluginId, ok: true, ms: Date.now() - t0 });
           return typeof result === "string" ? result : JSON.stringify(result);
         }
-      } catch { /* plugin failed, try next */ }
+      } catch (err) { reportError("plugin", pluginId, err, Date.now() - t0); /* plugin failed, try next */ }
     }
     this.lastHandledBy = null;
     return null;

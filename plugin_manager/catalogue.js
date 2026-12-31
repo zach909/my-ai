@@ -16,7 +16,7 @@ export const CATALOGUE = [
     what: 'The one thing that loads the others: contracts, host, hub, loop chains, registry, this list.',
     files: [
       'plugin_manager/catalogue.js', 'plugin_manager/catalogue.d.ts', 'plugin_manager/host.ts',
-      'plugin_manager/kinds.ts', 'plugin_manager/loop.ts', 'plugin_manager/index.ts', 'plugin_manager/sdk.ts',
+      'plugin_manager/kinds.ts', 'plugin_manager/observe.ts', 'plugin_manager/loop.ts', 'plugin_manager/index.ts', 'plugin_manager/sdk.ts',
       'plugin_manager/types.ts', 'plugin_manager/loader.ts', 'plugin_manager/registry.ts',
       'plugin_manager/registry-data.ts', 'plugin_manager/capability-router.ts', 'plugin_manager/jsonl-storage.ts',
       'plugin_manager/__init__.py', 'plugin_manager/manager.py',
@@ -44,7 +44,7 @@ export const CATALOGUE = [
     what: 'Every part of the AI, one plugin each: brain, memory, planner, hive, critic, curiosity and the rest.',
     off: 'NEUROCLAW_PARTS_OFF, replaceSystemPart()',
     files: [
-      'src/index.ts', 'src/system-parts.ts', 'src/lib/*', 'src/server/*',
+      'src/index.ts', 'src/system-parts.ts', 'src/part-watch.ts', 'src/lib/*', 'src/server/*',
     ],
   },
   {
@@ -212,7 +212,9 @@ export const CATALOGUE = [
       'interface/workbench/sessions.ts', 'interface/workbench/task-maker.ts', 'interface/workbench/teams.ts', 'interface/workbench/text-utils.ts',
       'interface/workbench/tool-loop.ts', 'interface/workbench/tool-protocol.ts', 'interface/workbench/trust.ts',
       'interface/workbench/tui.ts', 'interface/workbench/usage.ts', 'interface/workbench/user-actions.ts', 'interface/workbench/user-tools.ts', 'interface/workbench/wake-hooks.ts', 'interface/workbench/automations.ts',
-      'interface/workbench/workbench.ts',
+      'interface/workbench/workbench.ts', 'interface/agent-page.ts', 'interface/workbench/background-agents.ts',
+      'interface/workbench/full-harness.ts', 'interface/workbench/live-turns.ts',
+      'interface/workbench/skill-files.ts', 'interface/workbench/slash.ts',
     ],
   },
   {
@@ -221,7 +223,8 @@ export const CATALOGUE = [
     off: 'NEUROCLAW_AI_PLUGINS=0',
     files: [
       'interface/workbench/app-plugins.ts', 'interface/workbench/self-learn.ts', 'interface/workbench/learnables.ts',
-      'interface/workbench/self-extend.ts', 'interface/workbench/sandbox.ts',
+      'interface/workbench/self-extend.ts', 'interface/workbench/round-review.ts',
+      'interface/workbench/part-notes.ts', 'interface/workbench/known-parts.ts', 'interface/workbench/sandbox.ts',
     ],
   },
   {

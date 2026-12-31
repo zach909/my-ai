@@ -172,3 +172,32 @@ Pulsed neurons had the better middle result on 5 of 7 tasks, but won only 33 of 
 chance. A pulsed neuron is read as its average over the steps, and some of the gain may come from that. **Pulsed and hubs
 together were worse than plain on 6 of 7**: signals that need several hops often stop at the threshold. Both stay **off by
 default**, and should not be switched on together yet.
+
+## The connection formula (2026-12-31)
+
+The owner's `input * weight + bias`, where other neurons move the weight and the bias and can be moved themselves
+(`NEUROCLAW_CONNECTION_FORMULA=on`, `docs/connection-ops.md`). Same tasks and keep-or-roll-back training. *bias*: a bias on
+every connection; *movers*: also neurons that move weight and bias, one level; *nested*: movers of movers, any depth.
+
+**6 neurons**, `--compare formula --seeds 16 --budget 4000`, middle error, lower is better. The slower settle makes nested
+training take about 6 times as long, so the last column gives plain connections 6 times the steps (`--only plain
+--classic-budget 24000`), about the same time as nested:
+
+| Task | plain | bias | movers | nested | plain, 6 times the steps |
+| --- | --- | --- | --- | --- | --- |
+| linear | 0.0055 | 0.0058 | 0.0013 | **0.0006** | 0.0043 |
+| product | 0.0972 | 0.0642 | 0.0102 | **0.0065** | 0.0832 |
+| square | 0.0979 | 0.0831 | 0.0055 | **0.0031** | 0.0953 |
+| sine | 0.0417 | 0.0439 | 0.0248 | **0.0247** | 0.0419 |
+| larger of two | 0.0511 | 0.0376 | 0.0048 | **0.0045** | 0.0466 |
+| distance | 0.0607 | 0.0409 | **0.0035** | 0.0036 | 0.0454 |
+| sign of the product (xor) | 0.6095 | 0.5773 | 0.1165 | **0.0989** | 0.5334 |
+
+Against plain with 6 times the steps, movers won 98 of 112 single runs and nested 96. The bias alone won 54, which is
+chance: the gain comes from neurons moving the numbers. Nesting deeper than one level won 65 of 112 against one level,
+which is not clear yet.
+
+**16 neurons**, `--nodes 16 --only plain,movers --seeds 6 --budget 10000`: **no gain.** Movers had the better middle result on
+2 of 7 tasks and won 23 of 42 single runs, in about 2.7 times the time. With only 2,000 steps (8 seeds, all arms) movers
+and nested were better on 1 of 7. A likely reason, not tested: there are far more numbers to set, and this training tries
+random changes one at a time. The brain's mesh is larger still, so the formula stays **off by default**.
