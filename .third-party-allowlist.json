@@ -1,5 +1,6 @@
 {
   "_readme": "The ONLY third-party things this repo may contain. Owner edits only: scripts/check-no-third-party.mjs, this file, .githooks/, .claude/hooks/ and the no-third-party workflow are protected by CODEOWNERS and by a Claude Code hook. Adding a line here is how the owner says a fresh yes. See AGENTS.md.",
+  "acceptedFindings": 540,
   "npmPackages": ["typescript", "@types/node", "vitest"],
   "jsImportPrefixes": ["gi://", "resource:///org/gnome/shell/"],
   "npmLockfiles": ["package-lock.json"],

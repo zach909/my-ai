@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 // @ts-expect-error plain .mjs with no type declarations
-import { scanFile, scanRepo } from '../../scripts/check-no-third-party.mjs'
+import { scanFile, scanRepo, withinAccepted } from '../../scripts/check-no-third-party.mjs'
 
 const rules = (file: string, text: string): string[] => scanFile(file, text).map((v: { rule: string }) => v.rule)
 
@@ -8,12 +8,21 @@ describe('the no-third-party lock', () => {
   // The owner accepted the findings the scan reported on 2026-12-06 as the baseline (AGENTS.md, "Accepted
   // baseline"): 540. It was 547 from 2026-12-23 until the owner allowed GNOME Shell's own modules on 2026-12-25.
   // Nothing new may be added, so the count may go down but never up. Lower this number when findings are removed;
-  // only the owner may raise it.
+  // only the owner may raise it. The command, the git hooks and CI use "acceptedFindings" in the allow-list, so both
+  // numbers have to be the same.
   const ACCEPTED_BASELINE = 540
 
   it('finds nothing third-party in the repo beyond the accepted baseline, and the count never rises', () => {
     const found = scanRepo().map((v: { file: string; line: number; message: string }) => `${v.file}:${v.line} ${v.message}`)
     expect(found.length, `third-party findings rose above the accepted ${ACCEPTED_BASELINE}:\n${found.slice(0, 50).join('\n')}`).toBeLessThanOrEqual(ACCEPTED_BASELINE)
+  })
+
+  it('passes at the accepted count and fails one above it, or when no number is set', () => {
+    expect(withinAccepted(ACCEPTED_BASELINE)).toBe(true)
+    expect(withinAccepted(ACCEPTED_BASELINE + 1)).toBe(false)
+    expect(withinAccepted(0, null)).toBe(true)
+    expect(withinAccepted(1, null)).toBe(false)
+    expect(withinAccepted(1, '540')).toBe(false)
   })
 
   describe('imports', () => {
