@@ -20,20 +20,35 @@ File: `<data dir>/popup-database.json`. `models && skills/core/popup-database.ts
 **Voice net skill.** Off until you press "Start listening" on `/popup-database`.
 
 - Record "hey assistant", "AI", "agent" or your own phrase at least 3 times. A small network learns them (about a second).
-- **It types.** Teach words or whole sentences under "Words it types for you". With the popup open, say them with a short
-  pause after each and they are written in the box; "send" asks, "undo" takes the last one out. Up to 60 phrases in all.
-- Hearing one opens the popup. Other taught phrases run an action or an answer while the popup is open.
+- **No popup** (Zach, Dec 31: "make pop up gone and just a line around the screen"). A wake phrase puts a line around the
+  screen and opens no window. The line stays while it listens, thinks and speaks, and goes after 25 quiet seconds. The
+  answer is always spoken; where no sound can be played it comes as a desktop notification. Ctrl+Alt+Space still opens the
+  popup, and takes over from the line. The switch that turns the line off counts for the popup only.
+- **It types.** Teach words or whole sentences under "Words it types for you". After a wake phrase, say them with a short
+  pause after each and they become your question; "send" asks, "undo" takes the last one out. Up to 60 phrases in all.
+- Other taught phrases run an action or an answer after a wake phrase, or while the popup is open.
 - It writes only what you taught it, in your voice: a word it was never taught is not typed. No outside recogniser. Say a phrase by itself, with a short
   quiet before and after.
-- Woken by mistake? "I did not say that" in the popup teaches it that sound is not a phrase. Short words like "AI" are the
+- Woken by mistake? "I did not say that" on `/popup-database` teaches it that sound is not a phrase. Short words like "AI" are the
   easiest to mistake.
 - The sound is not recorded, sent or logged. It keeps a print of each phrase (loudness per pitch band over time) and the
   network in `<data dir>/voice-skill.json`.
+- **Look around** (Zach, Dec 31: "make it have a screenshot and a lot of other similar info"). A spoken question carries one
+  look at the computer: a screenshot, the open windows and what the one in use says, commands running in terminals, time
+  away, what is plugged in, how busy the computer is, and the date and time. It is on when voice is on, with its own switch
+  and the last look on `/popup-database`; `NEUROCLAW_SHARE=0` or the "observe" grants in Settings > Computer access turn it
+  off too. It goes to Kimi only: answers from your own network do not use it. Kimi reads text, so the screenshot reaches it only
+  as words, with sight on (docs/SIGHT.md; the eyes read it from a private temporary file that is deleted at once). The look
+  is kept in memory for 10 minutes. No screenshot is taken when it finds a private browser window or a password manager open, and those
+  windows are left out; a program that hides from the accessibility service on Wayland cannot be found that way.
+  Typing, the clipboard and password boxes are never read. On Wayland the desktop may ask before the first screenshot.
+  `models && skills/core/voice-look.ts`.
 - The microphone is read with `parec`, `arecord` or `pw-record`. `NEUROCLAW_MIC_COMMAND='["cmd","arg"]'` names another; it
   must write 16 kHz mono signed 16-bit samples.
-- With the app window open, the popup is opened by the top bar icon's launcher, so voice needs that icon.
+- With the app window open, the line is opened by the top bar icon's launcher, so voice needs that icon.
 
 It is a standalone network beside the mesh, like the yes/no neurons, so it is not in the list of skills grafted into the
 mesh. `models && skills/core/voice-net.ts`, `interface/voice-skill.ts`.
 
-Tested with a synthetic voice only (`test/platform/fake-voice.mjs`), not on a person.
+Tested with a synthetic voice only (`test/platform/fake-voice.mjs`), not on a person. The line, the look and the spoken answer
+were tried on a real X11 desktop (xfwm4), not on GNOME, KDE or Wayland.
