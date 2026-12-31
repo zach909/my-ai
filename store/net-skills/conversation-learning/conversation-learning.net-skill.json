@@ -1,6 +1,6 @@
 {
   "skill": "Conversation Learning",
-  "neuronCount": 25,
+  "neuronCount": 73,
   "neurons": [
     {
       "name": "respond_0",
@@ -101,7 +101,199 @@
     {
       "name": "anticipate_24",
       "id": 113
+    },
+    {
+      "name": "respond_25",
+      "id": 114
+    },
+    {
+      "name": "anticipate_26",
+      "id": 115
+    },
+    {
+      "name": "respond_27",
+      "id": 116
+    },
+    {
+      "name": "anticipate_28",
+      "id": 117
+    },
+    {
+      "name": "respond_29",
+      "id": 118
+    },
+    {
+      "name": "anticipate_30",
+      "id": 119
+    },
+    {
+      "name": "respond_31",
+      "id": 120
+    },
+    {
+      "name": "anticipate_32",
+      "id": 121
+    },
+    {
+      "name": "respond_33",
+      "id": 122
+    },
+    {
+      "name": "anticipate_34",
+      "id": 123
+    },
+    {
+      "name": "respond_35",
+      "id": 124
+    },
+    {
+      "name": "anticipate_36",
+      "id": 125
+    },
+    {
+      "name": "respond_37",
+      "id": 126
+    },
+    {
+      "name": "anticipate_38",
+      "id": 127
+    },
+    {
+      "name": "respond_39",
+      "id": 128
+    },
+    {
+      "name": "anticipate_40",
+      "id": 129
+    },
+    {
+      "name": "respond_41",
+      "id": 130
+    },
+    {
+      "name": "anticipate_42",
+      "id": 131
+    },
+    {
+      "name": "respond_43",
+      "id": 132
+    },
+    {
+      "name": "anticipate_44",
+      "id": 133
+    },
+    {
+      "name": "respond_45",
+      "id": 134
+    },
+    {
+      "name": "anticipate_46",
+      "id": 135
+    },
+    {
+      "name": "respond_47",
+      "id": 136
+    },
+    {
+      "name": "anticipate_48",
+      "id": 137
+    },
+    {
+      "name": "respond_49",
+      "id": 138
+    },
+    {
+      "name": "anticipate_50",
+      "id": 139
+    },
+    {
+      "name": "respond_51",
+      "id": 140
+    },
+    {
+      "name": "anticipate_52",
+      "id": 141
+    },
+    {
+      "name": "respond_53",
+      "id": 142
+    },
+    {
+      "name": "anticipate_54",
+      "id": 143
+    },
+    {
+      "name": "respond_55",
+      "id": 144
+    },
+    {
+      "name": "anticipate_56",
+      "id": 145
+    },
+    {
+      "name": "respond_57",
+      "id": 146
+    },
+    {
+      "name": "anticipate_58",
+      "id": 147
+    },
+    {
+      "name": "respond_59",
+      "id": 148
+    },
+    {
+      "name": "anticipate_60",
+      "id": 149
+    },
+    {
+      "name": "respond_61",
+      "id": 150
+    },
+    {
+      "name": "anticipate_62",
+      "id": 151
+    },
+    {
+      "name": "respond_63",
+      "id": 152
+    },
+    {
+      "name": "anticipate_64",
+      "id": 153
+    },
+    {
+      "name": "respond_65",
+      "id": 154
+    },
+    {
+      "name": "anticipate_66",
+      "id": 155
+    },
+    {
+      "name": "respond_67",
+      "id": 156
+    },
+    {
+      "name": "anticipate_68",
+      "id": 157
+    },
+    {
+      "name": "respond_69",
+      "id": 158
+    },
+    {
+      "name": "anticipate_70",
+      "id": 159
+    },
+    {
+      "name": "respond_71",
+      "id": 160
+    },
+    {
+      "name": "anticipate_72",
+      "id": 161
     }
   ],
-  "publishedAt": "2026-12-31T00:24:04.691Z"
+  "publishedAt": "2026-12-31T01:52:06.490Z"
 }
