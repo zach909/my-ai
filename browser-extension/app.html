@@ -45,8 +45,8 @@
   <details id="help">
     <summary>How do I get a server?</summary>
     <ul>
-      <li><b>This computer (Windows, macOS, Linux):</b> install the NeuroClaw desktop app and open it. The address above is already right.</li>
-      <li><b>Chromebook:</b> the engine cannot run inside a Chrome extension. Turn on Linux (Settings, Developers), install the NeuroClaw Linux package there, and start it; Chrome reaches it at <code>http://localhost:7861</code>.</li>
+      <li><b>This computer:</b> on Windows, install the NeuroClaw app and open it. On Linux, install it, then run <code>neuroclaw --no-window</code> in a terminal and leave it running: the app's own window opens no port. From the source code, on any system: <code>node scripts/server.mjs</code>. The address above is already right.</li>
+      <li><b>Chromebook:</b> the engine cannot run inside a Chrome extension. Turn on Linux (Settings, Developers), install the NeuroClaw Linux package there, and run <code>neuroclaw --no-window</code> in its terminal; Chrome reaches it at <code>http://localhost:7861</code>.</li>
       <li><b>Another computer on your network:</b> run NeuroClaw there with a Remote Access password set, then type its address, for example <code>http://192.168.1.20:7861</code>, and sign in when asked.</li>
     </ul>
     <p class="nc-dim">Connecting to another computer asks Chrome for permission to talk to that one address. Nothing is sent anywhere else.</p>
