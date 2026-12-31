@@ -563,10 +563,10 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
     {
       id: 'boot-voice-skill',
       phase: 'boot',
-      description: 'The voice net skill: listens for the owner\'s wake phrase and opens the popup. Off until the owner turns it on.',
+      description: 'The voice net skill: listens for the owner\'s wake phrase, then for a spoken question, with a line around the screen. Off until the owner turns it on.',
       order: 240,
       start: () => {
-        const v = new VoiceSkill({ onWake: () => showPopup(server.embedded) });
+        const v = new VoiceSkill({ onWake: () => showPopup(server.embedded, true, server.port) });
         setSharedVoiceSkill(v);
         v.start();
       },

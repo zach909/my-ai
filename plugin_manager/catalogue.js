@@ -160,10 +160,10 @@ export const CATALOGUE = [
   },
   {
     id: 'voice-skill',
-    what: 'The voice net skill: knows the owner\'s taught phrases, opens the popup on a wake phrase.',
+    what: 'The voice net skill: knows the owner\'s taught phrases, listens for a question after a wake phrase, and looks around the computer for it.',
     off: 'boot-voice-skill in /api/plugin-host, or its switch on /popup-database',
     files: [
-      'interface/voice-skill.ts', 'models && skills/core/voice-net.ts',
+      'interface/voice-skill.ts', 'models && skills/core/voice-net.ts', 'models && skills/core/voice-look.ts',
     ],
   },
   {

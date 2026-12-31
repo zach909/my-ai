@@ -242,7 +242,9 @@ function ownRequests(T, send) {
  * it is open a line goes around the edge of the screen (native/host/screen_line.rs). The icon's menu turns the line
  * off (popupLine: false in tray.json), and so does NEUROCLAW_POPUP_LINE=0.
  */
-export function popupArgs(dataDir, env = process.env) {
+export function popupArgs(dataDir, env = process.env, voice = false) {
+  // Woken by voice: the window never shows. The line is all there is to see, so its switch does not count here.
+  if (voice) return ['--page', '/pill?voice=1', '--title', 'NeuroClaw Voice', '--hidden', '--screen-line'];
   const args = ['--page', '/pill', '--title', 'NeuroClaw Popup', '--size', '360x300', '--keep-above'];
   if (env.NEUROCLAW_POPUP_LINE !== '0' && traySettings(dataDir).read().popupLine !== false) args.push('--screen-line');
   return args;
@@ -268,7 +270,7 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
   const settings = traySettings(dataDir);
   // Started at sign-in (--hidden): closing the window hides it into the icon for this session, whatever the saved setting.
   let keepRunning = startedHidden || settings.read().keepRunning === true;
-  let popup = null; let failed = null; let hidden = startedHidden;
+  let popup = null; let popupVoice = false; let failed = null; let hidden = startedHidden;
   // Start at login (scripts/tray/autostart.mjs): on unless turned off in the icon's menu. The sign-in entry runs this
   // launcher, with this Node, again with --hidden; it is rewritten if this copy of the app has moved.
   const autostart = await import(pathToFileURL(path.join(HERE, 'tray', 'autostart.mjs')).href).catch(() => null);
@@ -284,15 +286,21 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
     return r.on;
   };
   let desktopIcon = syncDesktop();
-  const openPopup = () => {
-    if (popup && popup.exitCode === null) { try { popup.kill(); } catch { /* gone */ } popup = null; return; }
+  const popupUp = () => !!popup && popup.exitCode === null && !popup.signalCode;
+  const openPopup = (voice = false) => {
+    if (popupUp()) {
+      try { popup.kill(); } catch { /* gone */ }
+      popup = null;
+      if (!popupVoice) return; // asked for by hand while only the voice line was there: the popup takes its place
+    }
     const exe = windowHostPath();
     if (!exe) return;
-    popup = spawn(exe, windowShape(popupArgs(dataDir)).hostArgs, { stdio: ['pipe', 'pipe', 'ignore'] });
-    popup.on('error', () => { popup = null; });
-    popup.stdin.on('error', () => { /* closed */ });
-    const out = (line) => { if (popup && !popup.stdin.destroyed) popup.stdin.write(`${line}\n`); };
-    eachLine(popup.stdout, (line) => { if (TO_ENGINE.test(line)) own.fromPopup(line, out); });
+    popupVoice = voice;
+    const child = popup = spawn(exe, windowShape(popupArgs(dataDir, process.env, voice)).hostArgs, { stdio: ['pipe', 'pipe', 'ignore'] });
+    child.on('error', () => { if (popup === child) popup = null; });
+    child.stdin.on('error', () => { /* closed */ });
+    const out = (line) => { if (!child.stdin.destroyed) child.stdin.write(`${line}\n`); };
+    eachLine(child.stdout, (line) => { if (TO_ENGINE.test(line)) own.fromPopup(line, out); });
     if (isReady()) out('READY');
   };
   const tray = await mod.startTray({
@@ -347,7 +355,7 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
     hidden(v) { hidden = v; refresh(); },
     show() { hidden = false; toWindow('SHOW'); refresh(); },
     /** Opens the popup, or leaves it if it is up (the voice skill heard a wake phrase). */
-    popup() { if (!popup || popup.exitCode !== null || popup.signalCode) openPopup(); },
+    popup(voice = false) { if (!popupUp()) openPopup(voice); },
     ok: true,
     close() { clearInterval(timer); clearInterval(early); clearInterval(watch); try { popup?.kill(); } catch { /* gone */ } tray.close(); },
   };
@@ -363,7 +371,7 @@ export function takeAsk(dataDir, now = Date.now()) {
   try { a = JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
   rmSync(file, { force: true });
   if (!a || !(Math.abs(now - a.at) < 60_000)) return null;
-  if (a.popup === true) return { popup: true };
+  if (a.popup === true) return a.voice === true ? { popup: true, voice: true } : { popup: true };
   return typeof a.page === 'string' && /^\/(?!\/)[\x21-\x7e]{0,200}$/.test(a.page) ? { page: a.page } : null;
 }
 
@@ -431,8 +439,9 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   const tray = (process.platform === 'linux' && !hostIsParent && host && shape.instance === 'launcher')
     ? await menuBarIcon({ dataDir, own, toWindow, stopAll: () => { try { hostIn.end(); } catch { /* gone */ } }, isReady: () => engineReady || !!serveAttached, startedHidden: shape.hidden })
     : { failed() {}, hidden() {}, close() {}, ok: false };
-  // Started hidden (at sign-in) with no icon to reach it by: nothing would ever show, so do not run unseen.
-  if (shape.hidden && !tray.ok) {
+  // Started hidden (at sign-in) with no icon to reach it by: nothing would ever show, so do not run unseen. The voice page
+  // is meant to be hidden: its line around the screen shows that it is there.
+  if (shape.hidden && !tray.ok && !shape.hostArgs.includes('--screen-line')) {
     log('started hidden, but there is no top bar icon here to open it from: not starting.');
     try { hostIn.end(); } catch { /* gone */ }
     try { host?.kill(); } catch { /* gone */ }
@@ -465,7 +474,7 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   // With a note from the engine it shows that page, or the popup alone (interface/popup-window.ts).
   if (tray.show) process.on('SIGUSR2', () => {
     const a = takeAsk(dataDir);
-    if (a?.popup) { tray.popup(); return; }
+    if (a?.popup) { tray.popup(a.voice === true); return; }
     tray.show();
     if (a?.page) toWindow(`GO ${b64(a.page)}`);
   });

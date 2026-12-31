@@ -244,10 +244,22 @@ test('pictures to words to a chat message, with the switch off and on', async ()
     files.push({ name: 'notes.txt', file: path.join(dir, 'notes.txt') });
     assert.equal(Sight.sightOn(), false);
     assert.equal(await Sight.lookAt(files), '', 'off unless asked for');
+    const none = { screen: '', camera: '' };
+    assert.deepEqual(await Sight.lookAtShared({ screen: () => readFileSync(files[0].file), camera: () => null }), none);
     process.env.NEUROCLAW_SIGHT = 'on';
     const note = await Sight.lookAt(files), lines = note.trim().split('\n');
     assert.equal(lines.length, 3, 'the text file is not looked at');
     names.forEach((n, i) => { for (const m of names) assert.equal(/surely see: ([^.]*)/.exec(lines[i])[1].split(', ').includes(m), m === n, lines[i]); });
+
+    // the shared screen and camera: only what is shared, and nothing once it stops
+    const red = readFileSync(files[0].file), blue = readFileSync(files[2].file);
+    assert.deepEqual(await Sight.lookAtShared({ screen: () => null, camera: () => null }), none);
+    const both = await Sight.lookAtShared({ screen: () => red, camera: () => blue });
+    assert.match(both.screen, /looked at the picture on the screen\. They surely see: [^.]*red/);
+    assert.match(both.camera, /looked at the camera's picture\. They surely see: [^.]*blue/);
+    let looks = 0;
+    const green = readFileSync(files[1].file);
+    assert.deepEqual(await Sight.lookAtShared({ screen: () => (looks++ ? null : green), camera: () => null }), none, 'sharing stopped while the eyes looked');
 
     const broken = path.join(dir, 'broken.jpg');
     writeFileSync(broken, Buffer.from(JPEGS.plain, 'base64').subarray(0, 60));

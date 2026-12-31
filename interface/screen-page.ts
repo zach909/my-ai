@@ -340,7 +340,7 @@ export const SCREEN_PAGE = `<!DOCTYPE html>
 
   <section class="nc-glass" aria-labelledby="yours">
     <h2 id="yours">Your screen, shared with the AI</h2>
-    <p class="nc-dim">While you share, the AI gets the words on your screen with every message you send. The AI that answers reads text, so it does not see the picture itself. Everything stays in memory on this computer and is gone when you stop. Password boxes are not read.</p>
+    <p class="nc-dim">While you share, the AI gets the words on your screen with every message you send. The AI that answers reads text, so it does not see the picture itself (with sight switched on it also gets words for what the picture shows). Everything stays in memory on this computer and is gone when you stop. Password boxes are not read.</p>
     <p id="ls-off" hidden>This is off. It was turned off with <code>NEUROCLAW_SHARE=0</code>.</p>
     <div class="row"><button type="button" class="nc-btn primary" id="ls-go" hidden>Share screen</button><span id="ls-state" role="status" class="nc-dim"></span></div>
     <img id="ls-pic" alt="The picture being shared" hidden>
@@ -349,7 +349,7 @@ export const SCREEN_PAGE = `<!DOCTYPE html>
 
   <section class="nc-glass" aria-labelledby="devices" id="sd-section" hidden>
     <h2 id="devices">Your devices, shared with the AI</h2>
-    <p class="nc-dim">The AI gets a few words about each with every message, shown under it. It cannot hear what is said or see the picture. No sound is kept, and what you type is never shared.</p>
+    <p class="nc-dim">The AI gets a few words about each with every message, shown under it. It cannot hear what is said or see the picture (with sight switched on it also gets words for what the camera shows). No sound is kept, and what you type is never shared.</p>
     <div id="sd-rows"></div>
   </section>
 

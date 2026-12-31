@@ -93,6 +93,12 @@ var ncSpeak = (function () {
       waiting = false; if (!b) return false;
       url = URL.createObjectURL(b); audio = new Audio(url); if (body.where === 'chat') button(true);
       return new Promise(function (done, fail) {
+        /* With no way to play sound (no device, no player) some windows neither start nor say so. */
+        var at = 0, stuck = setInterval(function () {
+          if (mine !== turn || !audio) { clearInterval(stuck); return; }
+          if (audio.currentTime > at) { at = audio.currentTime; return; }
+          clearInterval(stuck); stop(); fail(new Error('This window could not play the sound.'));
+        }, 5000);
         audio.onended = function () { if (mine === turn) stop(); done(true); };
         audio.onpause = function () { if (mine !== turn) done(false); };
         audio.onerror = function () { if (mine === turn) { stop(); fail(new Error('This window could not play the sound.')); } };
