@@ -58,6 +58,8 @@ From then on **every change to the team is a vote**, and a vote counts for as mu
 
 **Everyone reviews everyone.** Two other agents check every hand-in. Accept needs strictly more accepts than rejects; a tie rejects; a reply that is not clearly ACCEPT or REJECT counts for neither, and if nobody is clear the task waits for a person. The hive only checks **AI** work: a person's hand-in is checked by a person, so a vote of AIs never pays a human. Here every checker counts once, whatever its vote: one strong agent cannot pass work that another one found wrong.
 
+**Agents talk with a tool.** Off by default; `NEUROCLAW_HIVE_TALK=on` turns it on. An agent writes `tell({"to":"Checker 3","text":"..."})` on a line of its own, or `"to":"all"`. The line is taken out of its work, and the other agent reads it the next time it works or votes. Checkers are not shown messages while they check, so nobody can talk their work through. What was said is in the hive's log. It has not been tried on a real model yet.
+
 **Value** is separate from votes: a zero-sum budget (the Hive Mind's trust) that moves with accepted and rejected work. It does not buy a vote; it weights how much each agent's learning counts in the merge.
 
 ### When it finishes

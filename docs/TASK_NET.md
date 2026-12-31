@@ -1,6 +1,7 @@
 # Tasks from what you say (the task net)
 
-The prompt optimizer as a small network that runs by itself in the background, the way the always-on mapper does. You
+The prompt optimizer as a small network that runs by itself in the background, the way the always-on mapper does (its
+sibling that reads how the AI's own work ended is in `docs/AGENT_PROMPTER.md`). You
 chat as usual. Once your chats are quiet for two minutes it reads the new sentences you wrote, finds the jobs you left
 open, writes each one as a clear prompt, and puts it on the AI's task list:
 
@@ -40,7 +41,7 @@ password or key. Nothing leaves the computer.
   tokenizer), 8192 inputs, one hidden layer of 24, and six yes/no neurons: is a job left open, and one for each kind. It
   suggests only when the first is at least 80% sure. A question never makes a task.
 - `models && skills/core/task-net-data.ts`: the lessons, written by hand.
-- `interface/workbench/task-maker.ts`: the background rounds, once a minute. When no chat changed, a round only looks at
+- `interface/workbench/task-maker.ts` and `net-rounds.ts`: the background rounds, once a minute. When no chat changed, a round only looks at
   the files' times and writes nothing. The net trains itself the first time there is something to read (about 4 s of one
   core, in small slices); after that a sentence takes well under a millisecond. The big model is not used until a task runs.
 - **It learns.** Accept and thumbs up teach it the sentence was a job; Not now and thumbs down that it was not. The
