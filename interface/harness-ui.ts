@@ -520,6 +520,17 @@ export const HARNESS_CLIENT_JS = `
       row.appendChild(pill('Run now', () => { autoSay('Running ' + a.name + '...'); autoDo('run', a.name).then((r) => { autoSay(r.error || a.name + ' ' + autoLast(r.run)); renderAutos(); }); }));
       row.appendChild(pill('Edit', () => autoDo('read', a.name).then((r) => { if (r.error) { autoSay(r.error); return; } $('nc-autos-name').value = a.name; $('nc-autos-code').value = r.code; $('nc-autos-code').focus(); autoSay('Editing ' + a.name + '.'); })));
       if (a.webhook) row.appendChild(pill('Address', () => post('/api/wake-hooks', { action: 'token', id: a.webhook }).then((r) => autoSay(r.token ? 'POST ' + location.origin + r.url + NL + 'Header X-Wake-Token: ' + r.token : (r.error || '')))));
+      row.appendChild(pill('Keep in library', () => {
+        autoSay('Working...');
+        const keep = (code, create) => post('/api/private-library', { kind: 'automations', name: a.name, files: [{ filename: 'automation.ts', content: code }], create });
+        autoDo('read', a.name).then(async (r) => {
+          if (r.error) { autoSay(r.error); return; }
+          let k = await keep(r.code, true);
+          const again = k.code === 'exists';
+          if (again) k = await keep(r.code, false);
+          autoSay(k.error || (again ? 'Updated the copy of ' : 'Kept a copy of ') + a.name + ' in your private library (the Store page). It is not shared until you publish it there.');
+        }).catch(() => autoSay('The app did not answer.'));
+      }));
       row.appendChild(pill('Remove', act('remove', a.name + ' was removed. Its file is kept in the removed folder.')));
       list.appendChild(row);
     });

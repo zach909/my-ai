@@ -18,6 +18,7 @@
  *    switch:
  *      NEUROCLAW_MAX_TOOLS     the tools below
  *      NEUROCLAW_CODE_TOOLS    find, replace, rename, check and test code (code-tools.ts)
+ *      NEUROCLAW_STORE_TOOLS   find, read and use what is in the Store and the private library (store-tools.ts)
  *      NEUROCLAW_TOOL_SEARCH   only the core tools are written out in the prompt; the rest are listed by name and the
  *                              model loads the ones it needs with tool_search (what keeps a long tool list small)
  *      NEUROCLAW_AGENT_VERIFY  after tool use, one more turn to check the answer against the tool results first
@@ -93,6 +94,7 @@ export function harnessSwitches(env: NodeJS.ProcessEnv = process.env): Array<{ n
     { name: 'NEUROCLAW_HARNESS_MAX', on: harnessMaxOn(env), what: 'every extra below at once' },
     { name: 'NEUROCLAW_MAX_TOOLS', on: maxToolsOn(env), what: 'multi_edit, apply_patch, notebook_edit, git, http_request, download_file, calc, now, think, wait, ask_user' },
     { name: 'NEUROCLAW_CODE_TOOLS', on: maxed('NEUROCLAW_CODE_TOOLS', env), what: 'find_code, replace_code, rename_code, check_code, run_tests, project_scripts (code-tools.ts)' },
+    { name: 'NEUROCLAW_STORE_TOOLS', on: maxed('NEUROCLAW_STORE_TOOLS', env), what: 'store_find, store_see, store_use, store_stop (store-tools.ts)' },
     { name: 'NEUROCLAW_TOOL_SEARCH', on: toolSearchOn(env), what: 'only core tools written out; the rest loaded with tool_search' },
     { name: 'NEUROCLAW_AGENT_VERIFY', on: verifyOn(env), what: 'check the answer against the tool results before giving it' },
     { name: 'NEUROCLAW_AGENT_PLAN_FIRST', on: planFirstOn(env), what: 'write the steps with todo_write first' },

@@ -1,4 +1,5 @@
 /** Plugin "popup-routes". The popup's search actions, its editable database, and the voice net skill that wakes it. */
+import { execFile } from 'node:child_process';
 import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { PopupDatabaseError, sharedPopupDatabase } from '../../models && skills/core/popup-database.js';
 import { POPUP_DATABASE_PAGE } from '../popup-database-page.js';
@@ -61,18 +62,33 @@ export const popupRoutes: ServerPlugin = {
         return database();
       }),
     },
-    // The voice net skill: GET says what it knows and last heard; POST { on } | { teach, does } | { forget } | { notThat: true }.
+    // The voice net skill: GET says what it knows and last heard; POST { on } | { look } | { teach, does } | { forget } |
+    // { notThat: true } | { show: text } (a desktop notification, for an answer that could not be played).
     // Teaching answers once the phrase was heard and learned, or after 8 quiet seconds.
     { match: (p, m) => p === '/api/voice-skill' && m === 'GET', handle: owned(() => voice().status()) },
+    // GET /api/voice-skill/picture: the screenshot of the last look around (core/voice-look.ts).
+    {
+      match: (p, m) => p === '/api/voice-skill/picture' && m === 'GET',
+      handle: async c => {
+        const pic = isOwnerOrAdmin() && c.fromThisMachine(c.req) ? sharedVoiceSkill()?.look.picture() : null;
+        if (!pic) { c.sendJson(c.res, { error: 'There is no picture.' }, 404); return true; }
+        c.server.setSecurityHeaders(c.res);
+        c.res.writeHead(200, { 'Content-Type': pic.mime, 'Content-Length': String(pic.bytes.length), 'Cache-Control': 'no-store' });
+        c.res.end(pic.bytes);
+        return true;
+      },
+    },
     {
       match: (p, m) => p === '/api/voice-skill' && m === 'POST',
       handle: owned(async c => {
         const b = await bodyOf(c); const v = voice();
         if (typeof b.on === 'boolean') v.setOn(b.on);
+        else if (typeof b.look === 'boolean') v.setLook(b.look);
+        else if (typeof b.show === 'string') { if (b.show.trim()) execFile('notify-send', ['--', 'NeuroClaw', b.show.slice(0, 1000)], { timeout: 3000 }, () => { /* no notifier */ }); }
         else if (b.teach !== undefined) await v.teach(b.teach, b.does);
         else if (typeof b.forget === 'string') await v.forget(b.forget);
         else if (b.notThat === true) await v.notThat();
-        else throw new VoiceSkillError('Send { on }, { teach, does }, { forget } or { notThat }.');
+        else throw new VoiceSkillError('Send { on }, { look }, { teach, does }, { forget }, { notThat } or { show }.');
         return v.status();
       }),
     },

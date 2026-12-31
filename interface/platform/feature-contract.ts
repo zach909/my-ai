@@ -139,9 +139,9 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/sandbox-self-learn.test.mjs')],
   },
   {
-    id: 'popup-voice', title: 'Popup search actions, database and voice net skill', description: 'The Ctrl+Alt+Space popup lists actions as you type: your own answers, NeuroClaw pages, installed apps, and searches of your chats, the wiki and the web. The database holds questions and answers you write and edit on /popup-database; it answers without the AI, only in the popup and when the Neurons dial is low. A small neural net learns your phrases ("hey assistant", "AI", "agent" or any other) from at least 3 recordings each and opens the popup when it hears one; taught phrases also type their words into the box, send it, or run actions while the popup is open. It writes only words it was taught. Off until turned on; no recordings are kept.',
-    implementation: ['models && skills/core/popup-database.ts', 'models && skills/core/voice-net.ts', 'interface/voice-skill.ts', 'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts', 'interface/pill-page.ts', 'interface/route-plugins/popup.ts', 'interface/runner-plugins.ts', 'scripts/desktop-launcher.mjs'],
-    routes: ['GET /popup-database', 'GET /api/popup/search', 'POST /api/popup/run', 'GET /api/popup/database', 'POST /api/popup/database', 'DELETE /api/popup/database', 'GET /api/voice-skill', 'POST /api/voice-skill'],
+    id: 'popup-voice', title: 'Popup search actions, database and voice net skill', description: 'The Ctrl+Alt+Space popup lists actions as you type: your own answers, NeuroClaw pages, installed apps, and searches of your chats, the wiki and the web. The database holds questions and answers you write and edit on /popup-database; it answers without the AI, only in the popup and when the Neurons dial is low. A small neural net learns your phrases ("hey assistant", "AI", "agent" or any other) from at least 3 recordings each and when it hears one a line goes around the screen, with no window; taught phrases then type their words, send them, or run actions, and the answer is spoken. A spoken question carries one look at the computer: a screenshot, the open windows and their words, commands running, and how the computer is doing (its own switch, on when voice is on). It writes only words it was taught. Off until turned on; no recordings are kept.',
+    implementation: ['models && skills/core/popup-database.ts', 'models && skills/core/voice-net.ts', 'models && skills/core/voice-look.ts', 'interface/voice-skill.ts', 'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts', 'interface/pill-page.ts', 'interface/route-plugins/popup.ts', 'interface/runner-plugins.ts', 'scripts/desktop-launcher.mjs'],
+    routes: ['GET /popup-database', 'GET /api/popup/search', 'POST /api/popup/run', 'GET /api/popup/database', 'POST /api/popup/database', 'DELETE /api/popup/database', 'GET /api/voice-skill', 'POST /api/voice-skill', 'GET /api/voice-skill/picture'],
     needs: ENGINE, tests: [n('test/platform/popup-voice.test.mjs')],
   },
   {
@@ -175,8 +175,8 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/chat-context.test.mjs')],
   },
   {
-    id: 'sight', title: 'Sight (attached pictures)', description: 'The AI is told what an attached picture (JPEG, PNG or BMP) shows: Kimi K3.1 Pro\'s own eyes, run by this project\'s code, and a small net that turns what they see into words for the message. Off by default (NEUROCLAW_SIGHT=on, after open-model.mjs eyes has fetched the eyes).',
-    implementation: ['models && skills/core/open-model/sight.ts', 'models && skills/core/open-model/sight-worker.ts', 'models && skills/core/open-model/sight-eyes.ts', 'models && skills/core/open-model/sight-words.ts', 'models && skills/core/open-model/sight-convert.ts', 'models && skills/core/format-jpeg.ts', 'interface/route-plugins/chat.ts'],
+    id: 'sight', title: 'Sight (attached pictures, shared screen and camera)', description: 'The AI is told what an attached picture (JPEG, PNG or BMP), the shared screen and the shared camera show: Kimi K3.1 Pro\'s own eyes, run by this project\'s code, and a small net that turns what they see into words for the message. Off by default (NEUROCLAW_SIGHT=on, after open-model.mjs eyes has fetched the eyes).',
+    implementation: ['models && skills/core/open-model/sight.ts', 'models && skills/core/open-model/sight-worker.ts', 'models && skills/core/open-model/sight-eyes.ts', 'models && skills/core/open-model/sight-words.ts', 'models && skills/core/open-model/sight-convert.ts', 'models && skills/core/format-jpeg.ts', 'interface/route-plugins/chat.ts', 'interface/runner-plugins.ts'],
     routes: ['POST /api/chat'],
     needs: ENGINE, tests: [n('test/platform/sight-eyes.test.mjs')],
   },
@@ -313,10 +313,16 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/extension-system.test.ts'), v('test/core/extensions-security.test.ts')],
   },
   {
-    id: 'store', title: 'Store', description: 'Browse, install, update and publish skills, plugins and files.',
-    implementation: ['models && skills/core/store.ts', 'models && skills/core/store-install.ts'],
+    id: 'store', title: 'Store', description: 'Browse, install, update and publish skills, automations, plugins and files.',
+    implementation: ['models && skills/core/store.ts', 'models && skills/core/store-install.ts', 'models && skills/core/store-automation.ts'],
     routes: ['GET /api/store', 'POST /api/store/install', 'POST /api/store/uninstall'],
-    needs: ENGINE, tests: [v('test/core/store-install.test.ts')], needsNetwork: true,
+    needs: ENGINE, tests: [v('test/core/store-install.test.ts'), n('test/platform/store-automations.test.mjs')], needsNetwork: true,
+  },
+  {
+    id: 'store-tools', title: 'Store tools for the AI', description: 'Four tools: find something in the Store or the private library, read it, use it on this computer, stop using it. Using and stopping ask first, an automation arrives switched off, and nothing here publishes. Off by default: NEUROCLAW_STORE_TOOLS=on, with NEUROCLAW_AGENT_TOOLS=1.',
+    implementation: ['interface/workbench/store-tools.ts', 'docs/AGENT_TOOLS.md'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/store-automations.test.mjs')],
   },
   {
     id: 'private-library', title: 'Private library', description: 'Keep anything the Store can hold to yourself, use it here, and publish it when you choose.',

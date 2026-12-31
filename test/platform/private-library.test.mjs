@@ -46,7 +46,7 @@ before(async () => {
   git(clone, 'push', '-q', 'origin', 'main');
   server = await startServer({
     cwd: clone, dataDir,
-    env: { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', NEUROCLAW_OPEN_MODEL: 'off', NEUROCLAW_STORE_NO_SYNC: '' },
+    env: { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', NEUROCLAW_OPEN_MODEL: 'off', NEUROCLAW_STORE_NO_SYNC: '', NODE_TEST_CONTEXT: '', NEUROCLAW_WAKE_HOOKS: '1', NEUROCLAW_MAP_PROMPTS: '0', NEUROCLAW_TRAY: '0' },
   });
 });
 after(async () => { await server?.stop(); removeDir(top); });
@@ -55,6 +55,7 @@ const skill = { name: 'my-habit', category: 'cognitive', strategy: 'decompose', 
 const ITEMS = [
   ...['net-skills', 'plugins', 'apps', 'binaries', 'source', 'files'].map((kind) => ({ kind, name: `p-${kind}`, title: kind, files: [{ filename: 'a.txt', content: SECRET }] })),
   { kind: 'mods', name: 'p-mod', title: 'mod', files: [{ filename: 'target.txt', content: `${SECRET}\n` }] },
+  { kind: 'automations', name: 'p-auto', files: [{ filename: 'automation.ts', content: `// ${SECRET}\nexport const when = { kind: 'startup' };\nexport default async () => {};\n` }] },
   { kind: 'prompting', name: 'my-habit', files: [{ filename: 'skill.json', content: JSON.stringify(skill) }] },
   { kind: 'wiki', name: 'notes/deep-page', title: 'Deep page', files: [{ filename: 'page.md', content: SECRET }] },
   { kind: 'packages', name: 'p-pack', files: [{ filename: 'plugin/main.ts', content: SECRET }, { filename: 'extra-files/readme.md', content: SECRET }] },

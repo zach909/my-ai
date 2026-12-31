@@ -81,17 +81,28 @@ test('brain plugins can be switched off and new ones put between two steps', asy
   assert.notEqual(echoed, ONE_BRAIN_SILENT_REPLY);
 });
 
-test('the runner is a chain of 16 plugins in one hub with the brain, and a reply runs through both', async () => {
+test('the runner is a chain of 17 plugins in one hub with the brain, and a reply runs through both', async () => {
   const runner = mkRunner();
   assert.deepEqual(runner.plugins.describe().map(p => p.id), ['runner.multi-desktop', 'runner.listen', 'runner.database', 'runner.picked-tools', 'runner.search-database', 'runner.thorns', 'runner.file-jobs', 'runner.tool-plugins',
-    'runner.ai-steps', 'runner.auto-route', 'runner.chooser', 'runner.skills', 'runner.live-screen', 'runner.brain', 'runner.ai-edits', 'runner.remember']);
+    'runner.ai-steps', 'runner.auto-route', 'runner.chooser', 'runner.skills', 'runner.live-screen', 'runner.voice-look', 'runner.brain', 'runner.ai-edits', 'runner.remember']);
   assert.equal(runner.getLLM().brainPlugins.hub, runner.hub, 'the brain chain moved into the runner hub');
-  assert.equal(runner.hub.list('loop').length, 16 + 16);
+  assert.equal(runner.hub.list('loop').length, 17 + 16);
   const out = await runner.generate('hello there');
   assert.match(out, /Confidence:/);
   assert.equal(runner.lastTrace.find(e => e.answered)?.id, 'runner.brain');
   assert.ok(runner.getContinuousStatus().pendingInputCount >= 2, 'listen and remember both queued a turn');
   await runner.stop();
+});
+
+test('a question asked by voice gets the look around beside it, and a typed one does not', async () => {
+  const { setSharedVoiceSkill } = await import(dist('interface/voice-skill.js'));
+  const runner = mkRunner(); const told = [];
+  runner.getLLM().generate = async (_prompt, o) => { told.push(o.screen); return 'ok'; };
+  setSharedVoiceSkill({ look: { tell: async () => 'In use: Writer.' } });
+  try {
+    for (const voice of [true, false]) await runner.generate('zorp the blick', [], [], undefined, undefined, undefined, undefined, { voice });
+    assert.deepEqual(told, ['In use: Writer.', undefined]);
+  } finally { setSharedVoiceSkill(null); await runner.stop(); }
 });
 
 test('a runner plugin can answer before the brain, and remember can be switched off', async () => {
@@ -143,7 +154,7 @@ test('/api/loop-plugins lists both chains, switches a step and refuses to switch
   try {
     const r = await api(srv.url, '/api/loop-plugins');
     assert.equal(r.status, 200);
-    assert.equal(r.json.runner.length, 16);
+    assert.equal(r.json.runner.length, 17);
     assert.equal(r.json.brain.length, 16);
     const off = await api(srv.url, '/api/loop-plugins', { method: 'POST', body: { id: 'brain.review', on: false } });
     assert.equal(off.status, 200, off.text);

@@ -361,5 +361,7 @@ test('iPhone: the app opens on NeuroClaw running on the phone, reachable from th
   const spec = text('mobile/ios/project.yml');
   for (const p of ['PhoneFiles', 'Assets.xcassets', 'neuroclaw-brain.js', 'onebrain/model.json']) assert.ok(spec.includes(p), p);
   assert.doesNotMatch(spec, /^    resources:/m, 'XcodeGen has no such target key: files listed there never reach the app');
+  assert.match(spec, /CODE_SIGN_ENTITLEMENTS: NeuroClaw\/NeuroClaw\.entitlements/);
+  assert.doesNotMatch(spec, /^    entitlements:/m, 'XcodeGen empties the file named by its own entitlements key');
   assert.match(text('.gitignore'), /mobile\/ios\/PhoneFiles/);
 });

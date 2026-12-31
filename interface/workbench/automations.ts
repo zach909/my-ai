@@ -29,6 +29,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
 import { CodeMistake, plainJavaScript } from '../../models && skills/core/plain-javascript.js';
+import { AUTOMATION_FILE, AUTOMATION_MAX, AUTOMATION_NAME } from '../../models && skills/core/store-automation.js';
+import { StoreInstallError, type KindInstaller } from '../../models && skills/core/store-install.js';
+import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { isKilled, sharedAutonomy, type AutonomyDeps } from './autonomy.js';
 import { workbenchRoot } from './paths.js';
 import { wakeHooksOn, type WakeHook, type WakeHub } from './wake-hooks.js';
@@ -36,8 +39,8 @@ import type { AgentTool, ToolContext } from './agent-tools.js';
 
 export const automationsOn = (env: NodeJS.ProcessEnv = process.env): boolean => wakeHooksOn(env) && !/^(0|off|false|no)$/i.test((env.NEUROCLAW_AUTOMATIONS ?? '').trim());
 
-export const NAME = /^[a-z0-9][a-z0-9-]{0,29}$/;
-export const CODE_MAX = 256 * 1024;
+export const NAME = AUTOMATION_NAME;
+export const CODE_MAX = AUTOMATION_MAX;
 const OUTPUT_MAX = 16 * 1024;
 const RUNS_KEEP = 300;
 const QUEUE_MAX = 50;
@@ -503,6 +506,36 @@ let shared: Automations | null = null;
 export function sharedAutomations(o?: AutomationsOptions): Automations | null {
   if (!shared && o) shared = new Automations(o);
   return shared;
+}
+
+/**
+ * What the Store does with one (store-install.ts): put it in the list, off, or take it out. Never over code the owner
+ * wrote or changed: only the text the Store itself put there is replaced.
+ */
+export function automationInstaller(autos: Automations): KindInstaller {
+  return {
+    check(item, previous) {
+      if (!isOwnerOrAdmin()) throw new StoreInstallError('Only the owner or an admin can add automations.');
+      if (!NAME.test(item.name)) throw new StoreInstallError(`"${item.name}" is not a valid automation name.`);
+      if (!item.files.some(f => f.filename === AUTOMATION_FILE)) throw new StoreInstallError(`"${item.name}" has no ${AUTOMATION_FILE}, so it is not an automation.`);
+      const here = autos.read(item.name);
+      if (here === null) return;
+      const known = [...item.files, ...(previous?.files ?? [])].filter(f => f.filename === AUTOMATION_FILE).map(f => f.sha256);
+      if (!known.includes(fingerprint(here))) {
+        throw new StoreInstallError(`You already have an automation called ${item.name}, and its code is your own. Save it under another name or remove it first, so it is not lost.`);
+      }
+    },
+    put(name, files) {
+      const code = files.get(AUTOMATION_FILE)?.toString('utf8');
+      if (code === undefined) throw new StoreInstallError(`${AUTOMATION_FILE} could not be downloaded.`);
+      // The same text stays as it is, so one that is on stays on.
+      if (autos.read(name) !== code) autos.save(name, code);
+    },
+    remove(name) {
+      if (!isOwnerOrAdmin()) throw new StoreInstallError('Only the owner or an admin can remove automations.');
+      autos.remove(name);
+    },
+  };
 }
 
 // ── the AI's own tools ──

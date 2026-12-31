@@ -170,7 +170,7 @@ const STORE_BODY = String.raw`
     <div class="row"><h1>Store</h1></div>
     <a class="nc-btn" href="/">Back to chat</a>
   </header>
-  <p class="intro">Skills, plugins and tools, binary skills, mods, source and files, the wiki pages documenting them, and a shared chat to discuss any of it. Published into the repository itself, so anyone who clones or pulls gets the whole catalogue. Nothing installs, and no mod is applied, on its own. Not ready to share something? Keep it in your private library first.</p>
+  <p class="intro">Skills, plugins and tools, binary skills, mods, automations, source and files, the wiki pages documenting them, and a shared chat to discuss any of it. Published into the repository itself, so anyone who clones or pulls gets the whole catalogue. Nothing installs, and no mod is applied, on its own. Not ready to share something? Keep it in your private library first.</p>
   <nav role="tablist" aria-label="Store sections" id="tabs"></nav>
   <section id="view" aria-live="polite"></section>
 </main>
@@ -490,6 +490,7 @@ const STORE_SCRIPT = String.raw`
           item.updatedAt ? h('div', { class: 'tiny dim', text: 'updated ' + new Date(item.updatedAt).toLocaleString() }) : null
         ])]),
         item.kind === 'mods' ? modControl(item) : installControl(item),
+        item.kind === 'automations' ? codeCard('/api/store/automations/' + enc(item.name) + '/file/automation.ts') : null,
         item.description ? h('div', { class: 'card', style: 'white-space:pre-wrap', text: item.description }) : null,
         h('div', { class: 'row' }, [btn(editing ? 'Done editing' : 'Edit this item', function () { editing = !editing; paint(); }, 'sm'),
           copyButton(item.kind, item.name),
@@ -510,7 +511,7 @@ const STORE_SCRIPT = String.raw`
     paint();
   }
   function installControl(item) {
-    var state = null, busy = false;
+    var state = null, busy = false, isAuto = item.kind === 'automations';
     var box = h('div', { class: 'card row' });
     async function refresh() {
       try {
@@ -526,6 +527,7 @@ const STORE_SCRIPT = String.raw`
         var kind = item.kind;
         var b = await post('/api/store/' + path, { kind: kind, name: item.name });
         if (path === 'uninstall') toast(b.removed ? 'Removed from this device' : 'It was not installed here', 'success', 'It is still published for everyone else.');
+        else if (isAuto) toast('Added "' + (item.title || item.name) + '" to your automations', 'success', 'It is off until you turn it on.');
         else {
           var got = b.downloaded || [], missing = b.missing || [];
           toast('Installed ' + item.kind + '/' + item.name, 'success', (got.length ? 'Downloaded ' + plural(got.length, 'file') + '. ' : 'Everything was already here. ') +
@@ -536,6 +538,14 @@ const STORE_SCRIPT = String.raw`
     }
     function paint() {
       var inst = state && state.installed, old = state && state.outdated;
+      if (isAuto) {
+        put(box, [h('div', { style: 'min-width:0;flex:1' }, [h('div', { style: 'font-weight:600', text: inst ? 'In your automations' : 'Not in your automations' }),
+          h('div', { class: 'small dim', text: inst ? (old ? 'The published version has changed. After an update you turn it on again.' : 'Removing it stops it.') : 'Adding it runs nothing. It stays off until you turn it on.' })]),
+          inst ? automationSwitch(item.name, old) : null,
+          inst && old ? btn('Update', function () { act('install'); }, 'primary sm', { disabled: busy }) : null,
+          btn(busy ? 'Working...' : inst ? 'Remove' : 'Add', function () { act(inst ? 'uninstall' : 'install'); }, (inst ? '' : 'primary ') + 'sm', { disabled: busy })]);
+        return;
+      }
       put(box, [h('div', { style: 'min-width:0;flex:1' }, [h('div', { style: 'font-weight:600', text: inst ? 'Installed on this device' : 'Not installed' }),
         h('div', { class: 'small dim', text: inst ? (old ? 'The published version has changed since you installed it.' : 'Its files are on this machine. Installing never ran anything.') : 'Installing downloads its files onto this machine. It does not run them.' })]),
         inst && old ? btn('Update', function () { act('install'); }, 'primary sm', { disabled: busy }) : null,
@@ -543,6 +553,34 @@ const STORE_SCRIPT = String.raw`
     }
     paint(); refresh();
     return box;
+  }
+  // The on/off switch of one automation in the list. Turning it on asks, because from then on it runs with the person's own rights.
+  function automationSwitch(name, stale) {
+    var box = h('span', { class: 'row', style: 'gap:8px' });
+    async function draw() {
+      var d;
+      try { d = await api('/api/automations'); } catch (e) { put(box, h('span', { class: 'small dim', text: msgOf(e) })); return; }
+      var a = (d.automations || []).find(function (x) { return x.name === name; });
+      if (!d.on || !a) { put(box, d.on ? null : h('span', { class: 'small dim', text: 'Automations are switched off.' })); return; }
+      put(box, [h('span', { class: 'pill' + (a.on ? ' green' : ''), text: a.on ? 'on' : a.changed ? 'changed, off' : 'off' }),
+        // The code on this page is then not the code that would run.
+        stale && !a.on ? null : btn(a.on ? 'Turn off' : 'Turn on', function () { flip(!a.on); }, (a.on ? '' : 'primary ') + 'sm')]);
+    }
+    async function flip(on) {
+      if (on && !(await ask('Turn on "' + name + '"? It then runs by itself with your rights: it can change files, run commands and use the network. Read its code first.', 'Turn on'))) return;
+      put(box, h('span', { class: 'small dim', text: 'Working...' }));
+      try { await post('/api/automations', { action: on ? 'on' : 'off', name: name }); toast(name + (on ? ' is on' : ' is off'), 'success'); }
+      catch (e) { toast('Could not turn it ' + (on ? 'on' : 'off'), 'error', msgOf(e)); }
+      draw();
+    }
+    draw();
+    return box;
+  }
+  function codeCard(url) {
+    var pre = h('pre', { class: 'mono small', style: 'margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto', text: 'Reading the code...' });
+    fetch(url).then(function (r) { return r.ok ? r.text() : r.json().then(function (b) { throw new Error(b.error || 'HTTP ' + r.status); }); })
+      .then(function (t) { pre.textContent = t; }, function (e) { pre.textContent = 'Could not read the code: ' + msgOf(e); });
+    return h('div', { class: 'card stack' }, [h('h3', { text: 'What it does, as code' }), pre]);
   }
   function modControl(item) {
     var state = null, busy = false;
@@ -713,6 +751,7 @@ const STORE_SCRIPT = String.raw`
 
     var KIND_HELP = {
       'net-skills': 'Files for neurons that join the network, usually a .skill.json.', mods: 'Each file is named by the path it should replace, like interface/platform/store-page.ts.',
+      automations: 'A small TypeScript program that runs by itself when something happens. The name is small letters, digits and dashes.',
       plugins: 'Plugin or tool source files.', apps: 'A program for this app, with its app.json.', binaries: 'Compiled or quantized skills.', source: 'Source code.', files: 'Any files at all.',
       packages: 'Each file goes in a slot, like plugin/main.ts, sourceSkill/…, binarySkill/…, algorithm/…, rsiTest/… or extra-files/….'
     };
@@ -730,12 +769,13 @@ const STORE_SCRIPT = String.raw`
         var files = [], prefix = kind === 'packages' ? slot.value + '/' : '';
         try {
           if (kind === 'wiki') { if (page.value.trim()) files.push({ filename: 'page.md', content: page.value }); }
+          else if (kind === 'automations') { if (ftext.value.trim()) files.push({ filename: 'automation.ts', content: ftext.value }); }
           else {
             for (var i = 0; i < picker.files.length; i++) files.push(await fileForLibrary(picker.files[i], prefix));
             if (fname.value.trim()) files.push({ filename: prefix + fname.value.trim(), content: ftext.value });
           }
         } catch (e) { toast('Could not read the files', 'error', msgOf(e)); return; }
-        if (!files.length) { toast(kind === 'wiki' ? 'Write the page first.' : 'Choose or write at least one file.', 'error'); return; }
+        if (!files.length) { toast(kind === 'wiki' ? 'Write the page first.' : kind === 'automations' ? 'Write the code first.' : 'Choose or write at least one file.', 'error'); return; }
         if (kind === 'packages' && slot.value !== 'extra-files' && files.length > 1) { toast('That slot holds one file. Use "Extra files" for several.', 'error'); return; }
         if (await keepPrivate({ kind: kind, name: n, title: title.value.trim() || n, description: desc.value.trim(), files: files, create: true })) { creating = false; load(); }
       }
@@ -744,7 +784,7 @@ const STORE_SCRIPT = String.raw`
         if (kind === 'prompting') { put(wrap, [chips, promptingForm(null, function () { creating = false; load(); }, function () { creating = false; paint(); }, { library: true })]); return; }
         put(wrap, [chips, KIND_HELP[kind] ? h('p', { class: 'small dim', style: 'margin:0', text: KIND_HELP[kind] }) : null,
           h('div', { class: 'grid two' }, [field('Name', name, 'lib-name'), field('Title', title, 'lib-title')]),
-          kind === 'wiki' ? field('Page (Markdown)', page, 'lib-page') : [
+          kind === 'wiki' ? field('Page (Markdown)', page, 'lib-page') : kind === 'automations' ? [field('Description', desc, 'lib-desc'), field('Code (TypeScript)', ftext, 'lib-ftext')] : [
             field('Description', desc, 'lib-desc'),
             kind === 'packages' ? field('Slot', slot, 'lib-slot') : null,
             field('Choose files', picker, 'lib-files'),
@@ -804,9 +844,10 @@ const STORE_SCRIPT = String.raw`
       }
       function useCard() {
         if (!item.use) return null;
-        var on = item.use.active, mod = item.kind === 'mods';
+        var on = item.use.active, mod = item.kind === 'mods', auto = item.kind === 'automations';
         return h('div', { class: 'card row' }, [h('div', { style: 'min-width:0;flex:1' }, [h('div', { style: 'font-weight:600', text: on ? 'In use on this computer' : 'Not in use' }),
-          h('div', { class: 'small dim', text: on ? (item.use.outdated ? 'You changed it since. Update to use the new version.' : 'Using it does not publish it.') : mod ? 'Applying it changes real files in your working copy. It can be put back.' : 'Use it here without publishing it.' })]),
+          h('div', { class: 'small dim', text: on ? (item.use.outdated ? 'You changed it since. Update to use the new version.' : 'Using it does not publish it.') : mod ? 'Applying it changes real files in your working copy. It can be put back.' : auto ? 'Adds it to your automations, off until you turn it on.' : 'Use it here without publishing it.' })]),
+          on && auto ? automationSwitch(item.name, item.use.outdated) : null,
           on && item.use.outdated ? btn('Update', use, 'primary sm', { disabled: !!busy || editing }) : null,
           btn(busy === 'use' ? 'Working...' : on ? (mod ? 'Revert' : 'Stop using') : (mod ? 'Apply here' : 'Use here'), on ? stop : use, 'sm', { disabled: !!busy || editing })]);
       }
@@ -830,6 +871,7 @@ const STORE_SCRIPT = String.raw`
           h('div', { class: 'row' }, [btn(editing ? 'Done editing' : 'Edit', function () { editing = !editing; paintItem(); }, 'sm', { disabled: !!busy }), btn('Delete', remove, 'sm danger', { disabled: !!busy })]),
           editing ? editor() : null,
           item.kind === 'wiki' && !editing ? pageView() : null,
+          item.kind === 'automations' && !editing ? codeCard(urlOf(item) + '/file/automation.ts') : null,
           h('h2', { text: 'Files' }),
           h('div', { class: 'stack' }, item.files.map(function (f) {
             return h('div', { class: 'card row', style: 'flex-wrap:nowrap' }, [

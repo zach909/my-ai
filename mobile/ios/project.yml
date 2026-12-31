@@ -31,12 +31,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ai.neuroclaw.NeuroClaw
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
-    entitlements:
-      # The file itself (not generated from properties here) so its
-      # explanatory comment survives `xcodegen generate` -- see
-      # NeuroClaw.entitlements: HealthKit and HomeKit do nothing without
-      # their capability also turned on in Xcode.
-      path: NeuroClaw/NeuroClaw.entitlements
+        # A setting, not XcodeGen's own `entitlements:` key: that key writes the file anew from properties listed here, and
+        # left ours empty. HealthKit and HomeKit do nothing without their capability also turned on at Apple (see the file).
+        CODE_SIGN_ENTITLEMENTS: NeuroClaw/NeuroClaw.entitlements
     info:
       path: NeuroClaw/Info.plist
       properties:

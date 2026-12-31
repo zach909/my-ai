@@ -34,6 +34,16 @@ export default async function (event: Event, nc: NeuroClaw) {
 The files are in `workbench/automations` in NeuroClaw's data folder, so any editor works too. `neuroclaw.d.ts` beside
 them tells the editor what `event` and `nc` can do.
 
+## In the Store
+
+Automations are a kind of Store item, and of private library item. **Keep in library** beside one on the Automations tab puts
+a copy in your private library; **Publish** there shares it. The item's name is the automation's name and it holds one file,
+`automation.ts`. A webhook's address and token are not in the file, but anything you typed into the code is: read it first.
+
+**Add** on the Store page puts one in your automations, switched off. The page shows the code, and **Turn on** there asks first.
+Updating replaces the text, so it stops until you turn it on again. A Store item never replaces code you wrote or changed
+yourself: rename or remove yours first. Removing it on either page takes it off both, and the file goes to `removed`.
+
 ## Safety
 
 - A file does nothing until you turn it on. If its text changes after that, it stops until you turn it on again.

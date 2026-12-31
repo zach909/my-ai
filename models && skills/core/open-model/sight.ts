@@ -1,5 +1,6 @@
 /**
- * Sight: what an attached picture shows, put into the message for the AI (the owner's request, 2026-12-26).
+ * Sight: what an attached picture, the shared screen and the shared camera show, put into the message for the AI (the
+ * owner's request, 2026-12-26).
  *
  *   picture -> the eyes (sight-eyes.ts) -> the net that finds words for what they see (sight-words.ts) -> the message
  *
@@ -65,8 +66,8 @@ export async function closeEyes(): Promise<void> {
   await w.terminate();
 }
 
-/** Words for what a picture shows, best first. Works whether or not sight is switched on for the chat. */
-export async function seePicture(file: string, opts: { dir?: string; net?: string } = {}): Promise<NamedWord[]> {
+/** Words for what a picture (a file, or its bytes) shows, best first. Works whether or not sight is switched on for the chat. */
+export async function seePicture(picture: string | Uint8Array, opts: { dir?: string; net?: string } = {}): Promise<NamedWord[]> {
   if (quiet) clearTimeout(quiet);
   quiet = null;
   if (!worker) {
@@ -88,7 +89,7 @@ export async function seePicture(file: string, opts: { dir?: string; net?: strin
     }
   }
   const id = next++;
-  return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject }); worker!.postMessage({ id, file }); });
+  return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject }); worker!.postMessage({ id, picture }); });
 }
 
 /** A word with at least this score is given as sure: on photos the net had never seen, about eight in ten of them were right. */
@@ -112,4 +113,37 @@ export async function lookAt(files: Array<{ name: string; file: string }>): Prom
   }
   if (pictures.length > SIGHT_MOST) lines.push(`${pictures.length - SIGHT_MOST} more pictures were not looked at.`);
   return lines.length ? `\n\n${lines.join("\n")}` : "";
+}
+
+/** A shared picture right now, or null when it is not shared or none has come yet. */
+export type SharedPicture = () => Uint8Array | null;
+
+/**
+ * On a screen a word needs a higher score than on a photo: the net learned on photos, and on plain windows of text its
+ * low scores were noise (a table of numbers gave "train" at 0.25, photos on the screen gave right words above 0.3).
+ */
+const SCREEN_LEAST = 0.3;
+/** What was seen in a picture, kept only as long as the picture itself is. */
+const seen = new WeakMap<Uint8Array, NamedWord[]>();
+
+/**
+ * What the eyes see on the shared screen and through the shared camera, for one message, each as a line to go
+ * right under what else is told of it (apart, the small Kimi passed over them). Empty when sight is off or it is not shared. Pictures stay in memory, and nothing is told of one whose sharing stopped while the eyes looked.
+ */
+export async function lookAtShared(from: { screen: SharedPicture; camera: SharedPicture }): Promise<{ screen: string; camera: string }> {
+  const told = { screen: "", camera: "" };
+  if (!sightOn()) return told;
+  for (const which of ["screen", "camera"] as const) {
+    const get = from[which], name = which === "screen" ? "the picture on the screen" : "the camera's picture";
+    const picture = get();
+    if (!picture) continue;
+    try {
+      const words = seen.get(picture) ?? await seePicture(picture);
+      if (!get()) continue;
+      seen.set(picture, words);
+      const good = which === "screen" ? words.filter((w) => w.score >= SCREEN_LEAST) : words;
+      if (good.length) told[which] = sightNote(name, good);
+    } catch (err) { if (get()) told[which] = `Your eyes could not look at ${name}: ${err instanceof Error ? err.message : String(err)}.`; }
+  }
+  return told;
 }
