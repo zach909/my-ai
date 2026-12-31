@@ -128,6 +128,7 @@ export const HARNESS_BAR_HTML = `
   </div>
   <div class="row"><button type="button" class="nc-pill stop" id="nc-kill">Stop everything</button><span id="nc-auto-state" class="nc-dim"></span></div>
   <div class="row" id="nc-task-net" hidden><span class="nc-dim">Make tasks from what I say:</span><button type="button" class="nc-pill" id="nc-task-net-on" aria-pressed="false"></button><span class="nc-dim" id="nc-task-net-n"></span></div>
+  <div class="row" id="nc-prompter" hidden><span class="nc-dim">Prompt the AI when its work is not finished:</span><button type="button" class="nc-pill" id="nc-prompter-on" aria-pressed="false"></button><span class="nc-dim" id="nc-prompter-n"></span></div>
   <div class="row nc-dim" id="nc-auto-run" hidden></div>
   <div class="row" role="tablist" aria-label="Sections">
     <button type="button" class="nc-pill" data-tab="log" aria-pressed="true">Log</button>
@@ -330,14 +331,14 @@ export const HARNESS_CLIENT_JS = `
     const kill = $('nc-kill');
     kill.textContent = autonomy && autonomy.killed ? 'Turn back on' : 'Stop everything';
     $('nc-auto-state').textContent = !autonomy ? '' : autonomy.killed ? 'Stopped: ' + (autonomy.killedWhy || '') : autonomy.on ? (autonomy.running ? 'Running' : 'On') : 'Off (NEUROCLAW_AUTONOMY=1 turns it on)';
-    // The task net (task-maker.ts): jobs left open in what you said become tasks here.
-    const tn = autonomy && autonomy.taskNet;
-    $('nc-task-net').hidden = !tn || !tn.allowed;
-    if (tn) {
-      $('nc-task-net-on').textContent = tn.on ? 'On' : 'Off';
-      $('nc-task-net-on').setAttribute('aria-pressed', String(tn.on));
-      $('nc-task-net-n').textContent = [[tn.read, 'sentence', ' read'], [tn.made, 'task', ' made'], [tn.lessons, 'answer', ' learned from']].map((x) => x[0] + ' ' + x[1] + (x[0] === 1 ? '' : 's') + x[2]).join(', ');
-    }
+    // The two nets that prompt the AI by themselves: from what you said (task-maker.ts), from how its work ended (agent-prompter.ts).
+    [['nc-task-net', autonomy && autonomy.taskNet, 'sentence', 'task', 'made'], ['nc-prompter', autonomy && autonomy.prompter, 'job', 'prompt', 'written']].forEach(([row, net, unit, thing, did]) => {
+      $(row).hidden = !net || !net.allowed;
+      if (!net) return;
+      $(row + '-on').textContent = net.on ? 'On' : 'Off';
+      $(row + '-on').setAttribute('aria-pressed', String(net.on));
+      $(row + '-n').textContent = [[net.read, unit, ' read'], [net.made, thing, ' ' + did], [net.lessons, 'answer', ' learned from']].map((x) => x[0] + ' ' + x[1] + (x[0] === 1 ? '' : 's') + x[2]).join(', ');
+    });
     // The task it is on now, with the run clock (ncRunTimer, chat-kit.ts): time so far and a guess of the time left.
     const runBox = $('nc-auto-run');
     const runningTask = autonomy ? autonomy.tasks.find((t) => t.status === 'running') : null;
@@ -578,6 +579,7 @@ export const HARNESS_CLIENT_JS = `
   $('nc-auto-close').onclick = closePanel;
   panel.querySelectorAll('[data-level]').forEach((b) => { b.onclick = () => post('/api/autonomy', { action: 'level', level: b.dataset.level }).then(openPanel); });
   $('nc-task-net-on').onclick = () => post('/api/autonomy', { action: 'task-net', on: !(autonomy && autonomy.taskNet && autonomy.taskNet.on) }).then(openPanel);
+  $('nc-prompter-on').onclick = () => post('/api/autonomy', { action: 'prompter', on: !(autonomy && autonomy.prompter && autonomy.prompter.on) }).then(openPanel);
   $('nc-kill').onclick = () => post('/api/autonomy', { action: autonomy && autonomy.killed ? 'resume' : 'kill' }).then(openPanel);
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.altKey && !e.metaKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); if (!dot.hidden) (panel.hidden ? openPanel() : closePanel()); }
