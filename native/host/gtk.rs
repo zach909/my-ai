@@ -293,7 +293,9 @@ struct State {
     window: usize,
     page: String,
     bare: Option<Bare>,
-    /// The rim around the screen: open for as long as this program runs, and told who is talking.
+    /// The rim around the screen, told who is talking. It starts when the page is there to take keys, so that a key
+    /// pressed once the rim shows is never lost, and shows for as long as this end of its pipe is open.
+    screen_line: bool,
     rim: Mutex<Option<std::process::ChildStdin>>,
     close_to_tray: std::sync::atomic::AtomicBool,
     pending: Mutex<HashMap<u32, usize>>,
@@ -368,9 +370,13 @@ unsafe extern "C" fn on_scheme(req: P, _data: P) {
         if let Some(ask) = window_ask(&target) {
             match ask {
                 Ask::Shape(part) => if let Some(b) = &s.bare { b.clicks_in(s.window as P, part); },
-                Ask::Rim(line) => if let Some(rim) = s.rim.lock().unwrap().as_mut() {
-                    let _ = std::io::Write::write_all(rim, format!("{line}\n").as_bytes());
-                },
+                Ask::Rim(line) => {
+                    let mut rim = s.rim.lock().unwrap();
+                    if rim.is_none() && s.screen_line { *rim = crate::screen_line::start_beside(); }
+                    if let Some(rim) = rim.as_mut() {
+                        let _ = std::io::Write::write_all(rim, format!("{line}\n").as_bytes());
+                    }
+                }
             }
             finish(req, 200, &[("Content-Type".into(), "text/plain".into())], b"");
             return;
@@ -726,11 +732,8 @@ pub fn run(options: &WindowOptions) {
         if let Some(b) = &bare { b.clicks_in(window, [0; 4]); }
         if hidden { (api.gtk_widget_show_all)(view); } else { (api.gtk_widget_show_all)(window); }
 
-        // The rim around the screen shows for as long as this end of its pipe is open: until this program ends.
-        let rim = if options.screen_line { crate::screen_line::start_beside() } else { None };
-
         let gtk_main = api.gtk_main;
-        let _ = STATE.set(State { api, opt, screens, own_size: options.size, seen: Mutex::new(Seen { area, size }), looking: std::sync::atomic::AtomicBool::new(false), view: view as usize, window: window as usize, page, bare, rim: Mutex::new(rim), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
+        let _ = STATE.set(State { api, opt, screens, own_size: options.size, seen: Mutex::new(Seen { area, size }), looking: std::sync::atomic::AtomicBool::new(false), view: view as usize, window: window as usize, page, bare, screen_line: options.screen_line, rim: Mutex::new(None), close_to_tray: std::sync::atomic::AtomicBool::new(false), pending: Mutex::new(HashMap::new()), next: AtomicU32::new(1) });
         std::thread::spawn(|| {
             read_engine(|m| post(Msg::In(m)));
             post(Msg::Quit); // the launcher closed its end: the app is shutting down

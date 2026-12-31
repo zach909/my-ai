@@ -297,6 +297,7 @@ ${CHAT_KIT_CSS}
   }
   listen(true);
   ask.focus(); rearm();
+  rim('ai', ''); // ready for a key: the rim may show now
   window.addEventListener('focus', function () { ask.focus(); });
   if (/[?&]solid=1/.test(location.search)) document.body.classList.add('solid');
   if (/[?&](box|solid)=1/.test(location.search)) reveal();
