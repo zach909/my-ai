@@ -1,5 +1,5 @@
 /**
- * sudo-drop.mjs -- make `sudo npm run app` (and the other start scripts) safe.
+ * sudo-drop.mjs -- make `sudo node --run app` (and the other start scripts) safe.
  *
  * Started as root through sudo, NeuroClaw does not stay root: it starts itself
  * again as the person who typed sudo (SUDO_USER), with that person's home,

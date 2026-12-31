@@ -26,7 +26,7 @@
  *   --cycles N  --interval MS  --scoreboard FILE  --target SCRIPT  --json
  *
  * Kill switch: NEUROCLAW_SELF_IMPROVE=0 -- the harness exits before doing anything, and a running loop stops before
- * its next cycle. `npm run RSI` runs this harness (scripts/server.mjs) with pushing on, as before.
+ * its next cycle. `node --run RSI` runs this harness (scripts/server.mjs) with pushing on, as before.
  *
  * Node built-ins and this repository's own modules only.
  */

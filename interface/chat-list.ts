@@ -22,7 +22,7 @@
  *              open model with no learning, memory, tools or logs (runner.generateIncognito). Closing or reloading
  *              the page forgets it.
  *
- * The chats themselves live on the server (GET/PUT /api/chats), the same store the terminal chat (`npm run chat`)
+ * The chats themselves live on the server (GET/PUT /api/chats), the same store the terminal chat (`node --run chat`)
  * writes, so a chat started in one shows up in the other. The code is kept in this page's memory only, sent with
  * each request that needs it, and never stored by the server.
  *

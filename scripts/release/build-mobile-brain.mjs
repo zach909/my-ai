@@ -15,7 +15,7 @@
  * dev dependency) and Node built-ins:
  *   1. Starting at the entry file, repeatedly transpiles each TypeScript
  *      file to CommonJS with ts.transpileModule (strips types; no full type
- *      check -- this project's own `npm run lint:types` already covers that
+ *      check -- this project's own `node --run lint:types` already covers that
  *      for the files that are in tsconfig.backend.json's include list).
  *   2. Scans the transpiled JavaScript's own module-loading calls (rather
  *      than re-parsing the original TypeScript imports) to find this
