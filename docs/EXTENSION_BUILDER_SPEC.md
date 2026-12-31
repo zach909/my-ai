@@ -620,7 +620,7 @@ inputs keep working).
   (`extension-builder/extensions/*.json`, `*.net.json`, `*.ext.json`) is
   validated against the §8.5 schemas as a CI gate — catches format drift
   between the engine and the spec automatically.
-- `npm test` and `python main.py demo` both continue to be the canonical
+- `node --run test` and `python main.py demo` both continue to be the canonical
   entry points; this spec adds `npm run test:extension-builder` as a
   filtered subset for fast local iteration on just this feature.
 

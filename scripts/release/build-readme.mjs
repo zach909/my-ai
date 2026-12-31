@@ -270,7 +270,7 @@ for (const [id, label, primary] of BUTTONS) {
 const REL = `${APP_URL}/releases/download`;
 const BLOB = `${APP_URL}/blob/main`;
 const downloads = [
-  ['Source code', 'For Linux, best on Debian. Unzip it and start it with Bun, as shown below', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
+  ['Source code', 'For Linux, best on Debian. Unzip it and start it with Node, as shown below', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
   ['Android', 'Sideload the .apk. The AI on the phone has nothing trained to say yet', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`]]],
   ['iPhone', 'NeuroClaw on your computer can sit on the Home Screen. The app that runs on the phone itself needs an Apple account to sign it', [['How to add it', `${BLOB}/docs/IPHONE.md`]]],
 ];
@@ -376,7 +376,7 @@ ${featHtml}
 </section>
 
 <section class="card note">
-<p><strong>Run it from source.</strong> You need <a href="https://bun.sh">Bun</a>. In the unzipped folder, <code>bun run app</code> opens NeuroClaw in its own window, and <code>bun run package</code> builds the installer for your system.</p>
+<p><strong>Run it from source.</strong> You need <a href="https://nodejs.org">Node.js</a> 22 or newer. In the unzipped folder, <code>node --run app</code> opens NeuroClaw in its own window, and <code>node --run package</code> builds the installer for your system.</p>
 <p class="dim">This is an educational project and it is in beta. We are not responsible for your actions or what the code does. By continuing you agree with this statement and the <a href="${BLOB}/PRIVACY.md">privacy policy</a> and <a href="${BLOB}/TERMS.md">terms and conditions</a>. Please spread the word.</p>
 </section>
 

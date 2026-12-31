@@ -5,7 +5,7 @@
  * Plain JavaScript does this at about 1 billion multiply-adds a second, which
  * is several seconds per word for a 600M-weight model. WebAssembly's 128-bit
  * SIMD does it several times faster on the same CPU core, and every runtime
- * this app runs on (Node, Bun) has it built in. There is no WebAssembly
+ * this app runs on (Node) has it built in. There is no WebAssembly
  * toolchain here and none is added: the module below is written byte by byte
  * from the WebAssembly binary format (about 200 bytes), by this file. If the
  * runtime cannot compile it, the same arithmetic runs in plain JavaScript.

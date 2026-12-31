@@ -101,7 +101,7 @@ could not be. Please report back (or just fix it directly) if something
 here doesn't come up the way this document says it should; the most
 likely failure points are noted below.
 
-## Why :7861, and why Bun is on the image
+## Why :7861
 
 The backend serves the whole app itself, on :7861 -- the home chat at `/`,
 Settings at `/settings`, and the API under `/api` -- using Node built-ins
@@ -111,10 +111,9 @@ to be served on :3000 was removed from the project). `scripts/dev.mjs` (which
 the foreground, and NeuroClaw's own window (built once in the chroot hook by
 `scripts/build-window-host.mjs`) attaches to it full screen.
 
-That rebuild happens on every boot, and Bun does it, so the build hook puts one
-fixed version of Bun in `/usr/local/bin` (`scripts/release/use-bun.mjs --to
-/usr/local/bin`, checked by its SHA-256). No packages are installed and npm is
-not used.
+That rebuild happens on every boot. It uses the TypeScript compiler the build hook
+put in `/opt/neuroclaw/node_modules` (`scripts/get-tools.mjs`), so it needs no
+internet. npm, Docker and Bun are not used.
 
 > **Fixed in this revision:** an earlier version of these files still waited
 > for a Vite server on :3000 that no longer exists (so the kiosk would sit on

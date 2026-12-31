@@ -1,16 +1,17 @@
 // Build the Neuroclaw Node/TypeScript backend into `dist/`.
 //
 // The backend is a mix of TypeScript sources (compiled by tsc via
-// tsconfig.backend.json, or by Bun when the TypeScript package is not installed) and a handful of modules that ship only as compiled
-// `.js` (no `.ts` source). tsc naturally skips the latter, so after the type
+// tsconfig.backend.json) and a handful of modules that ship only as compiled
+// `.js` (no `.ts` source). Node is all it needs: when TypeScript is not here yet,
+// get-tools.mjs fetches it once. tsc naturally skips the latter, so after the type
 // compile we copy every `.js` that has no corresponding `.ts` sibling into the
 // matching `dist/` location. The end result is a fully wired `dist/` tree that
 // the smoke suite (test/smoke.mjs) loads via file URLs.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, mkdirSync, copyFileSync, existsSync, lstatSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { findBun } from './find-bun.mjs';
+import { getTools } from './get-tools.mjs';
 
 const ROOT = process.cwd();
 
@@ -40,13 +41,14 @@ function findTsc() {
   return null;
 }
 
-const TSC = findTsc();
-// Without the TypeScript package, Bun compiles the backend itself (scripts/build-backend-bun.mjs), so a fresh copy of
-// the repo builds with nothing installed. This never runs npm.
-const BUN = TSC ? null : findBun();
-if (!TSC && !BUN) {
-  console.error('✗ Bun is needed to build NeuroClaw, and it was not found. Get it from https://bun.sh, then run this again.');
-  process.exit(1);
+let TSC = findTsc();
+if (!TSC) {
+  console.log('› getting the TypeScript compiler (only this once)');
+  try { await getTools(ROOT, { build: true }); } catch (e) {
+    console.error(`✗ NeuroClaw could not be built. It needs the TypeScript compiler, which is downloaded the first time: ${e.message}`);
+    process.exit(1);
+  }
+  TSC = findTsc();
 }
 
 // Directories that make up the backend runtime.
@@ -80,14 +82,10 @@ if (process.platform !== 'win32' && typeof process.getuid === 'function' && proc
   }
 }
 
-// 1. Emit the TypeScript half (with tsc this also checks types).
-if (TSC) {
-  console.log('› tsc -p tsconfig.backend.json');
-  execFileSync(TSC.command, [...TSC.args, '-p', 'tsconfig.backend.json'], { stdio: 'inherit', cwd: ROOT });
-} else {
-  const built = spawnSync(BUN, [join(ROOT, 'scripts', 'build-backend-bun.mjs')], { stdio: 'inherit', cwd: ROOT });
-  if (built.status !== 0) { console.error('✗ the backend did not compile'); process.exit(1); }
-}
+// 1. Emit the TypeScript half (this also checks types).
+console.log('› tsc -p tsconfig.backend.json');
+const built = spawnSync(TSC.command, [...TSC.args, '-p', 'tsconfig.backend.json'], { stdio: 'inherit', cwd: ROOT });
+if (built.status !== 0) { console.error('✗ the backend did not compile'); process.exit(1); }
 
 // 2. Copy JS-only modules (no .ts sibling) that tsc could not have emitted.
 let copied = 0;

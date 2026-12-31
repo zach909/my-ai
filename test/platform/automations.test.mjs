@@ -1,5 +1,5 @@
 /**
- * TypeScript automations (interface/workbench/automations.ts): real .ts files run by a real Bun and a real Node, set
+ * TypeScript automations (interface/workbench/automations.ts): real .ts files run by a real Node, set
  * off by real wake hooks. The AI is a stand-in; everything else is what runs for people.
  */
 import { test, after } from 'node:test';
@@ -34,38 +34,35 @@ function rig(extra = {}) {
   });
   return { dir, deps, clock, did, hub, autos };
 }
-const every = (body, more = '') => `import type { Event, NeuroClaw } from './neuroclaw';
+const every = (body, more = '') => `import { Event, NeuroClaw } from './neuroclaw';
 export const when = { kind: 'every', minutes: 5 };
 ${more}
 export default async function (event: Event, nc: NeuroClaw): Promise<void> { ${body} }
 `;
 
-for (const name of ['bun', 'node']) {
-  const rt = T.runtimeFor(name);
-  test(`${name}: a real TypeScript file runs, with nc.ask, notify, task, sh and state`, { skip: rt ? false : `no ${name} that reads TypeScript here` }, async () => {
-    const r = rig({ runtime: () => rt });
-    r.autos.save('all', every(`
-      const n: number = (nc.state.n ?? 0) + 1; nc.state.n = n;
-      console.log('run', n, Mood.Good, event.why);
-      process.stdout.write('no newline');
-      await nc.notify('Hi', await nc.ask('a question'));
-      await nc.task('do the thing');
-      const ls = await nc.sh('echo out; exit 3');
-      console.log(JSON.stringify(ls));`, 'enum Mood { Good = "good" }'));
-    const one = await r.autos.runNow('all');
-    assert.equal(one.error, undefined);
-    assert.match(one.output, /run 1 good you pressed Run now/);
-    assert.match(one.output, /no newline/);
-    assert.match(one.output, /\{"ok":false,"code":3,"stdout":"out\\n","stderr":""\}/);
-    assert.match((await r.autos.runNow('all')).output, /run 2/, 'state is kept between runs');
-    assert.deepEqual(r.did.shown[0], ['Hi', 'answer to a question']);
-    assert.equal(r.did.tasks[0], 'do the thing');
-    const bad = every('').replace('export const when', 'throw new Error("broken on purpose"); export const when');
-    r.autos.save('bad', bad);
-    assert.match((await r.autos.runNow('bad')).error, /broken on purpose/);
-    assert.deepEqual(readdirSync(path.join(r.autos.dir, 'running')), [], 'nothing is left behind');
-  });
-}
+test('a real TypeScript file runs, with nc.ask, notify, task, sh and state', async () => {
+  const r = rig();
+  r.autos.save('all', every(`
+    const n: number = (nc.state.n ?? 0) + 1; nc.state.n = n;
+    console.log('run', n, Mood.Good, event.why);
+    process.stdout.write('no newline');
+    await nc.notify('Hi', await nc.ask('a question'));
+    await nc.task('do the thing');
+    const ls = await nc.sh('echo out; exit 3');
+    console.log(JSON.stringify(ls));`, 'enum Mood { Good = "good" }'));
+  const one = await r.autos.runNow('all');
+  assert.equal(one.error, undefined);
+  assert.match(one.output, /run 1 good you pressed Run now/);
+  assert.match(one.output, /no newline/);
+  assert.match(one.output, /\{"ok":false,"code":3,"stdout":"out\\n","stderr":""\}/);
+  assert.match((await r.autos.runNow('all')).output, /run 2/, 'state is kept between runs');
+  assert.deepEqual(r.did.shown[0], ['Hi', 'answer to a question']);
+  assert.equal(r.did.tasks[0], 'do the thing');
+  const bad = every('').replace('export const when', 'throw new Error("broken on purpose"); export const when');
+  r.autos.save('bad', bad);
+  assert.match((await r.autos.runNow('bad')).error, /broken on purpose/);
+  assert.deepEqual(readdirSync(path.join(r.autos.dir, 'running')), [], 'nothing is left behind');
+});
 
 test('off until the owner turns it on; then the trigger runs it without waking the AI; a change stops it', async () => {
   const r = rig();

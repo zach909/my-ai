@@ -2,7 +2,7 @@ name: Kimi K3.1 Pro weights
 
 # Puts Kimi K3.1 Pro (Moonshot AI; licence allows copies with its notice) on
 # this repo's releases as zipped text-weight parts under 2 GB, one published
-# file per job, then writes the list `bun scripts/open-model.mjs get --model
+# file per job, then writes the list `node scripts/open-model.mjs get --model
 # kimi-k3.1-pro` reads. The experts are kept bit for bit; `get` shrinks them
 # to fit each machine while it downloads. A file already up is skipped, so a
 # failed or stopped run can simply be run again (pushed again 2026-12-08: file 30's runner was lost).
@@ -30,8 +30,6 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo mkdir -p /mnt/kimi && sudo chown "$USER" /mnt/kimi
-      - name: Bun, one fixed version checked by its SHA-256
-        run: node scripts/release/use-bun.mjs
       - name: The build tools named in package.json (typescript, vitest; nothing else)
         run: node scripts/setup.mjs --ci
       - run: node scripts/build-backend.mjs
@@ -46,8 +44,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Bun, one fixed version checked by its SHA-256
-        run: node scripts/release/use-bun.mjs
       - name: The build tools named in package.json (typescript, vitest; nothing else)
         run: node scripts/setup.mjs --ci
       - run: node scripts/build-backend.mjs

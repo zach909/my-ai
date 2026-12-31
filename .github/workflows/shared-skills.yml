@@ -19,8 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Bun, one fixed version checked by its SHA-256
-        run: node scripts/release/use-bun.mjs
       - name: The build tools named in package.json (typescript, vitest; nothing else)
         run: node scripts/setup.mjs --ci
       - run: node scripts/build-backend.mjs

@@ -527,7 +527,7 @@ async function runInteractive(deps: ChatDeps, io: ChatIO): Promise<number> {
     let streamed = '';
     let dots = 0;
     const label = nameLine('assistant', started, p);
-    // The thinking icon: a dot walking inside a speech bubble (the same picture as `bun scripts/open-model.mjs chat`,
+    // The thinking icon: a dot walking inside a speech bubble (the same picture as `node scripts/open-model.mjs chat`,
     // scripts/think-icon.mjs), then the run clock (core/run-clock.ts): the time so far, rolling up from seconds to
     // minutes, hours, days, weeks and months, and a guess of how much longer.
     const THINK = ['(·  )', '( · )', '(  ·)', '( · )'];

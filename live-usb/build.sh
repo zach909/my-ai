@@ -17,9 +17,9 @@
 #   3. `lb build` -- actually builds it. This downloads a base Debian
 #      system, installs live-usb/config/package-lists/neuroclaw.list.chroot's
 #      packages into it, runs config/hooks/live/0100-neuroclaw-setup.hook.chroot
-#      (gets Bun, then a first build) inside that chroot, then assembles the
+#      (a first build) inside that chroot, then assembles the
 #      squashfs + ISO. Expect this to take a while (a real network fetch of
-#      a base system plus Bun, and a build of the backend) and a genuinely large
+#      a base system plus a build of the backend) and a genuinely large
 #      amount of free disk (see README.md).
 set -euo pipefail
 

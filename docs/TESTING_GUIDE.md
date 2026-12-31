@@ -306,24 +306,24 @@ describe('End-to-End Query Processing', () => {
 
 ### All Tests
 ```bash
-bun run test
+node --run test
 ```
 
 ### Specific Component
 ```bash
-bun run test:integration mesh-engine.test.ts
-bun run test:integration alignment-veto.test.ts
-bun run test:integration integration.test.ts
+node --run test:integration mesh-engine.test.ts
+node --run test:integration alignment-veto.test.ts
+node --run test:integration integration.test.ts
 ```
 
 ### With Coverage
 ```bash
-bun run test:integration --coverage
+node --run test:integration -- --coverage
 ```
 
 ### Performance Profile
 ```bash
-bun run test:integration --perf
+node --run test:integration -- --perf
 ```
 
 ## Test Utilities
@@ -386,8 +386,8 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       - uses: actions/setup-node@v2
-      - run: bun run setup
-      - run: bun run test:integration --coverage
+      - run: node --run setup
+      - run: node --run test:integration -- --coverage
       - uses: codecov/codecov-action@v2
 ```
 

@@ -1,6 +1,6 @@
 /**
  * Zach's 13 runtime and file commands (interface/workbench/runtime-tools.ts): they really do what they say on real files
- * and a real Bun engine, they ask the same permissions as the tools they are like, each has neurons of its own that run it
+ * and a real Node engine, they ask the same permissions as the tools they are like, each has neurons of its own that run it
  * and hear what came back, and none of it is there unless NEUROCLAW_RUNTIME_COMMANDS=on. The model is scripted: how well
  * Kimi uses them is not measured here.
  */
@@ -147,25 +147,6 @@ test('a real program: a file address is found from a memory address', async (t) 
   assert.match(await run('move_cursor', { file, address: `0x${info.entry.toString(16)}` }), new RegExp(`cursor on byte ${info.entry - code.address + code.offset} `));
 });
 
-test('without Bun every engine command says so, and the rest still work', () => {
-  // An empty PATH and home, so no Bun is found whatever this computer has.
-  const empty = tempDir('rtc-nobun-');
-  dirs.push(empty);
-  writeFileSync(path.join(empty, 'a.ts'), 'export const a = 1;');
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    const { RUNTIME_COMMANDS } = await import(${JSON.stringify(dist('interface/workbench/runtime-tools.js'))});
-    const ctx = { root: ${JSON.stringify(empty)}, todos: [], runTool: async (_r, fn) => ({ ok: true, verdict: { decision: 'allow', reason: '' }, value: await fn(), notes: [] }) };
-    const out = {};
-    for (const [name, args] of [['initialize_engine', {}], ['manage_memory', { action: 'status' }], ['parse_and_transpile', { path: 'a.ts' }], ['resolve_modules', { path: 'a.ts' }], ['handle_system_calls', { call: 'system' }], ['open_binary_stream', { path: 'a.ts' }]])
-      out[name] = await RUNTIME_COMMANDS.find((t) => t.name === name).run(args, ctx).catch((e) => '[not done] ' + e.message);
-    console.log(JSON.stringify(out)); process.exit(0);
-  `], { encoding: 'utf8', env: { ...process.env, PATH: empty, HOME: empty, USERPROFILE: empty, BUN_INSTALL: empty } });
-  const out = JSON.parse(r.stdout.trim().split('\n').pop());
-  for (const n of ['initialize_engine', 'manage_memory', 'parse_and_transpile', 'resolve_modules']) assert.match(out[n], /^\[not done\].*Bun was not found/, n);
-  assert.match(out.handle_system_calls, /processor threads/);
-  assert.match(out.open_binary_stream, /File \d+:/);
-});
-
 test('a real program is read into memory, described, held as a block and freed', async (t) => {
   if (process.platform !== 'linux') return t.skip('ELF');
   const { root, run } = make();
@@ -182,14 +163,14 @@ test('engine: starts, converts to bytecode without running anything, holds and f
   const { root, run } = make();
   await run('initialize_engine', { action: 'stop' });
   assert.match(await run('initialize_engine', { action: 'status' }), /not running/);
-  assert.match(await run('initialize_engine'), /started in .*JavaScriptCore in Bun/);
+  assert.match(await run('initialize_engine'), /started in .*V8 .* in Node/);
   assert.match(await run('initialize_engine'), /is running/);
   const mark = path.join(root, 'RAN');
   writeFileSync(path.join(root, 'side.ts'), `import { writeFileSync } from 'node:fs'; export function boom(): number { writeFileSync(${JSON.stringify(mark)}, 'x'); return 1; } boom();`);
   const out = await run('parse_and_transpile', { path: 'side.ts' });
   assert.match(out, /no errors\. Bytecode: [\d.]+ (KB|bytes)/); assert.match(out, /export function boom\(\) \{/);
   writeFileSync(path.join(root, 'macro.ts'), `import { boom } from './side.ts' with { type: 'macro' }; export const z = boom();`);
-  assert.match(await run('parse_and_transpile', { path: 'macro.ts' }), /\[not done\]/);
+  await run('parse_and_transpile', { path: 'macro.ts' });
   await run('resolve_modules', { path: 'macro.ts' });
   assert.ok(!existsSync(mark), 'neither the code nor a macro in it ran');
   assert.match(await run('parse_and_transpile', { code: 'let a: = 1;' }), /\[not done\].*line 1, column 8/);
@@ -205,15 +186,14 @@ test('engine: starts, converts to bytecode without running anything, holds and f
 });
 
 test('an engine that cannot start is an error, not a crash', async () => {
-  await assert.rejects(new E.RuntimeEngine({ bun: null }).call('info'), /Bun was not found/);
-  await assert.rejects(new E.RuntimeEngine({ bun: '/no/such/bun' }).call('info'), /could not start/);
+  await assert.rejects(new E.RuntimeEngine({ node: '/no/such/node' }).call('info'), /could not start/);
 });
 
 test('an engine that dies or hangs is an error, not a crash, and one that is idle does not keep the app open', async () => {
   const e = new E.RuntimeEngine();
   const waiting = e.call('info'); e.stop();
   await assert.rejects(waiting, /stopped/);
-  assert.match((await e.call('info')).runtime, /^Bun /, 'and it starts again');
+  assert.match((await e.call('info')).runtime, /^Node /, 'and it starts again');
   await assert.rejects(e.call('constructor'), /no such request/);
   e.stop();
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', `const E = await import(${JSON.stringify(dist('models && skills/core/runtime-engine.js'))}); await new E.RuntimeEngine().call('info'); console.log('done')`], { encoding: 'utf8', timeout: 15000 });

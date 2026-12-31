@@ -9,7 +9,7 @@ It is **off by default** (AGENTS.md: anything that might make the AI worse waits
 to help). Turn it on with:
 
 ```
-NEUROCLAW_AGENT_TOOLS=1 bun run app
+NEUROCLAW_AGENT_TOOLS=1 node --run app
 ```
 
 With it on, and once the open model is loaded:
@@ -320,6 +320,7 @@ harness on), or `NEUROCLAW_HARNESS_MAX=on` with everything else.
 | `rename_code` | once | Renames a function, class, type or constant in every file that uses it, all or none; `preview` only shows |
 | `check_code` | only for the type check | Mistakes in JavaScript, TypeScript, Python and JSON without running the code; the project's own `tsc` when it has one |
 | `run_tests` | yes, with the command | Works out how the project runs its tests, runs them (all, one file or one name) and says which failed |
+| `project_scripts` | to run one, with what the script does | What npm is used for, without npm: lists a project's scripts and which of its packages are here, and runs a script. It installs nothing |
 
 - They read JavaScript, TypeScript, Python, Kotlin, Java, Go, Rust, C, C++ and shell by how each language writes a definition,
   with strings and comments left out. There is no compiler in them, so they do not know types.
@@ -328,7 +329,7 @@ harness on), or `NEUROCLAW_HARNESS_MAX=on` with everything else.
   only renamed with `members: true`, because a name after a dot does not say whose it is.
 - New code with a bracket that is not closed, or that does not define the name, is refused before anybody is asked. If a file
   changed while the question was waiting, nothing is written. Undo takes all of it back.
-- A deny rule on one file stops a whole rename. `bash(npm test*)` in the allow list lets the tests run without asking.
+- A deny rule on one file stops a whole rename. `bash(node --test*)` in the allow list lets the tests run without asking.
 - `run_tests` never calls silence a pass: when the command does not say how many tests ran, neither does it.
 
 Tests: `test/platform/code-tools.test.mjs`.

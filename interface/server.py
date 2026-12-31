@@ -165,7 +165,7 @@ class NeuroClaw(BaseHTTPRequestHandler):
             status, data = _proxy("GET", "/api/status", None)
             if status >= 400:
                 self._json({"running": False, "model": None,
-                            "note": "the network backend is not running (bun run RSI)"})
+                            "note": "the network backend is not running (node --run RSI)"})
                 return
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -223,7 +223,7 @@ class NeuroClaw(BaseHTTPRequestHandler):
         status, data = _proxy("POST", "/api/chat", json.dumps(body).encode())
         if status >= 400:
             self._json({"error": "the network backend is not answering "
-                                 "(start it with `bun run RSI`)"}, status=502)
+                                 "(start it with `node --run RSI`)"}, status=502)
             return
         try:
             payload = json.loads(data)

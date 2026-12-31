@@ -10,12 +10,13 @@
  *     NEUROCLAW_CODE_RUN=on or off decides it instead, and the page then only shows it.
  *   - always happens in the sandbox (sandbox.ts): copies of the files in an empty folder, no network, nothing of the
  *     computer's to read, a time limit. Where the computer has no sandbox, nothing runs.
- *   - uses what the computer already has: Node or Bun, Python, a shell. Nothing is installed.
+ *   - uses what the computer already has: Node, Python, a shell. Nothing is installed.
  * Files a run made are handed back; the ones kept here change only when somebody saves them.
  *
  * Before a file is changed or deleted its text goes to `code/.undo/<name>.json`, so `undo` brings it back.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { dataFile } from '../../models && skills/core/user-context.js';
@@ -157,22 +158,20 @@ export function setRunSwitch(on: boolean): void {
 
 // ── running ──
 
-/** Bun, when it is what runs the app or is on the PATH. */
-function bunBinary(): string | null {
-  const candidates = [process.versions.bun ? process.execPath : '', ...(process.env.PATH ?? '').split(':').filter(Boolean).map(d => path.join(d, 'bun'))];
-  const found = candidates.find(c => c && existsSync(c));
-  return found ? realpathSync(found) : null;
+let transform: boolean | undefined;
+/** What this Node needs to run TypeScript: all of it where it can (22.7 to 25), and only taking types out from 26 on. */
+function typescriptFlags(bin: string): string[] {
+  transform ??= spawnSync(bin, ['--experimental-transform-types', '-e', '0'], { stdio: 'ignore', timeout: 5000 }).status === 0;
+  return [transform ? '--experimental-transform-types' : '--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
 }
 
 /** The program and arguments for a file, and the one folder it needs to see (its own, never the home folder it is in). */
 function commandFor(language: Language, name: string): { argv: string[]; readOnly: string[]; engine: boolean } {
   if (language === 'python') return { argv: ['python3', '-B', '-u', name], readOnly: [], engine: false };
   if (language === 'shell') return { argv: [existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh', name], readOnly: [], engine: false };
-  const node = nodeForSandbox()?.bin ?? null, bun = bunBinary();
-  // Bun runs all of TypeScript; Node only the parts it can strip.
-  const bin = language === 'typescript' ? bun ?? node : node ?? bun;
-  if (!bin) throw new CodeError('There is no Node or Bun on this computer to run that with.');
-  const args = bin === bun ? ['run', name] : language === 'typescript' ? ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', name] : [name];
+  const bin = nodeForSandbox()?.bin;
+  if (!bin) throw new CodeError('There is no Node on this computer to run that with.');
+  const args = language === 'typescript' ? [...typescriptFlags(bin), name] : [name];
   return { argv: [bin, ...args], readOnly: [path.dirname(bin)], engine: true };
 }
 

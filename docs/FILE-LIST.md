@@ -36,7 +36,7 @@ Every tracked file in the repository is listed below, grouped by folder. Paths a
 
 | File | What it does |
 |---|---|
-| `.bin/tsc` | Symlink to `node_modules/typescript/bin/tsc`, used by the backend build. It only works after `npm install`. |
+| `.bin/tsc` | Symlink to `node_modules/typescript/bin/tsc`, used by the backend build. It only works after `node --run setup`. |
 | `.bin/tsserver` | Symlink to `node_modules/typescript/bin/tsserver` (the TypeScript language server). |
 
 #### `.claude/`
@@ -84,7 +84,7 @@ Pure-Python, stdlib-only implementation of the brain. Run the tests with `python
 
 | File | What it does |
 |---|---|
-| `benchmarks/README.md` | How to run each benchmark (`bun run bench`, `bench:*`). |
+| `benchmarks/README.md` | What each benchmark measures and how to run the ones that have a command. |
 | `benchmarks/hyper_benchmark.ts` | Times `HyperDimensionalEngine` propagation. |
 | `benchmarks/memory_benchmark.ts` | Times `LongTermMemory` recall over 1,000 stored items. |
 | `benchmarks/mesh_benchmark.ts` | Times serial `NeuronMesh.propagate()` on a 200-node mesh. |
@@ -447,11 +447,11 @@ Hand-written `.js` + `.d.ts` pairs are compiled or authored JavaScript with matc
 |---|---|
 | `live-usb/README.md` | How to build and use the NeuroClaw live USB, including the "install to disk" option with LUKS encryption. |
 | `live-usb/build.sh` | Builds the `.iso` with Debian live-build. It must run as root on a real Debian/Ubuntu machine. |
-| `live-usb/config/hooks/live/0100-neuroclaw-setup.hook.chroot` | Build-time hook that runs `npm install` and builds the backend inside the image. |
+| `live-usb/config/hooks/live/0100-neuroclaw-setup.hook.chroot` | Build-time hook that builds the backend inside the image. |
 | `live-usb/config/includes.chroot/etc/skel/.bash_profile` | Auto-runs `startx` on tty1, so the kiosk starts at login. |
 | `live-usb/config/includes.chroot/etc/skel/.xinitrc` | Starts an `openbox-session`. |
 | `live-usb/config/includes.chroot/etc/skel/.config/openbox/autostart` | Waits for port 3000, then opens Chromium fullscreen on the app. |
-| `live-usb/config/includes.chroot/etc/systemd/system/neuroclaw-dev.service` | systemd unit that runs `npm run dev` from `/opt/neuroclaw`. |
+| `live-usb/config/includes.chroot/etc/systemd/system/neuroclaw-dev.service` | systemd unit that runs `node --run dev` from `/opt/neuroclaw`. |
 | `live-usb/config/includes.chroot/etc/systemd/system/multi-user.target.wants/neuroclaw-dev.service` | Symlink that enables that unit at boot. |
 | `live-usb/config/package-lists/neuroclaw.list.chroot` | Debian packages baked into the image (Xorg, openbox, Chromium, Node, installer, …). |
 

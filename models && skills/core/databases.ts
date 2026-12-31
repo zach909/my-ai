@@ -2,7 +2,7 @@
  * Databases: tables of rows the person and the AI keep together (owner, 2026-12-25: "Make database plugin").
  *
  * Each database is one ordinary SQLite file, `<data>/databases/<name>.db`, so any other program that reads SQLite can
- * open it. The engine is the one built into Bun and Node (`node:sqlite`); nothing is installed or downloaded.
+ * open it. The engine is the one built into Node (`node:sqlite`); nothing is installed or downloaded.
  * Used by plugins/database.ts (chat), interface/workbench/database-tool.ts (the agent) and /database (the page).
  *
  * What keeps it safe, since a model writes some of the SQL:
@@ -61,8 +61,8 @@ interface Step { sql: string; params?: Cell[]; /** Run once per entry instead of
 interface Job { file: string; write: boolean; steps: Step[]; maxPages: number; /** The mapper's folder, when this is the mapper database. */ mapper?: string }
 
 /**
- * The program the child runs (passed with -e). One job in on stdin, one JSON answer out. A Bun too old for node:sqlite
- * has the same engine as bun:sqlite. The two names are put together at run time because the phone bundler takes every
+ * The program the child runs (passed with -e). One job in on stdin, one JSON answer out. The name
+ * node:sqlite is put together at run time because the phone bundler takes every
  * quoted module name in this file for one it has to pack.
  */
 const CHILD = String.raw`
@@ -75,12 +75,9 @@ process.stdin.on('end', () => {
   process.stdout.write(JSON.stringify(out));
 });
 function open(job) {
-  let S = null;
-  if (!process.env.NC_BUN_SQLITE) { try { S = require('node' + ':sqlite'); } catch (e) { S = null; } }
-  if (S) return new S.DatabaseSync(job.file, { readOnly: !job.write });
-  let B;
-  try { B = require('bun' + ':sqlite'); } catch (e) { throw new Error('This version of Node or Bun has no database engine. Update it (Bun 1.2 or Node 22.13, or newer).'); }
-  return new B.Database(job.file, job.write ? { readwrite: true, create: true, safeIntegers: true } : { readonly: true, safeIntegers: true });
+  let S;
+  try { S = require('node' + ':sqlite'); } catch (e) { throw new Error('This version of Node has no database engine. Update it (Node 22.13 or newer).'); }
+  return new S.DatabaseSync(job.file, { readOnly: !job.write });
 }
 /** The mapper's own tables under plain names, as views that live only in this connection. Its map (marks) is in small text files. */
 function addMapper(db, job) {
@@ -258,7 +255,7 @@ function inTurn<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 const seenTables = new Map<string, { mark: string; tables: TableInfo[] }>();
 
-export interface DatabaseOptions { timeoutMs?: number; /** For tests: use bun:sqlite even where node:sqlite exists. */ bunSqlite?: boolean; /** The mapper's folder; null leaves the mapper out. */ mapper?: string | null }
+export interface DatabaseOptions { timeoutMs?: number; /** The mapper's folder; null leaves the mapper out. */ mapper?: string | null }
 
 /** The built-in database's name. */
 export const MAPPER = "mapper";
@@ -309,7 +306,7 @@ export class Databases {
   private job(file: string, write: boolean, steps: Step[]): Promise<QueryResult[]> {
     const mapper = this.mapper && file === this.mapperFile() ? { mapper: this.mapper } : {};
     return runJob({ file, write, steps, maxPages: MAX_PAGES, ...mapper }, this.options.timeoutMs ?? TIMEOUT_MS, {
-      ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "" } : {}), ...(this.options.bunSqlite ? { NC_BUN_SQLITE: "1" } : {}),
+      ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "" } : {}),
     });
   }
 

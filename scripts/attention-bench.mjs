@@ -1,7 +1,7 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Attention alone, Moonlight-sized (16 heads, latent 512), one new piece over 26 layers at several chat lengths:
- * one thread against four, with the answers compared bit for bit.  bun scripts/attention-bench.mjs
+ * one thread against four, with the answers compared bit for bit.  node scripts/attention-bench.mjs
  */
 const { AttentionPool, sharedFloats } = await import(new URL('../models%20%26%26%20skills/core/open-model/attention-pool.ts', import.meta.url).href);
 const H = 16, nope = 128, rope = 64, vh = 128, lora = 512, qHead = nope + rope, rowLen = H * qHead + lora + rope;

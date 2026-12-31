@@ -1,17 +1,17 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * NeuroClaw's own network for command loops (models && skills/core/loop-net.ts): raw bytes in, Bun commands out. No Kimi.
  *
- *   bun scripts/loop-net.mjs <file> "job" ["job" ...]
+ *   node scripts/loop-net.mjs <file> "job" ["job" ...]
  *        Several loops in one text file at once, a seed (run1, run2 ...) and a job each.
- *   bun scripts/loop-net.mjs teach [--minutes 30] [--threads 4] [--seed 1] [--rate 0.002] [--fresh]
+ *   node scripts/loop-net.mjs teach [--minutes 30] [--threads 4] [--seed 1] [--rate 0.002] [--fresh]
  *        Go on teaching it (or from nothing with --fresh) on lessons made by code, and save it when it does better on
  *        lessons kept aside for that.
- *   bun scripts/loop-net.mjs measure [--jobs 600] [--exam 1] [--show 5]
+ *   node scripts/loop-net.mjs measure [--jobs 600] [--exam 1] [--show 5]
  *        Whole jobs from start to end: known wordings on pages of the wiki it never learned from, and the kept-out
  *        wordings: those of loop-neurons-data.ts, and KEPT and KEPT_LATER of loop-net-lessons.ts. Another --exam makes
  *        other jobs of the same wordings; --show prints that many of the wrong ones.
- *   bun scripts/loop-net.mjs mean <net.txt> <net.txt> [--part 0.5] [--net out.txt]
+ *   node scripts/loop-net.mjs mean <net.txt> <net.txt> [--part 0.5] [--net out.txt]
  *        Between two teachings, the second gone on from the first; --part is how much of the second. It did better than either.
  *
  * Node built-ins only. Run with bun, or with node after `node scripts/build-backend.mjs`.
@@ -23,8 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const bun = typeof globalThis.Bun !== 'undefined';
-const load = (name) => import(pathToFileURL(path.join(ROOT, bun ? '' : 'dist', 'models && skills', 'core', `${name}.${bun ? 'ts' : 'js'}`)).href);
+const load = (name) => import(pathToFileURL(path.join(ROOT, 'dist', 'models && skills', 'core', `${name}.js`)).href);
 const { LoopNet, ownBrain, OWN_NET } = await load('loop-net'), L = await load('command-loop');
 const { loopNetLessons, phrases, KEPT, KEPT_LATER, KEPT_CANNOT, KEPT_CANNOT_LATER, cannotJobs, plainJobs } = await load('loop-net-lessons'), { loopJobs, randomFrom } = await load('open-model/loop-neurons-data');
 const { jobRight } = await load('open-model/loop-neurons'), { loopKernel, loopMemory } = await load('loop-net-kernel');
@@ -105,7 +104,7 @@ if (!isMainThread) {
     process.exit(0);
   }
   const net = saved();
-  if (!net) { console.error('the network is not taught yet: bun scripts/loop-net.mjs teach'); process.exit(1); }
+  if (!net) { console.error('the network is not taught yet: node scripts/loop-net.mjs teach'); process.exit(1); }
   if (cmd === 'measure') {
     const more = 100 * (Number(opt('exam', 1)) - 1), count = Number(opt('jobs', 600)), show = Number(opt('show', 0));
     for (const [name, jobs] of [['known wordings, new documents', loopNetLessons(randomFrom(5 + more), count, pages(true)).jobs], ['new wordings, new documents', loopJobs(98, { seed: 2 + more, held: true }).jobs.filter((j) => j.commands.length)], ['everyday wordings kept out, new documents', loopNetLessons(randomFrom(6 + more), count, pages(true), KEPT).jobs], ['more everyday wordings, written after the first teaching', loopNetLessons(randomFrom(8 + more), count, pages(true), KEPT_LATER).jobs]]) {

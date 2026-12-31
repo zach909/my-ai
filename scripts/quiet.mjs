@@ -3,10 +3,10 @@
  * quiet.mjs -- `--quiet` for the run commands: start in the background, print nothing more, keep running after the
  * terminal is closed.
  *
- *   bun run app --quiet          (or: node scripts/app.mjs --quiet)
- *   bun run app --stop           stop it again (for the app, Quit in NeuroClaw's top bar icon does the same)
- *   bun run background           what is running in the background, with its log file
- *   bun run stop                 stop everything that was started with --quiet
+ *   node --run app -- --quiet          (or: node scripts/app.mjs --quiet)
+ *   node --run app -- --stop           stop it again (for the app, Quit in NeuroClaw's top bar icon does the same)
+ *   node --run background           what is running in the background, with its log file
+ *   node --run stop                 stop everything that was started with --quiet
  *
  * How: the command starts a second copy of itself without --quiet, detached in its own session (setsid on Linux and
  * macOS, no console window on Windows), with no terminal attached: stdin is empty, and stdout and stderr go to
@@ -64,8 +64,8 @@ export function running(env = process.env) {
 
 /** How to stop `name` again, as the person would type it. */
 function stopHint(name, env) {
-  // Bun names the script it runs in npm_lifecycle_event.
-  return env.npm_lifecycle_event ? `bun run ${env.npm_lifecycle_event} --stop` : `node ${path.relative(process.cwd(), process.argv[1]) || process.argv[1]} --stop`;
+  // `node --run <script>` names the script here.
+  return env.NODE_RUN_SCRIPT_NAME ? `node --run ${env.NODE_RUN_SCRIPT_NAME} -- --stop` : `node ${path.relative(process.cwd(), process.argv[1]) || process.argv[1]} --stop`;
 }
 
 /** Stop one background run and everything it started (its whole process group). Resolves true when it is gone. */
@@ -98,7 +98,7 @@ export async function runQuietlyIfAsked({ name, self = null, argv = process.argv
   const id = slug(name || env.npm_lifecycle_event || path.basename(process.argv[1] || 'run', '.mjs'));
   const file = path.join(recordDir(env), `${id}.json`);
   if (inBackground) {
-    // The background copy: take the record off when it ends, so `bun run background` stays true.
+    // The background copy: take the record off when it ends, so `node --run background` stays true.
     process.on('exit', () => { const r = readRecord(file); if (r && r.pid === process.pid) rmSync(file, { force: true }); });
     return { background: true };
   }
@@ -143,12 +143,12 @@ export async function runQuietlyIfAsked({ name, self = null, argv = process.argv
   process.exit(0);
 }
 
-// `node scripts/quiet.mjs` (bun run background): list; `--stop-all` (bun run stop): stop them all.
+// `node scripts/quiet.mjs` (node --run background): list; `--stop-all` (node --run stop): stop them all.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const list = running();
   if (process.argv.includes('--stop-all')) {
     if (!list.length) console.log('Nothing is running in the background.');
     for (const r of list) console.log(`${r.name}: ${(await stopRun(r)) ? 'stopped' : `could not stop pid ${r.pid}`}`);
-  } else if (!list.length) console.log('Nothing is running in the background. Start a run command with --quiet, e.g. bun run app --quiet');
+  } else if (!list.length) console.log('Nothing is running in the background. Start a run command with --quiet, e.g. node --run app -- --quiet');
   else for (const r of list) console.log(`${r.name}  pid ${r.pid}  since ${r.at}\n  log: ${r.log}`);
 }

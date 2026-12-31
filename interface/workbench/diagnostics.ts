@@ -2,7 +2,7 @@
  * Live diagnostics: after the agent edits a file, find what is wrong with it and hand that straight back.
  *
  * Two sources, both optional and both safe to be missing:
- *   built-in checks    JSON syntax; Bun's parser (or `node --check`) for JavaScript; Python's own compiler for .py (nothing is written to disk);
+ *   built-in checks    JSON syntax; `node --check` for JavaScript; the converter in plain-javascript.ts for TypeScript and JSX; Python's own compiler for .py (nothing is written to disk);
  *                      the project's own `tsc` for TypeScript when the project has one installed
  *   language servers   any server the owner lists in `lsp.json`, spoken to over stdio with the Language Server Protocol
  *                      (`{ "servers": { "go": { "command": ["gopls"], "extensions": [".go"] } } }`)
@@ -14,6 +14,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { plainJavaScript, type CodeMistake, type Loader } from '../../models && skills/core/plain-javascript.js';
 import { execLimited } from './hooks.js';
 import { JsonRpcPeer } from './jsonrpc.js';
 import { PROJECT_DIR, workbenchRoot, confine, relPosix } from './paths.js';
@@ -28,12 +29,10 @@ const cleanEnv = (): NodeJS.ProcessEnv => { const e: NodeJS.ProcessEnv = {}; for
 
 const PY_CHECK = 'import sys\ntry:\n compile(open(sys.argv[1],encoding="utf-8").read(), sys.argv[1], "exec")\nexcept SyntaxError as e:\n print("%s:%s:%s" % (e.lineno or 1, e.offset or 1, e.msg)); sys.exit(1)';
 
-interface BunParser { Transpiler: new (o: { loader: string; macro: boolean }) => { transformSync(code: string): string } }
-const LOADERS: Record<string, string> = { '.js': 'jsx', '.mjs': 'jsx', '.cjs': 'jsx', '.jsx': 'jsx', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx' };
+const LOADERS: Record<string, Loader> = { '.jsx': 'jsx', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx' };
 
 /**
  * The mistakes in one file's syntax, found without running it. Null: nothing here can read this kind of file.
- * In Bun its own parser reads the code. `bun --check file.js` must never be used for this: unlike `node --check`, it runs the file.
  */
 export async function syntaxDiagnostics(root: string, file: string, timeoutMs = 20_000): Promise<Diagnostic[] | null> {
   const abs = confine(root, file);
@@ -49,15 +48,13 @@ export async function syntaxDiagnostics(root: string, file: string, timeoutMs = 
       return [d(line, col, (e as Error).message, 'json')];
     }
   }
-  const bun = (globalThis as { Bun?: BunParser }).Bun;
-  if (bun && LOADERS[ext]) {
-    try { new bun.Transpiler({ loader: LOADERS[ext], macro: false }).transformSync(readFileSync(abs, 'utf8')); return []; } catch (e) {
-      type Said = { message?: string; position?: { line?: number; column?: number } | null };
-      const list = ((e as { errors?: Said[] }).errors?.length ? (e as { errors: Said[] }).errors : [e as Said]).slice(0, 20);
-      return list.map(x => d(x.position?.line || 1, x.position?.column || 1, `SyntaxError: ${x.message ?? 'cannot be read'}`, 'bun'));
+  if (LOADERS[ext]) {
+    try { plainJavaScript(readFileSync(abs, 'utf8'), LOADERS[ext]); return []; } catch (e) {
+      const m = e as CodeMistake;
+      return [d(m.line ?? 1, m.column ?? 1, `SyntaxError: ${m.message}`, 'typescript')];
     }
   }
-  if (['.js', '.mjs', '.cjs'].includes(ext) && !process.versions.bun) {
+  if (['.js', '.mjs', '.cjs'].includes(ext)) {
     const r = await execLimited(process.execPath, ['--check', abs], { cwd: root, env: cleanEnv(), timeoutMs });
     if (r.code === 0) return [];
     const m = /:(\d+)\n[^]*?\n([A-Za-z]*Error: .*)/.exec(r.stderr);

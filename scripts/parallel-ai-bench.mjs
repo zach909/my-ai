@@ -2,7 +2,7 @@
 /**
  * How much faster several AIs write when they share the one model (batch-decode.ts).
  *
- *   bun scripts/parallel-ai-bench.mjs [--ais 1,2,4,8] [--pieces 24] [--model <folder>]
+ *   node scripts/parallel-ai-bench.mjs [--ais 1,2,4,8] [--pieces 24] [--model <folder>]
  *
  * For each count N: N AIs, each with its own question, first one after another
  * (generate, the way every AI waited for the one before it), then together
@@ -15,11 +15,10 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const isBun = typeof globalThis.Bun !== 'undefined';
-const base = path.join(ROOT, ...(isBun ? [] : ['dist']), 'models && skills', 'core', 'open-model');
-const ext = isBun ? '.ts' : '.js';
+const base = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const ext = '.js';
 if (!existsSync(path.join(base, `model${ext}`))) {
-  console.error(isBun ? `missing ${base}` : 'Build first (node scripts/build-backend.mjs), or run this with bun.');
+  console.error('Build first: node scripts/build-backend.mjs');
   process.exit(1);
 }
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
@@ -34,7 +33,7 @@ const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); retur
 const counts = String(arg('ais', '1,2,4,8')).split(',').map(Number).filter((n) => n > 0);
 const pieces = Number(arg('pieces', 24));
 const dir = arg('model', null) ?? chosenModel()?.dir;
-if (!dir || !existsSync(dir)) { console.error(`no model folder (${dir}); get one with: bun scripts/open-model.mjs get`); process.exit(1); }
+if (!dir || !existsSync(dir)) { console.error(`no model folder (${dir}); get one with: node scripts/open-model.mjs get`); process.exit(1); }
 
 const threads = Number(process.env.NEUROCLAW_OPEN_MODEL_THREADS) || undefined;
 const t0 = Date.now();

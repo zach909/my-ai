@@ -2,7 +2,7 @@ name: Small AI weights
 
 # Converts a Kimi (Kimi Linear 48B-A3B or Moonlight 16B-A3B, Moonshot AI, MIT) into text
 # weights with this repo's own code, checks it on real text, and publishes the
-# parts to a pre-release for `bun scripts/open-model.mjs get`.
+# parts to a pre-release for `node scripts/open-model.mjs get`.
 on:
   workflow_dispatch:
     inputs:
@@ -32,8 +32,6 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo mkdir -p /mnt/small-ai && sudo chown "$USER" /mnt/small-ai
           df -h . /mnt
-      - name: Bun, one fixed version checked by its SHA-256
-        run: node scripts/release/use-bun.mjs
       - name: The build tools named in package.json (typescript, vitest; nothing else)
         run: node scripts/setup.mjs --ci
       - run: node scripts/build-backend.mjs

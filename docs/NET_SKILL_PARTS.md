@@ -6,8 +6,8 @@ The memory and thinking capabilities are enabled by default. Each can be disable
 | --- | --- | --- | --- |
 | `memory` | reads the state a third of the way up; reminds Kimi beside the message | on; writes notes as neurons without training | `NEUROCLAW_MEMORY_SKILL=off` |
 | `thinking` | reads the last state after your message | automatic selection when a trained skill is present | `NEUROCLAW_KIMI_THINK=off` |
-| `input-translator` | after the word table, before the first layer | enabled after training is accepted | `bun scripts/open-model.mjs skill-switch input-translator off` |
-| `output-translator` | after the last layer | enabled after training is accepted | `bun scripts/open-model.mjs skill-switch output-translator off` |
+| `input-translator` | after the word table, before the first layer | enabled after training is accepted | `node scripts/open-model.mjs skill-switch input-translator off` |
+| `output-translator` | after the last layer | enabled after training is accepted | `node scripts/open-model.mjs skill-switch output-translator off` |
 
 ## Memory
 
@@ -59,9 +59,9 @@ The input translator was not taught. Kimi already gives the right answer to ever
 The Bun command loop is the default command/tool execution path. It replaces the optional Zip Loop as the command-execution loop; it does **not** replace Kimi's model tokenizer. Kimi's transformer was trained with a fixed vocabulary and requires token IDs at its embedding and output layers. The piece table therefore remains the model's text-to-token interface. Removing it would require a different model architecture and compatible weights, not a runtime switch.
 
 ```
-bun scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
-bun scripts/open-model.mjs thinking-skill
-bun scripts/open-model.mjs translator-skills [in|out]
-bun scripts/open-model.mjs skills
-bun scripts/open-model.mjs skill-switch <name> on|off
+node scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
+node scripts/open-model.mjs thinking-skill
+node scripts/open-model.mjs translator-skills [in|out]
+node scripts/open-model.mjs skills
+node scripts/open-model.mjs skill-switch <name> on|off
 ``
