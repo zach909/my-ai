@@ -87,6 +87,8 @@ function jsSpecOk(spec) {
   if (spec.startsWith('.') || spec.startsWith('/')) return true;
   if (spec.startsWith('node:')) return true;
   if (NODE_BUILTINS.has(spec) || NODE_BUILTINS.has(spec.split('/')[0])) return true;
+  // Modules the desktop itself provides: GNOME Shell's own, which the top bar icon's extension loads.
+  if (ALLOW.jsImportPrefixes.some((p) => spec.startsWith(p))) return true;
   return ALLOW.npmPackages.includes(pkgName(spec));
 }
 
