@@ -20,6 +20,7 @@
  * model is told so.
  */
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { outsideLimit, stopSignal } from '../../models && skills/core/ai-lane.js';
 import { forToolLoop } from '../../models && skills/core/open-model/command-io.js';
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
 import { HOLD_SCORE, type ToolGate } from '../../models && skills/core/tool-safety.js';
@@ -98,11 +99,12 @@ export function openModelPicker(): ((prompt: string, names: string[]) => Promise
 export function selfExtendAfter(prompt: string, r: LoopResult, model: LoopModel, ctx: ToolContext, known: () => string[]): void {
   if (selfExtendMode() === 'off') return;
   const log = (_k: string, text: string) => { try { sharedAutonomy().log.add('planted', text, { from: 'agent' }); } catch { /* best effort */ } };
-  void afterTask(prompt, r, {
+  // Learning, not part of the answer: the answer's time limit does not cut it short.
+  void outsideLimit(() => afterTask(prompt, r, {
     model, ctx, ext: sharedExtensions(), known, log,
     grow: async (tool) => { await openBrain().growFeatureSkill(tool); },
     improve: (byOwner) => improveHarness({ model, rounds: 1, byOwner, onLog: (line) => log('planted', `self-improvement: ${line}`) }),
-  }).catch(() => undefined);
+  })).catch(() => undefined);
 }
 
 /**
@@ -115,14 +117,15 @@ export function selfLearnAfter(prompt: string, r: LoopResult, model: LoopModel, 
   const log = (text: string) => { try { sharedAutonomy().log.add('planted', `self-learning: ${text}`, { from: 'agent' }); } catch { /* best effort */ } };
   // everything else that learns (learnables.ts): dials, made tools, and which tools and plugins work for what
   learnNotesFrom(r);
-  void settle(prompt, used ?? new Map(), r, wentWell(r), model).then(lines => lines.forEach(log)).catch(() => undefined);
-  void learnAfter(prompt, r, {
+  // Outside the answer's time limit, as above.
+  void outsideLimit(() => settle(prompt, used ?? new Map(), r, wentWell(r), model)).then(lines => lines.forEach(log)).catch(() => undefined);
+  void outsideLimit(() => learnAfter(prompt, r, {
     model, log,
     trainNet: async (name, notes, about) => {
       const res = await openBrain().makeNetSkill(name, notes, about);
       return { installed: res.installed, detail: `held-out loss ${res.baseLoss.toFixed(3)} -> ${res.finalLoss.toFixed(3)}` };
     },
-  }).catch(() => undefined);
+  })).catch(() => undefined);
 }
 
 /**
@@ -205,7 +208,8 @@ export function gateApprover(gate: () => Pick<ToolGate, 'checkAsync' | 'get' | '
     const now = g.get(id)?.status;
     if (now === 'approved') return true;
     if (now !== 'pending') return false;
-    return (await g.waitFor(id, waitMs())) === 'approved';
+    // A yes that comes after the reply was stopped or its time ran out runs nothing any more.
+    return (await g.waitFor(id, waitMs())) === 'approved' && stopSignal()?.aborted !== true;
   };
 }
 

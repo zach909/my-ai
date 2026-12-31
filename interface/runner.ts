@@ -19,7 +19,7 @@ import { HEAR, SAY, commandIoOn } from "../models && skills/core/open-model/comm
 import { meshCodeOn, speakParts } from "../models && skills/core/mesh-code.js";
 import { pluginOf, setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { REPLY_FILE, inTurn, sharedBunLoop, type BunTurn } from "../models && skills/core/bun-loop.js";
-import { personWaiting } from "../models && skills/core/ai-lane.js";
+import { limitLeftMs, personWaiting } from "../models && skills/core/ai-lane.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
 import { redactSecrets } from "./workbench/passwords.js";
@@ -261,6 +261,7 @@ export class NeuroclawRunner extends EventEmitter {
    * as a fallback because every mesh turn changes and later saves its state; without the open model this throws.
    */
   async generateIncognito(message: string, history: Array<{ role: string; content: string }>, opts: { onText?: (t: string) => void } = {}): Promise<string> {
+    // The time limit of the turn it runs in holds here too (open-brain.ts reads it).
     const brain = openBrain();
     if (!brain.ready) {
       const st = brain.getStatus();
@@ -276,7 +277,7 @@ export class NeuroclawRunner extends EventEmitter {
     const run = await brain.chat([{ role: 'system', content: system }, ...turns, { role: 'user', content: message }], {
       maxTokens: 768,
       incognito: true,
-      deadlineMs: personTimeLeft(),
+      deadlineMs: limitLeftMs() === Infinity ? personTimeLeft() : 0,
       ...(opts.onText ? { onText: opts.onText } : {}),
     });
     return run.text.trim() || '(no reply)';

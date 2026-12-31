@@ -87,6 +87,7 @@ export interface GenerateOptions {
 }
 /** What generate() says when OneBrain wrote nothing. */
 export declare const ONE_BRAIN_SILENT_REPLY = "one brain has nothing trained to say here yet.";
+export declare const OUT_OF_TIME_REPLY: string;
 /** What one brain turn carries between its loop plugins. Later steps fill in what earlier ones found. */
 export interface BrainTurnState {
     prompt: string;

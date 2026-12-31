@@ -572,7 +572,7 @@ ${TEAM_MODE_NOTE_HTML}
     <input type="range" id="persistence" min="0" max="100" step="5" value="50" aria-label="Persistence, how long the AI keeps at a task, 0 to 100" aria-valuetext="50, steady">
     <output id="persistence-out" for="persistence">50</output>
   </label>
-  <label id="limit-wrap" for="time-limit" title="Answer within: the time shown is how long it is guessed to take. Type your own (30s, 2m, 1h) and it must answer in that time: it runs as much of itself as fits and stops at the limit. Empty = no limit. You can also change it while it answers by clicking its timer.">
+  <label id="limit-wrap" for="time-limit" title="Answer within: the time shown is how long it is guessed to take. Type your own (30s, 2m, 1h) and it must answer in that time: it runs as much of itself as fits, and everything it runs for the answer (tools, commands, research) stops at the limit. Empty = no limit. You can also change it while it answers by clicking its timer.">
     <span class="nc-dim">Answer in</span>
     <input type="text" id="time-limit" size="6" autocomplete="off" spellcheck="false" placeholder="no limit" aria-label="Time limit for the answer, for example 30s or 2m. Empty for no limit.">
   </label>

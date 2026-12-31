@@ -3,13 +3,37 @@
  * and sends it again to stop (POST /api/chat/stop). The person gets what was written so far at once. The work behind
  * the reply sees stopSignal() (ai-lane.ts): the open model stops at its next piece, and nothing further of that turn is
  * asked of it. Other work (another chat, a hive, a net skill being made) is not touched.
+ *
+ * The time limit ("Answer in") holds the whole turn the same way: the model, its tools, commands, research and plugins.
+ * Each of them ends by itself at the limit; whatever has not by LIMIT_GRACE_MS later is stopped here.
  */
-import { runStoppable } from "./ai-lane.js";
+import { runStoppable, runWithLimit, type TurnLimit } from "./ai-lane.js";
 
 /** What a stopped turn throws. */
 export class ChatStopped extends Error {
   constructor() { super("the reply was stopped"); this.name = "ChatStopped"; }
 }
+
+/** What a turn throws when its time limit passed and it had not ended by itself. */
+export class ChatOutOfTime extends Error {
+  constructor() { super("the time limit for this answer passed"); this.name = "ChatOutOfTime"; }
+}
+/** How long after the limit a turn may take to end by itself, with the answer it has. */
+export const LIMIT_GRACE_MS = 500;
+/** The longest wait setTimeout can hold; longer ones are waited for in parts. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** The limits of the turns running now, oldest first. */
+const limits = new Set<TurnLimit>();
+const newest = (): TurnLimit | undefined => [...limits].pop();
+/** Move the limit of the newest turn being answered. False when none is. */
+export function moveTurnLimit(at: number | null): boolean {
+  const limit = newest();
+  limit?.set(at);
+  return limit !== undefined;
+}
+/** When the newest turn being answered must be done, or null. */
+export const newestTurnLimit = (): number | null => newest()?.at ?? null;
 
 const running = new Map<string, AbortController>();
 /** Stops that came before their turn did: it stops as soon as it arrives. */
@@ -29,12 +53,17 @@ export function stopTurn(id: string): boolean {
 
 /** One turn that can be stopped. */
 export interface StoppableTurn {
+  /** The person stopped it. */
   readonly stopped: boolean;
+  /** Its time limit passed and what was still running was stopped. */
+  readonly outOfTime: boolean;
+  /** When it must be done; set it with `limit.set(at)`. */
+  readonly limit: TurnLimit;
   /** The words of the reply written so far. */
   readonly text: string;
   /** Hear more words of the reply (an `onText`). */
   hear(text: string): void;
-  /** Run a part of the turn. Rejects with ChatStopped the moment the turn is stopped, also when it already was. */
+  /** Run a part of the turn. Rejects with ChatStopped the moment the turn is stopped, also when it already was, and with ChatOutOfTime at its limit. */
   run<T>(fn: () => T | Promise<T>): Promise<T>;
   end(): void;
 }
@@ -47,19 +76,34 @@ export function beginTurn(id: unknown): StoppableTurn {
     running.set(known, ctl);
     if (early.delete(known)) ctl.abort(new ChatStopped());
   }
-  let text = "";
+  let text = "", whole: string | null = null, at: number | null = null, over = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => {
+    clearTimeout(timer);
+    if (at === null || over || ctl.signal.aborted) return;
+    const left = at + LIMIT_GRACE_MS - Date.now();
+    timer = setTimeout(() => { if (left > MAX_TIMER_MS) arm(); else ctl.abort(new ChatOutOfTime()); }, Math.min(MAX_TIMER_MS, Math.max(0, left)));
+  };
+  const limit: TurnLimit = {
+    get at() { return at; },
+    set(v) { at = v; arm(); },
+    answered(t) { if (!ctl.signal.aborted) whole = t; },
+  };
   return {
-    get stopped() { return ctl.signal.aborted; },
-    get text() { return text; },
+    limit,
+    get stopped() { return ctl.signal.reason instanceof ChatStopped; },
+    get outOfTime() { return ctl.signal.reason instanceof ChatOutOfTime; },
+    get text() { return whole ?? text; },
     hear(more) { if (!ctl.signal.aborted) text += more; },
     run<T>(fn: () => T | Promise<T>): Promise<T> {
       return new Promise<T>((resolve, reject) => {
         if (ctl.signal.aborted) { reject(ctl.signal.reason as Error); return; }
         const stop = () => reject(ctl.signal.reason as Error);
         ctl.signal.addEventListener("abort", stop, { once: true });
-        void (async () => runStoppable(ctl.signal, fn))().then(resolve, reject).finally(() => ctl.signal.removeEventListener("abort", stop));
+        limits.add(limit);
+        void (async () => runWithLimit(limit, () => runStoppable(ctl.signal, fn)))().then(resolve, reject).finally(() => ctl.signal.removeEventListener("abort", stop));
       });
     },
-    end() { if (known && running.get(known) === ctl) running.delete(known); },
+    end() { over = true; clearTimeout(timer); limits.delete(limit); if (known && running.get(known) === ctl) running.delete(known); },
   };
 }

@@ -19,6 +19,7 @@
  * Node built-ins and this repository only.
  */
 import { spawn } from 'node:child_process';
+import { whenStopped } from '../../models && skills/core/ai-lane.js';
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
@@ -405,8 +406,9 @@ function runKeepingEnd(command: string, cwd: string, timeoutMs: number): Promise
     const add = (b: Buffer) => { out += b.toString('utf8'); if (out.length > KEEP * 2) out = out.slice(-KEEP); };
     child.stdout.on('data', add); child.stderr.on('data', add);
     const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, timeoutMs);
-    child.on('error', e => { clearTimeout(timer); resolve({ code: 127, out, timedOut, error: e.message }); });
-    child.on('close', code => { clearTimeout(timer); resolve({ code, out, timedOut }); });
+    const free = whenStopped(() => { timedOut = true; try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); } });
+    child.on('error', e => { clearTimeout(timer); free(); resolve({ code: 127, out, timedOut, error: e.message }); });
+    child.on('close', code => { clearTimeout(timer); free(); resolve({ code, out, timedOut }); });
   });
 }
 
