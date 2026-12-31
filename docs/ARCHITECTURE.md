@@ -46,7 +46,7 @@ Checked by reading the code on 2026-12-30 (commit 26512d4). Of this table, only 
 | Rounding | When quantized, a neuron with many connections is rounded down and one with few is rounded up. | Built, off by default: `NEUROCLAW_CONNECTIVITY_ROUNDING=on` or `graded`. It did not beat plain rounding (`connectivity-rounding.ts`). |
 | Pulsed neurons | Each neuron has a threshold. Over it, it fires. Under it, it holds. Held too long, the signal is gone; the neuron stays (owner, 2026-12-31). | Built, off by default: `NEUROCLAW_PULSED_NEURONS=on` for the brain's settling mesh (`pulsed` in `onebrain.ts`; threshold 0.5, held for 8 steps at most, both guesses). Compared on small tasks in `benchmarks/README.md`. Not in the large engine that hears and writes. |
 | Elastic core | All of the AI is elastic. Every connection and every neuron has a value: a high value changes slowly, a low one quickly. | A zero-sum value per neuron (`value-range.ts`, `onebrain.ts`; wiki/Elastic-Value-Budget.md). |
-| Hyper-dimensional neurons | A neuron is a state, not one number. Every connection has a weight and a bias, and both can be changed by another neuron's input times a number. Those numbers can be changed the same way, without end. A connection can also use any basic math. | Every neuron has a say in the scale and offset of every connection, one level deep, not nested (`modWeight`, `addWeight` in `onebrain.ts`). Other math on connections is built, off by default: `NEUROCLAW_CONNECTION_OPS=on` (`connection-ops.md`). |
+| Hyper-dimensional neurons | A neuron is a state, not one number. Every connection has a weight and a bias, and both can be changed by another neuron's input times a number. Those numbers can be changed the same way, without end. A connection can also use any basic math. | Every neuron has a say in the scale and offset of every connection, one level deep, not nested (`modWeight`, `addWeight` in `onebrain.ts`); that is the large engine that hears and writes. **The whole formula is built for the brain's settling mesh, off by default**: `NEUROCLAW_CONNECTION_FORMULA=on` (`ConnectionFormula` in `onebrain.ts`, `connection-ops.md`). The bias is outside: `input * weight + bias` (owner, 2026-12-31). Nothing in the app teaches the formula's numbers yet. Other math on connections is built, off by default: `NEUROCLAW_CONNECTION_OPS=on` (`connection-ops.md`). |
 | Mixture of experts | Experts for coding, pictures, language, robots, math. The AI chooses which ones wake up. | Net-skill routing (wiki/MoE.md). |
 | Extensions | The AI makes extensions that keep knowledge, logic, skills, steps and memories for good. | `extension-builder/` and `extension_system/`. Commands: wiki/Builder.md. |
 | Plugins | Input and output only: camera, microphone, files, browser, notifications. The intelligence stays inside the AI. | `plugins/`, `PLUGIN_HOST.md`. |
@@ -87,8 +87,6 @@ Not decided or not confirmed. **Do not fill these in by guessing, and do not bui
 3. **What imagination should do**, and when it should run.
 4. **What "in reverse" means for a context that is too big:** running the network backwards, or having it write back out what
    it holds.
-5. **Where the bias goes in the connection formula.** As the owner typed it, with brackets not closed:
-   `Input *(whait +(input*whate) +(bias+(input * whayte)`. The bias may sit inside or outside the multiplication by the input.
 
 ## Core Architecture
 

@@ -25,6 +25,31 @@ On a connection, `x` is the source neuron's activation and `w` the connection's 
 
 The full list is `EDGE_OPS` and `COMBINE_OPS` in `connection-ops/edge-ops.ts`. Where every item on the owner's lists lives, and how exact it is, is `CATALOG` in `connection-ops/catalog.ts`.
 
+## The connection formula: weights and biases that other neurons move
+
+The owner's formula, with the bias outside the brackets (his choice, 2026-12-31). For the connection from A into B:
+
+```
+A * (weight + C * n1 + ...) + (bias + D * n2 + ...)       n1, n2, ... can be moved by other neurons the same way, without end
+```
+
+```ts
+mesh.setConnectionFormula(toId, fromId, {
+  weightBy: [{ from: c, times: 0.3, by: [{ from: d, times: -0.8 }] }],   // weight + C * (0.3 + D * -0.8)
+  bias: 0.2, biasBy: [{ from: d, times: 0.6 }],                          // 0.2 + D * 0.6
+});
+mesh.getConnectionFormula(toId, fromId); mesh.setConnectionFormula(toId, fromId, null);   // null: plain again
+const saved = mesh.exportConnectionFormulas(); other.importConnectionFormulas(saved);
+```
+
+**Off by default**: `NEUROCLAW_CONNECTION_FORMULA=on`, or `connectionFormula: true` for one mesh. The weight itself stays the
+connection's ordinary weight, shared both ways; a formula belongs to one direction. A neuron can only move a connection into
+a neuron it is connected to, so with hubs it still goes through them. It works together with connection operations (the
+operation gets the moved weight, and the bias is added after it) and with pulsed neurons. It uses the slower loop.
+
+**Nothing in the app teaches these numbers yet**, so switching it on changes nothing until formulas are set. It is in
+`NeuronMesh` only, not in the large engine that hears and writes. Measured: `benchmarks/README.md`, "The connection formula".
+
 ## Safety
 
 Every connection's output goes through `fin()`: NaN becomes 0 and anything past ±10¹² is held at ±10¹². Fast-growing functions (factorials, tetration and higher hyperoperations, Ackermann, Sudan, Conway chains, BEAF, the fast-growing hierarchy) stop once they pass that bound instead of trying to reach the real value. An op that throws gives 0. `test/core/connection-ops.test.ts` runs every op over extreme inputs (±Infinity, NaN, ±1e300) and checks the mesh stays finite with explosive ops on every edge.

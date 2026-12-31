@@ -1183,6 +1183,50 @@ export interface MeshConfig {
    * Connection operations are not applied to pulses.
    */
   pulsed?: boolean | Partial<PulseConfig>;
+  /**
+   * The owner's connection formula: input * weight + bias, where every
+   * connection has a bias of its own and other neurons move both numbers (see
+   * ConnectionFormula). Off when left out; NEUROCLAW_CONNECTION_FORMULA=on
+   * turns it on for the brain's mesh. With it off, formulas can still be set
+   * and saved, but propagate() ignores them.
+   */
+  connectionFormula?: boolean;
+}
+
+/**
+ * A neuron that moves a number: it adds (its state now * times). `times` can be
+ * moved by other neurons in the same way through `by`, as deep as you like.
+ */
+export interface Mover { from: number; times: number; by?: Mover[] }
+
+/**
+ * What one connection adds to its plain weight (owner, bias outside the
+ * brackets decided 2026-12-31):
+ *
+ *   input * (weight + movers in weightBy) + (bias + movers in biasBy)
+ *
+ * The weight itself stays where it was, in the neuron's connections. Weights
+ * are shared both ways; a formula belongs to one direction. A mover must be
+ * connected to the receiving neuron, so with hubs it still goes through them.
+ */
+export interface ConnectionFormula { weightBy?: Mover[]; bias?: number; biasBy?: Mover[] }
+
+/** Movers with the neurons' places in the cache instead of their ids. */
+interface PlacedMover { at: number; times: number; by: PlacedMover[] | null }
+interface PlacedFormula { weightBy: PlacedMover[] | null; bias: number; biasBy: PlacedMover[] | null }
+const FORMULA_LIMIT = 1e12;
+
+/** `base` plus what the movers add to it, given every neuron's state now. */
+function moved(base: number, movers: PlacedMover[] | null, states: Float32Array): number {
+  if (movers) for (const m of movers) base += states[m.at] * (m.by ? moved(m.times, m.by, states) : m.times);
+  // Nested movers multiply states with states, so an unbounded mesh could run away.
+  return base !== base ? 0 : base > FORMULA_LIMIT ? FORMULA_LIMIT : base < -FORMULA_LIMIT ? -FORMULA_LIMIT : base;
+}
+
+/** NEUROCLAW_CONNECTION_FORMULA=on: the brain's settling mesh uses ConnectionFormula. Off by default. */
+export function connectionFormulaFromEnv(env?: Record<string, string | undefined>): boolean {
+  const e = env ?? ((globalThis as any).process?.env as Record<string, string | undefined> | undefined) ?? {};
+  return /^(1|on|true|yes)$/i.test((e.NEUROCLAW_CONNECTION_FORMULA ?? '').trim());
 }
 
 export interface PulseConfig { threshold: number; maxHold: number }
@@ -1337,6 +1381,11 @@ export class NeuronMesh {
   private rowCombine: (CompiledCombine | null)[] = [];
   private opsPresent: boolean = false;
   private opsTemporal: boolean = false;
+  /** Connection formulas, [to][from] like edgeOps, and their copies in the order of flatWeights. */
+  private formulas: Map<number, Map<number, ConnectionFormula>> = new Map();
+  private formulaOn: boolean = false;
+  private flatFormulas: (PlacedFormula | undefined)[] = [];
+  private formulasPresent: boolean = false;
   /** Ring buffer of each neuron's last OP_HISTORY activations, for temporal ops. */
   private opHist: Float64Array = new Float64Array(0);
   private opHistHead: number = 0;
@@ -1384,6 +1433,7 @@ export class NeuronMesh {
       if (!(this.pulse.threshold > 0) || !(this.pulse.maxHold >= 1)) throw new Error('pulsed neurons need a threshold above 0 and a maxHold of at least 1');
     }
     this.connectionOpsOn = config.connectionOps ?? connectionOpsFlagFromEnv();
+    this.formulaOn = config.connectionFormula ?? false;
     this.nodes = new Map();
     const tempIds: number[] = [];
     for (let i = 0; i < this.config.initialNodeCount; i++) {
@@ -1445,6 +1495,7 @@ export class NeuronMesh {
       takes[i] = 1 - (vale?.get(id) ?? 0);
       frozen[i] = activeGroups && g !== undefined && !activeGroups.has(g) ? 1 : 0;
     }
+    const formulas = this.formulaOn && this.formulasPresent ? this.flatFormulas : null;
     let iteration = 0, converged = false, residual = 0;
     while (iteration < maxIters) {
       residual = 0;
@@ -1454,7 +1505,10 @@ export class NeuronMesh {
         if (frozen[i]) out = curr[i];
         else {
           let sum = this.biases[i];
-          for (let k = this.rowStarts[i]; k < this.rowStarts[i + 1]; k++) sum += curr[this.flatIndices[k]] * this.flatWeights[k];
+          for (let k = this.rowStarts[i]; k < this.rowStarts[i + 1]; k++) {
+            const x = curr[this.flatIndices[k]], f = formulas?.[k];
+            sum += f ? x * moved(this.flatWeights[k], f.weightBy, curr) + moved(f.bias, f.biasBy, curr) : x * this.flatWeights[k];
+          }
           held[i] += activate(sum) * takes[i];
           if (Math.abs(held[i]) >= threshold) { out = held[i]; held[i] = 0; steps[i] = 0; }
           else if (held[i] !== 0 && ++steps[i] > maxHold) { held[i] = 0; steps[i] = 0; }
@@ -1594,6 +1648,7 @@ export class NeuronMesh {
       this.denseWeights = new Float32Array(0);
     }
     this.rebuildOpsCache();
+    this.rebuildFormulaCache();
     this.cacheValid = true;
   }
 
@@ -1620,6 +1675,82 @@ export class NeuronMesh {
     this.opsPresent = present;
     this.opsTemporal = temporal;
     if (this.opHist.length !== N * OP_HISTORY) { this.opHist = new Float64Array(N * OP_HISTORY); this.opHistHead = 0; this.opHistFilled = 0; }
+  }
+
+  /** Puts the formulas in the order of flatWeights. */
+  private rebuildFormulaCache(): void {
+    this.formulasPresent = false;
+    this.flatFormulas = [];
+    if (this.formulas.size === 0) return;
+    const place = (movers?: Mover[]): PlacedMover[] | null =>
+      movers?.length ? movers.map((m) => ({ at: this.idToIndex.get(m.from)!, times: m.times, by: place(m.by) })) : null;
+    this.flatFormulas = new Array(this.flatWeights.length).fill(undefined);
+    for (const [to, m] of this.formulas) {
+      const i = this.idToIndex.get(to)!;
+      for (let k = this.rowStarts[i]; k < this.rowStarts[i + 1]; k++) {
+        const f = m.get(this.cachedNodes[this.flatIndices[k]].id);
+        if (!f) continue;
+        this.flatFormulas[k] = { weightBy: place(f.weightBy), bias: f.bias ?? 0, biasBy: place(f.biasBy) };
+        this.formulasPresent = true;
+      }
+    }
+  }
+
+  // ---- connection formula: public API ----------------------------------------
+
+  /** Whether propagate() applies connection formulas. */
+  connectionFormulaEnabled(): boolean { return this.formulaOn; }
+
+  /**
+   * Gives the connection from `fromId` into `toId` its bias and movers; null
+   * makes it plain again. Throws on a connection that does not exist, a mover
+   * not connected to `toId`, a number that is not finite, or movers in a circle.
+   */
+  setConnectionFormula(toId: number, fromId: number, formula: ConnectionFormula | null): void {
+    const to = this.nodes.get(toId);
+    if (!to || !to.connections.has(fromId)) throw new RangeError(`no connection ${fromId} -> ${toId}`);
+    if (formula === null) this.formulas.get(toId)?.delete(fromId);
+    else {
+      const number = (x: number) => { if (!Number.isFinite(x)) throw new RangeError(`not a finite number: ${x}`); return x; };
+      const copy = (movers: Mover[] | undefined, above: Mover[]): Mover[] | undefined => movers?.length ? movers.map((m) => {
+        if (above.includes(m)) throw new RangeError('movers go in a circle');
+        if (!to.connections.has(m.from)) throw new RangeError(`mover ${m.from} is not connected to ${toId}`);
+        const by = copy(m.by, [...above, m]);
+        return { from: m.from, times: number(m.times), ...(by && { by }) };
+      }) : undefined;
+      const weightBy = copy(formula.weightBy, []), biasBy = copy(formula.biasBy, []);
+      let m = this.formulas.get(toId);
+      if (!m) { m = new Map(); this.formulas.set(toId, m); }
+      m.set(fromId, { ...(weightBy && { weightBy }), bias: number(formula.bias ?? 0), ...(biasBy && { biasBy }) });
+    }
+    this.cacheValid = false;
+  }
+  /** The connection's formula (a copy), or null when it is plain. */
+  getConnectionFormula(toId: number, fromId: number): ConnectionFormula | null {
+    const f = this.formulas.get(toId)?.get(fromId);
+    return f ? structuredClone(f) : null;
+  }
+
+  /** Every formula, for saving: [to, from, formula]. */
+  exportConnectionFormulas(): [number, number, ConnectionFormula][] {
+    return [...this.formulas].flatMap(([to, m]) => [...m].map(([from, f]): [number, number, ConnectionFormula] => [to, from, structuredClone(f)]));
+  }
+  /** Restores saved formulas. Connections that are gone are skipped, and so are movers that are gone. */
+  importConnectionFormulas(data: [number, number, ConnectionFormula][]): void {
+    for (const [to, from, f] of data) {
+      const links = this.nodes.get(to)?.connections;
+      if (links?.has(from)) this.setConnectionFormula(to, from, NeuronMesh.filterFormula(f, (id) => links.has(id)));
+    }
+  }
+
+  /** The formula without the movers whose neuron fails `keep`, and without what moved those. */
+  private static filterFormula(f: ConnectionFormula, keep: (id: number) => boolean): ConnectionFormula {
+    const only = (movers?: Mover[]): Mover[] | undefined => {
+      const left = movers?.filter((m) => keep(m.from)).map((m) => { const by = only(m.by); return { from: m.from, times: m.times, ...(by && { by }) }; });
+      return left?.length ? left : undefined;
+    };
+    const weightBy = only(f.weightBy), biasBy = only(f.biasBy);
+    return { ...(weightBy && { weightBy }), bias: f.bias, ...(biasBy && { biasBy }) };
   }
 
   // ---- connection operations: public API -------------------------------------
@@ -1691,8 +1822,8 @@ export class NeuronMesh {
   }
 
   /**
-   * The settle loop used when connection ops are on and any are set. Same
-   * shape as the general path below (gates, vale), but each edge goes through
+   * The settle loop used when connection ops or connection formulas are on and
+   * any are set. Same shape as the general path below (gates, vale), but each edge goes through
    * its compiled op and each neuron through its combine rule. Not unrolled or
    * parallel: it is the slow, flexible path.
    */
@@ -1700,6 +1831,8 @@ export class NeuronMesh {
     activeGroups: Set<string> | undefined, vale: Map<number, number> | undefined, recordHistory: boolean) {
     const nodes = this.cachedNodes, N = nodes.length;
     const { flatWeights, flatIndices, rowStarts, biases, flatOps, rowCombine } = this;
+    const opsOn = this.connectionOpsOn && this.opsPresent;
+    const formulas = this.formulaOn && this.formulasPresent ? this.flatFormulas : null;
     const gates = new Uint8Array(N), vs = new Float32Array(N), hasV = new Uint8Array(N);
     if (activeGroups || vale) for (let i = 0; i < N; i++) {
       const g = this.nodeGroups.get(nodes[i].id);
@@ -1723,13 +1856,15 @@ export class NeuronMesh {
         let nextVal: number;
         if (gates[i]) nextVal = curr[i];
         else {
-          const comb = rowCombine[i];
+          const comb = opsOn ? rowCombine[i] : null;
           let sum = 0; scratch.length = 0;
           for (let k = rowStarts[i], end = rowStarts[i + 1]; k < end; k++) {
-            const j = flatIndices[k], op = flatOps[k];
+            const j = flatIndices[k], op = opsOn ? flatOps[k] : null, f = formulas?.[k];
+            const w = f ? moved(flatWeights[k], f.weightBy, curr) : flatWeights[k];
             let c: number;
-            if (op) { src = j; c = op.fn(curr[j], flatWeights[k], past); }
-            else c = curr[j] * flatWeights[k];
+            if (op) { src = j; c = op.fn(curr[j], w, past); }
+            else c = curr[j] * w;
+            if (f) c += moved(f.bias, f.biasBy, curr);
             if (comb) scratch.push(c); else sum += c;
           }
           let total = biases[i] + (comb ? comb.fn(scratch) : sum);
@@ -1743,7 +1878,7 @@ export class NeuronMesh {
         const diff = nextVal - curr[i];
         residual += diff < 0 ? -diff : diff;
       }
-      if (this.opsTemporal) {
+      if (opsOn && this.opsTemporal) {
         for (let i = 0; i < N; i++) hist[i * H + this.opHistHead] = curr[i];
         this.opHistHead = (this.opHistHead + 1) % H;
         if (this.opHistFilled < H) this.opHistFilled++;
@@ -1920,8 +2055,8 @@ export class NeuronMesh {
       const r = this.settlePulsed(curr, next, maxIters, activate, activeGroups, vale, recordHistory);
       curr = r.curr; next = r.next; iteration = r.iteration; converged = r.converged; residual = r.residual;
     } else
-    // Connection operations (off by default): the flexible, slower settle loop.
-    if (this.connectionOpsOn && this.opsPresent) {
+    // Connection operations and formulas (off by default): the flexible, slower settle loop.
+    if ((this.connectionOpsOn && this.opsPresent) || (this.formulaOn && this.formulasPresent)) {
       const r = this.settleWithOps(curr, next, maxIters, activate, activeGroups, vale, recordHistory);
       curr = r.curr; next = r.next; iteration = r.iteration; converged = r.converged; residual = r.residual;
     } else
@@ -2273,6 +2408,12 @@ export class NeuronMesh {
     this.edgeOps.delete(id);
     for (const m of this.edgeOps.values()) m.delete(id);
     this.nodeCombine.delete(id);
+    this.formulas.delete(id);
+    for (const [to, m] of this.formulas) {
+      m.delete(id);
+      for (const [from, f] of m) m.set(from, NeuronMesh.filterFormula(f, (other) => other !== id));
+      if (m.size === 0) this.formulas.delete(to);
+    }
     this.leaveHubs(id);
     this.holding.delete(id);
     this.cacheValid = false;
@@ -2360,6 +2501,10 @@ export class NeuronMesh {
         const newNeighborId = idMap.get(oldNeighborId);
         if (newNeighborId !== undefined) newNode.connections.set(newNeighborId, weight);
       }
+    }
+    const renamed = (movers?: Mover[]): Mover[] | undefined => movers?.map((m) => ({ ...m, from: idMap.get(m.from)!, by: renamed(m.by) }));
+    for (const [to, from, f] of other.exportConnectionFormulas()) {
+      this.setConnectionFormula(idMap.get(to)!, idMap.get(from)!, { weightBy: renamed(f.weightBy), bias: f.bias, biasBy: renamed(f.biasBy) });
     }
 
     // With hubs, the two meshes meet through them: the absorbed hubs (or, from
