@@ -1,107 +1,19 @@
 {
   "skill": "Conversation Learning",
-  "neuronCount": 25,
+  "neuronCount": 3,
   "neurons": [
     {
       "name": "respond_0",
-      "id": 147
+      "id": 89
     },
     {
       "name": "respond_1",
-      "id": 148
+      "id": 90
     },
     {
       "name": "anticipate_2",
-      "id": 149
-    },
-    {
-      "name": "respond_3",
-      "id": 150
-    },
-    {
-      "name": "anticipate_4",
-      "id": 151
-    },
-    {
-      "name": "respond_5",
-      "id": 152
-    },
-    {
-      "name": "anticipate_6",
-      "id": 153
-    },
-    {
-      "name": "respond_7",
-      "id": 154
-    },
-    {
-      "name": "anticipate_8",
-      "id": 155
-    },
-    {
-      "name": "respond_9",
-      "id": 156
-    },
-    {
-      "name": "anticipate_10",
-      "id": 157
-    },
-    {
-      "name": "respond_11",
-      "id": 158
-    },
-    {
-      "name": "anticipate_12",
-      "id": 159
-    },
-    {
-      "name": "respond_13",
-      "id": 160
-    },
-    {
-      "name": "anticipate_14",
-      "id": 161
-    },
-    {
-      "name": "respond_15",
-      "id": 162
-    },
-    {
-      "name": "anticipate_16",
-      "id": 163
-    },
-    {
-      "name": "respond_17",
-      "id": 164
-    },
-    {
-      "name": "anticipate_18",
-      "id": 165
-    },
-    {
-      "name": "respond_19",
-      "id": 166
-    },
-    {
-      "name": "anticipate_20",
-      "id": 167
-    },
-    {
-      "name": "respond_21",
-      "id": 168
-    },
-    {
-      "name": "anticipate_22",
-      "id": 169
-    },
-    {
-      "name": "respond_23",
-      "id": 170
-    },
-    {
-      "name": "anticipate_24",
-      "id": 171
+      "id": 91
     }
   ],
-  "publishedAt": "2026-12-31T23:04:49.149Z"
+  "publishedAt": "2026-12-31T23:14:14.497Z"
 }
