@@ -12,7 +12,7 @@ anywhere. Kimi's code and any Kimi already on the computer stay where they are.
 - **Jobs in a text file do work** without Kimi: `COMMAND_LOOPS.md`.
 - Everything that runs on Kimi waits until Kimi is chosen: the agent tools, thinking, memory notes in replies, several agents
   in one chat, research, sight.
-- `install.sh` and `bun run setup` no longer download Kimi by themselves.
+- `install.sh` and `node --run setup` no longer download Kimi by themselves.
 
 ## Kimi's place
 
@@ -23,7 +23,7 @@ skills around it (`AI_SKILLS.md`). When it is chosen, the mesh has neurons for i
 | Model | State |
 | --- | --- |
 | **Kimi K3.1 Pro** | The one the owner wants. Its weights are in this repository's releases, in parts under 2 GB (`ai-kimi-k3.1-pro-mx4`, `-2`, `-3`). **It cannot answer yet:** its own kinds of layer are not written (`KIMI_RUNS` is `false` in `open-brain.ts`). It takes about 1.2 to 2 TB of disk. |
-| **Kimi Linear 48B** | Runs. `bun scripts/open-model.mjs get` picks it when about 42 GB of disk is free. |
+| **Kimi Linear 48B** | Runs. `node scripts/open-model.mjs get` picks it when about 42 GB of disk is free. |
 | **Moonlight 16B** | Runs. The small fallback, about 14 GB, shrunk further while it downloads when the disk is short. |
 
 With Kimi chosen it reads and writes Bun command code. It still has its own word table inside, so "no tokenizer" is true only

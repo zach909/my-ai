@@ -52,11 +52,11 @@ bars. The AI does not run on the phone, so the computer has to be on and on the 
 1. On the computer, close the NeuroClaw app (so the AI is not loaded twice), then in the project folder run:
 
    ```
-   bun run phone
+   node --run phone
    ```
 
    When it is ready it prints one or more addresses, such as `http://my-pc.local:7861`, and the first time a setup code.
-   Add `--quiet` to keep it running after the terminal is closed (`bun run phone --stop` stops it; the addresses and the
+   Add `--quiet` to keep it running after the terminal is closed (`node --run phone -- --stop` stops it; the addresses and the
    code are then in `~/.neuroclaw/logs/phone.log`).
 2. On the iPhone, on the same Wi-Fi, open the first address in **Safari**. If it does not open, try the next one.
 3. The first time, type the setup code and choose a password. After that, log in with the password.
@@ -74,7 +74,7 @@ number. If you installed a numbered address and it stops opening, delete the ico
   which a home address does not have.
 - **Microphone and camera in the page.** Safari gives them only to https pages. The microphone key on the iPhone's own
   keyboard works in the message box.
-- **Forgot the password.** On the computer, delete `~/.neuroclaw/remote-access.json` and run `bun run phone` again: it
+- **Forgot the password.** On the computer, delete `~/.neuroclaw/remote-access.json` and run `node --run phone` again: it
   prints a new setup code.
 - **After the server restarts** you log in again: logins are kept in memory only.
 - If a firewall runs on the computer, it has to let port 7861 in from the home network.

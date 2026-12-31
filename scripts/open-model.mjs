@@ -1,79 +1,79 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
- * The open model from the command line. Runs on Bun straight from the
- * TypeScript sources, or on Node from the built dist/ copy.
+ * The open model from the command line. Runs on Node from the built
+ * dist/ copy (node scripts/build-backend.mjs).
  *
- *   bun scripts/open-model.mjs status
- *   bun scripts/open-model.mjs fetch [qwen3-0.6b|qwen3-1.7b]   download + convert to text weights
- *   bun scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
- *   bun scripts/open-model.mjs chat "your message"            one reply, with timings
- *   bun scripts/open-model.mjs bench                          speed and a sanity score
- *   bun scripts/open-model.mjs chat "message" [--limit 30s] [--instant]   one reply that must come within a time limit
- *   bun scripts/open-model.mjs pace [--settings none,60s,20s,instant] [--max 60]
+ *   node scripts/open-model.mjs status
+ *   node scripts/open-model.mjs fetch [qwen3-0.6b|qwen3-1.7b]   download + convert to text weights
+ *   node scripts/open-model.mjs convert <file.gguf> <id>       convert a model file you already have
+ *   node scripts/open-model.mjs chat "your message"            one reply, with timings
+ *   node scripts/open-model.mjs bench                          speed and a sanity score
+ *   node scripts/open-model.mjs chat "message" [--limit 30s] [--instant]   one reply that must come within a time limit
+ *   node scripts/open-model.mjs pace [--settings none,60s,20s,instant] [--max 60]
  *        The time limit (pace.ts): the same questions under each limit, with the time to the first word, words per
  *        second, islands a piece, whether it kept to the limit, and whether the answer still holds.
- *   bun scripts/open-model.mjs get [--model kimi-linear-48b|moonlight-16b] [--convert] [--experts q4|q2]
+ *   node scripts/open-model.mjs get [--model kimi-linear-48b|moonlight-16b] [--convert] [--experts q4|q2]
  *        Get the AI: the best Kimi the disk holds, from this repo's GitHub
  *        releases (text weights in parts under 2 GB, 4-bit islands): Kimi
  *        Linear 48B-A3B (about 42 GB), else Moonlight 16B-A3B (about 14 GB,
  *        shrunk to 2-bit from Moonshot's own files when even that is short).
  *        Both by Moonshot AI, MIT. Stop any time; run again to carry on.
  *        Once got, it is the app's AI.
- *   bun scripts/open-model.mjs share <skill name> [--file]
+ *   node scripts/open-model.mjs share <skill name> [--file]
  *        Share what the AI learned: one net skill (numbers only, no chat text)
  *        as a pull request to this repo, with your own token (GITHUB_TOKEN or
  *        NEUROCLAW_GITHUB_TOKEN; from your fork if the repo is not yours).
  *        --file only writes it under shared-skills/ here.
- *   bun scripts/open-model.mjs receive                        install skills others shared (each checked here first)
- *   bun scripts/open-model.mjs pack <model folder> <out folder>   pack text weights into release parts
- *   bun scripts/open-model.mjs score [text]                   score text with the chosen model (lower is better)
- *   bun scripts/open-model.mjs kimi [folder] [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
+ *   node scripts/open-model.mjs receive                        install skills others shared (each checked here first)
+ *   node scripts/open-model.mjs pack <model folder> <out folder>   pack text weights into release parts
+ *   node scripts/open-model.mjs score [text]                   score text with the chosen model (lower is better)
+ *   node scripts/open-model.mjs kimi [folder] [--experts mx4|q2] [--layers 0,1] [--source url-or-folder]
  *        Kimi K3.1 Pro, read by byte range while it downloads and written as
  *        text islands (default folder: where the app looks for it). The
  *        format is picked from the free disk unless given (about 2.0 TB at
  *        mx4, 1.2 TB at q2). Once finished, Kimi is the app's AI.
  *        Stop it any time; run it again and it carries on.
- *   bun scripts/open-model.mjs net [--rebuild]
+ *   node scripts/open-model.mjs net [--rebuild]
  *        The network Kimi talks through: groups of neurons and the connections
  *        between them, in <model>/net/net.txt (written on first load). The AI
  *        runs from that file for every piece; edit it to change how it talks.
  *        --rebuild writes the built one back. NEUROCLAW_KIMI_NET=off runs the old fixed program.
- *   bun scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
- *   bun scripts/open-model.mjs skills                         list net skills
- *   bun scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
+ *   node scripts/open-model.mjs skill <name> "note" "note" ...   the model makes a net skill from notes
+ *   node scripts/open-model.mjs skills                         list net skills
+ *   node scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
  *        The memory skill (memory-skill.ts) is on by default; NEUROCLAW_MEMORY_SKILL=off disables it.
- *   bun scripts/open-model.mjs thinking-skill [--cache file.jsonl]
+ *   node scripts/open-model.mjs thinking-skill [--cache file.jsonl]
  *        Teach the thinking skill (thinking-skill.ts) when to think first; automatic selection is on by default, NEUROCLAW_KIMI_THINK=off disables it.
- *   bun scripts/open-model.mjs translator-skills [in|out] [--cache file.json]
+ *   node scripts/open-model.mjs translator-skills [in|out] [--cache file.json]
  *        Teach the input and output translators (translator-skills.ts); each is installed only if it helps.
- *   bun scripts/open-model.mjs ai-skills [<name> on|off]      every AI in the repo as a net skill: list them, switch one
- *   bun scripts/open-model.mjs ai-connect <name>              teach the model to use one's answers (kept only if it helps)
- *   bun scripts/open-model.mjs eyes [--source url-or-folder]
+ *   node scripts/open-model.mjs ai-skills [<name> on|off]      every AI in the repo as a net skill: list them, switch one
+ *   node scripts/open-model.mjs ai-connect <name>              teach the model to use one's answers (kept only if it helps)
+ *   node scripts/open-model.mjs eyes [--source url-or-folder]
  *        Fetch the AI's eyes: the picture part of Kimi K3.1 Pro (about 900 MB read, 700 MB kept). NEUROCLAW_SIGHT=on
  *        then lets the chat look at attached pictures.
- *   bun scripts/open-model.mjs see <picture> ...              what the eyes see in a JPEG, PNG or BMP, as words
- *   bun scripts/open-model.mjs sight-learn <pictures folder> <captions.json> [--out file]
+ *   node scripts/open-model.mjs see <picture> ...              what the eyes see in a JPEG, PNG or BMP, as words
+ *   node scripts/open-model.mjs sight-learn <pictures folder> <captions.json> [--out file]
  *        Teach the net that finds words for what the eyes see. The captions are in COCO's form: images [{ id, file_name }]
  *        and annotations [{ image_id, caption }]. Stop any time; what was looked at is kept beside the eyes.
- *   bun scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
- *   bun scripts/open-model.mjs research-skill [train.tsv held.tsv]   teach the research skill (when to look things up)
+ *   node scripts/open-model.mjs train-island <index> <train.txt> <heldout.txt>   train one island of the last layer
+ *   node scripts/open-model.mjs research-skill [train.tsv held.tsv]   teach the research skill (when to look things up)
  *        on Kimi's own states; each line "look<TAB>question" or "answer<TAB>question". Writes
  *        net-skills/research/research.txt with the held-out score and the words-only baseline.
  *        NEUROCLAW_RESEARCH_SKILL=on lets it run in the chat (off by default).
- *   bun scripts/open-model.mjs feature-skills [--cache file.json]
+ *   node scripts/open-model.mjs feature-skills [--cache file.json]
  *        Teach NeuroClaw's features (extension builder, passwords, context
  *        cleaner, KOS, files, web ...) as net skills on the model's own state,
  *        plus every tool the AI made, and score them on held-out requests
  *        against a plain byte-pattern baseline. NEUROCLAW_FEATURE_SKILLS=on uses them.
  *
- *   bun scripts/open-model.mjs loop-neurons [--moments 900] [--cache states.bin] [--jobs 28]
+ *   node scripts/open-model.mjs loop-neurons [--moments 900] [--cache states.bin] [--jobs 28]
  *        Teach the command neurons of the command loops (loop-neurons.ts) on jobs made by code, and score them on jobs
  *        with other wordings. --jobs also lets that many held-out jobs run from start to end, with the neurons and with
  *        Kimi writing every command itself. NEUROCLAW_COMMAND_LOOPS=on uses them.
- *   bun scripts/open-model.mjs loops <file> "job" ["job" ...]
+ *   node scripts/open-model.mjs loops <file> "job" ["job" ...]
  *        Several loops in one text file at once, a seed (run1, run2 ...) and a job each.
  *
- *   bun scripts/open-model.mjs hardware
+ *   node scripts/open-model.mjs hardware
  *        This computer's CPU, GPUs, NPUs and TPUs, and the hardware switches. --hardware=cpu=6,gpu=off,ram=4096,native=off on any
  *        command here sets them for that run (`models && skills/core/hardware-flags.ts`).
  *
@@ -90,13 +90,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 takeHardwareFlag();
 // The thinking icon for this command, on the terminal's last line while it works (think-icon.mjs).
 await startThinking(process.argv[2] || 'status');
-const isBun = typeof globalThis.Bun !== 'undefined';
-const src = path.join(ROOT, 'models && skills', 'core', 'open-model');
-const dist = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
-const base = isBun ? src : dist;
-const ext = isBun ? '.ts' : '.js';
+const base = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const ext = '.js';
 if (!existsSync(path.join(base, `open-brain${ext}`))) {
-  console.error(isBun ? `missing ${base}` : 'Build first (node scripts/build-backend.mjs), or run this with bun.');
+  console.error('Build first: node scripts/build-backend.mjs');
   process.exit(1);
 }
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
@@ -279,7 +276,7 @@ if (cmd === 'status') {
   // Write the zip translator's neurons out as Bun code you can open (one line per neuron).
   const choice = chosenModel();
   const zt = await load('zip-translator');
-  if (!choice || !zt.hasTranslators(choice.dir)) { console.error('no zip translator here yet (bun scripts/zip-kimi.mjs gets it)'); process.exit(1); }
+  if (!choice || !zt.hasTranslators(choice.dir)) { console.error('no zip translator here yet (node scripts/zip-kimi.mjs gets it)'); process.exit(1); }
   for (const f of zt.writeNeuronCode(choice.dir)) console.log(`wrote ${f}`);
   process.exit(0);
 } else if (cmd === 'meanings') {
@@ -486,7 +483,7 @@ if (cmd === 'status') {
 } else if (cmd === 'loop-neurons' || cmd === 'loops') {
   const choice = chosenModel();
   const { isModelFolder } = await load('text-weights');
-  if (!choice || isModelFolder(choice.dir)) { console.error('command loops need Kimi (get it with: bun scripts/open-model.mjs get)'); process.exit(1); }
+  if (!choice || isModelFolder(choice.dir)) { console.error('command loops need Kimi (get it with: node scripts/open-model.mjs get)'); process.exit(1); }
   const N = await load('loop-neurons'), L = await load('../command-loop');
   const kimi = new (await load('kimi-model')).KimiLinearModel(choice.dir, {});
   if (cmd === 'loops') {
@@ -544,7 +541,7 @@ if (cmd === 'status') {
 } else if (cmd === 'net') {
   const choice = chosenModel();
   const { isModelFolder, matrixShape } = await load('text-weights');
-  if (!choice || isModelFolder(choice.dir)) { console.error('the network is for Kimi (get it with: bun scripts/open-model.mjs get)'); process.exit(1); }
+  if (!choice || isModelFolder(choice.dir)) { console.error('the network is for Kimi (get it with: node scripts/open-model.mjs get)'); process.exit(1); }
   const { readKimiLinearConfig } = await load('kimi-model');
   const { loadKimiNet, kimiNetOn } = await load('kimi-net');
   const c = readKimiLinearConfig(choice.dir);
@@ -585,7 +582,7 @@ if (cmd === 'status') {
 } else if (cmd === 'see') {
   const S = await load('sight');
   if (!args.length) { console.error('usage: see <picture> ...'); process.exit(2); }
-  if (!(await load('sight-convert')).eyesReady(S.eyesDir())) { console.error('no eyes here yet: bun scripts/open-model.mjs eyes'); process.exit(1); }
+  if (!(await load('sight-convert')).eyesReady(S.eyesDir())) { console.error('no eyes here yet: node scripts/open-model.mjs eyes'); process.exit(1); }
   for (const file of args) {
     const t0 = Date.now(), words = await S.seePicture(path.resolve(file));
     console.log(`${file} (${((Date.now() - t0) / 1000).toFixed(1)} s): ${words.map((w) => `${w.word} ${w.score.toFixed(2)}`).join(', ') || 'no words'}`);

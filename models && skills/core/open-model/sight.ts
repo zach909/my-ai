@@ -4,7 +4,7 @@
  *
  *   picture -> the eyes (sight-eyes.ts) -> the net that finds words for what they see (sight-words.ts) -> the message
  *
- * Off by default. NEUROCLAW_SIGHT=on uses it, once the eyes are on the disk (`bun scripts/open-model.mjs eyes`, about
+ * Off by default. NEUROCLAW_SIGHT=on uses it, once the eyes are on the disk (`node scripts/open-model.mjs eyes`, about
  * 900 MB to read, 700 MB kept). "sight" in the list of net skills switches it too. The eyes run in a thread of their own
  * and leave memory (about 500 MB) again after two quiet minutes.
  */

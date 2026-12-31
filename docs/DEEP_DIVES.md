@@ -114,13 +114,13 @@ await mesh.prepareParallel();                  // attaches the shared buffers on
 mesh.propagate(inputs);                        // now runs across multiple cores
 ```
 
-Node-only (Bun works too): `mesh-worker-pool.ts` is never imported by
+Node-only: `mesh-worker-pool.ts` is never imported by
 `onebrain.ts` itself, which stays free of Node built-ins so it can still
 be bundled for the browser — see that file's own header comment. Below
 `parallelMinNodes` (default 256; `MeshConfig.parallelMinNodes`) it falls
 back to the serial loop even with a backend attached, since worker
 coordination overhead outweighs the savings on a small mesh — see
-`bun run bench:mesh-parallel` (`benchmarks/mesh_parallel_benchmark.ts`)
+`benchmarks/mesh_parallel_benchmark.ts`
 for real numbers at a size where it wins.
 
 **Python (asi_core reference mesh)** — `NeuralMesh(parallel_workers=N)`
@@ -179,7 +179,7 @@ sudo chown -R zach:zach /home/you/my-ai
 npm run build
 
 # Development
-npm run dev
+node --run dev
 
 # Test ASI Core
 python3 -m unittest discover -s asi_core -p "test_*.py" -v

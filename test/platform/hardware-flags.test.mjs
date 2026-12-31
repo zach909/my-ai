@@ -50,16 +50,13 @@ test('NEUROCLAW_HARDWARE wins over Settings, switch by switch, and cpu=auto undo
   assert.equal(readHardware({ NEUROCLAW_HARDWARE: 'cpu=auto' }, saved, 12).flags.cpu, null);
 });
 
-test('--hardware is taken off the command line in both spellings, and from npm', () => {
+test('--hardware is taken off the command line in both spellings', () => {
   for (const argv of [['node', 'x', '--hardware=cpu=2,gpu=off', '--quiet'], ['node', 'x', '--hardware', 'cpu=2,gpu=off', '--quiet']]) {
     const env = { NEUROCLAW_HARDWARE: 'cpu=9' };
     takeHardwareFlag(argv, env);
     assert.equal(env.NEUROCLAW_HARDWARE, 'cpu=2,gpu=off');
     assert.deepEqual(argv, ['node', 'x', '--quiet']);
   }
-  const npm = { npm_lifecycle_event: 'app', npm_config_hardware: 'cpu=3' };
-  takeHardwareFlag(['node', 'x'], npm);
-  assert.equal(npm.NEUROCLAW_HARDWARE, 'cpu=3');
   const none = {};
   assert.equal(takeHardwareFlag(['node', 'x'], none), null);
   assert.deepEqual(none, {});

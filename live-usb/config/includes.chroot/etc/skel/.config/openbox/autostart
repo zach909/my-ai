@@ -14,7 +14,7 @@ xset s off
 xset -dpms
 xset s noblank
 
-# `npm run dev` runs a cold `tsc` build on every boot (the build output under
+# scripts/dev.mjs builds the backend from cold on every boot (the build output under
 # /opt/neuroclaw does not persist between boots on a plain live session), which
 # can take a while on slow hardware -- see neuroclaw-dev.service's own doc
 # comment. No fixed upper bound: an old/slow machine just waits longer rather

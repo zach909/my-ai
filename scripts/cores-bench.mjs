@@ -1,8 +1,8 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * How many CPU cores the AI really uses while it writes, and how fast it writes.
  *
- *   bun scripts/cores-bench.mjs [--threads N] [--pieces N] [--ram MB] [--cache MB] [--long N] [--attention off]
+ *   node scripts/cores-bench.mjs [--threads N] [--pieces N] [--ram MB] [--cache MB] [--long N] [--attention off]
  *
  * Loads the app's chosen Kimi model (the same one `open-model.mjs chat` uses), reads a fixed question and writes a
  * reply with temperature 0, so two runs with different settings must give the same words. Reports:
@@ -25,16 +25,15 @@ const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? arg
 if (opt('ram') !== undefined) process.env.NEUROCLAW_KIMI_RAM_MB = opt('ram');
 if (opt('attention')) process.env.NEUROCLAW_ATTENTION_THREADS = opt('attention');
 
-const isBun = typeof globalThis.Bun !== 'undefined';
-const base = isBun ? path.join(ROOT, 'models && skills', 'core', 'open-model') : path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
-const ext = isBun ? '.ts' : '.js';
+const base = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const ext = '.js';
 if (!existsSync(path.join(base, `kimi-model${ext}`))) { console.error('Build first (node scripts/build-backend.mjs), or run this with bun.'); process.exit(1); }
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
 process.env.NEUROCLAW_OPEN_MODEL ??= 'kimi-best'; // Asked for by running this; in the app your own network answers unless Kimi is chosen.
 const { chosenModel } = await load('open-brain');
 const { isModelFolder } = await load('text-weights');
 const choice = chosenModel();
-if (!choice || isModelFolder(choice.dir)) { console.error('No Kimi model here: get one with `bun scripts/open-model.mjs get`.'); process.exit(1); }
+if (!choice || isModelFolder(choice.dir)) { console.error('No Kimi model here: get one with `node scripts/open-model.mjs get`.'); process.exit(1); }
 const { KimiLinearModel } = await load('kimi-model');
 
 const threads = opt('threads') ? Number(opt('threads')) : undefined;

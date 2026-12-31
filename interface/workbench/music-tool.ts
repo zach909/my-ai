@@ -6,7 +6,7 @@
  * rule answer beside it, or an unchecked guess), so the open model is never handed a wrong answer as a fact.
  *
  * Off by default: offered only with NEUROCLAW_MUSIC_SKILL=on and a trained mesh in NEUROCLAW_MUSIC_SKILL_DIR
- * (default ~/.neuroclaw/music-skill/model.json, written by `npm run train:auto -- ... --dir ~/.neuroclaw/music-skill`).
+ * (default ~/.neuroclaw/music-skill/model.json, written by `node --run train:auto -- ... --dir ~/.neuroclaw/music-skill`).
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';

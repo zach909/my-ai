@@ -215,7 +215,7 @@ export class NeuroclawRunner extends EventEmitter {
     opts?: EngineTurn,
   ): Promise<string> {
     if (!this.running) await this.start();
-    // What the person actually asked. A workbench turn (the terminal interface, `npm run app` without a window, the
+    // What the person actually asked. A workbench turn (the terminal interface, `node --run app` without a window, the
     // workbench routes) sends one composed message: the agent's rules and the project's AGENTS.md, the last few turns,
     // then the request. Intent and plugin routing must read only the request: matched against the whole message, a
     // word in AGENTS.md ("web search through ...") sent EVERY turn to the Research plugin, so "hello" got a search

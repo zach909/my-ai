@@ -456,6 +456,8 @@ export interface BitDoorway {
    * before the output loop, with its yields, ever began.
    */
   sendByte?(byte: number): void;
+  /** Feed command code a piece at a time, one piece for each step (writing-neurons.ts). A doorway without it gets bytes. */
+  sendCode?(code: string): Iterator<unknown>;
   /** Learn from everything fed since the last one. Paired with sendByte(). */
   learnFromEvent?(): void;
   /**

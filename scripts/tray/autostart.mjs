@@ -33,7 +33,7 @@ export const desktopWord = (s) => `"${String(s).replace(/%/g, '%%').replace(/(["
 
 /**
  * The entry's text. `node` and `launcher` are what is running now (the packaged runtime and its launcher, or the
- * source checkout's), so the entry starts exactly this copy of the app. A source checkout (`npm run app`) carries
+ * source checkout's), so the entry starts exactly this copy of the app. A source checkout (`node --run app`) carries
  * NEUROCLAW_APP_HOME, so the launcher runs from the checkout instead of a per-user copy.
  */
 export function autostartEntry({ node, launcher, appHome = null, workDir = null }) {

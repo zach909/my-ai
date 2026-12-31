@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build tools
-        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - name: The build tools named in package.json (typescript, vitest; nothing else)
+        run: node scripts/setup.mjs --ci
       - run: node scripts/build-backend.mjs
       - run: node scripts/check-shared-skills.mjs

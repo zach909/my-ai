@@ -69,7 +69,7 @@ export const LOAD_EXECUTABLE: AgentTool = {
 
 export const INITIALIZE_ENGINE: AgentTool = {
   name: 'initialize_engine', permission: 'runtime',
-  description: 'Initialize Engine: start the JavaScript engine (JavaScriptCore, in Bun) with its memory allocator and event loop, or stop it, or see how it is.',
+  description: 'Initialize Engine: start the JavaScript engine (V8, in Node) with its memory allocator and event loop, or stop it, or see how it is.',
   parameters: obj({ action: { type: 'string', enum: ['start', 'status', 'stop'], description: 'start when left out' } }),
   async run(a, ctx) {
     const action = str(a.action) || 'start';

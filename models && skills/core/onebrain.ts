@@ -8910,7 +8910,7 @@ export function zipLoopIdsFor(_engine: { getNeuronCount(): number }): ZipLoopNeu
 const ZIP_LOOP_PULSE = 1;
 
 /** Shared "nothing is externally driven this tick" set for receiveBits(). Safe to share because process()/settle() only ever read the driven set -- nothing on that path adds to or clears it. */
-const ZIP_LOOP_NO_DRIVEN: Set<number> = new Set<number>();
+export const ZIP_LOOP_NO_DRIVEN: Set<number> = new Set<number>();
 
 /** Below this, an output neuron counts as saying nothing rather than saying zero. */
 const SILENT_OUTPUT = 1e-6;
@@ -8919,7 +8919,7 @@ const SILENT_OUTPUT = 1e-6;
  * off a tie used to come out as 0 (`one > zero ? 1 : 0`), a guess that looked
  * exactly like an answer. It now reads as no bit, and is counted.
  */
-const ZIP_AMBIGUOUS_MARGIN = 1e-6;
+export const ZIP_AMBIGUOUS_MARGIN = 1e-6;
 /**
  * How far above the network's own mean energy an output neuron must sit to
  * count as speaking.
@@ -9005,7 +9005,7 @@ const ZIP_TOGGLE_FREQUENCY = 0.75;
 const ZIP_READ_TICKS_PER_BIT = 3;
 
 /** Shared options for every read tick: reading the network must not rewrite it. */
-const ZIP_LOOP_READ_ONLY: ProcessOptions = { learn: false };
+export const ZIP_LOOP_READ_ONLY: ProcessOptions = { learn: false };
 /**
  * Settle iterations while a bit is being streamed IN.
  *
@@ -9014,7 +9014,7 @@ const ZIP_LOOP_READ_ONLY: ProcessOptions = { learn: false };
  * producing an answer, and paying it per bit is what made a two-character
  * prompt take over eight minutes to say.
  */
-const ZIP_INPUT_STEPS = 2;
+export const ZIP_INPUT_STEPS = 2;
 
 export class ZipLoopInterface {
   /** Every output bit is clocked by sendOut, so a null byte is the network ending its message (see BitDoorway). */
@@ -9028,9 +9028,9 @@ export class ZipLoopInterface {
   /** Whether sendOut was active on the previous read tick (a bit is its rising edge). */
   private sendOutWasHigh = false;
   /** Toggle level of the previous read tick, to spot a flip. */
-  private toggleOutWasHigh = false;
+  protected toggleOutWasHigh = false;
   /** Bits fed in since the message began; its parity is the toggle level. */
-  private bitsSent = 0;
+  protected bitsSent = 0;
   /** Drive sets for each (bit, toggle level), setup and commit, built once: [bit][level]. */
   private readonly togglePlain: Set<number>[][] | null;
   private readonly toggleSent: Set<number>[][] | null;
@@ -9043,9 +9043,9 @@ export class ZipLoopInterface {
   /** The last bit fed in, so the learning pass can re-drive it. */
   private lastBit: 0 | 1 | null = null;
   /** Settle iterations the last output read needed. */
-  private lastSettleIterations = Number.MAX_SAFE_INTEGER;
+  protected lastSettleIterations = Number.MAX_SAFE_INTEGER;
   /** Reads that stopped because a bit was clocked out with both data neurons equally strong. */
-  private ambiguousCount = 0;
+  protected ambiguousCount = 0;
 
   /** Memory: every neuron except the doorway's gets this much inertia (vale), so input leaves a trace. */
   private readonly memoryValeLevel: number;
@@ -9063,7 +9063,7 @@ export class ZipLoopInterface {
    *   as a decaying trace: 0.9 fades over a few dozen bits, 0.99 over a few
    *   hundred.
    */
-  constructor(private readonly engine: HyperDimensionalEngine, private readonly ids: ZipLoopNeuronIds, options: { memory?: { vale: number } } = {}) {
+  constructor(protected readonly engine: HyperDimensionalEngine, protected readonly ids: ZipLoopNeuronIds, options: { memory?: { vale: number } } = {}) {
     // The inertia only helps if EVERY use of the doorway applies it (the next ordinary tick
     // recomputes everything and erases the trace), so besides the per-interface option there
     // is one switch for the whole process: NEUROCLAW_ZIP_MEMORY=0.97. Off by default.
@@ -9275,7 +9275,7 @@ export class ZipLoopInterface {
   }
 
   /** Lazily built idle vector, shared with nextOutputByte(). */
-  private idleVector(): number[] {
+  protected idleVector(): number[] {
     if (!this.idleScratch) this.idleScratch = new Array(this.engine.getDimensions()).fill(0);
     return this.idleScratch;
   }
@@ -9289,13 +9289,17 @@ export class ZipLoopInterface {
     this.engine.process(this.idleVector(), undefined, ZIP_LOOP_NO_DRIVEN, this.memoryVale(), ZIP_LOOP_READ_ONLY);
   }
 
+  /** The neurons things come in and go out through. The memory leaves them alone. */
+  protected doorwayNeurons(): number[] {
+    return Object.values(this.ids).filter((v): v is number => typeof v === "number");
+  }
+
   /** The inertia map for the current mesh size, or undefined when memory is off. */
-  private memoryVale(): Map<number, number> | undefined {
+  protected memoryVale(): Map<number, number> | undefined {
     if (this.memoryValeLevel <= 0) return undefined;
     const n = this.engine.getNeuronCount();
     if (this.memoryValeMap === undefined || this.memoryValeSize !== n) {
-      const doorway = new Set<number>();
-      for (const v of Object.values(this.ids)) if (typeof v === "number") doorway.add(v);
+      const doorway = new Set<number>(this.doorwayNeurons());
       const map = new Map<number, number>();
       for (let i = 0; i < n; i++) if (!doorway.has(i)) map.set(i, this.memoryValeLevel);
       this.memoryValeMap = map;
@@ -9305,7 +9309,7 @@ export class ZipLoopInterface {
   }
 
   /** Lazily built (engine dimensions are fixed at construction) and reused by every sendBit(). */
-  private pulseVector(): number[] {
+  protected pulseVector(): number[] {
     if (!this.pulseScratch) {
       this.pulseScratch = new Array(this.engine.getDimensions()).fill(ZIP_LOOP_PULSE);
     }
@@ -9316,7 +9320,7 @@ export class ZipLoopInterface {
    * The line an output neuron must clear to count as active: above the
    * network's own mean energy, not a fixed constant (see nextOutputByte()).
    */
-  private activeLine(): number {
+  protected activeLine(): number {
     const mean = this.engine.meanNeuronEnergy();
     // 1.5x the mean for a sparse mesh, but never past the halfway point between
     // the mean and the largest energy a neuron can reach, so it can always be

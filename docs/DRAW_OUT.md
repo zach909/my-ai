@@ -103,4 +103,4 @@ starts and is the likely cause, but that was not proven.
 
 Not tested: a second drawing made from a first one, other languages, and Zach's own computer.
 
-    CORONA_DATA_DIR=... bun scripts/draw-out-bench.mjs --chats 2,3,4 --out results.jsonl
+    CORONA_DATA_DIR=... node scripts/draw-out-bench.mjs --chats 2,3,4 --out results.jsonl

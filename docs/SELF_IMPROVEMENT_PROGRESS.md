@@ -252,13 +252,13 @@ console.log(`Prediction accuracy: ${(accuracy!.avgAccuracy * 100).toFixed(1)}%`)
 
 ```bash
 # Run all tests
-npm test
+node --run test
 
 # Build backend
 npm run build:backend
 
 # Type check
-npm run lint:types
+node --run lint:types
 ```
 
 ---

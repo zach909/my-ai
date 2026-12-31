@@ -16,7 +16,7 @@
  *
  * Which Kimi: the real small Kimi (Moonlight 16B-A3B) when it is already on this machine (<data folder>/open-models/
  * moonlight-16b with CONVERTED.txt, or NEUROCLAW_RSI_KIMI_MODEL=<folder>). It is never downloaded from here: the
- * harness stays local-only (get it yourself with `bun scripts/open-model.mjs get`). Without it, a TINY stub Kimi is
+ * harness stays local-only (get it yourself with `node scripts/open-model.mjs get`). Without it, a TINY stub Kimi is
  * built locally -- the same random-weight DeepSeek-V3-shaped model test/platform/small-kimi.test.mjs builds, converted
  * by this repo's own converter -- so the wiring runs end to end. The stub's words are noise: it exercises the bytes
  * in/out, the command log and the thinking view, and its proposals will almost always be unreadable (so the cycle
@@ -126,7 +126,7 @@ export function proposalPrompt({ target, entry }) {
 }
 
 /**
- * Open Kimi for the harness. `load(name)` imports a module of `models && skills/core/<name>` (TS source under Bun,
+ * Open Kimi for the harness. `load(name)` imports a module of `models && skills/core/<name>` (
  * dist/ under Node), the same way scripts/zip-kimi.mjs does, so this shares one thinking stream and one Bun command
  * log with the harness. Returns { kind, dir, propose(ctx), close() }.
  */
@@ -143,7 +143,7 @@ export async function openKimiAgent({ load, dataRoot, log = () => {} }) {
     kind = 'tiny-stub'
     dir = path.join(dataRoot, 'rsi', 'kimi-stub', 'model')
     if (!existsSync(path.join(dir, 'CONVERTED.txt')) && !existsSync(path.join(dir, 'config.json'))) {
-      log('Moonlight is not on this machine (get it with `bun scripts/open-model.mjs get`); building the tiny stub Kimi locally (random weights: its words are noise)')
+      log('Moonlight is not on this machine (get it with `node scripts/open-model.mjs get`); building the tiny stub Kimi locally (random weights: its words are noise)')
       const { convertKimi } = await load('open-model/kimi-convert')
       const src = path.join(dataRoot, 'rsi', 'kimi-stub', 'published')
       publishStub(src)

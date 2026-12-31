@@ -1,7 +1,7 @@
 /**
  * GET /thinking: the rolling thinking view on its own page, full height (core/thinking-stream.ts). Shows the same
  * stream as the panel in a chat turn (ncThinkingRoll, chat-kit.ts), but always on, so the RSI harness's cycles
- * (`npm run rsi:harness`, `npm run RSI`) can be watched as they run, with Kimi's bytes and the zip content before
+ * (`node --run rsi:harness`, `node --run RSI`) can be watched as they run, with Kimi's bytes and the zip content before
  * compression. The server adds the shared look (ambient.ts) to it like every other page.
  */
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';

@@ -220,7 +220,7 @@ export const COMMAND_ICONS: Record<string, string> = {
   // The runtime and file commands (workbench/runtime-tools.ts)
   load_executable: "💿", initialize_engine: "🔥", parse_and_transpile: "🔣", manage_memory: "🧮", handle_system_calls: "☎️", resolve_modules: "🕸️",
   // The code tools (workbench/code-tools.ts)
-  find_code: "🧭", replace_code: "🪄", rename_code: "🏷️", check_code: "🩺",
+  find_code: "🧭", replace_code: "🪄", rename_code: "🏷️", check_code: "🩺", project_scripts: "📜",
   open_binary_stream: "🎞️", render_viewport: "🔲", move_cursor: "🎯", scroll_page: "↕️", search_pattern: "🔦", toggle_view_mode: "🔁", overwrite_and_save: "🖊️",
   // The browser extension's tools (workbench/browser-bridge.ts)
   read_page: "📰", page_text: "📃", click: "👆", type: "⌨️", press_key: "🎹", scroll: "↕️", select_option: "🔽", fill_form: "🖊️", upload_file: "📤",
@@ -278,6 +278,23 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   read_file: ["doc", "eye"], write_file: ["doc", "plus"], edit_file: ["pencil"], list_dir: ["folder"],
   glob: ["folder", "find"], grep: ["doc", "find"], bash: ["terminal"], job_output: ["terminal", "eye"], job_stop: ["terminal", "stop"],
   sandbox_run: ["cube", "play"],
+  // the terminal and desktop plugins' tools, each with a neuron in the mesh (core/tool-neurons.ts)
+  "terminal.run": ["terminal", "play"], run_background: ["terminal", "wait"], list_terminals: ["terminal", "list"], read_terminal: ["terminal", "find"],
+  "terminal.write_file": ["terminal", "save"], "terminal.read_file": ["terminal", "out"], list_directory: ["folder", "list"], which: ["terminal", "choose"],
+  list_mods: ["brush", "list"], read_mod: ["brush", "eye"], apply_mod: ["brush", "check"], revert_mod: ["brush", "swap"],
+  probe: ["screen", "find"], list_windows: ["screen", "list"], "desktop.screenshot": ["screen", "camera"], launch_app: ["screen", "play"],
+  move_window: ["screen", "swap"], close_window: ["screen", "x"], type_text: ["screen", "type"], "desktop.click": ["screen", "click"],
+  // installed apps by name, and the system's own commands
+  list_apps: ["box", "list"], about_app: ["box", "find"], running_apps: ["box", "eye"], open_app: ["box", "play"],
+  type_in_app: ["box", "type"], click_in_app: ["box", "click"], close_app: ["box", "x"], stop_app: ["box", "stop"],
+  os_command: ["terminal", "star"], os_commands: ["terminal", "code"],
+  // what the AI hears and says (core/mesh-code.ts, core/writing-neurons.ts), and Kimi as a part of the network
+  say: ["speaker"], hear: ["ear"], rules: ["book", "check"], result: ["reply", "check"], file: ["doc", "save"], end: ["flag", "stop"], "kimi.hear": ["ear", "star"],
+  // the commands inside a document (core/command-loop.ts), each with a neuron in the mesh (plugins/command-neurons.ts)
+  "command-neurons.up": ["arrowup"], "command-neurons.down": ["arrowdown"], "command-neurons.left": ["arrowleft"], "command-neurons.right": ["arrowright"],
+  "command-neurons.top": ["totop"], "command-neurons.bottom": ["tobottom"], "command-neurons.find": ["magnifier"],
+  "command-neurons.write": ["pencil", "plus"], "command-neurons.write_above": ["pencil", "up"], "command-neurons.type": ["pencil", "type"],
+  "command-neurons.replace": ["swap"], "command-neurons.delete": ["pencil", "x"], "command-neurons.say": ["speaker", "prompt"], "command-neurons.done": ["target", "check"],
   // the web and looking things up
   web_search: ["globe", "find"], web_fetch: ["link"], research: ["book", "find"],
   // the browser: one window, and a badge for what is done in it
@@ -316,7 +333,7 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   context_status: ["stack", "eye"], compact_context: ["stack", "minus"], clean_context: ["broom"], drop_tool_results: ["stack", "x"],
   save_context: ["stack", "save"], pin_context: ["pin"], unpin_context: ["pin", "x"], zipped_context: ["zip", "eye"], unzip_context: ["zip", "out"],
   // the code tools (workbench/code-tools.ts)
-  find_code: ["map", "find"], replace_code: ["pencil", "code"], rename_code: ["pencil", "swap"], check_code: ["doc", "check"], run_tests: ["flask", "play"],
+  find_code: ["map", "find"], replace_code: ["pencil", "code"], rename_code: ["pencil", "swap"], check_code: ["doc", "check"], run_tests: ["flask", "play"], project_scripts: ["doc", "play"],
   // the runtime and file commands (workbench/runtime-tools.ts): a picture of its own for each
   load_executable: ["chip"], initialize_engine: ["power"], parse_and_transpile: ["convert"], manage_memory: ["ram"],
   handle_system_calls: ["syscall"], resolve_modules: ["modules"],

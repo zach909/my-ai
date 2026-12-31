@@ -4,7 +4,6 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dist, ensureBuilt, tempDir, removeDir, ROOT } from './helpers.mjs';
@@ -19,7 +18,6 @@ ensureBuilt();
 const W = (n) => import(dist(`interface/workbench/${n}.js`));
 const C = await W('code-tools'), K = await W('code-lookup'), X = await W('agent-executor'), H = await W('harness-max'), L = await W('tool-loop'), D = await W('diagnostics');
 const { Workbench } = await W('workbench');
-const bun = spawnSync('bun', ['--version']).status === 0;
 
 /** A project in a workbench that says yes (or `answer`) to every ask, and remembers what was asked. */
 function project(files, answer = () => true) {
@@ -34,15 +32,15 @@ const lines = (s, name) => { const b = K.blocksOf(s, 'js').filter((x) => x.name 
 
 test('off by default; one switch turns them on, and so does the everything switch', async () => {
   assert.deepEqual(C.codeTools({}), []);
-  assert.equal(C.codeTools({ NEUROCLAW_CODE_TOOLS: 'on' }).length, 5);
-  assert.equal(C.codeTools({ NEUROCLAW_HARNESS_MAX: 'on' }).length, 5);
+  assert.equal(C.codeTools({ NEUROCLAW_CODE_TOOLS: 'on' }).length, 6);
+  assert.equal(C.codeTools({ NEUROCLAW_HARNESS_MAX: 'on' }).length, 6);
   assert.equal(C.codeTools({ NEUROCLAW_HARNESS_MAX: 'on', NEUROCLAW_CODE_TOOLS: 'off' }).length, 0);
   assert.ok(H.harnessSwitches({}).some((s) => s.name === 'NEUROCLAW_CODE_TOOLS' && s.on === false));
   const names = async () => (await X.toolsFor({ name: 'build', tools: null }, null)).map((t) => t.name);
   assert.ok(!(await names()).includes('replace_code'));
   process.env.NEUROCLAW_CODE_TOOLS = 'on';
   try {
-    for (const n of ['find_code', 'replace_code', 'rename_code', 'check_code', 'run_tests']) assert.ok((await names()).includes(n), n);
+    for (const n of ['find_code', 'replace_code', 'rename_code', 'check_code', 'run_tests', 'project_scripts']) assert.ok((await names()).includes(n), n);
     // A read-only agent may look and check, never change or run.
     const plan = (await X.toolsFor({ name: 'plan', tools: ['read', 'search', 'fetch'] }, null)).map((t) => t.name);
     assert.ok(plan.includes('find_code') && plan.includes('check_code'));
@@ -192,7 +190,7 @@ test('rename_code: refuses a name in use, a word of the language, a method it ca
   for (const f of ['src/core.ts', 'src/a.ts', 'src/b.ts']) assert.equal(d.read(f), SHOP[f], f); assert.equal(d.asked.length, 0); d.end();
 });
 
-test('check_code finds mistakes and never runs the code, in Node and in Bun', async () => {
+test('check_code finds mistakes and never runs the code', async () => {
   const mark = path.join(tempDir('code-mark-'), 'ran');
   const files = { 'runs.js': `require('node:fs').writeFileSync(${JSON.stringify(mark)}, 'x');\n`, 'bad.js': 'const a = 1;\nfunction ( {\n', 'bad.py': 'def f(:\n  pass\n', 'bad.json': '{"a": }', 'tsconfig.json': '{ // fine\n}', 'ok.py': 'x = 1\n' };
   const p = project(files);
@@ -200,13 +198,6 @@ test('check_code finds mistakes and never runs the code, in Node and in Bun', as
   assert.match(out, /bad\.js:2:/); assert.match(out, /bad\.py:1:/); assert.match(out, /bad\.json/); assert.doesNotMatch(out, /tsconfig|runs\.js|ok\.py/);
   assert.equal(existsSync(mark), false); assert.equal(p.asked.length, 0);
   assert.match(await C.CHECK_CODE.run({ path: 'ok.py' }, p.ctx), /1 file\(s\) read, no mistakes/);
-  if (bun) {
-    const script = `const D = await import(${JSON.stringify(dist('interface/workbench/diagnostics.js'))}); const r = ${JSON.stringify(p.root)};
-      console.log(JSON.stringify([await D.builtinDiagnostics(r, 'runs.js'), await D.builtinDiagnostics(r, 'bad.js')]));`;
-    const r = spawnSync('bun', ['-e', script], { encoding: 'utf8', cwd: p.root });
-    const [clean, bad] = JSON.parse(r.stdout.trim().split('\n').pop());
-    assert.deepEqual(clean, []); assert.equal(bad[0].line, 2); assert.equal(existsSync(mark), false, 'checking a file in Bun must not run it');
-  }
   p.end();
 });
 
@@ -247,6 +238,24 @@ test('run_tests: names cannot smuggle in a command, a hang is stopped, and silen
   assert.equal(existsSync(path.join(p.root, 'pwned')), false);
   assert.match(await C.RUN_TESTS.run({}, p.ctx), /did not say how many tests ran/);
   assert.match(await C.RUN_TESTS.run({ path: 'slow.test.mjs', timeout_ms: 1500 }, p.ctx), /were stopped after/); p.end();
+});
+
+test('project_scripts does what npm did, with Node: lists, runs, and never npm itself', async () => {
+  const p = project({
+    'package.json': JSON.stringify({ scripts: { hello: 'node hi.js', old: 'npm ci && node hi.js', bad: 'node -e "process.exit(3)"' }, dependencies: { left: '^2.0.0', gone: '1' } }),
+    'hi.js': 'console.log("hi", process.argv.slice(2).join("|"));\n', 'node_modules/left/package.json': '{"version":"2.1.0"}',
+  });
+  const run = (a) => C.PROJECT_SCRIPTS.run(a, p.ctx);
+  assert.match(await run({}), /hello: node hi\.js[^]*left \^2\.0\.0: 2\.1\.0 is here[^]*gone 1: not here/);
+  assert.equal(p.asked.filter((x) => x.tool === 'bash').length, 0, 'looking runs nothing');
+  assert.match(await run({ name: 'hello', args: ['a b', "'; touch pwned; '"] }), /^Done in[^]*hi a b\|'; touch pwned; '$/);
+  assert.equal(existsSync(path.join(p.root, 'pwned')), false);
+  assert.match(p.asked.at(-1).target, /^node hi\.js 'a b' /, 'the question is about what the script does');
+  assert.match(await run({ name: 'bad' }), /^Failed \(exit code 3\)/);
+  const n = p.asked.length;
+  assert.match(await run({ name: 'old' }), /\[not done\] npm is not used here/);
+  assert.match(await run({ name: 'constructor' }), /There is no script called constructor/);
+  assert.equal(p.asked.length, n); p.end();
 });
 
 test('test output of the other runners is read right', () => {

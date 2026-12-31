@@ -316,8 +316,8 @@ This document summarizes the completion of Phase 1 of the Neuroclaw AI system - 
 
 ### For Testing
 ```bash
-npm test                    # Run test framework
-npm test -- integration.test.ts  # Integration tests
+node --run test                    # Run test framework
+node --run test -- integration.test.ts  # Integration tests
 ```
 
 ### For Development

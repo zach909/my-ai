@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * One command for the installable app: `npm run package`.
+ * One command for the installable app: `node --run package`.
  *
  *   1. build the backend (scripts/build-backend.mjs)
  *   2. stage the payload: app + Node runtime + window program (scripts/release/stage-app.mjs)
