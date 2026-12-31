@@ -10,7 +10,7 @@ import { api, browserSkip, dist, ensureBuilt, removeDir, startServer, tempDir } 
 ensureBuilt();
 const { OpenBrain } = await import(dist('models && skills/core/open-model/open-brain.js'));
 const { runForPerson } = await import(dist('models && skills/core/ai-lane.js'));
-const { beginTurn, hearNow, stopTurn, watchTurn, ChatStopped } = await import(dist('models && skills/core/chat-stop.js'));
+const { beginTurn, hearNow, HEAR_AFTER, stopTurn, watchTurn, ChatStopped } = await import(dist('models && skills/core/chat-stop.js'));
 const { runToolLoop } = await import(dist('interface/workbench/tool-loop.js'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -94,8 +94,10 @@ test('the words of a reply can be watched while they are written, and a new mess
   assert.equal(hearNow('turn-live-6'), false, 'a tool or a job may be running: it is not cut off');
   turn.onlyWords = true;
   assert.equal(hearNow('turn-live-6'), true);
-  assert.equal(hearNow('turn-live-6'), false);
+  assert.equal(turn.stopped, false, 'it says a few words first');
   await assert.rejects(a, ChatStopped);
+  assert.ok(turn.text.trim().length >= HEAR_AFTER);
+  assert.equal(hearNow('turn-live-6'), false);
   assert.match(turn.text, /^(w )+$/);
   turn.end();
   assert.deepEqual(seen.at(-1), [turn.text, true]);

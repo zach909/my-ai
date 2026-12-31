@@ -19,6 +19,12 @@ The owner's design (project brief, 2026-12-30):
 | no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, still uses its own word table: single bytes made its answers much worse. **So with Kimi switched on, this rule is not met yet** |
 | Kimi runs in the network, not beside it | when chosen, it is a part of the mesh with neurons of its own ("Kimi is a part of the network" below). The mesh does not learn yet when to call it |
 
+Two more goals (owner, 2026-12-31: "Add live stream. And no block for sending messages. Add to goals"):
+
+- **A reply is always live.** Its words are shown while they are written. Not yet: replies that use the agent's tools.
+- **Sending is never blocked.** The box takes a message at any time, and it is read as soon as the work allows. Not yet:
+  a tool, a job in a file or a team is finished first ("Live, and heard at once" below).
+
 The rest of this page is how the code works now.
 
 ## The loop's folders
@@ -129,7 +135,7 @@ Owner, 2026-12-31: "Add live stream. And no block for sending messages".
 
 - **Live.** The words of a `say` are shown while they are written, in the chat and in the popup (`GET /api/chat/live`). When
   the agent's tools are on, the words come when the last step is done, as before.
-- **Heard at once.** What you send while Kimi writes ends that reply where it is, and Kimi goes on with your new message, the
+- **Heard at once.** What you send while Kimi writes ends that reply after its first 60 characters or so, and Kimi goes on with your new message, the
   half reply and your earlier message in front of it (`POST /api/chat/hear`). While the AI does something that must not be cut
   off (a tool, a job in a file, several agents), or your own network answers, the message is read right after.
 
