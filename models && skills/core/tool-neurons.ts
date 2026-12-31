@@ -20,6 +20,9 @@
  *   person's words arrive, and the network can tell "the terminal answered"
  *   from "someone said something" by WHERE it came in, not by parsing it.
  *
+ * With a neuron for every piece of writing (writing-neurons.ts) there are no such pairs: what a tool gave back starts with the
+ * tool's own neuron, and the rest follows on the neurons of the letters and commands.
+ *
  * ── Where a fired tool gets its arguments ───────────────────────────────
  *
  * A neuron firing is a decision, not a sentence: it says "write a file", and
@@ -49,6 +52,7 @@ import { DoorwayLock } from "./doorway-lock.js";
 import { MAX_MESH_NEURONS, waveForMeaning } from "./net-skill-graft.js";
 import { packZip, ZIP_FOLDERS, type ZipTree } from "./zip-halt.js";
 import { meshCodeOn, resultCode } from "./mesh-code.js";
+import { WritingDoor, writingNeuronsOf } from "./writing-neurons.js";
 import { sharedBunCommands } from "./bun-commands.js";
 import { think } from "./thinking-stream.js";
 
@@ -306,7 +310,7 @@ export class ToolNeuronLayer {
   private readonly lock: DoorwayLock;
   private readonly yieldTo: () => Promise<void>;
   /** Results waiting for the doorway, oldest first. */
-  private readonly queue: Array<{ event: ToolCallEvent; neuronId?: number; channel: ResultChannel }> = [];
+  private readonly queue: Array<{ event: ToolCallEvent; neuronId?: number; channel?: ResultChannel }> = [];
   private pumping: Promise<void> | null = null;
   private readonly stats: ToolNeuronStats = {
     fired: 0, networkCalls: 0, otherCalls: 0, resultsFed: 0, bytesFed: 0, dropped: 0, lastError: null,
@@ -345,12 +349,14 @@ export class ToolNeuronLayer {
     const plugin = source.getPluginId();
     const specs = source.getTools();
     const known = allocationsFor(this.engine);
-    let added = 0;
+    let added = 0, fresh = false;
     let allocation = known.get(plugin);
 
     if (!allocation) {
-      const own = specs.filter(spec => spec.ownInput);
-      const shared = own.length < specs.length || specs.length === 0;
+      // A mesh with writing neurons hears results on those, so no 0 and 1 for each plugin or tool.
+      const paired = !writingNeuronsOf(this.engine);
+      const own = paired ? specs.filter(spec => spec.ownInput) : [];
+      const shared = paired && (own.length < specs.length || specs.length === 0);
       const needed = specs.length + 2 * own.length + (shared ? 2 : 0);
       if (this.engine.getNeuronCount() + needed > MAX_MESH_NEURONS) {
         return {
@@ -392,6 +398,7 @@ export class ToolNeuronLayer {
       const channel = shared ? pair() : null;
       allocation = { tools, channel, own: Object.fromEntries(own.map(spec => [spec.name, pair(spec.name)])) };
       known.set(plugin, allocation);
+      fresh = !paired;
     }
 
     for (const spec of specs) {
@@ -404,6 +411,12 @@ export class ToolNeuronLayer {
     if (!this.sources.has(plugin)) {
       this.sources.set(plugin, source);
       this.unsubscribe.push(source.onToolCall(event => this.record(event)));
+    }
+    // A new neuron starts at random, and in the bigger, quieter mesh of the writing neurons that was over the line for one
+    // step: six to ten tools "fired" before anyone had said a word. So that step happens here, where it is no call.
+    if (fresh) {
+      this.selfDriving++;
+      try { this.engine.process(new Array(this.engine.getDimensions()).fill(0), undefined, new Set(), undefined, { learn: false }); } finally { this.selfDriving--; }
     }
     return { plugin, tools: { ...allocation.tools }, channel: allocation.channel && { ...allocation.channel }, added };
   }
@@ -645,7 +658,7 @@ export class ToolNeuronLayer {
     if (this.calls.length > HISTORY_LIMIT) this.calls.splice(0, this.calls.length - HISTORY_LIMIT);
     if (event.origin === "network") this.stats.networkCalls++;
     else this.stats.otherCalls++;
-    if (!channel) return;
+    if (!channel && !(neuron && writingNeuronsOf(this.engine))) return;
 
     if (this.queue.length >= this.maxPending) {
       // The oldest waiting result goes: a network hearing results in order,
@@ -666,6 +679,7 @@ export class ToolNeuronLayer {
             // A call the network did not fire itself is felt on its neuron
             // first: the call and the neuron firing are one event, whichever
             // side it started from. A network call already fired its neuron.
+            if (!job.channel) return await this.write(job.event, job.neuronId!);
             if (job.neuronId !== undefined && job.event.origin !== "network") this.driveOnce(job.neuronId);
             await this.stream(job.channel, this.packResult(job.event));
           } catch (err) {
@@ -759,6 +773,20 @@ export class ToolNeuronLayer {
     if (last) this.engine.process(pulse, undefined, last);
     this.stats.resultsFed++;
     this.stats.bytesFed += bytes.length;
+    this.stats.lastError = null;
+  }
+
+  /** The same on the writing neurons: the tool's own neuron is the command, then its input and result(`..`) a piece at a time. */
+  private async write(event: ToolCallEvent, neuron: number): Promise<void> {
+    const code = Buffer.from(this.packResult(event)).toString("utf8");
+    const door = new WritingDoor(this.engine, writingNeuronsOf(this.engine)!), steps = door.sendCode(code, { key: `${event.plugin}.${event.tool}`, neuron });
+    // The first step is the tool's neuron, felt and not a call the network makes.
+    this.selfDriving++;
+    try { steps.next(); } finally { this.selfDriving--; }
+    do await this.yieldTo(); while (!steps.next().done);
+    door.learnFromEvent();
+    this.stats.resultsFed++;
+    this.stats.bytesFed += Buffer.byteLength(code);
     this.stats.lastError = null;
   }
 

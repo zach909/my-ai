@@ -140,32 +140,41 @@ and tool". NeuroClaw's own network hears and writes command code through one neu
 steps. With `NEUROCLAW_WRITING_NEURONS=on` (`models && skills/core/writing-neurons.ts`) it has:
 
 - **a neuron for each byte**, 256: every letter and sign, space, new line. A letter such as é is two of them, an emoji four.
-- **a neuron for each command**, 5: ``say(` ``, ``hear(` ``, ``rules(` ``, ``result(` ``, `file(`. One step for the whole beginning.
+- **a neuron for each command**, 6: ``say(` ``, ``hear(` ``, ``rules(` ``, ``result(` ``, `file(` and the end of a command, `` `) ``. One step
+  each. They took the six places of the 0, the 1 and the clock, in and out (owner, the same day: "Replace 3 neron with zip
+  comand neurons"; a zip command is a Bun command, as Bun here is a kind of zip).
 - **the neurons the tools have already.** When `terminal.run`'s neuron fires, that is ``terminal.run(`` being written.
+  What a tool gave back starts with the same neuron and goes on in letters and commands, so a tool has one neuron here and not
+  three (its own, a 0 and a 1). The same goes for Kimi, when it is chosen.
 
 There is no tokenizer in it: the pieces are single bytes and the commands of the code itself. The same letters in what a person
-said stay letters, so nobody can drive a command's neuron by typing its name. The clock neurons stay, so "ll" is two letters.
+said stay letters, so nobody can drive a command's neuron by typing its name.
+
+Without a clock, a step with nothing between two of the same letter makes "ll" two letters. A piece counts as written when its neuron becomes the
+strongest and is three times as strong as the next. The untaught network is never quite still, so a neuron that is only a bit
+ahead says nothing. In 12 messages in the running app and 36 to fresh networks, it wrote nothing a person would see.
 
 Every one has an icon, and every tool with a neuron too (`interface/command-icons.ts`). **`/neurons`** shows them all, and
 which ones a text goes through. It works with the switch off as well.
 
-Measured on the network as the app builds it (64 neurons, 325 with these; 2026-12-31, 4 cloud cores, one run):
+Measured on the network as the app builds it (64 neurons, 320 with these; 2026-12-31, 4 cloud cores, one run):
 
 | | 0 and 1 | a neuron for each piece |
 | --- | --- | --- |
-| which letter came last, read from the other neurons (26 letters, guessing is 4%) | 32% | 100% |
-| the letter before that | 5% | 98% |
-| two letters before | 6% | 5% |
-| hearing one letter | 14 ms | 20 ms |
-| memory of the program | 88 MB | 176 MB |
-| a whole chat message, answered with "nothing trained to say" | 5 s | 19 s |
+| which letter came last, read from the other neurons (26 letters, guessing is 4%) | 31% | 100% |
+| the letter before that | 5% | 99% |
+| two letters before | 5% | 4% |
+| hearing one letter | 12 ms | 18 ms |
+| memory of the program | 95 MB | 173 MB |
+| a whole chat message, answered with "nothing trained to say" | 4 to 5 s | 13 to 15 s |
 
 The first rows are a simple sum taught on 700 random letters and asked about 200 new ones. They say that the network can tell
 letters apart this way, which it hardly could before. Hearing takes fewer steps, but the network is
 bigger, so waiting for an answer that does not come is slower (measured without the Rust kernels). They do not say that it can talk: **the neurons are wired, not
 taught**, and it answers as little as without them. It still forgets after two letters. That is why this is off by default.
 
-Not changed: what a tool gives back comes in on that tool's or plugin's own 0 and 1, and the lanes and the voice and picture doorways keep theirs.
+Not changed: the lanes and the voice and picture doorways keep their own 0 and 1, and so does the old Zip Loop (`NEUROCLAW_ZIP_LOOP=on`),
+which sends archives. The list of ports still names the places the 0 and 1 have with the switch off.
 A conversation the app froze with the switch the other way starts fresh in the network, because the network has another size.
 
 ## Live, and heard at once

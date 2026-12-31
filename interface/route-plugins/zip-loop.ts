@@ -208,7 +208,7 @@ export const zipLoopRoutes: ServerPlugin = {
             return true;
           }
 
-          const { meshDoor, piecesOf, WritingDoor } = await import('../../models && skills/core/writing-neurons.js');
+          const { meshDoor, piecesOf, stepsOf, WritingDoor } = await import('../../models && skills/core/writing-neurons.js');
           const { runUntilStoppedAsync, runStopCommand, DEFAULT_HALT } = await import('../../models && skills/core/zip-halt.js');
           const zip = meshDoor(engine, system.llm.meshWriters);
 
@@ -272,7 +272,7 @@ export const zipLoopRoutes: ServerPlugin = {
           server.sendJson(res, {
             ok: true,
             bytesIn,
-            sendTicks: zip instanceof WritingDoor ? (code === null ? bytesIn : piecesOf(code).length) : bytesIn * 8,
+            sendTicks: zip instanceof WritingDoor ? (code === null ? bytesIn : stepsOf(piecesOf(code))) : bytesIn * 8,
             // What was actually in the archive. A caller that asked for two
             // prompting skills and a plug-in should be able to see that all
             // three went in, rather than inferring it from a byte count.

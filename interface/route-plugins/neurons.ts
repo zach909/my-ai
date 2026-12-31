@@ -147,10 +147,10 @@ export const neuronsRoutes: ServerPlugin = {
     {
       match: (pathname, method) => pathname === '/api/writing-neurons' && method === 'GET',
       handle: async ({ server, res, url }) => {
-        const { piecesOf, writingNeuronsOn, WRITING_PIECES } = await import('../../models && skills/core/writing-neurons.js');
+        const { piecesOf, stepsOf, writingNeuronsOn, WRITING_PIECES } = await import('../../models && skills/core/writing-neurons.js');
         const { speakParts } = await import('../../models && skills/core/mesh-code.js');
         const code = speakParts('hear', (url.searchParams.get('text') ?? '').slice(0, 200));
-        server.sendJson(res, { on: writingNeuronsOn(), count: WRITING_PIECES.length, code, pieces: piecesOf(code), bits: Buffer.byteLength(code) * 8 });
+        server.sendJson(res, { on: writingNeuronsOn(), count: WRITING_PIECES.length, code, pieces: piecesOf(code), steps: stepsOf(piecesOf(code)), bits: Buffer.byteLength(code) * 8 });
         return true;
       },
     },

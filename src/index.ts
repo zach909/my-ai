@@ -578,6 +578,9 @@ export class NeuroclawSystem {
   attachToolNeurons(): void {
     if (this.toolNeurons || process.env.NEUROCLAW_TOOL_NEURONS === "0") return;
     try {
+      // Before the tools, which then need no 0 and 1 of their own, and before the first message, so the mesh does not grow in
+      // the middle of one. No room: meshDoor says so and keeps the 0 and 1.
+      if (writingNeuronsOn()) attachWritingNeurons(this.pipeline.ensureBrain());
       const layer = new ToolNeuronLayer(this.pipeline.ensureBrain(), {
         lock: this.promptFeed.lock(),
         access: sharedAccessManager(),
@@ -600,8 +603,6 @@ export class NeuroclawSystem {
       }
       this.llm.meshCommands = () => layer.commands();
       this.llm.meshWriters = () => layer.writers();
-      // Before the first message, so the mesh does not grow in the middle of one. No room: meshDoor says so and keeps the 0 and 1.
-      if (writingNeuronsOn()) attachWritingNeurons(this.pipeline.ensureBrain());
     } catch (e) {
       console.warn("Tool neurons could not be attached:", e);
     }

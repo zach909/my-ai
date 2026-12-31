@@ -24,6 +24,7 @@ export function neuronsPage(v: NeuronsView): string {
     ? [cell(writingNeuronSvg(p), kind === 'byte' ? String(p.bytes[0]) : p.key.replace('-line', ' line'), p.about, v.ids?.[i], i)] : []));
   const tools = new Map<string, string[]>();
   for (const t of v.tools) (tools.get(t.plugin) ?? tools.set(t.plugin, []).get(t.plugin)!).push(cell(toolNeuronSvg(t.key), t.tool.replace(/_/g, ' '), t.description, t.neuronId));
+  const writes = Boolean(v.ids && v.on);
   const state = v.ids && v.on ? `On. The network has ${v.inMesh} neurons, and ${v.ids.length} of them are the letters, signs and commands below.`
     : v.on ? 'Switched on, but the network has no room for them, so it still writes with a 0 and a 1.'
       : 'Off: the network still writes with a 0 and a 1. To switch the letters and commands on, start the app with NEUROCLAW_WRITING_NEURONS=on.';
@@ -60,10 +61,10 @@ export function neuronsPage(v: NeuronsView): string {
     <p class="nc-dim note">${esc(state)} They are not taught yet, so the network has nothing more to say with them.</p>
   </section>
   ${group('Letters and signs', 'One neuron for each.', pieces('sign'))}
-  ${group('Commands', 'What the network hears and says is written in these. One neuron writes the whole beginning of a command.', pieces('command'))}
+  ${group('Commands', 'What the network hears and says is written in these. One neuron writes the whole beginning of a command, and one its end. With the switch on they take the places of the 0, the 1 and the clock.', pieces('command'))}
   ${[...tools].map(([plugin, cells]) => group(`Tools: ${plugin.replace(/-/g, ' ')}`, 'When one of these fires, that is the network asking for the tool. Risky ones wait for your yes.', cells)).join('\n  ')}
   ${group('Parts of letters', 'Letters such as é and emoji are written in two to four parts, and there is a neuron for each part. So there is nothing it cannot write.', pieces('byte'), false)}
-  ${group('0, 1 and the clock', 'The neurons it had before. The clocks say when something is written. What a tool gives back still comes in on a 0 and a 1 of its own.', [
+  ${writes ? '' : group('0, 1 and the clock', 'What it writes with now. The clocks say when something is written, and each tool has a 0 and a 1 of its own for what it gives back. With the switch on, the commands above replace them all.', [
     ...(['in', 'out'] as const).flatMap((way, i) => [
       cell(doorNeuronSvg('0', way), `0 ${way}`, `A 0 going ${way}`, i * 2), cell(doorNeuronSvg('1', way), `1 ${way}`, `A 1 going ${way}`, i * 2 + 1),
       cell(doorNeuronSvg('clock', way), `clock ${way}`, `The clock for what goes ${way}`, 4 + i)]),
@@ -80,7 +81,7 @@ export function neuronsPage(v: NeuronsView): string {
       if (mine !== asked) return;
       way.textContent = '';
       j.pieces.forEach(function (p) { var li = document.createElement('li'); li.appendChild(icons[p].cloneNode(true)); way.appendChild(li); });
-      count.textContent = j.pieces.length + ' steps, one for each neuron. With only a 0 and a 1 it is ' + j.bits + ' steps.';
+      count.textContent = j.steps + ' steps for ' + j.pieces.length + ' neurons. With only a 0 and a 1 it is ' + j.bits + ' steps.';
     }).catch(function () { if (mine === asked) count.textContent = 'That did not work. Is the app still running?'; });
   }
   box.addEventListener('input', show); show();

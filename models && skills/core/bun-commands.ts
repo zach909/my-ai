@@ -289,7 +289,7 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   type_in_app: ["box", "type"], click_in_app: ["box", "click"], close_app: ["box", "x"], stop_app: ["box", "stop"],
   os_command: ["terminal", "star"], os_commands: ["terminal", "code"],
   // what the AI hears and says (core/mesh-code.ts, core/writing-neurons.ts), and Kimi as a part of the network
-  say: ["speaker"], hear: ["ear"], rules: ["book", "check"], result: ["reply", "check"], file: ["doc", "save"], "kimi.hear": ["ear", "star"],
+  say: ["speaker"], hear: ["ear"], rules: ["book", "check"], result: ["reply", "check"], file: ["doc", "save"], end: ["flag", "stop"], "kimi.hear": ["ear", "star"],
   // the commands inside a document (core/command-loop.ts), each with a neuron in the mesh (plugins/command-neurons.ts)
   "command-neurons.up": ["arrowup"], "command-neurons.down": ["arrowdown"], "command-neurons.left": ["arrowleft"], "command-neurons.right": ["arrowright"],
   "command-neurons.top": ["totop"], "command-neurons.bottom": ["tobottom"], "command-neurons.find": ["magnifier"],
