@@ -4,6 +4,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { pcmToBytes, bytesToPcm, AVATAR_HTML, VOICE_MAX_BYTES, VOICE_RATE } from '../../interface/avatar.js'
+import { AVATAR_CSS, AVATAR_MOODS, avatarFile, avatarSvg } from '../../interface/avatar-character.js'
+import { HTML_TEMPLATE } from '../../interface/chat-page.js'
 import { injectAmbient } from '../../interface/ambient.js'
 
 describe('pcmToBytes', () => {
@@ -53,12 +55,11 @@ describe('the avatar page', () => {
     expect(injectAmbient(page)).toBe(page)
   })
 
-  it('draws an animated assistant face inside the existing ring character', () => {
-    expect(AVATAR_HTML).toContain('id="expression"');
-    expect(AVATAR_HTML).toContain('function drawExpression(now)');
-    expect(AVATAR_HTML).toContain("expressionMode = 'speaking'");
-    expect(AVATAR_HTML).toContain('clamp(170px, 31vmin, 270px)');
-    expect(AVATAR_HTML).toContain('prefers-reduced-motion: reduce');
+  it('shows the one portrait, and changes its mood with what is going on', () => {
+    expect(AVATAR_HTML).toContain('id="portrait"')
+    expect(AVATAR_HTML).toContain('function ncAvatar(')
+    for (const mood of ['thinking', 'speaking', 'happy', 'sorry']) expect(AVATAR_HTML).toContain(`face.ncMood('${mood}'`)
+    expect(AVATAR_HTML).toContain('prefers-reduced-motion: reduce')
   })
 
   it('sends sound as raw bytes and has no speech-to-text in it', () => {
@@ -69,5 +70,41 @@ describe('the avatar page', () => {
   it('has script that parses', () => {
     const script = AVATAR_HTML.match(/<script>([\s\S]*)<\/script>/)![1]
     expect(() => new Function(script)).not.toThrow()
+  })
+})
+
+describe('the character', () => {
+  it('uses only greys, its green and the smiley yellow: no orange, no blue, nothing fetched', () => {
+    const all = AVATAR_MOODS.map((m) => avatarSvg(200, m)).join('') + AVATAR_CSS
+    const yellow = '#f6e878'
+    for (const hex of new Set(all.match(/#[0-9a-f]{6}\b/g))) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+      const grey = Math.max(r, g, b) - Math.min(r, g, b) <= 4
+      expect(grey || (g > r && g > b) || hex === yellow, hex).toBe(true)
+    }
+    expect(all).not.toMatch(/https?:|<image|url\((?!#)/)
+  })
+
+  it('has a face for every mood', () => {
+    for (const mood of AVATAR_MOODS) expect(AVATAR_CSS).toMatch(new RegExp(`data-mood='${mood}'\\] \\.nc-av-m-`))
+  })
+
+  it('gives each copy its own ids, and can sit in a JavaScript string', () => {
+    const ids = (id: string) => [...avatarSvg(200, 'idle', id).matchAll(/ id='([^']+)'/g)].map((m) => m[1])
+    expect(ids('a').length).toBeGreaterThan(0)
+    expect(ids('a').some((x) => ids('b').includes(x))).toBe(false)
+    expect(avatarSvg(200) + avatarSvg(32)).not.toMatch(/["\n@]/)
+  })
+
+  it('is a picture file of its own too', () => {
+    const file = avatarFile('happy')
+    expect(file).toContain("xmlns='http://www.w3.org/2000/svg'")
+    expect(file).toContain("data-mood='happy'")
+    expect(file).toContain('<style>')
+  })
+
+  it('is on the chat page: in the header, linking to its window, and beside each reply', () => {
+    expect(HTML_TEMPLATE).toContain('id="nc-face" href="/avatar"')
+    expect(HTML_TEMPLATE).toContain('div.appendChild(ncAvatar(32))')
   })
 })
