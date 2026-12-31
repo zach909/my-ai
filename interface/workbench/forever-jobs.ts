@@ -16,6 +16,7 @@
  * Node built-ins and this repository's own modules only.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { whenStopped } from '../../models && skills/core/ai-lane.js';
 import { foreverNote, READY_OUTPUT, sharedForeverGuesser, type ForeverGuess, type ForeverGuesser } from '../../models && skills/core/forever-guess.js';
 
 export const MAX_JOBS = 16;
@@ -140,8 +141,8 @@ export async function runWithForeverGuess(command: string, cwd: string, timeoutM
 
   // guessed to end: wait, but watch for a program that says it is up and waiting
   return new Promise<ForeverRun>((resolve) => {
-    let settled = false;
-    const settle = (r: ForeverRun) => { if (settled) return; settled = true; clearTimeout(timer); clearInterval(tick); job.child.off('close', onClose); resolve(r); };
+    let settled = false, free = (): void => undefined;
+    const settle = (r: ForeverRun) => { if (settled) return; settled = true; clearTimeout(timer); clearInterval(tick); free(); job.child.off('close', onClose); resolve(r); };
     const onClose = () => {
       guesser.record(command, 'finished', Date.now() - t0, guess, 'ended');
       job.shown = job.out.length;
@@ -165,6 +166,15 @@ export async function runWithForeverGuess(command: string, cwd: string, timeoutM
       job.shown = job.out.length;
       settle({ text: `${first.trimEnd()}\n${foreverNote(job.id, `it printed "${m[0]}" and kept running`, 'output')}`, job: job.id, guess });
     }, 250);
+    // The reply was stopped or its time limit passed: the command ends with it. That says nothing about whether it runs forever, so nothing is recorded.
+    free = whenStopped(() => {
+      if (settled || !job.running) return;
+      job.stoppedByUs = true;
+      job.child.off('close', onClose);
+      killGroup(job.child, 'SIGKILL');
+      settle({ text: finishText(job, Date.now() - t0), job: null, guess });
+    });
+    if (settled) return;
     if (!job.running) onClose(); else job.child.once('close', onClose);
   });
 }

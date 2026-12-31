@@ -31,6 +31,8 @@ export const chatPeopleRoutes: ServerPlugin = {
         try {
           const body = await server.parseBody(req, 20 * 1024 * 1024) as { people?: unknown; as?: unknown; lines?: unknown; timeLimitMs?: unknown; turn?: unknown } | null;
           turn = beginTurn(body?.turn);
+          const limit = parseTimeLimit(body?.timeLimitMs);
+          if (limit !== null) turn.limit.set(Date.now() + limit); // counted from when it was sent
           if (!agentAlive()) { server.sendJson(res, { error: 'The agent was removed by the alignment protocol. An admin can make a new one in Settings on /commons.' }, 503); return true; }
           const state = cleanPeople(body?.people);
           const as = state?.people.find(p => p.id === body?.as);
@@ -47,13 +49,12 @@ export const chatPeopleRoutes: ServerPlugin = {
               ? { ...l, text: plainText(l.text) + (isBatchId(l.attachments?.batch) ? buildAttachmentNote(dataDir(), l.attachments?.batch, l.attachments?.files) : '') + buildContextNote(l.context, { chats: server.chatHistory }) }
               : l) : [];
           const turns = goTurns(state, as, cleanLines(withFiles));
-          const limit = parseTimeLimit(body?.timeLimitMs);
           clock = sharedRunClock().begin({ kind: 'chat', label: `/go ${as.name}`, chars: turns.reduce((n, t) => n + t.content.length, 0), effort: null });
           const run = await turn.run(() => runForPerson(() => brain.chat(turns, {
             onText: turn.hear,
             maxTokens: 768,
             incognito: true, // Kimi's memory never hears it (brain-worker.ts)
-            ...(limit !== null ? { timeLimitAt: Date.now() + limit, deadlineMs: 0 } : { deadlineMs: personTimeLeft() }),
+            deadlineMs: turn.limit.at !== null ? 0 : personTimeLeft(),
           })));
           const response = goReply(cleanAppLines(run.text), as);
           if (!response) { server.sendJson(res, { error: `${as.name} wrote nothing. Type /go to try again.` }, 502); return true; }
@@ -62,6 +63,13 @@ export const chatPeopleRoutes: ServerPlugin = {
         } catch (err) {
           // Stopped with /stop: what it wrote so far, which may be nothing.
           if (turn.stopped) { server.sendJson(res, { response: speaker ? goReply(turn.text, speaker) : '', stopped: true, model: openBrain().getStatus().model ?? null }); return true; }
+          if (turn.outOfTime) {
+            const response = speaker ? goReply(cleanAppLines(turn.text), speaker) : '';
+            ok = !!response;
+            if (response) server.sendJson(res, { response, outOfTime: true, model: openBrain().getStatus().model ?? null });
+            else server.sendJson(res, { error: 'The time limit passed before a word was written. Give it longer in "Answer in".', outOfTime: true }, 504);
+            return true;
+          }
           server.sendError(res, err);
         } finally {
           turn.end();
