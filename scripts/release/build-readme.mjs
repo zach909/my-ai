@@ -266,13 +266,21 @@ for (const [id, label, primary] of BUTTONS) {
 
 // ---- the HTML README, which is also the website (GitHub Pages serves docs/ from main) ----
 // GitHub Pages serves only what is in docs/, so a link to anything outside it, or to a .md file, goes to GitHub.
-// A download is listed only when its file is really published; the rest say so instead of having a dead button.
+// A download has a button only when its file is really published. The installers and the Chrome extension come from the
+// newest published release under fixed names (latest-aliases.mjs): the page asks GitHub which of those files are there
+// and adds a button for each. Until then, or when GitHub does not answer, the card says it is not on GitHub yet.
 const REL = `${APP_URL}/releases/download`;
 const BLOB = `${APP_URL}/blob/main`;
 const downloads = [
   ['Source code', 'For Linux, best on Debian. Unzip it and start it with Bun, as shown below', [['.zip', `${APP_URL}/archive/refs/heads/main.zip`]]],
   ['Android', 'Sideload the .apk. The AI on the phone has nothing trained to say yet', [['.apk', `${REL}/neuroclaw-android-any.apk/NeuroClaw.apk`]]],
   ['iPhone', 'NeuroClaw on your computer can sit on the Home Screen. The app that runs on the phone itself needs an Apple account to sign it', [['How to add it', `${BLOB}/docs/IPHONE.md`]]],
+];
+const released = [
+  ['Linux', 'For Debian and Ubuntu on a 64-bit Intel or AMD computer', '.deb', 'neuroclaw-linux-x64.deb'],
+  ['Windows', 'Not signed, so Windows warns you. It opens in an Edge or Chrome window', '.exe', 'neuroclaw-windows-x64.exe'],
+  ['Mac', 'For Apple chips only. Not signed, so macOS warns you', '.dmg', 'neuroclaw-macos-arm64.dmg'],
+  ['Chrome extension', 'Unzip it, then use Load unpacked in Chrome. It needs NeuroClaw running on a computer', '.zip', 'neuroclaw-chrome-extension.zip', 'Its own file is not on GitHub yet. Until then, use the browser-extension folder in the source code .zip'],
 ];
 const status = [
   ['Works today', 'The app in its own window, its pages and tools, extensions, small jobs in a text file, and training your own small networks.'],
@@ -289,6 +297,7 @@ const features = [
 ];
 const statusHtml = status.map(([h, p]) => `<div class="card dl"><h3>${h}</h3><p class="dim">${p}</p></div>`).join('\n');
 const dlHtml = downloads.map(([os, note, links]) => `<div class="card dl"><h3>${os}</h3><p class="dim">${note}</p><div class="row">${links.map(([label, f], i) => `<a class="btn${i === 0 ? ' primary' : ''}" href="${f}">${label.startsWith('.') ? `Download ${label}` : label}</a>`).join('')}</div></div>`).join('\n');
+const relHtml = released.map(([name, note, label, file, soon = 'Not on GitHub yet']) => `<div class="card dl"><h3>${name}</h3><p class="dim">${note}</p><div class="row" data-file="${file}" data-label="Download ${label}"><span class="soon">${soon}</span></div></div>`).join('\n');
 const featHtml = features.map(([f, h, p]) => `<article class="card feat reveal"><img src="media/${f}.svg" alt="${h}" width="480" height="300" loading="lazy"><h3>${h}</h3><p class="dim">${p}</p></article>`).join('\n');
 
 files['docs/index.html'] = `<!doctype html>
@@ -327,6 +336,7 @@ h2{font-size:clamp(1.5rem,3.4vw,2rem);margin:64px 0 20px;text-align:center}
 .btn:active{transform:scale(.95)}
 .btn.primary{background:rgba(201,206,216,.16);border-color:rgba(201,206,216,.5);color:var(--soft)}
 .btn.primary:hover{background:rgba(201,206,216,.28)}
+.soon{font-size:.92rem;padding:9px 0;color:var(--text)}
 .btn:focus-visible{outline:2px solid var(--coral);outline-offset:3px}
 .features{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px}
 .feat{padding:14px 14px 22px;overflow:hidden}
@@ -367,8 +377,9 @@ ${statusHtml}
 <h2 id="get">Get NeuroClaw</h2>
 <section class="downloads" aria-label="Downloads">
 ${dlHtml}
+${relHtml}
 </section>
-<p class="dim" style="text-align:center;margin-top:14px">Ready-made installers for Linux, Windows and macOS, and the Chrome extension, are not published yet.</p>
+<p class="dim" style="text-align:center;margin-top:14px">A download marked “Not on GitHub yet” gets its button here as soon as the file is published.</p>
 
 <h2>What it does</h2>
 <section class="features">
@@ -395,6 +406,12 @@ ${featHtml}
 if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});return}
 var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.15});
 els.forEach(function(e){io.observe(e)})})();
+(function(){if(!window.fetch)return;
+fetch('${APP_URL.replace('https://github.com/', 'https://api.github.com/repos/')}/releases/latest').then(function(r){return r.ok?r.json():{}}).then(function(rel){
+(rel.assets||[]).forEach(function(a){var row=document.querySelector('[data-file="'+a.name+'"]');
+if(!row||a.state!=='uploaded')return;
+var link=document.createElement('a');link.className='btn primary';link.href=a.browser_download_url;link.textContent=row.getAttribute('data-label');
+row.textContent='';row.appendChild(link)})}).catch(function(){})})();
 </script>
 </body>
 </html>
