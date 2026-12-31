@@ -1857,7 +1857,7 @@ ${TEAM_MODE_CLIENT_JS}
     const anyway = !visualEvent && (again ? !!again.secretsOk : ncSecrets.anyway());
     if (!visualEvent && !anyway) {
       const safe = ncSecrets.clean(msg);
-      if (safe.hidden) { msg = safe.text; ncChat.toast('Hidden from the AI: ' + safe.hidden + (safe.hidden === 1 ? ' secret.' : ' secrets.')); }
+      if (safe.hidden) { ncSecrets.keep(msg); msg = safe.text; }
     }
     const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
     const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');

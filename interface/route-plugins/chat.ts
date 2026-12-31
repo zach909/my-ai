@@ -1,4 +1,5 @@
 /** Plugin "chat-routes". The chat: a message in, a reply out, ideas, corrections, reply bundles, the voice orb and attachments. */
+import { keepTyped } from '../workbench/passwords.js';
 import { hideFound, hideLine, hideTyped } from '../../models && skills/core/password-detector.js';
 import { ZipError, readZip, writeZip } from '../../models && skills/core/zip-archive.js';
 import { activityEnd, activityStart, clip, profileWithMemory } from '../server-kit.js';
@@ -97,7 +98,10 @@ export const chatRoutes: ServerPlugin = {
           // Passwords go before anything reads, logs or remembers the message (core/password-detector.ts). The chat page has
           // hidden them already, unless the person pressed "Send it anyway" for this one message.
           const secretsOk = body?.secretsOk === true;
-          if (typeof message === 'string' && !secretsOk) message = hideTyped(message);
+          if (typeof message === 'string' && !secretsOk) {
+            if (!visualEvent && (body as { incognito?: unknown } | null)?.incognito !== true) keepTyped(message);
+            message = hideTyped(message);
+          }
           // Several agents on this message (core/split-chat.ts), one of the five team modes (core/team-modes.ts) or several minds on
           // the same question (core/hive-chat.ts): asked for in words, or with the boxes on the page. Read from the typed words
           // only, so an attached file cannot ask for it.

@@ -18,6 +18,8 @@ let srv, browser, dataDir;
 
 /** Files under the data folder that hold `text`. */
 const holding = (dir, text) => readdirSync(dir, { withFileTypes: true, recursive: true }).filter((e) => e.isFile())
+  // The agent's folder holds decoys: reading one counts as an escape and deletes the agent (danger-protocol.ts).
+  .filter((e) => !path.relative(dir, e.parentPath ?? e.path).split(path.sep).includes('agent'))
   .map((e) => path.join(e.parentPath ?? e.path, e.name)).filter((f) => { try { return readFileSync(f).includes(text); } catch { return false; } });
 
 before(async () => {
@@ -106,5 +108,88 @@ test('the page: says so while typing, hides it on send, and "Send it anyway" let
     await pg.emulate({ width: 390, height: 800, mobile: true });
     assert.equal(await pg.eval('document.documentElement.scrollWidth <= innerWidth'), true);
     if (SHOTS) await pg.screenshot(path.join(SHOTS, 'phone.png'));
+  } finally { await pg.close(); }
+});
+
+test('found passwords are named and kept: sealed while the keeper is locked, never over an old one', async () => {
+  const PWK = await import(dist('interface/workbench/passwords.js'));
+  const names = (t) => PWK.loginsIn(t).map((l) => [l.site, l.username, l.password]);
+  assert.deepEqual(names(`my wifi password is ${PW}`), [['wifi', '', PW]]);
+  assert.deepEqual(names('password for github.com: blue42x, username: zed'), [['github.com', 'zed', 'blue42x']]);
+  assert.deepEqual(names('DB_PASSWORD=pa55-word-x'), [['db', '', 'pa55-word-x']]);
+  assert.deepEqual(names('postgres://zed:hunter22@db.example.org/app'), [['db.example.org', 'zed', 'hunter22']]);
+  assert.deepEqual(names('hunter22 is my netflix password'), [['netflix', '', 'hunter22']]);
+  assert.deepEqual(names('482913 is your verification code'), []);
+  assert.match(names('Password: hunter22')[0][0], /^password-\d{4}-/);
+
+  const dir = tempDir('nc-pw-keep-'), file = path.join(dir, 'k.vault');
+  try {
+    const k = new PWK.PasswordKeeper(() => file);
+    assert.equal(k.keepFound(PWK.loginsIn('my wifi password is hunter22')).state, 'setup');
+    k.unlock('correct horse battery');
+    assert.deepEqual(k.keepFound(PWK.loginsIn('my wifi password is hunter22')).kept.map((x) => x.site), ['wifi']);
+    k.lock();
+    assert.equal(k.keepFound(PWK.loginsIn(`my wifi password is ${PW}`)).state, 'sealed');
+    assert.equal(k.unlocked, false);
+    assert.deepEqual([...holding(dir, PW), ...holding(dir, 'hunter22'), ...holding(dir, 'wifi')], [], 'nothing readable on disk');
+    const again = new PWK.PasswordKeeper(() => file); // the app was started again
+    again.unlock('correct horse battery');
+    assert.deepEqual(again.list().map((l) => l.site), ['wifi', 'wifi-2']);
+    assert.equal(again.secretFor('wifi').password, 'hunter22');
+    assert.equal(again.secretFor('wifi-2').password, PW);
+    again.keepFound(PWK.loginsIn(`my wifi password is ${PW}`));
+    assert.equal(again.list().length, 2, 'the same one is kept once');
+    again.add({ site: 'x.org', username: 'z', password: 'another-one1' });
+    again.lock();
+    assert.equal(again.keepFound(PWK.loginsIn('my bank pin is 9137')).state, 'sealed', 'adding a login keeps the inbox key');
+    again.unlock('correct horse battery');
+    assert.equal(again.secretFor('bank').password, '9137');
+    again.lock();
+  } finally { removeDir(dir); }
+});
+
+test('the page: the first password makes the keeper, the next goes straight in, and an incognito one is not kept', { skip }, async () => {
+  const pg = await browser.newPage();
+  try {
+    await pg.emulate({ width: 1200, height: 800 });
+    await pg.goto(srv.url);
+    await pg.waitFor('window.ncChats && ncChats.current() && window.ncSecrets');
+    // Not in the chat of the test before: its "Send it anyway" message goes along as history, and the server hides that.
+    await pg.eval('ncChats.newChat(false); true');
+    await pg.eval(`(() => { window.asked = []; const f = window.fetch; window.fetch = (u, o) => {
+      if (String(u) === '/api/chat') { asked.push(o.body); return Promise.resolve(new Response(JSON.stringify({ response: 'ok' }), { headers: { 'Content-Type': 'application/json' } })); }
+      return f(u, o); }; return true; })()`);
+    const say = async (t, n) => {
+      await pg.eval(`(() => { const i = document.getElementById('input'); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event('input')); document.getElementById('send-btn').click(); return true; })()`);
+      await pg.waitFor(`asked.length === ${n}`);
+      await pg.waitFor(`!document.getElementById('thinking-indicator')`);
+    };
+    const sites = async () => (await api(srv.url, '/api/passwords')).json.logins.map((l) => l.site);
+    const toast = (re) => pg.waitFor(`${re}.test((document.getElementById('nc-toast') || {}).textContent || '')`);
+    await say(`my wifi password is ${PW}`, 1);
+    await pg.waitFor(`!document.getElementById('nc-secret-setup').hidden`);
+    if (SHOTS) await pg.screenshot(path.join(SHOTS, 'setup.png'));
+    const fill = (a, b) => pg.eval(`(() => { document.getElementById('nc-secret-pass').value = ${JSON.stringify(a)}; document.getElementById('nc-secret-again').value = ${JSON.stringify(b)}; document.getElementById('nc-secret-setup').requestSubmit(); return document.getElementById('nc-secret-setup-note').textContent; })()`);
+    assert.match(await fill('correct horse battery', 'correct horse batterx'), /not the same/);
+    await fill('correct horse battery', 'correct horse battery');
+    await toast('/Saved in your password keeper: wifi/');
+    if (SHOTS) await pg.screenshot(path.join(SHOTS, 'saved.png'));
+    assert.equal((await api(srv.url, '/api/agent')).json.state, 'alive');
+    assert.deepEqual(await sites(), ['wifi']);
+    await say('password for github.com: blue42xyz', 2);
+    await toast('/github.com/');
+    assert.deepEqual(await sites(), ['wifi', 'github.com']);
+    await pg.eval(`document.querySelector('#nc-toast button').click(); true`);
+    await toast('/Taken out/');
+    assert.deepEqual(await sites(), ['wifi']);
+    await api(srv.url, '/api/passwords', { method: 'POST', body: { action: 'lock' } });
+    await say('my bank pin is 9137', 3);
+    await toast('/Saved, locked: bank/');
+    await pg.eval('ncChats.newChat(true); true');
+    await say('my garage password is hunter22', 4);
+    const open = await api(srv.url, '/api/passwords', { method: 'POST', body: { action: 'unlock', passphrase: 'correct horse battery' } });
+    assert.deepEqual(open.json.logins.map((l) => l.site), ['wifi', 'bank']);
+    assert.ok(!(await pg.eval('asked.join()')).includes(PW));
+    assert.ok(!(await pg.eval('asked.join()')).match(/9137|hunter22|blue42/));
   } finally { await pg.close(); }
 });
