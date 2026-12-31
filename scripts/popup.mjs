@@ -35,6 +35,18 @@ function isOurPopup(pid) {
   } catch { return false; }
 }
 
+/** Closes the voice line, whoever opened it: with the app's window open the menu bar icon's launcher did, and it is in no pid file. */
+function closeVoiceLine() {
+  let pids = [];
+  try { pids = readdirSync('/proc').filter((d) => /^\d+$/.test(d)); } catch { return; }
+  for (const pid of pids) {
+    try {
+      const args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+      if (statSync(`/proc/${pid}`).uid === process.getuid() && args[args.indexOf('--page') + 1] === '/pill?voice=1' && args.includes('--screen-line')) process.kill(Number(pid), 'SIGTERM');
+    } catch { /* it ended, or is not ours */ }
+  }
+}
+
 function say(text) {
   process.stderr.write(`NeuroClaw popup: ${text}\n`);
   try { spawnSync('notify-send', ['NeuroClaw', text], { stdio: 'ignore', timeout: 2000 }); } catch { /* no notifier */ }
@@ -135,6 +147,7 @@ async function main() {
       rmSync(PID_FILE, { force: true });
     }
   } catch { /* no popup open */ }
+  if (flag !== '--voice') closeVoiceLine();
   if (up || flag === '--close') return;
 
   const problem = (await ensureWindowProgram()) || (await ensureEngine());

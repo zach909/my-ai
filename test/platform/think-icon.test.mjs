@@ -149,6 +149,7 @@ test('every agent tool has its own drawn icon, and every icon it names exists', 
   take((await wb('skill-files.js')).skillFileTools(() => [{ id: 'x', name: 'x', description: '', file: '', source: 'project' }]));
   take((await wb('runtime-tools.js')).RUNTIME_COMMANDS);
   take((await wb('code-tools.js')).CODE_TOOLS);
+  take((await wb('store-tools.js')).STORE_TOOLS);
   take((await wb('loop-tools.js')).loopTools());
   for (const [f, fn] of [['autonomy.js', 'autonomyTools'], ['extensions.js', 'extensionTools'], ['kos-tools.js', 'kosTools'], ['passwords.js', 'passwordTools'], ['music-tool.js', 'musicTools'], ['wake-hooks.js', 'wakeHookTools'], ['automations.js', 'automationTools']]) take((await wb(f))[fn]());
   take((await wb('user-tools.js')).userTools({ mode: 'on', door: async () => ({ status: 200, text: '{}' }) }));

@@ -319,10 +319,16 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [v('test/core/extension-system.test.ts'), v('test/core/extensions-security.test.ts')],
   },
   {
-    id: 'store', title: 'Store', description: 'Browse, install, update and publish skills, plugins and files.',
-    implementation: ['models && skills/core/store.ts', 'models && skills/core/store-install.ts'],
+    id: 'store', title: 'Store', description: 'Browse, install, update and publish skills, automations, plugins and files.',
+    implementation: ['models && skills/core/store.ts', 'models && skills/core/store-install.ts', 'models && skills/core/store-automation.ts'],
     routes: ['GET /api/store', 'POST /api/store/install', 'POST /api/store/uninstall'],
-    needs: ENGINE, tests: [v('test/core/store-install.test.ts')], needsNetwork: true,
+    needs: ENGINE, tests: [v('test/core/store-install.test.ts'), n('test/platform/store-automations.test.mjs')], needsNetwork: true,
+  },
+  {
+    id: 'store-tools', title: 'Store tools for the AI', description: 'Four tools: find something in the Store or the private library, read it, use it on this computer, stop using it. Using and stopping ask first, an automation arrives switched off, and nothing here publishes. Off by default: NEUROCLAW_STORE_TOOLS=on, with NEUROCLAW_AGENT_TOOLS=1.',
+    implementation: ['interface/workbench/store-tools.ts', 'docs/AGENT_TOOLS.md'],
+    routes: [],
+    needs: ENGINE, tests: [n('test/platform/store-automations.test.mjs')],
   },
   {
     id: 'private-library', title: 'Private library', description: 'Keep anything the Store can hold to yourself, use it here, and publish it when you choose.',

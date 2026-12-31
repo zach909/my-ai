@@ -14,10 +14,8 @@
  * and forgotten after ten minutes. With a private browser window or a password manager open there is no picture and those
  * windows are left out. Password boxes, typing and the clipboard are never read.
  */
-import { randomBytes } from "node:crypto";
-import { rm, statfs, writeFile } from "node:fs/promises";
+import { statfs } from "node:fs/promises";
 import os from "node:os";
-import path from "node:path";
 import { sharedAccessManager } from "./access-settings.js";
 import { selectBackend } from "./desktop/backends.js";
 import { encodePng } from "./desktop/png.js";
@@ -121,9 +119,12 @@ export class VoiceLook {
     ].filter(Boolean).join("\n");
   }
 
-  picture(): Picture | null { return this.last?.picture ?? null; }
+  /** The kept look, dropped the moment looking is no longer allowed (Settings > Computer access can change after it was taken). */
+  private kept(): Look | null { if (this.last && !this.parts.allowed()) this.clear(); return this.last; }
+  picture(): Picture | null { return this.kept()?.picture ?? null; }
   status(): { at: number | null; picture: boolean; text: string; trouble: string[] } {
-    return { at: this.last?.at ?? null, picture: !!this.last?.picture, text: this.last?.text ?? "", trouble: this.last?.trouble ?? [] };
+    const l = this.kept();
+    return { at: l?.at ?? null, picture: !!l?.picture, text: l?.text ?? "", trouble: l?.trouble ?? [] };
   }
   clear(): void {
     this.round++;
@@ -150,12 +151,8 @@ async function aboutComputer(): Promise<string[]> {
 const SCREEN_LEAST = 0.3;
 async function eyesOn(png: Buffer): Promise<string> {
   if (!sightOn()) return "";
-  const file = path.join(os.tmpdir(), `nc-look-${randomBytes(8).toString("hex")}.png`);
-  try {
-    await writeFile(file, png, { mode: 0o600, flag: "wx" });
-    const words = (await seePicture(file)).filter(w => w.score >= SCREEN_LEAST);
-    return words.length ? sightNote("the picture on the screen", words) : "";
-  } finally { await rm(file, { force: true }); }
+  const words = (await seePicture(png)).filter(w => w.score >= SCREEN_LEAST);
+  return words.length ? sightNote("the picture on the screen", words) : "";
 }
 
 /** This computer. `on` is the owner's switch. */

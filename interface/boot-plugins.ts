@@ -28,7 +28,8 @@ import { autonomyLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './w
 import { startTaskMaker, taskMaker, taskNetAllowed } from './workbench/task-maker.js';
 import { agentPrompter, prompterAllowed, startAgentPrompter } from './workbench/agent-prompter.js';
 import { sharedWorkbenchService } from './workbench/service.js';
-import { automationsOn, sharedAutomations } from './workbench/automations.js';
+import { automationInstaller, automationsOn, sharedAutomations } from './workbench/automations.js';
+import { setKindInstaller } from '../models && skills/core/store-install.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice } from './workbench/wake-hooks.js';
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
 import { pullSkillUploadCatalog } from '../models && skills/core/skill-upload-store.js';
@@ -298,7 +299,7 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
             // TypeScript automations (interface/workbench/automations.ts): the hooks that run code. Made before the hub
             // starts, so the ones for "the app started" run too. nc.ask goes the same way as the map's prompts.
             if (automationsOn()) {
-              sharedAutomations({
+              const autos = sharedAutomations({
                 hub: () => sharedWakeHub(),
                 doors: {
                   ask: async (prompt) => {
@@ -315,6 +316,8 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
                   notify,
                 },
               });
+              // The Store and the private library hold automations too: installing one adds it here, off.
+              if (autos) setKindInstaller('automations', automationInstaller(autos));
             }
             hub?.start();
             const n = hub?.list().filter(h => h.on).length ?? 0;
@@ -322,7 +325,7 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
           }
         }
       },
-      stop: () => { sharedAutomations()?.stop(); },
+      stop: () => { setKindInstaller('automations', null); sharedAutomations()?.stop(); },
     },
     {
       id: 'boot-task-maker',

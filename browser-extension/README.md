@@ -10,8 +10,8 @@ that is running somewhere you control:
 
 | Where the server runs | Address to use | Notes |
 | --- | --- | --- |
-| This computer (Windows, macOS, Linux) with the NeuroClaw desktop app open | `http://localhost:7861` (the default) | Nothing to set up. |
-| A Chromebook's own Linux container | `http://localhost:7861` | Chrome reaches the container as localhost. Turn on Linux in Settings > Developers, then open the NeuroClaw `.deb` from the Files app and choose Install (no terminal). Open *NeuroClaw* from the Linux apps in the launcher; it starts the engine and opens the page in Chrome. Use the `arm64` package on ARM Chromebooks, `x64` on Intel/AMD. Not tested on a real Chromebook yet. |
+| This computer | `http://localhost:7861` (the default) | On Windows, open the NeuroClaw app. On Linux the app's window opens no network port, so the extension cannot reach it: run `neuroclaw --no-window` in a terminal and leave it running (the window can be open too). The macOS app opens no port either. From the repository, on any system: `node scripts/server.mjs`. |
+| A Chromebook's own Linux container | `http://localhost:7861` | Chrome reaches the container as localhost. Turn on Linux in Settings > Developers, then open the NeuroClaw `.deb` from the Files app and choose Install. Then run `neuroclaw --no-window` in the Linux terminal and leave it running. Use the `arm64` package on ARM Chromebooks, `x64` on Intel/AMD. Not tested on a real Chromebook yet. |
 | Another computer on your network | `http://192.168.1.20:7861` (its address) | Set a Remote Access password on that server first (Settings > Remote access). Chrome asks permission to talk to that one address, once. |
 
 A server on another computer is reached over plain `http://` unless you put it behind HTTPS yourself; on a home network that is

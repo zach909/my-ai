@@ -212,7 +212,7 @@ export const COMMAND_ICONS: Record<string, string> = {
   "@goto": "📍", "@read": "📖", "@write": "📝", "@search": "🔍", "@list": "📁",
   // The rest of the agent tools (workbench/*), so none is left with the plain glyph
   job_output: "📟", job_stop: "🛑", sandbox_run: "🧪", research: "📚", list_extensions: "🧩", add_connector: "🔌",
-  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇", make_automation: "🤹", list_automations: "🗂️", app_actions: "🎛️", app_do: "👆",
+  make_self_tool: "🔧", add_task: "🚩", finish_task: "🏁", list_tasks: "🗒️", plant_trigger: "⚡", remove_trigger: "🔕", list_triggers: "🗓️", wake_me: "⏰", list_wake_hooks: "🕰️", remove_wake_hook: "🔇", make_automation: "🤹", list_automations: "🗂️", app_actions: "🎛️", store_find: "🏪", store_see: "🏷️", store_use: "📥", store_stop: "📤", app_do: "👆",
   kos_apps: "🪟", kos_open: "🖥️", kos_layer: "🧱", kos_plan: "🗺️", make_picture: "🖼️", make_skin: "🎨", use_skin: "🖌️",
   password_fill: "🔑", password_list: "🗝️", password_new: "🔐", music: "🎵", database: "🗄️", code: "👩‍💻", react: "😊", reply_to: "↩️", suggest_replies: "💡",
   context_status: "📊", compact_context: "🗜️", clean_context: "🧹", drop_tool_results: "🧺", save_context: "💾",
@@ -316,6 +316,8 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   make_automation: ["bolt", "code"], list_automations: ["bolt", "play"],
   // the app's own buttons (workbench/user-tools.ts)
   app_actions: ["grid", "list"], app_do: ["grid", "click"],
+  // the Store (workbench/store-tools.ts)
+  store_find: ["box", "find"], store_see: ["box", "eye"], store_use: ["box", "play"], store_stop: ["box", "stop"],
   // KOS
   kos_apps: ["grid"], kos_open: ["window", "play"], kos_layer: ["window", "plus"], kos_plan: ["window", "check"], kos_cli: ["window", "list"],
   // pictures, skins, passwords, music

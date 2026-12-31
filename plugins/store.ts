@@ -314,6 +314,7 @@ export class StorePlugin extends BasePlugin {
           // complete is how someone discovers the missing piece at the worst
           // possible moment.
           missing.length ? `Could not get: ${missing.map(m => m.filename).join(", ")}.` : "",
+          record.kind === "automations" ? "It is in your automations, off. Turn it on there when you have read it." : "",
         ].filter(Boolean);
         return { tool: "store", result: notes.join("\n") };
       } catch (err) {
@@ -324,7 +325,9 @@ export class StorePlugin extends BasePlugin {
     const uninstall = input.match(/^store\s+uninstall\s+([a-z-]+)\s+([A-Za-z0-9._-]+)$/i);
     if (uninstall) {
       const kind = uninstall[1].toLowerCase();
-      const gone = this.uninstall(kind, uninstall[2]);
+      let gone: boolean;
+      try { gone = this.uninstall(kind, uninstall[2]); }
+      catch (err) { return { tool: "store", result: err instanceof Error ? err.message : String(err) }; }
       return {
         tool: "store",
         result: gone

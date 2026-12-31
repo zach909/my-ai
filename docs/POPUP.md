@@ -38,7 +38,7 @@ File: `<data dir>/popup-database.json`. `models && skills/core/popup-database.ts
   away, what is plugged in, how busy the computer is, and the date and time. It is on when voice is on, with its own switch
   and the last look on `/popup-database`; `NEUROCLAW_SHARE=0` or the "observe" grants in Settings > Computer access turn it
   off too. It goes to Kimi only: answers from your own network do not use it. Kimi reads text, so the screenshot reaches it only
-  as words, with sight on (docs/SIGHT.md; the eyes read it from a private temporary file that is deleted at once). The look
+  as words, with sight on (docs/SIGHT.md). The look
   is kept in memory for 10 minutes. No screenshot is taken when it finds a private browser window or a password manager open, and those
   windows are left out; a program that hides from the accessibility service on Wayland cannot be found that way.
   Typing, the clipboard and password boxes are never read. On Wayland the desktop may ask before the first screenshot.

@@ -1,6 +1,7 @@
 /** Plugin "automations-routes". TypeScript automations: write, turn on, run, remove. */
 import { STARTERS, automationsOn, nameFrom, sharedAutomations } from '../workbench/automations.js';
 import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
+import { readInstalled, uninstallItem } from '../../models && skills/core/store-install.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
 export const automationsRoutes: ServerPlugin = {
@@ -33,7 +34,12 @@ export const automationsRoutes: ServerPlugin = {
               case 'on': server.sendJson(res, { automation: await autos.turnOn(name) }); return true;
               case 'off': server.sendJson(res, { off: autos.turnOff(name) }); return true;
               case 'run': server.sendJson(res, { run: await autos.runNow(name) }); return true;
-              case 'remove': server.sendJson(res, { removed: autos.remove(name) }); return true;
+              case 'remove': {
+                const removed = autos.remove(name);
+                // One that came from the Store is no longer installed either.
+                if (removed && readInstalled('automations', name)) uninstallItem('automations', name);
+                server.sendJson(res, { removed }); return true;
+              }
               default: server.sendJson(res, { error: 'action must be save, read, on, off, run or remove.' }, 400); return true;
             }
           } catch (e) { server.sendJson(res, { error: (e as Error).message }, 400); return true; }
