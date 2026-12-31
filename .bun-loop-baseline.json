@@ -95,6 +95,10 @@
     "ways": 1,
     "why": "Part of the Bun loop: a long prompt and its stand-in go in as command code. The bits that come back are only compared, never shown."
   },
+  "models && skills/core/tool-neurons.ts": {
+    "ways": 1,
+    "why": "Part of the Bun loop: what a tool gave back goes to the mesh as command code, the call and its result(..), on the writing neurons (NEUROCLAW_WRITING_NEURONS=on)."
+  },
   "models && skills/core/writing-neurons.ts": {
     "ways": 3,
     "why": "Part of the Bun loop: gives the mesh's doorway a neuron for every piece of command code (NEUROCLAW_WRITING_NEURONS=on), or the two bit neurons."
