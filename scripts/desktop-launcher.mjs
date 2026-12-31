@@ -31,7 +31,7 @@
  *        --browser, --stop (stop what this launcher started), --port <n>, --help,
  *        --terminal (no window at all: the app's chat in this terminal, `main.js chat`; NEUROCLAW_TERMINAL=workbench
  *        gives the coding workbench, `main.js tui`, instead).
- * NEUROCLAW_TERMINAL_FALLBACK=1 (what `npm run app` sets): if the window cannot open (no WebKitGTK, no display, no
+ * NEUROCLAW_TERMINAL_FALLBACK=1 (what `node --run app` sets): if the window cannot open (no WebKitGTK, no display, no
  * window program, or Windows, which has none yet), use the terminal interface instead of a browser or an error.
  *        Window shape (the native window only): --page </path> (open on another of the app's pages, e.g. /pill for
  *        the Ctrl+Alt+Space popup; it runs as its own instance next to the main window), --size <W>x<H>,
@@ -541,7 +541,7 @@ async function main() {
   const home = process.env.NEUROCLAW_APP_HOME || appHomeDir();
   const { syncAppHome } = await import(pathToFileURL(path.join(HERE, 'release', 'app-home.mjs')).href);
   const logFile = path.join(dataDir, 'logs', 'server.log');
-  // Running straight from the source tree (`npm run app`: NEUROCLAW_APP_HOME is the repo itself) there is nothing to
+  // Running straight from the source tree (`node --run app`: NEUROCLAW_APP_HOME is the repo itself) there is nothing to
   // copy, and copying a folder onto itself would only delete and recreate dist/.
   if (path.resolve(home) === path.resolve(payload)) {
     log(`running from the source tree in ${home}`);

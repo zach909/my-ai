@@ -7,7 +7,7 @@
  *
  * A skill published by skill-agent.mjs is, by itself, a snapshot frozen
  * at the moment its one wiki page converged. This agent is what keeps
- * drilling it after that -- a separate, `npm run server`-launched loop
+ * drilling it after that -- a separate, `node --run server`-launched loop
  * (own process, same as the other three agents) that:
  *
  *   1. picks a published skill (rotates through whichever this

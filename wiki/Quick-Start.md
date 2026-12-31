@@ -22,15 +22,12 @@ cd .my-ai
 ### 2. Install Dependencies
 
 ```bash
-# Nothing to install: Bun (https://bun.sh) compiles the backend itself.
+# Nothing to install but Node.js 22 or newer: the backend builds itself.
 # Only for the tests and the type check:
-bun run setup
+node --run setup
 ```
 
 ### 3. Build the Project
-
-`bun run build` builds the React/Vite visual editor (`src/`) — it does **not**
-build the Node/TypeScript AI backend (CLI + HTTP API). Build that separately:
 
 ```bash
 # Compile the Node/TypeScript backend (CLI + HTTP API) into dist/
@@ -107,11 +104,11 @@ graph together and starts the CLI; always go through the built
 
 #### Web Interface
 
-The HTTP API is served by the backend itself, not by `bun run dev`'s Vite
+The HTTP API is served by the backend itself, not by `node --run dev`'s Vite
 dev server: after `node dist/interface/main.js web 7861`, open
 `http://localhost:7861` for the built-in chat UI, or call the JSON routes
 directly (`GET /api/status`, `POST /api/chat`, etc.). The separate `src/`
-React app (started with `bun run dev`, port 3000) is a different UI that
+React app (started with `node --run dev`, port 3000) is a different UI that
 talks to this same backend through a dev-server proxy — both need to be
 running for it to work end-to-end.
 
@@ -189,7 +186,7 @@ Adjust these settings for your hardware:
 ```bash
 # Frontend (src/): clear cache and rebuild
 rm -rf node_modules
-bun run setup
+node --run setup
 
 # Backend (CLI + HTTP API): clear dist/ and recompile
 rm -rf dist

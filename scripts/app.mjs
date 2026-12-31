@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * app.mjs -- `npm run app`: build, then open NeuroClaw in its own native window.
+ * app.mjs -- `node --run app`: build, then open NeuroClaw in its own native window.
  *
  * No browser and no localhost address: the engine runs on a pipe and the window is a small native program around the
  * system's own web view (see scripts/desktop-launcher.mjs and docs/PLATFORMS.md). Node built-ins only.
@@ -12,14 +12,14 @@
  *      WebKitGTK, no display, no rustc to build the window, or Windows, which has no window yet) it runs the terminal
  *      interface in this terminal instead.
  *
- * `--quiet` (`npm run app --quiet`) runs all of this in the background with no output here, so the terminal can be
+ * `--quiet` (`node --run app -- --quiet`) runs all of this in the background with no output here, so the terminal can be
  * closed (scripts/quiet.mjs; log in ~/.neuroclaw/logs/app.log). `--stop` stops it, as does Quit in the top bar icon.
  *
  * It keeps itself up to date: a new version is prepared while the app is open and goes in at the next start
  * (scripts/self-update.mjs; off in Settings > Updates or with NEUROCLAW_SELF_UPDATE=0).
  *
  * Closing the window stops the engine. Pass `--rebuild` to force the window program to be rebuilt, and `--terminal`
- * (or `npm run app:terminal`) to skip the window and use the app's chat in the terminal (interface/chat-terminal.ts).
+ * (or `node --run app:terminal`) to skip the window and use the app's chat in the terminal (interface/chat-terminal.ts).
  * `--hardware=cpu=6,gpu=off,ram=4096,native=off` says what of this computer the AI may use (scripts/hardware-flag.mjs).
  * Other flags go to the launcher.
  */
@@ -34,14 +34,14 @@ import { takeHardwareFlag } from './hardware-flag.mjs';
 import { applyReady, DID_NOT_START, handOver } from './self-update.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// `sudo npm run app`: start again as the person who typed sudo, before anything is built or written (no root-owned files).
+// `sudo node --run app`: start again as the person who typed sudo, before anything is built or written (no root-owned files).
 dropSudo(fileURLToPath(import.meta.url));
 takeHardwareFlag();
 const rebuild = process.argv.includes('--rebuild');
 const terminal = process.argv.includes('--terminal');
 const passThrough = process.argv.slice(2).filter((a) => a !== '--rebuild');
 
-// `--quiet` (npm run app --quiet): the app in the background, nothing in this terminal, and the terminal can be
+// `--quiet` (node --run app -- --quiet): the app in the background, nothing in this terminal, and the terminal can be
 // closed; the window and the top bar icon are how you reach it. `--stop` stops it (so does Quit in the icon's menu).
 const quiet = await runQuietlyIfAsked({
   name: 'app', self: import.meta.url, passStop: true,

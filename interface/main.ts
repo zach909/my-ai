@@ -39,7 +39,7 @@ async function initializeLearningSystem() {
 
 /**
  * Composition root. cli.ts, runner.ts and web-server.ts only export classes —
- * before this file existed nothing instantiated them, so `npm start`, the
+ * before this file existed nothing instantiated them, so the
  * `prometheus` bin, and server.py's `web` spawn all loaded a class definition
  * and exited without launching anything. This wires the dependency graph once
  * and starts either the interactive CLI or the HTTP backend.
@@ -51,7 +51,7 @@ async function initializeLearningSystem() {
  * definitions.
  *
  * Before this existed, `interface/main.ts` — the actual composition root for
- * `npm start`, `npm run dev`/`npm run server`, and the `web` mode
+ * `node --run dev`/`node --run server`, and the `web` mode
  * interface/server.py's /api/plugins proxies to — only ever called
  * `pluginRegistry.bootstrap()`. That populates `definitions`/`skills` (so
  * `plugins`/`skills` listings and status counts show real names/counts) but
@@ -218,7 +218,7 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
     engine = { act: (m, turn) => runForPerson(() => runner.generate(m, undefined, undefined, undefined, undefined, undefined, undefined, turn)), text: (m) => runner.generateText(m) };
     plugins = pluginAccessFrom(pluginRegistry);
     // The open model writes the replies, here exactly as in the window. This path never loaded it unless the agent tool
-    // harness was on, so the terminal interface (what `npm run app` falls back to with no window) always answered from
+    // harness was on, so the terminal interface (what `node --run app` falls back to with no window) always answered from
     // the untrained mesh: "one brain has nothing trained to say here yet". Weights already on disk are loaded before
     // the first turn; in the terminal interface, weights still to download come in the background (quietly: the terminal interface owns the
     // screen) and replies use the model once it is ready. NEUROCLAW_OPEN_MODEL=off still turns it off.
@@ -256,10 +256,10 @@ async function startWorkbench(mode: 'run' | 'tui' | 'wb', argv: string[]): Promi
 async function startChat(): Promise<number> {
   const { runChatTerminal } = await import('./chat-terminal.js');
   const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
-  // `npm run app` with no window and no terminal either (a desktop entry on a machine with no display): there is no one
+  // `node --run app` with no window and no terminal either (a desktop entry on a machine with no display): there is no one
   // to chat with, so say so instead of starting the engine to read an empty stdin. Piped input started by hand still works.
   if (!process.stdin.isTTY && process.env.NEUROCLAW_TERMINAL_FALLBACK === '1') {
-    process.stderr.write('The terminal interface needs a terminal: run `bun run chat` in one.\n');
+    process.stderr.write('The terminal interface needs a terminal: run `node --run chat` in one.\n');
     return 1;
   }
   // Starting the engine prints a lot; in a terminal it goes to the chat's log file, not over the chat.
@@ -381,7 +381,7 @@ export const modePlugins: ModePlugin[] = [
         })
         .catch(err => {
           // EADDRINUSE is common and self-explanatory once you know the
-          // cause: `npm run dev` and `npm run server` both default to the
+          // cause: `node --run dev` and `node --run server` both default to the
           // same backend port (7861), so leaving one running and starting
           // the other collides -- a real report from running exactly that.
           // The raw Node stack trace this used to print didn't say why;
@@ -390,7 +390,7 @@ export const modePlugins: ModePlugin[] = [
             console.error(
               `Failed to start web backend: port ${port} is already in use.\n` +
               `This usually means another Neuroclaw backend is already running -- ` +
-              `check for an existing 'bun run dev' or 'bun run RSI' in another ` +
+              `check for an existing 'node --run dev' or 'node --run RSI' in another ` +
               `terminal, or pass a different port: node dist/interface/main.js web <port>.`
             );
           } else {

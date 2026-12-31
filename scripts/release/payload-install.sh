@@ -7,7 +7,7 @@
 #
 # POSIX sh and tools every desktop has. It starts no service, opens no port, downloads nothing and changes nothing
 # outside the package's own files (--system) or ~/.local (--user). The app is started with `neuroclaw`, which is
-# the same as `npm run app` in the source tree: the launcher runs the engine and opens its own window.
+# the same as `node --run app` in the source tree: the launcher runs the engine and opens its own window.
 set -eu
 
 mode="${1:---system}"

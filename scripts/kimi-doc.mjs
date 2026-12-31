@@ -1,14 +1,14 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Kimi writes a document you can open: a plain text file, with a cursor Kimi
  * moves with commands (@goto, @find, @write, @replace, @delete, @done) that
  * Bun carries out (kimi-document.ts). The file is saved after every step.
  *
- *   bun scripts/kimi-doc.mjs <file> "what to write"
- *   bun scripts/kimi-doc.mjs notes.md "a short plan for the garden, then fix any line that repeats"
+ *   node scripts/kimi-doc.mjs <file> "what to write"
+ *   node scripts/kimi-doc.mjs notes.md "a short plan for the garden, then fix any line that repeats"
  *
  * The file can already hold text: Kimi reads it and changes it.
- * Runs on Bun (or Node after node scripts/build-backend.mjs). This repo's own code only.
+ * Runs on Node, after node scripts/build-backend.mjs. This repo's own code only.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -16,12 +16,11 @@ import { fileURLToPath } from 'node:url';
 import { startThinking } from './think-icon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const isBun = typeof globalThis.Bun !== 'undefined';
-const base = isBun ? path.join(ROOT, 'models && skills', 'core', 'open-model') : path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
-const load = (name) => import(new URL(`file://${path.join(base, name + (isBun ? '.ts' : '.js'))}`).href);
+const base = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const load = (name) => import(new URL(`file://${path.join(base, name + '.js')}`).href);
 const [file, ...taskWords] = process.argv.slice(2);
 const task = taskWords.join(' ').trim();
-if (!file || !task) { console.error('usage: bun scripts/kimi-doc.mjs <file> "what to write"'); process.exit(2); }
+if (!file || !task) { console.error('usage: node scripts/kimi-doc.mjs <file> "what to write"'); process.exit(2); }
 
 const say = (s) => console.log(`  ${s}`);
 await startThinking('kimi-doc');

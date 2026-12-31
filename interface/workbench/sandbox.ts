@@ -254,7 +254,7 @@ export async function runInSandbox(o: SandboxOptions): Promise<SandboxResult> {
 
 let nodeCache: { bin: string; permission: string | null; prefix: string } | null | undefined;
 
-/** A Node to run plugins with, and whether it has the permission model. Bun has none, so a real `node` is preferred. */
+/** A Node to run plugins with, and whether it has the permission model. */
 export function nodeForSandbox(): { bin: string; permission: string | null; prefix: string } | null {
   if (nodeCache !== undefined) return nodeCache;
   nodeCache = null;

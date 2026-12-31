@@ -741,7 +741,7 @@ implemented/tested:
   set, verifying §6.2's contract shape before a real router is implemented.
 - **Cross-language parity smoke test** — same seed, same config, same
   input into the Python reference and the TS runtime produce outputs within
-  tolerance; run as part of `npm test` (`test/smoke.mjs`) and
+  tolerance; run as part of `node --run test` (`test/smoke.mjs`) and
   `python -m pytest asi_core/`, flagged to run together in CI so drift
   between the two is caught immediately rather than discovered later.
 
@@ -752,7 +752,7 @@ implemented/tested:
   install + live skill-building as one continuous object.
 - `python test_elastic_mesh.py` — mesh + expert-core smoke (gradient flow,
   shape preservation, no NaN/Inf).
-- `npm test` (`test/smoke.mjs`) — `ElasticCoreBlock` all-to-all density,
+- `node --run test` (`test/smoke.mjs`) — `ElasticCoreBlock` all-to-all density,
   bidirectional wiring on `addNeuron`, vale-gated movement, QAT residual
   tracking.
 - `benchmarks/mesh_benchmark.ts` — `propagate()` throughput; new

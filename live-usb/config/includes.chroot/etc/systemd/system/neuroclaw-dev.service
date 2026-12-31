@@ -6,12 +6,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/neuroclaw
-# `npm run dev` (scripts/dev.mjs): rebuilds the backend, then runs it in the
+# scripts/dev.mjs: rebuilds the backend, then runs it in the
 # foreground. The backend serves the whole app itself on :7861 -- the home chat
 # at /, Settings at /settings, the API under /api -- with Node built-ins only;
 # there is no separate frontend dev server. It listens on this computer's
 # loopback address only, which is all the window needs.
-ExecStart=/usr/bin/npm run dev
+ExecStart=/usr/bin/node scripts/dev.mjs
 Restart=on-failure
 RestartSec=2
 Environment=NEUROCLAW_SELF_IMPROVE=0

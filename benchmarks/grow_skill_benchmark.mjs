@@ -1,11 +1,11 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Does a net skill that grows (core/open-model/grow-skill.ts) beat one of a fixed size, on the real model?
  *
- *   bun benchmarks/grow_skill_benchmark.mjs read  <states folder> [--jobs forever,features] [--pages A.md,B.md]
- *   bun benchmarks/grow_skill_benchmark.mjs train <states folder> --job forever --way WAY [--seed 1] [--lessons 96] [--lr 3e-4]
- *   bun benchmarks/grow_skill_benchmark.mjs again <states folder> --job forever --way fixed|grow|leaning [...]
- *   bun benchmarks/grow_skill_benchmark.mjs table <states folder>
+ *   node benchmarks/grow_skill_benchmark.mjs read  <states folder> [--jobs forever,features] [--pages A.md,B.md]
+ *   node benchmarks/grow_skill_benchmark.mjs train <states folder> --job forever --way WAY [--seed 1] [--lessons 96] [--lr 3e-4]
+ *   node benchmarks/grow_skill_benchmark.mjs again <states folder> --job forever --way fixed|grow|leaning [...]
+ *   node benchmarks/grow_skill_benchmark.mjs table <states folder>
  *
  * read:  the model reads every lesson once and its states are kept, so every way learns from the same numbers.
  *          forever   "does this command end by itself or keep running?": 1 of 2 answers (ai-skills.ts)

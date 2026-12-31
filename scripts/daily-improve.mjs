@@ -4,7 +4,6 @@
  * .github/workflows/daily-improvement.yml on a GitHub machine with the real Kimi (Moonlight 16B), or by hand:
  *
  *   node scripts/daily-improve.mjs [--slot YYYY-MM-DDTHH] [--page Name.md] [--hours 4] [--max-pieces 3000]
- *   bun scripts/daily-improve.mjs ...          (the same, from the TypeScript sources)
  *
  * What one day does:
  *   1. Kimi starts from every skill earlier days kept (shared-skills/<model>/), so days stack.
@@ -27,9 +26,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const isBun = typeof globalThis.Bun !== 'undefined';
-const base = isBun ? path.join(ROOT, 'models && skills', 'core', 'open-model') : path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
-const ext = isBun ? '.ts' : '.js';
+const base = path.join(ROOT, 'dist', 'models && skills', 'core', 'open-model');
+const ext = '.js';
 const load = (name) => import(new URL(`file://${path.join(base, name + ext)}`).href);
 
 /** The least gain on the exam that counts, nats per piece (and it must also clear twice its standard error). */

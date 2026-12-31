@@ -43,7 +43,7 @@ See `AGENTS.md` for the same rule next to the platform notes.
 
 When the owner says "optimized" or "optimize", it means **everything**, not whichever part is nearest.
 
-**Layers (all of them):** the model (`asi_core/`, `model && skills manager/`, `models && skills/`, `training/`, `benchmarks/`), the harness (`interface/`, `src/`, `scripts/`, `config/`, the build/test/Docker flow), and the plugins (`plugins/`, `plugin_manager/`, `extension_system/`, `extension-builder/`, `browser-extension/`, `mobile/`).
+**Layers (all of them):** the model (`asi_core/`, `model && skills manager/`, `models && skills/`, `training/`, `benchmarks/`), the harness (`interface/`, `src/`, `scripts/`, `config/`, the build and test flow), and the plugins (`plugins/`, `plugin_manager/`, `extension_system/`, `extension-builder/`, `browser-extension/`, `mobile/`).
 
 **Dimensions (each layer is measured against each):**
 - **Speed:** startup, request latency, agent-loop turn time, plugin load time, build and test time.
@@ -64,4 +64,4 @@ When the owner says "optimized" or "optimize", it means **everything**, not whic
 4. Keep behavior and the visual style (see `AGENTS.md`) identical unless a tradeoff is flagged. Cut animation cost by lowering frame rate and density, never by changing the look.
 5. Resolve conflicts this way: security is never weakened for convenience or access; on battery, lower background work but never the latency of something the user just asked for; prefer lazy loading and bounded caches to unbounded ones; all dangerous capabilities go through one permission gate with explicit grants.
 6. All the no-third-party rules above still apply to optimizing: no performance libraries, no native modules, no local-model runners, no tokenizers. If the best fix needs one, stop and ask. Never edit the guard files to make a speedup or security change.
-7. Before finishing: `node scripts/check-no-third-party.mjs`, `npm run lint:types` and `npx vitest run` must pass.
+7. Before finishing: `node scripts/check-no-third-party.mjs`, `node --run lint:types` and `node node_modules/vitest/vitest.mjs run` must pass.

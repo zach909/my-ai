@@ -33,7 +33,7 @@ about the same thing. Only a clear "same" merges them. A "different" is remember
 
 ## What the real model does
 
-Moonlight 16B (4-bit) on 4 cloud cores, 2026-12-27, `bun scripts/chat-tidy-check.mjs`:
+Moonlight 16B (4-bit) on 4 cloud cores, 2026-12-27, `node scripts/chat-tidy-check.mjs`:
 
 - **Names:** 11 of 11 usable, such as "Painting the kitchen", "Poem about the sea" and "Hamlet's plot". A few are vague
   ("Printer issues", "Australia"). They come from what the person wrote: with the AI's answers included, a dripping tap
@@ -47,4 +47,4 @@ Moonlight 16B (4-bit) on 4 cloud cores, 2026-12-27, `bun scripts/chat-tidy-check
 `models && skills/core/chat-tidy.ts` (what may be touched, the questions, reading the answers), `chat-history-store.ts`
 (`renameChat`, `setAiName`, `mergeChats`, `unmergeChat`), `tidyChatsInBackground` in `interface/web-server.ts`,
 `interface/chat-list.ts` (the page), `interface/route-plugins/chat-history.ts` (`/api/chats/:id`, `/api/chats-auto`).
-Tests: `test/platform/chat-tidy.test.mjs`. Real model check: `bun scripts/chat-tidy-check.mjs`.
+Tests: `test/platform/chat-tidy.test.mjs`. Real model check: `node scripts/chat-tidy-check.mjs`.

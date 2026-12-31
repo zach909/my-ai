@@ -27,9 +27,8 @@ curl
 # Node.js runtime NeuroClaw itself runs on. Debian stable's nodejs package
 # is often older than this project targets -- see live-usb/README.md's
 # "Node.js version" section for the NodeSource-repo alternative if `node -v`
-# in the built image is too old for `npm install` to succeed.
+# in the built image is too old. npm, Docker and Bun are not used.
 nodejs
-npm
 git
 
 # Networking -- so a live session actually has working WiFi/ethernet to

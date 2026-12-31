@@ -28,7 +28,7 @@
  *      The agent was unable to learn anything, and nothing said so.
  *
  * So this measures those, on a cycle, against a stored baseline, and says when
- * a number moves the wrong way. It runs as part of `npm run server`, which
+ * a number moves the wrong way. It runs as part of `node --run server`, which
  * means the checking happens wherever Corona runs rather than depending on
  * anyone remembering to look.
  *

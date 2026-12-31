@@ -1,14 +1,14 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * Live unzip from the command line (models && skills/core/live-unzip.ts): reads the AI's reply while it is still
  * being written and shows each file the moment it has arrived, and every edit the AI makes to what it already said.
  *
- *   bun scripts/zip-live.mjs <archive file>          follow a reply archive as it grows (gzip of the Zip Loop's tree)
- *   bun scripts/zip-live.mjs --reply <text file>     follow a plain text reply, carrying out its @replace / @delete / @undo lines
- *   ... | bun scripts/zip-live.mjs [--reply] -       read from a pipe instead
+ *   node scripts/zip-live.mjs <archive file>          follow a reply archive as it grows (gzip of the Zip Loop's tree)
+ *   node scripts/zip-live.mjs --reply <text file>     follow a plain text reply, carrying out its @replace / @delete / @undo lines
+ *   ... | node scripts/zip-live.mjs [--reply] -       read from a pipe instead
  *
  * It stops when the archive is complete, when the network asks to stop (plugins/stop) and the file stays quiet
- * for --quiet ms (default 2000), or with Ctrl+C. Runs on Bun from the sources, or on Node from the built dist/.
+ * for --quiet ms (default 2000), or with Ctrl+C. Runs on Node from the built dist/.
  */
 import { existsSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -16,9 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { startThinking } from './think-icon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const isBun = typeof globalThis.Bun !== 'undefined';
-const file = isBun ? path.join(ROOT, 'models && skills', 'core', 'live-unzip.ts') : path.join(ROOT, 'dist', 'models && skills', 'core', 'live-unzip.js');
-if (!existsSync(file)) { console.error(isBun ? `missing ${file}` : 'Build first (node scripts/build-backend.mjs), or run this with bun.'); process.exit(1); }
+const file = path.join(ROOT, 'dist', 'models && skills', 'core', 'live-unzip.js');
+if (!existsSync(file)) { console.error('Build first: node scripts/build-backend.mjs'); process.exit(1); }
 const { LiveUnzip, LiveReply } = await import(new URL(`file://${file}`).href);
 
 const args = process.argv.slice(2);
