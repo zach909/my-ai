@@ -260,6 +260,7 @@ export const AGENT_PAGE = String.raw`<!DOCTYPE html>
       var f = a[0].full, st = a[1]; box.textContent = '';
       var c = el('div', 'card'), w = el('div', 'sw'), b = el('button'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(f.on)); b.setAttribute('aria-label', 'The full harness'); b.disabled = f.forced; b.onclick = function () { flip(!f.on); };
       w.appendChild(b); w.appendChild(el('b', '', 'The full harness')); c.appendChild(w); c.appendChild(el('div', 'small', f.forced ? 'Set by NEUROCLAW_HARNESS where the app was started.' : 'One switch for all of it. Off until you turn it on: it has not been shown to make answers better yet.')); box.appendChild(c);
+      if (!a[0].model) box.appendChild(card('No model is running', 'Working step by step with tools needs one. NeuroClaw\u2019s own network answers as it does in the chat. Settings, AI model changes it.'));
       f.parts.forEach(function (p) { box.appendChild(card((p.on ? '✓ ' : '· ') + p.what, p.own ? p.env + ', set by you' : '')); });
       box.appendChild(card('Folder', st.root)); box.appendChild(card('Agents', st.agents.map(function (x) { return x.name; }).join(', ')));
       box.appendChild(card('Tool servers', a[2].servers.map(function (x) { return x.name + (x.problem ? ' (' + x.problem + ')' : ''); }).join(', ') || 'None. neuroclaw wb mcp add adds one.')); st.warnings.forEach(function (x) { box.appendChild(card(x)); });

@@ -349,6 +349,9 @@ step that writes the reply always runs.
 `NEUROCLAW_HARNESS_MAX`, `NEUROCLAW_FULL_TOOLS`, `NEUROCLAW_SANDBOX`, `NEUROCLAW_SELF_LEARN` and `NEUROCLAW_ROUND_REVIEW`, but never one
 you set yourself. Turning it off takes back only what it set. `NEUROCLAW_HARNESS=off` keeps it off.
 
+It needs a model to work step by step with tools (Settings, General, AI model). With only NeuroClaw's own network, which is the
+default, the page and the review still work, but a job is answered the way the chat answers. The Setup tab says so.
+
 | What | How |
 | --- | --- |
 | See every step | The `/agent` page and the terminal show each tool call, its result, and the answer being written (`GET /api/workbench/events`). |

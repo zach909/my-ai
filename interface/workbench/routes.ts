@@ -25,6 +25,7 @@ import type * as http from 'node:http';
 import { injectAmbient } from '../ambient.js';
 import type { Workbench } from './workbench.js';
 import { harnessState, setHarness } from './full-harness.js';
+import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
 import { harnessSwitches, MAX_TOOLS } from './harness-max.js';
 import type { LiveEvent } from './live-turns.js';
 import { slashList } from './slash.js';
@@ -66,7 +67,7 @@ export async function handleWorkbenchRoutes(c: WorkbenchRouteContext): Promise<b
 
   if (method === 'GET') {
     if (p === '/api/workbench/status') return send(wb.status());
-    if (p === '/api/workbench/harness') return send({ full: harnessState(), switches: harnessSwitches(), tools: MAX_TOOLS.map(t => ({ name: t.name, permission: t.permission, description: t.description })) });
+    if (p === '/api/workbench/harness') return send({ full: harnessState(), model: openBrain().ready, switches: harnessSwitches(), tools: MAX_TOOLS.map(t => ({ name: t.name, permission: t.permission, description: t.description })) });
     if (p === '/api/workbench/commands') return send({ commands: slashList(wb) });
     if (p === '/api/workbench/live') return send({ lastSeq: wb.live.lastSeq, turns: wb.live.running().map(t => ({ id: t.id, session: t.session, agent: t.agent, startedAt: t.startedAt })) });
     if (p === '/api/workbench/events') {
@@ -113,7 +114,7 @@ export async function handleWorkbenchRoutes(c: WorkbenchRouteContext): Promise<b
     if (p === '/api/workbench/harness') {
       if (typeof body.on !== 'boolean') return send({ error: 'Give on: true or false.' }, 400);
       const r = setHarness(body.on);
-      return send({ ...r, full: harnessState() }, r.ok ? 200 : 409);
+      return send({ ...r, full: harnessState(), model: openBrain().ready }, r.ok ? 200 : 409);
     }
     if (p === '/api/workbench/undo' || p === '/api/workbench/redo') { const r = p === '/api/workbench/undo' ? wb.checkpoints.undo({ force: body.force === true }) : wb.checkpoints.redo({ force: body.force === true }); return send(r, r.ok ? 200 : 409); }
     if (p === '/api/workbench/rewind') {

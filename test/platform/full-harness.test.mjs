@@ -319,7 +319,7 @@ test('the server: the page, the commands, the switch, the review and the steps a
     const c = await api(s.url, '/api/workbench/commands'); assert.ok(c.json.commands.some(x => x.name === 'review'));
     assert.equal((await api(s.url, '/api/rounds')).json.on, false);
     assert.equal((await api(s.url, '/api/workbench/harness', { method: 'POST', body: {} })).status, 400);
-    const on = await api(s.url, '/api/workbench/harness', { method: 'POST', body: { on: true } }); assert.equal(on.json.on, true); assert.ok(on.json.full.parts.every(p => p.on));
+    const on = await api(s.url, '/api/workbench/harness', { method: 'POST', body: { on: true } }); assert.equal(on.json.on, true); assert.equal(on.json.model, false, 'it says when no model is there to use the tools'); assert.ok(on.json.full.parts.every(p => p.on));
     assert.equal((await api(s.url, '/api/rounds')).json.on, true);
     const ac = new AbortController(), ev = await fetch(`${s.url}/api/workbench/events`, { signal: ac.signal });
     assert.match(ev.headers.get('content-type'), /event-stream/);
