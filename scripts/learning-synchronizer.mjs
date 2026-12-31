@@ -3,7 +3,7 @@
  * learning-synchronizer.mjs — Publish trained net-skills to GitHub.
  *
  * After domain net-skills are trained locally, this publishes them to
- * the main branch under extension-builder/net-skills/. The trained neurons
+ * the `beta` branch (never main) under extension-builder/net-skills/. The trained neurons
  * (not the conversation text) are committed to git so other instances
  * can pull them and improve further.
  *
@@ -11,97 +11,67 @@
  * the trained neural weights are published.
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { publishFilesToBranch, isProtectedBranch, autonomousPushEnabled } from './git-worktree-utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
 const NET_SKILLS_DIR = path.join(ROOT, 'extension-builder', 'net-skills');
 
+/** Same variable and default as skill-agent.mjs and skill-drill-agent.mjs: `beta`, never main/master. */
+export const TARGET_BRANCH = process.env.NEUROCLAW_SELF_IMPROVE_BRANCH || 'beta';
+
 /**
- * Publish trained net-skills to GitHub on main branch.
- * Creates a commit with the trained skill files.
+ * Publish trained net-skills to TARGET_BRANCH, from a throwaway worktree: the checkout this runs in is never
+ * switched to another branch or committed to. main/master are refused, and NEUROCLAW_SELF_IMPROVE_PUSH=0 publishes
+ * nothing. `publish` is replaceable for tests.
  */
-export async function publishNetSkills(skillFiles) {
+export async function publishNetSkills(skillFiles, publish = publishFilesToBranch) {
   if (!skillFiles || skillFiles.length === 0) {
     console.log('[learning-sync] No skill files to publish.');
     return { ok: true, published: 0, reason: 'no-skills' };
   }
-
-  try {
-    // Ensure git is in a clean state on main
-    execSync('git fetch origin main', { cwd: ROOT });
-    execSync('git checkout main', { cwd: ROOT });
-
-    // Create net-skills directory if it doesn't exist
-    mkdirSync(NET_SKILLS_DIR, { recursive: true });
-
-    // Copy skill files to the target directory
-    let filesAdded = 0;
-    for (const skillFile of skillFiles) {
-      if (!existsSync(skillFile)) {
-        console.warn(`[learning-sync] Skill file not found: ${skillFile}`);
-        continue;
-      }
-
-      const fileName = path.basename(skillFile);
-      const targetPath = path.join(NET_SKILLS_DIR, fileName);
-
-      // Only commit if the file has changed
-      const contentNew = readFileSync(skillFile, 'utf8');
-      const contentOld = existsSync(targetPath) ? readFileSync(targetPath, 'utf8') : null;
-
-      if (contentNew !== contentOld) {
-        writeFileSync(targetPath, contentNew, 'utf8');
-        filesAdded++;
-      }
-    }
-
-    if (filesAdded === 0) {
-      console.log('[learning-sync] No files changed, nothing to commit.');
-      return { ok: true, published: 0, reason: 'no-changes' };
-    }
-
-    // Commit the changes
-    try {
-      execSync(`git add ${path.join(NET_SKILLS_DIR, '*.net-skill.json')}`, { cwd: ROOT });
-      const status = execSync('git status --short', { cwd: ROOT }).toString();
-
-      if (!status.trim()) {
-        console.log('[learning-sync] No staged changes.');
-        return { ok: true, published: 0, reason: 'no-staged' };
-      }
-
-      const message =
-        `Update net-skills with conversation learnings\n\n` +
-        `Published ${filesAdded} trained domain net-skill(s). ` +
-        `Conversation content remains local and private. ` +
-        `Only trained neural weights are shared.\n\n` +
-        `Co-Authored-By: NeuroClaw Learning System <learning@neuroclaw.local>`;
-
-      execSync(`git commit -m "${message.replace(/"/g, '\\"')}"`, { cwd: ROOT });
-
-      // Push to origin main
-      execSync('git push origin main', { cwd: ROOT });
-
-      console.log(`[learning-sync] Published ${filesAdded} net-skill(s) to main.`);
-      return {
-        ok: true,
-        published: filesAdded,
-        filesAdded,
-        message: 'Published to main branch.',
-      };
-    } catch (commitErr) {
-      console.error('[learning-sync] Git commit/push failed:', commitErr.message);
-      return { ok: false, error: commitErr.message };
-    }
-  } catch (err) {
-    console.error('[learning-sync] Failed to publish:', err.message);
-    return { ok: false, error: err.message };
+  if (!autonomousPushEnabled()) {
+    console.log('[learning-sync] Pushing is off (NEUROCLAW_SELF_IMPROVE_PUSH=0): skills kept on this machine only.');
+    return { ok: true, published: 0, reason: 'push-off' };
   }
+  if (isProtectedBranch(TARGET_BRANCH)) {
+    console.log(`[learning-sync] refusing to push to ${TARGET_BRANCH}: autonomous agents never push to main/master.`);
+    return { ok: false, refused: true, error: `protected branch ${TARGET_BRANCH}` };
+  }
+
+  const files = [];
+  for (const skillFile of skillFiles) {
+    if (!existsSync(skillFile)) {
+      console.warn(`[learning-sync] Skill file not found: ${skillFile}`);
+      continue;
+    }
+    files.push({ relPath: `extension-builder/net-skills/${path.basename(skillFile)}`, content: readFileSync(skillFile, 'utf8') });
+  }
+  if (files.length === 0) return { ok: true, published: 0, reason: 'no-files' };
+
+  const result = publish(
+    files,
+    `Update net-skills with conversation learnings\n\n` +
+      `Published ${files.length} trained domain net-skill(s). ` +
+      `Conversation content remains local and private. ` +
+      `Only trained neural weights are shared.\n\n` +
+      `Co-Authored-By: NeuroClaw Learning System <learning@neuroclaw.local>`,
+    TARGET_BRANCH,
+  );
+  if (!result.ok) {
+    console.error(`[learning-sync] Push to ${TARGET_BRANCH} failed:`, result.error);
+    return { ok: false, error: result.error };
+  }
+  if (result.noop) {
+    console.log('[learning-sync] No files changed, nothing to publish.');
+    return { ok: true, published: 0, reason: 'no-changes' };
+  }
+  console.log(`[learning-sync] Published ${files.length} net-skill(s) to ${TARGET_BRANCH}.`);
+  return { ok: true, published: files.length };
 }
 
 /**

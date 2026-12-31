@@ -12,7 +12,7 @@ import {
 } from '../../models && skills/core/projects.js'
 import {
   staffHive, growHive, runHive, startHiveRun, mergeHive, getHive, hiveView, isHiveRunning, holdVote, scoreOf,
-  parseVerdict, parseYesNo, parseHelp, decide, motionCarries,
+  parseVerdict, parseYesNo, parseHelp, decide, motionCarries, takeTells, hiveTalkOn,
   MIN_AGENTS, MIN_COUNCIL, MAX_AGENTS, REVIEWERS, ANY_FOLDER, SOLO_LIMIT, TOTAL_VOTE, VOTE_SLICE, type HiveDeps, type HiveAgentRecord,
 } from '../../models && skills/core/project-hive.js'
 import type { AgentLearner } from '../../models && skills/core/hive-learning.js'
@@ -501,5 +501,52 @@ describe('cloning the good, deleting the bad', () => {
     expect(getProject(p.id, pctx)!.status).toBe('complete')
     // It voted on nothing after leaving, but its learning is in the merge.
     expect(h.merge!.agents.map(a => a.id)).toContain(retired.id)
+  })
+})
+
+describe('agents talk with a tool', () => {
+  const saved = process.env.NEUROCLAW_HIVE_TALK
+  afterEach(() => { if (saved === undefined) delete process.env.NEUROCLAW_HIVE_TALK; else process.env.NEUROCLAW_HIVE_TALK = saved })
+  const tell = (to: string, text: string) => `tell(${JSON.stringify({ to, text })})`
+
+  it('reads only whole, correct tells on a line of their own, and leaves code alone', () => {
+    expect(takeTells(`Done.\n${tell('all', 'hi')}\nEnd.`)).toEqual({ text: 'Done.\nEnd.', tells: [{ to: 'all', text: 'hi' }] })
+    for (const work of ['tell({"to":"all"})', 'tell({bad})', `say ${tell('a', 'b')}`, 'tell all of them', `\`\`\`\n${tell('a', 'b')}\n\`\`\``]) expect(takeTells(work)).toEqual({ text: work, tells: [] })
+    expect(takeTells(Array(9).fill(tell('all', 'x')).join('\n')).tells).toHaveLength(3)
+  })
+
+  it('delivers the words once, to the one they are for, in work and votes but never in a review', async () => {
+    process.env.NEUROCLAW_HIVE_TALK = 'on'
+    const p = twoFolderProject()
+    const heard: Array<[string, string]> = []
+    let first = true
+    const think: HiveDeps['think'] = async (a, q) => {
+      if (q.includes('Other agents told you')) heard.push([a.name, q])
+      if (isHelpQ(q) || isReview(q) || isVote(q)) return agreeable(a, q)
+      if (a.name === 'Original' && first) { first = false; return `the result\n${tell('Frontend agent', 'SECRET api is /v1')}\n${tell('Nobody', 'x')}` }
+      return 'fine work'
+    }
+    const h = await runHive(p.id, deps({ think }))
+    const front = heard.filter(([, q]) => q.includes('SECRET'))
+    expect(front.map(([name]) => name)).toEqual(['Frontend agent'])
+    expect(front[0][1]).toContain('- Original: SECRET api is /v1')
+    expect(front.some(([, q]) => isReview(q))).toBe(false)
+    expect(getProject(p.id, pctx)!.tasks.every(t => !t.result.includes('tell('))).toBe(true)
+    const log = h.events.map(e => e.text).join('\n')
+    expect(log).toMatch(/Original to Frontend agent: SECRET/)
+    expect(log).toMatch(/"Nobody".*no such other agent/)
+    expect(getHive(p.id, hfile)!.messages).toHaveLength(1)
+  })
+
+  it('is off by default: nothing is offered and a reply is handed in as written', async () => {
+    delete process.env.NEUROCLAW_HIVE_TALK
+    expect(hiveTalkOn({})).toBe(false)
+    const p = twoFolderProject()
+    const prompts: string[] = []
+    const h = await runHive(p.id, deps({ think: async (a, q) => { prompts.push(q); return isHelpQ(q) || isReview(q) || isVote(q) ? agreeable(a, q) : `work\n${tell('all', 'hi')}` } }))
+    expect(prompts.some(q => q.includes('tell('))).toBe(prompts.some(q => isReview(q)))
+    expect(prompts.filter(q => !isReview(q)).some(q => q.includes('tell('))).toBe(false)
+    expect(h.messages).toEqual([])
+    expect(getProject(p.id, pctx)!.tasks[0].result).toContain('tell(')
   })
 })

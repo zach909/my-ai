@@ -178,8 +178,10 @@ ${CHAT_KIT_CSS}
     // The reply, live, while it is written.
     var turn = 'p' + Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
     var words = document.createElement('div'); words.className = 'nc-live'; words.hidden = true; hint.appendChild(words);
+    // The Hive box of the chat page counts here too (on unless it was switched off there).
+    var hive = true; try { hive = localStorage.getItem('nc-route-hive') !== '0'; } catch (e) { /* blocked */ }
     var quiet = ncLiveReply(turn, words, function () { w.textContent = 'Writing...'; hint.scrollTop = hint.scrollHeight; });
-    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q, popup: true, turn: turn } : { message: q, popup: true, turn: turn, neurons: Number(nv) }) })
+    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ message: q, popup: true, turn: turn, hive: hive }, nv === null || nv === '' ? {} : { neurons: Number(nv) })) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.response) { hint.textContent = (d && d.error) || 'No reply.'; return; }
