@@ -77,6 +77,7 @@ and the permissions each OS prompts for.
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
 | Chats that name and merge themselves | yes | yes | yes | yes | yes | yes |
 | Several people in one chat | yes | yes | yes | yes | yes | yes |
+| Collaborate panel | yes | yes | yes | yes | yes | yes |
 | Memory | yes | yes | yes | yes | yes | yes |
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |

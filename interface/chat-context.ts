@@ -244,6 +244,7 @@ export function pickedToolsNote(ids: string[]): string {
  * own template string.
  *
  * ncContext.install({ input, area, before, chatId, send }) puts the list, the tray and the two buttons in place.
+ * toggle(sign, item) adds or removes one without the list (collab-panel.ts), has(sign, item) says whether it waits.
  * pending() says what waits, take() hands it over and empties the tray: { context: [...], tools: [...] }.
  */
 export const CONTEXT_CLIENT_JS = `
@@ -324,10 +325,20 @@ var ncContext = (function () {
     open = t; waiting = true;
     clearTimeout(timer); timer = setTimeout(look, 90);
   }
+  function room(sign) {
+    if (picked[sign].length < MAX[sign]) return true;
+    o.say('At most ' + MAX[sign] + (sign === '@' ? ' things' : ' tools') + ' go with one message.');
+    return false;
+  }
+  function toggle(sign, it) {
+    if (has(sign, it)) picked[sign] = picked[sign].filter(function (p) { return p.id !== it.id || p.kind !== it.kind; });
+    else if (room(sign)) picked[sign].push(it);
+    chips();
+  }
   function pick(i) {
     var it = items[i], t = token() || open;
     if (!it || !t) return;
-    if (picked[t.sign].length >= MAX[t.sign]) { o.say('At most ' + MAX[t.sign] + (t.sign === '@' ? ' things' : ' tools') + ' go with one message.'); return; }
+    if (!room(t.sign)) return;
     picked[t.sign].push(it);
     var v = o.input.value;
     o.input.value = v.slice(0, t.from) + v.slice(t.to);
@@ -349,6 +360,7 @@ var ncContext = (function () {
       });
     });
     tray.hidden = !tray.firstChild;
+    if (window.ncCollab) ncCollab.draw();
   }
   function keys(e) {
     if (!open || e.isComposing) return;
@@ -406,7 +418,7 @@ var ncContext = (function () {
     if (e.tools && e.tools.length) parts.push('Tools: ' + e.tools.map(function (t) { return t.label; }).join(', '));
     return parts.join(' · ');
   }
-  return { install: install, press: press, take: take, line: line, pending: function () { return { context: picked['@'].length, tools: picked['+'].length }; } };
+  return { install: install, press: press, take: take, line: line, toggle: toggle, has: has, pending: function () { return { context: picked['@'].length, tools: picked['+'].length }; } };
 })();
 `;
 

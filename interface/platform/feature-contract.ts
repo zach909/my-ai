@@ -253,6 +253,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/people-chat.test.mjs'), n('test/platform/chat-stop.test.mjs')],
   },
   {
+    id: 'collab-panel', title: 'Collaborate panel', description: 'A side panel on the chat page for working together: the people in the chat, how many AIs work on a message, and the tools it can bring.',
+    implementation: ['interface/collab-panel.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/chat-context.ts', 'interface/chat-page.ts', 'docs/COLLAB_PANEL.md'],
+    routes: ['GET /api/chat/tools', 'GET /api/run-clock', 'POST /api/chat/go', 'POST /api/chat/stop'],
+    needs: ENGINE, tests: [n('test/platform/collab-panel.test.mjs')],
+  },
+  {
     id: 'memory', title: 'Memory', description: 'What the agent remembers, listed, forgotten one item or all at once.',
     implementation: ['models && skills/onebrain-memory.js', 'models && skills/core/long-term-memory.ts'],
     routes: ['GET /api/memory', 'DELETE /api/memory/all'],
