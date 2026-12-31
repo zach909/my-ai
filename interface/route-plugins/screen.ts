@@ -6,6 +6,7 @@ import { liveTurns, nothingToSay, PER_HOUR, sharedLiveStream } from '../../model
 import { beginTurn } from '../../models && skills/core/chat-stop.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { sightOn } from '../../models && skills/core/open-model/sight.js';
 import { isDevice, NeedsPage, sharedDevices, sharingAllowed } from '../../models && skills/core/shared-devices.js';
 import { sharedAccessManager } from '../../models && skills/core/access-settings.js';
 import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
@@ -20,8 +21,17 @@ function sendPicture(res: http.ServerResponse, mime: string, bytes: Buffer): voi
   res.end(bytes);
 }
 
-const live = () => ({ enabled: sharingAllowed(), ...sharedLiveScreen().status() });
-const devices = () => ({ enabled: sharingAllowed(), devices: sharedDevices().status(), aiGets: sharedDevices().preview() });
+/** Told on the page under a picture the eyes look at too (NEUROCLAW_SIGHT=on). They look when a message is sent, not before. */
+const EYES = 'With each message the AI\'s eyes also look at this picture, and it gets words for what they see (some can be wrong).';
+const live = () => {
+  const s = sharedLiveScreen().status();
+  return { enabled: sharingAllowed(), ...s, aiGets: s.pictureAt && sightOn() ? [s.aiGets, EYES].filter(Boolean).join('\n\n') : s.aiGets };
+};
+const devices = () => {
+  const d = sharedDevices().status();
+  if (d.camera.pictureAt && sightOn()) d.camera.aiGets = `${d.camera.aiGets} ${EYES}`;
+  return { enabled: sharingAllowed(), devices: d, aiGets: sharedDevices().preview() };
+};
 const bytes = (v: unknown) => Buffer.from(String(v ?? ''), 'base64');
 
 export const screenRoutes: ServerPlugin = {
