@@ -25,18 +25,18 @@ const DESKTOP = ['linux', 'windows', 'macos'];
 const RULES = [
   // [pattern, targets]
   [/^(\.github\/workflows\/|package\.json$|package-lock\.json$|scripts\/release\/(version|manifest|zip|packaging|changed-targets|summary)\.mjs$)/, TARGETS],
-  // The Android app runs this same engine and server on the phone (mobile/server), so these flow into it as well.
-  [/^(interface|models && skills|plugins|plugin_manager|extension_system|extension-builder|tsconfig\.backend\.json)(\/|$)/, [...DESKTOP, 'android']],
-  [/^(mobile\/server\/|scripts\/release\/(phone-bundle|build-mobile-server)\.mjs$)/, ['android']],
+  // The phone apps run this same engine and server on the phone (mobile/server), so these flow into them as well.
+  [/^(interface|models && skills|plugins|plugin_manager|extension_system|extension-builder|tsconfig\.backend\.json)(\/|$)/, [...DESKTOP, 'android', 'ios']],
+  [/^(mobile\/server\/|scripts\/release\/(phone-bundle|build-mobile-server)\.mjs$)/, ['android', 'ios']],
   [/^(src\/(index\.ts|lib\/error-log\.ts|server\/)|config\/|wiki\/|generated\/)/, [...DESKTOP]],
   [/^native\/host\//, ['linux']],
   [/^scripts\/(desktop-launcher\.mjs|build-window-host\.mjs|build-backend\.mjs|learning-loader\.mjs|release\/(stage-app|app-home|icons|package-(linux|windows|macos))\.mjs|release\/macos\/)/, [...DESKTOP]],
   [/^scripts\/[^/]+\.mjs$/, [...DESKTOP]],
   // The extension embeds the shared look and the icon renderer's output.
   [/^(browser-extension\/|interface\/ambient\.ts$|interface\/platform\/icon\.ts$|scripts\/release\/(build-extension|make-icons)\.mjs$)/, ['extension']],
-  // Phone apps embed the OneBrain model and the on-phone brain bundle. Android also embeds the whole server (above); iOS still shows the interface from a server.
+  // Phone apps embed the OneBrain model and the on-phone brain bundle, and the whole server (above).
   [/^Android\/android\//, ['android']],
-  [/^mobile\/ios\//, ['ios']],
+  [/^(mobile\/ios\/|scripts\/release\/(stage|smoke|archive)-ios\.mjs$)/, ['ios']],
   [/^(mobile\/brain\/|models && skills\/onebrain\/)/, ['android', 'ios']],
 ];
 // Files that are only documentation or tests.
