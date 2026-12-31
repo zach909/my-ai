@@ -16,6 +16,7 @@
  * and the last few changes), nothing is written to disk or sent anywhere, password boxes are not read, and NeuroClaw's own
  * windows are left out. It stops by itself when the page that shows it is gone.
  */
+import { hideTyped } from "./password-detector.js";
 import { createHash } from "node:crypto";
 import { X11 } from "./desktop/x11.js";
 import { encodePng } from "./desktop/png.js";
@@ -191,7 +192,7 @@ export class LiveScreen {
       ...(since.length ? ["Since their last message:", ...since] : []),
     ].join("\n").slice(0, NOTE_CHARS);
     const room = NOTE_CHARS - head.length - 20;
-    return says && room > 80 ? `${head}\nIt says:\n${says.length > room ? `${says.slice(0, room)}...` : says}` : head;
+    return hideTyped(says && room > 80 ? `${head}\nIt says:\n${says.length > room ? `${says.slice(0, room)}...` : says}` : head);
   }
 
   /** The same, for a message that is really being answered: the next one hears only what changed after it. */

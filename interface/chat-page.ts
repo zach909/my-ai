@@ -4,6 +4,7 @@ import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
 import { LIVE_SCREEN_BUTTON_JS, LIVE_SCREEN_CLIENT_JS, LIVE_STREAM_CLIENT_JS, SHARE_CLIENT_JS, SHARE_CSS } from './screen-page.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
+import { PASSWORD_NOTICE_CLIENT_JS, PASSWORD_NOTICE_CSS, PASSWORD_NOTICE_HTML } from './password-notice.js';
 import { HIVE_BAR_CLIENT_JS, HIVE_BAR_CSS, HIVE_BAR_HTML } from './hive-tools-bar.js';
 import { CODE_BLOCKS_CLIENT_JS } from './code-page.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
@@ -510,6 +511,7 @@ ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
 ${HIVE_BAR_CSS}
+${PASSWORD_NOTICE_CSS}
 ${CODE_PANEL_CSS}
 ${AVATAR_CSS}${AVATAR_HEAD_CSS}
   /* The AI's face (interface/avatar-head.ts): changing mood in the header, where a click opens its window, and still
@@ -573,6 +575,7 @@ ${HIVE_BAR_HTML}
 ${PEOPLE_HTML}
 <div id="nc-replying" hidden></div>
 ${TEAM_MODE_NOTE_HTML}
+${PASSWORD_NOTICE_HTML}
 <div id="input-area">
   ${plusHtml(`
   <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. Under 50 it first searches the wiki, your notes and earlier replies, and answers at once when it finds it. Otherwise it does not change how fast it answers: that is the time box beside it.">
@@ -609,6 +612,7 @@ ${TEAM_MODE_NOTE_HTML}
   <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button id="send-btn">Send</button>
 </div>
+<script>${PASSWORD_NOTICE_CLIENT_JS}</script>
 <script>${VISUAL_CLIENT_JS}</script>
 <script>${ORB_CLIENT_JS}</script>
 <script>${SPEAK_CLIENT_JS}</script>
@@ -1365,7 +1369,7 @@ ${TEAM_MODE_CLIENT_JS}
     // A message that is waiting its turn is held back while it is being edited (nextInLine).
     no.onclick = () => { close(); nextInLine(); };
     ok.onclick = () => {
-      const next = area.value;
+      const next = entry.secretsOk ? area.value : ncSecrets.clean(area.value).text;
       if (!next.trim() || next === entry.content) { no.onclick(); return; }
       entry.content = next;
       entry.edited = true;
@@ -1847,6 +1851,12 @@ ${TEAM_MODE_CLIENT_JS}
     const typed = msg;
     // It ends the answer being written. Messages waiting behind it get their turn.
     if (!visualEvent && ncPeople.readStop(msg)) { stopRun(); return; }
+    // Passwords leave the message here, before it is shown, saved or sent, unless "Send it anyway" is on.
+    const anyway = !visualEvent && (again ? !!again.secretsOk : ncSecrets.anyway());
+    if (!visualEvent && !anyway) {
+      const safe = ncSecrets.clean(msg);
+      if (safe.hidden) { msg = safe.text; ncChat.toast('Hidden from the AI: ' + safe.hidden + (safe.hidden === 1 ? ' secret.' : ' secrets.')); }
+    }
     const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
     const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');
     const added = visualEvent || again ? {context: 0, tools: 0} : ncContext.pending();
@@ -1870,6 +1880,7 @@ ${TEAM_MODE_CLIENT_JS}
     const at = Date.now();
     ncSpeak.stop();
     const entry = {role: 'user', content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId(), status: wait ? 'waiting' : 'sent'};
+    if (anyway) entry.secretsOk = true;
     if (again) {
       if (again.replyTo) entry.replyTo = again.replyTo;
       if (again.attachments) entry.attachments = again.attachments;
@@ -1951,6 +1962,7 @@ ${TEAM_MODE_CLIENT_JS}
           mode: ncTeamMode.now(),
           hive: routeHiveEl.checked && !routeInstantEl.checked,
           visualEvent,
+          secretsOk: userEntry.secretsOk,
           turn: mine.turn,
           goOn: goOn || undefined,
           attachments: userEntry.attachments,
@@ -2076,13 +2088,15 @@ ${TEAM_MODE_CLIENT_JS}
   });
   // The box grows with what you type, up to a few lines, and keeps an unsent draft across reloads.
   function fitInput() {
+    ncSecrets.typed(input.value);
     input.style.height = 'auto';
     const h = Math.min(160, Math.max(46, input.scrollHeight + 2));
     input.style.height = h + 'px';
     input.classList.toggle('multi', h > 48);
   }
   // An incognito chat's draft is not kept either: nothing typed there touches storage.
-  function saveDraft() { try { if (input.value && !(window.ncChats && ncChats.incognito())) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
+  // Nor is one with a password in it.
+  function saveDraft() { try { if (input.value && !ncSecrets.clean(input.value).hidden && !(window.ncChats && ncChats.incognito())) localStorage.setItem('nc_draft', input.value); else localStorage.removeItem('nc_draft'); } catch (e) { /* not kept */ } }
   try { const d = localStorage.getItem('nc_draft'); if (d) input.value = d; } catch (e) { /* storage blocked */ }
   input.addEventListener('input', () => { fitInput(); saveDraft(); });
   fitInput();
