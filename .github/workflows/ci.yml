@@ -398,6 +398,7 @@ jobs:
       - name: Start it in the simulator, chat with it, close it and open it again
         run: node scripts/release/smoke-ios.mjs mobile/ios/build/Build/Products/Debug-iphonesimulator/NeuroClaw.app release-artifacts/screens
       - name: Build for a real iPhone (no Apple account, ready to be signed)
+        if: ${{ !cancelled() }}
         run: node scripts/release/archive-ios.mjs
       - name: Zip the apps
         if: ${{ !cancelled() }}

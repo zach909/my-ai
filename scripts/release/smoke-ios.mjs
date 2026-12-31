@@ -71,7 +71,9 @@ try {
       base = `http://127.0.0.1:${kept('phoneServerPort')}`;
       cookie = `nc_phone=${kept('phoneToken')}`;
       const r = await fetch(`${base}/api/status`, { headers: { cookie }, signal: AbortSignal.timeout(5000) });
-      return r.ok && (await r.json()).running === true;
+      const said = await r.text();
+      if (!r.ok || JSON.parse(said).running !== true) throw new Error(`/api/status answered ${r.status} ${said.slice(0, 200)}`);
+      return true;
     });
     return ((Date.now() - started) / 1000).toFixed(1);
   };

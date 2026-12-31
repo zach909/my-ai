@@ -10,6 +10,9 @@ import { hostCall } from './host';
 const g = globalThis as any;
 g.global = g;
 g.Buffer = Buffer;
+// Web views offer SharedArrayBuffer only to specially isolated pages, which an app's own page is not. The engine keeps its
+// weights in one so worker threads can read them; the phone has no worker threads, so ordinary memory does the same job.
+if (typeof g.SharedArrayBuffer === 'undefined') g.SharedArrayBuffer = class SharedArrayBuffer extends ArrayBuffer {};
 
 const startedAt = Date.now();
 const log = (level: string) => (chunk: unknown): boolean => { try { hostCall('log', { level, message: String(chunk) }); } catch { /* logging must never break the engine */ } return true; };
