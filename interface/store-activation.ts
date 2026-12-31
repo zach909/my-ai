@@ -11,6 +11,8 @@ import { planActivation } from '../models && skills/core/store-install.js';
 export interface Activated { remembered: number; joinedMesh: number; from: string[]; note?: string }
 
 export async function activateInstalled(kind: string, name: string): Promise<Activated> {
+  // Installing already put it in the automations list (store-install.ts, KindInstaller). It waits there for the owner.
+  if (kind === 'automations') return { remembered: 0, joinedMesh: 0, from: [], note: `${name} is in your automations, off. It does nothing until you turn it on.` };
   const plan = planActivation(kind, name);
   let remembered = 0;
   let joinedMesh = 0;

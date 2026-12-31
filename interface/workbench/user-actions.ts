@@ -317,6 +317,7 @@ export const PERSON_ONLY: Record<string, string> = {
   '/api/live-stream': 'the AI gets it by itself while something is shared', '/api/live-stream/': 'the AI gets it by itself while something is shared',
   '/api/share': 'sharing a device is the person\'s yes', '/api/share/': 'sharing a device is the person\'s yes',
   '/api/ai-mouse': 'the ai-mouse commands do it', '/api/ai-mouse/': 'the AI does not switch its own mouse on',
+  '/api/popup/': 'the popup works with it', '/api/voice-skill': 'it listens for the person', '/api/voice-skill/picture': 'it is a picture of the person\'s screen, taken when they speak', '/api/voices': 'how the app reads aloud is the person\'s choice', '/api/voices/': 'the page reads aloud with it',
   '/api/popup/': 'the popup works with it', '/api/voice-skill': 'it listens for the person', '/api/voice-skill/picture': 'the person checks what the AI was told of their screen', '/api/voices': 'how the app reads aloud is the person\'s choice', '/api/voices/': 'the page reads aloud with it',
   '/api/lab/': 'the lab page works with it', '/api/shared-chat/': 'it would have the AI ask itself',
 };

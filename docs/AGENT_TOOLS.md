@@ -333,6 +333,21 @@ harness on), or `NEUROCLAW_HARNESS_MAX=on` with everything else.
 
 Tests: `test/platform/code-tools.test.mjs`.
 
+## Store tools (`interface/workbench/store-tools.ts`)
+
+Off by default: `NEUROCLAW_STORE_TOOLS=on` (with the harness on), or `NEUROCLAW_HARNESS_MAX=on` with everything else.
+
+| Tool | Asks | Does |
+|---|---|---|
+| `store_find` | no | Searches the Store and the private library by words and kind, one line each; `in_use` shows what is used here |
+| `store_see` | no | One item: what it is, its files, the text of one file |
+| `store_use` | yes, with the item | Installs it, puts a mod on, switches a prompting skill on, or adds an automation (off) |
+| `store_stop` | yes, with the item | Stops using it here |
+
+`app_actions` and `app_do` reach the same pages; these need fewer steps and return less text. The AI cannot turn an
+automation on with them or publish. A rule can let some through: `store(use prompting/*)`. Tests:
+`test/platform/store-automations.test.mjs`.
+
 **The harness and the loop steps.** The harness learns its own settings the same way: extra guidance lines
 (`harness:guide`, the model adds a line from failed tasks), a note on each tool that has failed (`harness:note:<tool>`),
 how much of a tool result the model reads (`harness:result_chars`), and whether the feature skills pick the tools
