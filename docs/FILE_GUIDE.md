@@ -137,14 +137,13 @@ Every tracked file in the repository is listed below, grouped by folder. Paths a
 | `.gitconfig` | Marks `/home/user` as a git `safe.directory` so git works inside containers. |
 | `.gitignore` | Ignores build output, `node_modules`, logs, env files, archives, and runtime-generated state. |
 | `.stylelintrc.json` | Stylelint rules for `src/**/*.css`. It allows Tailwind v4 at-rules such as `@theme`, `@apply`, and `@utility`. |
-| `AGENTS.md` | Instructions for AI coding agents: how to run the Docker dev environment and how to check that it works. |
+| `AGENTS.md` | Instructions for AI coding agents: the rules, how to run the app and how to check that it works. |
 | `PRIVACY.md` | Short pointer to the full privacy policy in `wiki/Privacy-Policy.md` and `wiki/Privacy.md`. |
 | `README.md` | This file: project overview, quick start, and the complete file map. |
 | `STRUCTURE.md` | Older folder-level structure document and naming conventions. |
 | `TERMS.md` | Short pointer to the full terms of use in `wiki/Terms.md`. |
 | `bun.lock` | Bun lockfile for Node dependencies. |
 | `components.json` | shadcn/ui config: style, Tailwind CSS path, and the `@/` import aliases. |
-| `docker-compose.dev.yml` | One-service Docker Compose dev setup (`node:22-slim`). It runs `npm install && npm run dev` with the backend on 7861, published on the host as both 7861 and 3000. |
 | `eslint.config.js` | ESLint flat config, scoped to `src/` (React hooks and react-refresh rules). |
 | `package.json` | Node package manifest. It defines the scripts (`dev`, `server`, `build`, `lint`, `test`, `bench:*`) and the dependencies. |
 | `package-lock.json` | npm lockfile. |

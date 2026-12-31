@@ -66,8 +66,8 @@ test('with neither TypeScript nor Bun the build says what to get, and does not t
 });
 
 const NAMES_NPM = new Set(['scripts/check-no-third-party.mjs', 'scripts/tool-call-dataset.mjs']);
-test('nothing that runs starts npm: workflows, containers, the live USB image, scripts', () => {
-  const files = execFileSync('git', ['ls-files', '-z', '.github/workflows', 'docker-compose*.yml', 'live-usb', 'scripts', 'package.json'], { cwd: ROOT, encoding: 'utf8' }).split('\0')
+test('nothing that runs starts npm: workflows, the live USB image, scripts; and there is no Docker', () => {
+  const files = execFileSync('git', ['ls-files', '-z', '.github/workflows', 'live-usb', 'scripts', 'package.json'], { cwd: ROOT, encoding: 'utf8' }).split('\0')
     // The third-party check names npm to refuse it; the dataset has it as an example of what a person types.
     .filter((f) => f && !f.endsWith('.md') && !NAMES_NPM.has(f) && existsSync(path.join(ROOT, f)));
   assert.ok(files.length > 50, 'the files are looked at');
@@ -79,6 +79,15 @@ test('nothing that runs starts npm: workflows, containers, the live USB image, s
     });
   }
   assert.deepEqual(found, []);
+  const docker = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((f) => /(^|\/)(docker-compose[^/]*|dockerfile[^/]*|compose\.ya?ml|\.dockerignore)$/i.test(f) && existsSync(path.join(ROOT, f)));
+  assert.deepEqual(docker, []);
+});
+
+test('the AI does not run npm or Docker, however the command is written', { skip }, async () => {
+  const { bannedProgram } = await import(pathToFileURL(path.join(ROOT, 'dist', 'models && skills', 'core', 'banned-programs.js')).href);
+  for (const c of ['npm install', 'npx tsc', 'sudo npm i -g x', 'cd app && npm test', 'CI=1 npm run build', '/usr/bin/npm ci', 'bash -c "npm i"', "sh -lc 'npx y'", 'echo $(npm root)', 'echo "$(npm root)"',
+    'docker compose up -d', 'docker-compose up', 'sudo -E docker ps', 'ls | xargs docker rm', 'if true; then docker ps; fi', 'timeout 30 npm test', 'echo a\nnpm ci']) assert.match(bannedProgram(c) ?? 'ran', /^\[not done\] (npm|Docker) is not used here/, c);
+  for (const c of ['bun install', 'echo npm', 'git commit -m "drop npm; npm is gone"', 'grep -rn npm docs', 'cat docker-notes.txt', 'ls node_modules/npm', "rg 'docker run'", 'pnpm test', './npm-notes.sh', 'npm-check']) assert.equal(bannedProgram(c), null, c);
 });
 
 test('Bun is taken out of its release zip without an unzip program', () => {

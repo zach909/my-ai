@@ -43,7 +43,7 @@ See `AGENTS.md` for the same rule next to the platform notes.
 
 When the owner says "optimized" or "optimize", it means **everything**, not whichever part is nearest.
 
-**Layers (all of them):** the model (`asi_core/`, `model && skills manager/`, `models && skills/`, `training/`, `benchmarks/`), the harness (`interface/`, `src/`, `scripts/`, `config/`, the build/test/Docker flow), and the plugins (`plugins/`, `plugin_manager/`, `extension_system/`, `extension-builder/`, `browser-extension/`, `mobile/`).
+**Layers (all of them):** the model (`asi_core/`, `model && skills manager/`, `models && skills/`, `training/`, `benchmarks/`), the harness (`interface/`, `src/`, `scripts/`, `config/`, the build and test flow), and the plugins (`plugins/`, `plugin_manager/`, `extension_system/`, `extension-builder/`, `browser-extension/`, `mobile/`).
 
 **Dimensions (each layer is measured against each):**
 - **Speed:** startup, request latency, agent-loop turn time, plugin load time, build and test time.

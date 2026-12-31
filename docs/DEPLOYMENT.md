@@ -17,21 +17,12 @@ How to run NeuroClaw, the local-first agent built on the OneBrain neural mesh en
 bun run dev
 ```
 
-If `npm install` crashes inside npm ("Cannot read properties of null (reading 'isDescendantOf')" or "'edgesOut'"), you do not need npm: `bun run app` works with nothing installed, and `bun run setup` installs the test tools. The `isDescendantOf` crash comes from running npm on a `node_modules` that Bun made with links.
+npm and Docker are not used: `bun run app` works with nothing installed, and `bun run setup` installs the test tools.
 
-`bun run dev` (`scripts/dev.mjs`) compiles the backend (with Bun, or with `tsc` when the TypeScript package is installed) and runs it on `127.0.0.1:7861`. The backend serves the terminal page at `/`, the dashboard at `/app` and `/api/*` itself, so the browser talks to a single origin. Open http://localhost:7861. `NEUROCLAW_WEB_PORT` and `NEUROCLAW_WEB_HOST` change the port and bind address; the Docker setup below uses them to serve on port 3000.
-
-### Docker
-
-```bash
-docker compose -f docker-compose.dev.yml up -d
-```
-
-A single `web` service on `node:22-slim` with the repo bind-mounted at `/app`. First boot gets Bun (`scripts/release/use-bun.mjs`, checked by its SHA-256); npm is not used.
+`bun run dev` (`scripts/dev.mjs`) compiles the backend (with Bun, or with `tsc` when the TypeScript package is installed) and runs it on `127.0.0.1:7861`. The backend serves the terminal page at `/`, the dashboard at `/app` and `/api/*` itself, so the browser talks to a single origin. Open http://localhost:7861. `NEUROCLAW_WEB_PORT` and `NEUROCLAW_WEB_HOST` change the port and bind address.
 
 - `NEUROCLAW_AUTO_UPDATE=0` disables the startup git fetch/pull so the working tree is never touched.
 - `NEUROCLAW_SELF_UPDATE=0` (or Settings > Updates > "Update by itself") stops the desktop app updating itself from `main` (`scripts/self-update.mjs`). It only applies to a git checkout on `main`; `node scripts/self-update.mjs` checks now, `--status` says what the last check found.
-- `CHOKIDAR_USEPOLLING=true` enables hot reload under a bind mount.
 
 ## Production server
 
@@ -94,13 +85,12 @@ bun run bench            # OneBrain hyperdimensional and mesh benchmarks (needs 
 Health check for a running dev server (it must follow redirects):
 
 ```bash
-curl -sL http://localhost:7861/ -o /dev/null -w '%{http_code}\n'   # expect 200 (under Docker also on :3000; it asks for a password)
+curl -sL http://localhost:7861/ -o /dev/null -w '%{http_code}\n'   # expect 200
 ```
 
 ## Troubleshooting
 
 - **"Bun is needed to build NeuroClaw"**: install it from [bun.sh](https://bun.sh). It is found on `PATH` or in `~/.bun/bin`.
-- **Hot reload not firing in Docker**: set `CHOKIDAR_USEPOLLING=true`.
 - **Working tree changed unexpectedly at startup**: the startup update check can pull. Set `NEUROCLAW_AUTO_UPDATE=0`.
 - **Health check returns 307**: `/` redirects to `/app`. Follow redirects (`curl -L`).
 

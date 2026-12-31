@@ -13,7 +13,6 @@ This document describes the organized structure of the project.
 - `package.json` - Node.js dependencies and scripts
 - `requirements.txt` - Python dependencies
 - `bun.lock` / `package-lock.json` / `pnpm-lock.yaml` - Lockfiles for the supported package managers
-- `docker-compose.dev.yml` - Docker Compose setup for a containerized dev server
 - `vite.config.ts` - Vite build configuration
 - `vitest.config.ts` - Vitest test runner configuration
 - `tsconfig*.json` - TypeScript configuration files (app, backend, node)

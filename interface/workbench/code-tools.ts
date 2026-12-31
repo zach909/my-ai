@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { whenStopped } from '../../models && skills/core/ai-lane.js';
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { bannedProgram } from '../../models && skills/core/banned-programs.js';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { DEFAULT_BASH_MS, guarded, MAX_BASH_MS, MAX_WRITE_BYTES, resolvePath, targetOf, ToolError, type AgentTool, type ToolContext } from './agent-tools.js';
 import { balanced, blocksOf, FIND_CODE, definitionsOf, familyOf, isMember, lookIn, maskCode, oneDefinition, partNote, placeOf, readCode, wholeWord, type CodeFile, type Family, type Found } from './code-lookup.js';
@@ -366,7 +367,7 @@ export function testCommand(root: string, opts: { file?: string; name?: string }
 
   if (pkg || familyOf(opts.file ?? '') === 'js') {
     const script = pkg?.scripts?.test && !/no test specified/.test(pkg.scripts.test) ? pkg.scripts.test : '';
-    const manager = has('bun.lock') || has('bun.lockb') ? 'bun run' : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : onPath('bun') || !onPath('npm') ? 'bun run' : 'npm';
+    const manager = has('bun.lock') || has('bun.lockb') ? 'bun run' : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : 'bun run';
     if (!opts.file && !opts.name && script) return { command: `${manager} test` };
     if (!ext || familyOf(opts.file!) === 'js') {
       const body = opts.file && !isDir ? text(opts.file) : '';
@@ -464,6 +465,8 @@ export const RUN_TESTS: AgentTool = {
     const cmd = testCommand(ctx.root, { file, name: str(a.name).trim() || undefined });
     if (typeof cmd === 'string') return `[not done] ${cmd}`;
     const want = Number(a.timeout_ms), ms = Math.min(MAX_BASH_MS, Math.max(1000, Number.isFinite(want) && want > 0 ? Math.floor(want) : DEFAULT_BASH_MS));
+    const banned = bannedProgram(cmd.command);
+    if (banned) return banned;
     return guarded(ctx, { tool: 'bash', target: cmd.command }, async () => { const t0 = Date.now(); const r = await runKeepingEnd(cmd.command, ctx.root, ms); return testReport(cmd.command, r, Date.now() - t0); });
   },
 };

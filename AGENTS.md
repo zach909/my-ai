@@ -17,7 +17,7 @@ The owner has said this many times and it must never need saying again.
   - **Kimi talks through a network (owner, 2026-12-19: "make the part that talks run in my code").** The reply path (word table, every layer's attention and islands, the output layer, choosing the next word) is a network of neuron groups and connections in `<model>/net/net.txt` (`kimi-net.ts`), and `kimi-model.ts` runs a piece by walking that file. The built file gives bit-identical replies to the old fixed program, which stays behind `NEUROCLAW_KIMI_NET=off`. `bun scripts/open-model.mjs net` shows it.
   - **Net skills on the open model** (`net-skills.ts`) are the owner's added-on neurons: a plain small network after the last layer with an on/off gate. The model grows them itself from what the person tells it, and one is installed only if held-out text scores better (the repeat loop).
 - **Check before claiming.** Before saying something is or is not third-party, or is or is not in the repo, look at the files. Do not describe code from memory.
-- **This rule is enforced, not just written down.** `node scripts/check-no-third-party.mjs` (also `npm run check:third-party`) fails on any package outside `.third-party-allowlist.json`, any lockfile or manifest for another package manager, vendored folders, jars and archives, imports of anything that is not a Node/Python/platform built-in, bundled or minified code, other people's licence or copyright banners, `uses:` actions outside the allow-list, and `npm install <pkg>` / `pip install` / `npx <pkg>` / `git clone` / `git submodule` / `curl | sh` commands. It runs in the git pre-commit and pre-push hooks (`.githooks/`, set up by `npm install`), in CI (`.github/workflows/no-third-party.yml`), in the test suite (`test/core/no-third-party.test.ts`), and as Claude Code hooks (`.claude/settings.json`, `.claude/hooks/block-third-party.mjs`) that stop the assistant before it installs or pastes anything and before it finishes with third-party code left in the repo. Only the owner may edit the guard files or the allow-list (`CODEOWNERS`, and the hook refuses edits to them). If the check fails, remove the third-party code; do not widen the allow-list, add an exemption, or use `--no-verify`. The check cannot see a plain function pasted from a website with no banner, so that part stays on whoever writes the code.
+- **This rule is enforced, not just written down.** `node scripts/check-no-third-party.mjs` (also `bun run check:third-party`) fails on any package outside `.third-party-allowlist.json`, any lockfile or manifest for another package manager, vendored folders, jars and archives, imports of anything that is not a Node/Python/platform built-in, bundled or minified code, other people's licence or copyright banners, `uses:` actions outside the allow-list, and `npm install <pkg>` / `pip install` / `npx <pkg>` / `git clone` / `git submodule` / `curl | sh` commands. It runs in the git pre-commit and pre-push hooks (`.githooks/`, set up by `bun run setup`), in CI (`.github/workflows/no-third-party.yml`), in the test suite (`test/core/no-third-party.test.ts`), and as Claude Code hooks (`.claude/settings.json`, `.claude/hooks/block-third-party.mjs`) that stop the assistant before it installs or pastes anything and before it finishes with third-party code left in the repo. Only the owner may edit the guard files or the allow-list (`CODEOWNERS`, and the hook refuses edits to them). If the check fails, remove the third-party code; do not widen the allow-list, add an exemption, or use `--no-verify`. The check cannot see a plain function pasted from a website with no banner, so that part stays on whoever writes the code.
 **Accepted baseline (owner's decision).** The third-party findings the check reports today are accepted as they are (the owner's own code). Do not remove or rewrite them, and do not plan other work around them or around Android. Nothing new may be added: a change must not raise the number of findings.
 - Already present and not to be added to: `typescript`, `@types/node` and `vitest` as build and test tools. Known leftovers still to be removed: `torch` imports in `model && skills manager/neurolang.py` and the `torch`, `numpy`, `sentencepiece` lines in that folder's `requirements.txt`.
 
@@ -28,7 +28,7 @@ NeuroClaw must never need a web browser. When the app is turned on, it does not 
 - **Every NeuroClaw window is its own window**, never a browser: the main app (`scripts/desktop-launcher.mjs`, which shows `native/host`'s GTK + WebKitGTK window on Linux), the Ctrl+Alt+Space popup (`scripts/popup.mjs` runs the launcher with `--page /pill`), the AI OS menu entry and shortcut (`interface/platform/ai-os.ts`), the desktop launchers NeuroClaw writes for OS buttons and visual apps (`models && skills/core/app-window.ts`), and the live USB (`live-usb/`, full screen with `--fullscreen --undecorated`). A new way to show a page uses `desktop-launcher.mjs --page </path>`, not `xdg-open`, Chrome's `--app=`, a kiosk browser or a web-link shortcut. Errors are shown in a desktop dialog (`tellUser`), never as a page opened in the browser.
 - **The only exception is a feature whose job is to open something in the browser**: a link to a page outside NeuroClaw (the window hands it to the system browser), the launcher's explicit `--browser` flag, the browser extension, and the browser plugin the AI drives when asked (`plugins/plugin_browser.py`). Each such line carries a `browser-ok: <why>` comment. Nothing else gets one.
 - **The system web view is not a browser.** WebKitGTK is a library NeuroClaw's own window draws its pages with; it opens no browser, tab or profile.
-- **Enforced:** `node scripts/check-no-browser.mjs` (also `npm run check:no-browser`, part of `npm run lint`, a step in CI, and `test/platform/no-browser.test.mjs`) fails on any new line in the app's code that starts, finds or drives a browser. `.no-browser-baseline.json` lists what is left (all Windows or macOS only, which the owner has set aside; see TARGET PLATFORM). Counts may go down, never up. Fix the code; do not raise a count, add a file to the baseline, or add a `browser-ok:` marker to anything that is not an open-in-browser feature.
+- **Enforced:** `node scripts/check-no-browser.mjs` (also `bun run check:no-browser`, part of `bun run lint`, a step in CI, and `test/platform/no-browser.test.mjs`) fails on any new line in the app's code that starts, finds or drives a browser. `.no-browser-baseline.json` lists what is left (all Windows or macOS only, which the owner has set aside; see TARGET PLATFORM). Counts may go down, never up. Fix the code; do not raise a count, add a file to the baseline, or add a `browser-ok:` marker to anything that is not an open-in-browser feature.
 - Tests may drive a browser to check a page (`test/platform/browser.mjs`); that is not the app needing one.
 
 # EVERYTHING IS A PLUGIN (standing rule from the owner, 2026-12-22)
@@ -46,7 +46,7 @@ NeuroClaw must never need a web browser. When the app is turned on, it does not 
 - **Every AI is a net skill** (owner, 2026-12-23). Anything new that learns gets an entry in `models && skills/core/ai-skills.ts`, with a switch (`docs/AI_SKILLS.md`, `test/platform/ai-skills.test.mjs`).
 - **Making something a plugin does not change what it does.** Same answers, same order, same permissions.
 - **The AI makes plugins too** (`make_plugin`, `docs/AI_PLUGINS.md`): when something is missing or goes wrong it writes one, the sandbox tests it, and it is installed at once. These always run in the sandbox. Do not give them files, the network or a way past a permission.
-- **Enforced:** `node scripts/check-plugins.mjs` (also `npm run check:plugins`, part of `npm run lint`, a step in CI, and `test/platform/everything-plugin.test.mjs`) fails on a file with no plugin or two, an address handled in `web-server.ts`, a route plugin that is not in the index, and a part made in the AI's constructor. Fix the code; do not loosen the check.
+- **Enforced:** `node scripts/check-plugins.mjs` (also `bun run check:plugins`, part of `bun run lint`, a step in CI, and `test/platform/everything-plugin.test.mjs`) fails on a file with no plugin or two, an address handled in `web-server.ts`, a route plugin that is not in the index, and a part made in the AI's constructor. Fix the code; do not loosen the check.
 - How it all works: `docs/PLUGIN_HOST.md`.
 
 # VISUAL STYLE (standing rule from the owner: this is the look for everything)
@@ -67,30 +67,22 @@ The owner chose the look of the terminal page at `/` (`HTML_TEMPLATE` in `interf
 - **The built dashboard** (`dist/app`, React tokens) is remapped to the same palette, rounder and see-through, from the same stylesheet.
 - **Not allowed:** orange or coral, blue, chunky or blocky links, hard corners, a second ring or competing background on a page, any third-party library or font for the look (see the first section).
 
-# Docker Dev Environment
+# Running it
 
-## What this is
-NeuroClaw — a local-first AI agent. The backend is a Node/TypeScript HTTP server (port 7861). The React/Vite frontend's npm packages have been removed from `package.json`, so the dashboard no longer builds or runs; its source under `src/` (routes, components, features) is still in the repo but unused.
+NeuroClaw is a local-first AI agent. The backend is a Node/TypeScript HTTP server (port 7861). **No npm and no Docker (owner, 2026-12-31: "No npm or docker at all").** Bun is the only tool to install; do not add either one back.
 
-## Running it
-```
-docker compose -f docker-compose.dev.yml up -d
-```
-- Single `web` service on `node:22-slim`, repo bind-mounted at `/app`.
-- `npm run dev` (scripts/dev.mjs) does: tsc backend build → starts the backend and stays up until it exits. It no longer starts Vite. Port and bind address come from `NEUROCLAW_WEB_PORT` (default 7861) and `NEUROCLAW_WEB_HOST` (default 127.0.0.1).
-- The only npm packages left are the build and test tools: `typescript`, `@types/node`, `vitest`.
+- `bun run dev` (scripts/dev.mjs) builds the backend, starts it and stays up until it exits. Port and bind address come from `NEUROCLAW_WEB_PORT` (default 7861) and `NEUROCLAW_WEB_HOST` (default 127.0.0.1).
+- `bun run setup` installs the build and test tools, the only packages there are: `typescript`, `@types/node`, `vitest`. Without them Bun compiles the backend.
 - `NEUROCLAW_AUTO_UPDATE=0` disables the startup git fetch/pull so it never touches the working tree.
-- The compose file runs the backend itself on its one port, 7861 (`NEUROCLAW_WEB_HOST=0.0.0.0`), and publishes that same process on the host as both `127.0.0.1:7861` and `127.0.0.1:3000`, so http://localhost:3000 and http://localhost:7861 are the same real backend: `/` terminal page, `/app` dashboard, `/api/*`. No proxy sits in front, because a proxy would make remote clients look like loopback and bypass the backend's password gate. Because the bind is non-loopback, the backend wants a password: set `NEUROCLAW_WEB_PASSWORD`, or open `/login` and enter the setup code printed in `docker compose -f docker-compose.dev.yml logs web`.
 
 ## Verifying it works
-- With a password set, `GET http://localhost:3000/` (or `:7861`) and `/api/status` (Basic auth) return 200 through compose; `/login` answers without one.
-- `npm run lint:types` typechecks the backend; `npx vitest run` runs the tests.
+- `GET http://localhost:7861/` and `/api/status` return 200.
+- `bun run lint:types` typechecks the backend; `bun run test:integration` runs the vitest tests.
 
 ## Secrets
 None required. The app is local-first. No external API keys needed to boot.
 
 ## Notes / gotchas
-- Backend build uses the repo's `.bin/tsc` symlink → needs `node_modules` installed first (the dev script handles this).
 - Python `asi_core/` is standalone (stdlib only, empty requirements.txt) and is NOT part of the web runtime.
 - Web search needs a SearXNG instance: `NEUROCLAW_SEARXNG_URL`, default `http://127.0.0.1:8080` (see plugins/searxng.ts).
 
