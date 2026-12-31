@@ -64,6 +64,7 @@ and the permissions each OS prompts for.
 | Send while the AI works | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
 | @ for context, + for tools | yes | yes | yes | yes | yes | yes |
+| Sight (attached pictures) | yes | yes | yes | yes | yes | yes |
 | Auto route (effort, where to answer, how much network) | yes | yes | yes | yes | yes | yes |
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
 | Tool scripts (a script that runs features and tools) | yes | yes | yes | no | partly | partly |
@@ -149,6 +150,7 @@ and the permissions each OS prompts for.
 | Everything is a plugin | yes | yes | yes | yes | yes | yes |
 | Plugin host (route groups as plugins) | yes | yes | yes | yes | yes | yes |
 | The AI runner as plugins | yes | yes | yes | yes | yes | yes |
+| The complete agent harness, with a review after every round | yes | yes | yes | yes | yes | yes |
 <!-- parity-matrix:end -->
 
 <!-- capability-matrix:begin -->

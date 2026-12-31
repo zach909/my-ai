@@ -3,7 +3,7 @@ import { ZipError, readZip, writeZip } from '../../models && skills/core/zip-arc
 import { activityEnd, activityStart, clip, profileWithMemory } from '../server-kit.js';
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
-import { buildAttachmentNote, isBatchId } from '../uploads.js';
+import { attachedFiles, buildAttachmentNote, isBatchId } from '../uploads.js';
 import { buildContextNote, parsePickedTools } from '../chat-context.js';
 import { buildResponseBundle, bundleEntries, bundleView, reviewStep } from '../response-bundle.js';
 import { dataDir, isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
@@ -105,6 +105,9 @@ export const chatRoutes: ServerPlugin = {
           // their names and sizes, ride in this turn.
           if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
             message += buildAttachmentNote(dataDir(), body.attachments.batch, body.attachments.files);
+            // With NEUROCLAW_SIGHT=on the eyes look at attached pictures and their words go in too (open-model/sight.ts).
+            const { lookAt } = await import('../../models && skills/core/open-model/sight.js');
+            message += await lookAt(attachedFiles(dataDir(), body.attachments.batch, body.attachments.files));
           }
           // What was picked with @ is read now, from the names the page sent; tools picked with + run on this message.
           const contextNote = typeof message === 'string' && message && !visualEvent ? buildContextNote((body as { context?: unknown } | null)?.context, { chats: server.chatHistory }) : '';

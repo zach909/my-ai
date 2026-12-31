@@ -1,6 +1,7 @@
 /** Every page that is only a page, one plugin each, so a page can be turned off or replaced by itself. */
 import { ACCOUNTS_PAGE } from '../accounts-page.js';
 import { AVATAR_HTML } from '../avatar.js';
+import { AVATAR_MOODS, avatarFile, type AvatarMood } from '../avatar-character.js';
 import { COMMONS_PAGE } from '../commons-page.js';
 import { EDITOR_PAGE } from '../editor-page.js';
 import { HIVE_PAGE } from '../hive-page.js';
@@ -174,6 +175,16 @@ export const pagePlugins: ServerPlugin[] = [
       match: (pathname, method) => pathname === '/avatar' && method === 'GET',
       handle: async ({ server, res }) => {
         server.sendHtml(res, AVATAR_HTML);
+        return true;
+      },
+    },
+    // The portrait as a picture: /avatar.svg, or another face with ?mood=happy.
+    {
+      match: (pathname, method) => pathname === '/avatar.svg' && (method === 'GET' || method === 'HEAD'),
+      handle: async ({ req, res }) => {
+        const asked = new URL(req.url || '/', 'http://localhost').searchParams.get('mood') as AvatarMood;
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
+        res.end(req.method === 'HEAD' ? undefined : avatarFile(AVATAR_MOODS.includes(asked) ? asked : 'idle'));
         return true;
       },
     },

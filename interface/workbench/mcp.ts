@@ -20,6 +20,7 @@
  *   4. HTTP and SSE servers pass through the offline-mode check (netguard.ts) and must be https unless on this machine;
  *   5. results are size-capped, and a server that stops answering times out instead of hanging the agent.
  */
+import { reportPart } from '../../plugin_manager/observe.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { PassThrough, Writable } from 'node:stream';
 import { readFileSync } from 'node:fs';
@@ -328,10 +329,12 @@ export class McpManager {
       const yes = this.opts.approve ? await this.opts.approve({ server, tool, args }) : false;
       if (!yes) return { ok: false, text: `${server}/${tool} needs approval and none was given. ${v.reason}`, decision: 'ask' };
     }
+    const t0 = Date.now();
     try {
       const r = await (await this.connect(server)).call(tool, args);
+      reportPart({ kind: 'server', id: server, ok: true, ms: Date.now() - t0 });
       return { ok: !r.isError, text: r.text, decision: v.decision };
-    } catch (e) { return { ok: false, text: (e as Error).message, decision: v.decision }; }
+    } catch (e) { reportPart({ kind: 'server', id: server, ok: false, ms: Date.now() - t0, detail: (e as Error).message }); return { ok: false, text: (e as Error).message, decision: v.decision }; }
   }
 
   closeAll(): void { for (const c of this.conns.values()) c.close(); this.conns.clear(); }

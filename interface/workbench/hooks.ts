@@ -19,6 +19,7 @@
  * Safety: a hook runs with a cleaned environment (no secrets unless listed in `env`), a time limit and an
  * output cap. Hooks from a project run only when the owner approved that exact file (trust.ts).
  */
+import { reportPart } from '../../plugin_manager/observe.js';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { globMatch } from './text-utils.js';
@@ -147,8 +148,12 @@ export class HookRunner {
       for (const h of group.hooks) {
         const [file, args] = shellFor(h.command);
         const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(100, (h.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000));
+        const t0 = Date.now();
         const r = await execLimited(file, args, { cwd: this.cwd, env: cleanEnv(h.env, payload.event), timeoutMs, stdin: body });
         outcome.ran++;
+        // Exit 2 is a hook saying no, which is it working.
+        const well = !r.timedOut && (r.code === 0 || r.code === 2);
+        reportPart({ kind: 'hook', id: `${payload.event} ${h.command.slice(0, 80)}`, ok: well, ms: Date.now() - t0, ...(well ? {} : { detail: r.timedOut ? 'It timed out.' : `It exited ${r.code}: ${r.stderr.trim().slice(0, 300)}` }) });
         if (r.timedOut) { outcome.warnings.push(`Hook timed out after ${timeoutMs / 1000}s: ${h.command}`); continue; }
         if (r.code === 2) { outcome.blocked = true; outcome.reason = (r.stderr || r.stdout || `Blocked by hook: ${h.command}`).trim().slice(0, 2000); return outcome; }
         if (r.code !== 0) outcome.warnings.push(`Hook exited ${r.code}: ${h.command}${r.stderr ? ` — ${r.stderr.trim().slice(0, 300)}` : ''}`);

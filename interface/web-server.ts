@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { reportError } from '../plugin_manager/observe.js';
 import crypto from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -297,6 +298,8 @@ export class WebServer {
   private pluginHost(): PluginHost<ServerRouteContext> {
     return this.hostInstance ??= createServerHost(undefined, m => console.warn(`[plugins] ${m}`), this);
   }
+  /** Every address and start-up job, and which of the two it is. */
+  hostedPlugins(): Array<{ id: string; phase: string }> { return this.pluginHost().status().map(p => ({ id: p.id, phase: p.phase })); }
   private routePluginHost: Promise<PluginHost<ServerRouteContext>> | null = null;
   private routeHost(): Promise<PluginHost<ServerRouteContext>> {
     if (!this.routePluginHost) {
@@ -823,6 +826,7 @@ export class WebServer {
   sendError(res: http.ServerResponse, err: unknown): void {
     const msg = err instanceof Error ? err.message : String(err);
     const status = statusForError(err);
+    if (status >= 500) reportError('code', 'server', err);
     this.sendJson(res, { error: msg }, status);
   }
 

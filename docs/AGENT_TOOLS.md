@@ -342,6 +342,45 @@ turns with a verdict count (a turn that threw or wrote nothing, or a reply the o
 on the newest reply), so a step is never dropped just for being slow. Steps the owner switched off stay off, and the
 step that writes the reply always runs.
 
+## The complete harness, and the review after every round
+
+**Off by default.** One switch turns on everything on this page that is worth having together: `NEUROCLAW_HARNESS=full`,
+`/harness on` in the terminal, or the Setup tab of the `/agent` page (kept across restarts). It sets `NEUROCLAW_AGENT_TOOLS`,
+`NEUROCLAW_HARNESS_MAX`, `NEUROCLAW_FULL_TOOLS`, `NEUROCLAW_SANDBOX`, `NEUROCLAW_SELF_LEARN` and `NEUROCLAW_ROUND_REVIEW`, but never one
+you set yourself. Turning it off takes back only what it set. `NEUROCLAW_HARNESS=off` keeps it off.
+
+It needs a model to work step by step with tools (Settings, General, AI model). With only NeuroClaw's own network, which is the
+default, the page and the review still work, but a job is answered the way the chat answers. The Setup tab says so.
+
+| What | How |
+| --- | --- |
+| See every step | The `/agent` page and the terminal show each tool call, its result, and the answer being written (`GET /api/workbench/events`). |
+| Stop | The Stop button, or Esc in the terminal. The reply being written and a running command are ended. |
+| Add something while it works | Type and press Enter. It is read before the next step. With the tool loop off it is refused and your text stays in the box. |
+| Commands | `/help` lists them: `/plan`, `/explore`, `/review`, `/fix`, `/init`, `/undo`, `/redo`, `/diff`, `/compact`, `/context`, `/usage`, `/sessions`, `/export`, `/memory`, `/skills`, `/tools`, `/permissions`, `/learned` and more. A file in `.neuroclaw/commands/` with the same name wins, and `` !`command` `` in such a file puts that command's output in the prompt (asks first, like `bash`). |
+| `@` | `@path` puts a file or folder in the prompt, `@explore` names an agent. Read rules still hold. |
+| Skills | `SKILL.md` folders in `.neuroclaw/skills/`, `.claude/skills/`, `.agents/skills/` or `.opencode/skills/`, in the project or your home folder. The AI opens one with the `skill` tool; `/name` starts it yourself. |
+| Look up code | The code tools above (`find_code` and the rest) come on with it. |
+| Agents in the background | `agent_start`, `agent_result`, `agent_stop`, at most 8 at once. The answer waits for what they found. |
+
+### What the review does
+
+A round is one message answered. While the review is on (`NEUROCLAW_ROUND_REVIEW=on`, `interface/workbench/round-review.ts`) every part that
+works in it says how it went: tools, plugins, agents, skills, commands, the steps of answering, server addresses, start-up jobs,
+hooks, and the AI's own parts (memory, planner, critic, curiosity, hive ...). After the round:
+
+1. A tool, plugin, agent or skill that failed gives one short lesson. The AI words it when a model is loaded; otherwise the error does.
+2. A lesson is **tried, not trusted**: it goes through the same trial as the rest of self-learning, so half the jobs run without
+   it, and it is kept only when jobs that use that part go better with it. The bar is the one that was there before.
+3. A failure in the code is not something a lesson can fix. It becomes an open problem with the file and the plugin it belongs to, and a
+   button that hands it to the agent as a job. It closes when the part has worked five times again.
+4. Thumbs down on an answer marks the round and tries one line of guidance.
+
+What is not learned from: things that waited for your approval, things you stopped, and messages of other people on a shared
+server. Secrets are blanked before anything is kept. Files: `rounds.jsonl` and `round-review.json` in the workbench data folder.
+
+The review does **not** change the app's own source code by itself, and it does not train the model's weights.
+
 ## The browser (NeuroClaw's browser extension)
 
 While the extension is connected (its side panel, *Stay connected* on), the harness also gets the browser tools:

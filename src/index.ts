@@ -10,6 +10,7 @@ import { PluginRegistry } from "../plugin_manager/registry.js";
 import { NeuroclawRunner } from "../interface/runner.js";
 import { PluginHub } from "../plugin_manager/kinds.js";
 import { systemParts } from "./system-parts.js";
+import { partBuilt } from "./part-watch.js";
 import { WebServer } from "../interface/web-server.js";
 import { CLI } from "../interface/cli.js";
 import { AlignmentVeto } from "../models && skills/core/alignment-veto.js";
@@ -85,6 +86,7 @@ import { KimiPart } from "../models && skills/core/kimi-part.js";
 import { chosenModel, openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { zipLoopOn } from "../models && skills/core/runtime.js";
 import { routeToolCall } from "../models && skills/core/tool-router.js";
+import { reportPart } from "../plugin_manager/observe.js";
 import { sharedAccessManager } from "../models && skills/core/access-settings.js";
 
 /**
@@ -381,7 +383,12 @@ export class NeuroclawSystem {
     this.contextCapacityGB = config?.maxContextGB || 200000;
     this.zipPersistDir = config?.persistDir ?? null;
     // Every part of the AI is a plugin: system-parts.ts, in order.
-    for (const part of systemParts("build")) { this.parts.register(part); part.build!(this); }
+    for (const part of systemParts("build")) {
+      this.parts.register(part);
+      const before = { ...this } as unknown as Record<string, unknown>;
+      part.build!(this);
+      partBuilt(part.name, Object.entries(this).filter(([k, v]) => before[k] !== v).map(([, v]) => v));
+    }
   }
 
   /** Calls measured when the map was last refreshed, and when (in memory only: no disk writes). */
@@ -488,13 +495,16 @@ export class NeuroclawSystem {
     const cpuStart = process.cpuUsage();
     const wallStart = Date.now();
     let errored = false;
+    let failure: unknown;
     try {
       return await fn();
     } catch (e) {
       errored = true;
+      failure = e;
       throw e;
     } finally {
       const wallMs = Date.now() - wallStart;
+      reportPart({ kind: "core", id: componentId, ok: !errored, ms: wallMs, ...(errored ? { detail: failure instanceof Error ? failure.message : String(failure), stack: failure instanceof Error ? failure.stack : undefined } : {}) });
       const cpuDelta = process.cpuUsage(cpuStart);
       const cpuPercent = wallMs > 0 ? Math.min(100, ((cpuDelta.user + cpuDelta.system) / 1000) / wallMs * 100) : 0;
       const stats = this.componentCallStats.get(componentId) ?? { calls: 0, errors: 0, firstCallAt: Date.now() };

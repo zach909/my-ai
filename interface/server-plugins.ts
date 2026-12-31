@@ -20,6 +20,8 @@ import { bootPlugins } from './boot-plugins.js';
 import { routePlugins } from './route-plugins/index.js';
 import { isPwaRoute } from './ambient.js';
 import type * as http from 'node:http';
+import { reportError, reportPart } from '../plugin_manager/observe.js';
+import { statusForError } from './server-kit.js';
 import { readFileSync } from 'node:fs';
 import { PluginHost, type KernelPlugin, type PluginEnabledStore, type PluginActor } from '../plugin_manager/host.js';
 import { configFile } from './platform/app-paths.js';
@@ -449,5 +451,8 @@ export function fileEnabledStore(override?: string): PluginEnabledStore {
 export function createServerHost(store: PluginEnabledStore = fileEnabledStore(), log?: (m: string) => void, server?: WebServer): PluginHost<ServerRouteContext> {
   const host = new PluginHost<ServerRouteContext>(store, log);
   for (const p of [listPlugin(host), platform, accounts, hosted, corona, memoryTopics, promptMemory, safety, weights, selfDebug, agent, privateLibrary, commons, workbench, editor, lab, browser, ...routePlugins, ...(server ? bootPlugins(server) : [])]) host.register(p);
+  // How every address and start-up job went, for the round review (plugin_manager/observe.ts).
+  host.onRoute(r => { if (r.error === undefined) reportPart({ kind: 'route', id: r.id, ok: true, ms: r.ms }); else if (statusForError(r.error) >= 500) reportError('route', r.id, r.error, r.ms); });
+  host.onEvent(e => { if (e.state === 'failed') reportError('job', e.id, e.error ?? 'did not start'); else if (e.state === 'running') reportPart({ kind: 'job', id: e.id, ok: true, ms: 0 }); });
   return host;
 }
