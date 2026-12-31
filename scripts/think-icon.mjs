@@ -75,6 +75,9 @@ export const THINK_ICONS = {
   'thinking-skill': { frames: ['◔', '◑', '◕', '●'], ms: 220, verb: 'teaching when to think first' },
   'translator-skills': { frames: ['a→▢', 'a↔▢', 'a←▢'], ms: 200, verb: 'teaching the translators' },
   'ai-connect': { frames: ['○  ●', '○─ ●', '○──●'], ms: 170, verb: 'connecting an AI to Kimi' },
+  eyes: { frames: ['◡ ◡', '◠ ◠', '◉ ◉', '◠ ◠'], ms: 220, verb: 'fetching the eyes' },
+  see: { frames: ['◉  ', ' ◉ ', '  ◉', ' ◉ '], ms: 180, verb: 'looking at the picture' },
+  'sight-learn': { frames: ['◉→·', '◉→a', '◉→b', '◉→c'], ms: 200, verb: 'learning words for what the eyes see' },
   // the other Bun scripts
   'kimi-doc': { frames: ['✎   ', '✎·  ', '✎·· ', '✎···'], ms: 200, verb: 'Kimi is writing the document' },
   'zip-kimi': { frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'], ms: 90, verb: 'getting Kimi for the zip loop' },
