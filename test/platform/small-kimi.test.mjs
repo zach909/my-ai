@@ -647,7 +647,7 @@ test('Kimi on the zip loop: bytes in, bytes out, translators learned from the pi
     process.env.NEUROCLAW_ZIP_TRANSLATOR = 'on';
     assert.equal(zt.translatorOn(dir), true, 'its own switch still turns it on');
     delete process.env.NEUROCLAW_ZIP_TRANSLATOR;
-    process.env.NEUROCLAW_ZIP_LOOP = 'on';
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
     assert.equal(zt.translatorOn(dir), true);
     process.env.NEUROCLAW_ZIP_TRANSLATOR = 'off';
     assert.equal(zt.translatorOn(dir), false);

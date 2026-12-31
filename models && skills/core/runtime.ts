@@ -17,7 +17,7 @@
  * and it reads and writes the same command code (mesh-code.ts; owner, 2026-12-30: "All communications must come in or
  * out from the bun code loop").
  *
- * Zip Loop (NEUROCLAW_ZIP_LOOP=on). Everything as it was before: every message, skill instruction, correction and
+ * Zip Loop (NEUROCLAW_ZIP_LOOP=on together with NEUROCLAW_ONLY_BUN_LOOP=off). Everything as it was before: every message, skill instruction, correction and
  * tool result is packed into an archive and fed through the mesh's two bit neurons in the background; continuous
  * learning predicts the next message through the doorway; old conversations are primed with a replay through it;
  * tool calls go into the archive's plugins/ folder (tool-zip.ts), and Kimi hears and answers bytes through its
@@ -31,17 +31,20 @@ export type Runtime = "bun" | "zip";
 const ON = /^(1|on|true|yes|zip)$/i;
 
 /**
- * NEUROCLAW_ONLY_BUN_LOOP=on closes every way into and out of the AI that is not Bun command code, also the ones that
- * make it worse (docs/BUN_LOOP.md lists them): no Zip Loop, no plain text, no word table for Kimi. Off by default.
+ * May the switches that go around Bun command code work: the Zip Loop, plain text, Kimi's always-think? Only with
+ * NEUROCLAW_ONLY_BUN_LOOP=off. Owner, 2026-12-31: only in Bun loops, "stop everything else". So by default they do nothing.
+ */
+export const otherWaysOpen = (env: NodeJS.ProcessEnv = process.env): boolean => /^(0|off|false|no)$/i.test((env.NEUROCLAW_ONLY_BUN_LOOP ?? "").trim());
+
+/**
+ * NEUROCLAW_ONLY_BUN_LOOP=on also closes every way into and out of the AI that is not Bun command code, also the ones that
+ * make it worse (docs/BUN_LOOP.md lists them), such as Kimi's word table. Not the default.
  */
 export const onlyBunLoop = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_ONLY_BUN_LOOP ?? "").trim());
 
-/** What an address that feeds the mesh some other way answers while only the Bun loop is open. */
-export const ONLY_BUN_LOOP_NOTE = "NEUROCLAW_ONLY_BUN_LOOP is on: the AI is reached only through Bun commands, so this way in is closed.";
-
-/** True only with NEUROCLAW_ZIP_LOOP=on (or 1/true/yes/zip), or NEUROCLAW_RUNTIME=zip. Off by default. */
+/** True only with NEUROCLAW_ONLY_BUN_LOOP=off and NEUROCLAW_ZIP_LOOP=on (or 1/true/yes/zip) or NEUROCLAW_RUNTIME=zip. */
 export function zipLoopOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (onlyBunLoop(env)) return false;
+  if (!otherWaysOpen(env)) return false;
   if (ON.test((env.NEUROCLAW_ZIP_LOOP ?? "").trim())) return true;
   return /^zip(-loop)?$/i.test((env.NEUROCLAW_RUNTIME ?? "").trim());
 }

@@ -40,7 +40,7 @@ import { agentToolsOn, contextFor } from "./workbench/agent-executor.js";
 import { pickedToolsNote } from "./chat-context.js";
 import { sharedToolGate } from "../models && skills/core/tool-safety.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
-import { commandLoopsOn } from "../models && skills/core/command-loop.js";
+import { ownLoopsOn } from "../models && skills/core/command-loop.js";
 import { aiSkillOn } from "../models && skills/core/ai-skill-switch.js";
 import { openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { selfKnowledge } from "../models && skills/core/open-model/self-knowledge.js";
@@ -214,9 +214,9 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
     },
     {
       id: "runner.file-jobs", name: "Jobs in a file", order: 25,
-      description: "Without Kimi, NEUROCLAW_COMMAND_LOOPS=on: \"In list.txt: delete the milk line; add salt\" is done by NeuroClaw's own network, one command loop a job.",
+      description: "Without Kimi: \"In list.txt: delete the milk line; add salt\" is done by NeuroClaw's own network, one command loop a job.",
       async run(turn) {
-        const s = turn.state, wb = commandLoopsOn() && !openBrain().ready && aiSkillOn("loop-net") ? sharedWorkbenchService().get() : null;
+        const s = turn.state, wb = ownLoopsOn() && !openBrain().ready && aiSkillOn("loop-net") ? sharedWorkbenchService().get() : null;
         if (!wb || s.parts) return;
         const { ownFileJobs } = await import("./workbench/loop-tools.js");
         const agent = "build", call = { agent: { name: agent }, runTool: (req: Parameters<typeof wb.runTool>[0], fn: () => Promise<string>) => wb.runTool({ ...req, agent }, fn), subagents: async () => [] };

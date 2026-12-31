@@ -79,7 +79,7 @@ The owner's design next to what the code does today, the hard rules and the ques
 #### 5. Bun Loop
 - **Purpose**: The one way in and out of the AI
 - **Mechanism**: What comes in is Bun command code, and so is what goes out ([docs/BUN_LOOP.md](../docs/BUN_LOOP.md))
-- **Zip Loop**: The older loop is off by default (`NEUROCLAW_ZIP_LOOP=on`, see [[Zip-IO]])
+- **Zip Loop**: The older loop is off by default (`NEUROCLAW_ZIP_LOOP=on` with `NEUROCLAW_ONLY_BUN_LOOP=off`, see [[Zip-IO]])
 
 #### 6. Quantum Neural Net
 - **To be replaced** by something simpler; the replacement is not chosen (see [[Quantum-Net]])

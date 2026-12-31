@@ -57,6 +57,22 @@ test('lanes send and read at the same time, and a short message does not wait be
   assert.equal(lanes.find(l => l.name === 'mic').bytesIn, 16);
 });
 
+test('a run and a doorway talk in Bun commands: files go in as code and noise does not come out', async () => {
+  const r = await post('/api/zip-loop/run', { files: { 'a.txt': 'b' }, prompt: 'c', maxTicks: 1 });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.bytesIn, 'file({"path":"a.txt","text":"b"})\nhear(`c`)'.length);
+  assert.deepEqual(r.json.contents, ['a.txt', 'prompt/prompt.txt']);
+  assert.ok(['ended', 'not-code', 'limit'].includes(r.json.reason));
+  assert.equal(r.json.complete, r.json.reason === 'ended');
+  assert.equal(typeof r.json.code, 'string');
+  assert.ok(r.json.savedNeurons > 0);
+
+  const door = (await api(srv.url, '/api/doorways')).json.doorways.find(d => d.direction === 'both');
+  assert.ok(door, 'a doorway that comes with the app');
+  assert.equal((await post('/api/doorways/send', { name: door.name, data: b64(2) })).json.bytes, 2);
+  assert.equal((await post('/api/doorways/receive', { name: door.name, bytes: 4 })).json.bytes, 0, 'an untaught mesh says no command, so nothing');
+});
+
 test('single send and receive answer, and bad bodies are refused with a reason', async () => {
   const s = await post('/api/ports/send', { lane: 'speaker', data: b64(3) });
   assert.equal(s.status, 200); assert.equal(s.json.bytes, 3);

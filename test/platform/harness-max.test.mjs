@@ -36,7 +36,7 @@ function make() {
 }
 
 // These check the plain text form of the tool loop; the same loop in command code, the default, is in command-io.test.mjs.
-process.env.NEUROCLAW_COMMAND_IO = 'off';
+process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_COMMAND_IO = 'off';
 
 test('everything extra is off by default; the safeguards that only fix failures are on; one switch turns the rest on', () => {
   assert.equal(H.harnessMaxOn({}), false);

@@ -81,6 +81,8 @@ import { PerformanceMonitor, ComponentMetrics, SystemHealth } from "../models &&
 import { embedText } from "../models && skills/core/neuro-lang.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
 import { ToolNeuronLayer } from "../models && skills/core/tool-neurons.js";
+import { KimiPart } from "../models && skills/core/kimi-part.js";
+import { chosenModel, openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { zipLoopOn } from "../models && skills/core/runtime.js";
 import { routeToolCall } from "../models && skills/core/tool-router.js";
 import { sharedAccessManager } from "../models && skills/core/access-settings.js";
@@ -576,6 +578,13 @@ export class NeuroclawSystem {
         if (attached.skipped) console.warn(`Tool neurons for "${id}" skipped: ${attached.skipped}`);
       }
       this.toolNeurons = layer;
+      // Kimi, when it is chosen, is a part of this network with neurons of its own (core/kimi-part.ts).
+      if (chosenModel()) {
+        const kimi = new KimiPart(async (text) => (openBrain().ready ? (await openBrain().chat([{ role: "user", content: text }], { maxTokens: 192 })).text.trim() || null : null));
+        const attached = layer.attach(kimi);
+        if (attached.skipped) console.warn(`Kimi has no neurons in the network: ${attached.skipped}`);
+        else this.llm.kimiPart = kimi;
+      }
       this.llm.meshCommands = () => layer.commands();
     } catch (e) {
       console.warn("Tool neurons could not be attached:", e);

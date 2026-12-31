@@ -13,7 +13,7 @@ const data = tempDir('code-data-');
 process.env.CORONA_DATA_DIR = data;
 process.env.NEUROCLAW_MANAGED_FILE = path.join(data, 'no-managed.json');
 process.env.CORONA_SAFETY_FILE = path.join(data, 'tool-safety.json');
-process.env.NEUROCLAW_COMMAND_IO = 'off';
+process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_COMMAND_IO = 'off';
 for (const k of ['NEUROCLAW_CODE_TOOLS', 'NEUROCLAW_HARNESS_MAX', 'NEUROCLAW_AGENT_TOOLS']) delete process.env[k];
 ensureBuilt();
 const W = (n) => import(dist(`interface/workbench/${n}.js`));

@@ -226,14 +226,21 @@ test('off by default: no plugin and no neurons; on: a neuron for every command, 
 
   // zip2's own input neurons are wired by hand to "done": it says yes when its lane heard something.
   for (const id of [12, 13, 16]) engine.setConnection(layer.neuronFor('command-neurons', 'done'), id, 6);
-  const heard = [], real = lanes.send.bind(lanes);
+  const heard = [], real = lanes.sendCode.bind(lanes);
   // One byte is enough to see which lane hears it: a whole view takes this mesh minutes.
-  lanes.send = (name, bytes) => { heard.push(name); return real(name, bytes.subarray(0, 1)); };
+  lanes.sendCode = (name, code) => { heard.push(name); assert.match(code, /^zip2\.hear\(`x`\)\nzip2\.did\(`nothing yet`\)\nzip2\.file\(/); return real(name, code.slice(0, 1)); };
   const loop = new L.CommandLoop({ kind: 'zip', n: 2 }, 'x', doc('a'), L.meshBrain({ lanes, neurons: layer }));
   const s = await loop.step();
   assert.deepEqual(heard, ['zip2']);
   assert.equal(s.ran, 'done', JSON.stringify(s.asked));
   assert.ok(lanes.get('zip2').bytesIn > 0 && lanes.get('zip1').bytesIn === 0, 'the seed is the lane');
+
+  // what goes into a command is what the lane writes: only that command, only with its own seed
+  const says = (code) => L.meshBrain({ neurons: layer, lanes: { receiveCode: async (_n, gate) => { let out = ''; for (const c of code) { const b = Buffer.from(c); if (!gate.allows(b)) break; gate.take(b); out += c; } return out; } } });
+  const write = L.DOCUMENT_COMMANDS.find((c) => c.name === 'write');
+  assert.deepEqual(await says('zip2.write(`get jam`)').write(loop.view(), write), { text: 'get jam' });
+  assert.deepEqual(await says('zip1.write(`get jam`)').write(loop.view(), write), {});
+  assert.deepEqual(await says('\u0001noise').write(loop.view(), write), {});
 
   // a command the AI runs, with or without a seed, drives its neuron
   const felt = []; const stop = plugin.onToolCall((e) => felt.push(`${e.tool} ${e.ok}`));

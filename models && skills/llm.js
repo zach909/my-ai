@@ -3,7 +3,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { currentAi, limitLeftMs, personWaiting, stopSignal, turnLimit } from "./core/ai-lane.js";
 import { CODE_FILE, GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
-import { zipLoopOn } from "./core/runtime.js";
+import { onlyBunLoop, zipLoopOn } from "./core/runtime.js";
 import { neuronsText } from "./core/neurons.js";
 import { effortText } from "./core/effort.js";
 import { questionsText } from "./core/questions.js";
@@ -25,7 +25,7 @@ import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
 import { HEAR, SAY, commandIoOn } from "./core/open-model/command-io.js";
-import { callsAsTree, meshCode, meshCodeOn, runMeshCode, speakParts } from "./core/mesh-code.js";
+import { callsAsTree, meshCode, meshCodeOn, runMeshCode, speakParts, treeCode } from "./core/mesh-code.js";
 import { sharedBunCommands } from "./core/bun-commands.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
@@ -125,6 +125,8 @@ export class NeuroclawLLM {
     lastZipLoopOutput = null;
     /** The commands the mesh may write besides say: its tool neurons, "plugin.tool" (src/index.ts sets it). */
     meshCommands = () => [];
+    /** Kimi as a part of the mesh, with neurons of its own (core/kimi-part.ts). Null when Kimi is not chosen. */
+    kimiPart = null;
     /** What the open model did for the last generate() (timings, pieces), or null when the Zip Loop answered. */
     lastOpenModelRun = null;
     /** The last chat reply's agent tool run (interface/workbench/tool-loop.ts), or null when the harness did not answer. */
@@ -1015,6 +1017,8 @@ function addBrainPlugins(chain, llm) {
             description: "The prompt's last byte as the mesh's input vector (the trainer's learned embedding, or a fixed one).",
             run(turn) {
                 const s = turn.state;
+                // Numbers made from the letters beside the commands: closed when only the Bun loop is open (core/runtime.ts).
+                if (onlyBunLoop()) { s.embedding = new Float32Array(llm.config.embeddingDim); return; }
                 const promptBytes = bytesOf(s.prompt);
                 const lastByteId = (promptBytes[promptBytes.length - 1] ?? 32) + BYTE_ID_OFFSET;
                 const rawEmb = llm.trainer.getEmbedding(lastByteId) ??
@@ -1055,12 +1059,13 @@ function addBrainPlugins(chain, llm) {
             },
         },
         {
-            id: "brain.open-model", name: "Open model", order: 50,
-            description: "When the open-weights model is downloaded and loaded it writes the reply's words (with research and the agent tool harness when those are on). Not ready or failed: the Zip Loop answers.",
+            id: "brain.open-model", name: "Kimi, a part of the network", order: 50,
+            description: "When Kimi is chosen and loaded, the network calls it after hearing the message, and hears back what it said (core/kimi-part.ts). Kimi writes the reply's words, with research and the agent tool harness when those are on. Not ready or failed: the mesh answers itself.",
             async run(turn) {
                 const s = turn.state;
                 llm.lastOpenModelRun = null;
-                s.openReply = s.options.useOpenModel === false ? null : await llm.openModelReply(s.prompt, s.options);
+                const ask = () => llm.openModelReply(s.prompt, s.options);
+                s.openReply = s.options.useOpenModel === false ? null : await (llm.kimiPart ? llm.kimiPart.answer(ask) : ask());
                 if (s.openReply !== null)
                     turn.answer = s.openReply.trim();
             },
@@ -1131,6 +1136,10 @@ function addBrainPlugins(chain, llm) {
                 if (!toolFiles)
                     return;
                 const watch = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
+                if (meshCodeOn()) {
+                    await runMeshCode(watch, treeCode({ files: zipFiles }), { maxBytes: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
+                    return;
+                }
                 await runUntilStoppedAsync(watch, { files: zipFiles }, { quietTicks: 8, maxTicks: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
             },
         },
