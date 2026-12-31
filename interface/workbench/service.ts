@@ -1,8 +1,7 @@
 /**
  * The workbench as the server runs it: one instance, a workspace folder that is safe to watch, and the engine behind the executor.
  */
-import { splitWish } from '../../models && skills/core/split-chat.js';
-import { modeWish } from '../../models && skills/core/team-modes.js';
+import { chatWish } from '../../models && skills/core/hive-chat.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { homedir } from 'node:os';
@@ -71,7 +70,7 @@ export function engineExecutor(engine: () => Engine | null): Executor {
     const history = call.history.filter(m => m.role === 'user' || m.role === 'assistant').slice(-HISTORY_MSGS)
       .map(m => ({ role: m.role, content: m.content.replace(/\s+/g, ' ').slice(0, HISTORY_CHARS) }));
     // A person's own turn (it has a session; a sub-agent's does not) may ask for several agents (core/split-chat.ts) or a team mode (core/team-modes.ts).
-    const split = call.session ? modeWish(call.prompt) ?? splitWish(call.prompt) : null;
+    const split = call.session ? chatWish(call.prompt) : null;
     return e.act(message, { request: call.prompt, system, history, ...(split ? { split } : {}) });
   };
 }

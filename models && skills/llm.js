@@ -1050,7 +1050,7 @@ function addBrainPlugins(chain, llm) {
         },
         {
             id: "brain.split", name: "Split between agents", order: 45,
-            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). A team mode the person picked (core/team-modes.ts) comes this way too. Off: one AI answers everything.",
+            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). A team mode the person picked (core/team-modes.ts) comes this way too, and so does the hive mind (core/hive-chat.ts). Off: one AI answers everything.",
             run(turn) {
                 // Only a turn typed by a person carries `split`; an agent's or the hive's own thinking never splits again.
                 const s = turn.state;
