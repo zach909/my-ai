@@ -22,6 +22,7 @@ export const POPUP_DATABASE_PAGE = String.raw`<!DOCTYPE html>
   .item label { font-size:12px; color:rgba(240,240,240,.62); display:grid; gap:4px; }
   .list { display:grid; gap:10px; }
   .name { font-weight:600; } .ok { color:#8fe3a8; } .bad { color:#ff9aa8; }
+  [hidden] { display:none !important; } #lookpic { max-width:100%; border-radius:18px; } #looktext { white-space:pre-wrap; overflow-wrap:anywhere; }
   #low { width:84px; } #status { font-size:13px; min-height:1.2em; margin:0 8px; }
 </style>
 </head>
@@ -45,14 +46,18 @@ export const POPUP_DATABASE_PAGE = String.raw`<!DOCTYPE html>
     <h2>Voice</h2>
     <div class="nc-dim note">A small neural net on this computer that learns your phrases from your own voice. Record each phrase at least 3 times. It knows only the words and phrases you teach it. No recordings are kept, only a print of each phrase's sound.</div>
     <div class="line"><button class="nc-btn primary" id="listen"></button><span class="note" id="mic" role="status"></span></div>
-    <h2>Phrases that open the popup</h2>
+    <div class="nc-dim note">Say a wake phrase and a line goes around the screen. No window opens. Say words you taught it, then "send", and the answer is spoken.</div>
+    <div class="line"><button class="nc-btn" id="look" aria-pressed="false"></button><button class="nc-btn" id="notthat" hidden>I did not say that</button></div>
+    <div class="nc-dim note">The look around is a screenshot, your open windows and what the one in use says, commands running in terminals, time away, what is plugged in, how busy the computer is, and the time. It goes to Kimi, on this computer, with a spoken question; your own network does not get it. Kimi reads text, so the screenshot reaches it only as words, when sight is on. It is kept in memory and forgotten after 10 minutes. No screenshot is taken when it finds a private window or a password manager open.</div>
+    <div id="looked" class="item" hidden><div class="name">The last look</div><img id="lookpic" alt="The last screenshot" hidden><div id="looktext" class="note"></div></div>
+    <h2>Wake phrases</h2>
     <div id="wakes" class="list"></div>
     <div class="line"><input id="wake" class="nc-input grow" maxlength="60" placeholder="Another phrase, e.g. hey computer" aria-label="Another wake phrase"><button class="nc-btn" id="addwake">Record it</button></div>
     <h2>Words it types for you</h2>
-    <div class="nc-dim note">With the popup open, say these with a short pause after each and they are written in the box. "Send" asks, "undo" takes the last one out.</div>
+    <div class="nc-dim note">After a wake phrase, or with the popup open, say these with a short pause after each and they become your question. "Send" asks, "undo" takes the last one out.</div>
     <div id="words" class="list"></div>
     <div class="line"><input id="word" class="nc-input grow" maxlength="60" placeholder="A word or a whole sentence, e.g. what is the weather" aria-label="Words to type"><button class="nc-btn" id="addword">Record it</button></div>
-    <h2>Phrases that run something in the open popup</h2>
+    <h2>Phrases that run something after a wake phrase</h2>
     <div id="phrases" class="list"></div>
     <div class="nc-dim note">To add one, use "Record my voice" on an entry above, or pick one of these: <span id="quick" class="line" style="margin-top:8px"></span></div>
   </section>
@@ -112,7 +117,20 @@ export const POPUP_DATABASE_PAGE = String.raw`<!DOCTYPE html>
     var quick = $('quick'); quick.textContent = '';
     QUICK.forEach(function (q) { if (!taught[q[0]]) quick.appendChild(button(q[0], function () { record(q[0], q[1]); })); });
   }
+  var pictured = null;
+  function drawLook() {
+    var l = voice.looked, pic = $('lookpic');
+    $('look').textContent = 'Look around when woken: ' + (voice.look ? 'on' : 'off');
+    $('look').setAttribute('aria-pressed', voice.look ? 'true' : 'false');
+    $('looked').hidden = !l.at; $('looktext').textContent = [l.text].concat(l.trouble).filter(Boolean).join('\n');
+    pic.hidden = !l.picture;
+    if (l.picture && pictured !== l.at) pic.src = '/api/voice-skill/picture?at=' + l.at;
+    if (!l.picture) pic.removeAttribute('src');
+    pictured = l.picture ? l.at : null;
+    $('notthat').hidden = !(voice.last && voice.now - voice.last.at < 60000);
+  }
   function drawMic() {
+    drawLook();
     var v = voice, m = $('mic'), text;
     if (v.error) text = v.error;
     else if (!v.recorder) text = 'No microphone recorder found on this computer.';
@@ -141,6 +159,8 @@ export const POPUP_DATABASE_PAGE = String.raw`<!DOCTYPE html>
   $('find').oninput = drawEntries;
   $('low').onchange = function () { call('POST', '/api/popup/database', { lowNeurons: $('low').value }).then(function (d) { db = d; $('low').value = d.lowNeurons; status('Saved.'); }).catch(fail); };
   $('listen').onclick = function () { call('POST', '/api/voice-skill', { on: !voice.on }).then(drawVoice).catch(fail); };
+  $('look').onclick = function () { call('POST', '/api/voice-skill', { look: !voice.look }).then(drawVoice).catch(fail); };
+  $('notthat').onclick = function () { call('POST', '/api/voice-skill', { notThat: true }).then(function (v) { drawVoice(v); status('Learned.'); }).catch(fail); };
   $('addword').onclick = function () { var s = $('word').value.trim(); if (!s) { status('Type the words first.', true); return; } $('word').value = ''; record(s, 'type'); };
   $('addwake').onclick = function () { var s = $('wake').value.trim(); if (!s) { status('Type the phrase first.', true); return; } $('wake').value = ''; record(s, 'wake'); };
   call('GET', '/api/popup/database').then(function (d) { db = d; $('low').value = d.lowNeurons; drawEntries(); }).catch(fail);

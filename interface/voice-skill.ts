@@ -1,6 +1,7 @@
 /**
  * The voice net skill at work: listens on this computer's microphone, opens the popup when it hears a wake phrase
- * ("hey assistant", "AI", "agent" once taught), and tells an open popup which other taught phrase it heard.
+ * ("hey assistant", "AI", "agent" once taught), and tells an open popup which other taught phrase it heard. Woken by
+ * voice there is no popup to see: only the line around the screen (popup-window.ts showPopup), and the answer is spoken.
  *
  * Off until the owner turns it on. What it hears stays in memory for as long as one phrase lasts: no recording is kept,
  * sent or logged. For the phrases the owner teaches it keeps their sound prints (voice-net.ts) in `voice-skill.json`.
@@ -16,6 +17,7 @@ import { aiSkillOn } from '../models && skills/core/ai-skill-switch.js';
 import { findOnPath } from '../models && skills/core/app-catalog.js';
 import { writeJsonAtomic } from '../models && skills/core/atomic-write.js';
 import { baseDir } from '../models && skills/core/user-context.js';
+import { VoiceLook, voiceLookParts } from '../models && skills/core/voice-look.js';
 import { MAX_RECORDINGS, MIN_RECORDINGS, Segmenter, recognise, soundPrint, train, type SoundPrint, type VoiceNet, type VoicePhrase } from '../models && skills/core/voice-net.js';
 
 /**
@@ -23,7 +25,7 @@ import { MAX_RECORDINGS, MIN_RECORDINGS, Segmenter, recognise, soundPrint, train
  * words into the box (`type`), asks what is in the box (`send`) or takes the last word out again (`undo`).
  */
 interface Phrase extends VoicePhrase { say: string; does: string }
-interface Data { version: 1; on: boolean; phrases: Phrase[]; others: SoundPrint[]; net: VoiceNet | null }
+interface Data { version: 1; on: boolean; /** Take a screenshot and other info when woken (core/voice-look.ts). */ look: boolean; phrases: Phrase[]; others: SoundPrint[]; net: VoiceNet | null }
 export interface LastHeard { seq: number; at: number; id: string; say: string; does: string; confidence: number }
 
 export const WAKE = 'wake';
@@ -66,12 +68,15 @@ export class VoiceSkill {
   private learning: Promise<void> = Promise.resolve();
   private stopped = false;
 
+  /** The look around at a wake phrase, and beside a spoken question. */
+  readonly look = new VoiceLook(voiceLookParts(() => this.d.on && this.d.look));
+
   constructor(private readonly o: { onWake: () => string | null; file?: string }) {}
 
   private file(): string { return this.o.file ?? path.join(baseDir(), 'voice-skill.json'); }
   private get d(): Data {
     if (this.data) return this.data;
-    const empty: Data = { version: 1, on: false, phrases: [], others: [], net: null };
+    const empty: Data = { version: 1, on: false, look: true, phrases: [], others: [], net: null };
     try {
       const raw = existsSync(this.file()) ? JSON.parse(readFileSync(this.file(), 'utf8')) as Data : empty;
       this.data = Array.isArray(raw.phrases) ? { ...empty, ...raw } : empty;
@@ -82,7 +87,7 @@ export class VoiceSkill {
 
   status() {
     return {
-      on: this.d.on, listening: !!this.mic, error: this.error, recorder: micCommand()?.[0] ?? null,
+      on: this.d.on, look: this.d.look, looked: this.look.status(), listening: !!this.mic, error: this.error, recorder: micCommand()?.[0] ?? null,
       minRecordings: MIN_RECORDINGS, maxRecordings: MAX_RECORDINGS, suggested: SUGGESTED_WAKE,
       phrases: this.d.phrases.map(p => ({ id: p.id, say: p.say, does: p.does, recordings: p.prints.length, ready: !!this.d.net?.ids.includes(p.id) })),
       last: this.last, heard: this.heard, lastSound: this.lastSound, now: Date.now(),
@@ -91,14 +96,17 @@ export class VoiceSkill {
 
   /** Called at start-up: listens again if it was left on. */
   start(): void { this.stopped = false; if (this.d.on) this.openMic(); }
-  stop(): void { this.stopped = true; this.closeMic(); this.teaching?.(null); }
+  stop(): void { this.stopped = true; this.closeMic(); this.look.clear(); this.teaching?.(null); }
+
+  /** Whether it looks around when woken. */
+  setLook(look: boolean): void { this.d.look = look; this.save(); if (!look) this.look.clear(); }
 
   setOn(on: boolean): void {
     if (on && !micCommand()) throw new VoiceSkillError('No recorder found. Install pulseaudio-utils (parec) or alsa-utils (arecord) from your system.');
     this.d.on = on;
     this.save();
     this.failures = 0;
-    if (on) this.openMic(); else if (!this.teaching) this.closeMic();
+    if (on) this.openMic(); else { this.look.clear(); if (!this.teaching) this.closeMic(); }
   }
 
   /** Waits for one utterance and keeps it as a recording of `say`. */
@@ -171,6 +179,7 @@ export class VoiceSkill {
     this.heard = [...this.heard, this.last].slice(-KEPT_HEARD);
     if (p.does === WAKE && Date.now() - this.wokeAt > WAKE_REST_MS) {
       this.wokeAt = Date.now();
+      void this.look.take();
       this.error = this.o.onWake() ?? '';
     }
   }

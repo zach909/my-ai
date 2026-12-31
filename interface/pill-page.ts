@@ -13,6 +13,10 @@
  * with nothing picked asks, and an answer in the database comes back at once without the AI. With the voice skill on
  * (interface/voice-skill.ts) a taught phrase picks its action by voice.
  *
+ * Woken by voice (`/pill?voice=1`) the window stays hidden and only the line around the screen shows. The same page then runs
+ * unseen: it takes the taught words, asks, and always says the answer aloud, or shows it as a desktop notification where no
+ * sound can be played. Its questions carry a look around the computer (core/voice-look.ts).
+ *
  * It springs in, and closes itself: Escape, the close click, or 25 seconds with nothing typed. Clicking the pill
  * brings up the main NeuroClaw window (POST /api/open-app) and closes the popup. The popup never shows a browser: no
  * page but this one loads in it, no link opens from it, and it has no right-click menu (native/host keeps page
@@ -84,7 +88,7 @@ ${CHAT_KIT_CSS}
 (function () {
   var stage = document.getElementById('stage'), ask = document.getElementById('ask'), hint = document.getElementById('hint'), cmdsBox = document.getElementById('cmds');
   var pill = ncLed.mount(document.getElementById('pill'));
-  var idle = 0, busy = false;
+  var idle = 0, busy = false, unseen = /[?&]voice=1/.test(location.search);
   function leave() {
     stage.classList.add('bye');
     setTimeout(function () { try { window.close(); } catch (e) { /* the launcher closes it too */ } }, 300);
@@ -108,7 +112,14 @@ ${CHAT_KIT_CSS}
     stage.classList.toggle('finding', items.length > 0 || !!sayBox.textContent);
   }
   /* Reads a reply aloud when that is switched on (/voices). A window that may not play sound still shows the text. */
-  function aloud(text, extra) { ncSpeak.say(text, extra).catch(function () { hint.textContent = 'This window could not play the sound.'; }).then(rearm); }
+  function aloud(text, extra) {
+    ncSpeak.say(text, unseen ? {} : extra).catch(function () {
+      hint.textContent = 'This window could not play the sound.';
+      if (unseen) return post('/api/voice-skill', { show: text }).catch(function () { /* nothing left to say it with */ });
+    }).then(rearm);
+  }
+  /* What went wrong. With no window to read it in, it is said. */
+  function trouble(text) { hint.textContent = text; if (unseen) aloud(text, {}); }
   function tell(text) { sayBox.textContent = text || ''; show([]); }
   function clearList() { ncSpeak.stop(); asked++; clearTimeout(typing); tell(''); }
   function choose(it) {
@@ -120,12 +131,14 @@ ${CHAT_KIT_CSS}
     var mine = ++asked; clearTimeout(typing); rearm(); hint.textContent = 'One moment...';
     post('/api/popup/run', { id: id, q: q }).then(function (r) {
       if (mine !== asked) return;
-      hint.textContent = r.error || 'Enter to ask, arrows to pick, Esc to go back';
+      if (r.error) { trouble(r.error); return; }
+      hint.textContent = 'Enter to ask, arrows to pick, Esc to go back';
       if (r.close) { leave(); return; }
       if (r.items) { sayBox.textContent = ''; show(r.items); } else if (r.say) tell(r.say);
       if (r.speak) aloud(r.speak, {}); else if (r.say) aloud(r.say, { where: 'popup' });
+      else if (unseen && r.items) aloud(r.items.length ? 'I found: ' + r.items.slice(0, 3).map(function (it) { return it.title; }).join('. ') : 'I found nothing.', {});
       ask.focus();
-    }).catch(function () { hint.textContent = 'Could not reach NeuroClaw. Is it running?'; });
+    }).catch(function () { trouble('Could not reach NeuroClaw. Is it running?'); });
   }
   ask.addEventListener('input', function () {
     clearTimeout(typing); var mine = ++asked, q = ask.value.trim();
@@ -181,10 +194,10 @@ ${CHAT_KIT_CSS}
     // The Hive box of the chat page counts here too (on unless it was switched off there).
     var hive = true; try { hive = localStorage.getItem('nc-route-hive') !== '0'; } catch (e) { /* blocked */ }
     var quiet = ncLiveReply(turn, words, function () { w.textContent = 'Writing...'; hint.scrollTop = hint.scrollHeight; });
-    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ message: q, popup: true, turn: turn, hive: hive }, nv === null || nv === '' ? {} : { neurons: Number(nv) })) })
+    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ message: q, popup: true, voice: unseen, turn: turn, hive: hive }, nv === null || nv === '' ? {} : { neurons: Number(nv) })) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (!d || !d.response) { hint.textContent = (d && d.error) || 'No reply.'; return; }
+        if (!d || !d.response) { trouble((d && d.error) || 'No reply.'); return; }
         aloud(d.response, { where: 'popup' });
         if (d.details && d.details.madeBy && d.details.madeBy.writer === 'database') { hint.textContent = 'From your database.'; tell(d.response); return; }
         hint.textContent = 'Open the app (click the pill) for the full reply.';
@@ -192,7 +205,7 @@ ${CHAT_KIT_CSS}
         answers.push(d.response.replace(/[\`*#_>\\[\\]]/g, ''));
         if (!saying) sayNext();
       })
-      .catch(function () { hint.textContent = 'Could not reach NeuroClaw. Is it running?'; })
+      .catch(function () { trouble('Could not reach NeuroClaw. Is it running?'); })
       .then(function () { quiet(); cmds.stop(); clock.stop(); cmdsBox.textContent = ''; busy = false; pill.busy(false); rearm(); if (waiting.length) run(waiting.shift()); });
   }
   // The emoji button beside the box: the picker fills the little window and Escape closes only the picker.
@@ -227,7 +240,7 @@ ${CHAT_KIT_CSS}
           hint.appendChild(no);
         } else if (v.listening) hint.textContent = 'Listening. Type, or say words you taught it.';
       } else {
-        v.heard.filter(function (h) { return h.seq > seen; }).forEach(function (h) { seen = h.seq; if (!busy) spoken(h); });
+        v.heard.filter(function (h) { return h.seq > seen; }).forEach(function (h) { seen = h.seq; if (!busy && !(unseen && ncSpeak.on())) spoken(h); }); // not its own voice
       }
       setTimeout(listen, 500);
     }).catch(function () { /* no voice, the popup works the same */ });

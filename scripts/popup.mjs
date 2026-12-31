@@ -4,7 +4,8 @@
  * sway, i3 or Hyprland, see interface/platform/desktop-shortcuts.ts). It pops up the LED-pill window (the engine's /pill page) in its own chromeless
  * window, on top of whatever you were doing, with a line around the edge of the screen while it is open. Press the shortcut again and it closes the popup.
  *
- * Run by hand with `npm run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default).
+ * Run by hand with `npm run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default),
+ * --voice (what a spoken wake phrase runs: only the line around the screen, the window stays hidden).
  *
  * The window is NeuroClaw's own native window (native/host, the same program as the main window, run through
  * scripts/desktop-launcher.mjs with --page /pill), never a browser (AGENTS.md, "NO BROWSER"). If the window program
@@ -113,20 +114,23 @@ const USAGE = `Usage: node scripts/popup.mjs [--open | --close | --toggle]    (o
   (no flag), --toggle   open the popup, or close it if it is already up (what Ctrl+Alt+Space does)
   --open                open the popup; leave it alone if it is already up
   --close               close the popup if it is up
+  --voice               listen for a spoken question: a line around the screen and no window
 `;
 
 async function main() {
   const flag = process.argv[2] ?? '--toggle';
   if (flag === '--help' || flag === '-h') { process.stdout.write(USAGE); return; }
-  if (!['--toggle', '--open', '--close'].includes(flag)) { process.stderr.write(`Unknown option ${flag}\n${USAGE}`); process.exitCode = 2; return; }
+  if (!['--toggle', '--open', '--close', '--voice'].includes(flag)) { process.stderr.write(`Unknown option ${flag}\n${USAGE}`); process.exitCode = 2; return; }
 
   // Is a popup already up? Then --open leaves it, and the other two close it.
   let up = false;
   try {
     const old = Number(readFileSync(PID_FILE, 'utf8'));
     if (Number.isInteger(old) && old > 1 && isOurPopup(old)) {
-      up = true;
-      if (flag === '--open') return;
+      // Only the voice line is there and the popup is asked for by hand: the popup takes its place.
+      const voiceOnly = readFileSync(`/proc/${old}/cmdline`, 'utf8').includes('voice=1');
+      if (flag === '--voice' || (flag === '--open' && !voiceOnly)) return;
+      up = !(voiceOnly && flag !== '--close');
       try { process.kill(-old, 'SIGTERM'); } catch { process.kill(old, 'SIGTERM'); }
       rmSync(PID_FILE, { force: true });
     }
@@ -141,7 +145,7 @@ async function main() {
   // Ctrl+Alt+Space can close the launcher and its window together (they share one process group).
   const child = spawn(process.execPath, [
     path.join(ROOT, 'scripts', 'desktop-launcher.mjs'), '--port', String(PORT),
-    ...popupArgs(DATA),
+    ...popupArgs(DATA, process.env, flag === '--voice'),
   ], { cwd: ROOT, detached: true, stdio: 'ignore', env: { ...process.env, NEUROCLAW_APP_HOME: ROOT, NEUROCLAW_AUTO_UPDATE: '0' } });
   child.on('error', (err) => say(`Could not open the popup: ${err.message}`));
   if (child.pid) writeFileSync(PID_FILE, String(child.pid));

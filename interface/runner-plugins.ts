@@ -16,6 +16,7 @@
  *   runner.chooser         50  NEUROCLAW_CHOOSER: hand a big job to a bigger computer (may answer)
  *   runner.skills          55  prompting skills the person installed that fit the message go in with it
  *   runner.live-screen     57  while the owner shares their screen or devices, what they say goes in with the message
+ *   runner.voice-look      58  a question asked by voice gets a look at the computer beside it (core/voice-look.ts)
  *   runner.brain           60  the brain writes the reply (models && skills/llm.js, itself a chain) [required]
  *   runner.ai-edits   after 50  plugins the AI made may edit the reply
  *   runner.remember   after 100 the reply goes into the continuous loop's queue
@@ -50,6 +51,7 @@ import { autoRouteForced, routeSummary, runAutoRoute, type AutoRoute, type AutoR
 import type { SplitResult, SplitWish } from "../models && skills/core/split-chat.js";
 import { databaseApplies, sharedPopupDatabase } from "../models && skills/core/popup-database.js";
 import { foundReply, searchDatabaseApplies, sharedSearchDatabase } from "../models && skills/core/search-database.js";
+import { sharedVoiceSkill } from "./voice-skill.js";
 import { sharedLiveScreen } from "../models && skills/core/live-screen.js";
 import { lookAtShared } from "../models && skills/core/open-model/sight.js";
 import { sharedDevices, sharingAllowed } from "../models && skills/core/shared-devices.js";
@@ -91,7 +93,7 @@ export interface RunnerTurnState {
   effort?: number | null;
   questions?: number | null;
   autoCall?: { request: AutoRouteRequest; onPlan?: (s: RouteSummary) => void; context?: AutoRouteContext } | null;
-  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; popup?: boolean; split?: SplitWish | null; onSplit?: (r: SplitResult) => void; tools?: string[]; withContext?: boolean };
+  opts?: { request?: string; system?: string; history?: Array<{ role: string; content: string }>; onText?: (t: string) => void; deadlineMs?: number; popup?: boolean; voice?: boolean; split?: SplitWish | null; onSplit?: (r: SplitResult) => void; tools?: string[]; withContext?: boolean };
   /** What each tool picked with + gave back (runner.picked-tools). */
   toolRuns?: Array<{ plugin: string; ok: boolean; text: string }>;
   /** What goes to the brain; auto routing may rewrite it. */
@@ -304,6 +306,15 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
         // With NEUROCLAW_SIGHT=on the eyes look too (open-model/sight.ts). That takes seconds, so not for an instant answer.
         const seen = turn.state.autoCall?.request?.instant === true ? { screen: "", camera: "" } : await lookAtShared({ screen: () => sharedLiveScreen().latest()?.bytes ?? null, camera: () => sharedDevices().picture() });
         turn.state.screen = [[sharedLiveScreen().tell(), seen.screen], [sharedDevices().tell(), seen.camera]].map(p => p.filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
+      },
+    },
+    {
+      id: "runner.voice-look", name: "Look around for a spoken question", order: 58,
+      description: "A question asked by voice gets one look at the computer beside it: a screenshot, the open windows and what the one in use says, commands running, and how the computer is doing. Only with voice on; its switch is on /popup-database.",
+      async run(turn) {
+        if (turn.state.opts?.voice !== true || turn.state.parts || !isOwnerOrAdmin() || isAutonomous()) return;
+        const look = await sharedVoiceSkill()?.look.tell();
+        if (look) turn.state.screen = [turn.state.screen, look].filter(Boolean).join("\n\n");
       },
     },
     {
