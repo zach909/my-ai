@@ -11,7 +11,7 @@ The network on the phone is not a port. It is the PC's own engine code, bundled 
 | Photo for training data | Only when you tap **Photo**; kept on the phone until it syncs | Same |
 | Screen capture | **Screen** button, one screenshot per tap | Not built — iOS has no app-level screenshot API |
 | Agent bridge (lets NeuroClaw on your PC see and screenshot the phone, and drive the app) | Accessibility service, off until you turn it on in Android settings. Sees every window and can screenshot the screen (Android 11+); types, taps and presses Back **only in NeuroClaw's own windows** | Permissions → Agent bridge. Own screen only: window list, screenshot, typing into the focused field. No taps. Answers only while the app is open |
-| Full web interface (same screens as the browser) | **Runs on the phone itself, with no PC.** The app contains the computer's own engine and web server (`mobile/server`, bundled by `scripts/release/build-mobile-server.mjs`, run by `PhoneServer.kt`) and shows its pages in Android's built-in WebView from `127.0.0.1` inside the app, so every page and API route is the one the computer runs (a test compares them byte for byte). The app opens straight into the chat; the main screen has a button for each page (Chat, Settings, Accounts, Commons, Sharing, Store, Extension Builder, Self-improvement). Files a page offers to download, such as Settings > Data > Download chats, go to the Downloads folder | **Web app** toolbar button: the chat and Settings, in WKWebView, from a server on your network (iOS does not run the server yet) |
+| Full web interface (same screens as the browser) | **Runs on the phone itself, with no PC.** The app contains the computer's own engine and web server (`mobile/server`, bundled by `scripts/release/build-mobile-server.mjs`, run by `PhoneServer.kt`) and shows its pages in Android's built-in WebView from `127.0.0.1` inside the app, so every page and API route is the one the computer runs (a test compares them byte for byte). The app opens straight into the chat; the main screen has a button for each page (Chat, Settings, Accounts, Commons, Sharing, Store, Extension Builder, Self-improvement). Files a page offers to download, such as Settings > Data > Download chats, go to the Downloads folder | **Runs on the phone itself, with no PC**, from the same bundle (`PhoneServer.swift`), in WKWebView. The app opens into the chat; the **Phone** tab has the native screens. Downloads open the share sheet. iOS stops the app when it is not on the screen, so it answers only while open |
 | Look | The main screen, the chat panel, the bubble and the assistant sheet are drawn in the house look (`Look.kt`: soft coral on warm dark, pill buttons, glass panels, the same ring behind, no blue; the ring is the generated `assets/look/ambient.*`, refreshed by `node scripts/sync-ambient.mjs`). Pages from the PC already have it | Same pages; the native screens are not restyled yet |
 | Prompt buttons (`[[ask: Label \| prompt]]` in a reply) | Drawn as pills in the phone's chat; a tap sends the prompt (`PromptButtons.kt`, the same rule as `interface/prompt-buttons.ts`) | Not built in the native chat; the web view has them |
 | Voice-to-text | 🎙 button in chat | Same (mic button) |
@@ -42,7 +42,7 @@ Notes: browsers only offer install over HTTPS or `localhost`, so over plain LAN 
 
 ## No SDK or Mac? Let GitHub build it
 
-The **Mobile apps** workflow (`.github/workflows/mobile.yml`) builds both apps on GitHub's runners. In the repo: **Actions → Mobile apps → Run workflow**, then download the APK (`neuroclaw-android-debug-apk`) from the run. The iOS job is an unsigned simulator build that checks the Swift code compiles; installing on a real iPhone still needs Xcode and your Apple ID team (see section 3).
+The **CI** workflow (`.github/workflows/ci.yml`) builds both apps on GitHub's runners: the APK is in the run's `release-android` files, and the iPhone app (started in Apple's simulator, and built unsigned for a real iPhone) in `simulator-ios`. The **iPhone app** workflow (`.github/workflows/iphone.yml`) signs it and sends it to TestFlight once your Apple developer key is set: [docs/IPHONE.md](../docs/IPHONE.md).
 ## Letting the PC's agent reach the phone (the agent bridge)
 
 The desktop layer on the PC (`models && skills/core/desktop-control.ts`) can be pointed at a phone. The phone app serves a small token-protected HTTP API on port 7862 (contract: `PhoneBackend` in `models && skills/core/desktop/backends.ts`).
@@ -114,16 +114,17 @@ Then on the phone:
 
 ## 3. iPhone
 
-This needs a Mac with Xcode. The code could not be compiled where it was written, so expect to fix small build errors the first time.
+Without a Mac: [docs/IPHONE.md](../docs/IPHONE.md) (GitHub builds and signs it, TestFlight installs it). With a Mac and Xcode:
 
 ```sh
+bun run setup && node scripts/build-backend.mjs && node scripts/release/stage-ios.mjs   # NeuroClaw's own server, its files and the icon
 cd mobile/ios
 brew install xcodegen
 xcodegen            # creates NeuroClaw.xcodeproj
 open NeuroClaw.xcodeproj
 ```
 
-Pick your Apple ID team under **Signing & Capabilities**, then run it on your phone. Tap **PC** to enter the address and password.
+Pick your Apple ID team under **Signing & Capabilities**, then run it on your phone. With a free Apple ID, first remove HomeKit from the capabilities (Apple allows it to paying members only); the app then stops opening after 7 days until you run it from Xcode again. NeuroClaw runs on the phone by itself. To also use your PC, open the **Phone** tab, tap **PC** and enter its address and password.
 
 ## Permissions, voice and screen (Android)
 

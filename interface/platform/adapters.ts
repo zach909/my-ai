@@ -177,10 +177,10 @@ export const ADAPTERS: Record<PlatformId, PlatformAdapter> = {
     },
   },
   ios: {
-    id: 'ios', label: 'iOS', uiHost: 'Native app (SwiftUI) with WKWebView for the shared UI', engineHost: 'the app\'s own on-phone network (mobile/brain bundle)',
+    id: 'ios', label: 'iOS', uiHost: 'Native app (SwiftUI) with WKWebView for the shared UI', engineHost: 'the same engine and web server a computer runs, bundled into the app (mobile/server)',
     runtime: 'native-app', updateMechanism: 'app-store', artifacts: ['ios-simulator-app'],
     capabilities: {
-      localEngine: some('The phone runs the bundled brain, not the full desktop engine.'),
+      localEngine: some('The phone runs the computer\'s own engine and web server (mobile/server), reached on 127.0.0.1 inside the app (PhoneServer.swift), while the app is open. What a phone cannot do (start programs, sandbox code, AES, signing) says so. CI starts it in Apple\'s simulator; it has not been run on a real iPhone, so speed there is unmeasured.'),
       remoteEngine: ok('Optionally sync with a NeuroClaw server on your network; the app does not need one.'),
       offlineChat: ok('The on-phone network answers with no connection.'),
       backgroundService: no('iOS does not allow an app to keep a server running in the background.'),
@@ -190,8 +190,8 @@ export const ADAPTERS: Record<PlatformId, PlatformAdapter> = {
       notifications: ok(),
       voiceInput: ok('SFSpeechRecognizer feeds text into the input box.'),
       cameraCapture: ok(),
-      installWithoutTerminal: no('CI builds an unsigned simulator app only. A device build needs an Apple developer team, signing certificates and TestFlight/App Store.'),
-      selfUpdate: ok('The App Store updates it, once published.'),
+      installWithoutTerminal: no('Apple only installs apps signed by an Apple account. CI builds the app unsigned; the iPhone app workflow signs it and sends it to TestFlight once the owner adds an Apple developer key.'),
+      selfUpdate: some('TestFlight or the App Store updates it, once the owner publishes it there.'),
       normalPermissions: some('Camera, mic and notifications go through native iOS permission dialogs and are fully wired; file access is limited to what the file and photo pickers hand the app.'),
       systemPermissions: no('iOS gives apps no system-settings-level special permission beyond the ordinary runtime prompts (camera, mic, notifications), and this project requests no entitlement beyond those.'),
       multiDesktop: ok('Named workspaces group chat threads in the shared interface, shown in the app\'s WKWebView. Not OS-level virtual desktop switching.'),
@@ -220,6 +220,7 @@ export function detectPlatform(input: { nodePlatform?: string; userAgent?: strin
     case 'win32': return 'windows';
     case 'darwin': return 'macos';
     case 'android': return 'android';
+    case 'ios': return 'ios';
     default: return 'linux';
   }
 }

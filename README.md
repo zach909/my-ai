@@ -23,7 +23,7 @@ One app for every platform, built from this one codebase. Each button downloads 
 
 <p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>bun run app</code>)</p>
 
-iPhone and iPad: there is no App Store app, but NeuroClaw on your computer can sit on the Home Screen as a web app: [docs/IPHONE.md](docs/IPHONE.md). All platforms and what each can do: [docs/PLATFORMS.md](docs/PLATFORMS.md).
+iPhone and iPad: there is a real app that runs NeuroClaw on the phone, but Apple installs it only once it is signed with an Apple account: [docs/IPHONE.md](docs/IPHONE.md). All platforms and what each can do: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## The idea
 

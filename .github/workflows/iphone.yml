@@ -1,0 +1,74 @@
+name: iPhone app
+
+# Builds NeuroClaw for a real iPhone, signs it with the owner's Apple developer account and sends it to TestFlight,
+# from where the iPhone installs it. No Mac needed. Started by hand (Actions > iPhone app > Run workflow).
+# The four repository secrets it needs, and how to get them, are in docs/IPHONE.md. Without them it stops and says so.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-app
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: Sign and send to TestFlight
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+    steps:
+      - name: The four Apple secrets are there
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=""
+          for n in APPLE_TEAM_ID APPLE_API_KEY_ID APPLE_API_ISSUER_ID APPLE_API_KEY_P8; do [ -n "${!n}" ] || missing="$missing $n"; done
+          if [ -n "$missing" ]; then
+            echo "::error title=Apple needs to know who signs this::These repository secrets are missing:$missing. docs/IPHONE.md says where each comes from."
+            exit 1
+          fi
+          (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/key.p8")
+      - uses: actions/checkout@v4
+      - run: node scripts/release/use-node.mjs 22
+      - run: node scripts/release/version.mjs check
+      - name: Install the build tools named in package.json (typescript, vitest; nothing else)
+        run: npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - name: Put NeuroClaw's own server, its files and the icon in the app
+        run: |
+          node scripts/build-backend.mjs
+          node scripts/release/stage-ios.mjs
+      - name: Generate the Xcode project
+        working-directory: mobile/ios
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen
+      - name: Build for a real iPhone
+        # Apple wants a higher build number every time.
+        run: node scripts/release/archive-ios.mjs "$((1000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))"
+      - name: Sign it and send it to TestFlight
+        working-directory: mobile/ios
+        run: |
+          cat > export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/NeuroClaw.xcarchive -exportOptionsPlist export.plist -exportPath build/export \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" \
+            -authenticationKeyID "$APPLE_API_KEY_ID" -authenticationKeyIssuerID "$APPLE_API_ISSUER_ID" > export.log 2>&1 || {
+            grep -E "error:" export.log | sort -u | sed -E 's|^error:|::error::|' | head -20; tail -30 export.log; exit 1; }
+          echo "::notice title=Sent to TestFlight::Apple checks it for some minutes; then it shows in the TestFlight app on the iPhone."
+      - name: Remove the key
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/key.p8"
