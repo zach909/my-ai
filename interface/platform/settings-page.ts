@@ -188,7 +188,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     store.addEventListener('change', async function () { var prev = st.model.store; try { await save({ model: { store: store.value } }); } catch (e) { store.value = prev; say(e.message, 'err'); } });
     // One place for what of this computer the AI may use (models && skills/core/hardware-flags.ts).
     var hw = await api('/api/hardware').catch(function () { return null; });
-    var hwNames = { auto: 'Automatic', off: 'Off' };
+    var hwNames = { auto: 'Automatic', off: 'Off', amd: 'AMD graphics' };
     function hwRow(name, label, help, options, unit) {
       var sel = h('select', { class: 'nc-input', id: 'hw-' + name, 'aria-label': label }, options.map(function (v) { return h('option', { value: v, text: hwNames[v] || v + unit }); }));
       sel.value = st.hardware[name];
@@ -216,7 +216,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       h('h3', { text: 'Hardware' }),
       h('p', { class: 'nc-dim', id: 'hw-found', text: hwFound + ' Changes here take effect the next time the app starts.' }),
       hwRow('cpu', 'CPU threads', 'How many CPU threads the AI uses. Automatic: all of them, at most 8. Fewer leaves more for your other programs.', ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], ''),
-      hwRow('gpu', 'GPU', 'The AI has no GPU, NPU or TPU code yet, so it runs on the CPU either way. Off makes the Python quantizer ignore an NVIDIA card too.', ['auto', 'off'], ''),
+      hwRow('gpu', 'GPU', 'The AI has no GPU, NPU or TPU code yet, so it runs on the CPU either way. Off makes the Python quantizer ignore an NVIDIA card too. AMD graphics makes it plan for an AMD card.', ['auto', 'off', 'amd'], ''),
       hwRow('ram', 'Memory for loaded parts', 'Keeps parts of the AI in memory so they are not read from the SSD again. This is on top of what the AI itself needs.', ['auto', 'off', '1024', '2048', '4096', '8192'], ' MB'),
       hwRow('native', 'Fast CPU code', 'The code made for this kind of CPU. Off uses slower general code with the same answers.', ['auto', 'off'], '')
     );

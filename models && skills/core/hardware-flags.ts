@@ -7,8 +7,13 @@
  *
  * or in Settings > General > Hardware (settings.json, group "hardware"; npu and tpu have no control there yet).
  *
+ * The word "amd" by itself is the AMD processor and AMD graphics in one (Zach, Dec 31: "Flag for AMD gpu/cpu in one"):
+ *
+ *   --hardware=amd            the CPU as usual (all threads, at most 8) and gpu=amd
+ *   --hardware=amd,cpu=6      the same with 6 threads; a later part wins over an earlier one
+ *
  *   cpu     auto | how many CPU threads the AI's math uses (1-16, never more than the computer has)
- *   gpu     auto | off | a card's number. See "GPU" below.
+ *   gpu     auto | off | amd | a card's number. See "GPU" below. "auto" never picks an AMD card by itself.
  *   npu     auto | off | a number. An AI chip inside the processor. Nothing here can use one yet.
  *   tpu     auto | off | a number. A Google AI chip. Nothing here can use one yet.
  *   ram     auto | off | MB of memory for keeping Kimi's islands loaded, on top of what the model itself needs
@@ -22,6 +27,8 @@
  * GPU: the open model and the mesh have no GPU code. They run on the CPU whatever this says, and hardwareReport()
  * says so rather than pretending. The one part that looks at a GPU is the Python quantizer (quantize/hardware.py),
  * which sizes a model for an NVIDIA card's memory: gpu=off makes it plan for normal memory, a number picks the card.
+ * gpu=amd makes it look at the AMD card instead: a separate card's own free memory, or normal memory when the graphics
+ * are built into the processor, because those two share it. An engine written for AMD must ask for gpu === "amd".
  *
  * NPU and TPU: found and reported, and the switch is read and kept, but no code in this repo runs on either, so today
  * the switch changes nothing. An engine written for one must ask hardwareFlags().npu / .tpu before using it.
@@ -36,8 +43,8 @@ export type HardwareSwitch = (typeof HARDWARE_SWITCHES)[number];
 export interface HardwareFlags {
   /** CPU threads, or null for automatic. */
   cpu: number | null;
-  /** null automatic, "off", or the number of the card. */
-  gpu: number | "off" | null;
+  /** null automatic, "off", "amd" for the AMD graphics, or the number of the card. */
+  gpu: number | "off" | "amd" | null;
   /** Like gpu, for AI chips. Read and reported; nothing runs on one yet. */
   npu: number | "off" | null;
   tpu: number | "off" | null;
@@ -62,19 +69,22 @@ function readValue(name: HardwareSwitch, raw: string, cores: number): HardwareFl
   const n = /^\d+$/.test(v) ? Number(v) : NaN;
   switch (name) {
     case "cpu": return n >= 1 ? Math.min(n, cores, MAX_THREADS) : undefined;
-    case "gpu": case "npu": case "tpu": return OFF.test(v) ? "off" : Number.isInteger(n) ? n : undefined;
+    case "gpu": if (v === "amd") return "amd"; // then as the other two
+    // falls through
+    case "npu": case "tpu": return OFF.test(v) ? "off" : Number.isInteger(n) ? n : undefined;
     case "ram": return OFF.test(v) ? 0 : Number.isInteger(n) ? n : undefined;
     case "native": return OFF.test(v) || v === "0" ? false : undefined;
   }
 }
 
-/** Reads "cpu=6,gpu=off" (commas or spaces between). A part that makes no sense is left out and named in `problems`. */
+/** Reads "cpu=6,gpu=off" or "amd" (commas or spaces between). A part that makes no sense is left out and named in `problems`. */
 export function parseHardware(text: string, cores = logical()): { flags: Partial<HardwareFlags>; problems: string[] } {
   const flags: Record<string, unknown> = {}, problems: string[] = [];
   for (const part of text.split(/[,\s]+/).filter(Boolean)) {
+    if (part.toLowerCase() === "amd") { flags.cpu = null; flags.gpu = "amd"; continue; }
     const [, key, raw] = /^([^=]*)=?(.*)$/.exec(part)!;
     const name = key.toLowerCase() as HardwareSwitch;
-    if (!HARDWARE_SWITCHES.includes(name)) { problems.push(`"${part}": the switches are ${HARDWARE_SWITCHES.join(", ")}`); continue; }
+    if (!HARDWARE_SWITCHES.includes(name)) { problems.push(`"${part}": the switches are ${HARDWARE_SWITCHES.join(", ")}, or amd`); continue; }
     const value = raw === "" ? undefined : readValue(name, raw, cores);
     if (value === undefined) { problems.push(`"${part}": ${name} cannot be "${raw}"`); continue; }
     flags[name] = value;
@@ -143,9 +153,21 @@ export function nativeOff(env: NodeJS.ProcessEnv = process.env): string {
   return hardwareFlags().native === false ? "hardware switch native=off" : "";
 }
 
-export interface GpuCard { name: string; driver: string; vramMB: number | null }
+export interface GpuCard {
+  name: string; driver: string; vramMB: number | null;
+  /** AMD only: true when it is built into the processor and shares normal memory, null when the driver does not say. */
+  builtIn?: boolean | null;
+}
 
 const VENDORS: Record<string, string> = { "0x10de": "NVIDIA", "0x1002": "AMD", "0x8086": "Intel" };
+
+/** The third byte of the amdgpu driver's gpu_metrics file is its format: 1 for a separate card, 2 and 3 for a processor's own graphics. */
+function amdBuiltIn(dir: string): boolean | null {
+  try {
+    const format = readFileSync(`${dir}/gpu_metrics`)[2];
+    return format === 1 ? false : format === 2 || format === 3 ? true : null;
+  } catch { return null; }
+}
 
 /** The graphics cards Linux lists. Files only: no program is run and no driver is loaded. */
 export function findGpus(sys = "/sys/class/drm"): GpuCard[] {
@@ -162,6 +184,7 @@ export function findGpus(sys = "/sys/class/drm"): GpuCard[] {
       name: `${VENDORS[vendor] ?? `vendor ${vendor}`} graphics (${read(`${dir}/device`) || "unknown model"})`,
       driver: /^DRIVER=(.+)$/m.exec(read(`${dir}/uevent`))?.[1] ?? "none",
       vramMB: vram > 0 ? Math.round(vram / 2 ** 20) : null,
+      ...(vendor === "0x1002" ? { builtIn: amdBuiltIn(dir) } : {}),
     }];
   });
 }
@@ -182,12 +205,16 @@ export function findChips(kind: "npu" | "tpu", sys = "/sys/class"): AiChip[] {
 
 /** Everything about the switches for a page or a terminal: what is set, by what, and what this computer has. */
 export function hardwareReport(): ReadFlags & { cpu: { model: string; threads: number }; gpus: GpuCard[]; npus: AiChip[]; tpus: AiChip[]; note: string } {
+  const read = readHardware(), gpus = findGpus();
+  const amd = read.flags.gpu !== "amd" ? "" : gpus.some((g) => g.name.startsWith("AMD "))
+    ? " gpu=amd is set and an AMD card was found, but the AI's math still runs on the CPU."
+    : " gpu=amd is set, but no AMD card was found.";
   return {
-    ...readHardware(),
+    ...read,
     cpu: { model: cpus()[0]?.model.trim() || "unknown", threads: logical() },
-    gpus: findGpus(),
+    gpus,
     npus: findChips("npu"),
     tpus: findChips("tpu"),
-    note: "The AI runs on the CPU: it has no GPU, NPU or TPU code yet, so the npu and tpu switches change nothing today. The gpu switch only changes how the Python quantizer sizes a model.",
+    note: "The AI runs on the CPU: it has no GPU, NPU or TPU code yet, so the npu and tpu switches change nothing today. The gpu switch only changes how the Python quantizer sizes a model." + amd,
   };
 }
