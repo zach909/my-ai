@@ -1,4 +1,5 @@
 /** Plugin "chat-routes". The chat: a message in, a reply out, ideas, corrections, reply bundles, the voice orb and attachments. */
+import { hideFound, hideLine, hideTyped } from '../../models && skills/core/password-detector.js';
 import { ZipError, readZip, writeZip } from '../../models && skills/core/zip-archive.js';
 import { activityEnd, activityStart, clip, profileWithMemory } from '../server-kit.js';
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
@@ -75,7 +76,7 @@ export const chatRoutes: ServerPlugin = {
         let turn = beginTurn(null); // the person can stop it with /stop (POST /api/chat/stop)
         try {
           const body = await server.parseBody(req) as
-            { message?: string; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; hive?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
+            { message?: string; secretsOk?: unknown; visuals?: boolean; buttons?: boolean; sources?: boolean; neurons?: unknown; effort?: unknown; questions?: unknown; auto?: unknown; instant?: unknown; optimize?: unknown; split?: unknown; hive?: unknown; mode?: unknown; popup?: unknown; visualEvent?: unknown; attachments?: { batch?: unknown; files?: unknown }; history?: Array<{ role?: string; content?: string }> } | null;
           turn = beginTurn((body as { turn?: unknown } | null)?.turn);
           // The time limit ("Answer in") counts from here and holds everything the turn runs (core/chat-stop.ts).
           const route = parseAutoRoute(body);
@@ -93,6 +94,10 @@ export const chatRoutes: ServerPlugin = {
           let message = visualEvent
             ? visualEventMessage(visualEvent)
             : (typeof body?.message === 'string' ? plainText(body.message) : body?.message);
+          // Passwords go before anything reads, logs or remembers the message (core/password-detector.ts). The chat page has
+          // hidden them already, unless the person pressed "Send it anyway" for this one message.
+          const secretsOk = body?.secretsOk === true;
+          if (typeof message === 'string' && !secretsOk) message = hideTyped(message);
           // Several agents on this message (core/split-chat.ts), one of the five team modes (core/team-modes.ts) or several minds on
           // the same question (core/hive-chat.ts): asked for in words, or with the boxes on the page. Read from the typed words
           // only, so an attached file cannot ask for it.
@@ -104,13 +109,13 @@ export const chatRoutes: ServerPlugin = {
           // Files and folders attached on the page were uploaded first (POST /api/uploads); their text, or
           // their names and sizes, ride in this turn.
           if (typeof message === 'string' && body?.attachments && isBatchId(body.attachments.batch)) {
-            message += buildAttachmentNote(dataDir(), body.attachments.batch, body.attachments.files);
+            message += hideFound(buildAttachmentNote(dataDir(), body.attachments.batch, body.attachments.files));
             // With NEUROCLAW_SIGHT=on the eyes look at attached pictures and their words go in too (open-model/sight.ts).
             const { lookAt } = await import('../../models && skills/core/open-model/sight.js');
             message += await lookAt(attachedFiles(dataDir(), body.attachments.batch, body.attachments.files));
           }
           // What was picked with @ is read now, from the names the page sent; tools picked with + run on this message.
-          const contextNote = typeof message === 'string' && message && !visualEvent ? buildContextNote((body as { context?: unknown } | null)?.context, { chats: server.chatHistory }) : '';
+          const contextNote = typeof message === 'string' && message && !visualEvent ? hideFound(buildContextNote((body as { context?: unknown } | null)?.context, { chats: server.chatHistory })) : '';
           if (contextNote) message += contextNote;
           const tools = visualEvent ? [] : parsePickedTools((body as { tools?: unknown } | null)?.tools);
           if (!message || typeof message !== 'string') {
@@ -136,7 +141,7 @@ export const chatRoutes: ServerPlugin = {
             }
             try {
               const turns = Array.isArray(body?.history)
-                ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: plainText(h.content) }))
+                ? body.history.filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string').map(h => ({ role: h.role, content: hideLine(h.role, plainText(h.content)) }))
                 : [];
               const response = await turn.run(() => runForPerson(() => server.runner.generateIncognito(message, turns, { onText: turn.hear })));
               server.sendJson(res, { response, incognito: true, timestamp: Date.now() });
@@ -161,7 +166,7 @@ export const chatRoutes: ServerPlugin = {
             ? body.history
                 .filter((h): h is { role: string; content: string } =>
                   typeof h?.role === 'string' && typeof h?.content === 'string')
-                .map(h => `${h.role}: ${plainText(h.content)}`)
+                .map(h => `${h.role}: ${hideLine(h.role, plainText(h.content))}`)
             : undefined;
           // What the user told it about themselves and their goals, back in
           // memory after a restart before the first reply needs it.
@@ -195,7 +200,7 @@ export const chatRoutes: ServerPlugin = {
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
             response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body), ...((body as { goOn?: unknown } | null)?.goOn === true ? [GO_ON_SKILL] : [])], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: route, onPlan: (summary) => { autoRoute = summary; } },
-              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...((body as { voice?: unknown } | null)?.voice === true && fromThisMachine(req) ? { voice: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
+              { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...((body as { voice?: unknown } | null)?.voice === true && fromThisMachine(req) ? { voice: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(secretsOk ? { secretsOk: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {
             // The time limit passed: what it wrote by then is the answer.
             if (turn.outOfTime) {
@@ -270,7 +275,7 @@ export const chatRoutes: ServerPlugin = {
           if (!model) { server.sendJson(res, { ideas: [], note: 'Ideas need the open model, and it is not ready yet.' }); return true; }
           const turns = (Array.isArray(body?.history) ? body!.history : [])
             .filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h?.content === 'string')
-            .slice(-8).map(h => ({ role: (h.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: plainText(h.content).slice(0, 1000) }));
+            .slice(-8).map(h => ({ role: (h.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: hideLine(h.role, plainText(h.content)).slice(0, 1000) }));
           server.sendJson(res, { ideas: await ideasFor(model, turns) });
         } catch (err) {
           server.sendError(res, err);
@@ -292,8 +297,8 @@ export const chatRoutes: ServerPlugin = {
         try {
           const body = await server.parseBody(req) as
             { original?: string; corrected?: string; prompt?: string } | null;
-          const original = typeof body?.original === 'string' ? body.original : '';
-          const corrected = typeof body?.corrected === 'string' ? body.corrected : '';
+          const original = typeof body?.original === 'string' ? hideFound(body.original) : '';
+          const corrected = typeof body?.corrected === 'string' ? hideTyped(body.corrected) : '';
           if (!corrected.trim()) {
             server.sendJson(res, { error: 'Missing corrected field' }, 400);
             return true;
@@ -303,7 +308,7 @@ export const chatRoutes: ServerPlugin = {
           const result = await system.recordCorrection({
             original,
             corrected,
-            prompt: typeof body?.prompt === 'string' ? body.prompt : undefined,
+            prompt: typeof body?.prompt === 'string' ? hideTyped(body.prompt) : undefined,
           });
           server.sendJson(res, result);
         } catch (err) {

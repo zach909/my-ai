@@ -1,4 +1,5 @@
 /** Plugin "shared-chat-routes". Public chat rooms. */
+import { hideTyped } from '../../models && skills/core/password-detector.js';
 import { SharedChatError, getSharedChatStore } from '../../models && skills/core/shared-chat-store.js';
 import { isSharedChatPublicRoute } from '../server-kit.js';
 import type { ServerPlugin } from '../server-plugins.js';
@@ -109,6 +110,7 @@ export const sharedChatRoutes: ServerPlugin = {
             return true;
           }
           const store = getSharedChatStore();
+          body.text = hideTyped(body.text);
           const asked = store.post(roomId, body.author, body.text, false);
           const { getBot } = await import('../../src/server/bot-service.js');
           const { getNeuroclawSystem } = await import('../../src/index.js');

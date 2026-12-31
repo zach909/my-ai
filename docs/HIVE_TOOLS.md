@@ -1,6 +1,7 @@
 # Hive mind tools
 
-A row above the message box on the chat page, with three buttons:
+Three tools on the chat page. **Suggest a message** is behind the **+** button; the rest is in a row above the message box
+that shows once the hive has something to say. All of them can be typed:
 
 | button | typed | what it does |
 |---|---|---|

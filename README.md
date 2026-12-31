@@ -153,6 +153,8 @@ node --run workbench    # the coding workbench in the terminal (agents, shell, u
 node --run package      # build the installer for your system into release-artifacts/
 ```
 
+`python3 app.py` opens the same app from Python, with the same flags straight after it (`python3 app.py --terminal`, `--quiet`, `--stop`). It needs nothing from pip. The app itself still runs on Node, which it finds for you.
+
 `--quiet` works on every run command (`app`, `RSI`, `dev`, `launch`, the `train:*` runs, `bench:math`, `rate`, `watch:model`): it starts in the background, prints one line and frees the terminal, which you can then close. Output goes to `~/.neuroclaw/logs/<command>.log`. `node --run background` lists what is running that way, `node --run <command> -- --stop` stops one (with everything it started), and `node --run stop` stops them all. The app can also be quit from its top bar icon.
 
 The terminal chat talks to the same AI as the window and saves into the same Chat History. Replies show as they are written; `/chats`, `/open N`, `/search`, `/retry`, `/fix`, `/ideas` and `/save` do what they say. `echo "hi" | node --run chat` answers once, in plain text.

@@ -1,5 +1,5 @@
 /**
- * "@" and "+" in the message box (interface/chat-context.ts): @ lists files, wiki pages, earlier chats and messages, and
+ * "@", "+" and "/" in the message box (interface/chat-context.ts): / lists the commands the chat reads; @ lists files, wiki pages, earlier chats and messages, and
  * what is picked is read when the message is answered; + lists the tools, and the ones picked run on that message. The
  * page is driven in a real browser against the real server.
  */
@@ -183,10 +183,54 @@ test('ordinary text with @ or + is left alone, and Escape closes the list', { sk
   } finally { await pg.close(); }
 });
 
-test('on a phone the @ button and Tools behind + open the lists and a tap picks', { skip, timeout: 60_000 }, async () => {
+test('typing / lists the commands, and picking one writes it without sending', { skip, timeout: 60_000 }, async () => {
+  const { pg, key, rows, value, listed } = await open({ width: 1280, height: 800 });
+  const hidden = () => pg.eval(`document.getElementById('nc-ctx').hidden`);
+  try {
+    await pg.waitFor('window.ncHive && ncHive.on()');
+    await pg.type('#input', '/'); await listed();
+    assert.deepEqual((await rows()).map((r) => r.split(' ')[0]), ['/stop', '/go', '/split', '/subagents', '/boost', '/workflows', '/swarm', '/teamwork', '/suggest', '/vote', '/submit']);
+    await shot(pg, 'slash.png');
+    await pg.type('#input', '/sw'); await listed();
+    assert.deepEqual(await rows(), ['/swarm message']);
+    await key('Enter', 13);
+    assert.equal(await value(), '/swarm ');
+    assert.equal(await hidden(), true);
+    assert.equal(await pg.eval('ncAsked.length'), 0, 'Enter picked, it did not send');
+    await pg.type('#input', '/swarm name three birds'); await key('Enter', 13);
+    await pg.waitFor('ncAsked.length === 1');
+    assert.equal(await pg.eval('ncAsked[0].message'), '/swarm name three birds');
+    // Typed out, Enter runs it at once: here there is nothing to stop, and the box empties.
+    await pg.type('#input', '/stop'); await key('Enter', 13);
+    assert.equal(await value(), '');
+    // Ordinary text with a slash opens nothing.
+    for (const text of ['/home/zach', 'this and/or that', 'see /go', '/nosuch', '1/2']) { await pg.type('#input', text); await sleep(150); assert.equal(await hidden(), true, text); }
+    // A tap picks too, and what stands behind the caret stays.
+    await pg.type('#input', '/te two birds');
+    await pg.eval(`(() => { const i = document.getElementById('input'); i.setSelectionRange(3, 3); i.click(); return true; })()`);
+    await listed(); await pg.click('#nc-ctx-0');
+    assert.equal(await value(), '/teamwork two birds');
+    // With several people in the chat only /stop and /go do anything.
+    await pg.click('#ncp-toggle');
+    await pg.waitFor('ncPeople.on()');
+    await pg.type('#input', '/'); await listed();
+    assert.deepEqual((await rows()).map((r) => r.split(' ')[0]), ['/stop', '/go']);
+    assert.deepEqual(pg.errors, []);
+  } finally { await pg.close(); }
+});
+
+test('/ offers no command that is switched off', async () => {
+  const { slashCommands } = await import(dist('interface/chat-context.js'));
+  const names = (env) => slashCommands(env).map((c) => c.name);
+  assert.ok(names({}).includes('split') && names({}).includes('swarm'));
+  assert.deepEqual(names({ NEUROCLAW_SPLIT_CHAT: 'off', NEUROCLAW_TEAM_MODES: 'off' }), ['stop', 'go', 'suggest', 'vote', 'submit']);
+});
+
+test('on a phone Context and Tools behind + open the lists and a tap picks', { skip, timeout: 60_000 }, async () => {
   const { pg, chips, value, listed } = await open({ width: 390, height: 800, mobile: true });
   try {
-    await pg.click('#nc-ctx-buttons button:nth-child(1)');
+    await pg.click('#plus-btn');
+    await pg.click('#plus-at');
     await listed();
     const r = await pg.eval(`(() => { const b = document.getElementById('nc-ctx').getBoundingClientRect(); return [b.left >= 0, b.right <= innerWidth, b.top >= 0, document.querySelector('.nc-ctx-row').getBoundingClientRect().height >= 44, document.documentElement.scrollWidth <= innerWidth]; })()`);
     assert.deepEqual(r, [true, true, true, true, true]);

@@ -1,4 +1,5 @@
 /** Plugin "hive-tools-routes". The hive mind's tools on the chat page: suggest a message, and vote. */
+import { hideLine, hideTyped } from '../../models && skills/core/password-detector.js';
 import { openModelLoop } from '../workbench/agent-executor.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { beginTurn } from '../../models && skills/core/chat-stop.js';
@@ -27,8 +28,8 @@ export const hiveToolsRoutes: ServerPlugin = {
           const body = await server.parseBody(req, 1024 * 1024) as { action?: unknown; history?: unknown; choices?: unknown; ask?: unknown; turn?: unknown } | null;
           if (body?.action !== 'suggest' && body?.action !== 'vote') { server.sendJson(res, { error: 'action must be suggest or vote.' }, 400); return true; }
           if (!hiveToolsOn()) { server.sendJson(res, { note: 'The hive tools are switched off (NEUROCLAW_HIVE_TOOLS=off).' }); return true; }
-          const asked = typeof body.ask === 'string' ? parseVote(body.ask) : null;
-          const choices = asked?.choices ?? cleanChoices(body.choices);
+          const asked = typeof body.ask === 'string' ? parseVote(hideTyped(body.ask)) : null;
+          const choices = asked?.choices ?? cleanChoices(body.choices).map(hideTyped);
           if (body.action === 'vote' && (choices.length < 2 || choices.length > MAX_CHOICES)) {
             server.sendJson(res, { error: `A vote takes 2 to ${MAX_CHOICES} different choices, like: /vote Which is best: tea | coffee` }, 400);
             return true;
@@ -37,7 +38,7 @@ export const hiveToolsRoutes: ServerPlugin = {
           if (!model) { server.sendJson(res, { note: 'The hive needs Kimi, and it is off or not ready yet (Settings > General > AI model).' }); return true; }
           const history = (Array.isArray(body.history) ? body.history as Array<{ role?: unknown; content?: unknown } | null> : [])
             .filter((h): h is { role: string; content: string } => typeof h?.role === 'string' && typeof h.content === 'string')
-            .slice(-8).map(h => ({ role: (h.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: plainText(h.content).slice(0, 1000) }));
+            .slice(-8).map(h => ({ role: (h.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: hideLine(h.role, plainText(h.content)).slice(0, 1000) }));
           turn = beginTurn(body.turn);
           const found = await turn.run(() => runForPerson(async () => (body.action === 'suggest'
             ? { suggestions: await hiveSuggest(model, history) }

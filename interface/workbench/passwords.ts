@@ -16,6 +16,7 @@
  */
 import { randomBytes, randomInt } from 'node:crypto';
 import path from 'node:path';
+import { hideFound } from '../../models && skills/core/password-detector.js';
 import { Vault, VaultError } from '../../models && skills/core/vault.js';
 import { dataRoot } from '../platform/app-paths.js';
 import type { AgentTool, ToolContext } from './agent-tools.js';
@@ -123,12 +124,12 @@ export class PasswordKeeper {
 let shared: PasswordKeeper | null = null;
 export const sharedKeeper = (): PasswordKeeper => (shared ??= new PasswordKeeper());
 
-/** Blanks every saved password out of a text the model is about to see. */
+/** Blanks every saved password, and what is surely another password or key (core/password-detector.ts), out of a text the model is about to see. */
 export function redactSecrets(text: string, keeper: PasswordKeeper | null = shared): string {
-  if (!keeper || !text) return text;
+  if (!text) return text;
   let out = text;
-  for (const s of keeper.secrets()) if (out.includes(s)) out = out.split(s).join('[password hidden]');
-  return out;
+  for (const s of keeper?.secrets() ?? []) if (out.includes(s)) out = out.split(s).join('[password hidden]');
+  return hideFound(out);
 }
 
 /** What the fill tool needs from the desktop (models && skills/core/desktop/backends.ts). */

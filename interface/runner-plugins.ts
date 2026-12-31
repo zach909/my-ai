@@ -28,6 +28,7 @@
  * (loop-plugins.json) and read by every new runner.
  */
 
+import { hideLine } from "../models && skills/core/password-detector.js";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { NeuroclawLLM } from "../models && skills/llm.js";
@@ -325,7 +326,7 @@ export function addRunnerPlugins(chain: LoopChain<RunnerTurnState>, host: Runner
         const localStart = Date.now();
         const finish = (ok: boolean) => (s.auto ?? host.lastRoute())?.finish(ok, Date.now() - localStart);
         try {
-          const turns = s.parts ? (s.opts?.history ?? []).map(m => `${m.role === "assistant" ? "assistant" : "user"}: ${m.content}`) : [];
+          const turns = s.parts ? (s.opts?.history ?? []).map(m => `${m.role === "assistant" ? "assistant" : "user"}: ${hideLine(m.role, m.content)}`) : [];
           const context = [...(s.memoryContext ?? []), ...turns];
           turn.answer = await host.llm.generate(s.sendPrompt, {
             ...(context.length ? { memoryContext: context } : {}),
