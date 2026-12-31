@@ -152,3 +152,23 @@ Hubs were better on 6 of 7 tasks, with 85% fewer connections and about half the 
 worse. Part of the win comes from simply having fewer connections: 7 neurons with about as many connections as the hubs come
 close on most tasks. These are toy tasks on a tiny mesh, not the whole AI, so hubs stay **off by default**.
 With 2,000 tries and 12 seeds the picture was the same, except that sine was a tie.
+
+## Plain or pulsed neurons (2026-12-31)
+
+`node benchmarks/connection_ops_benchmark.mjs --compare pulses --seeds 8 --budget 10000`, the same tasks and training as
+above, for `NEUROCLAW_PULSED_NEURONS=on` (16 neurons each, middle result, lower is better):
+
+| Task | plain | pulsed | pulsed with hubs | pulsed better than plain |
+| --- | --- | --- | --- | --- |
+| linear | 0.0321 | **0.0103** | 0.1791 | 6 of 8 |
+| product | 0.1320 | **0.0574** | 0.1064 | 5 of 8 |
+| square | 0.1510 | **0.0597** | 0.1649 | 5 of 8 |
+| sine | 0.0491 | **0.0415** | 0.0936 | 4 of 8 |
+| larger of two | 0.0675 | **0.0537** | 0.3176 | 6 of 8 |
+| distance | **0.0932** | 0.0945 | 0.1799 | 4 of 8 |
+| sign of the product (xor) | **0.2416** | 0.3212 | 0.6325 | 3 of 8 |
+
+Pulsed neurons had the better middle result on 5 of 7 tasks, but won only 33 of 56 single runs, which is not far from
+chance. A pulsed neuron is read as its average over the steps, and some of the gain may come from that. **Pulsed and hubs
+together were worse than plain on 6 of 7**: signals that need several hops often stop at the threshold. Both stay **off by
+default**, and should not be switched on together yet.

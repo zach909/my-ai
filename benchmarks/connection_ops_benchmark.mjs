@@ -24,6 +24,9 @@
  *   few    7 neurons, every one wired to every other (21 connections): about
  *          as many connections as hubs, spent on fewer neurons
  *
+ * --compare pulses does the same for pulsed neurons (NEUROCLAW_PULSED_NEURONS):
+ * plain, pulsed, and pulsed with hubs, 16 neurons each.
+ *
  * Run: node scripts/build-backend.mjs && node benchmarks/connection_ops_benchmark.mjs
  * Options: --compare wiring --seeds N --budget N --json path
  */
@@ -108,13 +111,14 @@ function train(arm, task, seed) {
 
 /** Hubs or all-to-all: one arm on one task. The inputs and the output are the last neurons, so in the hub arm none of them is a hub. */
 const WIRING = { all: { nodes: 16, wiring: 'all' }, hubs: { nodes: 16, wiring: 'hubs' }, few: { nodes: 7, wiring: 'all' } };
+const PULSES = { plain: { nodes: 16, wiring: 'all' }, pulsed: { nodes: 16, wiring: 'all', pulsed: true }, 'hubs+pulsed': { nodes: 16, wiring: 'hubs', pulsed: true } };
 function trainWiring(arm, task, seed) {
-  const { nodes, wiring } = WIRING[arm], r = rng(seed * 7919 + 13);
+  const { nodes, wiring, pulsed } = { ...WIRING, ...PULSES }[arm], r = rng(seed * 7919 + 13);
   const trainSet = data(TASKS[task], TRAIN, rng(seed)), testSet = data(TASKS[task], TEST, rng(seed + 1000));
-  const mesh = new NeuronMesh({ nodeCount: nodes, wiring, seed, connectionOps: false, activationFn: 'tanh', propagationSteps: 6, convergenceThreshold: 0 });
+  const mesh = new NeuronMesh({ nodeCount: nodes, wiring, pulsed, seed, connectionOps: false, activationFn: 'tanh', propagationSteps: 6, convergenceThreshold: 0 });
   const links = mesh.getTopology().edges.map(([a, b]) => [a, b]);
   const start = new Map(Array.from({ length: nodes }, (_, id) => [id, 0]));
-  const err = (set) => { let s = 0; for (const [x, y] of set) { start.set(nodes - 1, x[0]); start.set(nodes - 2, x[1]); const d = (mesh.propagate(start).finalStates.get(nodes - 3) ?? 0) - y; s += d * d; } return s / set.length; };
+  const err = (set) => { let s = 0; for (const [x, y] of set) { start.set(nodes - 1, x[0]); start.set(nodes - 2, x[1]); mesh.clearHeld(); const d = (mesh.propagate(start).finalStates.get(nodes - 3) ?? 0) - y; s += d * d; } return s / set.length; };
   let loss = err(trainSet); const t0 = Date.now();
   for (let step = 0; step < BUDGET; step++) {
     const [a, b] = links[Math.floor(r() * links.length)], w = mesh.getNode(a).connections.get(b);
@@ -127,6 +131,18 @@ function trainWiring(arm, task, seed) {
 
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const results = {};
+if (arg('compare', '') === 'pulses') {
+  const only = arg('task', ''), arms = Object.keys(PULSES);
+  console.log(`plain or pulsed neurons: ${BUDGET} loss evaluations, ${SEEDS} seeds, median error on ${TEST} unseen samples (lower is better)\n`);
+  console.log(`task                    ${arms.map((a) => a.padStart(13)).join('')}   pulsed better than plain`);
+  for (const task of Object.keys(TASKS).filter((t) => t.includes(only))) {
+    const runs = Object.fromEntries(arms.map((a) => [a, Array.from({ length: SEEDS }, (_, i) => trainWiring(a, task, i + 1).test)]));
+    results[task] = runs;
+    console.log(`${task.padEnd(24)}${arms.map((a) => median(runs[a]).toFixed(4).padStart(13)).join('')}   ${runs.pulsed.filter((x, i) => x < runs.plain[i]).length}/${SEEDS} seeds`);
+  }
+  if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ config: { BUDGET, SEEDS, TRAIN, TEST, PULSES }, results }, null, 2));
+  process.exit(0);
+}
 if (arg('compare', '') === 'wiring') {
   const only = arg('task', ''), arms = Object.keys(WIRING);
   console.log(`hubs or all-to-all: ${BUDGET} loss evaluations, ${SEEDS} seeds, 6 settle steps, median error on ${TEST} unseen samples (lower is better)\n`);
