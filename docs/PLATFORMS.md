@@ -52,6 +52,7 @@ and the permissions each OS prompts for.
 | Runtime and file commands | yes | yes | yes | yes | yes | yes |
 | Code tools for the AI | yes | yes | yes | yes | yes | yes |
 | Command loops with a seed | yes | yes | yes | yes | yes | yes |
+| A neuron for everything there is to write | yes | yes | yes | yes | yes | yes |
 | Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
 | Agent prompter | yes | yes | yes | yes | yes | yes |
