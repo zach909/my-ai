@@ -49,12 +49,15 @@ export interface TaskDials { effort?: number; questions?: number }
 export interface AgendaTask {
   id: string;
   text: string;
-  /** Who made it: the agent itself, a trigger, the watcher, the owner, a wake hook (wake-hooks.ts), or the task net (task-maker.ts). */
-  from: 'agent' | 'trigger' | 'watcher' | 'owner' | 'hook' | 'optimizer';
+  /** Who made it: the agent itself, a trigger, the watcher, the owner, a wake hook (wake-hooks.ts), the task net (task-maker.ts), or the agent prompter (agent-prompter.ts). */
+  from: 'agent' | 'trigger' | 'watcher' | 'owner' | 'hook' | 'optimizer' | 'prompter';
   /** A short name for the list, when `text` is a whole prompt. */
   title?: string;
-  /** The owner's own sentence the task net made it from: what their answer teaches the net about. */
+  /** The sentence a net made it from (the owner's for the task net, the agent's for the prompter): what the owner's answer teaches the net about. */
   said?: string;
+  /** For a prompt the prompter wrote: the job it is about, in the words it was first asked in, and how many prompts in a row this makes. */
+  goal?: string;
+  round?: number;
   /** For a task a wake hook made: who made that hook. An owner's hook is the owner's standing ask. */
   hookBy?: 'owner' | 'agent';
   status: TaskStatus;
@@ -107,7 +110,7 @@ export class Agenda {
     }
     writeJsonAtomic(this.file, keep);
   }
-  add(text: string, from: AgendaTask['from'], why?: string, opts: { after?: string; dials?: unknown; hookBy?: 'owner' | 'agent'; title?: string; said?: string } = {}): { ok: true; task: AgendaTask } | { ok: false; reason: string } {
+  add(text: string, from: AgendaTask['from'], why?: string, opts: { after?: string; dials?: unknown; hookBy?: 'owner' | 'agent'; title?: string; said?: string; goal?: string; round?: number } = {}): { ok: true; task: AgendaTask } | { ok: false; reason: string } {
     const t = String(text ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim().slice(0, TASK_CHARS);
     if (t.length < 4) return { ok: false, reason: 'The task is too short.' };
     const tasks = this.list();
@@ -130,6 +133,7 @@ export class Agenda {
       id: randomBytes(4).toString('hex'), text: t, from, status: after && after.status !== 'done' ? 'waiting' : own, created: new Date().toISOString(),
       ...(why ? { why: why.slice(0, 300) } : {}), ...(after ? { after: after.id } : {}), ...(dials ? { dials } : {}), ...(from === 'hook' && opts.hookBy ? { hookBy: opts.hookBy } : {}),
       ...(opts.title ? { title: opts.title.slice(0, 120) } : {}), ...(opts.said ? { said: opts.said.slice(0, 300) } : {}),
+      ...(opts.goal ? { goal: opts.goal.slice(0, 300) } : {}), ...(opts.round ? { round: opts.round } : {}),
     };
     this.save([...tasks, task]);
     return { ok: true, task };
@@ -501,7 +505,7 @@ export function noticeEvent(text: string, deps: AutonomyDeps = sharedAutonomy(),
   return r.ok ? { ...s, task: r.task } : s;
 }
 
-/** Told whenever the owner answers a task (go, not now, thumbs up or down): how the task net learns (task-maker.ts). */
+/** Told whenever the owner answers a task (go, not now, thumbs up or down): how the task net and the prompt net learn (net-rounds.ts). */
 export const answerListeners = new Set<(task: AgendaTask, wanted: boolean) => void>();
 const tellAnswer = (task: AgendaTask, wanted: boolean): void => { for (const l of answerListeners) { try { l(task, wanted); } catch { /* learning never fails an answer */ } } };
 
