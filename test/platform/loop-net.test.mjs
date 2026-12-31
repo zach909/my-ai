@@ -58,6 +58,15 @@ test('the lessons: every job can be carried out, and the words pointed at are th
   }
 });
 
+test('the wordings kept out for scoring are not in the lessons', () => {
+  const plain = (t) => t.toLowerCase().replace(/["“”]/g, '').replace(/[.?!,:]/g, '').replace(/\s+/g, ' ').trim();
+  // The lessons' own words are swapped for marks, so what is left is the wording.
+  const made = new Set();
+  for (const form of S.wordings(randomFrom(11), 60000)) made.add(plain(form));
+  assert.ok(made.size > 5000, `${made.size} wordings`);
+  for (const [kind, list] of [...Object.entries(S.KEPT), ...Object.entries(S.KEPT_LATER)]) for (const w of list) assert.ok(!made.has(plain(w)), `${kind}: ${w}`);
+});
+
 test('it learns, and is the same after saving', () => {
   const net = new N.LoopNet({ names: ['up', 'down', 'top'], shape: { byte: 8, neurons: 4, values: 4, eyes: 2, think: 12, point: 8 } }).begin(randomFrom(1));
   const say = (job, command) => ({ ...N.loopBytes({ seed: 'run1', job, did: [], line: '' }), command, words: [] });
@@ -101,6 +110,12 @@ test('the taught network: plain jobs come out right, and what it does not know c
   assert.deepEqual((await run(['What does the car line say?'], list)).said, ['wash the car']);
   const lost = await run(['Delete the bread line.'], list);
   assert.equal(lost.text, list, 'words that are not there: it stops, and does not take out the line it happens to be on'); assert.deepEqual(lost.ends, ['quiet']);
+  // Everyday wordings in small letters, and the shortest jobs: longer lessons once made it forget "delete eggs".
+  assert.equal((await run(['can you take milk off the list please', 'i also want "buy bread" at the bottom'], list)).text, 'wash the car\npay the rent\nbuy bread\n');
+  const plain = S.plainJobs(); let right = 0;
+  for (const { job, text, want } of plain) if ((await run([job], `${text}\n`)).text.trim() === want) right++;
+  assert.ok(right >= 0.95 * plain.length, `${right} of ${plain.length} of the shortest jobs`);
+  for (const no of ['Make the milk line bold.', "Don't delete the milk line.", 'Sort the list.']) assert.equal((await run([no], list)).text, list, no);
   const odd = await run(['The weather was lovely yesterday.'], list);
   assert.equal(odd.text, list); assert.deepEqual(odd.ends, ['quiet']);
 });

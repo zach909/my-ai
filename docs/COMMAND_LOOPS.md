@@ -41,8 +41,8 @@ give is that neither waits for the other to finish.
 no tokens: the raw bytes of the job, of what the loop did and of the line it is on go in. Two small meshes read them, one from
 the front and one from the back. There is a neuron for each command and one more for "unsure". They hold each other down, so
 at most one says yes. The network does not make words up: for a command that needs words, two neurons point at where they
-begin and end in the job, and those bytes are copied. When "unsure" wins, when none says yes, or when a command could not be
-done, the loop stops.
+begin and end in the job, and those bytes are copied. When "unsure" wins, when no neuron is at least nine tenths sure, or when
+a command could not be done, the loop stops.
 
 It has 141,000 weights, kept as text in `core/loop-net.txt`. A step takes about 10 ms. Its lessons are made by code from this
 repository's wiki (`core/loop-net-lessons.ts`). Teach it further with `bun scripts/loop-net.mjs teach --minutes 30`, score it
@@ -73,19 +73,38 @@ that fires by itself is held for approval in Settings > Safety.
 
 ## Results
 
-Measured December 27, 2026. A job is right when the whole document, what was said and, for moves, the cursor end up exactly
+Kimi was measured on December 27, 2026. A job is right when the whole document, what was said and, for moves, the cursor end up exactly
 as they should.
 
-**Your own network**, whole jobs from start to end:
+**Your own network**, whole jobs from start to end. Taught again on December 31, 2026, on many more ways to say things and on
+things it cannot do. Both networks did the same jobs:
 
-| | right |
-|---|---|
-| wordings it was taught, documents and words it never saw | 987 of 1000 (3 more stopped unsure, 10 did something else) |
-| wordings it was never taught (`Erase`, `Append`, `Climb` ...) | 9 of 91 (80 more stopped unsure, 2 did something else) |
+| | before | now | did something not asked, before and now |
+|---|---|---|---|
+| the shortest jobs (`delete eggs`, `add soap`), on lists it never saw | 427 of 552 | 535 of 552 | 0, 0 |
+| everyday wordings kept out of the lessons (`KEPT`) | 276 of 1200 | 677 of 1200 | 99, 95 |
+| stranger everyday wordings (`KEPT_LATER`) | 126 of 1200 | 244 of 1200 | 119, 123 |
+| wordings of the first kept-out list (`Erase`, `Climb` ...) | 14 of 182 | 109 of 182 | 2, 5 |
+| the wordings the first lessons had, documents and words it never saw | 988 of 1000 | 971 of 1000 | not counted |
+| things it cannot do: left alone | 1141 of 1200 | 1150 of 1200 | |
 
-So it does not guess what a word means that no lesson has: it stops. More wordings are added in `core/loop-net-lessons.ts`. A
-first network, taught on fewer wordings and without the "unsure" neuron, got 11 of the 91 and did something wrong in most of the
-others. Taught for 40 minutes on 4 cores, about a million lessons.
+The rest stopped unsure. Read these with care:
+
+- The words `erase`, `append` and `jump` were added to the later lessons, though not in the wordings of the first list. Before
+  that, with none of its words taught, the network had 59 of 91 on that list.
+- `KEPT` was scored once before the later lessons were written, so its mistakes were known then. `KEPT_LATER` was written after
+  that. How sure a neuron has to be, and which mix of the teachings to keep, were chosen on these wordings; the numbers above are
+  from other jobs made with them. The wordings of the shortest jobs are taught.
+- It still gets things wrong. A slip in the word that matters (`remvoe the milk line`) stops it. Two jobs with only a comma between
+  them (`scratch milk, add eggs at the end`) are read as one line to add: write `;` between them. "Make the pays line stand out"
+  took the line out. In the app you are asked before the file is written, and undo puts it back.
+- It pays for the new wordings with a little on the old ones: 17 of 1000.
+
+It is a mix of three teachings, 45, 40 and 38 minutes on 4 cores, about 4.3 million lessons: the middle of the first two, then
+four fifths of the way to the third (`scripts/loop-net.mjs mean`). After the first two it had forgotten `delete eggs`, because
+the short wordings had become rare in the lessons; a third of the goals are short ones now. More wordings are added in
+`core/loop-net-lessons.ts`; `measure --exam 2` and `--exam 3` gave the jobs of
+this table; the documents are made from the wiki, so when the wiki changes the jobs and the numbers change a little.
 
 It knows only what its lessons say: small jobs in one text file, in English. It does not hold a conversation.
 
