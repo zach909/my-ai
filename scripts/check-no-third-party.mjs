@@ -3,7 +3,7 @@
  * check-no-third-party.mjs -- the lock behind the "no third-party code" rule
  * in AGENTS.md. Node built-ins only.
  *
- *   node scripts/check-no-third-party.mjs          scan every tracked or new file, exit 1 on any hit
+ *   node scripts/check-no-third-party.mjs          scan every tracked or new file; exit 1 when there are more hits than accepted
  *   node scripts/check-no-third-party.mjs --json   same, as JSON
  *
  * It runs in four places so nothing slips past one of them: the git
@@ -20,6 +20,10 @@
  * is still on whoever writes the code.
  *
  * The only exceptions live in .third-party-allowlist.json (owner edits only).
+ * Its "acceptedFindings" is how many findings the owner accepted (AGENTS.md,
+ * "Accepted baseline"). The count may go down, never up. It is only a count:
+ * a new finding that takes the place of a removed one is not noticed, so
+ * lower the number whenever findings are removed.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
@@ -29,6 +33,11 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALLOW = JSON.parse(readFileSync(path.join(ROOT, '.third-party-allowlist.json'), 'utf8'));
+
+/** Is this many findings within what the owner accepted? A missing or odd number accepts none. */
+export function withinAccepted(count, accepted = ALLOW.acceptedFindings) {
+  return count <= (Number.isInteger(accepted) && accepted > 0 ? accepted : 0);
+}
 
 /** The guard's own files hold the very patterns they look for, so they are not scanned for content. */
 export const GUARD_FILES = [
@@ -277,8 +286,10 @@ export function scanRepo() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const violations = scanRepo();
+  const ok = withinAccepted(violations.length);
   if (process.argv.includes('--json')) console.log(JSON.stringify(violations, null, 2));
   else if (violations.length === 0) console.log('No third-party code found.');
+  else if (ok) console.log(`Nothing beyond what the owner accepted: ${violations.length} finding(s), ${ALLOW.acceptedFindings} accepted. See them with --json.`);
   else {
     const byFile = new Map();
     for (const v of violations) byFile.set(v.file, [...(byFile.get(v.file) || []), v]);
@@ -286,7 +297,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.error(file);
       for (const v of vs) console.error(`  ${v.line}  [${v.rule}] ${v.message}`);
     }
-    console.error(`\n${violations.length} problem(s) in ${byFile.size} file(s). This repo takes no third-party code (AGENTS.md). Remove it, or ask the owner to add it to .third-party-allowlist.json.`);
+    console.error(`\n${violations.length} problem(s) in ${byFile.size} file(s), and the owner accepted ${ALLOW.acceptedFindings || 0}. This repo takes no third-party code (AGENTS.md). Remove what you added, or ask the owner to add it to .third-party-allowlist.json.`);
   }
-  process.exit(violations.length ? 1 : 0);
+  process.exit(ok ? 0 : 1);
 }
