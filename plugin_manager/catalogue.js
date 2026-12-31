@@ -412,6 +412,7 @@ export const CATALOGUE = [
     id: 'ai-hive',
     what: 'The hive: several AIs learning and working together.',
     files: [
+      'models && skills/core/hive-chat.ts',
       'models && skills/core/hive-background.ts', 'models && skills/core/hive-learning.ts',
       'models && skills/core/hive-mind.ts', 'models && skills/core/project-hive.ts',
       'models && skills/core/shared-mesh-sync.ts', 'models && skills/core/shared-mesh.ts',
