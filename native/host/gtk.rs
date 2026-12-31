@@ -626,7 +626,9 @@ pub fn run(options: &WindowOptions) {
         }
         // A page window (the popup) has no right-click menu: WebKit's own one is a browser's (Back, Forward, Reload,
         // Open Link in New Window).
+        // It also closes itself (Escape, or after quiet seconds): window.close() only reaches this signal.
         if options.page != "/" {
+            (api.g_signal_connect_data)(view, c("close").as_ptr(), on_destroy as P, null_mut(), null_mut(), 0);
             (api.g_signal_connect_data)(view, c("context-menu").as_ptr(), on_context_menu as P, null_mut(), null_mut(), 0);
         }
         (api.g_signal_connect_data)(context, c("download-started").as_ptr(), on_download_started as P, null_mut(), null_mut(), 0);

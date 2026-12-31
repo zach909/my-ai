@@ -119,6 +119,8 @@ const KEPT = 60;
 const flat = (s: string) => s.replace(/[\s\x00-\x1f\x7f]+/g, " ").trim();
 const PRIVATE = /private browsing|private window|\(private\)|incognito|inprivate/i;
 const SECRETS = /keepass|bitwarden|1password|seahorse|passwords|kwallet|lastpass|proton ?pass/i;
+/** A private browser window or a password manager, by its app and title. */
+export const isPrivateWindow = (all: string): boolean => PRIVATE.test(all) || SECRETS.test(all);
 export const lasting = (ms: number): string => { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; };
 
 interface Use { app: string; title: string; from: number; to: number }

@@ -59,6 +59,8 @@ test('a line goes around the screen while the popup is open, and can be turned o
     assert.deepEqual(flags({ NEUROCLAW_POPUP_LINE: '0' }), plain);
     writeFileSync(path.join(dir, 'tray.json'), '{"popupLine":false}');
     assert.deepEqual(flags(), plain, 'the switch in the menu bar icon');
+    const voice = L.windowShape(L.popupArgs(dir, { NEUROCLAW_POPUP_LINE: '0' }, true));
+    assert.deepEqual([voice.hostArgs, voice.hidden], [['--title', 'NeuroClaw Voice', '--page', '/pill?voice=1', '--hidden', '--screen-line'], true], 'woken by voice: the line and no window');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

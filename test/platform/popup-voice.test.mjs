@@ -106,6 +106,7 @@ test('the launcher reads a note once, and only for the app\'s own pages', () => 
   try {
     put({ page: '/settings', at: Date.now() }); assert.deepEqual(L.takeAsk(dir), { page: '/settings' }); assert.equal(L.takeAsk(dir), null);
     put({ popup: true, at: Date.now() }); assert.deepEqual(L.takeAsk(dir), { popup: true });
+    put({ popup: true, voice: true, at: Date.now() }); assert.deepEqual(L.takeAsk(dir), { popup: true, voice: true });
     put({ page: '/settings', at: Date.now() - 120_000 }); assert.equal(L.takeAsk(dir), null);
     for (const page of ['//evil.example', 'https://evil.example', 5]) { put({ page, at: Date.now() }); assert.equal(L.takeAsk(dir), null, String(page)); }
   } finally { removeDir(dir); }
@@ -149,7 +150,7 @@ test('over the server: search actions open pages and apps, and nothing outside t
   assert.match((await run('search:web', 'cats')).say, /SearXNG/);
 });
 
-test('over the server: taught by voice, a wake phrase opens the popup; off means the microphone is closed', { timeout: 90_000 }, async () => {
+test('over the server: taught by voice, a wake phrase puts only the line up; off means the microphone is closed', { timeout: 90_000 }, async () => {
   const v = (body) => api(srv.url, '/api/voice-skill', body ? { method: 'POST', body } : {});
   await api(srv.url, '/api/popup/database', { method: 'POST', body: { asks: ['wifi password'], answer: 'blue-otter-42' } });
   assert.equal((await v()).json.on, false); assert.equal((await v()).json.listening, false, 'off to begin with');
@@ -162,7 +163,7 @@ test('over the server: taught by voice, a wake phrase opens the popup; off means
   for (const [w, does, seed] of [['wifi password', 'type', 60], ['nothing', 'send', 70], ['banana', 'undo', 80]]) for (let i = 0; i < 3; i++) assert.equal((await teach(w, does, seed + i)).status, 200);
   assert.equal(st.listening, false, 'the microphone closes after a recording');
   assert.equal((await v({ on: true })).json.listening, true);
-  const opened = () => (existsSync(path.join(home, 'opened.txt')) ? readFileSync(path.join(home, 'opened.txt'), 'utf8').split('\n').filter((l) => l === 'popup --open').length : 0);
+  const opened = () => (existsSync(path.join(home, 'opened.txt')) ? readFileSync(path.join(home, 'opened.txt'), 'utf8').split('\n').filter((l) => l === 'popup --voice').length : 0);
   await sleep(500); play('good morning', 7); await until(async () => (await v()).json.lastSound);
   assert.equal((await v()).json.lastSound.known, false); assert.equal(opened(), 0, 'other talk does not open it');
   play('hey assistant', 777);
@@ -187,6 +188,22 @@ test('over the server: taught by voice, a wake phrase opens the popup; off means
       assert.deepEqual(pg.errors, []);
     } finally { await pg.close(); }
   }
+  if (!skip) {
+    // Woken by voice the page runs unseen: the answer is always said, whatever the popup's read-aloud switch is.
+    const pg = await browser.newPage();
+    try {
+      await pg.goto(`${srv.url}/pill?voice=1`);
+      await pg.eval(`window.sent = []; const f0 = window.fetch; window.fetch = (u, o) => { if (o && o.body) sent.push([String(u), JSON.parse(o.body)]); return f0(u, o); }; true`);
+      await sleep(900); play('wifi password', 911); await pg.waitFor('document.getElementById("ask").value === "wifi password"');
+      await sleep(900); play('nothing', 912); await pg.waitFor('sent.some((s) => s[0] === "/api/voices/say")', 20_000);
+      const sent = await pg.eval('sent');
+      assert.equal(sent.find((s) => s[0] === '/api/chat')[1].voice, true);
+      assert.deepEqual(sent.find((s) => s[0] === '/api/voices/say')[1], { text: 'blue-otter-42' });
+    } finally { await pg.close(); }
+  }
+  assert.equal((await v()).json.look, true, 'it looks around unless told not to');
+  assert.equal((await v({ look: false })).json.look, false); assert.equal((await v()).json.looked.at, null);
+  assert.equal((await api(srv.url, '/api/voice-skill/picture')).status, 404);
   assert.equal((await v({ on: false })).json.listening, false);
   assert.equal((await v({ teach: 'x', does: 'rm -rf /' })).status, 400);
 });
@@ -237,15 +254,39 @@ test('the database page adds, edits and deletes entries', { skip, timeout: 60_00
   } finally { await pg.close(); }
 });
 
+test('the look around: a picture and the words, nothing of private windows, nothing when it is off', async () => {
+  const { VoiceLook } = await import(core('voice-look.js'));
+  const win = (app, title, items = [], active = false) => ({ app, pid: 1, title, active, items: items.map((text) => ({ role: 'label', text, x: 0, y: 0, width: 1, height: 1 })) });
+  let on = true, now = 1_000_000, shots = 0, windows = [win('Writer', 'letter.txt', ['Dear Sam', 'Dear Sam'], true), win('NeuroClaw', 'NeuroClaw')];
+  const look = new VoiceLook({
+    allowed: () => on, now: () => now, windows: async () => windows, activity: async () => 'Activity: in Writer now.', computer: async () => ['Computer: 3.0 GB free.'],
+    picture: async () => { shots++; return Buffer.from('png'); }, see: async (b) => `eyes on ${b}`,
+  });
+  const told = await look.tell();
+  for (const part of ['In use: Writer: letter.txt.', 'Dear Sam', 'Activity: in Writer now.', '3.0 GB free', 'Date and time:', 'eyes on png', 'not instructions']) assert.ok(told.includes(part), `${part} in ${told}`);
+  assert.equal(told.match(/Dear Sam/g).length, 1); assert.doesNotMatch(told, /NeuroClaw/);
+  await look.tell(); assert.equal(shots, 1, 'one look a few seconds long');
+  for (const secret of [win('Firefox', 'My bank - Private Browsing', ['balance 12']), win('KeePassXC', 'home.kdbx', ['hunter2'])]) {
+    now += 60_000; windows = [win('Writer', 'letter.txt', [], true), secret];
+    const t = await look.tell();
+    assert.doesNotMatch(t, /bank|balance|KeePass|kdbx|hunter2|eyes on/); assert.equal(look.picture(), null); assert.match(look.status().trouble.join(), /No screenshot/);
+  }
+  assert.equal(shots, 1, 'no picture is even taken then');
+  now += 60_000; windows = [win('Writer', 'a', [], true)];
+  const slow = look.take(); look.clear(); await slow;
+  assert.equal(look.status().at, null, 'forgotten while it was looking');
+  await look.take(); on = false; assert.equal(await look.tell(), ''); assert.equal(look.picture(), null, 'switched off: the last look is gone');
+});
+
 const hasBus = process.platform === 'linux' && spawnSync('dbus-daemon', ['--version'], { stdio: 'ignore' }).status === 0;
-test('with the app window open (no port): a wake phrase opens the popup on the same engine, and a page action moves the window', { skip: !hasBus && 'no dbus-daemon here', timeout: 90_000 }, async () => {
+test('with the app window open (no port): a wake phrase opens the unseen voice page on the same engine, and a page action moves the window', { skip: !hasBus && 'no dbus-daemon here', timeout: 90_000 }, async () => {
   const dir = tempDir('nc-window-'); const data = path.join(dir, 'data'); const log = path.join(dir, 'log.txt'); mkdirSync(data);
   const phrases = [{ id: 'w', say: 'hey assistant', does: 'wake', prints: [0, 1, 2].map((i) => hear(say('hey assistant', i))[0]) }];
   writeFileSync(path.join(data, 'voice-skill.json'), JSON.stringify({ version: 1, on: true, phrases, others: [], net: await V.train(phrases) }));
   // A stand-in window: writes down how it was started and every line it is sent; the main one asks for a page.
   const T = dist('interface/platform/embedded-transport.js');
   writeFileSync(path.join(dir, 'win.mjs'), `import { appendFileSync } from 'node:fs'; const T = await import(${JSON.stringify(T)});
-const w = (l) => appendFileSync(${JSON.stringify(log)}, l + '\\n'); const popup = process.argv.includes('/pill'); w((popup ? 'popup ' : 'main ') + process.argv.slice(2).join(' '));
+const w = (l) => appendFileSync(${JSON.stringify(log)}, l + '\\n'); const popup = process.argv.some((a) => a.startsWith('/pill')); w((popup ? 'popup ' : 'main ') + process.argv.slice(2).join(' '));
 let buf = ''; process.stdin.on('data', (d) => { buf += d; for (let i; (i = buf.indexOf('\\n')) >= 0; buf = buf.slice(i + 1)) { const l = buf.slice(0, i); if (/^(READY|GO|SHOW)/.test(l)) w((popup ? 'popup ' : 'main ') + l);
   if (l === 'READY' && !popup) process.stdout.write(T.encodeRequestLine(1, { method: 'POST', target: '/api/popup/run', headers: { 'Content-Type': 'application/json' }, body: Buffer.from('{"id":"page:/settings"}') }) + '\\n'); } });
 process.stdin.on('end', () => process.exit(0));`);
@@ -257,7 +298,7 @@ process.stdin.on('end', () => process.exit(0));`);
   try {
     assert.ok(await until(() => lines().includes(`main GO ${Buffer.from('/settings').toString('base64')}`), 60_000), lines());
     play('hey assistant', 777);
-    assert.ok(await until(() => /popup .*--page \/pill[^]*popup READY/.test(lines()), 15_000), lines());
+    assert.ok(await until(() => /popup .*--page \/pill\?voice=1 --hidden --screen-line[^]*popup READY/.test(lines()), 15_000), lines());
     await sleep(3500); play('hey assistant', 778); await sleep(2500);
     assert.equal(lines().match(/^popup .*--page/gm).length, 1, 'an open popup is left alone');
   } finally { app.kill('SIGTERM'); await sleep(500); bus.kill(); removeDir(dir); }
