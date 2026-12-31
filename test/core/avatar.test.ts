@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import { pcmToBytes, bytesToPcm, AVATAR_HTML, VOICE_MAX_BYTES, VOICE_RATE } from '../../interface/avatar.js'
 import { AVATAR_CSS, AVATAR_MOODS, avatarFile, avatarSvg } from '../../interface/avatar-character.js'
+import { AVATAR_HEAD_CLIENT_JS, AVATAR_HEAD_SHADER, AVATAR_POSES } from '../../interface/avatar-head.js'
 import { HTML_TEMPLATE } from '../../interface/chat-page.js'
 import { injectAmbient } from '../../interface/ambient.js'
 
@@ -70,6 +71,24 @@ describe('the avatar page', () => {
   it('has script that parses', () => {
     const script = AVATAR_HTML.match(/<script>([\s\S]*)<\/script>/)![1]
     expect(() => new Function(script)).not.toThrow()
+  })
+})
+
+describe('the 3D head', () => {
+  it('has a pose for every mood, each different', () => {
+    expect(Object.keys(AVATAR_POSES).sort()).toEqual([...AVATAR_MOODS].sort())
+    expect(new Set(Object.values(AVATAR_POSES).map((p) => JSON.stringify(p))).size).toBe(AVATAR_MOODS.length)
+  })
+
+  it('is drawn in code only, sets every number its shader reads, and has the drawn face to fall back on', () => {
+    expect(AVATAR_HEAD_CLIENT_JS).not.toMatch(/https?:|new Image|texImage|importScripts|<\/script/)
+    const read = [...AVATAR_HEAD_SHADER.matchAll(/uniform \w+ ([^;]+);/g)].flatMap((m) => m[1].split(',').map((x) => x.trim()))
+    expect(read.length).toBeGreaterThan(5)
+    for (const name of read) expect(AVATAR_HEAD_CLIENT_JS).toContain(`at.${name}`)
+    for (const page of [AVATAR_HTML, HTML_TEMPLATE]) {
+      expect(page).toContain('function ncDrawnAvatar(')
+      expect(page).toContain('function ncAvatar(')
+    }
   })
 })
 

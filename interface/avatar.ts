@@ -1,7 +1,7 @@
 /**
  * The avatar: a small floating window you talk to.
  *
- * What it is: the AI's portrait (avatar-character.ts), large, in front of the
+ * What it is: the AI's 3D human face (avatar-head.ts), large, in front of the
  * ring (the shared look, ambient.ts). It listens, thinks, talks, smiles and
  * looks sorry as those things happen, and its eyes follow the pointer. Under
  * it: a mic button, a text box, and what was said.
@@ -23,6 +23,7 @@
  */
 
 import { AVATAR_CLIENT_JS, AVATAR_CSS } from './avatar-character.js';
+import { AVATAR_HEAD_CLIENT_JS, AVATAR_HEAD_CSS } from './avatar-head.js';
 
 export const VOICE_RATE = 8000;
 export const VOICE_MAX_BYTES = 256;
@@ -72,10 +73,10 @@ export const AVATAR_HTML = `<!DOCTYPE html>
   #stage { flex: 1; position: relative; min-height: 260px; }
   /* Fixed to the window's middle, where the ring turns, so the two stay together when a reply opens under them. */
   #portrait { position: fixed; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 14px 40px rgba(0,0,0,.55)) drop-shadow(0 0 26px rgba(220,220,220,.14)); }
-  #portrait .nc-av { width: min(62vmin, 340px); height: min(62vmin, 340px); }
+  #portrait > .nc-av { --nc-av-size: min(62vmin, 340px) !important; }
   #face { position: fixed; z-index: 2; left: 50%; top: 50%; width: min(56vmin, 308px); height: min(56vmin, 308px); transform: translate(-50%, -50%); border-radius: 50%; image-rendering: pixelated; opacity: 0; transition: opacity .8s ease; pointer-events: none; }
   #face.on { opacity: .85; }
-${AVATAR_CSS}  #bar span { font-size: 14px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+${AVATAR_CSS}${AVATAR_HEAD_CSS}  #bar span { font-size: 14px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
   #status { letter-spacing: .02em; }
   @media (max-width: 520px) { #bar { padding: 12px 16px 0; } #row { margin: 0 12px 12px; gap: 6px; } #row .nc-btn { padding: 8px 10px; } #row input { padding-inline: 8px; } }
   @media (prefers-reduced-motion: reduce) { #face { transition: none; } }
@@ -104,6 +105,7 @@ ${AVATAR_CSS}  #bar span { font-size: 14px; font-weight: 700; letter-spacing: .0
   var VOICE_RATE = ${VOICE_RATE}, VOICE_MAX = ${VOICE_MAX_BYTES}, VOICE_MAX_BYTES = VOICE_MAX, FACE = ${FACE_SIZE};
   ${pcmToBytes.toString()}
   ${AVATAR_CLIENT_JS}
+  ${AVATAR_HEAD_CLIENT_JS}
   var $ = function (id) { return document.getElementById(id); };
   var statusEl = $('status'), saidEl = $('said'), micBtn = $('mic'), textEl = $('text');
   var history = [];
@@ -112,14 +114,14 @@ ${AVATAR_CSS}  #bar span { font-size: 14px; font-weight: 700; letter-spacing: .0
   $('portrait').appendChild(face);
   function mouth() {
     energy *= 0.8; if (energy < 0.02) energy = 0;
-    face.style.setProperty('--nc-av-open', energy.toFixed(2));
+    face.ncOpen(energy);
     if (!energy) { clearInterval(mouthTimer); mouthTimer = 0; }
   }
   function rest() { face.ncMood(listening ? 'listening' : 'idle'); }
   window.addEventListener('pointermove', function (e) {
     var r = face.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
     var far = Math.max(Math.hypot(dx, dy), r.width / 2) || 1;
-    face.style.setProperty('--nc-av-x', (dx / far).toFixed(2)); face.style.setProperty('--nc-av-y', (dy / far).toFixed(2));
+    face.ncLook(dx / far, dy / far);
   });
   function say(msg) { statusEl.textContent = msg; }
   function excite(a) { energy = Math.min(1, energy + a); if (!mouthTimer) mouthTimer = setInterval(mouth, 50); if (window.ncAmbient) window.ncAmbient.excite(a); }

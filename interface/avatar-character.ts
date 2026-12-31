@@ -1,4 +1,7 @@
 /**
+ * The drawn face. Since 2026-12-31 the AI's face is the 3D head in avatar-head.ts; this one stands in where a page has
+ * no WebGL, and is the picture at /avatar.svg.
+ *
  * The AI's avatar (owner, 2026-12-25: "make a avitar"): a portrait of the character he drew for the sphere, the green
  * many-eyed creature with the little yellow smiley (drawShoggoth in ambient.ts), looking straight at you. One drawing,
  * used everywhere the AI shows its face: the avatar window (/avatar), the chat's header and beside each reply, and as
@@ -125,12 +128,12 @@ export const AVATAR_CSS = `
 `;
 
 /**
- * The page side: ncAvatar(size, mood, live) -> an <svg> with ncMood(name, ms) on it. With `ms` the mood goes back to
+ * The page side: ncDrawnAvatar(size, mood, live) -> an <svg> with ncMood(name, ms) on it. With `ms` the mood goes back to
  * idle after that long, unless something else changed it first. `live` makes it breathe, blink and move.
  */
 export const AVATAR_CLIENT_JS = `
 var ncAvatarN = 0;
-function ncAvatar(size, mood, live) {
+function ncDrawnAvatar(size, mood, live) {
   var box = document.createElement('div');
   box.innerHTML = (size >= ${AVATAR_DETAIL_FROM} ? ${JSON.stringify(markupFor(true))} : ${JSON.stringify(markupFor(false))}).replace(/@@/g, 'p' + (++ncAvatarN));
   var svg = box.firstChild, timer = 0;

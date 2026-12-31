@@ -16,6 +16,7 @@ import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js'
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
 import { AVATAR_CLIENT_JS, AVATAR_CSS } from './avatar-character.js';
+import { AVATAR_HEAD_CLIENT_JS, AVATAR_HEAD_CSS } from './avatar-head.js';
 import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
 import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
@@ -510,8 +511,8 @@ ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
 ${HIVE_BAR_CSS}
 ${CODE_PANEL_CSS}
-${AVATAR_CSS}
-  /* The AI's face (interface/avatar-character.ts): live in the header, where a click opens its window, and still
+${AVATAR_CSS}${AVATAR_HEAD_CSS}
+  /* The AI's face (interface/avatar-head.ts): changing mood in the header, where a click opens its window, and still
      beside each reply. */
   #header h1 { display: flex; align-items: center; gap: 10px; }
   #header h1 #status-dot { flex: none; margin: 0; }
@@ -522,7 +523,7 @@ ${AVATAR_CSS}
   .message.ai > .nc-av { position: absolute; left: -41px; top: 6px; }
   @media (max-width: 520px) {
     .message.ai.has-face { margin-left: 32px; max-width: calc(94% - 32px); }
-    .message.ai > .nc-av { left: -34px; width: 28px; height: 28px; }
+    .message.ai > .nc-av { left: -34px; --nc-av-size: 28px !important; }
   }
   @media (prefers-reduced-motion: reduce) { #nc-face { transition: none; } }
 ${PEOPLE_CSS}
@@ -620,7 +621,7 @@ ${TEAM_MODE_NOTE_HTML}
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
-<script>${AVATAR_CLIENT_JS}</script>
+<script>${AVATAR_CLIENT_JS}${AVATAR_HEAD_CLIENT_JS}</script>
 <script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
