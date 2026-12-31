@@ -1288,15 +1288,19 @@ test('the memory skill: a note opens on what the message is about, everything el
   // The tiny Kimi has random weights and cannot write questions, so its writing is played; its states are its own.
   const note = 'Your dog is called Rex.', asks = ['What is my dog called?', 'How did you know my dog is Rex?', 'What is the name of my dog?', 'dogs?'];
   let turn = 0;
+  // It writes its questions in command code (say) when it is asked through the memory's door, and plain otherwise.
+  const read = [];
   const kimi = {
-    config: model.config, layerCount: model.layerCount, pieces: model.pieces, chatIds: (t) => model.chatIds(t), aside: (f) => model.aside(f),
-    hiddenStatesAfter: (...a) => model.hiddenStatesAfter(...a), generate: () => ({ text: asks[turn++ % asks.length], stoppedBy: 'end' }),
+    config: model.config, layerCount: model.layerCount, pieces: model.pieces, chatIds: (t) => { read.push(t.at(-1).content); return model.chatIds(t); }, aside: (f) => model.aside(f),
+    hiddenStatesAfter: (...a) => model.hiddenStatesAfter(...a), generate: (_p, o) => { const q = asks[turn++ % asks.length]; return { text: o?.gated ? `say(\`${q}\`)` : q, stoppedBy: 'end' }; },
   };
   assert.deepEqual(M.questionsFor(kimi, note, { questions: 3 }), [asks[0], asks[2]], 'a question that already says it, or is not about the person, is left out');
   const memory = new M.MemorySkill(model.config.dim);
   assert.deepEqual(memory.recall(kimi, asks[0]), [], 'an empty memory never opens');
   assert.equal(M.remember(kimi, dir, memory, note, { questions: 2 }), 3, 'one neuron for the note and one for each question');
+  read.length = 0;
   assert.deepEqual(memory.recall(kimi, asks[0]), [note]);
+  assert.deepEqual(read, [`hear(\`${asks[0]}\`)`, 'hear(``)'], 'it reads the message as a command');
   assert.deepEqual(memory.recall(kimi, 'x'.repeat(5000)), [], 'a long text is not a question about the person');
 
   // Shut, the chat is the very same one; open, only the last message has the note next to it.
@@ -1328,6 +1332,12 @@ test('the memory skill: a note opens on what the message is about, everything el
   assert.deepEqual(back.recall(kimi, asks[0]), []);
   assert.throws(() => M.MemorySkill.fromText('version 2\ndim 64\nnote 2026-12-25 a\nneuron AAAA\n'), /line 4/);
 
+  // A memory written before that goes on being read as plain turns: its neurons fit nothing else.
+  assert.equal(back.code, true);
+  const before = M.MemorySkill.fromText(back.toText().replace('reads commands\n', ''));
+  assert.equal(before.code, false);
+  assert.equal(M.MemorySkill.fromText(before.toText()).code, false);
+
   // A file of the first version keeps its notes, and the next note gives them neurons.
   const old = M.MemorySkill.fromText(`dim ${model.config.dim}\nenabled true\nmean AAAA\nnote 2026-12-25 ${note}\nneuron 0.45 3 AAAA\n`);
   assert.deepEqual([old.notes.length, old.neurons, old.recall(kimi, asks[0]).length], [1, 0, 0]);
@@ -1351,7 +1361,7 @@ test('a chat in the app is reminded of what the memory skill opened, and an inco
   const memory = new M.MemorySkill(model.config.dim);
   M.remember({
     config: model.config, layerCount: model.layerCount, pieces: model.pieces, chatIds: (t) => model.chatIds(t), aside: (f) => model.aside(f),
-    hiddenStatesAfter: (...a) => model.hiddenStatesAfter(...a), generate: () => ({ text: asked, stoppedBy: 'end' }),
+    hiddenStatesAfter: (...a) => model.hiddenStatesAfter(...a), generate: () => ({ text: `say(\`${asked}\`)`, stoppedBy: 'end' }),
   }, dir, memory, note, { questions: 1 });
   const turns = [{ role: 'user', content: asked }];
   const { commandTurns } = await import(dist('models && skills/core/open-model/command-io.js'));

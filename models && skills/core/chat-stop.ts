@@ -4,6 +4,10 @@
  * the reply sees stopSignal() (ai-lane.ts): the open model stops at its next piece, and nothing further of that turn is
  * asked of it. Other work (another chat, a hive, a net skill being made) is not touched.
  *
+ * The same id lets the page show the words while they are written (watchTurn, GET /api/chat/live), and lets the AI hear a new
+ * message at once instead of after the reply (hearNow, POST /api/chat/hear). Owner, 2026-12-31: "Add live stream. And no block
+ * for sending messages".
+ *
  * The time limit ("Answer in") holds the whole turn the same way: the model, its tools, commands, research and plugins.
  * Each of them ends by itself at the limit; whatever has not by LIMIT_GRACE_MS later is stopped here.
  */
@@ -35,7 +39,37 @@ export function moveTurnLimit(at: number | null): boolean {
 /** When the newest turn being answered must be done, or null. */
 export const newestTurnLimit = (): number | null => newest()?.at ?? null;
 
-const running = new Map<string, AbortController>();
+const running = new Map<string, { ctl: AbortController; text: () => string; onlyWords: boolean }>();
+/** Who watches a reply being written, by turn. A watcher may come before its turn does. */
+const watchers = new Map<string, Set<(text: string, over: boolean) => void>>();
+const MAX_WATCHED = 200;
+const tellWatchers = (id: string | null, text: string, over = false): void => {
+  for (const w of (id && watchers.get(id)) || []) { try { w(text, over); } catch { /* it went away */ } }
+};
+
+/** Watch the words of a reply while they are written: `tell` gets everything written so far, each time there is more. Returns how to stop, or null when too many are watched. */
+export function watchTurn(id: string, tell: (text: string, over: boolean) => void): (() => void) | null {
+  let set = watchers.get(id);
+  if (!set) {
+    if (watchers.size >= MAX_WATCHED) return null;
+    watchers.set(id, (set = new Set()));
+  }
+  set.add(tell);
+  const now = running.get(id)?.text();
+  if (now) tell(now, false);
+  return () => { set.delete(tell); if (!set.size && watchers.get(id) === set) watchers.delete(id); };
+}
+
+/**
+ * The person wrote again while this reply is being written: it ends here, so that the AI hears them at once. Only for a reply
+ * that is nothing but words (`onlyWords`): a tool, a job in a file or a team at work is never cut off this way.
+ */
+export function hearNow(id: string): boolean {
+  const turn = running.get(id);
+  if (!turn?.onlyWords || turn.ctl.signal.aborted) return false;
+  turn.ctl.abort(new ChatStopped());
+  return true;
+}
 /** Stops that came before their turn did: it stops as soon as it arrives. */
 const early = new Set<string>();
 const MAX_EARLY = 100;
@@ -45,7 +79,7 @@ export const isTurnId = (v: unknown): v is string => typeof v === "string" && /^
 /** Stop the turn with this id. False when no such turn is running (it is over, or has not arrived yet). */
 export function stopTurn(id: string): boolean {
   const turn = running.get(id);
-  if (turn) { turn.abort(new ChatStopped()); return true; }
+  if (turn) { turn.ctl.abort(new ChatStopped()); return true; }
   early.add(id);
   if (early.size > MAX_EARLY) early.delete([...early][0]);
   return false;
@@ -61,6 +95,8 @@ export interface StoppableTurn {
   readonly limit: TurnLimit;
   /** The words of the reply written so far. */
   readonly text: string;
+  /** Nothing but words come out of this turn, so it may end early when the person writes again (hearNow). */
+  onlyWords: boolean;
   /** Hear more words of the reply (an `onText`). */
   hear(text: string): void;
   /** Run a part of the turn. Rejects with ChatStopped the moment the turn is stopped, also when it already was, and with ChatOutOfTime at its limit. */
@@ -72,11 +108,12 @@ export interface StoppableTurn {
 export function beginTurn(id: unknown): StoppableTurn {
   const ctl = new AbortController();
   const known = isTurnId(id) && !running.has(id) ? id : null;
+  let text = "", whole: string | null = null, at: number | null = null, over = false;
+  const entry = { ctl, text: () => whole ?? text, onlyWords: false };
   if (known) {
-    running.set(known, ctl);
+    running.set(known, entry);
     if (early.delete(known)) ctl.abort(new ChatStopped());
   }
-  let text = "", whole: string | null = null, at: number | null = null, over = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const arm = () => {
     clearTimeout(timer);
@@ -94,7 +131,9 @@ export function beginTurn(id: unknown): StoppableTurn {
     get stopped() { return ctl.signal.reason instanceof ChatStopped; },
     get outOfTime() { return ctl.signal.reason instanceof ChatOutOfTime; },
     get text() { return whole ?? text; },
-    hear(more) { if (!ctl.signal.aborted) text += more; },
+    get onlyWords() { return entry.onlyWords; },
+    set onlyWords(v) { entry.onlyWords = v; },
+    hear(more) { if (!ctl.signal.aborted) { text += more; tellWatchers(known, text); } },
     run<T>(fn: () => T | Promise<T>): Promise<T> {
       return new Promise<T>((resolve, reject) => {
         if (ctl.signal.aborted) { reject(ctl.signal.reason as Error); return; }
@@ -104,6 +143,6 @@ export function beginTurn(id: unknown): StoppableTurn {
         void (async () => runWithLimit(limit, () => runStoppable(ctl.signal, fn)))().then(resolve, reject).finally(() => ctl.signal.removeEventListener("abort", stop));
       });
     },
-    end() { over = true; clearTimeout(timer); limits.delete(limit); if (known && running.get(known) === ctl) running.delete(known); },
+    end() { over = true; clearTimeout(timer); limits.delete(limit); if (known && running.get(known) === entry) { running.delete(known); tellWatchers(known, whole ?? text, true); } },
   };
 }

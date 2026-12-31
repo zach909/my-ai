@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from "node:path";
 import type { ChatTurn } from "./chat-format.js";
 import { netSkillsDir } from "./net-skills.js";
+import { inCode } from "./only-code.js";
 
 export function memorySkillOn(): boolean { return !/^(0|off|false|no)$/i.test((process.env.NEUROCLAW_MEMORY_SKILL ?? "on").trim()); }
 export function memorySkillFile(modelDir: string): string { return path.join(netSkillsDir(modelDir), "memory", "memory.txt"); }
@@ -103,7 +104,14 @@ export class MemorySkill {
   /** The part every message shares. Null until the first note is written. */
   mean: Float32Array | null = null;
 
-  constructor(readonly dim: number) {}
+  /**
+   * Whether Kimi reads notes and messages as command code here. A memory from before (2026-12-31) was written on plain turns
+   * and keeps being read that way: its neurons fit nothing else.
+   */
+  constructor(readonly dim: number, readonly code = true) {}
+
+  /** Kimi as this memory hears it. */
+  door<K extends MemorySkillKimi>(kimi: K): K { return this.code ? inCode(kimi) : kimi; }
 
   get neurons(): number { return this.notes.reduce((a, n) => a + n.keys.length, 0); }
   /** As the list of net skills shows it. */
@@ -111,12 +119,13 @@ export class MemorySkill {
     return { name: "memory", enabled: this.enabled, dim: this.dim, hidden: this.neurons, baseLoss: 0, skillLoss: 0, made: this.notes[this.notes.length - 1]?.made ?? "", about: `${this.notes.length} notes remembered, ${this.neurons} neurons` };
   }
 
+  private topic(kimi: MemorySkillKimi, text: string): Float32Array { return topic(this.door(kimi), text); }
   private see(t: Float32Array): Float32Array { return unit(t.map((v, i) => v - this.mean![i])); }
 
   /** The notes this message is about, the most alike first. */
   recall(kimi: MemorySkillKimi, message: string): string[] {
     if (!this.enabled || !this.mean || !this.neurons || !message.trim() || message.length > TOPIC_CHARS) return [];
-    const u = this.see(topic(kimi, message));
+    const u = this.see(this.topic(kimi, message));
     const open = this.notes.map((n) => ({ text: n.text, c: n.keys.reduce((m, k) => Math.max(m, alike(k, u)), -1) }))
       .filter((n) => n.c >= OPENS_AT).sort((a, b) => b.c - a.c).slice(0, MOST_NOTES);
     if (open.length) this.opened++;
@@ -127,10 +136,10 @@ export class MemorySkill {
   write(kimi: MemorySkillKimi, text: string, questions: string[], stop?: () => boolean): number {
     if (!this.mean) {
       const mean = new Float32Array(this.dim);
-      for (const t of ORDINARY) { if (stop?.()) return 0; topic(kimi, t).forEach((v, i) => { mean[i] += v / ORDINARY.length; }); }
+      for (const t of ORDINARY) { if (stop?.()) return 0; this.topic(kimi, t).forEach((v, i) => { mean[i] += v / ORDINARY.length; }); }
       this.mean = mean;
     }
-    const keys = [text, ...questions].map((q) => pack(this.see(topic(kimi, q))));
+    const keys = [text, ...questions].map((q) => pack(this.see(this.topic(kimi, q))));
     if (stop?.()) return 0;
     this.notes = [...this.notes.filter((n) => n.text !== text), { text, made: new Date().toISOString(), keys }].slice(-MAX_NOTES);
     return keys.length;
@@ -146,7 +155,7 @@ export class MemorySkill {
     const lines = [
       "# The memory skill (memory-skill.ts). Each note, then its neurons: the topics it opens on.",
       "# Delete a note and its neuron lines to forget it.",
-      "version 2", `dim ${this.dim}`, `enabled ${this.enabled}`,
+      "version 2", `dim ${this.dim}`, `reads ${this.code ? "commands" : "plain"}`, `enabled ${this.enabled}`,
     ];
     if (this.mean) lines.push(`mean ${b64(this.mean)}`);
     for (const n of this.notes) lines.push(`note ${n.made} ${n.text}`, ...n.keys.map((k) => `neuron ${b64(k)}`));
@@ -161,7 +170,8 @@ export class MemorySkill {
       const at = line.indexOf(" "), key = line.slice(0, at), rest = line.slice(at + 1);
       const bad = () => new Error(`memory.txt line ${i + 1} is damaged`);
       if (key === "version") { version = Number(rest); return; }
-      if (key === "dim") { skill = new MemorySkill(Number(rest)); return; }
+      if (key === "dim") { skill = new MemorySkill(Number(rest), version === 1); return; }
+      if (key === "reads" && skill) { skill = new MemorySkill(skill.dim, rest.trim() === "commands"); return; }
       if (!skill) throw bad();
       const last = skill.notes[skill.notes.length - 1];
       if (key === "enabled") skill.enabled = rest.trim() !== "false";
@@ -249,7 +259,7 @@ export function remember(kimi: MemorySkillKimi, modelDir: string, skill: MemoryS
   if (!text) return 0;
   // Notes from a file of the first version have no neurons yet.
   for (const t of [...skill.notes.filter((n) => !n.keys.length && n.text !== text).map((n) => n.text), text]) {
-    const questions = questionsFor(kimi, t, o);
+    const questions = questionsFor(skill.door(kimi), t, o);
     if (o.shouldStop?.() || !skill.write(kimi, t, questions, o.shouldStop)) return 0;
     saveMemorySkill(modelDir, skill);
   }

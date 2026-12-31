@@ -190,3 +190,56 @@ test('the popup takes the next question while it thinks', { skip, timeout: 60_00
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });
+
+/** A server that writes a word at a time and is heard at once: /api/chat stays open until /api/chat/hear or finish(). */
+const LIVE = `(() => {
+  const real = window.fetch; window.ncAsked = []; window.ncHears = 0; window.ncYes = true; let turn = null, streams = {};
+  const json = (v) => new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } });
+  const RealES = window.EventSource;
+  window.EventSource = function (u) { const m = /chat\\/live\\?turn=(.*)$/.exec(u); if (!m) return new RealES(u); streams[m[1]] = this; this.close = () => {}; };
+  window.write = (text) => { const t = turn; t.text = text; streams[t.id].onmessage({ data: JSON.stringify({ text }) }); };
+  window.finish = (text) => { const t = turn; turn = null; t.ok(json({ response: text })); };
+  window.fetch = (u, o) => {
+    if (u === '/api/chat/hear') {
+      ncHears++; const t = turn;
+      if (!ncYes || !t || JSON.parse(o.body).turn !== t.id) return Promise.resolve(json({ heard: false }));
+      turn = null; t.ok(json({ response: t.text, stopped: true })); return Promise.resolve(json({ heard: true }));
+    }
+    if (u !== '/api/chat') return real(u, o);
+    const b = JSON.parse(o.body); ncAsked.push(b);
+    return new Promise((ok) => { turn = { id: b.turn, ok, text: '' }; });
+  };
+})(); true`;
+
+test('the reply is shown live, and a message sent meanwhile is read at once', { skip, timeout: 60_000 }, async () => {
+  const { pg, send, rows, receipts, asked } = await open();
+  const live = () => pg.eval(`(document.querySelector('.nc-live') || {}).textContent`);
+  try {
+    await pg.eval(LIVE);
+    await send('tell me about foxes'); await asked(1);
+    assert.equal(await pg.eval(`document.querySelector('.nc-live').hidden`), true);
+    await pg.eval('write("Foxes are <b>small"); true');
+    assert.equal(await live(), 'Foxes are <b>small', 'as text, never as a page');
+    if (SHOTS) { await sleep(900); await pg.screenshot(path.join(SHOTS, 'live.png')); }
+    await send('I meant wolves'); await asked(2);
+    assert.deepEqual(await rows(), ['tell me about foxes', 'Foxes are <b>small', 'I meant wolves', '...']);
+    assert.deepEqual(await receipts(), ['✓✓ Read', '✓ Sent']);
+    assert.equal(await pg.eval('ncAsked[0].goOn === undefined && ncAsked[1].goOn === true'), true);
+    assert.deepEqual(await pg.eval('ncAsked[1].history.map((h) => h.content)'), ['tell me about foxes', 'Foxes are <b>small', 'I meant wolves']);
+
+    // Nothing written yet: the next message is read together with this one.
+    await send('grey ones'); await asked(3);
+    assert.deepEqual(await rows(), ['tell me about foxes', 'Foxes are <b>small', 'I meant wolves', 'grey ones', '...']);
+
+    // Doing something that is not cut off: read right after it.
+    await pg.eval('ncYes = false; true');
+    await send('and bears'); await sleep(100);
+    assert.equal(await pg.eval('ncAsked.length'), 3);
+    await pg.eval('finish("Grey wolves live in packs."); true'); await asked(4);
+    assert.equal(await pg.eval('ncAsked[3].goOn'), undefined);
+    await pg.eval('finish("Bears live alone."); true');
+    await pg.waitFor('!document.getElementById("thinking-indicator")');
+    assert.deepEqual(await rows(), ['tell me about foxes', 'Foxes are <b>small', 'I meant wolves', 'grey ones', 'Grey wolves live in packs.', 'and bears', 'Bears live alone.']);
+    assert.deepEqual(pg.errors, []);
+  } finally { await pg.close(); }
+});

@@ -10,7 +10,7 @@ import { api, browserSkip, dist, ensureBuilt, removeDir, startServer, tempDir } 
 ensureBuilt();
 const { OpenBrain } = await import(dist('models && skills/core/open-model/open-brain.js'));
 const { runForPerson } = await import(dist('models && skills/core/ai-lane.js'));
-const { beginTurn, stopTurn, ChatStopped } = await import(dist('models && skills/core/chat-stop.js'));
+const { beginTurn, hearNow, stopTurn, watchTurn, ChatStopped } = await import(dist('models && skills/core/chat-stop.js'));
 const { runToolLoop } = await import(dist('interface/workbench/tool-loop.js'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -81,6 +81,30 @@ test('a job with tools stops too: no further model call and no further tool', as
   turn.end();
 });
 
+test('the words of a reply can be watched while they are written, and a new message ends a reply that is only words', async () => {
+  const { b, log } = fakeBrain(400);
+  const seen = [], off = watchTurn('turn-live-6', (text, over) => seen.push([text, over])); // before the turn arrives
+  const turn = beginTurn('turn-live-6');
+  const a = turn.run(() => runForPerson(() => b.chat(say('a'), { onText: turn.hear })));
+  await sleep(40);
+  assert.ok(seen.length >= 2);
+  assert.equal(seen.at(-1)[0], turn.text);
+  let late = ''; const offLate = watchTurn('turn-live-6', (t) => { late = t; });
+  assert.equal(late, turn.text, 'who comes later gets what is there already');
+  assert.equal(hearNow('turn-live-6'), false, 'a tool or a job may be running: it is not cut off');
+  turn.onlyWords = true;
+  assert.equal(hearNow('turn-live-6'), true);
+  assert.equal(hearNow('turn-live-6'), false);
+  await assert.rejects(a, ChatStopped);
+  assert.match(turn.text, /^(w )+$/);
+  turn.end();
+  assert.deepEqual(seen.at(-1), [turn.text, true]);
+  await sleep(20);
+  assert.deepEqual(log, ['start a', 'stop a']);
+  assert.equal(hearNow('turn-live-6'), false);
+  off(); offLate();
+});
+
 const skip = browserSkip();
 let srv, browser, dataDir;
 before(async () => {
@@ -112,6 +136,17 @@ const HOLD = `(() => {
     return new Promise((done) => { open[body.turn] = done; });
   };
 })(); true`;
+
+test('GET /api/chat/live and POST /api/chat/hear over the server', async () => {
+  const post = (p, body) => api(srv.url, p, { method: 'POST', body });
+  assert.equal((await fetch(srv.url + '/api/chat/live')).status, 400);
+  assert.equal((await post('/api/chat/hear', {})).status, 400);
+  assert.deepEqual((await post('/api/chat/hear', { turn: 'turn-http-7' })).json, { heard: false });
+  const live = await fetch(srv.url + '/api/chat/live?turn=turn-http-7');
+  assert.match(live.headers.get('content-type'), /event-stream/);
+  await post('/api/chat', { message: 'hello', history: [], turn: 'turn-http-7' });
+  assert.match(await live.text(), /"over":true/); // and the stream ends with the turn
+});
 
 test('the chat page: /stop ends /go all and an ordinary reply, and is never a message', { skip, timeout: 90_000 }, async () => {
   const pg = await browser.newPage();

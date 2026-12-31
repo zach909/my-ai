@@ -27,7 +27,8 @@ import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { splitWish, type SplitResult } from '../../models && skills/core/split-chat.js';
 import { modeWish } from '../../models && skills/core/team-modes.js';
 import { BUN_FOLDERS, CODE_FILE, GUESS_FILE, sharedBunLoop, type BunTurn } from '../../models && skills/core/bun-loop.js';
-import { cleanAppLines } from '../../models && skills/core/open-model/open-brain.js';
+import { cleanAppLines, openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { agentToolsOn } from '../workbench/agent-executor.js';
 import type { TurnMade } from '../runner.js';
 import type { ServerPlugin } from '../server-plugins.js';
 
@@ -43,6 +44,12 @@ const guessBehind = (message: unknown, response: unknown): { predicted: string; 
 const keptFolders = (t: BunTurn): Array<{ path: string; text: string }> => t.files()
   .filter(f => f.path === CODE_FILE || ![BUN_FOLDERS.pluginsIn, BUN_FOLDERS.pluginsOut, BUN_FOLDERS.errors, BUN_FOLDERS.response, BUN_FOLDERS.prediction, BUN_FOLDERS.screen].some(d => f.path.startsWith(d)))
   .slice(0, 24).map(f => ({ path: f.path, text: f.text.slice(0, 1000) }));
+
+/** For a message the person sent while the AI was still answering the one before: that answer stands in the chat as far as it got. */
+const GO_ON_SKILL = {
+  name: 'go-on', title: 'The person wrote again',
+  description: 'The person wrote this message while you were still answering the one before, so that answer stops in the middle. Answer the new message. If an earlier question is still open and still matters, answer it too.',
+};
 
 export const chatRoutes: ServerPlugin = {
   id: 'chat-routes',
@@ -176,8 +183,10 @@ export const chatRoutes: ServerPlugin = {
                 taskTurn = await turn.run(() => runForPerson(async () => (await getNeuroclawSystem()).taskTurn(message)));
               } catch { taskTurn = null; /* never fail the chat for it */ }
             }
+            // Kimi writing words, with no tool, file job, team or panel in it: the person may write again and be heard at once.
+            turn.onlyWords = !taskTurn && !tools.length && !split && !visualEvent && !agentToolsOn() && openBrain().ready;
             // When the page asked for visuals the AI is told to act as the back end (see interface/visuals.ts).
-            response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body)], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
+            response = taskTurn ? taskTurn.text : await turn.run(() => runForPerson(() => server.runner.generate(message, history, [...visualSkillsFor(body), ...promptButtonSkillsFor(body), ...sourceSkillsFor(body), ...((body as { goOn?: unknown } | null)?.goOn === true ? [GO_ON_SKILL] : [])], parseNeurons(body?.neurons), parseEffort(body?.effort), parseQuestions(body?.questions),
               { request: route, onPlan: (summary) => { autoRoute = summary; } },
               { onMade: (m) => { made = m; }, onFolders: (t) => { folders = t; }, ...(body?.popup === true ? { popup: true } : {}), ...(tools.length ? { tools } : {}), ...(contextNote ? { withContext: true } : {}), ...(split && !tools.length ? { split, onSplit: (r: SplitResult) => { splitRun = r; } } : {}), onText: turn.hear })));
           } catch (err) {

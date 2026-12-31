@@ -42,6 +42,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { netSkillsDir } from "./net-skills.js";
+import { commandTurns } from "./command-io.js";
 import { aiSkillOn } from "../ai-skill-switch.js";
 import { featureDefs, type FeatureDef, type FeatureExample } from "./feature-skills-data.js";
 
@@ -93,28 +94,35 @@ export function featureLayer(model: StateModel, env: NodeJS.ProcessEnv = process
   return model.layerCount && model.hiddenStatesAfter ? Math.ceil(model.layerCount / 3) : 0;
 }
 
-const openings = new WeakMap<object, number[]>();
+const openings = new WeakMap<object, number[]>(), codeOpenings = new WeakMap<object, number[]>();
+/** A request in the model's chat format: as command code, hear(`..`), or as a plain turn. */
+const asked = (model: StateModel, text: string, code: boolean): number[] => {
+  const turn = [{ role: "user" as const, content: text }];
+  return model.chatIds!(code ? commandTurns(turn) : turn);
+};
 /** The pieces every request starts with in this model's chat format (the same for every message). */
-function chatOpening(model: StateModel): number[] {
-  let o = openings.get(model);
+function chatOpening(model: StateModel, code: boolean): number[] {
+  const known = code ? codeOpenings : openings;
+  let o = known.get(model);
   if (!o) {
-    const a = model.chatIds!([{ role: "user", content: "a" }]), b = model.chatIds!([{ role: "user", content: "b" }]);
+    const a = asked(model, "a", code), b = asked(model, "b", code);
     let n = 0;
     while (n < a.length && n < b.length && a[n] === b[n]) n++;
     o = a.slice(0, n);
-    openings.set(model, o);
+    known.set(model, o);
   }
   return o;
 }
 
 /**
  * The skills' input for one request: the user's message in the model's own chat format, read by the model. Only the
- * request's own pieces (and the end of its turn) count: the chat opening is the same for every message.
+ * request's own pieces (and the end of its turn) count: the chat opening is the same for every message. `code` as the skills
+ * were taught (FeatureSkills.code).
  */
-export function requestFeatures(model: StateModel, text: string, layer = 0): Float32Array {
+export function requestFeatures(model: StateModel, text: string, layer = 0, code = false): Float32Array {
   if (!model.chatIds) throw new Error("this model has no chat format");
-  const ids = model.chatIds([{ role: "user", content: text }]);
-  const opening = chatOpening(model);
+  const ids = asked(model, text, code);
+  const opening = chatOpening(model, code);
   const same = opening.length < ids.length && opening.every((v, i) => ids[i] === v);
   if (same && model.hiddenStatesAfter) return stateFeatures(model.hiddenStatesAfter(opening, ids.slice(opening.length), layer > 0 ? layer : Infinity));
   const states = model.hiddenStates(ids);
@@ -180,6 +188,8 @@ export class FeatureSkills {
   /** w: one row of input weights per skill; c: skill-to-skill connections (row = listener). */
   /** The layer of the model the skills read (0 = its final state). */
   layer = 0;
+  /** Taught on requests as command code (since 2026-12-31). A file from before was taught on plain turns and is read so. */
+  code = false;
   /** Set when the example neurons did better than the trained gates in teaching: then they decide who wakes. */
   examples: ExampleNeurons | null = null;
   constructor(public skills: SkillRow[], public inputs: number, public w: Float32Array[], public b: Float32Array, public c: Float32Array[], public source = "kimi") {}
@@ -259,7 +269,7 @@ export class FeatureSkills {
       "# NeuroClaw's features as net skills (feature-skills.ts). Each skill: wake = sigmoid(bias + weights . f + sum_j connect_j * own_j) >= threshold,",
       "# where f = Kimi's rms-scaled state after the request then its mean state, and own_j = sigmoid(bias_j + weights_j . f) of skill j.",
       about ? `# ${about}` : "",
-      `inputs ${this.inputs}`, `source ${this.source}`, `layer ${this.layer}`, `skills ${this.skills.length}`,
+      `inputs ${this.inputs}`, `source ${this.source}`, `layer ${this.layer}`, `reads ${this.code ? "commands" : "plain"}`, `skills ${this.skills.length}`,
     ];
     this.skills.forEach((s, i) => {
       lines.push(`skill ${s.name}`, `about ${s.about}`, `tools ${s.tools.join(" ")}`, `taught ${s.taught}`, `threshold ${+s.threshold.toFixed(4)}`, `bias ${+this.b[i].toPrecision(6)}`,
@@ -297,6 +307,7 @@ export class FeatureSkills {
     const fixed = c.map((r) => { const o = new Float32Array(n); o.set(r.subarray(0, n)); return o; });
     const fs = new FeatureSkills(skills, inputs, w, Float32Array.from(b), fixed, head("source") || "kimi");
     fs.layer = Number(head("layer")) || 0;
+    fs.code = head("reads").trim() === "commands";
     if (head("examples")) {
       const mean = nums(head("examples-mean"));
       const list = lines.filter((l) => l.startsWith("example ")).map((l) => {
@@ -482,7 +493,7 @@ export function featurePickerFor(modelDir: string): ((model: StateModel, text: s
   if (!featureSkillsOn()) return null;
   const fs = loadFeatureSkills(modelDir);
   if (!fs || fs.source !== "kimi") return null;
-  return (model, text) => fs.wake(requestFeatures(model, text, fs.layer));
+  return (model, text) => fs.wake(requestFeatures(model, text, fs.layer, fs.code));
 }
 
 /** Default definitions plus any made tools, as skills. */

@@ -1562,7 +1562,7 @@ ${TEAM_MODE_CLIENT_JS}
     if (entry && entry.at) stamp.title = ncChat.fullTime(entry.at);
     ts.appendChild(stamp);
     if (entry && entry.edited) ts.appendChild(editedTag());
-    if (entry && entry.stopped) { const cut = document.createElement('span'); cut.textContent = 'stopped'; cut.title = 'You ended this with /stop'; ts.appendChild(cut); }
+    if (entry && entry.stopped) { const cut = document.createElement('span'); cut.textContent = 'stopped'; cut.title = entry.stopped === 'next' ? 'It stopped here to read your next message' : 'You ended this with /stop'; ts.appendChild(cut); }
     if (type === 'user' && entry) {
       const slot = document.createElement('span');
       slot.className = 'nc-receipt-slot';
@@ -1587,8 +1587,8 @@ ${TEAM_MODE_CLIENT_JS}
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkRoll = null, thinkClock = null;
-  function addThinking(who) {
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkLive = null, thinkRoll = null, thinkClock = null;
+  function addThinking(who, turn) {
     // The message box stays open, for the next message or /stop.
     input.placeholder = 'Type your next message, or /stop';
     chat.setAttribute('aria-busy', 'true');
@@ -1640,6 +1640,14 @@ ${TEAM_MODE_CLIENT_JS}
     roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
     div.appendChild(roll);
     thinkRoll = roll;
+    // The reply itself, live, while it is written. The finished one, with its formatting, takes its place.
+    if (turn) {
+      const live = document.createElement('div');
+      live.className = 'nc-live';
+      live.hidden = true;
+      div.appendChild(live);
+      thinkLive = ncLiveReply(turn, live, () => { div.classList.add('nc-writing'); word.textContent = who ? who + ' is writing' : 'Writing'; if (nearBottom()) chat.scrollTop = chat.scrollHeight; });
+    }
     // The side panel with each command's code (interface/code-panel.ts): the thinking icon rolls along it too.
     ncCodePanel.start(level);
     chat.insertBefore(div, firstLater());
@@ -1651,6 +1659,7 @@ ${TEAM_MODE_CLIENT_JS}
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
     if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
+    if (thinkLive) { thinkLive(); thinkLive = null; }
     if (thinkRoll) { thinkRoll.stop(); thinkRoll = null; }
     if (thinkClock) { thinkClock.stop(); thinkClock = null; }
     ncCodePanel.stop();
@@ -1770,7 +1779,7 @@ ${TEAM_MODE_CLIENT_JS}
         if (mine.stopped) break;
         mine.turn = newTurnId();
         allRead();
-        addThinking(ai.name);
+        addThinking(ai.name, mine.turn);
         const lines = chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({
           id: ncPeople.writer(e).id, name: ncPeople.writer(e).name, attachments: e.attachments, context: e.context,
           text: (e.replyTo ? '(answering ' + (e.replyTo.who === 'You' ? 'User' : e.replyTo.who) + ': "' + e.replyTo.text + '") ' : '') + ncVisuals.plain(e.content)
@@ -1842,9 +1851,21 @@ ${TEAM_MODE_CLIENT_JS}
     if (wait && run && run.live && !run.stopped) {
       run.stopped = true;
       fetch('/api/chat/stop', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ turn: run.turn }) }).catch(() => {});
-    }
+    } else if (wait) hearNow(entry);
     if (!wait) runTurn(entry, visualEvent);
     else chat.scrollTop = chat.scrollHeight;
+  }
+  // Sent while the AI writes: it stops there and reads this at once. When it is doing something that must not be cut off (a
+  // tool, a job in a file, several agents) the server says no, and the message is read right after.
+  let hurried = false;
+  async function hearNow(entry) {
+    if (files.has(entry)) { try { await files.get(entry); } catch (e) { return; } }
+    const mine = run;
+    if (!mine || mine.stopped || !mine.words || entry.status !== 'waiting') return;
+    try {
+      const res = await fetch('/api/chat/hear', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ turn: mine.turn }) });
+      await res.json();
+    } catch (e) { /* it is read after this answer */ }
   }
   /** One turn: a message that is in the chat, and the AI's answer to it. */
   async function runTurn(userEntry, visualEvent) {
@@ -1852,9 +1873,12 @@ ${TEAM_MODE_CLIENT_JS}
     later.delete(userEntry);
     if (window.ncHive) ncHive.clear();
     const mine = beginRun();
+    mine.words = !visualEvent;
     ncVisuals.setBusy(true);
     if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
-    addThinking();
+    addThinking(undefined, mine.turn);
+    const goOn = hurried;
+    hurried = false;
     try {
       // Files and folders go up first; the turn then carries their batch.
       if (files.has(userEntry)) {
@@ -1887,6 +1911,7 @@ ${TEAM_MODE_CLIENT_JS}
           mode: ncTeamMode.now(),
           visualEvent,
           turn: mine.turn,
+          goOn: goOn || undefined,
           attachments: userEntry.attachments,
           context: userEntry.context,
           tools: userEntry.tools,
@@ -1895,6 +1920,7 @@ ${TEAM_MODE_CLIENT_JS}
         })
       });
       const data = await res.json();
+      hurried = !!data.stopped && !mine.stopped;
       removeThinking();
       guessLimit(); // the guess learns from this turn
       ncTeamMode.refresh();
@@ -1910,13 +1936,15 @@ ${TEAM_MODE_CLIENT_JS}
         const tx = data.texting || null;
         if (tx && window.ncHarness) ncHarness.extraMessages(tx);
         const entry = {role: 'assistant', content: data.response, time: aiTime, at: aiAt, id: newId(), details: data.details, prediction: data.prediction};
-        if (data.stopped) entry.stopped = true;
+        // It stopped by itself to read the next message, or because of /stop.
+        if (data.stopped) entry.stopped = mine.stopped ? true : 'next';
         if (tx && window.ncHarness) { const rt = ncHarness.replyFor(tx, userEntry); if (rt) entry.replyTo = rt; }
         placeReply(entry);
         ncSpeak.say(data.response, { where: 'chat' }).catch(() => {}); // only when reading aloud is on (/voices)
         save();
         if (window.ncHarness) ncHarness.afterReply(tx, userEntry);
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
+      } else if (data.stopped) { setReceipt(userEntry, 'read');
       } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error, undefined, undefined, firstLater()); }
     } catch (e) {
       removeThinking();

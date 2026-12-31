@@ -48,9 +48,10 @@ body { display: grid; place-content: center; grid-template-columns: minmax(0, 32
 #ask { width: 240px; min-width: 0; font: inherit; color: var(--ink); background: rgba(244, 244, 244, 0.07); border: 1px solid var(--line); border-radius: 999px; padding: 10px 18px; outline: none; backdrop-filter: blur(26px) saturate(1.5); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset; transition: border-color 0.2s, background 0.2s; }
 #ask::placeholder { color: rgba(240, 240, 240, 0.62); }
 #ask:focus { border-color: rgba(185, 185, 185, 0.6); background: rgba(185, 185, 185, 0.1); }
-#hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; display: flex; align-items: center; gap: 6px; }
+#hint { font-size: 12px; color: rgba(240, 240, 240, 0.62); min-height: 1em; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #hint .nc-think-word { font-size: 12px; }
 #hint .nc-run-time { font-size: 11px; }
+#hint .nc-live { flex-basis: 100%; max-height: 4.5em; overflow-y: auto; font-size: 13px; }
 #list { width: min(320px, 100%); max-height: min(188px, calc(100vh - 130px)); overflow-y: auto; display: grid; gap: 4px; scrollbar-width: thin; }
 #list:empty, #say:empty { display: none; }
 #list button { font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: rgba(244, 244, 244, 0.05); border: 1px solid transparent; border-radius: 999px; padding: 7px 14px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; min-width: 0; transition: background 0.2s, border-color 0.2s; }
@@ -174,7 +175,11 @@ ${CHAT_KIT_CSS}
     var line = document.createElement('span'); line.id = 'waiting'; hint.appendChild(line); showWaiting();
     // The commands it runs while it thinks (agent tools, plugins), played in under the hint as they happen.
     var cmds = ncThinkCommands(Date.now(), { max: 2 }); cmdsBox.textContent = ''; cmdsBox.appendChild(cmds);
-    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q, popup: true } : { message: q, popup: true, neurons: Number(nv) }) })
+    // The reply, live, while it is written.
+    var turn = 'p' + Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    var words = document.createElement('div'); words.className = 'nc-live'; words.hidden = true; hint.appendChild(words);
+    var quiet = ncLiveReply(turn, words, function () { w.textContent = 'Writing...'; hint.scrollTop = hint.scrollHeight; });
+    fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nv === null || nv === '' ? { message: q, popup: true, turn: turn } : { message: q, popup: true, turn: turn, neurons: Number(nv) }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.response) { hint.textContent = (d && d.error) || 'No reply.'; return; }
@@ -186,7 +191,7 @@ ${CHAT_KIT_CSS}
         if (!saying) sayNext();
       })
       .catch(function () { hint.textContent = 'Could not reach NeuroClaw. Is it running?'; })
-      .then(function () { cmds.stop(); clock.stop(); cmdsBox.textContent = ''; busy = false; pill.busy(false); rearm(); if (waiting.length) run(waiting.shift()); });
+      .then(function () { quiet(); cmds.stop(); clock.stop(); cmdsBox.textContent = ''; busy = false; pill.busy(false); rearm(); if (waiting.length) run(waiting.shift()); });
   }
   // The emoji button beside the box: the picker fills the little window and Escape closes only the picker.
   document.getElementById('row').appendChild(ncChat.emojiButton(ask, { onPick: rearm }));
