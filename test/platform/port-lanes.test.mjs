@@ -146,7 +146,7 @@ test('each lane takes the files of its own place in the zip, and lanes with noth
   assert.equal(info.mic.bytesIn, treeCode(placeOf(tree, 'ports/mic/')).length);
   assert.equal(info.cam.bytesIn, treeCode(placeOf(tree, 'ports/cam/')).length);
   assert.equal(info.idle.bytesIn, 0);
-  process.env.NEUROCLAW_ZIP_LOOP = 'on';
+  process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
   try { assert.equal((await lanes.sendPlaces(tree)).find(s => s.lane === 'mic').bytes, packZip(placeOf(tree, 'ports/mic/')).length); } finally { delete process.env.NEUROCLAW_ZIP_LOOP; }
 });
 

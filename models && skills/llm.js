@@ -125,6 +125,8 @@ export class NeuroclawLLM {
     lastZipLoopOutput = null;
     /** The commands the mesh may write besides say: its tool neurons, "plugin.tool" (src/index.ts sets it). */
     meshCommands = () => [];
+    /** Kimi as a part of the mesh, with neurons of its own (core/kimi-part.ts). Null when Kimi is not chosen. */
+    kimiPart = null;
     /** What the open model did for the last generate() (timings, pieces), or null when the Zip Loop answered. */
     lastOpenModelRun = null;
     /** The last chat reply's agent tool run (interface/workbench/tool-loop.ts), or null when the harness did not answer. */
@@ -1057,12 +1059,13 @@ function addBrainPlugins(chain, llm) {
             },
         },
         {
-            id: "brain.open-model", name: "Open model", order: 50,
-            description: "When the open-weights model is downloaded and loaded it writes the reply's words (with research and the agent tool harness when those are on). Not ready or failed: the Zip Loop answers.",
+            id: "brain.open-model", name: "Kimi, a part of the network", order: 50,
+            description: "When Kimi is chosen and loaded, the network calls it after hearing the message, and hears back what it said (core/kimi-part.ts). Kimi writes the reply's words, with research and the agent tool harness when those are on. Not ready or failed: the mesh answers itself.",
             async run(turn) {
                 const s = turn.state;
                 llm.lastOpenModelRun = null;
-                s.openReply = s.options.useOpenModel === false ? null : await llm.openModelReply(s.prompt, s.options);
+                const ask = () => llm.openModelReply(s.prompt, s.options);
+                s.openReply = s.options.useOpenModel === false ? null : await (llm.kimiPart ? llm.kimiPart.answer(ask) : ask());
                 if (s.openReply !== null)
                     turn.answer = s.openReply.trim();
             },

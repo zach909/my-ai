@@ -423,12 +423,12 @@ describe('the live mesh as a runner', () => {
   it('a stand-in checked as an archive is stale for a mesh that hears code', () => {
     const { handle } = fakeMesh()
     const now = doorwayRunner(handle).fingerprint()
-    process.env.NEUROCLAW_ZIP_LOOP = 'on'
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on'
     try { expect(doorwayRunner(handle).fingerprint()).not.toBe(now) } finally { delete process.env.NEUROCLAW_ZIP_LOOP }
   })
 
   it('on the Zip Loop runtime it feeds the archive, reads what comes back, and puts the mesh back every time', async () => {
-    process.env.NEUROCLAW_ZIP_LOOP = 'on'
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on'
     const { mesh, handle } = fakeMesh()
     const runner = doorwayRunner(handle, { outputBytes: 16 })
     const tree: ZipTree = { files: { 'prompt/ask.txt': 'hi' } }

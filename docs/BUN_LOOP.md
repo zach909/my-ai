@@ -14,9 +14,10 @@ The owner's design (project brief, 2026-12-30):
 | The design | The code today |
 | --- | --- |
 | an input is broken down into commands | NeuroClaw's own network: a ``hear(`..`)`` for each paragraph of the message (`speakParts`, `core/mesh-code.ts`). Kimi gets a whole message as one command. On the real Moonlight 16B (2026-12-30, 32 messages of several paragraphs) that gave 26 right answers, and a command for each paragraph 24: twice it answered only the first half. So Kimi keeps the one command |
-| a neuron for each command, one at a time | built, off by default: `NEUROCLAW_COMMAND_LOOPS=on` (`COMMAND_LOOPS.md`) |
+| a neuron for each command, one at a time | on for jobs in a text file, on NeuroClaw's own network. The same on Kimi and in the mesh is off by default: `NEUROCLAW_COMMAND_LOOPS=on` (`COMMAND_LOOPS.md`) |
 | everything goes through it | true for NeuroClaw's own network, except the vector of numbers it gets next to a message. Kimi, when chosen, still has a few ways around it: "What is still outside" below |
-| no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, still uses its own word table: single bytes made its answers much worse |
+| no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, still uses its own word table: single bytes made its answers much worse. **So with Kimi switched on, this rule is not met yet** |
+| Kimi runs in the network, not beside it | when chosen, it is a part of the mesh with neurons of its own ("Kimi is a part of the network" below). The mesh does not learn yet when to call it |
 
 The rest of this page is how the code works now.
 
@@ -54,8 +55,9 @@ back exactly as it was, so the next reply is the same with or without it. A gues
 
 Owner, 2026-12-25: "bun command code is the only out or in put from ai", and the day after: "Use bun comamds". The open
 model reads and writes nothing but command code (`models && skills/core/open-model/command-io.ts`). This is the default.
-`NEUROCLAW_COMMAND_IO=off` goes back to plain text. The Zip Loop (`NEUROCLAW_ZIP_LOOP=on`) and always-think
-(`NEUROCLAW_KIMI_THINK=on`) write in ways of their own, so whoever switches one on gets it, unless this is set to `on`.
+The switches that go around it do nothing any more (owner, 2026-12-31: only in Bun loops, "stop everything else"): plain text
+(`NEUROCLAW_COMMAND_IO=off`), the Zip Loop (`NEUROCLAW_ZIP_LOOP=on`) and always-think (`NEUROCLAW_KIMI_THINK=on`) work only
+together with `NEUROCLAW_ONLY_BUN_LOOP=off`. That is there to compare the old ways with this one.
 
 What it reads:
 
@@ -138,7 +140,23 @@ network writes with `file(..)` is never taken as the input of a tool, whatever i
 
 Tools the mesh runs through its tool neurons are in the Bun command log now, like every other command. The first byte
 that cannot be command code ends the reply, and noise is never shown. An untaught mesh still says that it has nothing
-trained to say: this changes the door, not what it knows. `NEUROCLAW_ZIP_LOOP=on` brings the archive back.
+trained to say: this changes the door, not what it knows.
+
+## Kimi is a part of the network
+
+Owner, 2026-12-31: "I want it to run in my network". When Kimi is chosen, the mesh has three neurons for it, the way every
+tool has (`models && skills/core/kimi-part.ts`):
+
+1. The mesh hears the message, as ``hear(`..`)``.
+2. Kimi is called. That call is the neuron `kimi.hear` firing.
+3. What Kimi said goes back into the mesh on a pair of neurons of its own, as command code: at most 160 characters of it,
+   because every byte is 16 steps of the whole mesh. This took 4 seconds in the background on 4 cloud cores and the reply does
+   not wait for it.
+4. What the person reads leaves as ``say(`..`)``, in the same step of the brain as the mesh's own words.
+
+When the network fires `kimi.hear` by itself and writes a text for it, Kimi is asked that. One call at a time, so this cannot
+go round for ever. The neurons are wired, not taught: Kimi is called for every message, and nothing Kimi says is better or
+worse for it. Kimi's sums run in a thread of their own in the same program, because the app would freeze otherwise.
 
 ## What is still outside
 
@@ -153,9 +171,8 @@ trained to say: this changes the door, not what it knows. `NEUROCLAW_ZIP_LOOP=on
 | the vector the mesh gets next to the bytes | numbers made from the letters; without them its learning has nothing to compare |
 | Prompt Memory's comparison | what goes in is command code; what comes out is compared bit by bit, also when it is no command, and never shown |
 | Kimi's word table | single bytes made its answers much worse (table above) |
-| `NEUROCLAW_COMMAND_IO=off`, `NEUROCLAW_ZIP_LOOP=on`, `NEUROCLAW_KIMI_THINK=on` | switches someone sets by hand |
 
-**`NEUROCLAW_ONLY_BUN_LOOP=on`** closes them: the three switches do nothing, the vector is all zeros, Prompt Memory counts only commands, the neurons and the
+**`NEUROCLAW_ONLY_BUN_LOOP=on`** closes them too: the vector is all zeros, Prompt Memory counts only commands, the neurons and the
 questions go through command code, connected AIs are not asked, and Kimi reads and writes single bytes, so there is no
 tokenizer anywhere. Files, sound, pictures and lanes work with it too: they are commands now. It is off by
 default because it makes Kimi worse: with single bytes its answers were noise, and nobody measured its yes/no neurons on
@@ -183,4 +200,4 @@ the turn is gone. The AI's own background thinking is not kept.
 - Kimi runs commands by itself only with `NEUROCLAW_AGENT_TOOLS=1`. Without it, `plugins/in` and `plugins/out` hold what
   the app's own plugins ran for the message.
 - The built-in prompting skills are not put in: they describe steps of the agent's own loop, not something to tell a model.
-- With `NEUROCLAW_ZIP_LOOP=on` (and `NEUROCLAW_ONLY_BUN_LOOP` off) the Zip Loop packs its own archive and makes its own prediction, as before.
+- With `NEUROCLAW_ZIP_LOOP=on` and `NEUROCLAW_ONLY_BUN_LOOP=off` the Zip Loop packs its own archive and makes its own prediction, as before.

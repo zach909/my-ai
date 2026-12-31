@@ -170,7 +170,7 @@ test('the tool loop in command code: commands are listed as they are written, ru
     assert.equal(over.r.text, 'All I have.');
     assert.deepEqual(over.seen.at(-1).commands, [], 'out of steps: only say() is left');
   } finally { delete process.env.NEUROCLAW_COMMAND_IO; }
-  process.env.NEUROCLAW_COMMAND_IO = 'off';
+  process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_COMMAND_IO = 'off';
   try {
     assert.match(toolsPrompt([tool]), /<tools>/);
     const off = await loop(['say(`x`)']);
@@ -191,13 +191,13 @@ test('no tool can be made under the names the AI and the person speak with', asy
 
 test('on unless switched off or another way of writing was chosen; single bytes only together with command code', () => {
   assert.equal(C.commandIoOn({}), true);
-  assert.equal(C.commandIoOn({ NEUROCLAW_COMMAND_IO: 'off' }), false);
-  for (const other of [{ NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_KIMI_THINK: 'on' }]) {
+  assert.equal(C.commandIoOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_COMMAND_IO: 'off' }), false);
+  for (const other of [{ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_KIMI_THINK: 'on' }]) {
     assert.equal(C.commandIoOn(other), false);
     assert.equal(C.commandIoOn({ ...other, NEUROCLAW_COMMAND_IO: 'on' }), true);
   }
   assert.equal(C.commandIoOn({ NEUROCLAW_COMMAND_IO: 'on' }), true);
-  assert.equal(C.kimiBytesOn('in', { NEUROCLAW_KIMI_BYTES: 'on', NEUROCLAW_COMMAND_IO: 'off' }), false);
+  assert.equal(C.kimiBytesOn('in', { NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_KIMI_BYTES: 'on', NEUROCLAW_COMMAND_IO: 'off' }), false);
   const sides = (v) => ['in', 'out'].filter((s) => C.kimiBytesOn(s, { NEUROCLAW_KIMI_BYTES: v, NEUROCLAW_COMMAND_IO: 'on' }));
   assert.deepEqual(['on', 'in', 'out', 'off'].map(sides), [['in', 'out'], ['in'], ['out'], []]);
 });

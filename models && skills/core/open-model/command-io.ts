@@ -33,16 +33,16 @@
  * Node built-ins and this repository's own modules only.
  */
 import type { ChatTurn, ToolCall } from "./chat-format.js";
-import { onlyBunLoop, zipLoopOn } from "../runtime.js";
+import { onlyBunLoop, otherWaysOpen, zipLoopOn } from "../runtime.js";
 
 const on = (v: string | undefined): boolean => /^(1|on|true|yes)$/i.test((v ?? "").trim());
 /**
- * Command code is how the model reads and writes by default (owner, 2026-12-26: "Use bun comamds"). NEUROCLAW_COMMAND_IO=off
- * goes back to plain text. Someone who switched on the Zip Loop or always-think gets those, unless this is set to on:
- * they write in ways of their own.
+ * Command code is how the model reads and writes by default (owner, 2026-12-26: "Use bun comamds"). The ways
+ * around it work only with NEUROCLAW_ONLY_BUN_LOOP=off: then NEUROCLAW_COMMAND_IO=off goes back to plain text, and someone
+ * who switched on the Zip Loop or always-think gets those, unless this is set to on: they write in ways of their own.
  */
 export const commandIoOn = (env: NodeJS.ProcessEnv = process.env): boolean => {
-  if (onlyBunLoop(env)) return true;
+  if (!otherWaysOpen(env)) return true;
   const set = (env.NEUROCLAW_COMMAND_IO ?? "").trim();
   return set ? on(set) : !zipLoopOn(env) && !on(env.NEUROCLAW_KIMI_THINK);
 };

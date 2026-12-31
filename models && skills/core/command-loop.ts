@@ -18,12 +18,20 @@
  * than one loop after the other. What decides yes or no is a LoopBrain: the neurons on Kimi's state (open-model/
  * loop-neurons.ts) or the command neurons of the mesh (meshBrain below).
  *
- * Off by default: NEUROCLAW_COMMAND_LOOPS=on. Pure: no files, no network, nothing from outside this repository.
+ * On for jobs in a file on the own network (ownLoopsOn); Kimi's and the mesh's loops wait for NEUROCLAW_COMMAND_LOOPS=on. Pure: no files, no network, nothing from outside this repository.
  */
 import { meshCodeOn } from "./mesh-code.js";
 import { CommandGate, readProgram, speak } from "./open-model/command-io.js";
 import { packZip, unpackZip, ZIP_FOLDERS, type ZipTree } from "./zip-halt.js";
 
+/**
+ * NeuroClaw's own network does "In list.txt: delete the milk line" in command loops by itself (loop-net.ts). On, since the
+ * owner's "only in Bun loops" (2026-12-31): it does the wordings it was taught right (docs/COMMAND_LOOPS.md) and stops at the
+ * rest. NEUROCLAW_COMMAND_LOOPS=off switches it off; =on adds the parts nobody measured on whole jobs, below.
+ */
+export const ownLoopsOn = (env: NodeJS.ProcessEnv = process.env): boolean => !/^(0|off|false|no)$/i.test((env.NEUROCLAW_COMMAND_LOOPS ?? "").trim());
+
+/** The same loops on Kimi (work_in_places) and a neuron in the mesh for every command. Off by default. */
 export const commandLoopsOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_COMMAND_LOOPS ?? "").trim());
 
 // ---- the seed ---------------------------------------------------------------

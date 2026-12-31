@@ -27,11 +27,11 @@ import type { BitDoorway, ZipTree } from "./zip-halt.js";
 import { ZIP_FOLDERS } from "./zip-halt.js";
 import { CommandGate, HEAR, SAY, readProgram, speak } from "./open-model/command-io.js";
 import type { ToolCall } from "./open-model/chat-format.js";
-import { onlyBunLoop, zipLoopOn } from "./runtime.js";
+import { otherWaysOpen, zipLoopOn } from "./runtime.js";
 
 /** The mesh talks in command code. Off with the Zip Loop, or with NEUROCLAW_COMMAND_IO=off (the same switch Kimi has). */
 export const meshCodeOn = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  onlyBunLoop(env) || (!zipLoopOn(env) && !/^(0|off|false|no)$/i.test((env.NEUROCLAW_COMMAND_IO ?? "").trim()));
+  !otherWaysOpen(env) || (!zipLoopOn(env) && !/^(0|off|false|no)$/i.test((env.NEUROCLAW_COMMAND_IO ?? "").trim()));
 
 /**
  * Text broken down into commands: one for each paragraph, in order (owner: an input becomes Bun, "then breaks it down into

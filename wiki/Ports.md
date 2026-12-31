@@ -17,7 +17,7 @@ Installing one grafts six neurons into the live mesh like any [[Skills|net skill
 
 ## Each lane has its own place in the zip
 
-A lane works on the folder `ports/<name>/` of the zip archive (`ZIP_FOLDERS.ports`). `sendPlaces(tree)` takes each lane's files out of one archive, and sends them as Bun commands, a `file({..})` for each; a lane with nothing in its place does nothing. Bytes sent to a lane go in as `mic.hear({"bytes":".."})` and come out as `mic.say({"bytes":".."})`, and what is no command does not come out. All of it goes through bit by bit: no tokenizer, no outside embedding, no speech-to-text. With `NEUROCLAW_ZIP_LOOP=on` a lane gets a zip (`packZip`) or the bare bits, as before.
+A lane works on the folder `ports/<name>/` of the zip archive (`ZIP_FOLDERS.ports`). `sendPlaces(tree)` takes each lane's files out of one archive, and sends them as Bun commands, a `file({..})` for each; a lane with nothing in its place does nothing. Bytes sent to a lane go in as `mic.hear({"bytes":".."})` and come out as `mic.say({"bytes":".."})`, and what is no command does not come out. All of it goes through bit by bit: no tokenizer, no outside embedding, no speech-to-text. With `NEUROCLAW_ZIP_LOOP=on` and `NEUROCLAW_ONLY_BUN_LOOP=off` a lane gets a zip (`packZip`) or the bare bits, as before.
 
 ## They work at the same time
 

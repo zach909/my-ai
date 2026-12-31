@@ -169,7 +169,7 @@ describe('using a doorway', () => {
   })
 
   it('puts the bare bits in on the Zip Loop runtime', async () => {
-    process.env.NEUROCLAW_ZIP_LOOP = 'on'
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on'
     const f = fakeEngine()
     const r = new DoorwayRegistry(() => f.engine)
     r.declare({ name: 'mic', kind: 'audio', direction: 'both' })

@@ -27,7 +27,7 @@ const standIn = {
 };
 
 // These check the plain text form of the tool loop; the same loop in command code, the default, is in command-io.test.mjs.
-process.env.NEUROCLAW_COMMAND_IO = 'off';
+process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_COMMAND_IO = 'off';
 
 test('every feature has requests, held-out requests are never trained on, and every skill owns real tools', () => {
   const { train, heldOut } = F.splitExamples();

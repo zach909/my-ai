@@ -93,7 +93,7 @@ test('a tool\'s result goes back into the mesh as command code; with the Zip Loo
   assert.equal(text(ev({ result: 'a.txt' })), resultCode('terminal.run', { command: 'ls' }, 'a.txt'));
   assert.equal(text(ev({ result: { a: 1 } })), 'terminal.run({"command":"ls"})\nresult(`{"a":1}`)');
   assert.match(text(ev({ ok: false, error: 'no' })), /result\(`failed: no`\)$/);
-  process.env.NEUROCLAW_ZIP_LOOP = 'on';
+  process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
   try { assert.deepEqual([...layer.packResult(ev({ result: 'a' })).slice(0, 2)], [0x1f, 0x8b]); } finally { delete process.env.NEUROCLAW_ZIP_LOOP; }
 });
 
@@ -106,10 +106,16 @@ test('the brain hears command code and an untaught mesh is silent, never noise',
   assert.deepEqual(heard, ['hear(`hello`)']);
 });
 
-test('switches: the Zip Loop and plain text stay, unless only the Bun loop is open', () => {
+test('switches: nothing goes around the Bun loop, unless NEUROCLAW_ONLY_BUN_LOOP=off opens the old ways', () => {
   assert.equal(meshCodeOn({}), true);
-  assert.equal(meshCodeOn({ NEUROCLAW_ZIP_LOOP: 'on' }), false);
-  assert.equal(meshCodeOn({ NEUROCLAW_COMMAND_IO: 'off' }), false);
+  for (const env of [{ NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_COMMAND_IO: 'off' }, { NEUROCLAW_KIMI_THINK: 'on' }]) {
+    assert.equal(zipLoopOn(env), false);
+    assert.equal(meshCodeOn(env), true);
+    assert.equal(commandIoOn(env), true);
+    assert.equal(kimiBytesOn('in', env), false, 'closing the old ways does not change how Kimi reads');
+  }
+  assert.equal(meshCodeOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: 'on' }), false);
+  assert.equal(meshCodeOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_COMMAND_IO: 'off' }), false);
   assert.equal(onlyBunLoop({}), false);
   const only = { NEUROCLAW_ONLY_BUN_LOOP: 'on', NEUROCLAW_ZIP_LOOP: 'on', NEUROCLAW_COMMAND_IO: 'off', NEUROCLAW_KIMI_THINK: 'on' };
   assert.equal(zipLoopOn(only), false);
@@ -182,4 +188,42 @@ test('the check finds a new way round the loop', () => {
 
 test('nothing in the repository goes round the Bun loop that was not there before', () => {
   assert.deepEqual(compare(scan(), JSON.parse(readFileSync(BASELINE_FILE, 'utf8'))), []);
+});
+
+test('Kimi is a part of the network: the call fires its neuron, and the network hears what it said', async () => {
+  const { KimiPart, HEARD_BACK } = await import(dist('models && skills/core/kimi-part.js'));
+  const { ToolNeuronLayer } = await import(dist('models && skills/core/tool-neurons.js'));
+  const { HyperDimensionalEngine } = await import(dist('models && skills/core/onebrain.js'));
+  const engine = new HyperDimensionalEngine({ numNeurons: 8, dimensions: 4 }), layer = new ToolNeuronLayer(engine);
+  let ready = true, inside = null;
+  const kimi = new KimiPart(async (text) => { inside = await kimi.callTool('hear', { text: 'again' }, 'network'); return ready ? `you said ${text}` : null; });
+  const before = engine.getNeuronCount(), attached = layer.attach(kimi);
+  assert.equal(attached.added, 3);
+  assert.equal(engine.getNeuronCount(), before + 3);
+  assert.ok(layer.commands().includes('kimi.hear'));
+
+  const heard = [], packed = layer.packResult.bind(layer);
+  layer.packResult = (e) => { const b = packed(e); heard.push(Buffer.from(b).toString('utf8')); return b; };
+  assert.equal(await kimi.answer(async () => 'Paris.'), 'Paris.');
+  await layer.idle();
+  assert.deepEqual(heard, ['kimi.hear({})\nresult(`Paris.`)']);
+  assert.equal(layer.getStats().resultsFed, 1);
+
+  // Not ready: nobody is told that Kimi answered. A long reply is heard only in part.
+  assert.equal(await kimi.answer(async () => null), null);
+  assert.equal(layer.getStats().otherCalls, 1);
+  await kimi.answer(async () => 'x'.repeat(5000));
+  await layer.idle();
+  assert.ok(heard[1].length < HEARD_BACK + 80);
+  await assert.rejects(kimi.answer(async () => { throw new Error('stopped'); }), /stopped/);
+
+  // The network calls it by itself: one at a time, only with a text, and it ends.
+  const own = await kimi.callTool('hear', { text: 'hi' }, 'network');
+  assert.equal(own.result, 'you said hi');
+  assert.match(inside.error, /busy/);
+  assert.match((await kimi.callTool('hear', {}, 'network')).error, /no text/);
+  ready = false;
+  assert.match((await kimi.callTool('hear', { text: 'hi' }, 'network')).error, /not ready/);
+  await layer.idle();
+  layer.dispose();
 });

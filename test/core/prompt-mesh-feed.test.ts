@@ -41,7 +41,7 @@ describe('a prompt goes into the mesh', () => {
   });
 
   it('on the Zip Loop runtime it sends the packed archive, byte for byte', async () => {
-    process.env.NEUROCLAW_ZIP_LOOP = 'on';
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
     const r = recorder();
     const feed = new PromptMeshFeed(() => r.door, immediate);
     const report = await feed.feedNow('hello mesh');
@@ -69,7 +69,7 @@ describe('a prompt goes into the mesh', () => {
   });
 
   it('names the file, so the network is told what it is hearing (Zip Loop runtime)', async () => {
-    process.env.NEUROCLAW_ZIP_LOOP = 'on';
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
     const r = recorder();
     const feed = new PromptMeshFeed(() => r.door, immediate);
     await feed.feedNow('x', 'user-said.txt');
