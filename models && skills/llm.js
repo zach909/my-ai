@@ -21,6 +21,7 @@ import { RLMTrainer } from "./core/rlm.js";
 import { ThornsEngine } from "./core/thorns.js";
 import { NeuroclawTrainer } from "./trainer.js";
 import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
+import { meshDoor } from "./core/writing-neurons.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
@@ -125,6 +126,8 @@ export class NeuroclawLLM {
     lastZipLoopOutput = null;
     /** The commands the mesh may write besides say: its tool neurons, "plugin.tool" (src/index.ts sets it). */
     meshCommands = () => [];
+    /** The same with the neuron each has (core/writing-neurons.ts). */
+    meshWriters = () => [];
     /** Kimi as a part of the mesh, with neurons of its own (core/kimi-part.ts). Null when Kimi is not chosen. */
     kimiPart = null;
     /** What the open model did for the last generate() (timings, pieces), or null when the Zip Loop answered. */
@@ -1087,7 +1090,7 @@ function addBrainPlugins(chain, llm) {
                 const { zipFiles } = llm.zipFilesFor(s.prompt, s.options);
                 if (meshCodeOn()) {
                     const engine = llm.brain.getHyper(), t0 = Date.now();
-                    const run = await runMeshCode(new ZipLoopInterface(engine, zipLoopIdsFor(engine)), meshCode(zipFiles), {
+                    const run = await runMeshCode(meshDoor(engine, llm.meshWriters), meshCode(zipFiles), {
                         maxBytes: GENERATE_MAX_TICKS,
                         commands: llm.meshCommands(),
                         ...(typeof s.options.onText === "function" ? { onText: s.options.onText } : {}),
@@ -1136,7 +1139,7 @@ function addBrainPlugins(chain, llm) {
                 const { zipFiles, toolFiles } = llm.zipFilesFor(s.prompt, s.options);
                 if (!toolFiles)
                     return;
-                const watch = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
+                const watch = meshDoor(llm.brain.getHyper(), llm.meshWriters);
                 if (meshCodeOn()) {
                     await runMeshCode(watch, treeCode({ files: zipFiles }), { maxBytes: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
                     return;

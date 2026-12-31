@@ -123,6 +123,37 @@ export const neuronsRoutes: ServerPlugin = {
         return true;
       },
     },
+    // GET /neurons — every neuron that stands for something, with its icon (interface/neurons-page.ts).
+    {
+      match: (pathname, method) => pathname === '/neurons' && (method === 'GET' || method === 'HEAD'),
+      handle: async ({ server, res }) => {
+        try {
+          const { getNeuroclawSystem } = await import('../../src/index.js');
+          const { neuronsPage } = await import('../neurons-page.js');
+          const { writingNeuronsOf, writingNeuronsOn } = await import('../../models && skills/core/writing-neurons.js');
+          const system = await getNeuroclawSystem(), engine = system.pipeline.getHyperEngine(), layout = system.toolNeurons?.layout();
+          server.sendHtml(res, neuronsPage({
+            on: writingNeuronsOn(), ids: engine ? writingNeuronsOf(engine) : null, inMesh: engine?.getNeuronCount() ?? 0,
+            tools: layout?.tools ?? [], channels: layout?.channels ?? [],
+          }));
+        } catch (err) {
+          server.sendError(res, err);
+        }
+        return true;
+      },
+    },
+    // GET /api/writing-neurons?text= — the neurons a text goes through when a person says it, as places in WRITING_PIECES.
+    // Nothing goes into the network.
+    {
+      match: (pathname, method) => pathname === '/api/writing-neurons' && method === 'GET',
+      handle: async ({ server, res, url }) => {
+        const { piecesOf, writingNeuronsOn, WRITING_PIECES } = await import('../../models && skills/core/writing-neurons.js');
+        const { speakParts } = await import('../../models && skills/core/mesh-code.js');
+        const code = speakParts('hear', (url.searchParams.get('text') ?? '').slice(0, 200));
+        server.sendJson(res, { on: writingNeuronsOn(), count: WRITING_PIECES.length, code, pieces: piecesOf(code), bits: Buffer.byteLength(code) * 8 });
+        return true;
+      },
+    },
   ],
   start: () => undefined,
 };

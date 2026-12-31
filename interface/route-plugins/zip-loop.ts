@@ -208,9 +208,9 @@ export const zipLoopRoutes: ServerPlugin = {
             return true;
           }
 
-          const { ZipLoopInterface, zipLoopIdsFor } = await import('../../models && skills/core/onebrain.js');
+          const { meshDoor, piecesOf, WritingDoor } = await import('../../models && skills/core/writing-neurons.js');
           const { runUntilStoppedAsync, runStopCommand, DEFAULT_HALT } = await import('../../models && skills/core/zip-halt.js');
-          const zip = new ZipLoopInterface(engine, zipLoopIdsFor(engine));
+          const zip = meshDoor(engine, system.llm.meshWriters);
 
           // Capped hard. One settle per bit means an unbounded ceiling here
           // would be a request that never returns.
@@ -219,7 +219,7 @@ export const zipLoopRoutes: ServerPlugin = {
 
           // Said up front, because it is the number that matters: every bit is
           // one settle() of the mesh, so the send alone costs bytesIn * 8 ticks
-          // before a single bit of output is read.
+          // (one for each piece with NEUROCLAW_WRITING_NEURONS=on) before a single bit of output is read.
           const code = meshCodeOn() ? treeCode({ files, binary }) : null;
           const bytesIn = code === null ? packZip({ files, binary }).length : Buffer.byteLength(code);
 
@@ -272,7 +272,7 @@ export const zipLoopRoutes: ServerPlugin = {
           server.sendJson(res, {
             ok: true,
             bytesIn,
-            sendTicks: bytesIn * 8,
+            sendTicks: zip instanceof WritingDoor ? (code === null ? bytesIn : piecesOf(code).length) : bytesIn * 8,
             // What was actually in the archive. A caller that asked for two
             // prompting skills and a plug-in should be able to see that all
             // three went in, rather than inferring it from a byte count.

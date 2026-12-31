@@ -26,7 +26,7 @@ const PAGES: Array<[string, string, string]> = [
   ['/', 'Open the chat', 'NeuroClaw'], ['/settings', 'Open settings', 'look, updates, permissions'], ['/store', 'Open the Store and wiki', 'skills, plugins, pages'],
   ['/popup-database', 'Edit the popup database and voice', 'your answers, wake phrases'], ['/voices', 'Pick a voice', 'read replies aloud, make your own voice'], ['/#autonomy', 'Open activity', 'what the AI is doing on its own'],
   ['/hive', 'Open the hive', 'net skills'], ['/commons', 'Open Commons', 'points and projects'], ['/editor', 'Open the editor', 'files'],
-  ['/weights', 'Open the weights page', 'net maker'], ['/learn-task', 'Teach it a task', 'research and install a skill'], ['/sharing', 'Open sharing', 'compute and data'],
+  ['/weights', 'Open the weights page', 'net maker'], ['/neurons', 'See the neurons', 'letters, commands and tools, with icons'], ['/learn-task', 'Teach it a task', 'research and install a skill'], ['/sharing', 'Open sharing', 'compute and data'],
 ];
 
 export interface DesktopApp { file: string; name: string; about: string; argv: string[]; cwd?: string }

@@ -689,6 +689,9 @@ export class ToolNeuronLayer {
   /** The commands the network may write, "plugin.tool": one for each tool neuron. */
   commands(): string[] { return [...this.neurons.keys()]; }
 
+  /** The same with each one's neuron: with a neuron for every piece of writing, a tool's own neuron writes its name (writing-neurons.ts). */
+  writers(): Array<[string, number]> { return [...this.neurons.values()].map(n => [n.key, n.neuronId]); }
+
   /**
    * What a result goes back in as: Bun command code, the call and its result(`..`) (mesh-code.ts), or with the Zip Loop
    * the same zipped shape as everything else that enters the network there.

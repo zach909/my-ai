@@ -278,6 +278,23 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   read_file: ["doc", "eye"], write_file: ["doc", "plus"], edit_file: ["pencil"], list_dir: ["folder"],
   glob: ["folder", "find"], grep: ["doc", "find"], bash: ["terminal"], job_output: ["terminal", "eye"], job_stop: ["terminal", "stop"],
   sandbox_run: ["cube", "play"],
+  // the terminal and desktop plugins' tools, each with a neuron in the mesh (core/tool-neurons.ts)
+  "terminal.run": ["terminal", "play"], run_background: ["terminal", "wait"], list_terminals: ["terminal", "list"], read_terminal: ["terminal", "find"],
+  "terminal.write_file": ["terminal", "save"], "terminal.read_file": ["terminal", "out"], list_directory: ["folder", "list"], which: ["terminal", "choose"],
+  list_mods: ["brush", "list"], read_mod: ["brush", "eye"], apply_mod: ["brush", "check"], revert_mod: ["brush", "swap"],
+  probe: ["screen", "find"], list_windows: ["screen", "list"], "desktop.screenshot": ["screen", "camera"], launch_app: ["screen", "play"],
+  move_window: ["screen", "swap"], close_window: ["screen", "x"], type_text: ["screen", "type"], "desktop.click": ["screen", "click"],
+  // installed apps by name, and the system's own commands
+  list_apps: ["box", "list"], about_app: ["box", "find"], running_apps: ["box", "eye"], open_app: ["box", "play"],
+  type_in_app: ["box", "type"], click_in_app: ["box", "click"], close_app: ["box", "x"], stop_app: ["box", "stop"],
+  os_command: ["terminal", "star"], os_commands: ["terminal", "code"],
+  // what the AI hears and says (core/mesh-code.ts, core/writing-neurons.ts), and Kimi as a part of the network
+  say: ["speaker"], hear: ["ear"], rules: ["book", "check"], result: ["reply", "check"], file: ["doc", "save"], "kimi.hear": ["ear", "star"],
+  // the commands inside a document (core/command-loop.ts), each with a neuron in the mesh (plugins/command-neurons.ts)
+  "command-neurons.up": ["arrowup"], "command-neurons.down": ["arrowdown"], "command-neurons.left": ["arrowleft"], "command-neurons.right": ["arrowright"],
+  "command-neurons.top": ["totop"], "command-neurons.bottom": ["tobottom"], "command-neurons.find": ["magnifier"],
+  "command-neurons.write": ["pencil", "plus"], "command-neurons.write_above": ["pencil", "up"], "command-neurons.type": ["pencil", "type"],
+  "command-neurons.replace": ["swap"], "command-neurons.delete": ["pencil", "x"], "command-neurons.say": ["speaker", "prompt"], "command-neurons.done": ["target", "check"],
   // the web and looking things up
   web_search: ["globe", "find"], web_fetch: ["link"], research: ["book", "find"],
   // the browser: one window, and a badge for what is done in it

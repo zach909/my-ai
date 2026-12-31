@@ -308,7 +308,7 @@ export const PERSON_ONLY: Record<string, string> = {
   '/api/continuous/': 'it feeds the running network', '/api/doorways': 'it feeds the running network', '/api/doorways/': 'it feeds the running network', '/api/live/': 'it feeds the running network',
   '/api/preneed': 'the network uses it', '/api/ports': 'it feeds the running network', '/api/ports/': 'it feeds the running network',
   '/api/zip-loop/': 'it runs the network itself', '/api/prompt-memory': 'it runs the network itself', '/api/prompt-memory/': 'it runs the network itself',
-  '/api/neurons': 'the pages draw with it', '/api/tool-neurons': 'the pages draw with it', '/api/thorns': 'the network uses it',
+  '/api/neurons': 'the pages draw with it', '/api/tool-neurons': 'the pages draw with it', '/api/writing-neurons': 'the neurons page draws with it', '/api/thorns': 'the network uses it',
   '/api/thinking': 'the page shows the AI thinking', '/api/thinking/': 'the page shows the AI thinking', '/api/ai-activity': 'the page shows the AI thinking', '/api/hive-agents': 'the page draws with it',
   '/api/time-limit': 'the time limit on a reply is the person\'s', '/api/task-skills/settings': 'it lets the AI learn without being asked',
   '/api/open-model/prepare': 'it downloads the model', '/api/task-training': 'it trains for a long time', '/api/yes-no/': 'the network answers it', '/api/nets/:id/view': 'the net maker page draws with it', '/api/nets/:id/step': 'nets.improve does it', '/api/nets/:id/freeze': 'the net maker page works with it',
