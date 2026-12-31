@@ -89,6 +89,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { broadcastImprovement } from './peer-sync.mjs'
 import { TARGETS, availableTargets, unavailableTargets } from './self-improve-targets.mjs'
+import { recordRsiTry } from './rsi-history.mjs'
 import { withSandboxWorktree, runnerPassesSmoke, publishFilesToBranch } from './git-worktree-utils.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -266,6 +267,11 @@ export function pushScoreboardToTargetBranch(board) {
 // pushScoreboardToBeta(); kept so nothing importing that name breaks.
 export const pushScoreboardToBeta = pushScoreboardToTargetBranch
 
+/** A finished try as one line of rsi-history.jsonl. An exam that crashed gave no score, so none is written. */
+function rsiTry(name, attempt) {
+  return { at: attempt.at, kind: 'experiment', name, kept: attempt.rewarded, ...(attempt.examScore !== undefined && !attempt.examFailureReason ? { exam: attempt.examScore } : {}) }
+}
+
 /** One full cycle: pick a target, mutate its best-known hyperparameters,
  *  train the candidate in a sandbox, and reward (push to TARGET_BRANCH)
  *  or punish (discard) based on whether it's a real improvement.
@@ -343,10 +349,12 @@ export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Mat
   if (!result.ok) {
     log(`sandbox run failed, discarding (punished): ${result.error}`)
     attempt.error = result.error
+    attempt.rewarded = false
     entry.history = [...entry.history.slice(-19), attempt]
     board.targets[key] = entry
     stage('judge', { rewarded: false, reason: 'sandbox failure', error: result.error })
     saveScoreboard(board, scoreboardPath)
+    recordRsiTry(scoreboardPath, rsiTry(key, attempt))
     stage('scoreboard', { path: scoreboardPath, target: key, recorded: attempt })
     return { target: key, rewarded: false, reason: 'sandbox failure', ...attempt }
   }
@@ -369,6 +377,7 @@ export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Mat
   if (!attempt.examPassed && result.examResult.error) attempt.examFailureReason = result.examResult.error
   const improved = decideReward(score, entry.bestScore)
   const rewarded = improved && result.gate.ok && attempt.examPassed
+  attempt.rewarded = rewarded
 
   if (!rewarded) {
     const reason = !attempt.examPassed
@@ -381,6 +390,7 @@ export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Mat
     entry.history = [...entry.history.slice(-19), attempt]
     board.targets[key] = entry
     saveScoreboard(board, scoreboardPath)
+    recordRsiTry(scoreboardPath, rsiTry(key, attempt))
     stage('scoreboard', { path: scoreboardPath, target: key, recorded: attempt })
     return { target: key, rewarded: false, reason, ...attempt }
   }
@@ -392,6 +402,7 @@ export async function runOneCycle({ scoreboardPath = SCOREBOARD_PATH, rand = Mat
   entry.history = [...entry.history.slice(-19), attempt]
   board.targets[key] = entry
   saveScoreboard(board, scoreboardPath)
+  recordRsiTry(scoreboardPath, rsiTry(key, attempt))
   stage('scoreboard', { path: scoreboardPath, target: key, recorded: attempt, newBest: true })
 
   const pushResult = doPush ? pushScoreboardToTargetBranch(board) : { ok: false, skipped: true }

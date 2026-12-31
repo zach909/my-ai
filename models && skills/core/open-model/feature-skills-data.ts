@@ -445,8 +445,34 @@ export const FEATURE_EXAMPLES: FeatureExample[] = [
   ]).map((e) => ({ text: e.text, skills: [] })),
 ];
 
+/**
+ * The 13 runtime and file commands (interface/workbench/runtime-tools.ts): a skill, and so a neuron on Kimi's state, for
+ * each one. They join the list above only with NEUROCLAW_RUNTIME_COMMANDS=on, so what is taught without it is unchanged.
+ */
+const RUNTIME_COMMAND_EXAMPLES: FeatureExample[] = [
+  ...one("run-load-executable", ["load the program /usr/bin/ls into memory", "read this executable into RAM and tell me what it is", "what kind of binary is ./build/app", "load the compiled file so we can look at its machine code", "is this program 64 bit or 32 bit", "put the executable in memory but don't run it", "where does this ELF file start", "which processor was this program built for"]),
+  ...one("run-initialize-engine", ["start the JavaScript engine", "initialize the engine", "boot up JavaScriptCore", "is the runtime engine running", "stop the engine and give the memory back", "get the engine and the event loop going", "restart the bun engine", "start up the runtime"]),
+  ...one("run-parse-and-transpile", ["transpile src/app.ts to javascript", "turn this typescript into bytecode", "does this file parse without errors", "convert the tsx file to plain js", "parse this code and show me the syntax errors", "compile main.ts to bytecode but don't run it", "what does this typescript look like as javascript", "check the syntax of index.js"]),
+  ...one("run-manage-memory", ["how much memory is the engine using", "allocate 50 megabytes of memory", "free memory block 3", "collect the garbage", "which blocks of RAM are held right now", "free up the memory you took", "track the memory while this runs", "allocate a block of ram and then free it"]),
+  ...one("run-handle-system-calls", ["what operating system is this and how long has it been up", "print done on the terminal", "can this computer connect to example.com on port 443", "how busy is the processor", "write a line to my terminal when you finish", "check that the network reaches github.com", "how many processor threads do I have", "make a system call to see the load"]),
+  ...one("run-resolve-modules", ["what does src/index.ts import", "find where the module typescript is installed", "which imports are missing in this script", "resolve all the modules of main.js", "show me every package this file uses and its version", "where does import lodash lead", "follow the imports of server.ts", "is node:fs built in or a package"]),
+  ...one("run-open-binary-stream", ["open firmware.bin as raw bytes", "open the binary file photo.jpg in the hex editor", "show me the bytes of this file", "open this program in the hex viewer", "I want to look inside data.dat, it isn't text", "open the raw file, don't choke on weird characters", "load disk.img in the byte editor", "open save.dat in hex"]),
+  ...one("run-render-viewport", ["show the part of the file we are looking at", "draw the view again", "show me 30 rows of the open file", "what is on screen in the hex editor now", "refresh the byte view", "show the viewport with more rows", "let me see the current window of the file", "display the visible part again"]),
+  ...one("run-move-cursor", ["go to offset 0x400", "jump to line 120 in the open file", "move the cursor to byte 5000", "seek to the end of the file", "go to memory address 0x401000", "move 16 bytes forward", "put the cursor at the start", "jump back 32 bytes"]),
+  ...one("run-scroll-page", ["scroll down a page", "page up in the hex view", "scroll three rows down", "move the view to the right", "next page", "scroll back up", "scroll left four columns", "go two pages down in the file"]),
+  ...one("run-search-pattern", ["find the bytes 7f 45 4c 46 in the file", "search backward for the text version", "where does the string password appear in this binary", "find the next match", "look for ff d8 ff in the open file", "search the binary for hello", "find that byte pattern before the cursor", "scan forward for 00 00 01"]),
+  ...one("run-toggle-view-mode", ["switch to binary view", "show it as text instead of hex", "change the view to hex", "show me the zeros and ones", "toggle the view mode", "go back to raw text", "view this in hexadecimal", "switch between hex and text"]),
+  ...one("run-overwrite-and-save", ["overwrite the bytes here with 90 90 and save", "change this byte to ff", "replace the text at the cursor with HELLO and save the file", "patch the binary at this offset", "write 00 00 at the cursor and save", "edit the byte and write it back to disk", "put 7f here and save", "overwrite these four bytes"]),
+];
+export const RUNTIME_FEATURES: FeatureDef[] = [...new Set(RUNTIME_COMMAND_EXAMPLES.flatMap((e) => e.skills))]
+  .map((name) => { const tool = name.slice("run-".length).replace(/-/g, "_"); return { name, tools: [tool], about: `the runtime command ${tool}` }; });
+
+const runtimeOn = (env: NodeJS.ProcessEnv): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_RUNTIME_COMMANDS ?? "").trim());
+export const featureDefs = (env: NodeJS.ProcessEnv = process.env): FeatureDef[] => (runtimeOn(env) ? [...FEATURES, ...RUNTIME_FEATURES] : FEATURES);
+export const featureExamples = (env: NodeJS.ProcessEnv = process.env): FeatureExample[] => (runtimeOn(env) ? [...FEATURE_EXAMPLES, ...RUNTIME_COMMAND_EXAMPLES] : FEATURE_EXAMPLES);
+
 /** Held out: every fourth request of each group (feature, pair, or none). */
-export function splitExamples(all: FeatureExample[] = FEATURE_EXAMPLES): { train: FeatureExample[]; heldOut: FeatureExample[] } {
+export function splitExamples(all: FeatureExample[] = featureExamples()): { train: FeatureExample[]; heldOut: FeatureExample[] } {
   const seen = new Map<string, number>();
   const train: FeatureExample[] = [], heldOut: FeatureExample[] = [];
   for (const e of all) {

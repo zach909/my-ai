@@ -12,8 +12,11 @@ chain of plugins, run in order.
 |---|---|---|
 | 0 | `runner.multi-desktop` | at start: the AI's own workspace and virtual mouse and keyboard |
 | 10 | `runner.listen` | the message goes into the never-stopping loop's queue |
+| 14 | `runner.database` | the popup database may answer: popup messages and a low Neurons dial only ([POPUP.md](POPUP.md)) |
+| 15 | `runner.picked-tools` | the tools the person picked with + in the message box run and answer; with the agent tools on, the model is told to use them ([CHAT_CONTEXT.md](CHAT_CONTEXT.md)) |
 | 16 | `runner.search-database` | Neurons under 50: the wiki, your notes and earlier replies, by search; may answer ([SEARCH_DATABASE.md](SEARCH_DATABASE.md)) |
 | 20 | `runner.thorns` | THORNS reads the intent from the request |
+| 25 | `runner.file-jobs` | without Kimi and with `NEUROCLAW_COMMAND_LOOPS=on`: "In list.txt: delete the milk line" is done by the own network (`COMMAND_LOOPS.md`) |
 | 30 | `runner.tool-plugins` | an active tool plugin may answer (`[Plugin] ...`) |
 | 35 | `runner.ai-steps` | a plugin the AI made for messages like this one may answer ([AI_PLUGINS.md](AI_PLUGINS.md)) |
 | 40 | `runner.auto-route` | auto routing: effort, where to answer, how much network; may answer |
@@ -31,7 +34,7 @@ chain of plugins, run in order.
 | 20 | `brain.embed` | the prompt's last byte as the input vector |
 | 30 | `brain.think` | one UnifiedBrain pass (net skills, mesh, hyperdimensional, quantum) |
 | 40 | `brain.rlm-pick` | RLM picks an action |
-| 45 | `brain.split` | several agents asked for, or the Split switch on: the open model answers as agents that each do a part (docs/SPLIT_CHAT.md) |
+| 45 | `brain.split` | several agents asked for, or the Split switch on: the open model answers as agents that each do a part (docs/SPLIT_CHAT.md); or a team mode was picked (docs/TEAM_MODES.md) |
 | 50 | `brain.open-model` | the open model writes the reply when loaded; may answer |
 | 60 | `brain.zip-loop` | else OneBrain's Zip Loop writes it (required) |
 | after 100 | `brain.zip-watch` | open model answered: the Zip Loop still sees prompt and tool calls |
@@ -42,6 +45,7 @@ chain of plugins, run in order.
 | after 150 | `brain.memory` | every 5th reply becomes a memory extension in OneBrain |
 | after 160 | `brain.grounding` | the related memory used, under the reply |
 | after 170 | `brain.predict` | the open model guesses the person's next message in the background ([BUN_LOOP.md](BUN_LOOP.md)) |
+| after 175 | `brain.draw-out` | with `NEUROCLAW_DRAW_OUT=on`, the open model writes out the old part of a long chat, and that goes in instead of it ([DRAW_OUT.md](DRAW_OUT.md)) |
 
 A runner's brain chain lives in the runner's hub, so `runner.hub.list("loop")` is the whole AI.
 

@@ -47,14 +47,16 @@ The **agent** can break a goal into folders and tasks, and file unsorted tasks i
 
 It **starts as one AI**, the Original. It reads the project and decides whether it needs help (HELP or ALONE; an unreadable answer falls back to "help if there are more than 3 tasks"). Either way it adds variants of itself, because nobody can check their own work, so there are always at least 3. If it asks for help it adds an agent per folder, and sub-AIs (helpers) for folders with a lot to do. Variants start from a copy of what their parent had learned and then diverge, so they are different AIs that descend from the Original.
 
-From then on **every decision is a vote and every agent has exactly one**. Votes are counted, never weighed, and a motion needs a strict majority of everyone allowed to vote (a reply that is not clearly YES counts as no; whoever a removal is about does not vote on it):
+**Who has power.** The Original starts with the whole vote, 100. Every agent it adds gets a slice of 10, and the Original tells everyone how much vote they have. So in a team of 3 the Original decides (80, 10, 10), and in a full team of 8 it cannot decide alone (30 and seven times 10).
 
-- **Clone.** An agent with at least 2 accepted hand-ins and 70%+ accepted is copied, when there is more work than hands. The copy shares its parent's standing, so the total stays fixed.
+From then on **every change to the team is a vote**, and a vote counts for as much as the agent holds. A motion needs more than half of the vote of everyone allowed to vote (a reply that is not clearly YES counts as no; whoever a removal is about does not vote on it, not even the Original). When an agent leaves, its vote goes back to the Original:
+
+- **Clone.** An agent with at least 2 accepted hand-ins and 70%+ accepted is copied, when there is more work than hands. The copy shares its parent's standing and gets its slice out of its parent's vote (at most half), so the totals stay fixed.
 - **Add.** A fresh variant of the Original joins when there is far more work than hands.
 - **Delete.** An agent whose work keeps being rejected is removed and what it learned is **discarded**.
 - **Retire.** When there is less work left than agents, one steps down. That is not a punishment: what it learned is **kept**.
 
-**Everyone reviews everyone.** Two other agents check every hand-in. Accept needs strictly more accepts than rejects; a tie rejects; a reply that is not clearly ACCEPT or REJECT counts for neither, and if nobody is clear the task waits for a person. The hive only checks **AI** work: a person's hand-in is checked by a person, so a vote of AIs never pays a human.
+**Everyone reviews everyone.** Two other agents check every hand-in. Accept needs strictly more accepts than rejects; a tie rejects; a reply that is not clearly ACCEPT or REJECT counts for neither, and if nobody is clear the task waits for a person. The hive only checks **AI** work: a person's hand-in is checked by a person, so a vote of AIs never pays a human. Here every checker counts once, whatever its vote: one strong agent cannot pass work that another one found wrong.
 
 **Value** is separate from votes: a zero-sum budget (the Hive Mind's trust) that moves with accepted and rejected work. It does not buy a vote; it weights how much each agent's learning counts in the merge.
 

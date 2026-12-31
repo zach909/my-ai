@@ -24,7 +24,7 @@ export const portsRoutes: ServerPlugin = {
     },
     // ── Port skills: install one, get six more ports (core/port-skill.ts, core/port-lanes.ts) ──
     // Every lane is its own Zip Loop on its own place in the zip (`ports/<name>/`), and all of them work at once.
-    // Bytes are base64 on the wire; nothing here makes tokens out of anything.
+    // Bytes are base64 on the wire and in the Bun commands the lane hears and says; nothing here makes tokens out of anything.
     {
       match: (pathname, method) => pathname === '/api/ports/install' && method === 'POST',
       handle: async ({ server, req, res }) => {

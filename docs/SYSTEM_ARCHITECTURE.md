@@ -1,5 +1,8 @@
 # Neuroclaw System Architecture
 
+> Older document, kept for its detail. The owner's design next to what the code does today is in `ARCHITECTURE.md`; where the
+> two differ, that one is right.
+
 ## Overview
 
 Neuroclaw is a complete AI agent running locally on macOS, Windows, and Linux. It is powered by OneBrain, the neural mesh engine underneath it — quantization, machine learning, and all-to-all neuron computation happen there. The agent itself is composed of skills, each produced by the Extension Builder and registered as a routable MoE expert, and together these layers let Neuroclaw learn new capabilities and maintain user alignment without external APIs.

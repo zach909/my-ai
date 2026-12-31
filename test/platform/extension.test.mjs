@@ -54,12 +54,12 @@ test('every file the manifest and pages reference exists and is packaged; icons 
     assert.doesNotMatch(html, /<script[^>]*>[^<]+<\/script>/, `${page} has an inline script, which MV3 forbids`);
     assert.doesNotMatch(html, /(?:src|href|action)="https?:\/\//, `${page} does not load anything from the internet`);
   }
-  const { renderIconPng } = await import(dist('interface/platform/icon.js'));
+  const { renderBrowserIconPng } = await import(dist('interface/platform/browser-icon.js'));
   for (const [size, file] of Object.entries(manifest.icons)) {
     const buf = readFileSync(path.join(EXT, file));
     assert.equal(buf.subarray(1, 4).toString(), 'PNG');
     assert.deepEqual([buf.readUInt32BE(16), buf.readUInt32BE(20)], [Number(size), Number(size)]);
-    assert.ok(buf.equals(renderIconPng(Number(size))), `${file} is stale: run node scripts/release/make-icons.mjs`);
+    assert.ok(buf.equals(renderBrowserIconPng(Number(size))), `${file} is stale: run node scripts/release/make-icons.mjs`);
   }
   assert.equal(spawnSync(process.execPath, [path.join(ROOT, 'scripts/release/make-icons.mjs'), '--check']).status, 0);
 });

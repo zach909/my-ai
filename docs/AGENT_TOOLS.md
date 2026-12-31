@@ -37,11 +37,12 @@ Until the model is ready, or with the switch off, everything answers exactly as 
 | `remember`, `recall` | memory | The workbench's per-project memory |
 | `agent` | agent | A sub-agent (explore, plan, general, build) with a fresh context |
 | `use_plugin` | plugin | Any switched-on NeuroClaw plugin (desktop, email, notifications, ...) |
+| `app_actions`, `app_do` | app-look, app | What a person can do on the app's own pages (below) |
 | `mcp__<server>__<tool>` | `mcp:<server>:<tool>` | Tools from tool servers added with `neuroclaw wb mcp add` |
 
-**A file that is not there.** Ask for a text file by name and, if it does not exist, a blank one is made for you to fill
-in (`read_file` here; "read", "open" and "send" in the file plugin). Only files you named are made, never a path the model
-guessed, and the usual permission to write applies. Once you fill it in, self-learning (`NEUROCLAW_SELF_LEARN=on`) keeps
+**A file that is not there.** Ask for a file by name and, if it does not exist, a blank one of that kind is made for you to
+fill in: text and code, pictures (png, jpg, gif, bmp, svg), pdf, Word, Excel, PowerPoint and LibreOffice files, wav, zip (`read_file` here; "read", "open" and "send" in the file plugin). Only files you named are made, never a path the model
+guessed, and the usual permission to write applies. Once you fill in a text one, self-learning (`NEUROCLAW_SELF_LEARN=on`) keeps
 what you asked and what the file says as a training example. `NEUROCLAW_BLANK_FILES=0` switches it off
 (`interface/workbench/blank-files.ts`).
 
@@ -62,11 +63,31 @@ is told so. Complete access, or switching asking off for a tool in Settings, let
 
 Plugins keep their own gate: a risky plugin called through `use_plugin` is held in Settings > Safety as before.
 
+## Everything a person can do (`app_actions`, `app_do`)
+
+The AI can use NeuroClaw's own buttons: chats, notes, profile, projects, schedules, workspaces, the wiki, the Store, the
+private library, skills, nets, the lab, the reality map, settings and more. `app_actions` finds an action by area or
+words; `app_do` does it through the same route the button uses, as the person it is answering, so it can never do more
+than they could.
+
+`NEUROCLAW_USER_TOOLS`: unset or `look` offers only what looks, `on` offers the changes too, `off` neither. Each change
+asks first (permission `app`); the approval names the action and what it was given, and a rule can allow one, like
+`app(chats.rename*)`. A slow action (learning a task, installing) is started and left to finish.
+
+What stays with the person: approvals and Settings > Safety, the stop switch and autonomy level, what the AI may reach,
+plugin switches, logins and accounts, passwords, the chat lock code and hidden chats, lending the computer, updates, the
+Terminal page, and switching on something the AI made. The dials and panels kept only in the open page (Neurons, Persistence, the time
+limit, the text in the message box) are not reachable either, because the app itself never sees them until you send.
+
+The list is `interface/workbench/user-actions.ts`. A new `/api` route has to be put in it: as an action, as covered by
+another tool, or as the person's own with the reason. `test/platform/user-tools.test.mjs` fails until it is.
+
 ## Settings
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `NEUROCLAW_AGENT_TOOLS` | off | `1` turns the harness on |
+| `NEUROCLAW_USER_TOOLS` | look | `on` lets the AI also change things in the app (it asks first), `off` takes both tools away |
 | `NEUROCLAW_AGENT_MAX_STEPS` | 12 | Rounds of tool calls before it must answer |
 | `NEUROCLAW_AGENT_RESULT_CHARS` | 6000 | Most characters of one tool result the model sees |
 | `NEUROCLAW_AGENT_APPROVAL_WAIT_MS` | 300000 | How long a held call waits for an answer |
@@ -286,6 +307,32 @@ workspace, up to 50 MB; asks for the fetch and the write), `calc` (exact arithme
 fractions stay exact, no eval), `now` (date and time in any time zone), `think` (a scratchpad), `wait` (up to 300 s),
 `ask_user` (the job ends with one question and its choices; the reply is the next message, or the terminal asks at once),
 `tool_search`. Plan mode gets none of the editing ones.
+
+## Code tools (`interface/workbench/code-tools.ts`, `code-lookup.ts`)
+
+What a coding agent has besides reading, editing and searching files. Off by default: `NEUROCLAW_CODE_TOOLS=on` (with the
+harness on), or `NEUROCLAW_HARNESS_MAX=on` with everything else.
+
+| Tool | Asks | Does |
+|---|---|---|
+| `find_code` | no | `outline` (what a file defines), `show` (one whole function or class, by name), `find`, `references`, `map` (the files the rest uses most) |
+| `replace_code` | yes | Puts new code in place of one function, class or type, by its name; or adds code before or after it |
+| `rename_code` | once | Renames a function, class, type or constant in every file that uses it, all or none; `preview` only shows |
+| `check_code` | only for the type check | Mistakes in JavaScript, TypeScript, Python and JSON without running the code; the project's own `tsc` when it has one |
+| `run_tests` | yes, with the command | Works out how the project runs its tests, runs them (all, one file or one name) and says which failed |
+
+- They read JavaScript, TypeScript, Python, Kotlin, Java, Go, Rust, C, C++ and shell by how each language writes a definition,
+  with strings and comments left out. There is no compiler in them, so they do not know types.
+- A rename in JavaScript and TypeScript follows imports: a file that does not import the thing is left alone. In the other
+  languages it goes by the name. It lists every place it left (comments, strings, properties, places after a dot). A method is
+  only renamed with `members: true`, because a name after a dot does not say whose it is.
+- New code with a bracket that is not closed, or that does not define the name, is refused before anybody is asked. If a file
+  changed while the question was waiting, nothing is written. Undo takes all of it back.
+- A deny rule on one file stops a whole rename. `bash(npm test*)` in the allow list lets the tests run without asking.
+- `run_tests` never calls silence a pass: when the command does not say how many tests ran, neither does it.
+
+Tests: `test/platform/code-tools.test.mjs`.
+
 **The harness and the loop steps.** The harness learns its own settings the same way: extra guidance lines
 (`harness:guide`, the model adds a line from failed tasks), a note on each tool that has failed (`harness:note:<tool>`),
 how much of a tool result the model reads (`harness:result_chars`), and whether the feature skills pick the tools

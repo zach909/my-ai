@@ -102,7 +102,7 @@ describe('when the frozen state is gone', () => {
     expect(onBun.primed).toBe(false)
 
     // The replay runs through the Zip Loop's doorway, so it is there with NEUROCLAW_ZIP_LOOP=on.
-    process.env.NEUROCLAW_ZIP_LOOP = 'on'
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on'
     let result
     try { result = await sys.continueThread('old', history(LONG)) }
     finally { if (old === undefined) delete process.env.NEUROCLAW_ZIP_LOOP; else process.env.NEUROCLAW_ZIP_LOOP = old }

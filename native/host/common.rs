@@ -18,16 +18,18 @@ pub const ORIGIN: &str = "nc://app";
 pub struct WindowOptions {
     pub title: String,
     pub page: String,
-    pub width: i32,
-    pub height: i32,
+    /// The size this window was made for; the main window has none and takes its size from the screen (screen_fit.rs).
+    pub size: Option<(i32, i32)>,
     pub keep_above: bool,
     pub fullscreen: bool,
     pub undecorated: bool,
     /// Start hidden: only the top bar icon shows until the launcher sends SHOW (the "Start at login" entry).
     pub hidden: bool,
+    /// Draw a line around the edge of the screen while this window is open (the popup; screen_line.rs).
+    pub screen_line: bool,
 }
 
-/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated --hidden`; anything odd falls back to the
+/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated --hidden --screen-line`; anything odd falls back to the
 /// main window's defaults. A page has to be a path of this app (it starts with one `/`), so it can never point the
 /// window somewhere else.
 pub fn window_options(args: &[String]) -> WindowOptions {
@@ -35,22 +37,21 @@ pub fn window_options(args: &[String]) -> WindowOptions {
     let page = value("--page")
         .filter(|p| p.starts_with('/') && !p.starts_with("//") && p.chars().all(|c| c.is_ascii_graphic()))
         .unwrap_or_else(|| "/".to_string());
-    let (width, height) = value("--size")
+    let size = value("--size")
         .and_then(|s| {
             let (w, h) = s.split_once('x')?;
             Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?))
         })
-        .filter(|&(w, h)| (120..=10000).contains(&w) && (80..=10000).contains(&h))
-        .unwrap_or((1100, 800));
+        .filter(|&(w, h)| (120..=10000).contains(&w) && (80..=10000).contains(&h));
     WindowOptions {
         title: value("--title").unwrap_or_else(|| "NeuroClaw".to_string()),
         page,
-        width,
-        height,
+        size,
         keep_above: args.iter().any(|a| a == "--keep-above"),
         fullscreen: args.iter().any(|a| a == "--fullscreen"),
         undecorated: args.iter().any(|a| a == "--undecorated"),
         hidden: args.iter().any(|a| a == "--hidden"),
+        screen_line: args.iter().any(|a| a == "--screen-line"),
     }
 }
 
@@ -258,15 +259,16 @@ mod tests {
     #[test]
     fn window_options_default_to_the_main_window() {
         let o = opts(&[]);
-        assert_eq!((o.title.as_str(), o.page.as_str(), o.width, o.height), ("NeuroClaw", "/", 1100, 800));
-        assert!(!o.keep_above && !o.fullscreen && !o.undecorated && !o.hidden);
+        assert_eq!((o.title.as_str(), o.page.as_str(), o.size), ("NeuroClaw", "/", None));
+        assert!(!o.keep_above && !o.fullscreen && !o.undecorated && !o.hidden && !o.screen_line);
         assert!(opts(&["--hidden"]).hidden, "the sign-in entry starts the window hidden");
     }
 
     #[test]
     fn window_options_open_the_popup_page() {
-        let o = opts(&["--title", "NeuroClaw Popup", "--page", "/pill", "--size", "340x210", "--keep-above"]);
-        assert_eq!((o.title.as_str(), o.page.as_str(), o.width, o.height, o.keep_above), ("NeuroClaw Popup", "/pill", 340, 210, true));
+        let o = opts(&["--title", "NeuroClaw Popup", "--page", "/pill", "--size", "340x210", "--keep-above", "--screen-line"]);
+        assert!(o.screen_line);
+        assert_eq!((o.title.as_str(), o.page.as_str(), o.size, o.keep_above), ("NeuroClaw Popup", "/pill", Some((340, 210)), true));
     }
 
     #[test]
@@ -274,7 +276,7 @@ mod tests {
         for bad in ["//evil.example/", "https://evil.example/", "pill", "/a b", ""] {
             assert_eq!(opts(&["--page", bad]).page, "/", "{bad}");
         }
-        assert_eq!((opts(&["--size", "5x5"]).width, opts(&["--size", "wide"]).height), (1100, 800));
+        assert_eq!((opts(&["--size", "5x5"]).size, opts(&["--size", "wide"]).size), (None, None));
     }
 
     #[test]

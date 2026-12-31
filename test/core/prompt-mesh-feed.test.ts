@@ -11,7 +11,7 @@
  * does drive the bit neurons, and that doing so cannot block or unbound the
  * caller.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { PromptMeshFeed, type BitDoorway } from '../../models && skills/core/zip-io';
 import { packZip } from '../../models && skills/core/zip-halt';
 import { HyperDimensionalEngine, ZipLoopInterface } from '../../models && skills/core/onebrain';
@@ -30,8 +30,18 @@ function recorder() {
 /** Run to completion with no real waiting. */
 const immediate = () => Promise.resolve();
 
-describe('a prompt goes into the mesh as a file', () => {
-  it('sends the packed archive, byte for byte', async () => {
+describe('a prompt goes into the mesh', () => {
+  afterEach(() => { delete process.env.NEUROCLAW_ZIP_LOOP; });
+
+  it('as Bun command code, the text\'s own bytes', async () => {
+    const r = recorder();
+    const report = await new PromptMeshFeed(() => r.door, immediate).feedNow('hello `mesh`\n\nand more');
+    expect(Buffer.from(r.bytes).toString('utf8')).toBe('hear(`hello `mesh``)\nhear(`and more`)');
+    expect(report.bytes).toBe(r.bytes.length);
+  });
+
+  it('on the Zip Loop runtime it sends the packed archive, byte for byte', async () => {
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
     const r = recorder();
     const feed = new PromptMeshFeed(() => r.door, immediate);
     const report = await feed.feedNow('hello mesh');
@@ -58,7 +68,8 @@ describe('a prompt goes into the mesh as a file', () => {
     expect(r.events()).toBe(1);
   });
 
-  it('names the file, so the network is told what it is hearing', async () => {
+  it('names the file, so the network is told what it is hearing (Zip Loop runtime)', async () => {
+    process.env.NEUROCLAW_ONLY_BUN_LOOP = 'off'; process.env.NEUROCLAW_ZIP_LOOP = 'on';
     const r = recorder();
     const feed = new PromptMeshFeed(() => r.door, immediate);
     await feed.feedNow('x', 'user-said.txt');
@@ -111,8 +122,7 @@ describe('a prompt goes into the mesh as a file', () => {
     await first;
     // The first ran, and the survivor of the other three ran. Not all four.
     expect(feed.fed()).toBe(2);
-    const fourth = packZip({ files: { 'prompt.txt': 'fourth' } });
-    expect(Buffer.from(r.bytes).subarray(-fourth.length)).toEqual(Buffer.from(fourth));
+    expect(Buffer.from(r.bytes).toString('utf8')).toBe('hear(`first`)hear(`fourth`)');
   });
 
   it('drives the real bit neurons of a real engine', async () => {

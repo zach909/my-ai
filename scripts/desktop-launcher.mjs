@@ -35,7 +35,7 @@
  * window program, or Windows, which has none yet), use the terminal interface instead of a browser or an error.
  *        Window shape (the native window only): --page </path> (open on another of the app's pages, e.g. /pill for
  *        the Ctrl+Alt+Space popup; it runs as its own instance next to the main window), --size <W>x<H>,
- *        --keep-above, --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>,
+ *        --keep-above, --screen-line (a line around the edge of the screen while the window is open), --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>,
  *        --hidden (Linux: start with the window hidden and only the top bar icon showing; what the "Start at login"
  *        sign-in entry runs, scripts/tray/autostart.mjs. Opening NeuroClaw again shows the hidden window.)
  * Node built-ins only.
@@ -188,7 +188,7 @@ export function windowShape(args) {
   if (okPage !== '/') hostArgs.push('--page', okPage);
   const size = value('--size');
   if (size && /^\d+x\d+$/.test(size)) hostArgs.push('--size', size);
-  for (const f of ['--keep-above', '--fullscreen', '--undecorated', '--hidden']) if (args.includes(f)) hostArgs.push(f);
+  for (const f of ['--keep-above', '--fullscreen', '--undecorated', '--hidden', '--screen-line']) if (args.includes(f)) hostArgs.push(f);
   // A window on another page (the popup) is its own instance: it must not count as "NeuroClaw is already open".
   const instance = okPage === '/' ? 'launcher' : `launcher-${okPage.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page'}`;
   return { hostArgs, instance, hidden: args.includes('--hidden') };
@@ -237,7 +237,18 @@ function ownRequests(T, send) {
   };
 }
 
-/** Where the menu bar icon keeps its settings ("keep running here when the window closes", "start at login"). */
+/**
+ * The Ctrl+Alt+Space popup's window flags, the same from the shortcut (scripts/popup.mjs) and the menu bar icon. While
+ * it is open a line goes around the edge of the screen (native/host/screen_line.rs). The icon's menu turns the line
+ * off (popupLine: false in tray.json), and so does NEUROCLAW_POPUP_LINE=0.
+ */
+export function popupArgs(dataDir, env = process.env) {
+  const args = ['--page', '/pill', '--title', 'NeuroClaw Popup', '--size', '360x300', '--keep-above'];
+  if (env.NEUROCLAW_POPUP_LINE !== '0' && traySettings(dataDir).read().popupLine !== false) args.push('--screen-line');
+  return args;
+}
+
+/** Where the menu bar icon keeps its settings ("keep running here when the window closes", "start at login", the popup's line). */
 function traySettings(dataDir) {
   const file = path.join(dataDir, 'tray.json');
   return {
@@ -263,11 +274,21 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
   const autostart = await import(pathToFileURL(path.join(HERE, 'tray', 'autostart.mjs')).href).catch(() => null);
   const appHome = process.env.NEUROCLAW_APP_HOME ? path.resolve(process.env.NEUROCLAW_APP_HOME) : null;
   const syncLogin = (on) => autostart?.syncAutostart({ on, node: process.execPath, launcher: fileURLToPath(import.meta.url), appHome, workDir: appHome, log })?.on ?? false;
+  // The icon on the desktop (scripts/desktop-icon.mjs). undefined: this computer has no desktop folder, so no switch either.
+  const desktop = await import(pathToFileURL(path.join(HERE, 'desktop-icon.mjs')).href).catch(() => null);
+  const syncDesktop = (force = false) => {
+    const kept = settings.read();
+    const r = desktop?.syncDesktopIcon({ setting: kept.desktopIcon, force, log });
+    if (!r?.file) return undefined;
+    if (r.setting !== kept.desktopIcon) settings.write({ ...kept, desktopIcon: r.setting });
+    return r.on;
+  };
+  let desktopIcon = syncDesktop();
   const openPopup = () => {
     if (popup && popup.exitCode === null) { try { popup.kill(); } catch { /* gone */ } popup = null; return; }
     const exe = windowHostPath();
     if (!exe) return;
-    popup = spawn(exe, windowShape(['--page', '/pill', '--title', 'NeuroClaw Popup', '--size', '340x210', '--keep-above']).hostArgs, { stdio: ['pipe', 'pipe', 'ignore'] });
+    popup = spawn(exe, windowShape(popupArgs(dataDir)).hostArgs, { stdio: ['pipe', 'pipe', 'ignore'] });
     popup.on('error', () => { popup = null; });
     popup.stdin.on('error', () => { /* closed */ });
     const out = (line) => { if (popup && !popup.stdin.destroyed) popup.stdin.write(`${line}\n`); };
@@ -283,10 +304,18 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
       else if (action === 'popup') openPopup();
       else if (action === 'keep') { keepRunning = !keepRunning; settings.write({ ...settings.read(), keepRunning }); toWindow(`CLOSE_TO_TRAY ${keepRunning ? 1 : 0}`); refresh(); }
       else if (action === 'login') { const want = !startAtLogin; settings.write({ ...settings.read(), startAtLogin: want }); startAtLogin = syncLogin(want); refresh(); }
+      else if (action === 'desktop') {
+        settings.write({ ...settings.read(), desktopIcon: !desktopIcon });
+        desktopIcon = syncDesktop(true);
+        if (desktopIcon) mod.showDesktopIconOnGnome({ log });
+        refresh();
+      }
+      else if (action === 'line') { settings.write({ ...settings.read(), popupLine: settings.read().popupLine === false }); refresh(); }
       else if (action === 'quit') { try { popup?.kill(); } catch { /* gone */ } stopAll(); }
     },
   }).catch((e) => { log(`menu bar icon: could not start (${e.message})`); return null; });
   if (!tray) return none;
+  if (desktopIcon && tray.backend !== 'gnome-extension') mod.showDesktopIconOnGnome({ log });
   let startAtLogin = syncLogin(settings.read().startAtLogin !== false);
   if (keepRunning) toWindow(`CLOSE_TO_TRAY 1`);
   let busy = false;
@@ -296,7 +325,7 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
     try {
       const ready = isReady();
       const [status, autonomy] = ready && !failed ? await Promise.all([own.ask('/api/status'), own.ask('/api/autonomy')]) : [null, null];
-      tray.update({ ...mod.describeStatus({ status, autonomy, starting: !ready, failed }), keepRunning, startAtLogin, hidden });
+      tray.update({ ...mod.describeStatus({ status, autonomy, starting: !ready, failed }), keepRunning, startAtLogin, desktopIcon, popupLine: settings.read().popupLine !== false, hidden });
     } finally { busy = false; }
   }
   refresh();
@@ -317,9 +346,35 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
     failed(reason) { failed = reason || 'The engine stopped.'; refresh(); },
     hidden(v) { hidden = v; refresh(); },
     show() { hidden = false; toWindow('SHOW'); refresh(); },
+    /** Opens the popup, or leaves it if it is up (the voice skill heard a wake phrase). */
+    popup() { if (!popup || popup.exitCode !== null || popup.signalCode) openPopup(); },
     ok: true,
     close() { clearInterval(timer); clearInterval(early); clearInterval(watch); try { popup?.kill(); } catch { /* gone */ } tray.close(); },
   };
+}
+
+/**
+ * What the engine asked the launcher to show (interface/popup-window.ts writes launcher-ask.json): one of the app's
+ * pages, or the popup. Read once, then deleted; an old note is ignored.
+ */
+export function takeAsk(dataDir, now = Date.now()) {
+  const file = path.join(dataDir, 'launcher-ask.json');
+  let a = null;
+  try { a = JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
+  rmSync(file, { force: true });
+  if (!a || !(Math.abs(now - a.at) < 60_000)) return null;
+  if (a.popup === true) return { popup: true };
+  return typeof a.page === 'string' && /^\/(?!\/)[\x21-\x7e]{0,200}$/.test(a.page) ? { page: a.page } : null;
+}
+
+/** NeuroClaw's name and icon in the dock and the app menu, for a copy no package installed (scripts/desktop-entry.mjs). */
+async function nameInDock(home) {
+  try {
+    const { syncDesktopEntry } = await import(pathToFileURL(path.join(HERE, 'desktop-entry.mjs')).href);
+    const { renderIconPng } = await import(pathToFileURL(path.join(home, 'dist', 'interface', 'platform', 'icon.js')).href);
+    const appHome = process.env.NEUROCLAW_APP_HOME ? path.resolve(process.env.NEUROCLAW_APP_HOME) : null;
+    syncDesktopEntry({ node: process.execPath, launcher: fileURLToPath(import.meta.url), appHome, renderIcon: renderIconPng, log });
+  } catch (e) { log(`app menu entry: not available (${e.message})`); }
 }
 
 /** The app window: the engine on a pipe, the window as a native program, this process in between. */
@@ -350,6 +405,8 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     if (!exe && TERMINAL_FALLBACK) { log('No window program for this system: using the terminal interface instead (no browser).'); return 'terminal'; }
     if (!exe && process.platform === 'win32') { log('No native window for Windows yet: opening the app in Edge or Chrome\'s app window over the loopback server.'); return 'legacy'; }
     if (!exe) return fatalWindow('This copy of NeuroClaw has no window program for this system, so it cannot open its window.', logFile);
+    // Before the window opens, so the dock knows its name and icon from the first moment.
+    if (process.platform === 'linux') await nameInDock(home);
     host = spawn(exe, shape.hostArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: false });
     host.on('error', (e) => { if (!TERMINAL_FALLBACK) fatalWindow(`The window could not be started: ${e.message}`, logFile); });
     hostIn = host.stdin; hostOut = host.stdout;
@@ -360,6 +417,8 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   // being waited on (no web view: it is gone in milliseconds) would otherwise be missed, and the launcher would hang.
   const windowClosed = host ? new Promise((r) => { host.on('exit', (code) => r(code)); host.on('error', () => r(-1)); }) : new Promise((r) => { hostOut.on('end', () => r(0)); hostOut.on('close', () => r(0)); });
   const toWindow = (line) => { if (!hostIn.destroyed) hostIn.write(`${line}\n`); };
+  // A page asked for from the popup while no window was open yet: go there once this one is up.
+  const goAsked = () => { const a = shape.instance === 'launcher' ? takeAsk(dataDir) : null; if (a?.page) toWindow(`GO ${b64(a.page)}`); };
 
   // An engine of our own, or the web server AI OS mode already keeps.
   let engine = null; let serveAttached = null; let stopping = false; let engineReady = false;
@@ -379,7 +438,7 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
     try { host?.kill(); } catch { /* gone */ }
     return;
   }
-  if ((await probe(port)) === 'neuroclaw') { log(`using the NeuroClaw already running on port ${port}`); serveAttached = attachBackend(port, T); engineReady = true; toWindow('READY'); }
+  if ((await probe(port)) === 'neuroclaw') { log(`using the NeuroClaw already running on port ${port}`); serveAttached = attachBackend(port, T); engineReady = true; toWindow('READY'); goAsked(); }
   else {
     try { if (existsSync(logFile) && statSync(logFile).size > 5 * 1024 * 1024) rmSync(logFile); } catch { /* keep appending */ }
     const out = openSync(logFile, 'a');
@@ -393,13 +452,23 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
       if (/^FAILED /.test(line)) tray.failed(Buffer.from(line.slice(7), 'base64').toString('utf8'));
       if (own.take(line)) return; // an answer to the launcher's own status question, or one for the popup
       if (TO_WINDOW.test(line)) toWindow(line);
+      if (line === 'READY') goAsked();
     });
-    engine.on('exit', (code) => { if (!stopping) { tray.failed(`The engine stopped (exit code ${code}).`); toWindow(`FAILED ${b64(`The engine stopped (exit code ${code}). Details are in ${logFile}`)}`); } });
+    engine.on('exit', (code) => {
+      // Just updated and the engine never came up: 75 tells scripts/self-update.mjs to put the version before back.
+      if (!stopping && !engineReady && process.env.NEUROCLAW_JUST_UPDATED) { stopping = true; log(`the new version's engine stopped while starting (exit code ${code})`); tray.close(); try { host?.kill(); } catch { /* gone */ } process.exit(75); }
+      if (!stopping) { tray.failed(`The engine stopped (exit code ${code}).`); toWindow(`FAILED ${b64(`The engine stopped (exit code ${code}). Details are in ${logFile}`)}`); } });
     log(`engine started (pid ${engine.pid}), no network port`);
   }
-  writeFileSync(pidFile, JSON.stringify({ launcherPid: process.pid, enginePid: engine?.pid ?? null, at: new Date().toISOString(), ...(tray.show ? { show: 'SIGUSR2' } : {}) }));
+  writeFileSync(pidFile, JSON.stringify({ launcherPid: process.pid, enginePid: engine?.pid ?? null, at: new Date().toISOString(), ...(tray.show ? { show: 'SIGUSR2', popup: true } : {}) }));
   // Opening NeuroClaw again (the app menu, Ctrl+Alt+N) while this one is hidden in the top bar shows this window.
-  if (tray.show) process.on('SIGUSR2', () => tray.show());
+  // With a note from the engine it shows that page, or the popup alone (interface/popup-window.ts).
+  if (tray.show) process.on('SIGUSR2', () => {
+    const a = takeAsk(dataDir);
+    if (a?.popup) { tray.popup(); return; }
+    tray.show();
+    if (a?.page) toWindow(`GO ${b64(a.page)}`);
+  });
 
   eachLine(hostOut, (line) => {
     if (line === 'HIDDEN') { tray.hidden(true); return; }
@@ -465,8 +534,17 @@ async function main() {
   const logFile = path.join(dataDir, 'logs', 'server.log');
   // Running straight from the source tree (`npm run app`: NEUROCLAW_APP_HOME is the repo itself) there is nothing to
   // copy, and copying a folder onto itself would only delete and recreate dist/.
-  if (path.resolve(home) === path.resolve(payload)) log(`running from the source tree in ${home}`);
-  else {
+  if (path.resolve(home) === path.resolve(payload)) {
+    log(`running from the source tree in ${home}`);
+    // Its own updates (scripts/self-update.mjs): switch to a new version that was prepared earlier, then keep looking
+    // for the next one while the window is open. Only for the main window, and never the reason a start fails.
+    if (!noWindow && !args.includes('--embedded') && windowShape(args).instance === 'launcher') {
+      const updates = await import(pathToFileURL(path.join(HERE, 'self-update.mjs')).href).catch(() => null);
+      const switched = await updates?.applyReady({ root: home, dataDir, port, log }).catch((e) => { log(`update: ${e.message}`); return false; });
+      if (switched) { process.exitCode = await updates.handOver({ root: home, dataDir, script: fileURLToPath(import.meta.url), args, log }); return; }
+      try { updates?.keepChecking({ root: home, dataDir }); } catch (e) { log(`update: ${e.message}`); }
+    }
+  } else {
     let sync;
     try { sync = syncAppHome({ payloadDir: payload, homeDir: home }); }
     catch (e) { return fatal(`Could not prepare the app's folder (${home}): ${e.message}`, logFile, noWindow); }

@@ -13,6 +13,9 @@
  * saved, or says why it cannot. Nothing is fetched from anywhere but this
  * server (the update check is made by the server, not by this page).
  */
+import { netSkillIcon } from '../net-skill-icon.js';
+import { rsiIconSvg } from '../rsi-icon.js';
+
 export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -64,6 +67,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
   .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
   .grid a { display: block; padding: 14px 18px; border-radius: 24px; background: rgba(244,244,244,.06); border: 1px solid rgba(235,235,235,.14); text-decoration: none; color: inherit; min-height: 44px; }
   .grid a b { display: block; color: #d8d8d8; }
+  .grid a b svg { vertical-align: -4px; margin-right: 8px; }
   .grid a span { font-size: 13px; color: rgba(240,240,240,.62); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
@@ -177,19 +181,44 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     var store = h('select', { class: 'nc-input', id: 'store', 'aria-label': 'Where the AI is downloaded to' },
       h('option', { value: 'auto', text: 'Automatic' }), h('option', { value: 'ssd', text: 'SSD only' }), h('option', { value: 'ram', text: 'RAM only, nothing on the SSD' }));
     store.value = st.model.store;
+    var brain = h('select', { class: 'nc-input', id: 'brain', 'aria-label': 'Who answers' },
+      h('option', { value: 'own', text: 'Your own network, no tokens' }), h('option', { value: 'kimi', text: 'Kimi' }));
+    brain.value = st.model.brain;
+    brain.addEventListener('change', async function () { var prev = st.model.brain; try { await save({ model: { brain: brain.value } }); } catch (e) { brain.value = prev; say(e.message, 'err'); } });
     store.addEventListener('change', async function () { var prev = st.model.store; try { await save({ model: { store: store.value } }); } catch (e) { store.value = prev; say(e.message, 'err'); } });
+    // One place for what of this computer the AI may use (models && skills/core/hardware-flags.ts).
+    var hw = await api('/api/hardware').catch(function () { return null; });
+    var hwNames = { auto: 'Automatic', off: 'Off' };
+    function hwRow(name, label, help, options, unit) {
+      var sel = h('select', { class: 'nc-input', id: 'hw-' + name, 'aria-label': label }, options.map(function (v) { return h('option', { value: v, text: hwNames[v] || v + unit }); }));
+      sel.value = st.hardware[name];
+      sel.addEventListener('change', async function () { var prev = st.hardware[name], one = {}; one[name] = sel.value; try { await save({ hardware: one }); } catch (e) { sel.value = prev; say(e.message, 'err'); } });
+      if (hw && hw.from[name] === 'NEUROCLAW_HARDWARE') help += ' Right now the --hardware flag or NEUROCLAW_HARDWARE decides this, not the choice here.';
+      return setting(label, help, sel, 'hw-' + name);
+    }
+    var hwFound = !hw ? '' : 'This computer: ' + hw.cpu.model + ', ' + hw.cpu.threads + ' CPU threads. ' + (hw.gpus.length ? 'GPU: ' + hw.gpus.map(function (g) { return g.name; }).join(', ') + '.' : 'No GPU found.') + (hw.npus.length ? ' NPU found.' : ' No NPU found.') + (hw.tpus.length ? ' TPU found.' : ' No TPU found.');
     panel.replaceChildren(
       h('h2', { text: 'General' }),
       h('p', { class: 'nc-dim', text: 'These apply to every device that uses this server.' }),
       h('h3', { text: 'Appearance' }),
       setting('Ring and glow background', 'Turn off for a plain dark background. Saves battery on phones.', toggle('ambient', st.appearance.ambient, function (v) { return save({ appearance: { ambient: v } }); }, 'Ring and glow background'), 'ambient'),
+      setting('3D look', 'Messages, buttons and panels stand out in 3D and turn a little with the mouse. Turn off for the flat look.', toggle('depth', st.appearance.depth, function (v) { return save({ appearance: { depth: v } }); }, '3D look'), 'depth'),
       setting('Reduce motion', 'Follow my device uses your system setting. Reduce motion keeps the ring nearly still.', rm, 'reduceMotion'),
       h('h3', { text: 'Chat' }),
       setting('Remember chats', 'Keeps your chats in the chat list. Off: every new chat starts incognito, kept only in memory and gone when the page closes.', toggle('keepLocalHistory', st.chat.keepLocalHistory, function (v) {
         return save({ chat: { keepLocalHistory: v } }).then(function () { try { localStorage.setItem('nc_keep_hist', v ? '1' : '0'); if (!v) localStorage.removeItem('nc_hist'); } catch (e) { /* storage blocked */ } });
       }, 'Remember chats'), 'keepLocalHistory'),
+      setting('Name chats by themselves', 'The AI gives each chat a short name once it has been quiet for a minute. A name you type is never replaced. Locked, hidden and several-people chats are left alone. Works while Kimi answers (below).', toggle('autoName', st.chat.autoName, function (v) { return save({ chat: { autoName: v } }); }, 'Name chats by themselves'), 'autoName'),
+      setting('Merge chats by themselves', 'Chats about the same thing become one once both have been quiet for an hour. The originals are kept, so you can take a merged chat apart again. Chats you named, pinned, locked or hid, and chats with several people, are never merged by themselves. Works while Kimi answers (below).', toggle('autoMerge', st.chat.autoMerge, function (v) { return save({ chat: { autoMerge: v } }); }, 'Merge chats by themselves'), 'autoMerge'),
       h('h3', { text: 'AI model' }),
-      setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store')
+      setting('Who answers', 'Your own network reads raw bytes, with no tokens, but it has not learned to hold a conversation yet. Kimi can, and uses its own word table; it is downloaded the first time. Takes effect the next time the app starts.', brain, 'brain'),
+      setting('Where the AI is downloaded to', 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts, and it must fit in free memory. Automatic uses the SSD, and RAM when the SSD is full. Takes effect the next time the app starts.', store, 'store'),
+      h('h3', { text: 'Hardware' }),
+      h('p', { class: 'nc-dim', id: 'hw-found', text: hwFound + ' Changes here take effect the next time the app starts.' }),
+      hwRow('cpu', 'CPU threads', 'How many CPU threads the AI uses. Automatic: all of them, at most 8. Fewer leaves more for your other programs.', ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], ''),
+      hwRow('gpu', 'GPU', 'The AI has no GPU, NPU or TPU code yet, so it runs on the CPU either way. Off makes the Python quantizer ignore an NVIDIA card too.', ['auto', 'off'], ''),
+      hwRow('ram', 'Memory for loaded parts', 'Keeps parts of the AI in memory so they are not read from the SSD again. This is on top of what the AI itself needs.', ['auto', 'off', '1024', '2048', '4096', '8192'], ' MB'),
+      hwRow('native', 'Fast CPU code', 'The code made for this kind of CPU. Off uses slower general code with the same answers.', ['auto', 'off'], '')
     );
   }
 
@@ -258,16 +287,25 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     var addr = h('input', { class: 'nc-input', id: 'manifestUrl', type: 'url', inputmode: 'url', 'aria-label': 'Update address', placeholder: 'https://...' });
     addr.value = st.updates.manifestUrl;
     var saveAddr = h('button', { class: 'nc-btn', type: 'button', id: 'save-address', text: 'Save address', onclick: async function () { try { await save({ updates: { manifestUrl: addr.value } }); addr.value = st.updates.manifestUrl; } catch (e) { say(e.message, 'err'); } } });
-    panel.replaceChildren(
+    // A copy run from its source updates itself (scripts/self-update.mjs); an installed package does not.
+    var self = info.build.packaged || !/^(linux|macos|windows)$/.test(info.server.id) ? null : await api('/api/updates/self').catch(function () { return null; });
+    var selfPart = self ? [
+      h('p', { id: 'self-update' }, h('span', { class: 'badge ' + ({ current: 'ok', updated: 'ok', ready: 'warn', problem: 'bad' }[self.state] || ''), text: { current: 'Up to date', updated: 'Updated', ready: 'Ready', problem: 'Not updated', unavailable: 'Off here' }[self.state] || 'Not checked' }), ' ', self.message),
+      self.checkedAt ? h('p', { class: 'help nc-dim', text: 'Checked ' + new Date(self.checkedAt).toLocaleString() }) : '',
+      setting('Update by itself', 'Gets a new version ready while NeuroClaw is open and starts it the next time you open NeuroClaw. If it does not start, the version before comes back.', toggle('automatic', st.updates.automatic, function (v) { return save({ updates: { automatic: v } }); }, 'Update by itself'), 'automatic'),
+      h('h3', { text: 'Installer releases' })
+    ] : [];
+    panel.replaceChildren.apply(panel, [
       h('h2', { text: 'Updates' }),
       h('p', null, 'This is version ', h('b', { text: info.version }), info.build.packaged ? ' (' + info.build.channel + ' build, commit ' + String(info.build.commit).slice(0, 8) + ').' : ' from source' + (info.build.commit ? ', commit ' + info.build.commit.slice(0, 8) : '') + '.'),
+    ].concat(selfPart, [
       h('p', { class: 'nc-dim', text: 'How updates reach you on ' + info.server.label + ': ' + ({ 'manual-download': 'you download and run the new installer yourself', 'chrome-web-store': 'Chrome updates the extension for you', 'play-store': 'through Google Play', 'app-store': 'through the App Store', 'package-manager': 'through your package manager' }[info.server.updateMechanism]) + '.' }),
       h('div', { class: 'actions' }, checkBtn), result,
       h('h3', { text: 'Options' }),
       setting('Update channel', 'Stable only offers finished releases.', channel, 'channel'),
       setting('Check when Settings opens', 'Contacts the update address below. Off by default.', toggle('checkAutomatically', st.updates.checkAutomatically, function (v) { return save({ updates: { checkAutomatically: v } }); }, 'Check when Settings opens'), 'checkAutomatically'),
       h('div', { class: 'row' }, h('div', { class: 'txt' }, h('label', { class: 'label', for: 'manifestUrl', text: 'Update address' }), h('p', { class: 'help', text: 'Where the release manifest is published. https only (or a local address). Empty turns checks off.' }), addr), saveAddr)
-    );
+    ]));
     render({ state: 'unconfigured', message: 'Press "Check for updates" to look for a newer version.' });
     if (st.updates.checkAutomatically) check();
   }
@@ -309,6 +347,8 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     d.switches.forEach(function (sw) {
       kids.push(setting(sw.label, sw.description + (sw.on && !sw.effective ? ' (overridden by the master switch)' : ''), toggle('sw-' + sw.name, sw.on, async function (v) { var r = await api('/api/access/switch', { method: 'POST', body: { name: sw.name, on: v } }); showPersistence(r.persistence); say(r.persistence && r.persistence.ok === false ? 'Changed for now, but not saved.' : 'Saved.', r.persistence && r.persistence.ok === false ? 'err' : 'ok'); refresh(); }, sw.label), 'sw-' + sw.name));
     });
+    var appSettings = await api('/api/app-settings');
+    kids.push(h('h3', { text: 'Plugins' }), setting('Apps plugin', 'Say "open Calculator" in chat and the AI opens it, then types, clicks and closes in the apps it opened. Your own windows stay off limits, and it asks before each step. Also allow app.launch below to open apps, keyboard.control to type, mouse.control to click and window.manage to close. Takes effect the next time the app starts.', toggle('appsPlugin', appSettings.settings.plugins.apps, async function (v) { var r = await api('/api/app-settings', { method: 'POST', body: { plugins: { apps: v } } }); showPersistence(r.persistence); say('Saved. Restart the app to use it.', 'ok'); }, 'Apps plugin'), 'appsPlugin'));
     kids.push(h('h3', { text: 'What each capability may do' }));
     d.capabilities.forEach(function (c) {
       var sel = h('select', { class: 'nc-input', id: 'cap-' + c.capability, 'aria-label': c.capability + ' level' }, h('option', { value: '', text: 'Off' }));
@@ -450,15 +490,20 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
   function modules() {
     var links = [
       ['/accounts', 'Accounts', 'Admin and user accounts; each person keeps their own data.'],
-      ['/net-skills', 'Net skills', 'Every AI in NeuroClaw, each with its own switch.'],
+      ['/net-skills', 'Net skills', 'Every AI in NeuroClaw, each with its own switch.', '${netSkillIcon(20)}'],
       ['/commons', 'Commons', 'Points, leaderboard, projects and the hive.'],
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
+      ['/reality', 'Reality', 'A map of every galaxy down to every particle, that you can run.'],
+      ['/database', 'Databases', 'Tables of your own data, kept on this computer. The AI can use them too.'],
+      ['/terminal', 'Terminal', 'A terminal on this computer, for you. Off until you turn it on.'],
+      ['/code', 'Code', 'Write code, keep it and run it. The AI can use it too.'],
+      ['/binary', 'Binary editor', 'Any file on this computer as bytes. Read-only until you press Edit.'],
       ['/builder', 'Extension Builder', 'Build, train and deploy extensions.'],
-      ['/app/self-improvement', 'Self-improvement', 'What the background agents have learned.']
+      ['/app/self-improvement', 'Self-improvement', 'How good the AI is and how much better it is getting at improving itself.', '${rsiIconSvg(60, 22)}']
     ];
     panel.replaceChildren(h('h2', { text: 'More' }), h('p', { class: 'nc-dim', text: 'Other pages of the app.' }),
-      h('div', { class: 'grid' }, links.map(function (l) { return h('a', { href: l[0] }, h('b', { text: l[1] }), h('span', { text: l[2] })); })));
+      h('div', { class: 'grid' }, links.map(function (l) { var a = h('a', { href: l[0] }, h('b', { text: l[1] }), h('span', { text: l[2] })); if (l[3]) a.firstChild.insertAdjacentHTML('afterbegin', l[3]); return a; })));
   }
 
   /* ---------- AI OS mode ---------- */

@@ -8,8 +8,8 @@ export const doorwaysRoutes: ServerPlugin = {
   order: 128,
   routes: [
     // ── Doorways besides the Zip Loop ───────────────────────────────────
-    // Extensions declare them (their "io" block). Data goes in and out as raw
-    // bytes, base64 on the wire; nothing here makes tokens out of anything.
+    // Extensions declare them (their "io" block). The bytes go in as a hear() and
+    // come out of say() commands, base64 (core/doorways.ts); nothing here makes tokens out of anything.
     {
       match: (pathname, method) => pathname === '/api/doorways' && method === 'GET',
       handle: async ({ server, res }) => {

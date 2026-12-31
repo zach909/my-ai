@@ -18,7 +18,7 @@ const proc: any = new EventEmitter();
 Object.assign(proc, {
   env: { NEUROCLAW_PHONE: '1', HOME: '/phone/home', NEUROCLAW_AUTO_UPDATE: '0', NEUROCLAW_WEB_HOST: '127.0.0.1', ...(g.NEUROCLAW_ENV || {}) },
   argv: ['phone'], argv0: 'phone', execArgv: [], execPath: '/phone/engine',
-  platform: 'android', arch: 'arm64', pid: 1, ppid: 0, title: 'neuroclaw', version: 'v22.0.0',
+  platform: g.NEUROCLAW_PLATFORM || 'android', arch: 'arm64', pid: 1, ppid: 0, title: 'neuroclaw', version: 'v22.0.0',
   versions: { node: '22.0.0', v8: 'webview' }, release: { name: 'node' }, exitCode: undefined,
   cwd: () => '/phone/home', chdir: () => {}, umask: () => 0o22, getuid: () => 0, getgid: () => 0, geteuid: () => 0,
   uptime: () => (Date.now() - startedAt) / 1000,

@@ -1,20 +1,29 @@
 /** The chat page: the app's home at `/`, and the look every other page follows (AGENTS.md, VISUAL STYLE). */
+import { TEAM_MODE_CLIENT_JS, TEAM_MODE_CSS, TEAM_MODE_HTML, TEAM_MODE_NOTE_HTML } from './team-mode-picker.js';
 import { CHAT_KIT_CLIENT_JS, CHAT_KIT_CSS } from './chat-kit.js';
 import { CHAT_LIST_BANNER_HTML, CHAT_LIST_CLIENT_JS, CHAT_LIST_CSS, CHAT_LIST_HEADER_HTML, CHAT_LIST_HTML } from './chat-list.js';
+import { LIVE_SCREEN_BUTTON_JS, LIVE_SCREEN_CLIENT_JS, LIVE_STREAM_CLIENT_JS, SHARE_CLIENT_JS, SHARE_CSS } from './screen-page.js';
 import { CODE_PANEL_CLIENT_JS, CODE_PANEL_CSS, CODE_PANEL_HEADER_HTML, CODE_PANEL_HTML } from './code-panel.js';
+import { HIVE_BAR_CLIENT_JS, HIVE_BAR_CSS, HIVE_BAR_HTML } from './hive-tools-bar.js';
+import { CODE_BLOCKS_CLIENT_JS } from './code-page.js';
 import { HARNESS_BAR_HTML, HARNESS_CLIENT_JS, HARNESS_CSS, HARNESS_DIALS_HTML, HARNESS_HEADER_HTML } from './harness-ui.js';
+import { netSkillIcon } from './net-skill-icon.js';
 import { ORB_CLIENT_JS, ORB_CSS } from './voice-orb.js';
+import { SPEAK_CLIENT_JS } from './voices.js';
 import { PACE_CLIENT_JS } from '../models && skills/core/open-model/pace.js';
+import { PEOPLE_CLIENT_JS, PEOPLE_CSS, PEOPLE_HEADER_HTML, PEOPLE_HTML } from './people-chat.js';
 import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js';
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
+import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
+import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
 
 export const HTML_TEMPLATE = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Neuroclaw Terminal</title>
 <style>
   :root {
@@ -262,7 +271,7 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
 
   #input-area {
     border-top: 1px solid var(--border);
-    padding: 16px 24px;
+    padding: 16px 24px calc(16px + env(safe-area-inset-bottom, 0px));
     background: rgba(20, 23, 28, 0.4);
     backdrop-filter: blur(30px);
     display: flex;
@@ -340,32 +349,12 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
     transform: translateY(0) scale(0.95);
   }
 
-  /* Compact: one button hides the dials and routing boxes so the input bar is a single slim row. */
-  #compact-btn {
-    background: rgba(242, 242, 242, 0.07);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 10px 16px;
-    min-height: 44px;
-    font-family: inherit;
-    font-size: 13px;
-    cursor: pointer;
-    flex: 0 0 auto;
-    backdrop-filter: blur(12px);
-    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-  #compact-btn:hover { background: rgba(185,185,185, 0.28); transform: translateY(-2px) scale(1.03); }
-  #compact-btn:active { transform: translateY(0) scale(0.95); }
-  #input-area.compact #neurons-wrap, #input-area.compact #questions-wrap, #input-area.compact #persistence-wrap, #input-area.compact #route-wrap { display: none; }
   #neurons-wrap, #questions-wrap, #persistence-wrap, #limit-wrap { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 12px; }
   #time-limit, .nc-limit-edit { width: 6.5em; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; }
   #time-limit.bad { border-color: #c0392b; }
-  #input-area.compact #limit-wrap { display: none; }
   @media (max-width: 600px) { #time-limit { min-height: 44px; font-size: 16px; } }
   #neurons, #questions, #persistence { width: 96px; accent-color: #b6b6b6; }
   #neurons-out, #questions-out, #persistence-out { min-width: 2.2em; opacity: 0.8; }
-  @media (max-width: 600px) { #neurons-wrap, #questions-wrap, #persistence-wrap { display: none; } }
   /* Auto routing: Auto picks effort, where to answer and how much of the network runs; Instant answers fast; Optimize tidies the prompt. */
   #route-wrap { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; font-size: 12px; }
   .split-agents summary { cursor: pointer; padding: 3px 0; overflow-wrap: anywhere; }
@@ -376,10 +365,10 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
   .zip-view .zip-save { margin-top: 8px; padding: 6px 14px; font: inherit; color: #d8d8d8; background: rgba(185,185,185,.16); border: 1px solid rgba(185,185,185,.5); border-radius: 999px; cursor: pointer; }
   .zip-view .zip-save:hover { background: rgba(185,185,185,.28); }
   @media (max-width: 600px) { .zip-view .zip-save { min-height: 44px; } }
+${TEAM_MODE_CSS}
   .route-opt { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
   .route-opt input { accent-color: #b6b6b6; margin: 0; }
   .route-opt input:disabled + span { opacity: 0.4; }
-  @media (max-width: 600px) { #input-area { flex-wrap: wrap; } #route-wrap { order: 9; flex: 1 0 100%; justify-content: center; } }
   #send-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -411,6 +400,9 @@ export const HTML_TEMPLATE = `<!DOCTYPE html>
   #send-btn, #clear-btn, #search-btn, #settings-link, #ncc-toggle { min-height: 44px; }
 
   .message { overflow-wrap: anywhere; }
+
+  /* An iPhone's rounded corners, camera and home bar (0 everywhere else): the page reaches the edges, its contents do not. */
+  body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 
   /* Phones and narrow windows: nothing wider than the screen, the input stays above the keyboard and the home bar. */
   @media (max-width: 520px) {
@@ -510,10 +502,28 @@ ${ORB_CSS}
 ${PROMPT_BUTTON_CSS}
 ${SOURCE_CSS}
 ${UPLOAD_CSS}
+${CONTEXT_CSS}
+${PLUS_CSS}
 ${CHAT_KIT_CSS}
 ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
+${HIVE_BAR_CSS}
 ${CODE_PANEL_CSS}
+${PEOPLE_CSS}
+${SHARE_CSS}
+  /* A short window or screen (a phone on its side, an old small phone): the bars become one line each, swiped sideways,
+     so most of the height is left for the chat. */
+  @media (max-height: 600px) {
+    #header { padding: 6px 16px; border-radius: 0 0 26px 26px; }
+    #header > div, #nc-ideas, #nc-hive:has(> #nc-hive-list:empty) { flex-wrap: nowrap !important; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+    #header > div { min-width: 0; padding: 2px 0; gap: 8px !important; }
+    #header > div > *, #nc-ideas > *, #nc-hive:has(> #nc-hive-list:empty) > :not(#nc-hive-list) { flex: 0 0 auto; }
+    #nc-ideas, #nc-hive { padding: 4px 16px 0; }
+    #nc-ideas-list:not(:empty) { display: flex; gap: 8px; }
+    #chat-container { padding-top: 12px; padding-bottom: 12px; }
+    #input-area { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  }
+  @media (max-height: 600px) and (min-width: 521px) { #header { flex-wrap: nowrap !important; gap: 16px; } #header h1 { white-space: nowrap; } }
 </style>
 </head>
 <body>
@@ -523,6 +533,7 @@ ${CODE_PANEL_HTML}
   <h1><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
     ${CHAT_LIST_HEADER_HTML}
+    ${PEOPLE_HEADER_HTML}
     ${CODE_PANEL_HEADER_HTML}
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
     <button id="search-btn" aria-label="Search the chat" aria-controls="nc-search" aria-expanded="false">Search</button>
@@ -540,11 +551,12 @@ ${CODE_PANEL_HTML}
 ${CHAT_LIST_BANNER_HTML}
 <div id="chat-container" role="log" aria-live="polite" aria-atomic="false"></div>
 ${HARNESS_BAR_HTML}
+${HIVE_BAR_HTML}
+${PEOPLE_HTML}
 <div id="nc-replying" hidden></div>
+${TEAM_MODE_NOTE_HTML}
 <div id="input-area">
-  <label for="input" class="sr-only">Message</label>
-  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
-  <button type="button" id="compact-btn" aria-controls="neurons-wrap questions-wrap persistence-wrap limit-wrap route-wrap" aria-expanded="true">Hide options</button>
+  ${plusHtml(`
   <label id="neurons-wrap" for="neurons" title="Neurons: how confident it acts. Low asks more questions. High assumes. Very high does it both ways. Under 50 it first searches the wiki, your notes and earlier replies, and answers at once when it finds it. Otherwise it does not change how fast it answers: that is the time box beside it.">
     <span class="nc-dim">Neurons</span>
     <input type="range" id="neurons" min="0" max="100" step="5" value="50" aria-label="Neurons, how confident the AI acts, 0 to 100" aria-valuetext="50, balanced">
@@ -560,27 +572,38 @@ ${HARNESS_BAR_HTML}
     <input type="range" id="persistence" min="0" max="100" step="5" value="50" aria-label="Persistence, how long the AI keeps at a task, 0 to 100" aria-valuetext="50, steady">
     <output id="persistence-out" for="persistence">50</output>
   </label>
-  <label id="limit-wrap" for="time-limit" title="Answer within: the time shown is how long it is guessed to take. Type your own (30s, 2m, 1h) and it must answer in that time: it runs as much of itself as fits and stops at the limit. Empty = no limit. You can also change it while it answers by clicking its timer.">
+  <label id="limit-wrap" for="time-limit" title="Answer within: the time shown is how long it is guessed to take. Type your own (30s, 2m, 1h) and it must answer in that time: it runs as much of itself as fits, and everything it runs for the answer (tools, commands, research) stops at the limit. Empty = no limit. You can also change it while it answers by clicking its timer.">
     <span class="nc-dim">Answer in</span>
     <input type="text" id="time-limit" size="6" autocomplete="off" spellcheck="false" placeholder="no limit" aria-label="Time limit for the answer, for example 30s or 2m. Empty for no limit.">
   </label>
   ${HARNESS_DIALS_HTML}
+  `, `
   <span id="route-wrap" role="group" aria-label="How the AI picks effort and processor">
     <label class="route-opt" for="route-auto" title="Auto: for each message it picks how hard to try, whether to answer on this device or a bigger computer, and how much of its network to run."><input type="checkbox" id="route-auto" checked><span>Auto</span></label>
     <label class="route-opt" for="route-instant" title="Instant: answer fast. Lowest effort, the lightest engine, and only the most relevant part of the network."><input type="checkbox" id="route-instant"><span>Instant</span></label>
     <label class="route-opt" for="route-optimize" title="Optimize prompt: tidy the message before it is sent (filler and repeats out, nothing added). Not used with Instant."><input type="checkbox" id="route-optimize"><span>Optimize prompt</span></label>
     <label class="route-opt" for="route-split" title="Split: when a message asks for several things, the AI may give each to its own agent and put the answers together. Slower. Asking for it in words (send two agents to ...) works without this switch. Not used with Instant."><input type="checkbox" id="route-split"><span>Split</span></label>
+    ${TEAM_MODE_HTML}
   </span>
+  `)}
+  <label for="input" class="sr-only">Message</label>
+  <textarea id="input" rows="1" placeholder="Type a message..." enterkeyhint="send" autofocus></textarea>
   <button id="send-btn">Send</button>
 </div>
 <script>${VISUAL_CLIENT_JS}</script>
 <script>${ORB_CLIENT_JS}</script>
+<script>${SPEAK_CLIENT_JS}</script>
 <script>${PROMPT_BUTTON_CLIENT_JS}</script>
 <script>${SOURCE_CLIENT_JS}</script>
 <script>${UPLOAD_CLIENT_JS}</script>
+<script>${LIVE_SCREEN_CLIENT_JS}${SHARE_CLIENT_JS}${LIVE_STREAM_CLIENT_JS}${LIVE_SCREEN_BUTTON_JS}</script>
+<script>${CONTEXT_CLIENT_JS}</script>
+<script>${PLUS_CLIENT_JS}</script>
 <script>${CHAT_KIT_CLIENT_JS}</script>
+<script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
+<script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
   const input = document.getElementById('input');
@@ -671,6 +694,7 @@ ${PACE_CLIENT_JS}
     routeAutoEl.disabled = routeInstantEl.checked;
     routeOptimizeEl.disabled = routeInstantEl.checked;
     routeSplitEl.disabled = routeInstantEl.checked;
+    if (window.ncTeamMode) ncTeamMode.draw();
     // With Auto on the AI picks how often to ask, so the slider is not used.
     questionsEl.disabled = routeAutoEl.checked;
     document.getElementById('questions-wrap').style.opacity = routeAutoEl.checked ? '0.4' : '';
@@ -689,6 +713,7 @@ ${PACE_CLIENT_JS}
   loadRoute(routeOptimizeEl, 'nc-route-optimize', false);
   loadRoute(routeSplitEl, 'nc-route-split', false);
   showRoute();
+${TEAM_MODE_CLIENT_JS}
   const clearBtn = document.getElementById('clear-btn');
   const statusDot = document.getElementById('status-dot');
   const statusText = document.getElementById('status-text');
@@ -729,7 +754,7 @@ ${PACE_CLIENT_JS}
     const wrap = document.createElement('div');
     wrap.className = 'split-agents';
     const h = document.createElement('h4');
-    h.textContent = 'Split between ' + s.parts.length + ' agents';
+    h.textContent = s.mode ? s.mode.name + ': the AI wrote ' + s.mode.replies + (s.mode.replies === 1 ? ' reply' : ' replies') + ' for this' : 'Split between ' + s.parts.length + ' agents';
     wrap.appendChild(h);
     s.parts.forEach((p) => {
       const item = document.createElement('details');
@@ -768,7 +793,7 @@ ${PACE_CLIENT_JS}
    * prediction and the response. Asked for when the panel opens, so the guess (made after the reply) is in it; when the
    * server no longer has the turn, the ones kept with the reply are shown.
    */
-  const FOLDER_NAMES = [['prompting-skills/', 'Prompting skills'], ['net-skills/', 'Net skills awake'], ['neurons/', 'Neurons'], ['effort/', 'Persistence'], ['questions/', 'Questions'], ['memory/', 'Memory'], ['plugins/last/', 'Plugins last time'], ['plugins/in/', 'Plugins in'], ['plugins/out/', 'Plugins out'], ['plugins/error/', 'Plugins failed'], ['prompt/', 'Prompt'], ['prediction/', 'Prediction of your next message'], ['response/', 'Response']];
+  const FOLDER_NAMES = [['prompting-skills/', 'Prompting skills'], ['net-skills/', 'Net skills awake', '${netSkillIcon(16)}'], ['neurons/', 'Neurons'], ['effort/', 'Persistence'], ['questions/', 'Questions'], ['memory/', 'Memory'], ['plugins/last/', 'Plugins last time'], ['plugins/in/', 'Plugins in'], ['plugins/out/', 'Plugins out'], ['plugins/error/', 'Plugins failed'], ['prompt/', 'Prompt'], ['prediction/', 'Prediction of your next message'], ['response/', 'Response']];
   function foldersPanel(kept, ask) {
     const wrap = document.createElement('div');
     wrap.className = 'split-agents turn-folders';
@@ -778,12 +803,13 @@ ${PACE_CLIENT_JS}
       const h = document.createElement('h4');
       h.textContent = 'Folders of this turn';
       wrap.appendChild(h);
-      FOLDER_NAMES.forEach(([dir, title]) => {
+      FOLDER_NAMES.forEach(([dir, title, icon]) => {
         const mine = files.filter((f) => f.path.startsWith(dir));
         if (!mine.length) return;
         const item = document.createElement('details');
         const sum = document.createElement('summary');
         sum.textContent = title + ' (' + mine.length + ')';
+        if (icon) { sum.insertAdjacentHTML('afterbegin', icon + ' '); sum.firstChild.style.cssText = 'display:inline-block;vertical-align:-3px'; }
         item.appendChild(sum);
         mine.forEach((f) => {
           const name = document.createElement('div'); name.className = 'none'; name.textContent = f.path;
@@ -863,7 +889,10 @@ ${PACE_CLIENT_JS}
         d.commands.forEach((c) => {
           const item = document.createElement('details');
           const sum = document.createElement('summary');
-          sum.textContent = c.icon + ' ' + c.name + (c.ok ? '' : ' (failed)');
+          const pic = ncCmdIcon(c.glyph, 15);
+          pic.style.cssText = 'display:inline-block;vertical-align:-2px;margin-right:6px';
+          sum.appendChild(pic);
+          sum.appendChild(document.createTextNode(c.name + (c.ok ? '' : ' (failed)')));
           item.appendChild(sum);
           const code = document.createElement('div');
           code.className = 'split-out command-code';
@@ -898,17 +927,25 @@ ${PACE_CLIENT_JS}
     };
   }
 
-  /** The zip of your message, opened in the bubble: each file closed until clicked, and a button to download it all. */
-  function zipPanel(entry, text) {
+  /** What the zip of a reply is made from (interface/response-bundle.ts). The message you sent after it, if any, scores its guess. */
+  function replyZipBody(entry, text) {
+    let actualNext = undefined;
+    const here = entry ? chatHistory.indexOf(entry) : -1;
+    for (let i = here + 1; here >= 0 && i < chatHistory.length; i++) if (chatHistory[i].role === 'user') { actualNext = ncVisuals.plain(chatHistory[i].content); break; }
+    return { message: questionBefore(entry), asked: questionBefore(entry, true), response: ncVisuals.plain(text), details: (entry && entry.details) || undefined, prediction: (entry && entry.prediction) || undefined, actualNext };
+  }
+
+  /** A zip opened in the bubble: each file closed until clicked, and a button to download it all. */
+  function zipPanel(title, url, make, name) {
     const box = document.createElement('div');
     const head = document.createElement('h4');
-    head.textContent = 'Zip of this message';
+    head.textContent = title;
     box.appendChild(head);
     const list = document.createElement('div');
     list.className = 'none';
     list.textContent = 'Opening…';
     box.appendChild(list);
-    const ask = (view) => fetch('/api/chat/bundle/message', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign(messageZipBody(entry, text), { view })) })
+    const ask = (view) => fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign(make(), { view })) })
       .then((r) => { if (!r.ok) throw new Error('no zip'); return r; });
     ask(true).then((r) => r.json()).then((d) => {
       list.className = '';
@@ -924,15 +961,22 @@ ${PACE_CLIENT_JS}
         item.appendChild(body);
         list.appendChild(item);
       });
+      if (d.more && d.more.length) {
+        const more = document.createElement('div');
+        more.className = 'none zip-more';
+        more.textContent = 'Only in the download: ' + d.more.join(', ') + '.';
+        list.appendChild(more);
+      }
       const get = document.createElement('button');
       get.type = 'button';
       get.className = 'zip-save';
       get.textContent = 'Download zip';
       get.onclick = async () => {
         get.disabled = true;
-        try { saveBlob(await (await ask(false)).blob(), 'neuroclaw-message.zip'); }
-        catch { get.textContent = 'Download failed'; setTimeout(() => { get.textContent = 'Download zip'; }, 2000); }
-        finally { get.disabled = false; }
+        // The app's window saves without showing anything, so the button says it did.
+        try { saveBlob(await (await ask(false)).blob(), name); get.textContent = 'Downloaded'; }
+        catch { get.textContent = 'Download failed'; }
+        finally { get.disabled = false; setTimeout(() => { get.textContent = 'Download zip'; }, 2000); }
       };
       box.appendChild(get);
     }).catch(() => { list.textContent = 'The zip could not be opened. Close it and try again.'; });
@@ -962,7 +1006,7 @@ ${PACE_CLIENT_JS}
     }
 
     const dl = document.createElement('dl');
-    if (d.madeBy) row(dl, 'written by', d.madeBy.writer === 'open-model' ? (d.madeBy.model || 'the open model') : d.madeBy.writer === 'search' ? 'found by search, not the model' : d.madeBy.writer === 'plugin' ? 'a plugin, not the model' : d.madeBy.writer === 'mesh' ? 'OneBrain (the mesh)' : d.madeBy.writer === 'app' ? 'the app (a fixed sentence)' : 'the auto router');
+    if (d.madeBy) row(dl, 'written by', d.madeBy.writer === 'open-model' ? (d.madeBy.model || 'the open model') : d.madeBy.writer === 'search' ? 'found by search, not the model' : d.madeBy.writer === 'plugin' ? 'a plugin, not the model' : d.madeBy.writer === 'mesh' ? 'OneBrain (the mesh)' : d.madeBy.writer === 'app' ? 'the app (a fixed sentence)' : d.madeBy.writer === 'database' ? 'you (your popup database, no AI)' : 'the auto router');
     if (d.toolCalls && d.toolCalls.length) row(dl, 'plugins and tools', d.toolCalls.map(c => c.plugin + '.' + c.tool + (c.ok ? '' : ' (failed)')).join(', '));
     if (d.route) row(dl, 'routed to', d.route.capability + ' (confidence ' + d.route.confidence + ')');
     if (d.autoRoute) {
@@ -1118,6 +1162,7 @@ ${PACE_CLIENT_JS}
   }
   // Ctrl+Alt+Space, with this page focused, opens the orb on the latest reply, and closes it again.
   function toggleOrb() {
+    ncSpeak.stop();
     ncOrb.toggleOpen(() => {
       let last = null;
       for (let i = chatHistory.length - 1; i >= 0; i--) { if (chatHistory[i].role === 'assistant') { last = chatHistory[i]; break; } }
@@ -1142,7 +1187,9 @@ ${PACE_CLIENT_JS}
   function snippet(text) { const t = ncVisuals.plain(text || '').split('[visual]').join(' ').split(NL).join(' ').trim(); return t.length > 140 ? t.slice(0, 139) + '…' : t; }
   // What the server gets for a turn: a quoted reply goes first, as a quote, so the AI knows what you answered.
   function wireText(e) {
-    const body = ncVisuals.plain(e.content);
+    // A line written for somebody else keeps their name, also once the chat is an ordinary one again.
+    const named = e.from && e.from.id !== 'me' && e.from.id !== 'neuroclaw';
+    const body = (named ? ncPeople.writer(e).name + ': ' : '') + ncVisuals.plain(e.content);
     return e.replyTo ? '> ' + e.replyTo.who + ': ' + e.replyTo.text + NL + NL + body : body;
   }
   function nearBottom() { return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 90; }
@@ -1176,7 +1223,7 @@ ${PACE_CLIENT_JS}
     replyingBar.appendChild(x);
   }
   function startReply(entry) {
-    replyTo = { id: entry.id, who: entry.role === 'user' ? 'You' : 'Neuroclaw', text: snippet(entry.content) };
+    replyTo = { id: entry.id, who: ncPeople.writer(entry).name, text: snippet(entry.content) };
     showReplying();
     input.focus();
   }
@@ -1208,7 +1255,7 @@ ${PACE_CLIENT_JS}
     const at = list.indexOf(emoji);
     if (at >= 0) list.splice(at, 1); else list.push(emoji);
     // Self-learning: a thumbs up or down on the newest reply rates it (/api/self-learn; ignored when learning is off).
-    if (at < 0 && entry.role === 'assistant' && (emoji === '👍' || emoji === '👎' || emoji === '❤️')) {
+    if (at < 0 && entry.role === 'assistant' && !entry.from && (emoji === '👍' || emoji === '👎' || emoji === '❤️')) {
       const lastAi = chatHistory.filter((e) => e.role === 'assistant').pop();
       if (lastAi === entry) fetch('/api/self-learn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'feedback', good: emoji !== '👎' }) }).catch(() => {});
     }
@@ -1228,8 +1275,8 @@ ${PACE_CLIENT_JS}
     slot.textContent = '';
     if (!entry.status) return;
     const r = document.createElement('span');
-    r.className = 'nc-receipt' + (entry.status === 'failed' ? ' failed' : '');
-    r.textContent = entry.status === 'read' ? '✓✓ Read' : entry.status === 'failed' ? 'Not delivered' : '✓ Sent';
+    r.className = 'nc-receipt' + (entry.status === 'failed' ? ' failed' : entry.status === 'waiting' ? ' waiting' : '');
+    r.textContent = entry.status === 'read' ? '✓✓ Read' : entry.status === 'failed' ? 'Not delivered' : entry.status === 'waiting' ? 'Waiting its turn' : '✓ Sent';
     slot.appendChild(r);
     if (entry.status === 'failed') {
       const again = document.createElement('button');
@@ -1237,13 +1284,11 @@ ${PACE_CLIENT_JS}
       again.className = 'nc-retry';
       again.textContent = 'Retry';
       again.onclick = () => {
-        if (inFlight) return;
         const at = chatHistory.indexOf(entry);
         if (at >= 0) chatHistory.splice(at, 1);
         save();
         renderAll();
-        replyTo = entry.replyTo || null;
-        sendMessage(entry.content);
+        sendMessage(entry.content, undefined, entry);
       };
       slot.appendChild(again);
     }
@@ -1281,18 +1326,20 @@ ${PACE_CLIENT_JS}
     area.focus();
     area.setSelectionRange(area.value.length, area.value.length);
     const close = () => { area.remove(); actions.remove(); content.style.display = ''; };
-    no.onclick = close;
+    // A message that is waiting its turn is held back while it is being edited (nextInLine).
+    no.onclick = () => { close(); nextInLine(); };
     ok.onclick = () => {
       const next = area.value;
-      if (!next.trim() || next === entry.content) { close(); return; }
+      if (!next.trim() || next === entry.content) { no.onclick(); return; }
       entry.content = next;
       entry.edited = true;
       save();
       close();
       done(next);
+      nextInLine();
     };
     area.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Escape') { e.preventDefault(); no.onclick(); }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok.click(); }
     });
   }
@@ -1307,19 +1354,25 @@ ${PACE_CLIENT_JS}
     bar.appendChild(b);
     return b;
   }
+  // A message typed for the AI is handled like your own: you can edit it, and it has no "how it was built".
+  function typeOf(m) { return m.role === 'user' || ncPeople.made(m) ? 'user' : 'ai'; }
   function renderAll() {
+    const thinking = document.getElementById('thinking-indicator');
     chat.textContent = '';
     lastDayKey = null;
     if (chatHistory.length) {
-      chatHistory.forEach(m => addMessage(m.role === 'user' ? 'user' : 'ai', m.content, m.time, ensureId(m)));
+      chatHistory.forEach(m => addMessage(typeOf(m), m.content, m.time, ensureId(m)));
     } else {
       addMessage('system', 'Neuroclaw ready. Type a message.');
     }
+    if (thinking) chat.insertBefore(thinking, firstLater());
     chat.scrollTop = chat.scrollHeight;
     jumpBtn.hidden = true;
+    nextInLine(); // a deleted message may have been holding the line, and an undo may have put one back
   }
 
-  function addMessage(type, text, time, entry) {
+  // before: the message it goes above (null: at the end).
+  function addMessage(type, text, time, entry, before = null) {
     const follow = nearBottom() || type === 'user';
     if (entry && entry.at) {
       const key = ncChat.dayKey(entry.at);
@@ -1328,7 +1381,7 @@ ${PACE_CLIENT_JS}
         const day = document.createElement('div');
         day.className = 'nc-day';
         day.textContent = ncChat.dayLabel(entry.at);
-        chat.appendChild(day);
+        chat.insertBefore(day, before);
       }
     }
     const div = document.createElement('div');
@@ -1356,6 +1409,12 @@ ${PACE_CLIENT_JS}
     // current is what this message says NOW -- an edit changes it, and Copy
     // and the next edit both have to pick up the change rather than the text
     // this message was first rendered with.
+    if (entry && Array.isArray(entry.live)) {
+      const why = document.createElement('div');
+      why.className = 'nc-dim nc-live-why';
+      why.textContent = 'By itself, after: ' + entry.live.join('; ');
+      div.appendChild(why);
+    }
     let current = text;
     if (type === 'ai') {
       const btn = document.createElement('button');
@@ -1429,7 +1488,7 @@ ${PACE_CLIENT_JS}
       // Keyboard: the bar is hidden until the message has focus, and a hidden button cannot take focus, so the
       // message itself is a Tab stop. Focus on it opens the bar (:focus-within); the next Tab goes into the bar.
       div.tabIndex = 0;
-      div.setAttribute('aria-label', (type === 'user' ? 'Your message' : 'Reply') + '. Tab for actions.');
+      div.setAttribute('aria-label', (ncPeople.on() || ncPeople.made(entry) ? 'Message from ' + ncPeople.writer(entry).name : type === 'user' ? 'Your message' : 'Reply') + '. Tab for actions.');
       // A tap on a phone opens the bar for this message (and closes it on the others).
       div.addEventListener('click', (e) => {
         if (e.target.closest('button, a, textarea, input, .nc-visual')) return;
@@ -1477,36 +1536,12 @@ ${PACE_CLIENT_JS}
       };
       ts.appendChild(dots);
 
-      // Zip, next to the dots: this reply as response/, plugins/ and prompts/ (interface/response-bundle.ts).
-      const zip = document.createElement('button');
-      zip.className = 'dots-btn';
-      zip.textContent = 'Zip';
-      zip.title = 'Download this reply as a zip: its folders, the response, the plugins it used, a guess at your next message and prompts to send next';
-      zip.setAttribute('aria-label', 'Download this reply as a zip');
-      zip.onclick = async () => {
-        const question = questionBefore(entry);
-        // The message the person sent after this reply, if there is one: the guess in prediction/ is scored against it.
-        let actualNext = undefined;
-        if (entry) {
-          const here = chatHistory.indexOf(entry);
-          for (let i = here + 1; i < chatHistory.length; i++) {
-            if (chatHistory[i].role === 'user') { actualNext = ncVisuals.plain(chatHistory[i].content); break; }
-          }
-        }
-        zip.disabled = true;
-        try {
-          const r = await fetch('/api/chat/bundle', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ message: question, asked: questionBefore(entry, true), response: ncVisuals.plain(current), details: entry && entry.details, prediction: (entry && entry.prediction) || undefined, actualNext })
-          });
-          if (!r.ok) throw new Error('no zip');
-          saveBlob(await r.blob(), 'neuroclaw-reply.zip');
-        } catch { zip.textContent = 'Zip failed'; setTimeout(() => { zip.textContent = 'Zip'; }, 2000); }
-        finally { zip.disabled = false; }
-      };
-      ts.appendChild(zip);
+      // Zip, next to the dots: this reply as response/, plugins/ and prompts/ (interface/response-bundle.ts), opened in the bubble with a download inside.
+      panelButton(ts, div, 'Zip', 'View this reply as a zip', 'zip-view', () => zipPanel('Zip of this reply', '/api/chat/bundle', () => replyZipBody(entry, current), 'neuroclaw-reply.zip'));
       if (entry) panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this reply', 'commands-view', () => commandsPanel(entry));
+
+      // The code in the reply, to run or to open on the Code page (interface/code-page.ts).
+      if (ncCode.blocks(ncVisuals.plain(text)).length) panelButton(ts, div, 'Run code', 'Run the code in this reply, or open it on the Code page', 'code-blocks', () => ncCode.panel(ncVisuals.plain(current)));
 
       // Orb, next to Zip: the reply's audio file (or the system voice) on a circle that swells with the volume.
       const orb = document.createElement('button');
@@ -1514,12 +1549,12 @@ ${PACE_CLIENT_JS}
       orb.textContent = 'Orb';
       orb.title = 'Hear this reply on the voice orb (Ctrl+Alt+Space)';
       orb.setAttribute('aria-label', 'Play this reply on the voice orb');
-      orb.onclick = () => ncOrb.openReply(orbBody(entry, current));
+      orb.onclick = () => { ncSpeak.stop(); ncOrb.openReply(orbBody(entry, current)); };
       ts.appendChild(orb);
     }
-    if (type === 'user' && entry) {
+    if (type === 'user' && entry && !ncPeople.made(entry)) {
       // Zip, under your own message too: opens what is in it (interface/message-bundle.ts), with a download inside.
-      panelButton(ts, div, 'Zip', 'View this message as a zip', 'zip-view', () => zipPanel(entry, current));
+      panelButton(ts, div, 'Zip', 'View this message as a zip', 'zip-view', () => zipPanel('Zip of this message', '/api/chat/bundle/message', () => messageZipBody(entry, current), 'neuroclaw-message.zip'));
       panelButton(ts, div, 'Bun commands', 'View the Bun commands the AI ran for this message', 'commands-view', () => commandsPanel(answerTo(entry)));
     }
     const stamp = document.createElement('span');
@@ -1527,21 +1562,35 @@ ${PACE_CLIENT_JS}
     if (entry && entry.at) stamp.title = ncChat.fullTime(entry.at);
     ts.appendChild(stamp);
     if (entry && entry.edited) ts.appendChild(editedTag());
+    if (entry && entry.stopped) { const cut = document.createElement('span'); cut.textContent = 'stopped'; cut.title = entry.stopped === 'next' ? 'It stopped here to read your next message' : 'You ended this with /stop'; ts.appendChild(cut); }
     if (type === 'user' && entry) {
       const slot = document.createElement('span');
       slot.className = 'nc-receipt-slot';
       drawReceipt(slot, entry);
       ts.appendChild(slot);
     }
+    if (entry && entry.attachments) {
+      const files = document.createElement('div');
+      files.className = 'ncp-files';
+      files.textContent = 'Attached: ' + entry.attachments.files.join(', ');
+      div.appendChild(files);
+    }
+    if (entry && ncContext.line(entry)) {
+      const added = document.createElement('div');
+      added.className = 'ncp-files';
+      added.textContent = ncContext.line(entry);
+      div.appendChild(added);
+    }
     div.appendChild(ts);
-    chat.appendChild(div);
+    if (entry) ncPeople.dress(div, entry);
+    chat.insertBefore(div, before);
     if (follow) chat.scrollTop = chat.scrollHeight;
     else if (type === 'ai') jumpBtn.hidden = false;
   }
-  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkRoll = null, thinkClock = null;
-  function addThinking() {
-    input.disabled = true;
-    sendBtn.disabled = true;
+  let thinkTimer = 0, hiveTimer = 0, thinkCmds = null, thinkLive = null, thinkRoll = null, thinkClock = null;
+  function addThinking(who, turn) {
+    // The message box stays open, for the next message or /stop.
+    input.placeholder = 'Type your next message, or /stop';
     chat.setAttribute('aria-busy', 'true');
     const div = document.createElement('div');
     div.className = 'thinking nc-typing';
@@ -1565,7 +1614,7 @@ ${PACE_CLIENT_JS}
     hiveTimer = setInterval(hiveLook, 2000);
     const word = document.createElement('span');
     word.className = 'nc-think-word';
-    word.textContent = 'Thinking';
+    word.textContent = who ? who + ' is thinking' : 'Thinking';
     word.setAttribute('aria-hidden', 'true');
     div.appendChild(word);
     const started = Date.now();
@@ -1591,24 +1640,37 @@ ${PACE_CLIENT_JS}
     roll.addEventListener('toggle', () => { try { localStorage.setItem('nc_thinking_roll', roll.open ? 'open' : 'closed'); } catch (e) { /* not kept */ } });
     div.appendChild(roll);
     thinkRoll = roll;
+    // The reply itself, live, while it is written. The finished one, with its formatting, takes its place.
+    if (turn) {
+      const live = document.createElement('div');
+      live.className = 'nc-live';
+      live.hidden = true;
+      div.appendChild(live);
+      thinkLive = ncLiveReply(turn, live, () => { div.classList.add('nc-writing'); word.textContent = who ? who + ' is writing' : 'Writing'; if (nearBottom()) chat.scrollTop = chat.scrollHeight; });
+    }
     // The side panel with each command's code (interface/code-panel.ts): the thinking icon rolls along it too.
     ncCodePanel.start(level);
-    chat.appendChild(div);
+    chat.insertBefore(div, firstLater());
     if (nearBottom()) chat.scrollTop = chat.scrollHeight;
   }
   function removeThinking() {
-    input.disabled = false;
-    sendBtn.disabled = false;
+    input.placeholder = boxHint;
     chat.removeAttribute('aria-busy');
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
     if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
+    if (thinkLive) { thinkLive(); thinkLive = null; }
     if (thinkRoll) { thinkRoll.stop(); thinkRoll = null; }
     if (thinkClock) { thinkClock.stop(); thinkClock = null; }
     ncCodePanel.stop();
     const el = document.getElementById('thinking-indicator');
     if (el) el.remove();
-    input.focus();
+    backToBox();
+  }
+  // The box keeps the keyboard, but it is not taken from something else being typed in (a message being edited, search).
+  function backToBox() {
+    const at = document.activeElement;
+    if (!at || at === document.body || at === sendBtn) input.focus();
   }
   async function checkStatus() {
     try {
@@ -1636,30 +1698,195 @@ ${PACE_CLIENT_JS}
   // One turn at a time. A visual can fire an event while the last answer is still on its way; that event is
   // dropped (the panel is told it is busy) rather than queued behind a screen the user has already moved past.
   let inFlight = false;
-  async function sendMessage(msg, visualEvent) {
-    const hasFiles = !visualEvent && ncUploads.pending() > 0;
-    if (hasFiles && !msg.trim()) msg = 'Here is what I attached.';
-    if (!msg.trim() || inFlight) return;
+  // Sending while the AI works: what is sent then goes into the chat at once and waits its turn, in the order it was
+  // sent. Each is its own turn with its own answer, and an answer is put under the message it answers, above the ones
+  // still waiting. A waiting message can be edited or deleted; its turn starts with what it says then.
+  const later = new Set(); // sent while the AI writes: the answer being written goes above these
+  const goLater = [];      // "/go" sent while the AI writes: who writes next
+  const files = new Map(); // a waiting message -> its files on their way up
+  let adding = Promise.resolve(), addingNow = 0;
+  function firstLater() {
+    const e = chatHistory.find((x) => later.has(x));
+    return e ? findDiv(e.id) : null;
+  }
+  /** Puts what the AI wrote in the chat: at the end, or above what was sent while it wrote. */
+  function placeReply(entry) {
+    const at = chatHistory.findIndex((x) => later.has(x));
+    chatHistory.splice(at < 0 ? chatHistory.length : at, 0, entry);
+    addMessage('ai', entry.content, entry.time, entry, firstLater());
+  }
+  /** In a chat with several people, what was sent while an AI wrote is read by the next one. */
+  function allRead() { later.forEach((e) => { if (e.status !== 'waiting') later.delete(e); }); }
+  function nextInLine() {
+    if (inFlight) return;
+    const next = chatHistory.find((e) => e.status === 'waiting');
+    if (next) {
+      const div = findDiv(next.id);
+      if (!div || !div.querySelector('.edit-area')) runTurn(next);
+    } else if (goLater.length) runGo(goLater.shift());
+  }
+  function emptyBox(sent) { if (input.value === sent) { input.value = ''; fitInput(); saveDraft(); } }
+  // What /stop ends: { turn } is the id the server knows the reply by; no more AIs of a "/go all" start once it is stopped.
+  let run = null;
+  let boxHint = input.placeholder;
+  function beginRun() { run = { turn: newTurnId(), stopped: false }; return run; }
+  function newTurnId() { return 't' + Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); }
+  async function stopRun() {
+    input.value = ''; fitInput(); saveDraft();
+    if (!run) { if (!window.ncHive || !ncHive.stop()) ncChat.toast('Nothing is running.'); return; }
+    if (run.stopped) return;
+    run.stopped = true;
+    ncChat.toast('Stopped.');
+    try { await fetch('/api/chat/stop', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ turn: run.turn }) }); }
+    catch (e) { ncChat.toast('Could not reach the server to stop it.'); }
+  }
+  // Several people in the chat (interface/people-chat.ts): a message is only added to it, from the side you are on.
+  // Files go up now and wait with their message for the next /go.
+  function addToChat(msg, typed) {
+    if (ncUploads.pending() > 0 && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
+    const from = ncPeople.from(), role = ncPeople.role(), quoted = replyTo, up = ncUploads.take(), added = ncContext.take();
+    replyTo = null; showReplying();
+    emptyBox(typed);
+    addingNow++;
+    // One after the other, so a message with a big file still comes before the one sent after it.
+    adding = adding.then(async () => {
+      try {
+        const attachments = await up;
+        const at = Date.now();
+        const entry = {role, from, content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId()};
+        if (attachments) entry.attachments = attachments;
+        if (added.context.length) entry.context = added.context;
+        if (quoted) entry.replyTo = quoted;
+        if (inFlight) later.add(entry);
+        chatHistory.push(entry);
+        addMessage('user', msg, entry.time, entry);
+        save();
+      } catch (e) {
+        addMessage('error', 'Error: ' + (e && e.message || 'the file could not be sent'));
+        if (!input.value) { input.value = typed; fitInput(); saveDraft(); }
+      } finally { addingNow--; backToBox(); }
+    });
+    up.catch(() => {}); // shown above, when its turn to be added comes
+  }
+  // "/go": each of these AIs writes one message, one after the other, having read the whole chat.
+  async function runGo(ais) {
     inFlight = true;
+    const mine = beginRun();
     ncVisuals.setBusy(true);
-    const at = Date.now();
-    const time = new Date(at).toLocaleTimeString();
-    const userEntry = {role: 'user', content: msg, time, at, id: newId(), status: 'sent'};
-    if (replyTo && !visualEvent) { userEntry.replyTo = replyTo; replyTo = null; showReplying(); }
-    chatHistory.push(userEntry);
-    addMessage('user', msg, time, userEntry);
-    save();
-    if (!visualEvent) { input.value = ''; fitInput(); saveDraft(); }
-    input.disabled = true;
-    sendBtn.disabled = true;
-    addThinking();
     try {
-      // Files and folders waiting in the tray go up first; the turn then carries their batch.
-      let attachments = null;
-      if (hasFiles) {
-        try { attachments = await ncUploads.send(); }
-        catch (e) { throw Object.assign(e, {upload: true}); }
+      for (const ai of ais) {
+        await adding;
+        if (mine.stopped) break;
+        mine.turn = newTurnId();
+        allRead();
+        addThinking(ai.name, mine.turn);
+        const lines = chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({
+          id: ncPeople.writer(e).id, name: ncPeople.writer(e).name, attachments: e.attachments, context: e.context,
+          text: (e.replyTo ? '(answering ' + (e.replyTo.who === 'You' ? 'User' : e.replyTo.who) + ': "' + e.replyTo.text + '") ' : '') + ncVisuals.plain(e.content)
+        }));
+        const res = await fetch('/api/chat/go', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ people: ncPeople.all(), as: ai.id, lines, turn: mine.turn, timeLimitMs: limitMs() || undefined }) });
+        const data = await res.json();
+        removeThinking();
+        if (data.stopped && !data.response) break;
+        if (!data.response) { addMessage('error', 'Error: ' + (data.error || 'no reply')); break; }
+        const at = Date.now();
+        const entry = {role: 'assistant', from: {id: ai.id, name: ai.name}, content: data.response, time: new Date(at).toLocaleTimeString(), at, id: newId(), details: {madeBy: {writer: 'open-model', model: data.model}}};
+        if (data.stopped) entry.stopped = true;
+        placeReply(entry);
+        save();
+        if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
       }
+      guessLimit();
+    } catch (e) {
+      removeThinking();
+      addMessage('error', 'Error: Unable to reach server');
+    } finally { inFlight = false; run = null; allRead(); ncVisuals.setBusy(false); backToBox(); nextInLine(); }
+  }
+  // again: a message that was not delivered, sent once more with its quote and its files.
+  function sendMessage(msg, visualEvent, again) {
+    const typed = msg;
+    // It ends the answer being written. Messages waiting behind it get their turn.
+    if (!visualEvent && ncPeople.readStop(msg)) { stopRun(); return; }
+    const hasFiles = !visualEvent && !(again && again.attachments) && ncUploads.pending() > 0;
+    const wait = inFlight || chatHistory.some((e) => e.status === 'waiting');
+    const added = visualEvent || again ? {context: 0, tools: 0} : ncContext.pending();
+    if (added.tools && !msg.trim()) { ncChat.toast('Say what the tool should do.'); return; }
+    if (hasFiles && !msg.trim()) msg = 'Here is what I attached.';
+    if (added.context && !msg.trim()) msg = 'Read what I added.';
+    if (!msg.trim() || (visualEvent && wait)) return;
+    const go = visualEvent ? null : ncPeople.readGo(msg);
+    if (go) {
+      if (go.error) { ncChat.toast(go.error); return; }
+      emptyBox(typed);
+      if (inFlight) { goLater.push(go.ais); ncChat.toast('/go is next, after this answer'); } else runGo(go.ais);
+      return;
+    }
+    if (added.tools && ncPeople.on()) { ncChat.toast('In a chat with several people nothing runs but /go. Remove the tool to send this.'); return; }
+    if (added.tools && ncChats.incognito()) { ncChat.toast('Incognito chats use no tools: a tool keeps a record of what it did.'); return; }
+    if (ncPeople.on()) { addToChat(msg, typed); return; }
+    // The hive's /suggest, /vote and /submit (interface/hive-tools-bar.ts).
+    if (!visualEvent && window.ncHive && ncHive.command(msg)) { emptyBox(typed); return; }
+    if (hasFiles && ncChats.incognito()) { ncChat.toast('Incognito chats take words only: a file would be written to disk.'); return; }
+    const at = Date.now();
+    ncSpeak.stop();
+    const entry = {role: 'user', content: msg, time: new Date(at).toLocaleTimeString(), at, id: newId(), status: wait ? 'waiting' : 'sent'};
+    if (again) {
+      if (again.replyTo) entry.replyTo = again.replyTo;
+      if (again.attachments) entry.attachments = again.attachments;
+      if (again.context) entry.context = again.context;
+      if (again.tools) entry.tools = again.tools;
+    } else if (replyTo && !visualEvent) { entry.replyTo = replyTo; replyTo = null; showReplying(); }
+    if (added.context || added.tools) {
+      const got = ncContext.take();
+      if (got.context.length) entry.context = got.context;
+      if (got.tools.length) entry.tools = got.tools;
+    }
+    // The files leave the tray with their message, so the next message does not carry them too.
+    if (hasFiles) { const up = ncUploads.take(); up.catch(() => {}); files.set(entry, up); }
+    if (wait) later.add(entry);
+    chatHistory.push(entry);
+    addMessage('user', msg, entry.time, entry);
+    save();
+    if (!visualEvent) emptyBox(typed);
+    if (wait && run && run.live && !run.stopped) {
+      run.stopped = true;
+      fetch('/api/chat/stop', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ turn: run.turn }) }).catch(() => {});
+    } else if (wait) hearNow(entry);
+    if (!wait) runTurn(entry, visualEvent);
+    else chat.scrollTop = chat.scrollHeight;
+  }
+  // Sent while the AI writes: it stops there and reads this at once. When it is doing something that must not be cut off (a
+  // tool, a job in a file, several agents) the server says no, and the message is read right after.
+  let hurried = false;
+  async function hearNow(entry) {
+    if (files.has(entry)) { try { await files.get(entry); } catch (e) { return; } }
+    const mine = run;
+    if (!mine || mine.stopped || !mine.words || entry.status !== 'waiting') return;
+    try {
+      const res = await fetch('/api/chat/hear', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ turn: mine.turn }) });
+      await res.json();
+    } catch (e) { /* it is read after this answer */ }
+  }
+  /** One turn: a message that is in the chat, and the AI's answer to it. */
+  async function runTurn(userEntry, visualEvent) {
+    inFlight = true;
+    later.delete(userEntry);
+    if (window.ncHive) ncHive.clear();
+    const mine = beginRun();
+    mine.words = !visualEvent;
+    ncVisuals.setBusy(true);
+    if (userEntry.status === 'waiting') setReceipt(userEntry, 'sent');
+    addThinking(undefined, mine.turn);
+    const goOn = hurried;
+    hurried = false;
+    try {
+      // Files and folders go up first; the turn then carries their batch.
+      if (files.has(userEntry)) {
+        try { userEntry.attachments = await files.get(userEntry); }
+        catch (e) { throw Object.assign(e, {upload: true}); }
+        finally { files.delete(userEntry); }
+      }
+      if (mine.stopped) { removeThinking(); return; }
       // The code of a panel stays on this page: the server gets "[visual]" in its place, in the message and in
       // the history, and for a panel's event it gets the event itself.
       const res = await fetch('/api/chat', {
@@ -1681,16 +1908,23 @@ ${PACE_CLIENT_JS}
           timeLimitMs: limitMs() || undefined,
           optimize: routeOptimizeEl.checked && !routeInstantEl.checked,
           split: routeSplitEl.checked && !routeInstantEl.checked,
+          mode: ncTeamMode.now(),
           visualEvent,
-          attachments,
-          history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})),
+          turn: mine.turn,
+          goOn: goOn || undefined,
+          attachments: userEntry.attachments,
+          context: userEntry.context,
+          tools: userEntry.tools,
+          history: chatHistory.filter((e) => e.status !== 'waiting').map((e) => ({role: e.role, content: wireText(e)})),
           incognito: window.ncChats ? ncChats.incognito() : false
         })
       });
       const data = await res.json();
+      hurried = !!data.stopped && !mine.stopped;
       removeThinking();
       guessLimit(); // the guess learns from this turn
-      if (attachments) ncUploads.clear();
+      ncTeamMode.refresh();
+      if (data.details && data.details.modeNotUsed) ncChat.toast(ncTeamMode.nameOf(data.details.modeNotUsed) + (ncTeamMode.modelOff() ? ' needs Kimi, which is off. Your own network answered alone.' : ' was not used: Kimi is not ready, or no agent finished. One AI answered.'));
       if (data.response) {
         setReceipt(userEntry, 'read');
         const aiAt = Date.now();
@@ -1702,26 +1936,55 @@ ${PACE_CLIENT_JS}
         const tx = data.texting || null;
         if (tx && window.ncHarness) ncHarness.extraMessages(tx);
         const entry = {role: 'assistant', content: data.response, time: aiTime, at: aiAt, id: newId(), details: data.details, prediction: data.prediction};
+        // It stopped by itself to read the next message, or because of /stop.
+        if (data.stopped) entry.stopped = mine.stopped ? true : 'next';
         if (tx && window.ncHarness) { const rt = ncHarness.replyFor(tx, userEntry); if (rt) entry.replyTo = rt; }
-        chatHistory.push(entry);
-        addMessage('ai', data.response, aiTime, entry);
+        placeReply(entry);
+        ncSpeak.say(data.response, { where: 'chat' }).catch(() => {}); // only when reading aloud is on (/voices)
         save();
         if (window.ncHarness) ncHarness.afterReply(tx, userEntry);
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
-      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error); }
+      } else if (data.stopped) { setReceipt(userEntry, 'read');
+      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error, undefined, undefined, firstLater()); }
     } catch (e) {
       removeThinking();
       setReceipt(userEntry, 'failed');
-      addMessage('error', e && e.upload ? 'Error: ' + e.message : 'Error: Unable to reach server');
+      addMessage('error', e && e.upload ? 'Error: ' + e.message : 'Error: Unable to reach server', undefined, undefined, firstLater());
     }
     finally {
       inFlight = false;
+      run = null;
+      run = null;
       ncVisuals.setBusy(false);
-      input.disabled = false;
-      sendBtn.disabled = false;
-      input.focus();
+      backToBox();
+      nextInLine();
     }
   }
+  // "Answer by itself" (screen-page.ts): the AI gets what changed in the shared screen and devices, and may say something.
+  ncLive.install({
+    say: (text) => ncChat.toast(text),
+    free: () => !inFlight && addingNow === 0 && !input.value.trim() && !ncPeople.on() && !ncChats.incognito() && !chatHistory.some((e) => e.status === 'waiting'),
+    // The answer, or null when there was nothing to say. A message sent meanwhile ends it: the person goes first.
+    run: async (after) => {
+      inFlight = true;
+      const mine = beginRun();
+      mine.live = true;
+      addThinking();
+      try {
+        const res = await fetch('/api/live-stream/answer', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ after, turn: mine.turn, history: chatHistory.map((e) => ({role: e.role, content: wireText(e)})) }) });
+        const data = await res.json();
+        removeThinking();
+        if (data.response && !mine.stopped) {
+          const at = Date.now();
+          const entry = {role: 'assistant', content: data.response, time: new Date(at).toLocaleTimeString(), at, id: newId(), live: data.about};
+          placeReply(entry);
+          save();
+          if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
+        }
+        return data;
+      } finally { removeThinking(); inFlight = false; run = null; backToBox(); nextInLine(); }
+    },
+  });
   // The Visual button and workbench, and the way a panel's events become turns. The label is only what the
   // transcript shows; the server rebuilds the turn from the validated event.
   ncVisuals.install({
@@ -1730,29 +1993,22 @@ ${PACE_CLIENT_JS}
     onEvent: (name, data) => sendMessage('▸ ' + name + (data === null ? '' : ' ' + JSON.stringify(data)), {name, data})
   });
   ncUploads.install({ area: document.getElementById('input-area'), before: sendBtn });
-  // Hide or show the dials and routing boxes. The choice stays in this browser.
-  (function () {
-    const area = document.getElementById('input-area');
-    const btn = document.getElementById('compact-btn');
-    function apply(compact) {
-      area.classList.toggle('compact', compact);
-      btn.textContent = compact ? 'Show options' : 'Hide options';
-      btn.setAttribute('aria-expanded', String(!compact));
-    }
-    let saved = false;
-    try { saved = localStorage.getItem('nc_compact') === '1'; } catch {}
-    apply(saved);
-    btn.addEventListener('click', () => {
-      const next = !area.classList.contains('compact');
-      apply(next);
-      try { localStorage.setItem('nc_compact', next ? '1' : '0'); } catch {}
-    });
-  })();
+  // @ adds something to read, + picks a tool (interface/chat-context.ts).
+  ncContext.install({
+    input, area: document.getElementById('input-area'), before: sendBtn,
+    chatId: () => { const c = ncChats.current(); return c ? c.id : ''; },
+    send: () => sendMessage(input.value),
+    say: (text) => ncChat.toast(text)
+  });
+  // Everything but @, emoji and Send goes behind the plus button (interface/chat-plus.ts).
+  ncPlus.install({ area: document.getElementById('input-area'), before: sendBtn, pickTools: () => ncContext.press('+') });
   const clearChat = () => {
     if (confirm('Clear chat history?')) {
       chat.innerHTML = '';
       lastDayKey = null;
       chatHistory = [];
+      later.clear();
+      goLater.length = 0;
       save();
       addMessage('system', 'Chat cleared.');
     }
@@ -1765,7 +2021,7 @@ ${PACE_CLIENT_JS}
     if (e.key === 'Escape' && replyTo) { e.preventDefault(); replyTo = null; showReplying(); return; }
     if (e.key === 'ArrowUp' && !input.value) {
       for (let i = chatHistory.length - 1; i >= 0; i--) {
-        if (chatHistory[i].role !== 'user') continue;
+        if (ncPeople.on() ? ncPeople.writer(chatHistory[i]).id !== ncPeople.side().id : chatHistory[i].role !== 'user') continue;
         const d = findDiv(chatHistory[i].id);
         const edit = d && [...d.querySelectorAll('.nc-tools button')].find((b) => b.textContent === 'Edit');
         if (edit) { e.preventDefault(); edit.click(); }
@@ -1847,15 +2103,30 @@ ${PACE_CLIENT_JS}
       await new Promise(r => setTimeout(r, 3000));
     }
   })();
+  ncPeople.install({
+    chat,
+    entries: () => chatHistory,
+    busy: () => inFlight || addingNow > 0,
+    save,
+    hint: (text) => { boxHint = text || 'Type a message...'; input.placeholder = boxHint; },
+    relook: () => { chatHistory.forEach((e) => { const d = findDiv(e.id); if (d) ncPeople.dress(d, e); }); },
+  });
   renderAll();
   // The one chat list: which chat is on screen, its groups, pins, locks, hidden chats and incognito.
   ncChats.install({
     get: () => chatHistory,
-    set: (entries) => { chatHistory = entries; replyTo = null; showReplying(); renderAll(); input.focus(); },
+    set: (entries, people) => {
+      chatHistory = entries;
+      // The page was closed before their turn came. Not sent by itself now: Retry does.
+      entries.forEach((e) => { if (e.status === 'waiting') e.status = 'failed'; });
+      replyTo = null; showReplying(); ncPeople.set(people); renderAll(); input.focus();
+    },
+    people: () => ncPeople.get(),
     keepHistory: () => keepHistory,
-    busy: () => inFlight,
+    busy: () => inFlight || addingNow > 0,
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>
+<script>${HIVE_BAR_CLIENT_JS}</script>
 </body>
 </html>`;

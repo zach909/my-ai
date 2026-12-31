@@ -23,15 +23,19 @@ import { isOwnerOrAdmin, setLearnPolicy } from '../models && skills/core/user-co
 import { sharedToolGate } from '../models && skills/core/tool-safety.js';
 import { startExperts } from '../models && skills/core/experts.js';
 import { startBackgroundHives } from '../models && skills/core/hive-background.js';
-import { autonomyLevel, autonomyOn, triggerFired } from './workbench/autonomy.js';
+import { autonomyLevel, autonomyOn, sharedAutonomy, triggerFired } from './workbench/autonomy.js';
 import { autonomyLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { startTaskMaker, taskMaker, taskNetAllowed } from './workbench/task-maker.js';
 import { agentPrompter, prompterAllowed, startAgentPrompter } from './workbench/agent-prompter.js';
 import { sharedWorkbenchService } from './workbench/service.js';
+import { automationsOn, sharedAutomations } from './workbench/automations.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice } from './workbench/wake-hooks.js';
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
 import { pullSkillUploadCatalog } from '../models && skills/core/skill-upload-store.js';
 import { tickAppTimers } from './workbench/app-plugins.js';
+import { setAppDoor } from './workbench/user-tools.js';
+import { VoiceSkill, setSharedVoiceSkill, sharedVoiceSkill } from './voice-skill.js';
+import { showPopup } from './popup-window.js';
 import type { WebServer } from './web-server.js';
 import type { ServerPlugin } from './server-plugins.js';
 
@@ -252,9 +256,9 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
       description: 'Gets the open model ready in the background.',
       order: 120,
       start: async () => {
-        // The open model (core/open-model/open-brain.ts): load it, downloading and converting the weights
+        // The open model (core/open-model/open-brain.ts), only when it was chosen (Settings > General > AI model): load it, downloading and converting the weights
         // the first time, in the background. Chat answers through the mesh until it is ready.
-        // NEUROCLAW_OPEN_MODEL=off turns it off; NEUROCLAW_OPEN_MODEL_DOWNLOAD=0 never downloads by itself.
+        // NEUROCLAW_OPEN_MODEL_DOWNLOAD=0 never downloads by itself.
         if (!process.env.VITEST && !process.env.NODE_TEST_CONTEXT) {
           void openBrain().prepare({ log: (line) => console.log(`[open model] ${line}`) });
         }
@@ -276,25 +280,49 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
           let plugins: ReturnType<typeof pluginAccessFrom> | null = null;
           let registryNow: { getPluginInstance(id: string): unknown } | null = null;
           void registry().then(r => { plugins = pluginAccessFrom(r); registryNow = r as unknown as { getPluginInstance(id: string): unknown }; }).catch(() => undefined);
+          const notify = (title: string, text: string): void => { void registry().then(r => (r.getPluginInstance('notifications') as { show?: (t: string, b: string) => Promise<string> } | undefined)?.show?.(title, text)).catch(() => undefined); };
           startAutonomy({
             workbench: () => sharedWorkbenchService().get(),
             plugins: () => plugins,
             checker: () => sharedSecurityModel(),
-            notify: (title, text) => { void registry().then(r => (r.getPluginInstance('notifications') as { show?: (t: string, b: string) => Promise<string> } | undefined)?.show?.(title, text)).catch(() => undefined); },
+            notify,
             senses: async () => pluginSenses(id => registryNow?.getPluginInstance(id))(),
           }, { timer: autonomyOn() });
           if (autonomyOn()) console.log(`[autonomy] on, level ${autonomyLevel()}`);
           if (wakeHooksOn()) {
             const hub = sharedWakeHub({
               wake: (task) => autonomyLoop()?.wake(task.id),
+              automation: (h, why, detail, done) => { const a = sharedAutomations(); if (a) return a.fired(h, why, detail, done); done(); return 'automations are switched off'; },
               onWake: (h, task, why) => { void sharedWorkbenchService().get()?.runHook({ event: 'Wake', tool: h.kind, target: h.id, prompt: task.text.slice(0, 2000), output: why }).catch(() => undefined); },
             });
+            // TypeScript automations (interface/workbench/automations.ts): the hooks that run code. Made before the hub
+            // starts, so the ones for "the app started" run too. nc.ask goes the same way as the map's prompts.
+            if (automationsOn()) {
+              sharedAutomations({
+                hub: () => sharedWakeHub(),
+                doors: {
+                  ask: async (prompt) => {
+                    let answer: string | null = null;
+                    await server.eachPerson(async () => { if (answer === null && isOwnerOrAdmin()) answer = await server.runner.generate(prompt); });
+                    if (answer === null) throw new Error('The AI may not act by itself right now.');
+                    return answer;
+                  },
+                  task: (text, name) => {
+                    const r = sharedAutonomy().agenda.add(text, 'hook', `automation ${name}`, { hookBy: 'owner' });
+                    if (r.ok === false) throw new Error(r.reason);
+                    void Promise.resolve(autonomyLoop()?.wake(r.task.id)).catch(() => undefined);
+                  },
+                  notify,
+                },
+              });
+            }
             hub?.start();
             const n = hub?.list().filter(h => h.on).length ?? 0;
             if (n) console.log(`[wake hooks] ${n} on`);
           }
         }
       },
+      stop: () => { sharedAutomations()?.stop(); },
     },
     {
       id: 'boot-task-maker',
@@ -505,6 +533,14 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
       },
     },
     {
+      id: 'boot-user-tools',
+      phase: 'boot',
+      description: 'Lets the AI use the app\'s own buttons (app_actions, app_do); changes ask first.',
+      order: 225,
+      start: () => { setAppDoor((method, target, body) => server.callRoute(method, target, body)); },
+      stop: () => { setAppDoor(null); },
+    },
+    {
       id: 'boot-ai-timers',
       phase: 'boot',
       description: 'Runs the timers the AI made as plugins of its own.',
@@ -520,6 +556,18 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
         aiTimer.unref?.();
       },
       stop: () => { if (aiTimer) clearInterval(aiTimer); aiTimer = null; },
+    },
+    {
+      id: 'boot-voice-skill',
+      phase: 'boot',
+      description: 'The voice net skill: listens for the owner\'s wake phrase and opens the popup. Off until the owner turns it on.',
+      order: 240,
+      start: () => {
+        const v = new VoiceSkill({ onWake: () => showPopup(server.embedded) });
+        setSharedVoiceSkill(v);
+        v.start();
+      },
+      stop: () => { sharedVoiceSkill()?.stop(); setSharedVoiceSkill(null); },
     },
   ];
 }

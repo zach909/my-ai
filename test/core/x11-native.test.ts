@@ -110,7 +110,8 @@ describe('pure helpers', () => {
 
 describe('without a display', () => {
   it('says so, as its own kind of error', async () => {
-    await expect(X11.connect(':98')).rejects.toBeInstanceOf(X11Unreachable)
+    // Below every number the test files give their own Xvfb (90 and up). With :98, this file's own server could be :98.
+    await expect(X11.connect(':89')).rejects.toBeInstanceOf(X11Unreachable)
     // connect(undefined) falls back to $DISPLAY. Another file (desktop-control.test.ts) points $DISPLAY at its
     // live Xvfb, and when that leaks into this worker the call really connects; clear it for this check.
     const saved = process.env.DISPLAY

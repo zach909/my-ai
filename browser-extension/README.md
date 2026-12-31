@@ -63,7 +63,7 @@ It loads no code from the internet. Page content goes only to the NeuroClaw serv
 
 ```
 node scripts/build-backend.mjs                     # once, so icons can be checked
-node scripts/release/make-icons.mjs                # regenerate icons/ (the cord around the sphere, drawn in code)
+node scripts/release/make-icons.mjs                # regenerate icons/ (the browser icon, drawn in code)
 node scripts/release/build-extension.mjs           # release-artifacts/neuroclaw-chrome-extension-<version>.zip
 node --test test/platform/extension.test.mjs       # includes loading it in a real Chromium
 ```

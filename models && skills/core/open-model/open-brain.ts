@@ -23,8 +23,9 @@
  * answers the way it always did.
  *
  * Settings (environment):
- *   NEUROCLAW_OPEN_MODEL           off | kimi-best (default: the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
+ *   NEUROCLAW_OPEN_MODEL           off (default: only NeuroClaw's own network answers; Settings > General > AI model changes it) | kimi-best (the best Kimi this computer holds, got from GitHub) | moonlight | kimi-linear | qwen3-0.6b | qwen3-1.7b | a model folder path
  *   NEUROCLAW_OPEN_MODEL_DOWNLOAD  0 = never download by itself (use the fetch command)
+ *   NEUROCLAW_HARDWARE             cpu=,gpu=,ram=,native=: what of this computer the AI uses, in one place (../hardware-flags.ts)
  *   NEUROCLAW_OPEN_MODEL_THREADS   CPU threads for the math (default: cores, at most 8)
  *   NEUROCLAW_REPLY_TIMEOUT_MS     longest a reply may take, counted from when the person asked (default 5 minutes)
  *   NEUROCLAW_MODEL_STORE          auto | ssd | ram: where the model is downloaded to (Settings > AI model)
@@ -32,8 +33,9 @@
  */
 import { readAiSkills } from "../ai-skills.js";
 import { connectedAiSkills, type ConnectResult } from "./ai-connect.js";
-import { currentAi, personWaitedMs, personWaiting } from "../ai-lane.js";
+import { currentAi, limitLeftMs, outsideLimit, personWaitedMs, personWaiting, stopSignal, turnLimit, type TurnLimit } from "../ai-lane.js";
 import { configFile } from "../../../interface/platform/app-paths.js";
+import { modelThreads } from "../hardware-flags.js";
 import { MAX_BATCH } from "./batch-decode.js";
 import { RAM_DISK, inRam } from "./island-loader.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, createWriteStream, writeFileSync } from "node:fs";
@@ -42,7 +44,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { isModelFolder } from "./text-weights.js";
-import type { ChatTurn } from "./chat-format.js";
+import type { ChatTurn, ToolCall } from "./chat-format.js";
+import { SAY } from "./command-io.js";
+import { drawOutOn } from "./draw-out.js";
+import { CODE_FILE, currentTurn } from "../bun-loop.js";
+import { onlyBunLoop } from "../runtime.js";
+import { sharedBunCommands } from "../bun-commands.js";
+import type { LoopBrain, LoopView } from "../command-loop.js";
 import { researchSkillOn } from "./research-skill.js";
 import { memorySkillOn } from "./memory-skill.js";
 
@@ -167,11 +175,19 @@ export function kimiDownloaded(): boolean {
 }
 
 /**
- * The configured model: null when turned off. With nothing configured, Kimi
- * is the AI once its weights are downloaded; before that, the small model.
+ * Who answers when NEUROCLAW_OPEN_MODEL says nothing (Zach, Dec 27: "Use only your own network", so no tokens anywhere):
+ * NeuroClaw's own network, unless Kimi was chosen in Settings > General > AI model.
  */
+export function chosenBrain(): "own" | "kimi" {
+  try {
+    const s = JSON.parse(readFileSync(configFile("settings.json").read, "utf8")) as { model?: { brain?: unknown } };
+    return s.model?.brain === "kimi" ? "kimi" : "own";
+  } catch { return "own"; }
+}
+
+/** The configured open model: null when only NeuroClaw's own network answers (the default). */
 export function chosenModel(): { id: string; dir: string; entry: CatalogEntry | null } | null {
-  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (kimiLinearReady() ? KIMI_LINEAR : smallKimiReady() ? SMALL_KIMI : kimiDownloaded() && KIMI_RUNS ? KIMI_ID : KIMI_BEST)).trim();
+  const raw = (process.env.NEUROCLAW_OPEN_MODEL ?? (chosenBrain() === "own" ? "off" : kimiDownloaded() && KIMI_RUNS ? KIMI_ID : KIMI_BEST)).trim();
   if (/^(off|0|false|no|none|mesh)$/i.test(raw)) return null;
   if (/^kimi-?best$/i.test(raw) || raw === "") return bestKimiChoice();
   if (/^(moonlight|small-?kimi)/i.test(raw)) return { id: SMALL_KIMI, dir: smallKimiDir(), entry: null };
@@ -281,16 +297,30 @@ const TURN_REST_MS = 15_000;
  * for the model to load and for other work is part of it. Undefined when nobody is waiting or there is no limit.
  */
 export function personTimeLeft(): number | undefined {
+  // The turn's own time limit ("Answer in") takes the place of the usual one.
+  const left = limitLeftMs();
+  if (personWaiting() && left !== Infinity) return Math.max(1, left);
   const all = replyTimeoutMs();
   if (!personWaiting() || !all) return undefined;
   return Math.max(1000, all - Math.min(TURN_REST_MS, all / 10) - personWaitedMs());
 }
+/** When a reply must be done by its turn's limit, which may have been moved since the caller read it; else by the caller's own. */
+const limitOf = (timeLimitAt: number | null | undefined): number | null => {
+  const turn = turnLimit();
+  return turn ? turn.at : typeof timeLimitAt === "number" ? timeLimitAt : null;
+};
 const withDeadline = (deadlineMs: number | undefined): { deadline?: number } => {
   const ms = typeof deadlineMs === "number" ? deadlineMs : replyTimeoutMs();
   return ms > 0 ? { deadline: Date.now() + ms } : {};
 };
 
-type ChatOptions = { paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean; onText?: (t: string) => void;
+type ChatOptions = {
+  /** The commands the reply may use besides say() (command-io.ts; not with NEUROCLAW_COMMAND_IO=off). */
+  commands?: string[];
+  paceMs?: number | null; timeLimitAt?: number | null; maxTokens?: number; temperature?: number; topP?: number; topK?: number; deadlineMs?: number; seed?: number; think?: boolean; incognito?: boolean;
+  /** What the person wrote, without anything the app put around it: the memory skill looks for its topic. Only their own chat has it. */
+  asked?: string;
+  onText?: (t: string) => void;
   /** What the repo's own AIs say about this message (core/ai-skills.ts), by name, for the ones connected to Kimi. Those that can read the message fill in by themselves. */
   answers?: Record<string, number[]> };
 
@@ -312,7 +342,7 @@ export interface AiActivity { ai: string; pieces: number; ms: number; together: 
  */
 export class OpenBrain {
   /** Replies waiting to be written together (parallelAiOn). */
-  private waiting: Array<{ turns: ChatTurn[]; options: ChatOptions; ai: string | null; resolve: (r: ChatResult) => void; reject: (e: Error) => void }> = [];
+  private waiting: Array<{ turns: ChatTurn[]; options: ChatOptions; ai: string | null; signal?: AbortSignal; limitAt: number | null; resolve: (r: ChatResult) => void; reject: (e: Error) => void }> = [];
   private drainSet = false;
   /** Who is writing now, by request id. */
   private readonly writing = new Map<number, { ai: string; pieces: number; since: number; together: number }>();
@@ -320,6 +350,8 @@ export class OpenBrain {
   private readonly cancel = new Int32Array(new SharedArrayBuffer(4));
   /** The time limit of the reply being written (brain-worker.ts reads it before every piece): [request id, due at or 0]. */
   private readonly limit = new Float64Array(new SharedArrayBuffer(16));
+  /** The turn that limit belongs to, so moving one moves the other. */
+  private limitTurn: TurnLimit | undefined;
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; onText?: (t: string) => void }>();
   private status: BrainStatus;
@@ -397,7 +429,7 @@ export class OpenBrain {
     }
     this.choice = choice;
     this.status = !choice
-      ? { state: "off", model: null, detail: "turned off (NEUROCLAW_OPEN_MODEL=off)" }
+      ? { state: "off", model: null, detail: "only NeuroClaw's own network answers (Settings > General > AI model)" }
       : { state: "missing", model: choice.id, detail: isModelFolder(choice.dir) ? "weights on disk, not loaded yet" : "weights not downloaded yet" };
   }
 
@@ -500,7 +532,7 @@ export class OpenBrain {
         }
         this.status = { state: "loading", model: choice.id, detail: "loading the weights" };
         log(this.status.detail);
-        const threads = Number(process.env.NEUROCLAW_OPEN_MODEL_THREADS) || undefined;
+        const threads = modelThreads();
         const maxContext = Number(process.env.NEUROCLAW_OPEN_MODEL_CONTEXT) || undefined;
         const info = await this.call<Record<string, unknown>>({ type: "load", dir: choice.dir, threads, maxContext });
         this.status = { state: "ready", model: choice.id, detail: "ready", info };
@@ -533,8 +565,22 @@ export class OpenBrain {
   }
 
   /** A reply to the conversation. Throws if the model is not ready. */
-  chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
-    const connected = this.ready && this.choice ? connectedAiSkills(this.choice.dir) : [];
+  async chat(turns: ChatTurn[], options: ChatOptions = {}): Promise<ChatResult> {
+    const mine = currentTurn(), person = personWaiting(), t0 = Date.now();
+    const r = await this.withAnswers(turns, options);
+    // Command code (command-io.ts): what the model wrote stays with the turn as it wrote it, and what it said is a
+    // command like any other. The other commands are written down by the tool loop, which runs them.
+    if (r.source !== undefined && mine && person) {
+      mine.write(CODE_FILE, [mine.read(CODE_FILE), r.source].filter(Boolean).join("\n"));
+      for (const c of r.calls ?? []) if (c.name === SAY) sharedBunCommands().record({ plugin: "kimi", command: SAY, input: c.arguments, output: (c.arguments as { text: string }).text, ms: Date.now() - t0 });
+    }
+    return r;
+  }
+
+  /** Writes the reply with what the repo's own connected AIs say about the message (core/ai-skills.ts). */
+  private withAnswers(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
+    // They speak to Kimi in numbers, not commands, so with only the Bun loop open they are not asked.
+    const connected = !onlyBunLoop() && this.ready && this.choice ? connectedAiSkills(this.choice.dir) : [];
     const said = [...turns].reverse().find((t) => t.role === "user")?.content;
     if (!connected.length || !said) return this.write(turns, options);
     return readAiSkills(said, connected.filter((n) => !options.answers?.[n]))
@@ -542,27 +588,53 @@ export class OpenBrain {
   }
 
   private write(turns: ChatTurn[], options: ChatOptions): Promise<ChatResult> {
+    // A turn the person stopped (core/chat-stop.ts) asks nothing more of the model, and its half reply is not handed
+    // on as if it were a whole one.
+    const signal = stopSignal();
+    if (!signal) return this.writeReply(turns, options);
+    signal.throwIfAborted();
+    return this.writeReply(turns, options, signal).then((r) => { signal.throwIfAborted(); return r; });
+  }
+
+  /** Once the person stops it, tell the worker to end reply `id` at its next piece. Returns what to call when it is over. */
+  private stopWith(signal: AbortSignal | undefined, id: number): () => void {
+    if (!signal) return () => undefined;
+    let again: ReturnType<typeof setInterval> | undefined;
+    const tell = () => { Atomics.store(this.cancel, 0, id); };
+    // Said again until it is over: replies written together share the one place where a stop is written down.
+    const stop = () => { tell(); again = setInterval(tell, 200); };
+    if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true });
+    return () => { signal.removeEventListener("abort", stop); clearInterval(again); };
+  }
+
+  private writeReply(turns: ChatTurn[], options: ChatOptions, signal?: AbortSignal): Promise<ChatResult> {
     if (!this.ready) return Promise.reject(new Error(`open model is not ready (${this.status.state}: ${this.status.detail})`));
     const ai = currentAi();
     if (parallelAiOn()) {
       return new Promise<ChatResult>((resolve, reject) => {
-        this.waiting.push({ turns, options, ai, resolve, reject });
+        this.waiting.push({ turns, options, ai, signal, limitAt: limitOf(options.timeLimitAt), resolve, reject });
         this.scheduleDrain(ai ? gatherMs() : 0);
       });
     }
-    const { onText, deadlineMs, timeLimitAt, ...rest } = options;
+    const { onText, deadlineMs: ownMs, timeLimitAt, ...rest } = options;
+    const turn = turnLimit();
+    // With a time limit on the turn, that is the limit of a reply that has none of its own.
+    const deadlineMs = ownMs ?? (limitOf(timeLimitAt) === null ? undefined : 0);
     // The time a person's reply may take includes waiting its turn; background work is timed from when it starts.
     const due = personWaiting() ? withDeadline(deadlineMs) : null;
     const run = (id: number) => {
+      signal?.throwIfAborted(); // stopped while it waited its turn
+      const over = this.stopWith(signal, id);
       this.writing.set(id, { ai: ai ?? "chat", pieces: 0, since: Date.now(), together: 1 });
       // A person's reply may be given a time limit, also while it writes (setTimeLimit).
-      if (personWaiting() || typeof timeLimitAt === "number") { this.limit[1] = typeof timeLimitAt === "number" ? timeLimitAt : 0; this.limit[0] = id; }
+      const at = limitOf(timeLimitAt);
+      if (personWaiting() || at !== null) { this.limit[1] = at ?? 0; this.limit[0] = id; this.limitTurn = turn; }
       return this.call<ChatResult>({
         type: "chat",
         turns,
         // the clock starts when the reply starts, not while it waits its turn behind another
         options: { ...rest, ...(due ?? withDeadline(deadlineMs)) },
-      }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => this.writing.delete(id));
+      }, (t) => { const w = this.writing.get(id); if (w) w.pieces++; onText?.(t); }).finally(() => { over(); this.writing.delete(id); });
     };
     // A reply whose words are already being shown is not started again.
     return this.enqueue(run, { stops: !onText });
@@ -575,8 +647,24 @@ export class OpenBrain {
    */
   async predictNext(reply: string, o: { maxTokens?: number; deadlineMs?: number; stale?: () => boolean } = {}): Promise<ChatResult | null> {
     if (!this.ready) return null;
+    // The guess is part of the turn: with a time limit it gets what the reply left of it, and none when nothing is left.
+    const at = turnLimit()?.at ?? Infinity;
+    const run = () => (o.stale?.() || Date.now() >= at ? Promise.resolve(null)
+      : this.call<ChatResult | null>({ type: "predict-next", reply, options: { maxTokens: o.maxTokens ?? 24, deadline: Math.min(at, Date.now() + (o.deadlineMs ?? 60_000)) } }));
+    const r = await this.enqueue(run, { stops: true, background: true, once: true, follows: true });
+    return r && r.stoppedBy !== "stopped" ? r : null;
+  }
+
+  /**
+   * The old part of the conversation just answered, drawn back out of the model that holds it (draw-out.ts,
+   * NEUROCLAW_DRAW_OUT=on): from the next message on, what came out goes in instead of it. Background work, like the
+   * guess above: over the moment a person writes. Null when it was not cheaper, was stopped, or the conversation is not
+   * held any more.
+   */
+  async drawOut(reply: string, o: { stale?: () => boolean } = {}): Promise<{ covers: number; before: number; after: number; text: string; ms: number } | null> {
+    if (!this.ready || !drawOutOn()) return null;
     const run = () => (o.stale?.() ? Promise.resolve(null)
-      : this.call<ChatResult | null>({ type: "predict-next", reply, options: { maxTokens: o.maxTokens ?? 24, deadline: Date.now() + (o.deadlineMs ?? 60_000) } }));
+      : this.call<{ covers: number; before: number; after: number; text: string; ms: number; stoppedBy: string } | null>({ type: "draw-out", reply }));
     const r = await this.enqueue(run, { stops: true, background: true, once: true, follows: true });
     return r && r.stoppedBy !== "stopped" ? r : null;
   }
@@ -589,6 +677,7 @@ export class OpenBrain {
     const id = this.limit[0];
     if (!id || !this.writing.has(id)) return false;
     this.limit[1] = at === null ? 0 : at;
+    this.limitTurn?.set(at);
     return true;
   }
 
@@ -616,21 +705,25 @@ export class OpenBrain {
   /** Write up to MAX_BATCH waiting replies together, in the model's thread. */
   private async drain(): Promise<void> {
     this.drainSet = false;
+    this.waiting = this.waiting.filter((t) => { if (t.signal?.aborted) t.reject(t.signal.reason as Error); return !t.signal?.aborted; });
     const take = this.waiting.splice(0, MAX_BATCH);
     if (this.waiting.length) this.scheduleDrain(0);
     if (take.length === 0) return;
     const w = this.startWorker();
     const items = take.map((t) => {
       const id = this.nextId++;
-      const { onText, deadlineMs, timeLimitAt, ...rest } = t.options;
+      const over = this.stopWith(t.signal, id);
+      const { onText, deadlineMs, timeLimitAt: _at, ...rest } = t.options;
       this.writing.set(id, { ai: t.ai ?? "chat", pieces: 0, since: Date.now(), together: take.length });
       this.pending.set(id, {
-        resolve: (r: ChatResult) => { this.writing.delete(id); t.resolve(r); },
-        reject: (e: Error) => { this.writing.delete(id); t.reject(e); },
+        resolve: (r: ChatResult) => { over(); this.writing.delete(id); t.resolve(r); },
+        reject: (e: Error) => { over(); this.writing.delete(id); t.reject(e); },
         onText: (text: string) => { const a = this.writing.get(id); if (a) a.pieces++; onText?.(text); },
       });
       // Written together, a reply keeps to its time limit by ending at it (it cannot shrink alone).
-      return { id, turns: t.turns, options: { ...rest, ...(typeof timeLimitAt === "number" ? { deadline: timeLimitAt } : withDeadline(deadlineMs)) } };
+      const own = deadlineMs !== undefined || t.limitAt === null ? withDeadline(deadlineMs).deadline : undefined;
+      const due = Math.min(own ?? Infinity, t.limitAt ?? Infinity);
+      return { id, turns: t.turns, options: { ...rest, ...(due < Infinity ? { deadline: due } : {}) } };
     });
     const batchId = this.nextId++;
     await new Promise<void>((resolve) => {
@@ -674,6 +767,23 @@ export class OpenBrain {
     if (!this.ready) return Promise.resolve(null);
     const run = () => this.call<{ woke: string[]; tools: string[] } | null>({ type: "feature-tools", text, names });
     return this.enqueue(run);
+  }
+
+  /** Kimi as what answers in a command loop (command-loop.ts). Loops ask one step at a time, so a person's message comes in between. */
+  loopBrain(): LoopBrain {
+    const plain = (view: LoopView) => ({ ...view, ring: view.ring.map(({ name, about, input }) => ({ name, about, input })) });
+    const ask = <T>(msg: Record<string, unknown>): Promise<T> => (this.ready ? this.enqueue(() => this.call<T>(msg)) : Promise.reject(new Error("open model is not ready")));
+    // Kept per loop: one brain may serve several.
+    const wrote = new Map<string, Record<string, unknown>>();
+    return {
+      look: async (view) => {
+        const r = await ask<{ yes: Record<string, number>; input?: Record<string, unknown> }>({ type: "loop-look", view: plain(view) });
+        wrote.delete(view.seed);
+        if (r.input) wrote.set(view.seed, r.input);
+        return (c) => r.yes[c] ?? 0;
+      },
+      write: async (view, command) => wrote.get(view.seed) ?? ask<Record<string, unknown>>({ type: "loop-write", view: plain(view), command: command.name }),
+    };
   }
 
   /** A tool the AI made grows a feature skill of its own. */
@@ -811,7 +921,8 @@ export class OpenBrain {
     const turns = readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l) as { u: string; a: string }]; } catch { return []; } });
     if (turns.length < every || !this.ready || this.snapping || this.growing) return false;
     this.snapping = true;
-    void this.snapshot(turns)
+    // Memory, not part of the answer: the answer's time limit does not cut it short.
+    void outsideLimit(() => this.snapshot(turns))
       .then((r) => { if (r) console.log(`[snapshot] ${r.installed ? "kept in the weights" : "did not take"} (${r.baseLoss.toFixed(3)} -> ${r.finalLoss.toFixed(3)})`); })
       .catch((err) => console.warn(`[snapshot] not made: ${(err as Error).message}`))
       .finally(() => { this.snapping = false; });
@@ -876,6 +987,10 @@ export interface ChatResult {
   prefillMs: number;
   decodeMs: number;
   stoppedBy: "end" | "length" | "stopped";
+  /** In command code (command-io.ts, the default): the command code the model wrote, its commands, and whether the last one was cut off. */
+  source?: string;
+  calls?: ToolCall[];
+  cut?: boolean;
   /** What the reply measured against the Neurons dial's time (pace.ts). */
   pace?: import("./pace.js").PaceReport;
 }
@@ -936,9 +1051,10 @@ export async function resetOpenBrain(): Promise<void> {
 
 /**
  * Turn the app's chat history strings ("user: ...", "assistant: ...") back
- * into turns, dropping the lines the app adds under its own replies.
+ * into turns, dropping the lines the app adds under its own replies. The newest 12, or with draw-out.ts on all of them:
+ * there the old ones are drawn out instead of forgotten.
  */
-export function turnsFromHistory(history: string[] | undefined, limit = 12): ChatTurn[] {
+export function turnsFromHistory(history: string[] | undefined, limit = drawOutOn() ? 400 : 12): ChatTurn[] {
   const turns: ChatTurn[] = [];
   for (const h of (history ?? []).slice(-limit)) {
     const m = /^(user|human|you|assistant|ai|bot|neuroclaw)\s*:\s*([\s\S]*)$/i.exec(String(h));

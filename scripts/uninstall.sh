@@ -76,10 +76,17 @@ remove_owned_file "$KOS_BIN/kos" "$KOS_DIR/bin/kos"
 
 # Remove only desktop entries that point at this exact checkout.
 remove_owned_file "$APP_DIR/neuroclaw.desktop" "$ROOT"
-remove_owned_file "$HOME/Desktop/neuroclaw.desktop" "$APP_DIR/neuroclaw.desktop"
+DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+DESKTOP_ICON="${DESKTOP_DIR:-$HOME/Desktop}/neuroclaw.desktop"
+# Older installers left a link to the app menu entry there instead of a copy of it.
+if [ -f "$DESKTOP_ICON" ] && grep -Fq -- "URL=$APP_DIR/neuroclaw.desktop" "$DESKTOP_ICON"; then
+  remove_owned_file "$DESKTOP_ICON" "$APP_DIR/neuroclaw.desktop"
+else
+  remove_owned_file "$DESKTOP_ICON" "$ROOT"
+fi
 
 # The icon names are reserved by this installer; leave any unknown files alone.
-for icon in "$ICON_DIR/neuroclaw.png" "$ICON_DIR/neuroclaw.svg"; do
+for icon in "$ICON_DIR/neuroclaw.png" "$ICON_DIR/neuroclaw.svg" "$ICON_DIR"/hicolor/*/apps/neuroclaw.png; do
   [ -e "$icon" ] && run rm -f -- "$icon" && echo "Removed $icon"
 done
 

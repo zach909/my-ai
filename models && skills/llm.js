@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAi, personWaiting } from "./core/ai-lane.js";
-import { GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
-import { zipLoopOn } from "./core/runtime.js";
+import { currentAi, limitLeftMs, personWaiting, stopSignal, turnLimit } from "./core/ai-lane.js";
+import { CODE_FILE, GUESS_FILE, REPLY_FILE, cleanGuess, currentTurn, inTurn, predictNextOn, sharedBunLoop } from "./core/bun-loop.js";
+import { onlyBunLoop, zipLoopOn } from "./core/runtime.js";
 import { neuronsText } from "./core/neurons.js";
 import { effortText } from "./core/effort.js";
 import { questionsText } from "./core/questions.js";
@@ -24,6 +24,9 @@ import { ZipLoopInterface, zipLoopIdsFor } from "./core/onebrain.js";
 import { runUntilStoppedAsync, ZIP_FOLDERS } from "./core/zip-halt.js";
 import { pluginOf, sharedToolZip, toolZipFiles, toolZipOn } from "./core/tool-zip.js";
 import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/open-brain.js";
+import { HEAR, SAY, commandIoOn } from "./core/open-model/command-io.js";
+import { callsAsTree, meshCode, meshCodeOn, runMeshCode, speakParts, treeCode } from "./core/mesh-code.js";
+import { sharedBunCommands } from "./core/bun-commands.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -75,6 +78,11 @@ const GENERATE_MAX_TICKS = 256;
  */
 export const ONE_BRAIN_SILENT_REPLY = 'one brain has nothing trained to say here yet.';
 /** What the person is told when the reply's time ran out before its first word: a fixed sentence, not an answer. */
+/** When the mesh must stop writing: the caller's own budget or the turn's time limit, whichever comes first. */
+const deadlineFor = (ms, from = Date.now()) => {
+    const at = Math.min(typeof ms === 'number' ? from + ms : Infinity, Date.now() + limitLeftMs());
+    return at < Infinity ? { deadline: at } : {};
+};
 export const OUT_OF_TIME_REPLY = 'I ran out of time before I could write anything. This computer is still reading my weights in: ask again, the next reply is faster. A longer time limit (Answer in) also helps.';
 // The INPUT side of a zip-loop run has no ceiling of its own (see the
 // comment where this is used) -- every character sent through the
@@ -115,6 +123,10 @@ export class NeuroclawLLM {
     lastZipLoopFiles = [];
     /** The Zip Loop's output archive from the last generate(), or null. */
     lastZipLoopOutput = null;
+    /** The commands the mesh may write besides say: its tool neurons, "plugin.tool" (src/index.ts sets it). */
+    meshCommands = () => [];
+    /** Kimi as a part of the mesh, with neurons of its own (core/kimi-part.ts). Null when Kimi is not chosen. */
+    kimiPart = null;
     /** What the open model did for the last generate() (timings, pieces), or null when the Zip Loop answered. */
     lastOpenModelRun = null;
     /** The last chat reply's agent tool run (interface/workbench/tool-loop.ts), or null when the harness did not answer. */
@@ -508,13 +520,17 @@ export class NeuroclawLLM {
         const turn = outer && !outer.claimed ? outer : sharedBunLoop().open(false);
         turn.claimed = true;
         turn.fill({
-            prompt: String(prompt), promptingSkills: options.promptingSkills, notes,
+            prompt: String(prompt), promptingSkills: options.promptingSkills, notes, screen: typeof options.screen === "string" ? options.screen : null,
             neurons: neuronsText(options.neurons), effort: effortText(options.effort), questions: questionsText(options.questions),
         });
         sharedBunLoop().follow(turn, history);
         const reply = await inTurn(turn, () => this.replyFromFolders(turn, history, options));
-        if (reply)
+        if (reply) {
             turn.write(REPLY_FILE, reply);
+            // From here on the turn only rounds off: this is the answer, also when its time limit passes meanwhile.
+            if (currentAi() === null)
+                turnLimit()?.answered(reply);
+        }
         return reply;
     }
     /** The open model's reply to one turn, read from its folders (core/bun-loop.ts). */
@@ -524,7 +540,7 @@ export class NeuroclawLLM {
         const asked = turn.asked;
         const system = [
             "You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing.",
-            "Answer in plain text unless the person asks for code or a format.",
+            commandIoOn() ? "What you say is plain text unless the person asks for code or a format." : "Answer in plain text unless the person asks for code or a format.",
         ];
         // What it has: its live plugins and how they run (core/open-model/self-knowledge.ts, made by the runner's brain step).
         if (typeof options.about === "string" && options.about.trim())
@@ -574,7 +590,7 @@ export class NeuroclawLLM {
         if (options.splitNow && this.splitLoop) {
             try {
                 const split = await this.splitLoop({ wish: options.splitNow, system: system.join("\n"), history, prompt, maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512, ...(typeof options.timeLimitAt === "number" ? { deadlineMs: Math.max(1000, options.timeLimitAt - Date.now()) } : typeof options.deadlineMs === "number" ? { deadlineMs: options.deadlineMs } : {}) });
-                if (split && split.text.trim()) {
+                if (split && split.text.trim() && !stopSignal()?.aborted) {
                     if (typeof options.onSplit === "function")
                         options.onSplit(split);
                     brain.noticeTurn?.(asked, split.text.trim());
@@ -588,7 +604,7 @@ export class NeuroclawLLM {
         if (this.toolLoop) {
             try {
                 const looped = await this.toolLoop({ system: system.join("\n"), history, prompt: String(prompt), maxTokens: effort >= 80 ? 1536 : 1024, effort: typeof options.effort === "number" ? options.effort : null, questions: typeof options.questions === "number" ? options.questions : null });
-                if (looped && looped.text.trim()) {
+                if (looped && looped.text.trim() && !stopSignal()?.aborted) {
                     this.lastToolRun = looped.result;
                     // Each tool call is a Bun command, already written down as text by the tool loop as it ran
                     // (workbench/tool-loop.ts -> core/bun-commands.ts, so the thinking pop-ups saw it live); with the Zip Loop on
@@ -612,6 +628,8 @@ export class NeuroclawLLM {
                 ...(typeof options.timeLimitAt === "number" ? { timeLimitAt: options.timeLimitAt } : {}),
                 // With a limit the limit is the deadline (it may be moved while the AI writes); else the usual one.
                 deadlineMs: typeof options.timeLimitAt === "number" ? 0 : typeof options.deadlineMs === "number" ? options.deadlineMs : personTimeLeft(),
+                // What they wrote, for the memory skill (core/open-model/memory-skill.ts).
+                asked,
                 // The words as they are written, for a caller that shows the reply while it is being written (the terminal chat).
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });
@@ -999,6 +1017,8 @@ function addBrainPlugins(chain, llm) {
             description: "The prompt's last byte as the mesh's input vector (the trainer's learned embedding, or a fixed one).",
             run(turn) {
                 const s = turn.state;
+                // Numbers made from the letters beside the commands: closed when only the Bun loop is open (core/runtime.ts).
+                if (onlyBunLoop()) { s.embedding = new Float32Array(llm.config.embeddingDim); return; }
                 const promptBytes = bytesOf(s.prompt);
                 const lastByteId = (promptBytes[promptBytes.length - 1] ?? 32) + BYTE_ID_OFFSET;
                 const rawEmb = llm.trainer.getEmbedding(lastByteId) ??
@@ -1014,7 +1034,7 @@ function addBrainPlugins(chain, llm) {
             async run(turn) {
                 const s = turn.state;
                 s.embedding = s.embedding ?? new Float32Array(llm.config.embeddingDim);
-                s.thinkResult = await llm.brain.think(Buffer.from(s.prompt, 'utf-8'), s.embedding);
+                s.thinkResult = await llm.brain.think(Buffer.from(meshCodeOn() ? speakParts(HEAR, s.prompt) : s.prompt, 'utf-8'), s.embedding);
                 s.stateVec = new Float32Array(llm.config.hiddenDim);
                 for (let i = 0; i < Math.min(s.thinkResult.hiddenState.length, llm.config.hiddenDim); i++)
                     s.stateVec[i] = s.thinkResult.hiddenState[i] ?? 0;
@@ -1030,7 +1050,7 @@ function addBrainPlugins(chain, llm) {
         },
         {
             id: "brain.split", name: "Split between agents", order: 45,
-            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). Off: one AI answers everything.",
+            description: "The person asked for several agents, or the Split switch is on and the message holds several asks: the open model answers it as agents that each do a part (core/split-chat.ts). A team mode the person picked (core/team-modes.ts) comes this way too. Off: one AI answers everything.",
             run(turn) {
                 // Only a turn typed by a person carries `split`; an agent's or the hive's own thinking never splits again.
                 const s = turn.state;
@@ -1039,41 +1059,62 @@ function addBrainPlugins(chain, llm) {
             },
         },
         {
-            id: "brain.open-model", name: "Open model", order: 50,
-            description: "When the open-weights model is downloaded and loaded it writes the reply's words (with research and the agent tool harness when those are on). Not ready or failed: the Zip Loop answers.",
+            id: "brain.open-model", name: "Kimi, a part of the network", order: 50,
+            description: "When Kimi is chosen and loaded, the network calls it after hearing the message, and hears back what it said (core/kimi-part.ts). Kimi writes the reply's words, with research and the agent tool harness when those are on. Not ready or failed: the mesh answers itself.",
             async run(turn) {
                 const s = turn.state;
                 llm.lastOpenModelRun = null;
-                s.openReply = s.options.useOpenModel === false ? null : await llm.openModelReply(s.prompt, s.options);
+                const ask = () => llm.openModelReply(s.prompt, s.options);
+                s.openReply = s.options.useOpenModel === false ? null : await (llm.kimiPart ? llm.kimiPart.answer(ask) : ask());
                 if (s.openReply !== null)
                     turn.answer = s.openReply.trim();
             },
         },
         {
-            id: "brain.zip-loop", name: "Zip Loop", order: 60, required: true,
-            description: "OneBrain writes the reply through its own Zip Loop doorway (prompt, prompting skills and dials in; output/ read back). Silent: a fixed sentence says so.",
+            id: "brain.zip-loop", name: "The mesh's own words", order: 60, required: true,
+            description: "OneBrain writes the reply itself, in Bun command code: rules and hear in, say out (core/mesh-code.ts). With NEUROCLAW_ZIP_LOOP=on through a zip archive instead. Silent: a fixed sentence says so.",
             async run(turn) {
-                // Bun commands are the default runtime (core/runtime.ts, owner 2026-12-18): with the open model answering,
-                // nothing goes through the doorway unless NEUROCLAW_ZIP_LOOP=on. Only while the open model is not ready
-                // (or is turned off) does the mesh write the reply through it, on either runtime: it is the mesh's only
-                // way to say anything, and the skills grafted into it at boot answer that way.
+                // The person stopped the reply (core/chat-stop.ts): nothing answers in its place, and nothing is learned from it.
+                stopSignal()?.throwIfAborted();
+                // The mesh writes the reply only while the open model is not ready or turned off. What goes through its bit
+                // neurons is Bun command code (owner, 2026-12-30: "All communications must come in or out from the bun code
+                // loop"); the zip archive is behind NEUROCLAW_ZIP_LOOP=on.
                 // "You have two AIs... I do not want the LLM. I want one brain." What comes back is whatever the SAME
                 // mesh brain.think just thought with actually wrote to output/. Every output byte read is a full
                 // settle() of the mesh, so GENERATE_MAX_TICKS bounds the reply; the input copy is capped at
                 // ONE_BRAIN_PROMPT_CHAR_CAP characters because the doorway's cost is per bit of archive.
                 const s = turn.state;
                 const { zipFiles } = llm.zipFilesFor(s.prompt, s.options);
+                if (meshCodeOn()) {
+                    const engine = llm.brain.getHyper(), t0 = Date.now();
+                    const run = await runMeshCode(new ZipLoopInterface(engine, zipLoopIdsFor(engine)), meshCode(zipFiles), {
+                        maxBytes: GENERATE_MAX_TICKS,
+                        commands: llm.meshCommands(),
+                        ...(typeof s.options.onText === "function" ? { onText: s.options.onText } : {}),
+                        ...deadlineFor(s.options.deadlineMs, t0),
+                    });
+                    llm.lastZipLoopOutput = callsAsTree(run.calls);
+                    stopSignal()?.throwIfAborted();
+                    if (run.text && personWaiting()) {
+                        const mine = currentTurn();
+                        mine?.write(CODE_FILE, [mine.read(CODE_FILE), run.source].filter(Boolean).join("\n"));
+                        sharedBunCommands().record({ plugin: "mesh", command: SAY, input: { text: run.text }, output: run.text, ms: Date.now() - t0 });
+                    }
+                    turn.answer = run.text || ONE_BRAIN_SILENT_REPLY;
+                    return;
+                }
                 const zip = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
                 const oneBrainRun = await runUntilStoppedAsync(zip, { files: zipFiles }, {
                     quietTicks: 32,
                     maxTicks: GENERATE_MAX_TICKS,
                     // An absolute wall-clock cutoff, for callers that must answer in
                     // time (chat). A run cut off here reads as silent, not as a hang.
-                    ...(typeof s.options.deadlineMs === 'number' ? { deadline: Date.now() + s.options.deadlineMs } : {}),
+                    ...deadlineFor(s.options.deadlineMs),
                 });
                 // Kept so the tool-neuron layer can read a fired tool's arguments
                 // (plugins/<plugin>/<tool>.json) from what the network actually wrote.
                 llm.lastZipLoopOutput = oneBrainRun.tree ?? null;
+                stopSignal()?.throwIfAborted();
                 const oneBrainOutput = Object.entries(oneBrainRun.tree?.files ?? {})
                     .filter(([path]) => path.startsWith(ZIP_FOLDERS.output))
                     .map(([, content]) => content)
@@ -1096,6 +1137,10 @@ function addBrainPlugins(chain, llm) {
                 if (!toolFiles)
                     return;
                 const watch = new ZipLoopInterface(llm.brain.getHyper(), zipLoopIdsFor(llm.brain.getHyper()));
+                if (meshCodeOn()) {
+                    await runMeshCode(watch, treeCode({ files: zipFiles }), { maxBytes: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
+                    return;
+                }
                 await runUntilStoppedAsync(watch, { files: zipFiles }, { quietTicks: 8, maxTicks: 64, deadline: Date.now() + 2000 }).catch(() => undefined);
             },
         },
@@ -1197,6 +1242,19 @@ function addBrainPlugins(chain, llm) {
                     return;
                 void brain.predictNext(turn.state.openReply, { stale: () => loop.isStale(folders) })
                     .then((r) => { const guess = r ? cleanGuess(r.text) : ""; if (guess) folders.write(GUESS_FILE, guess); })
+                    .catch(() => undefined);
+            },
+        },
+        {
+            id: "brain.draw-out", name: "Draw the old part of the chat back out", order: 175, phase: "after",
+            description: "When a long chat gets costly to keep, the open model writes out what it holds of the old part, and that goes in instead of it from the next message on (core/open-model/draw-out.ts). In the background; it stops the moment the person writes. Off unless NEUROCLAW_DRAW_OUT=on.",
+            run(turn) {
+                const folders = currentTurn();
+                if (turn.answeredBy !== "brain.open-model" || !folders || zipLoopOn() || !personWaiting() || currentAi() !== null)
+                    return;
+                const loop = sharedBunLoop();
+                void openBrain().drawOut?.(turn.state.openReply, { stale: () => loop.isStale(folders) })
+                    .then((r) => { if (r) console.log(`[draw-out] ${r.covers} old turns: ${r.before} pieces -> ${r.after}, in ${Math.round(r.ms / 1000)} s`); })
                     .catch(() => undefined);
             },
         },

@@ -36,8 +36,7 @@ and what is still unfinished. The two matrices below are generated from `interfa
 
 Everything a person sees is the **same two web pages**, served by the engine: the home chat (`/`) and Settings
 (`/settings`). The desktop app shows them in its own window, the Chrome extension opens them, and the phone apps show
-them in a web view (on Android the engine and server run inside the app itself, `mobile/server`; on iOS they come from a
-server on your network for now). Change a page once and every platform shows it the next time it connects; no per-platform copy
+them in a web view (the engine and server run inside the phone app itself, `mobile/server`). Change a page once and every platform shows it the next time it connects; no per-platform copy
 exists to edit. Platform code is only the part that has to differ: starting the engine, the window, installation,
 and the permissions each OS prompts for.
 
@@ -48,21 +47,33 @@ and the permissions each OS prompts for.
 | Coding-agent workbench | yes | yes | yes | yes | yes | yes |
 | Agent tool harness | yes | yes | yes | yes | yes | yes |
 | Wake hooks | yes | yes | yes | yes | yes | yes |
+| TypeScript automations | yes | yes | yes | yes | yes | yes |
 | Forever guesser for commands | yes | yes | yes | yes | yes | yes |
+| Runtime and file commands | yes | yes | yes | yes | yes | yes |
+| Code tools for the AI | yes | yes | yes | yes | yes | yes |
+| Command loops with a seed | yes | yes | yes | yes | yes | yes |
 | Search database at low Neurons | yes | yes | yes | yes | yes | yes |
 | Tasks from what you say | yes | yes | yes | yes | yes | yes |
 | Agent prompter | yes | yes | yes | yes | yes | yes |
 | Ideas, texting and autonomy | yes | yes | yes | yes | yes | yes |
 | Expandable harness, passwords, context cleaner, self-improvement | yes | yes | yes | yes | yes | yes |
 | Sandbox and self-learning plugins, skills and net skills | yes | yes | yes | yes | yes | yes |
+| Popup search actions, database and voice net skill | yes | yes | yes | yes | yes | yes |
+| Text to voice net skill with a lot of voices | yes | yes | yes | yes | yes | yes |
 | Text chat basics | yes | yes | yes | yes | yes | yes |
+| Send while the AI works | yes | yes | yes | yes | yes | yes |
 | Attach a file or a folder | yes | yes | yes | yes | yes | yes |
+| @ for context, + for tools | yes | yes | yes | yes | yes | yes |
 | Auto route (effort, where to answer, how much network) | yes | yes | yes | yes | yes | yes |
 | Coding jobs (write, explain, debug, technical) | yes | yes | yes | yes | yes | yes |
 | Tool scripts (a script that runs features and tools) | yes | yes | yes | no | partly | partly |
 | Chat history | yes | yes | yes | yes | yes | yes |
 | Split one chat between several agents | yes | yes | yes | yes | yes | yes |
+| Team modes (Subagents, Boost, Workflows, Swarm, Teamwork) | yes | yes | yes | yes | yes | yes |
+| Hive mind tools (suggest a message, vote, submit) | yes | yes | yes | yes | yes | yes |
 | One chat (groups, pinned, hidden, locked, incognito) | yes | yes | yes | yes | yes | yes |
+| Chats that name and merge themselves | yes | yes | yes | yes | yes | yes |
+| Several people in one chat | yes | yes | yes | yes | yes | yes |
 | Memory | yes | yes | yes | yes | yes | yes |
 | Memory topics | yes | yes | yes | yes | yes | yes |
 | Prompt memory | yes | yes | yes | yes | yes | yes |
@@ -77,9 +88,15 @@ and the permissions each OS prompts for.
 | Store | yes | yes | yes | yes | yes | yes |
 | Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
+| Reality | yes | yes | yes | yes | yes | yes |
+| The AI uses the app | yes | yes | yes | yes | yes | yes |
+| Databases | yes | yes | yes | yes | yes | yes |
+| Code | yes | yes | yes | yes | yes | yes |
+| Binary editor | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
 | Settings | yes | yes | yes | yes | yes | yes |
 | Computer access | yes | yes | yes | no | partly | partly |
+| Apps plugin | yes | yes | yes | no | partly | partly |
 | Tool safety and approvals | yes | yes | yes | no | partly | partly |
 | Remote access password | yes | yes | yes | no | partly | partly |
 | Accounts | yes | yes | yes | no | partly | partly |
@@ -88,9 +105,15 @@ and the permissions each OS prompts for.
 | Net maker, net skill maker and weight editor | yes | yes | yes | no | partly | partly |
 | Self-improvement | partly | partly | partly | no | partly | no |
 | Desktop control | partly | partly | partly | no | partly | no |
+| Live screen share | no | partly | no | no | no | no |
+| Share devices | no | partly | no | no | no | no |
+| Live stream inputs | no | partly | no | no | no | no |
+| The AI's own mouse, keyboard and desktops | no | partly | no | no | no | no |
 | Phone sync | no | no | no | no | yes | yes |
 | Phone apps | no | no | no | no | yes | yes |
 | Desktop app (launcher and installers) | yes | yes | yes | no | no | no |
+| App icon and app menu entry | no | yes | no | no | no | no |
+| Icon on the desktop | no | yes | no | no | no | no |
 | Menu bar icon | no | partly | no | no | no | no |
 | AI OS mode (start with the computer) | partly | partly | partly | no | no | no |
 | Default digital assistant (Android) | no | no | no | no | partly | no |
@@ -106,6 +129,8 @@ and the permissions each OS prompts for.
 | All permissions | yes | yes | yes | no | partly | partly |
 | System permissions, multi-desktop, multi-mouse and multi-keyboard | no | partly | no | no | partly | no |
 | Terminal | yes | yes | yes | no | partly | partly |
+| 3D look | yes | yes | yes | yes | yes | yes |
+| Terminal page | yes | yes | yes | yes | yes | yes |
 | Virtual workspaces | yes | yes | yes | yes | yes | yes |
 | Agent sandbox, with a tamper trap | yes | yes | yes | no | partly | partly |
 | Sandbox escape warning | yes | yes | yes | no | partly | partly |
@@ -139,7 +164,7 @@ and the permissions each OS prompts for.
 | voiceInput | partly | partly | partly | partly | yes | yes |
 | cameraCapture | partly | partly | partly | partly | yes | yes |
 | installWithoutTerminal | yes | yes | yes | yes | partly | no |
-| selfUpdate | partly | partly | partly | yes | partly | yes |
+| selfUpdate | partly | partly | partly | yes | partly | partly |
 | normalPermissions | partly | partly | partly | partly | partly | partly |
 | systemPermissions | no | partly | no | no | partly | no |
 | multiDesktop | yes | yes | yes | yes | yes | yes |
@@ -176,7 +201,8 @@ of platform (the desktop launcher, the extension, phone sync) is `no` elsewhere 
 | macOS | `NeuroClaw.app` in `neuroclaw-<v>-macos-arm64.dmg` and `.zip` | Drag to Applications; opens from Finder or the Dock | Same: a newer `.dmg`. A signed, notarised release needs Apple credentials (below). |
 | ChromeOS / Chrome | `neuroclaw-chrome-extension-<v>.zip` | Chrome Web Store (when published) or Load unpacked | Chrome updates a published extension itself. A developer-mode install does not update. |
 | Android | `neuroclaw-<v>-android-any.apk` (debug-signed) | Sideload | Through the store you install from once it is on Google Play. A sideloaded debug APK does not update itself. |
-| iOS | simulator build only (CI) | not installable on a device yet | App Store / TestFlight once there is a signed build. |
+| iPhone, iPad (web app) | none: the server's own pages | `bun run phone` on the computer, then Safari > Share > Add to Home Screen ([IPHONE.md](IPHONE.md)). It needs that computer running and on the same network. | Always the computer's version. |
+| iOS (native) | `neuroclaw-<v>-iphone-unsigned.ipa` and a simulator app (CI) | Apple installs only signed apps: the **iPhone app** workflow signs it and sends it to TestFlight once your Apple developer key is set, or a Mac with Xcode installs it ([IPHONE.md](IPHONE.md)) | TestFlight, when you run the workflow again. |
 
 An installer or `.dmg` never changes itself when the source changes. A new version exists only when the pipeline builds
 and publishes it, and each artifact carries its application version, source commit, platform, architecture and channel
@@ -214,7 +240,7 @@ merged or published without you.
 | Windows code signing | not wired yet (needs a certificate and `signtool`) | Unsigned; SmartScreen warns on first run. The manifest marks it `unsigned`. |
 | Chrome Web Store | a Chrome developer account (one-time fee); upload the extension zip | Developer-mode install only. |
 | Google Play | a Play account and an upload key (not wired yet) | Debug-signed APK to sideload. |
-| App Store / TestFlight | an Apple developer team, certificates and provisioning (not wired yet) | Simulator build only. |
+| TestFlight (iPhone) | `APPLE_TEAM_ID`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_KEY_P8` ([IPHONE.md](IPHONE.md)) | Unsigned build only. The workflow has not been run with real keys yet. |
 
 ## Limits worth knowing
 

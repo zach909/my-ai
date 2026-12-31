@@ -17,6 +17,8 @@ goes to the AI it watches), and AIs that only run from their own command.
 ## Using it
 
 - The page `/net-skills` (Settings, More): every AI, its switch, and Connect where there are lessons.
+  The icon beside each (`interface/net-skill-icon.ts`) says how it is: a lit neuron is on, a hollow one is off or not
+  used yet, and a line running out of it means it is connected to Kimi.
 - `bun scripts/open-model.mjs ai-skills [<name> on|off]`
 - `bun scripts/open-model.mjs ai-connect <name>`
 - `GET /api/ai-skills`; `POST /api/ai-skills` with `{ name, enabled }` or `{ name, connect: true }`

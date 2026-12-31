@@ -272,9 +272,18 @@ pub fn numeric_update(sh: Shape, states: &[f32], conn_diag: &[f32], conn_shift: 
     energy
 }
 
+/// The hardware switch cpu= (hardware-flags.ts), 0 when not set. Passed in by a call because a variable that Bun's
+/// JavaScript sets never reaches this code's environment.
+static MAX_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Counts only before the first pass: the thread count is worked out once.
+pub fn set_max_threads(n: usize) {
+    MAX_THREADS.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// How many threads a pass of `work` multiply-adds is worth: one below about
 /// a quarter million (starting threads would cost more than they save).
-/// NEUROCLAW_NATIVE_THREADS caps it.
+/// NEUROCLAW_NATIVE_THREADS caps it, else what `set_max_threads` was given.
 fn threads_for(work: usize) -> usize {
     if work < 250_000 {
         return 1;
@@ -282,7 +291,9 @@ fn threads_for(work: usize) -> usize {
     static CAP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let cap = *CAP.get_or_init(|| {
         let cpus = std::thread::available_parallelism().map(|v| v.get()).unwrap_or(1);
-        let want = std::env::var("NEUROCLAW_NATIVE_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(cpus);
+        let set = MAX_THREADS.load(std::sync::atomic::Ordering::Relaxed);
+        let want = std::env::var("NEUROCLAW_NATIVE_THREADS").ok().and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(if set > 0 { set } else { cpus });
         want.clamp(1, 16)
     });
     cap.min(work / 125_000).max(1)

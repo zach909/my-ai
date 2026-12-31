@@ -81,6 +81,8 @@ import { PerformanceMonitor, ComponentMetrics, SystemHealth } from "../models &&
 import { embedText } from "../models && skills/core/neuro-lang.js";
 import { ToolPlugin } from "../plugin_manager/sdk.js";
 import { ToolNeuronLayer } from "../models && skills/core/tool-neurons.js";
+import { KimiPart } from "../models && skills/core/kimi-part.js";
+import { chosenModel, openBrain } from "../models && skills/core/open-model/open-brain.js";
 import { zipLoopOn } from "../models && skills/core/runtime.js";
 import { routeToolCall } from "../models && skills/core/tool-router.js";
 import { sharedAccessManager } from "../models && skills/core/access-settings.js";
@@ -544,7 +546,7 @@ export class NeuroclawSystem {
    * Plugins whose tools become neurons. The two halves of the computer: the
    * terminal (commands and files) and the desktop (windows, screen, input).
    */
-  static readonly TOOL_NEURON_PLUGINS = ["terminal", "desktop"] as const;
+  static readonly TOOL_NEURON_PLUGINS = ["terminal", "desktop", "runtime-commands", "command-neurons"] as const;
 
   /**
    * Give the terminal's and the desktop's tools their neurons in the real
@@ -555,7 +557,10 @@ export class NeuroclawSystem {
    * tool the network fires on its own must not reach anything a person has
    * not allowed. Costs 20 neurons (16 tools, 2 result neurons per plugin),
    * and every tick of an all-to-all mesh grows with the square of its size.
-   * NEUROCLAW_TOOL_NEURONS=0 leaves them out.
+   * NEUROCLAW_TOOL_NEURONS=0 leaves them out. With NEUROCLAW_RUNTIME_COMMANDS=on
+   * the 13 runtime commands add 39 more (one out and two in for each). With
+   * NEUROCLAW_COMMAND_LOOPS=on every document command and every built-in agent
+   * command has one too (30 with the pair their results come back on).
    */
   attachToolNeurons(): void {
     if (this.toolNeurons || process.env.NEUROCLAW_TOOL_NEURONS === "0") return;
@@ -573,6 +578,14 @@ export class NeuroclawSystem {
         if (attached.skipped) console.warn(`Tool neurons for "${id}" skipped: ${attached.skipped}`);
       }
       this.toolNeurons = layer;
+      // Kimi, when it is chosen, is a part of this network with neurons of its own (core/kimi-part.ts).
+      if (chosenModel()) {
+        const kimi = new KimiPart(async (text) => (openBrain().ready ? (await openBrain().chat([{ role: "user", content: text }], { maxTokens: 192 })).text.trim() || null : null));
+        const attached = layer.attach(kimi);
+        if (attached.skipped) console.warn(`Kimi has no neurons in the network: ${attached.skipped}`);
+        else this.llm.kimiPart = kimi;
+      }
+      this.llm.meshCommands = () => layer.commands();
     } catch (e) {
       console.warn("Tool neurons could not be attached:", e);
     }

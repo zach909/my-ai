@@ -6,6 +6,8 @@ export type PluginDefinition = {
   apiKey?: string;
   expertWeights?: number[];
   capabilities: string[];
+  /** One line for a model choosing a tool: what it is for and how to ask it. */
+  description?: string;
 };
 
 export type SkillDefinition = {
@@ -41,7 +43,7 @@ export type ExtensionPermission =
   | "screenshots-screen-recording" | "text-image-generation" | "passkeys" | "browser"
   | "self-heal" | "plugin-maker" | "skill-maker" | "coding" | "image-generation"
   | "video-generation" | "game-development" | "multi-desktop" | "multi-input"
-  | "virtual-devices" | "wiki"
+  | "virtual-devices" | "wiki" | "database" | "code-files"
   // Linux filesystem and Unix permission model
   | "linux-file-read" | "linux-file-write" | "linux-file-execute"
   | "linux-file-create-delete" | "linux-file-metadata" | "linux-chmod"

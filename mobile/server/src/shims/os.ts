@@ -1,11 +1,13 @@
 /** node:os for the phone: what a phone can truthfully say about itself. */
 export const EOL = '\n';
 export const devNull = '/dev/null';
-export function platform(): string { return 'android'; }
-export function type(): string { return 'Linux'; }
+/** The iPhone app says 'ios' before the bundle loads (PhoneServer.swift); without that it is Android. */
+const phone = (): string => (globalThis as any).NEUROCLAW_PLATFORM || 'android';
+export function platform(): string { return phone(); }
+export function type(): string { return phone() === 'ios' ? 'Darwin' : 'Linux'; }
 export function arch(): string { return 'arm64'; }
-export function release(): string { return 'android'; }
-export function version(): string { return 'android'; }
+export function release(): string { return phone(); }
+export function version(): string { return phone(); }
 export function homedir(): string { return '/phone/home'; }
 export function tmpdir(): string { return '/phone/tmp'; }
 export function hostname(): string { return 'phone'; }

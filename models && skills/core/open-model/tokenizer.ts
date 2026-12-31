@@ -93,6 +93,20 @@ export class PieceTable {
     return this.ids.get(piece) ?? -1;
   }
 
+  isMarker(id: number): boolean { return this.markers.has(id); }
+
+  /** The piece that stands for each single byte (command-io.ts, NEUROCLAW_KIMI_BYTES). */
+  private byteRows: number[] | null = null;
+  get bytePieces(): number[] {
+    return (this.byteRows ??= this.byteToChar.map((c, b) => {
+      const id = this.ids.get(c);
+      if (id === undefined) throw new Error(`piece table has no byte ${b}`);
+      return id;
+    }));
+  }
+  /** Text as the bytes it is, one piece a byte: nothing is cut into words and nothing is joined. */
+  encodeBytes(text: string): number[] { return Array.from(Buffer.from(text, "utf8"), (b) => this.bytePieces[b]); }
+
   /** Text to piece ids. Markers typed inside the text are NOT honoured: they stay plain text. */
   encode(text: string): number[] {
     const out: number[] = [];

@@ -15,9 +15,11 @@ import { selfLearnOn } from "./workbench/self-learn.js";
 import { addRunnerPlugins, readSavedLoopOff, type RunnerTurnState } from "./runner-plugins.js";
 import { sharedWorkbenchService } from "./workbench/service.js";
 import { cleanAppLines, openBrain, personTimeLeft } from "../models && skills/core/open-model/open-brain.js";
+import { HEAR, SAY, commandIoOn } from "../models && skills/core/open-model/command-io.js";
+import { meshCodeOn, speakParts } from "../models && skills/core/mesh-code.js";
 import { pluginOf, setToolZipRedactor } from "../models && skills/core/tool-zip.js";
 import { REPLY_FILE, inTurn, sharedBunLoop, type BunTurn } from "../models && skills/core/bun-loop.js";
-import { personWaiting } from "../models && skills/core/ai-lane.js";
+import { limitLeftMs, personWaiting } from "../models && skills/core/ai-lane.js";
 import { setBunCommandRedactor } from "../models && skills/core/bun-commands.js";
 import { setThinkingRedactor } from "../models && skills/core/thinking-stream.js";
 import { redactSecrets } from "./workbench/passwords.js";
@@ -49,8 +51,14 @@ export interface EngineTurn {
    * hiveGenerate) so a multi-agent discussion has a bounded cost.
    */
   deadlineMs?: number;
+  /** Typed in the Ctrl+Alt+Space popup: the popup database may answer it (core/popup-database.ts). */
+  popup?: boolean;
   /** A person's message that may be split between several agents (core/split-chat.ts splitWish). Left out: never. */
   split?: SplitWish | null;
+  /** Tools the person picked with + for this message (chat-context.ts): "plugin:<id>" or "tool:<name>". */
+  tools?: string[];
+  /** The message carries things picked with @: it is about those, not something to look up elsewhere. */
+  withContext?: boolean;
   /** Called when the reply came from several agents. */
   onSplit?: (r: SplitResult) => void;
   /** Called with who really wrote the reply and which plugins and tools ran for it. */
@@ -65,9 +73,9 @@ export interface MadeCall { plugin: string; tool: string; ok: boolean; input: st
 /**
  * Who wrote a reply. `open-model`: the downloaded model (Kimi), its name in `model`. `plugin`: a tool plugin answered and no
  * model wrote anything. `mesh`: OneBrain through the Zip Loop. `app`: a fixed sentence of the app's (nothing to say, out of
- * time). `router`: auto route or the chooser answered.
+ * time). `database`: an answer the person wrote (core/popup-database.ts). `router`: auto route or the chooser answered.
  */
-export interface TurnMade { writer: 'open-model' | 'search' | 'plugin' | 'mesh' | 'app' | 'router'; model: string | null; calls: MadeCall[] }
+export interface TurnMade { writer: 'open-model' | 'search' | 'plugin' | 'mesh' | 'app' | 'router' | 'database'; model: string | null; calls: MadeCall[] }
 
 const MADE_TEXT_CHARS = 2000;
 const madeText = (v: unknown): string => {
@@ -222,17 +230,21 @@ export class NeuroclawRunner extends EventEmitter {
     if (turn.answer === null) throw new Error('No runner plugin answered (runner.brain always does; was it replaced by one that does not?).');
     folders.write(REPLY_FILE, cleanAppLines(turn.answer));
     opts?.onFolders?.(folders);
-    opts?.onMade?.(this.whoMade(turn.answeredBy, turn.answer, request, split));
+    opts?.onMade?.(this.whoMade(turn.answeredBy, turn.answer, request, split, turn.state.toolRuns));
     return turn.answer;
   }
 
   /** Who wrote this turn's reply and what ran for it, read off what the steps left behind. Nothing here is guessed from the reply's words. */
-  private whoMade(answeredBy: string | null, answer: string, request: string, split: SplitResult | null): TurnMade {
+  private whoMade(answeredBy: string | null, answer: string, request: string, split: SplitResult | null, picked?: Array<{ plugin: string; ok: boolean; text: string }>): TurnMade {
+    if (answeredBy === 'runner.picked-tools') {
+      return { writer: 'plugin', model: null, calls: (picked ?? []).map(r => ({ plugin: r.plugin, tool: 'message', ok: r.ok, input: madeText(request), output: madeText(r.text) })) };
+    }
     if (answeredBy === 'runner.tool-plugins' || answeredBy === 'runner.ai-steps') {
       const plugin = answeredBy === 'runner.ai-steps' ? 'ai-made' : this.pluginRegistry.explainLastRouting().handledBy ?? 'plugin';
       return { writer: 'plugin', model: null, calls: [{ plugin, tool: 'message', ok: true, input: madeText(request), output: madeText(answer) }] };
     }
     if (answeredBy === 'runner.auto-route' || answeredBy === 'runner.chooser') return { writer: 'router', model: null, calls: [] };
+    if (answeredBy === 'runner.database') return { writer: 'database', model: null, calls: [] };
     if (answeredBy === 'runner.search-database') return { writer: 'search', model: null, calls: [] };
     if (answeredBy !== 'runner.brain') return { writer: 'plugin', model: null, calls: [] };
     const tools = this.llm.lastToolRun;
@@ -249,6 +261,7 @@ export class NeuroclawRunner extends EventEmitter {
    * as a fallback because every mesh turn changes and later saves its state; without the open model this throws.
    */
   async generateIncognito(message: string, history: Array<{ role: string; content: string }>, opts: { onText?: (t: string) => void } = {}): Promise<string> {
+    // The time limit of the turn it runs in holds here too (open-brain.ts reads it).
     const brain = openBrain();
     if (!brain.ready) {
       const st = brain.getStatus();
@@ -260,11 +273,11 @@ export class NeuroclawRunner extends EventEmitter {
       .map(h => ({ role: h.role as 'user' | 'assistant', content: h.content.slice(0, 8000) }));
     if (turns.length && turns[turns.length - 1].role === 'user' && turns[turns.length - 1].content.trim() === message.trim()) turns.pop();
     while (turns.length && turns[0].role === 'assistant') turns.shift();
-    const system = 'You are NeuroClaw, a personal AI that runs locally on its owner\'s own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing. Answer in plain text unless the person asks for code or a format. This chat is incognito: it is kept only in memory and forgotten when it is closed.';
+    const system = `You are NeuroClaw, a personal AI that runs locally on its owner's own computer. You are helpful, direct and honest; if you do not know something, say so instead of guessing. ${commandIoOn() ? 'What you say is' : 'Answer in'} plain text unless the person asks for code or a format. This chat is incognito: it is kept only in memory and forgotten when it is closed.`;
     const run = await brain.chat([{ role: 'system', content: system }, ...turns, { role: 'user', content: message }], {
       maxTokens: 768,
       incognito: true,
-      deadlineMs: personTimeLeft(),
+      deadlineMs: limitLeftMs() === Infinity ? personTimeLeft() : 0,
       ...(opts.onText ? { onText: opts.onText } : {}),
     });
     return run.text.trim() || '(no reply)';
@@ -367,11 +380,10 @@ export class NeuroclawRunner extends EventEmitter {
     // that land *during* this tick's own (async) run() simply go into the
     // array for the *next* drain — they are never blocked by this one.
     const queued = this.pendingInputs.splice(0, this.pendingInputs.length);
-    // Written the way a conversation reads -- "AI: ..." / "User: ..." -- both
-    // for the transcript the pipeline ingests and for the embedding, where a
-    // reserved dimension carries who has been talking.
+    // Bun command code: hear(`..`) for what the person said, say(`..`) for what the AI said (core/mesh-code.ts). In the
+    // embedding a reserved dimension carries who has been talking.
     const text = queued.length > 0
-      ? queued.map(q => formatTurn(q.speaker, q.text)).join('\n')
+      ? queued.map(q => (meshCodeOn() ? speakParts(q.speaker === 'ai' ? SAY : HEAR, q.text) : formatTurn(q.speaker, q.text))).join('\n')
       : undefined;
     const embedding = new Float32Array(this.continuousEmbeddingDim);
     if (queued.length > 0) {

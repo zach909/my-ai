@@ -15,8 +15,12 @@
  * `--quiet` (`npm run app --quiet`) runs all of this in the background with no output here, so the terminal can be
  * closed (scripts/quiet.mjs; log in ~/.neuroclaw/logs/app.log). `--stop` stops it, as does Quit in the top bar icon.
  *
+ * It keeps itself up to date: a new version is prepared while the app is open and goes in at the next start
+ * (scripts/self-update.mjs; off in Settings > Updates or with NEUROCLAW_SELF_UPDATE=0).
+ *
  * Closing the window stops the engine. Pass `--rebuild` to force the window program to be rebuilt, and `--terminal`
  * (or `npm run app:terminal`) to skip the window and use the app's chat in the terminal (interface/chat-terminal.ts).
+ * `--hardware=cpu=6,gpu=off,ram=4096,native=off` says what of this computer the AI may use (scripts/hardware-flag.mjs).
  * Other flags go to the launcher.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -26,10 +30,13 @@ import { spawnAwait } from './spawn-utils.mjs';
 import { buildWindowHost, hostFileName } from './build-window-host.mjs';
 import { dropSudo } from './sudo-drop.mjs';
 import { runQuietlyIfAsked } from './quiet.mjs';
+import { takeHardwareFlag } from './hardware-flag.mjs';
+import { applyReady, DID_NOT_START, handOver } from './self-update.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // `sudo npm run app`: start again as the person who typed sudo, before anything is built or written (no root-owned files).
 dropSudo(fileURLToPath(import.meta.url));
+takeHardwareFlag();
 const rebuild = process.argv.includes('--rebuild');
 const terminal = process.argv.includes('--terminal');
 const passThrough = process.argv.slice(2).filter((a) => a !== '--rebuild');
@@ -54,9 +61,17 @@ function newestMtime(dir) {
   return t;
 }
 
+// A new version that was prepared while the app was open (scripts/self-update.mjs) goes in now, before the build.
+const say = (m) => console.log(`[app] ${m}`);
+const portArg = process.argv.indexOf('--port');
+const port = Number(portArg > 0 ? process.argv[portArg + 1] : process.env.PORT) || undefined;
+if (await applyReady({ root: ROOT, port, log: say }).catch((e) => { say(`update: ${e.message}`); return false; })) {
+  process.exit(await handOver({ root: ROOT, script: fileURLToPath(import.meta.url), args: process.argv.slice(2), log: say }));
+}
+
 console.log('[app] building the backend...');
 const built = await spawnAwait(process.execPath, ['scripts/build-backend.mjs'], { cwd: ROOT });
-if (built !== 0) { console.error(`[app] backend build failed (exit ${built})`); process.exit(built); }
+if (built !== 0) { console.error(`[app] backend build failed (exit ${built})`); process.exit(process.env.NEUROCLAW_JUST_UPDATED ? DID_NOT_START : built); }
 
 if (process.platform === 'linux' && !terminal) {
   const exe = path.join(ROOT, 'native', 'target', hostFileName());

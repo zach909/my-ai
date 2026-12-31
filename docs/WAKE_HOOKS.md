@@ -10,6 +10,8 @@ the AI does on its own, and shows in the log behind the quiet dot.
 On by default (with no hooks set, nothing happens). `NEUROCLAW_WAKE_HOOKS=0` turns them all off. They do not need
 `NEUROCLAW_AUTONOMY=1`: with autonomy off the loop runs only what a hook wakes it for, and tasks you Accept.
 
+To run your own code instead of waking the AI, on the same kinds: `docs/AUTOMATIONS.md`.
+
 ## Every kind
 
 | Group | Kind | Fires when | Settings |

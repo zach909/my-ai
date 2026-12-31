@@ -22,10 +22,10 @@ test('a change rebuilds only what it affects', () => {
   assert.deepEqual(on(affectedTargets(['browser-extension/app.js'])), ['extension']);
   assert.deepEqual(on(affectedTargets(['Android/android/app/src/main/java/ai/neuroclaw/app/WebActivity.kt'])), ['android']);
   assert.deepEqual(on(affectedTargets(['mobile/ios/NeuroClaw/ContentView.swift'])), ['ios']);
-  assert.deepEqual(on(affectedTargets(['interface/web-server.ts'])), ['android', 'linux', 'macos', 'windows'], 'engine and shared UI flow into every desktop package and the Android app, which runs the same server');
-  assert.deepEqual(on(affectedTargets(['mobile/server/src/shims/fs.ts'])), ['android'], 'the phone server\'s own shims rebuild the Android app only');
+  assert.deepEqual(on(affectedTargets(['interface/web-server.ts'])), ['android', 'ios', 'linux', 'macos', 'windows'], 'engine and shared UI flow into every desktop package and both phone apps, which run the same server');
+  assert.deepEqual(on(affectedTargets(['mobile/server/src/shims/fs.ts'])), ['android', 'ios'], 'the phone server\'s own shims rebuild the phone apps only');
   assert.deepEqual(on(affectedTargets(['models && skills/onebrain/model.json'])), ['android', 'ios', 'linux', 'macos', 'windows'], 'the model is embedded in the phone apps too');
-  assert.deepEqual(on(affectedTargets(['interface/ambient.ts'])), ['android', 'extension', 'linux', 'macos', 'windows'], 'the shared look is copied into the extension and the Android app');
+  assert.deepEqual(on(affectedTargets(['interface/ambient.ts'])), ['android', 'extension', 'ios', 'linux', 'macos', 'windows'], 'the shared look is copied into the extension and the phone apps');
   assert.deepEqual(on(affectedTargets(['scripts/release/package-macos.mjs'])), ['linux', 'macos', 'windows'].filter((x) => x !== 'x'));
   assert.deepEqual(on(affectedTargets(['package.json'])), ['android', 'extension', 'ios', 'linux', 'macos', 'windows'], 'a version bump rebuilds everything');
   assert.deepEqual(on(affectedTargets(['.github/workflows/ci.yml'])), ['android', 'extension', 'ios', 'linux', 'macos', 'windows'], 'a pipeline change is tested by building everything');
@@ -171,6 +171,8 @@ test('every package is smoke-tested by really starting it, on the platform it is
   assert.match(jobs.windows, /uninstall\.ps1/, 'the Windows installer is installed and uninstalled for real');
   assert.match(jobs.extension, /unzip -tq/);
   assert.match(jobs.ios, /CFBundleShortVersionString/, 'the iOS app is checked for the shared version');
+  assert.match(jobs.ios, /smoke-ios\.mjs/, 'the iPhone app is started in the simulator and talked to');
+  assert.match(jobs.ios, /archive-ios\.mjs/, 'and also built for a real iPhone');
 });
 
 test('only first-party actions are used, secrets are never echoed, and signing is conditional on its secrets', () => {
@@ -182,6 +184,17 @@ test('only first-party actions are used, secrets are never echoed, and signing i
   assert.match(jobs.macos, /if: \$\{\{ env\.APPLE_ID != '' && env\.MACOS_SIGN_IDENTITY != '' \}\}/);
   assert.match(wf, /MACOS_SIGNING|signing=/);
   assert.match(wf, /^permissions:\n  contents: read/m, 'default permissions are read-only');
+});
+
+test('the iPhone app workflow only signs with the owner\'s secrets, by hand, and never prints them', () => {
+  const ios = readFileSync(path.join(ROOT, '.github/workflows/iphone.yml'), 'utf8');
+  for (const m of ios.matchAll(/^\s*-?\s*uses:\s*([^\s@#]+)/gm)) assert.ok(['actions/checkout', 'actions/upload-artifact'].includes(m[1]), `third-party action ${m[1]}`);
+  assert.match(ios, /^on:\n  workflow_dispatch:\n\n/m, 'started by a person only');
+  assert.match(ios, /^permissions:\n  contents: read/m);
+  assert.doesNotMatch(ios, /echo[^\n]*\$\{\{\s*secrets\./);
+  for (const s of ['APPLE_TEAM_ID', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER_ID', 'APPLE_API_KEY_P8']) assert.ok(ios.includes(`secrets.${s}`), s);
+  assert.match(ios, /missing/, 'says which secret is missing');
+  assert.match(ios, /rm -f "\$RUNNER_TEMP\/key\.p8"/, 'the key is removed at the end');
 });
 
 test('no key, token or credential is committed anywhere in the files this work added', () => {

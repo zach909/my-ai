@@ -39,6 +39,14 @@ export const HARNESS_CSS = `
   #nc-auto-panel .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   #nc-made, #nc-pw-list, #nc-improve-out { overflow-y: auto; max-height: 40vh; display: flex; flex-direction: column; gap: 6px; }
   #nc-made div, #nc-pw-list div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 14px; background: rgba(255,240,232,.06); }
+  /* Code needs room: with this tab open the panel is wider and scrolls as a whole. */
+  #nc-auto-panel:has(#nc-autos:not([hidden])) { overflow-y: auto; width: min(640px, calc(100vw - 36px)); }
+  #nc-autos { display: flex; flex: none; flex-direction: column; gap: 8px; }
+  #nc-autos > * { flex: none; }
+  #nc-autos-list { display: flex; flex-direction: column; gap: 6px; }
+  #nc-autos-list > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 18px; background: rgba(240,240,240,.06); color: #f0f0f0; }
+  #nc-autos-list span { flex: 1 1 100%; overflow-wrap: anywhere; }
+  #nc-autos-code { box-sizing: border-box; width: 100%; height: 220px; resize: vertical; font: 12px/1.5 ui-monospace, monospace; white-space: pre; overflow: auto; color: #f0f0f0; background: rgba(12,12,12,.5); border: 1px solid rgba(235,235,235,.2); border-radius: 18px; padding: 12px 14px; tab-size: 2; }
   [data-pane][hidden] { display: none !important; }
   .nc-field { font: inherit; font-size: 12px; color: #f8ede9; background: rgba(20,12,14,.4); border: 1px solid rgba(255,228,218,.2); border-radius: 999px; padding: 6px 12px; min-width: 0; flex: 1 1 120px; }
   #nc-auto-log { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
@@ -98,7 +106,7 @@ export const HARNESS_CSS = `
 `;
 
 /** Goes in the header, before the status text. */
-export const HARNESS_HEADER_HTML = `<button type="button" id="nc-skills-open" class="nc-pill" aria-haspopup="dialog" aria-controls="nc-skills-drawer" aria-expanded="false" title="Show more skills">＋</button><span id="nc-seasonal-skills" aria-label="Skills for today"></span><button type="button" id="nc-dot" hidden aria-haspopup="dialog" aria-controls="nc-auto-panel" aria-label="What the AI did by itself (Ctrl+Alt+L)" title="What the AI did by itself (Ctrl+Alt+L)"></button>`;
+export const HARNESS_HEADER_HTML = `<button type="button" id="nc-skills-open" class="nc-pill" aria-haspopup="dialog" aria-controls="nc-skills-drawer" aria-expanded="false" title="Prompting skills">Skills</button><span id="nc-seasonal-skills" aria-label="Skills for today"></span><button type="button" id="nc-dot" hidden aria-haspopup="dialog" aria-controls="nc-auto-panel" aria-label="What the AI did by itself (Ctrl+Alt+L)" title="What the AI did by itself (Ctrl+Alt+L)"></button>`;
 
 /** Goes between the chat and the message box. */
 export const HARNESS_BAR_HTML = `
@@ -128,6 +136,7 @@ export const HARNESS_BAR_HTML = `
     <button type="button" class="nc-pill" data-tab="pw">Passwords</button>
     <button type="button" class="nc-pill" data-tab="improve">Self-improvement</button>
     <button type="button" class="nc-pill" data-tab="wake">Wake hooks</button>
+    <button type="button" class="nc-pill" data-tab="autos">Automations</button>
   </div>
   <div id="nc-auto-log" data-pane="log" aria-live="polite"></div>
   <div id="nc-made" data-pane="made" hidden></div>
@@ -167,6 +176,19 @@ export const HARNESS_BAR_HTML = `
     <div id="nc-wake-msg" class="nc-dim" style="font-size:12px;white-space:pre-wrap" aria-live="polite"></div>
     <div id="nc-wake-list"></div>
   </div>
+  <div id="nc-autos" data-pane="autos" hidden>
+    <div id="nc-autos-list" class="nc-dim"></div>
+    <div class="row">
+      <select id="nc-autos-start" class="nc-field" aria-label="Start from"></select>
+      <input id="nc-autos-name" class="nc-field" placeholder="Name, like tidy-downloads" aria-label="Name" autocomplete="off">
+    </div>
+    <textarea id="nc-autos-code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="The TypeScript of the automation"></textarea>
+    <div class="row">
+      <button type="button" class="nc-pill primary" id="nc-autos-on">Save and turn on</button>
+      <button type="button" class="nc-pill" id="nc-autos-save">Save</button>
+    </div>
+    <div id="nc-autos-msg" class="nc-dim" style="font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere" aria-live="polite"></div>
+  </div>
 </div>
 <div id="nc-asks" hidden aria-live="polite"></div>
 <div id="nc-ideas" role="group" aria-label="Ideas for what to say next">
@@ -198,8 +220,7 @@ export const HARNESS_CLIENT_JS = `
     (tx.messages || []).forEach((m) => {
       const at = Date.now();
       const e = { role: 'assistant', content: m, time: new Date(at).toLocaleTimeString(), at, id: newId() };
-      chatHistory.push(e);
-      addMessage('ai', m, e.time, e);
+      placeReply(e);
     });
   }
   function replyFor(tx, userEntry) {
@@ -257,14 +278,15 @@ export const HARNESS_CLIENT_JS = `
   function afterReply(tx, userEntry) {
     if (tx) applyReactions(tx, userEntry);
     if (tx && tx.ideas && tx.ideas.length) showIdeas(tx.ideas);
-    else if (ideasAuto.checked) fetchIdeas();
+    // Not when another message is waiting: its answer comes first.
+    else if (ideasAuto.checked && !chatHistory.some((e) => e.status === 'waiting')) fetchIdeas();
     else ideasList.textContent = '';
     save();
     refreshAutonomy();
   }
 
   // ── autonomy: asks, the quiet dot, the log, the level, the stop switch ──
-  const KIND = { fired: 'Trigger fired', planted: 'Planted a trigger', removed: 'Removed a trigger', remembered: 'Remembered', 'task-added': 'New task', 'task-held': 'Waiting for you', 'task-started': 'Started', 'task-done': 'Done', 'task-failed': 'Failed', 'task-dropped': 'Dropped', answered: 'You answered', feedback: 'Your feedback', level: 'Level', kill: 'Stopped', resume: 'Resumed', digest: 'Digest' };
+  const KIND = { fired: 'Trigger fired', planted: 'Planted a trigger', removed: 'Removed a trigger', remembered: 'Remembered', 'task-added': 'New task', 'task-held': 'Waiting for you', 'task-started': 'Started', 'task-done': 'Done', 'task-failed': 'Failed', 'task-dropped': 'Dropped', answered: 'You answered', feedback: 'Your feedback', level: 'Level', kill: 'Stopped', resume: 'Resumed', 'automation-failed': 'Automation failed', digest: 'Digest' };
   let made = [];
   function askRow(text, title, onYes, onNo) {
     const row = document.createElement('div');
@@ -472,6 +494,48 @@ export const HARNESS_CLIENT_JS = `
       renderWake();
     });
   };
+  // ── TypeScript automations (/api/automations) ──
+  let starters = [];
+  const autoSay = (t) => { $('nc-autos-msg').textContent = t; };
+  const autoDo = (action, name, more) => post('/api/automations', Object.assign({ action, name }, more || {})).catch(() => ({ error: 'The app did not answer.' }));
+  function autoLast(r) { return r.ok ? 'worked' + (r.output ? ': ' + r.output : '') : 'failed: ' + r.error + (r.output ? NL + r.output : ''); }
+  async function renderAutos() {
+    let d;
+    try { d = await (await fetch('/api/automations')).json(); } catch (e) { return; }
+    const list = $('nc-autos-list'); list.textContent = '';
+    if (d.error || !d.on) { autoSay(d.error || 'Automations are switched off (NEUROCLAW_AUTOMATIONS=0).'); return; }
+    if (!starters.length) {
+      starters = d.starters || [];
+      starters.forEach((s) => { const o = document.createElement('option'); o.value = s.id; o.textContent = 'New: ' + s.title; $('nc-autos-start').appendChild(o); });
+      if (!$('nc-autos-code').value) $('nc-autos-code').value = starters[0].code;
+    }
+    if (!(d.automations || []).length) list.textContent = 'None yet. Pick a start below, change what you like, then turn it on.';
+    (d.automations || []).forEach((a) => {
+      const row = document.createElement('div'), text = document.createElement('span');
+      const state = a.running ? 'running' : a.on ? 'on' : a.changed ? 'changed, turn it on again' : 'off';
+      text.textContent = a.name + ' (' + state + ')' + (a.byAI ? ', written by the AI' : '') + (a.next ? ', next ' + new Date(a.next).toLocaleString() : '') + (a.last ? '. Last run ' + autoLast(a.last).slice(0, 160) : '');
+      row.appendChild(text);
+      const act = (action, said) => () => { autoSay('Working...'); autoDo(action, a.name).then((r) => { autoSay(r.error || said); renderAutos(); }); };
+      row.appendChild(a.on ? pill('Turn off', act('off', a.name + ' is off.')) : pill('Turn on', act('on', a.name + ' is on.'), true));
+      row.appendChild(pill('Run now', () => { autoSay('Running ' + a.name + '...'); autoDo('run', a.name).then((r) => { autoSay(r.error || a.name + ' ' + autoLast(r.run)); renderAutos(); }); }));
+      row.appendChild(pill('Edit', () => autoDo('read', a.name).then((r) => { if (r.error) { autoSay(r.error); return; } $('nc-autos-name').value = a.name; $('nc-autos-code').value = r.code; $('nc-autos-code').focus(); autoSay('Editing ' + a.name + '.'); })));
+      if (a.webhook) row.appendChild(pill('Address', () => post('/api/wake-hooks', { action: 'token', id: a.webhook }).then((r) => autoSay(r.token ? 'POST ' + location.origin + r.url + NL + 'Header X-Wake-Token: ' + r.token : (r.error || '')))));
+      row.appendChild(pill('Remove', act('remove', a.name + ' was removed. Its file is kept in the removed folder.')));
+      list.appendChild(row);
+    });
+  }
+  $('nc-autos-start').onchange = () => { const s = starters.find((x) => x.id === $('nc-autos-start').value); if (s) { $('nc-autos-code').value = s.code; $('nc-autos-name').value = s.id === 'blank' ? '' : s.id; autoSay(''); } };
+  const autoSave = (on) => async () => {
+    autoSay('Working...');
+    const r = await autoDo('save', $('nc-autos-name').value, { code: $('nc-autos-code').value });
+    if (r.error || r.problem) { autoSay(r.error || 'Saved, but it does not read as TypeScript yet:' + NL + r.problem); renderAutos(); return; }
+    $('nc-autos-name').value = r.name;
+    const o = on ? await autoDo('on', r.name) : null;
+    autoSay(o ? (o.error ? 'Saved, but it could not be turned on: ' + o.error : r.name + ' is on.') : 'Saved. It is off until you turn it on.');
+    renderAutos();
+  };
+  $('nc-autos-on').onclick = autoSave(true);
+  $('nc-autos-save').onclick = autoSave(false);
   $('nc-improve-run').onclick = () => post('/api/self-improve', { action: 'start' }).then((d) => { $('nc-improve-out').textContent = d.error || 'Started. It runs the reliability jobs, so it takes a while.'; });
   $('nc-improve-undo').onclick = () => post('/api/self-improve', { action: 'undo' }).then(renderImprove);
   panel.querySelectorAll('[data-tab]').forEach((b) => {
@@ -482,6 +546,7 @@ export const HARNESS_CLIENT_JS = `
       if (b.dataset.tab === 'pw') renderPasswords();
       if (b.dataset.tab === 'improve') renderImprove();
       if (b.dataset.tab === 'wake') renderWake();
+      if (b.dataset.tab === 'autos') renderAutos();
     };
   });
   async function refreshAutonomy() {

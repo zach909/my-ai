@@ -95,6 +95,7 @@ async function main() {
   const deadline = Date.now() + hours * 3600e3;
   const log = (s) => console.log(`[daily] ${s}`);
 
+  process.env.NEUROCLAW_OPEN_MODEL ??= 'kimi-best'; // Asked for by running this; in the app your own network answers unless Kimi is chosen.
   const { chosenModel } = await load('open-brain');
   const ns = await load('net-skills');
   const sl = await load('shared-learning');

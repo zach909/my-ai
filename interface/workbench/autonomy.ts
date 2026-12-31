@@ -243,7 +243,7 @@ export const PLANT_THRESHOLD = 0.85;
 
 // ── the audit log: every trigger and every self-started task, what made it and what it did ──
 
-export type LogKind = 'planted' | 'removed' | 'fired' | 'remembered' | 'task-added' | 'task-held' | 'task-started' | 'task-done' | 'task-failed' | 'task-dropped' | 'answered' | 'feedback' | 'level' | 'kill' | 'resume' | 'digest' | 'woke' | 'wake-skipped' | 'hook-added' | 'hook-removed';
+export type LogKind = 'planted' | 'removed' | 'fired' | 'remembered' | 'task-added' | 'task-held' | 'task-started' | 'task-done' | 'task-failed' | 'task-dropped' | 'answered' | 'feedback' | 'level' | 'kill' | 'resume' | 'digest' | 'woke' | 'wake-skipped' | 'hook-added' | 'hook-removed' | 'automation-failed';
 export interface LogEntry { at: string; kind: LogKind; id?: string; from?: string; text: string }
 export const LOG_KEEP = 2000;
 
@@ -270,7 +270,7 @@ export class AuditLog {
 }
 
 /** What the quiet dot counts: something happened by itself (a trigger fired, a task ran, one waits for the owner). */
-export const DOT_KINDS: readonly LogKind[] = ['fired', 'task-done', 'task-failed', 'task-held', 'kill'];
+export const DOT_KINDS: readonly LogKind[] = ['fired', 'task-done', 'task-failed', 'task-held', 'kill', 'automation-failed'];
 
 /** One line for the daily digest, from the log since a time. */
 export function digestText(entries: LogEntry[]): string | null {

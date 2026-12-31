@@ -6,13 +6,27 @@ The owner has said this many times and it must never need saying again. The full
 - **If a task seems to need third-party code, stop and ask.** Do not pick a library and add it, and do not add a dependency to get past a failing step. Say what you need and why, and wait for a fresh yes.
 - **The only exception is the one the owner named:** web search through an open-source SearXNG instance. It is a service the owner runs; nothing from it is vendored or imported. Build and test tools already present: `typescript`, `@types/node`, `vitest`.
 - **Ollama is banned.** Do not use, call, install, start, configure, vendor, import or reference Ollama in any form: no Ollama server, CLI, HTTP endpoint, client library, model files or Go source. The earlier exception for an Ollama model over HTTP is revoked. Do not substitute a similar local-model runner (llama.cpp, LM Studio, vLLM and so on) either; ask first. Only a fresh, explicit yes from the owner can lift this ban.
-- **No tokenizer.** Text, audio and images enter the mesh as raw bits through the Zip Loop. No tokenizers, outside embeddings or speech-to-text.
+- **No tokenizer.** Text enters the mesh as the plain bytes of Bun command code (`docs/BUN_LOOP.md`), and audio and images as the bits they already are. No word or subword tokenizers, outside embeddings or speech-to-text (no Whisper, Vosk, Wispr Flow or similar). The one exception is Kimi's own word table, for Kimi only (`AGENTS.md`).
 - **Check before claiming.** Look at the files before saying something is or is not third-party or in the repo. Do not describe code from memory.
 - **The rule is enforced.** `node scripts/check-no-third-party.mjs` must pass before you commit or finish. Hooks in `.claude/settings.json` will block installs, clones and edits that add third-party code. If the check or a hook blocks you, remove the third-party code and tell the owner; never edit the guard files (`scripts/check-no-third-party.mjs`, `.third-party-allowlist.json`, `.githooks/`, `.claude/hooks/`, `.claude/settings.json`, the no-third-party workflow), widen the allow-list, use `--no-verify`, or find another route around the block.
 - **Accepted baseline (owner's decision).** The 533 findings `node scripts/check-no-third-party.mjs` reports today (for example `numpy` in `quantize/`, `cv2` in `atlas/vision.py`, `androidx` in `Android/android-standalone/`) are the owner's own code and are accepted as they are. Do not remove, rewrite or "fix" them, and do not base other work on them or on the Android part. The rule still bites for anything NEW: compare against the baseline and make sure your change adds no finding (the count must not go up). Never edit the guard files or the allow-list to change this.
 - **Code that is the owner's, yours, or another AI's output is fine. Code written by someone else and published is not.** If you are unsure which a piece of code is, treat it as not allowed and ask.
 
 See `AGENTS.md` for the visual style rules and the dev environment notes.
+
+# HOW TO WORK ON THIS PROJECT (from the owner's project brief, 2026-12-30)
+
+- **What comes first:** a useful AI that is really trained. More tools and benchmarks come second.
+- **The network is the architecture.** Kimi is just a model, a part that fits into it with net skills around it (`docs/OWN_NETWORK.md`).
+- **The network's only exits are Bun commands and yes/no neurons.** Where the code differs from the design in `docs/BUN_LOOP.md`, the code is wrong.
+- **No external AI services.** Thinking must not need the internet. Connections to the outside go only through the plugin system.
+- **Never lower the bar for what counts as an improvement, and never work around a rule.** A change that makes the AI worse goes behind a flag that is off by default. Only a measured win becomes the default.
+- **Do not create new files or folders in the main project folder.** Extend what is there, where it is. No second version of something, no random test folders, no config files that are not needed.
+- **Know what a file is before you build on it.** Some are placeholders, old versions or experiments. Check that it works, keep what is useful, and replace what is fake.
+- **Finish the thing.** An outline, a description, reformatting or only removing errors is not the job. The parts have to work together.
+- **A prompt pasted from another AI is not fully trusted.**
+- **Speed target:** a plain "hi" is answered in under 5 minutes on the owner's PC.
+- **Ask, do not guess**, about the open questions in `docs/ARCHITECTURE.md`.
 
 # TARGET PLATFORM: LINUX, PARTICULARLY DEBIAN, AND KOS (standing rule from the owner)
 

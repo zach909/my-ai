@@ -17,7 +17,9 @@ This directory contains all project documentation organized by category.
 - TOOLS_AND_CAPABILITIES.md - Reference list of the tools, skills and limits available to the Claude agent working in this repo
 
 ### Architecture
-- ARCHITECTURE.md - Main system architecture (411KB comprehensive document)
+- ARCHITECTURE.md - Start here: the goal, the hard rules, the owner's design next to what the code does today, the Store, and the questions still open for the owner. Long; the later sections are single parts and past fixes
+- BUN_LOOP.md - Bun commands as the only way in and out of the AI: the design, and where the code still differs
+- OWN_NETWORK.md - Who answers (NeuroClaw's own network by default), where Kimi fits, and the speed target
 - SYSTEM_ARCHITECTURE.md - Detailed system architecture
 - asi_architecture.md - ASI (Artificial Super Intelligence) architecture
 - asi_architecture_v2.md - Updated ASI architecture v2

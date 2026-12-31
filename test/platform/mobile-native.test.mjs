@@ -335,7 +335,9 @@ test('Android: every call the phone server\'s JavaScript can make to the app is 
   assert.ok(ops.size >= 14, `found the host calls (${[...ops]})`);
   const kotlin = text(`${KT}/PhoneServer.kt`);
   const runner = text('test/platform/phone-runner.mjs');
+  const swift = text('mobile/ios/NeuroClaw/PhoneServer.swift') + text('mobile/ios/NeuroClaw/PhoneFiles.swift');
   for (const op of ops) {
+    assert.ok(swift.includes(`"${op}"`), `the iPhone app does not implement ${op}`);
     assert.ok(kotlin.includes(`"${op}"`), `PhoneServer.kt does not implement ${op}`);
     assert.ok(runner.includes(`'${op}'`) || new RegExp(`\\b${op.replace('.', '\\.')}\\b\\s*:`).test(runner), `phone-runner.mjs does not implement ${op}`);
   }
@@ -345,5 +347,19 @@ test('Android: the phone\'s bundle is built before the app, never committed, and
   assert.match(text('.github/workflows/ci.yml'), /node scripts\/release\/build-mobile-server\.mjs/);
   assert.match(text('scripts/build-android-apk.sh'), /build-mobile-server\.mjs/);
   assert.match(text('.gitignore'), /mobile\/server\/bundle\//);
-  assert.match(text('scripts/release/changed-targets.mjs'), /\[\.\.\.DESKTOP, 'android'\]/);
+  assert.match(text('scripts/release/changed-targets.mjs'), /\[\.\.\.DESKTOP, 'android', 'ios'\]/);
+});
+
+test('iPhone: the app opens on NeuroClaw running on the phone, reachable from the phone only and with its secret', () => {
+  const app = text('mobile/ios/NeuroClaw/NeuroClawApp.swift');
+  assert.match(app, /PhoneHomeView/);
+  assert.match(app, /PhoneServer\.shared\.start\(\)/);
+  const server = text('mobile/ios/NeuroClaw/PhoneServer.swift');
+  assert.match(server, /requiredLocalEndpoint = \.hostPort\(host: \.ipv4\(\.loopback\)/, 'nothing on the network can reach it');
+  assert.match(server, /guard same\(cookie\), host\.hasPrefix\("127\.0\.0\.1:"\) else \{ refuse/);
+  assert.match(server, /NEUROCLAW_PLATFORM = 'ios'/);
+  const spec = text('mobile/ios/project.yml');
+  for (const p of ['PhoneFiles', 'Assets.xcassets', 'neuroclaw-brain.js', 'onebrain/model.json']) assert.ok(spec.includes(p), p);
+  assert.doesNotMatch(spec, /^    resources:/m, 'XcodeGen has no such target key: files listed there never reach the app');
+  assert.match(text('.gitignore'), /mobile\/ios\/PhoneFiles/);
 });

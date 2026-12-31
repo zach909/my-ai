@@ -6,6 +6,10 @@
  * zip archive, the folder `ports/<lane>/` (ZIP_FOLDERS.ports). Everything goes through as the raw bits it is: no
  * tokenizer, no outside embedding, nothing turning bytes into anything else.
  *
+ * What a lane hears and says is Bun command code like everywhere else (mesh-code.ts; owner, 2026-12-30): bytes go in as
+ * mic.hear({"bytes":".."}) and come out as mic.say({"bytes":".."}), and sendCode/receiveCode carry other commands. With
+ * NEUROCLAW_ZIP_LOOP=on or NEUROCLAW_COMMAND_IO=off the bytes travel bare, as they did before.
+ *
  * "At the same time". The mesh is one engine and one settle() moves every neuron, so two loops cannot literally tick on
  * two CPU cores. What they can do, and what the doorway lock used to forbid, is not wait for each other's whole
  * message. Every call here becomes a job, and one pump takes a turn for each job in rotation: a bit for each lane that
@@ -23,6 +27,8 @@
 
 import { ZipLoopInterface, type HyperDimensionalEngine } from "./onebrain.js";
 import { DoorwayLock } from "./doorway-lock.js";
+import { BytesReader, bytesCode, doorCommand, meshCodeOn, treeCode } from "./mesh-code.js";
+import { HEAR, SAY, type CommandGate } from "./open-model/command-io.js";
 import { PortTracker, portsOfLane, PORTS_PER_LANE, type PortSpec } from "./ports.js";
 import { ZIP_FOLDERS, packZip, type ZipTree } from "./zip-halt.js";
 
@@ -73,6 +79,8 @@ interface Lane {
   neurons: number[];
   zip: ZipLoopInterface;
   use: PortTracker;
+  /** Reads its say() commands; kept between calls, as a part can end in the middle of one. */
+  reader: BytesReader;
   bytesIn: number;
   bytesOut: number;
   busy: number;
@@ -80,8 +88,10 @@ interface Lane {
 
 type Job = SendJob | ReceiveJob;
 interface JobBase { lane: Lane; done: boolean; fail: (e: unknown) => void }
-interface SendJob extends JobBase { kind: "send"; bytes: Uint8Array; at: number; finish: (r: { bytes: number }) => void }
-interface ReceiveJob extends JobBase { kind: "receive"; want: number; got: number[]; finish: (r: Uint8Array) => void }
+/** `bytes` is what goes through the neurons, `carries` how many bytes of the sender's that is. */
+interface SendJob extends JobBase { kind: "send"; bytes: Uint8Array; carries: number; at: number; finish: (r: { bytes: number }) => void }
+/** `got` is what came through the neurons. `take` says whether a byte may come next, `full` whether that was enough, `result` what it carried. */
+interface ReceiveJob extends JobBase { kind: "receive"; got: number[]; take: (byte: number) => boolean; full: () => boolean; result: () => Uint8Array; finish: (r: Uint8Array) => void }
 
 /** Lets the event loop run between rounds, so a long job never freezes the server. */
 const breathe = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -130,7 +140,7 @@ export class PortLanes {
     const zip = new ZipLoopInterface(engine, { bit0In, bit1In, bit0Out, bit1Out, toggleIn, toggleOut });
     this.lanes.set(key, {
       name: key, slot: this.nextSlot++, place: `${ZIP_FOLDERS.ports}${key}/`, skill: opts.skill,
-      neurons: [...neurons], zip, use: new PortTracker(), bytesIn: 0, bytesOut: 0, busy: 0,
+      neurons: [...neurons], zip, use: new PortTracker(), reader: new BytesReader(doorCommand(key, SAY)), bytesIn: 0, bytesOut: 0, busy: 0,
     });
     return this.info(key);
   }
@@ -168,26 +178,56 @@ export class PortLanes {
     return { rounds: this.rounds, widestRound: this.widestRound, pending: this.jobs.length };
   }
 
-  /** Put raw bytes into a lane, one bit at a time, in turn with every other lane that has something to do. */
+  /** Put raw bytes into a lane as one hear() command, one bit at a time, in turn with every other lane that has something to do. */
   send(name: string, bytes: Uint8Array): Promise<{ bytes: number }> {
+    return this.put(name, bytes, meshCodeOn() ? (lane) => Buffer.from(bytesCode(doorCommand(lane.name, HEAR), bytes)) : undefined);
+  }
+
+  /** Put command code into a lane as it is: the caller wrote the commands. */
+  sendCode(name: string, code: string): Promise<{ bytes: number }> { return this.put(name, new Uint8Array(Buffer.from(code, "utf8"))); }
+
+  private put(name: string, bytes: Uint8Array, wrap?: (lane: Lane) => Uint8Array): Promise<{ bytes: number }> {
     const lane = this.find(name);
     if (typeof lane === "string") return Promise.reject(new LaneError(lane));
     if (!(bytes instanceof Uint8Array)) return Promise.reject(new LaneError("Send bytes (a Uint8Array)."));
     if (bytes.length > MAX_LANE_BYTES) return Promise.reject(new LaneError(`That is ${bytes.length} bytes; one call may carry at most ${MAX_LANE_BYTES}.`));
     if (bytes.length === 0) return Promise.resolve({ bytes: 0 });
-    return this.submit<{ bytes: number }>((finish, fail) => ({ kind: "send", lane, done: false, bytes, at: 0, finish, fail }));
+    return this.submit<{ bytes: number }>((finish, fail) => ({ kind: "send", lane, done: false, bytes: wrap ? wrap(lane) : bytes, carries: bytes.length, at: 0, finish, fail }));
   }
 
   /**
-   * Read up to `count` bytes a lane's network is saying. Fewer come back when it stops sending, which is how it ends a
-   * message. Read in turn with every other lane.
+   * Read up to `count` bytes a lane's network is saying, out of its say() commands. Fewer come back when it stops
+   * sending, which is how it ends a message, or when what it sends is no command. Read in turn with every other lane.
    */
   receive(name: string, count: number): Promise<Uint8Array> {
     const lane = this.find(name);
     if (typeof lane === "string") return Promise.reject(new LaneError(lane));
     if (!Number.isInteger(count) || count <= 0) return Promise.reject(new LaneError("Ask for a whole number of bytes, at least 1."));
     if (count > MAX_LANE_BYTES) return Promise.reject(new LaneError(`One call may read at most ${MAX_LANE_BYTES} bytes.`));
-    return this.submit<Uint8Array>((finish, fail) => ({ kind: "receive", lane, done: false, want: count, got: [], finish, fail }));
+    const got: number[] = [], base = { kind: "receive" as const, lane, done: false, got };
+    if (!meshCodeOn()) {
+      return this.submit<Uint8Array>((finish, fail) => ({ ...base, take: () => true, full: () => got.length >= count, result: () => Uint8Array.from(got), finish, fail }));
+    }
+    const { reader } = lane, most = reader.most(count);
+    return this.submit<Uint8Array>((finish, fail) => ({
+      ...base, take: (b) => reader.push(b), full: () => reader.waiting >= count || got.length >= most, result: () => reader.take(count), finish, fail,
+    }));
+  }
+
+  /** Read the commands a lane's network writes, up to `max` bytes, through a gate that knows which ones may come. */
+  async receiveCode(name: string, gate: CommandGate, max: number): Promise<string> {
+    const lane = this.find(name);
+    if (typeof lane === "string") throw new LaneError(lane);
+    const got: number[] = [], code: number[] = [];
+    const take = (b: number): boolean => {
+      const one = Uint8Array.of(b);
+      if (!gate.allows(one)) return false;
+      gate.take(one);
+      code.push(b);
+      return true;
+    };
+    const out = await this.submit<Uint8Array>((finish, fail) => ({ kind: "receive", lane, done: false, got, take, full: () => got.length >= max, result: () => Uint8Array.from(code), finish, fail }));
+    return Buffer.from(out).toString("utf8");
   }
 
   /**
@@ -208,8 +248,8 @@ export class PortLanes {
   }
 
   /**
-   * The places in a zip archive. Each lane takes the files of its own place (`ports/<lane>/...`) out of the tree, packs
-   * just those (packZip, the same packing the main Zip Loop uses) and sends them; every lane with something in its
+   * The places in a zip archive. Each lane takes the files of its own place (`ports/<lane>/...`) out of the tree and gets
+   * just those, as file() commands (treeCode; packed as a zip only on the Zip Loop runtime); every lane with something in its
    * place works at once. Lanes with nothing in their place do nothing.
    */
   async sendPlaces(tree: ZipTree): Promise<Array<{ lane: string; place: string; files: number; bytes: number; error?: string }>> {
@@ -219,9 +259,9 @@ export class PortLanes {
       return { info, own, files };
     }).filter(j => j.files > 0);
     return Promise.all(jobs.map(async ({ info, own, files }) => {
-      const bytes = packZip(own);
+      const code = meshCodeOn(), bytes = code ? Buffer.from(treeCode(own), "utf8") : packZip(own);
       try {
-        await this.send(info.name, bytes);
+        await (code ? this.put(info.name, bytes) : this.send(info.name, bytes));
         return { lane: info.name, place: info.place, files, bytes: bytes.length };
       } catch (err) {
         return { lane: info.name, place: info.place, files, bytes: 0, error: err instanceof Error ? err.message : String(err) };
@@ -239,14 +279,6 @@ export class PortLanes {
   private submit<T>(make: (finish: (r: T) => void, fail: (e: unknown) => void) => Job): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const job = make(resolve as never, reject);
-      // Every byte is checked BEFORE the first bit goes in, exactly as ZipLoopInterface.sendBytes does, so a bad
-      // byte cannot leave the mesh having heard half of a message.
-      if (job.kind === "send") {
-        for (let i = 0; i < job.bytes.length; i++) {
-          const b = job.bytes[i];
-          if (!Number.isInteger(b) || b < 0 || b > 255) { reject(new LaneError(`byte ${i} is ${String(b)}, expected an integer from 0 to 255`)); return; }
-        }
-      }
       job.lane.busy++;
       this.jobs.push(job);
       this.kick();
@@ -288,27 +320,21 @@ export class PortLanes {
         job.at++;
         if (job.at >= job.bytes.length * 8) {
           job.lane.zip.learnFromEvent(); // the whole message has arrived: this is the event
-          job.lane.bytesIn += job.bytes.length;
+          job.lane.bytesIn += job.carries;
           job.lane.use.recordBytes("in", job.bytes);
           this.complete(job);
-          job.finish({ bytes: job.bytes.length });
+          job.finish({ bytes: job.carries });
         }
       } else {
         const byte = job.lane.zip.nextOutputByte();
-        if (byte === null) {
-          this.complete(job);
-          job.finish(Uint8Array.from(job.got)); // the network stopped sending: that is the end of its message
-        } else {
-          job.got.push(byte);
-          if (job.got.length >= job.want) {
-            this.complete(job);
-            job.finish(Uint8Array.from(job.got));
-          }
-        }
-        if (job.done) {
-          const out = Uint8Array.from(job.got);
+        if (byte !== null) job.got.push(byte);
+        // The network stopped sending, or sent what may not come here: that is the end of its message.
+        if (byte === null || !job.take(byte) || job.full()) {
+          const out = job.result();
           job.lane.bytesOut += out.length;
-          job.lane.use.recordBytes("out", out);
+          job.lane.use.recordBytes("out", Uint8Array.from(job.got));
+          this.complete(job);
+          job.finish(out);
         }
       }
     } catch (err) {

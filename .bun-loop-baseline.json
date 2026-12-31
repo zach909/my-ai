@@ -1,0 +1,142 @@
+{
+  "interface/route-plugins/zip-loop.ts": {
+    "ways": 2,
+    "why": "Part of the Bun loop: a folder goes to the mesh as file(..) commands, and its files come back the same way. The archive is for NEUROCLAW_ZIP_LOOP=on."
+  },
+  "interface/server-plugins.ts": {
+    "ways": 1,
+    "why": "Part of the Bun loop: gives Prompt Memory the mesh to measure on; what goes in is command code."
+  },
+  "models && skills/core/context-replay.ts": {
+    "ways": 1,
+    "why": "Zip Loop only (NEUROCLAW_ZIP_LOOP=on). Replays of old chats."
+  },
+  "models && skills/core/continuous-learning.ts": {
+    "ways": 2,
+    "why": "Zip Loop only (NEUROCLAW_ZIP_LOOP=on). The mesh guesses the next message."
+  },
+  "models && skills/core/doorways.ts": {
+    "ways": 3,
+    "why": "Part of the Bun loop: an extension's doorway (voice, face) hears <name>.hear({..}) and speaks <name>.say({..}). Bare bits only with NEUROCLAW_COMMAND_IO=off or the Zip Loop."
+  },
+  "models && skills/core/mesh-code.ts": {
+    "ways": 3,
+    "why": "Part of the Bun loop: the mesh reads and writes command code here."
+  },
+  "models && skills/core/onebrain.ts": {
+    "ways": 4,
+    "why": "The two bit neurons themselves."
+  },
+  "models && skills/core/open-model/ai-connect.ts": {
+    "ways": 2,
+    "why": "A tool someone runs on purpose, or teaching: lessons that connect one of the repo's AIs to Kimi."
+  },
+  "models && skills/core/open-model/brain-worker.ts": {
+    "ways": 6,
+    "why": "Part of the Bun loop: chat, the guess and the drawn-out chat are in command code. Plain only with NEUROCLAW_COMMAND_IO=off, the Zip Loop or always-think."
+  },
+  "models && skills/core/open-model/chat-format.ts": {
+    "ways": 9,
+    "why": "Kimi's word table (or single bytes with NEUROCLAW_KIMI_BYTES=on)."
+  },
+  "models && skills/core/open-model/feature-skills.ts": {
+    "ways": 2,
+    "why": "Part of the Bun loop: yes/no neurons read the request as command code; they write no words. A file taught on plain turns is still read plain."
+  },
+  "models && skills/core/open-model/kimi-model.ts": {
+    "ways": 2,
+    "why": "The model itself."
+  },
+  "models && skills/core/open-model/kimi-tokenizer.ts": {
+    "ways": 3,
+    "why": "Kimi's word table (or single bytes with NEUROCLAW_KIMI_BYTES=on)."
+  },
+  "models && skills/core/open-model/loop-neurons.ts": {
+    "ways": 5,
+    "why": "Part of the Bun loop: command loops on Kimi, seed and all."
+  },
+  "models && skills/core/open-model/loop-skill.ts": {
+    "ways": 1,
+    "why": "A tool someone runs on purpose, or teaching: lessons for the loop skill."
+  },
+  "models && skills/core/open-model/memory-skill.ts": {
+    "ways": 2,
+    "why": "Part of the Bun loop: topics are read, and questions about a note written, as command code. A memory from before 2026-12-31 is still read plain."
+  },
+  "models && skills/core/open-model/model.ts": {
+    "ways": 3,
+    "why": "The model itself."
+  },
+  "models && skills/core/open-model/net-skills.ts": {
+    "ways": 5,
+    "why": "A tool someone runs on purpose, or teaching: lessons for a net skill, and the questions Kimi writes itself for them."
+  },
+  "models && skills/core/open-model/research-skill.ts": {
+    "ways": 1,
+    "why": "OUTSIDE the loop: a yes/no neuron reads a plain turn; it writes no words. In command code with NEUROCLAW_ONLY_BUN_LOOP=on."
+  },
+  "models && skills/core/open-model/shared-learning.ts": {
+    "ways": 2,
+    "why": "A tool someone runs on purpose, or teaching: checks a shared skill before it is kept."
+  },
+  "models && skills/core/open-model/translator-skills.ts": {
+    "ways": 5,
+    "why": "A tool someone runs on purpose, or teaching: teaches Kimi command code; it needs the plain answer to compare with."
+  },
+  "models && skills/core/open-model/zip-translator.ts": {
+    "ways": 2,
+    "why": "Zip Loop only (NEUROCLAW_ZIP_LOOP=on). Kimi's zip translator."
+  },
+  "models && skills/core/port-lanes.ts": {
+    "ways": 3,
+    "why": "Part of the Bun loop: a port skill's lane hears and speaks command code. Bare bits only with NEUROCLAW_COMMAND_IO=off or the Zip Loop."
+  },
+  "models && skills/core/prompt-memory.ts": {
+    "ways": 1,
+    "why": "Part of the Bun loop: a long prompt and its stand-in go in as command code. The bits that come back are only compared, never shown."
+  },
+  "models && skills/core/zip-halt.ts": {
+    "ways": 7,
+    "why": "The zip run itself; the reply no longer uses it without NEUROCLAW_ZIP_LOOP=on."
+  },
+  "models && skills/core/zip-io.ts": {
+    "ways": 1,
+    "why": "Part of the Bun loop: what was said goes in as hear(`..`) to learn from. The archive is for NEUROCLAW_ZIP_LOOP=on."
+  },
+  "models && skills/core/zip-speech.ts": {
+    "ways": 2,
+    "why": "The next-message skill reads the mesh's state after hearing a text; its answer is a guess, not a reply."
+  },
+  "models && skills/llm.js": {
+    "ways": 5,
+    "why": "Part of the Bun loop: the mesh answers through runMeshCode. The two zip runs are for NEUROCLAW_ZIP_LOOP=on."
+  },
+  "scripts/cores-bench.mjs": {
+    "ways": 1,
+    "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model."
+  },
+  "scripts/daily-improve.mjs": {
+    "ways": 4,
+    "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model."
+  },
+  "scripts/open-model.mjs": {
+    "ways": 5,
+    "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model."
+  },
+  "scripts/parallel-ai-bench.mjs": {
+    "ways": 3,
+    "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model."
+  },
+  "scripts/release/small-ai-release.mjs": {
+    "ways": 1,
+    "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model."
+  },
+  "scripts/release/zip-translator-train.mjs": {
+    "ways": 3,
+    "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model."
+  },
+  "src/index.ts": {
+    "ways": 3,
+    "why": "Zip Loop only (NEUROCLAW_ZIP_LOOP=on) for replays of old chats; and the mesh the hive agents' lessons go to, as hear(`..`)."
+  }
+}

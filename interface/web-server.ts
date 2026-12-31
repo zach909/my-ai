@@ -10,7 +10,7 @@ import { AppLauncher } from './app-launcher.js';
 import { EncryptionManager } from './encryption.js';
 import { ChatHistoryStore } from '../models && skills/core/chat-history-store.js';
 import type { NetworkStateSnapshot } from '../models && skills/core/onebrain.js';
-import { injectAmbient, isAmbientRoute } from './ambient.js';
+import { injectAmbient, isAmbientRoute, isPwaRoute } from './ambient.js';
 import { BrowserPlugin } from '../plugins/browser.js';
 import { OsButtonStore } from '../models && skills/core/os-buttons.js';
 import { VisualAppStore } from '../models && skills/core/visual-apps.js';
@@ -18,6 +18,8 @@ import { configFile } from './platform/app-paths.js';
 import { runForPerson } from '../models && skills/core/ai-lane.js';
 import { createServerHost, type ServerRouteContext } from './server-plugins.js';
 import { sendBody } from './http-compress.js';
+import { Readable } from 'node:stream';
+import { CapturedResponse } from './captured-response.js';
 import { HttpClientError, assertJsonContentType, isAuthPublicRoute, parseJsonBody, statusForError } from './server-kit.js';
 
 export { HttpClientError, assertJsonContentType, isAuthPublicRoute, isSharedChatPublicRoute, isStorePublicRoute, isWikiPublicRoute, parseJsonBody, resolveDashboardFile, statusForError } from './server-kit.js';
@@ -30,6 +32,9 @@ import { recordEvent, standing, watchDecoy, watchHoneypot } from '../models && s
 import { ANONYMOUS, OWNER, dataDir, runAs, runAutonomously, who } from '../models && skills/core/user-context.js';
 import { sharedToolGate } from '../models && skills/core/tool-safety.js';
 import { titleGroupsWithAgent } from '../models && skills/core/agent-organizer.js';
+import { cleanAppLines, openBrain } from '../models && skills/core/open-model/open-brain.js';
+import { sharedSettings } from './platform/settings-store.js';
+import { NAME_QUIET_MS, mergeAlikeChats, nameChats, type AskModel } from '../models && skills/core/chat-tidy.js';
 import { getRemoteAccessStore, readCookie, SESSION_COOKIE } from '../models && skills/core/remote-access.js';
 import { graftNetSkill, type SkillNeuron } from '../models && skills/core/net-skill-graft.js';
 import { activeSkinCss } from './workbench/extensions.js';
@@ -628,7 +633,7 @@ export class WebServer {
     if (s.needsSetupCode) {
       el('setup-code-row').className = '';
       el('sub').textContent += ' Because you are not on the machine itself, it also needs '
-        + 'the setup code printed on that machine&#39;s console.';
+        + 'the setup code printed on that machine\u2019s console.';
     }
   }).catch(function () { say('Could not reach the server.', false); });
 
@@ -929,6 +934,69 @@ export class WebServer {
     void titleGroupsWithAgent(this.chatHistory, prompt => withTimeout(this.runner.generateText(prompt)))
       .catch(() => undefined)
       .finally(() => { this.namingChatGroups = false; });
+  }
+
+  /** Which of the two the person switched on in Settings (both off by default). */
+  chatTidyOn(): { name: boolean; merge: boolean } {
+    const chat = sharedSettings().load().chat;
+    return { name: chat.autoName, merge: chat.autoMerge };
+  }
+
+  /** How often a chat was renamed or merged by itself since the start, so an open page knows when to read its list again. */
+  chatsTidied = 0;
+  private readonly tidyWaiting = new Set<ChatHistoryStore>();
+  private readonly tidyTimers = new Map<ChatHistoryStore, ReturnType<typeof setTimeout>>();
+  private tidying = false;
+
+  /**
+   * One question to the open model alone: no mesh, no plugin, no tool, no memory. Null when it is not loaded, so
+   * nothing is ever named by anything less.
+   */
+  readonly askForTidy: AskModel = async (system, question, maxTokens, examples = []) => {
+    const brain = openBrain();
+    if (!brain.ready) return null;
+    const run = await brain.chat([
+      { role: 'system', content: system },
+      ...examples.flatMap(e => [{ role: 'user' as const, content: e.question }, { role: 'assistant' as const, content: e.answer }]),
+      { role: 'user', content: question },
+    ], { maxTokens, temperature: 0, incognito: true, deadlineMs: 10 * 60_000 });
+    return cleanAppLines(run.text);
+  };
+
+  /**
+   * Has the AI name chats and merge the ones about the same thing (core/chat-tidy.ts), whichever is switched on: now,
+   * and with `after` again once the chat just saved has gone quiet. One pass at a time, never in the way of a request.
+   */
+  tidyChatsInBackground(after = false): void {
+    const on = this.chatTidyOn();
+    if (!on.name && !on.merge) return;
+    const store = this.chatHistory;
+    if (after) {
+      clearTimeout(this.tidyTimers.get(store));
+      const timer = setTimeout(() => { this.tidyTimers.delete(store); this.tidyWaiting.add(store); void this.tidyChats(); }, NAME_QUIET_MS + 1000);
+      timer.unref();
+      this.tidyTimers.set(store, timer);
+      return;
+    }
+    this.tidyWaiting.add(store);
+    void this.tidyChats();
+  }
+
+  private async tidyChats(): Promise<void> {
+    if (this.tidying) return;
+    this.tidying = true;
+    try {
+      for (const store of this.tidyWaiting) {
+        this.tidyWaiting.delete(store);
+        const on = this.chatTidyOn();
+        if (on.name) this.chatsTidied += await nameChats(store, this.askForTidy);
+        if (on.merge && await mergeAlikeChats(store, this.askForTidy)) this.chatsTidied++;
+      }
+    } catch (err) {
+      console.warn('[chats] not tidied:', err instanceof Error ? err.message : err);
+    } finally {
+      this.tidying = false;
+    }
   }
 
   /**
@@ -1400,6 +1468,26 @@ export class WebServer {
     };
   }
 
+  /**
+   * One of the app's own routes, called by the AI for the person it is answering (workbench/user-tools.ts), without a
+   * socket. It runs as whoever the calling code runs as, with the same limits: a regular user's AI reaches only what that
+   * user may. It never counts as coming from this machine, so what needs the person at the computer stays refused.
+   */
+  async callRoute(method: string, target: string, body?: unknown): Promise<{ status: number; text: string }> {
+    const url = new URL(target, 'http://localhost');
+    const w = who();
+    if (this.setupOnly || w.kind === 'anonymous') return { status: 401, text: '{"error":"Not logged in."}' };
+    if (w.kind === 'user' && w.role === 'user' && !userMayReach(url.pathname, method)) return { status: 403, text: '{"error":"Only the admin can do that."}' };
+    const payload = Buffer.from(JSON.stringify(body ?? {}), 'utf8');
+    const req = Object.assign(Readable.from(method === 'GET' ? [] : [payload]), {
+      method, url: url.pathname + url.search, socket: {}, headers: { host: 'localhost', accept: 'application/json', 'content-type': 'application/json' },
+    }) as unknown as http.IncomingMessage;
+    const res = new CapturedResponse(req);
+    const host = await this.routeHost();
+    if (!(await host.dispatchRoute(url.pathname, method, this.routeContext(req, res, url.pathname, method, url)))) return { status: 404, text: '{"error":"Not Found"}' };
+    return res.done;
+  }
+
   private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     let identity = null;
     try {
@@ -1462,8 +1550,9 @@ export class WebServer {
     // Bound remotely with no password set: only the login page answers, and
     // even the things that are normally public stay shut. An instance nobody
     // has claimed yet should not be publishing chat rooms to the internet.
-    // (The ambient CSS and script are the login page's own look, so they answer too.)
-    if (this.setupOnly && !isAuthPublicRoute(pathname, method) && !isAmbientRoute(pathname, method)) {
+    // (The ambient CSS and script are the login page's own look, and the install icon and manifest hold no data:
+    // someone may add the login page to a phone's Home Screen. They answer too.)
+    if (this.setupOnly && !isAuthPublicRoute(pathname, method) && !isAmbientRoute(pathname, method) && !isPwaRoute(pathname, method)) {
       this.requireAuth(req, res);
       return;
     }

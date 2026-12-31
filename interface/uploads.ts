@@ -165,7 +165,7 @@ export function buildAttachmentNote(dataDir: string, batch: unknown, files: unkn
  * placeholder, because it is placed inside the page's own template string.
  *
  * ncUploads.install({ area }) puts the buttons and tray in place and returns
- *   { pending(): number, send(): Promise<{batch, files}|null>, clear() }
+ *   { pending(): number, take(): Promise<{batch, files}|null>, addFiles(list) }
  */
 export const UPLOAD_CLIENT_JS = `
 var ncUploads = (function () {
@@ -301,30 +301,35 @@ var ncUploads = (function () {
     return Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
   }
 
-  // Upload everything waiting. Resolves { batch, files } when all went, or null when there was nothing.
-  // Throws with a readable message if one fails; what is waiting stays, so a retry resends it.
-  async function send() {
+  // Upload everything in the tray and empty the tray, so what is attached next goes with the next message.
+  // Resolves { batch, files } when all went, or null when there was nothing. When one fails it rejects with a
+  // readable message and all of them are back in the tray.
+  async function take() {
     if (!items.length) return null;
-    var batch = rand(), done = [];
-    for (var i = 0; i < items.length; i++) {
-      var it = items[i];
-      status.textContent = 'Uploading ' + (i + 1) + ' of ' + items.length + ': ' + it.path;
-      render();
-      var r = await fetch('/api/uploads?batch=' + batch + '&path=' + encodeURIComponent(it.path), {
-        method: 'POST', headers: { 'X-NC-Upload': '1' }, body: it.file
-      });
-      if (!r.ok) {
-        var msg = 'Upload failed for ' + it.path;
-        try { var j = await r.json(); if (j.error) msg += ': ' + j.error; } catch (e) {}
-        status.textContent = ''; render();
-        throw new Error(msg);
+    var mine = items, batch = rand(), done = [];
+    items = []; skipped = 0;
+    try {
+      for (var i = 0; i < mine.length; i++) {
+        var it = mine[i];
+        status.textContent = 'Uploading ' + (i + 1) + ' of ' + mine.length + ': ' + it.path;
+        render();
+        var r = await fetch('/api/uploads?batch=' + batch + '&path=' + encodeURIComponent(it.path), {
+          method: 'POST', headers: { 'X-NC-Upload': '1' }, body: it.file
+        });
+        if (!r.ok) {
+          var msg = 'Upload failed for ' + it.path;
+          try { var j = await r.json(); if (j.error) msg += ': ' + j.error; } catch (e) {}
+          throw new Error(msg);
+        }
+        done.push(it.path);
       }
-      done.push(it.path);
-    }
+    } catch (e) {
+      mine.forEach(function (it) { add(it.file, it.path); });
+      throw e;
+    } finally { status.textContent = ''; render(); }
     return { batch: batch, files: done };
   }
-  function clear() { items = []; skipped = 0; status.textContent = ''; render(); }
-  return { install: install, send: send, clear: clear, addFiles: addList, pending: function () { return items.length; } };
+  return { install: install, take: take, addFiles: addList, pending: function () { return items.length; } };
 })();
 `;
 

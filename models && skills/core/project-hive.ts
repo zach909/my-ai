@@ -1,5 +1,5 @@
 /**
- * The hive that works a project: one AI that grows into a collective of equals.
+ * The hive that works a project: one AI with all the power that splits into many, each with a slice of the vote.
  *
  * ── How it starts ──────────────────────────────────────────────────────
  *
@@ -12,12 +12,16 @@
  * Variants are copies: each starts from what its parent had learned and then
  * goes its own way, so they are different AIs that descend from the Original.
  *
- * ── Equal power, and everything is a vote ──────────────────────────────
+ * ── Who has power, and everything is a vote ────────────────────────────
  *
- * From then on no agent decides anything alone. Every agent has exactly one
- * vote, always, and anything that changes the team is put to all of them:
+ * The Original starts with the whole vote (TOTAL_VOTE). Every agent it adds
+ * gets a small slice of it (VOTE_SLICE), and the Original tells each agent how
+ * much vote it has. So a small hive follows the Original, and the more agents
+ * there are, the less it can decide alone. Anything that changes the team is
+ * put to everyone:
  *
- *   clone    a proven agent is copied, so the good approach spreads
+ *   clone    a proven agent is copied, so the good approach spreads. The copy
+ *            gets its slice from the agent it was copied from
  *   add      a fresh variant of the Original joins when there is far more work
  *            than hands
  *   delete   an agent whose work keeps being rejected is removed and what it
@@ -25,9 +29,10 @@
  *   retire   an agent leaves when there is less work left than agents. It is
  *            not a punishment, and what it learned is kept
  *
- * A motion carries only with a strict majority of ALL the agents allowed to
- * vote (the one being removed or retired does not vote on that). A reply that
- * is not clearly YES counts as no. Votes are counted, never weighed.
+ * A motion carries only with more than half of the vote held by everyone
+ * allowed to vote (the one being removed or retired does not vote on that, not
+ * even the Original). A reply that is not clearly YES counts as no. The vote of
+ * an agent that leaves goes back to the Original, so the total never changes.
  *
  * Separately, each agent carries a VALUE: the zero-sum trust budget from
  * hive-mind.ts. Value does not buy a vote. It decides how much an agent's
@@ -38,7 +43,9 @@
  * - Every hand-in is checked by REVIEWERS other agents. Accept needs strictly
  *   more accepts than rejects; a tie rejects; a reply that is not clearly
  *   ACCEPT or REJECT counts for neither, and if NOBODY is clear the task waits
- *   for a person rather than being decided on noise.
+ *   for a person rather than being decided on noise. Here each checker counts
+ *   once whatever its vote: checking work is not a question of power, and one
+ *   strong agent must not be able to pass work another one found wrong.
  * - The hive only checks the work of its OWN agents. A person's hand-in is
  *   reviewed by a person: a vote of AIs never releases points to a human.
  *
@@ -96,6 +103,10 @@ export const UNDECIDED_LIMIT = 2;
 export const CLONE_SCORE = 0.7;
 const MAX_EVENTS = 200;
 const TOTAL_VALUE = 100;
+/** The whole vote of a hive. The Original starts with all of it. */
+export const TOTAL_VOTE = 100;
+/** What a new agent gets of its parent's vote (at most half of what the parent has). */
+export const VOTE_SLICE = 10;
 /** The folder of an agent that takes work from every folder. */
 export const ANY_FOLDER = "*";
 
@@ -105,6 +116,8 @@ export interface HiveAgentRecord {
   /** The folder it owns, ANY_FOLDER for all of them, or empty for a checker who only reviews. */
   folder: string;
   value: number;
+  /** Its share of TOTAL_VOTE, given to it by the agent it came from. */
+  vote: number;
   accepted: number;
   rejected: number;
   reviewed: number;
@@ -192,7 +205,7 @@ function cleanAgent(raw: unknown): HiveAgentRecord | null {
     id: a.id,
     name: typeof a.name === "string" ? a.name.slice(0, 64) : a.id,
     folder: typeof a.folder === "string" ? a.folder.slice(0, 40) : "",
-    value: n(a.value), accepted: n(a.accepted), rejected: n(a.rejected), reviewed: n(a.reviewed),
+    value: n(a.value), vote: n(a.vote), accepted: n(a.accepted), rejected: n(a.rejected), reviewed: n(a.reviewed),
     helpers: Math.min(MAX_HELPERS, Math.floor(n(a.helpers))), taught: n(a.taught),
     parent: typeof a.parent === "string" ? a.parent : null,
     generation: Math.floor(n(a.generation)), clones: Math.min(MAX_CLONES, Math.floor(n(a.clones))),
@@ -208,6 +221,7 @@ function cleanHive(raw: unknown): HiveRecord | null {
   if (!h || typeof h !== "object" || typeof h.projectId !== "string") return null;
   const agents = (Array.isArray(h.agents) ? h.agents : []).map(cleanAgent).filter((a): a is HiveAgentRecord => a !== null);
   const state = h.state === "complete" || h.state === "stalled" ? h.state : "idle"; // a saved "running" is from a process that is gone
+  dealVotes(agents);
   const m = h.merge as MergeRecord | null | undefined;
   return {
     projectId: h.projectId,
@@ -292,13 +306,42 @@ const equalValues = (h: HiveRecord): void => {
   for (const a of team) a.value = round6(TOTAL_VALUE / team.length);
 };
 
+// ── Vote: who has how much power ───────────────────────────────────────
+
+/** Gives `child` its slice out of `parent`'s vote. */
+function giveSlice(parent: HiveAgentRecord, child: HiveAgentRecord): void {
+  child.vote = round6(Math.min(VOTE_SLICE, parent.vote / 2));
+  parent.vote = round6(parent.vote - child.vote);
+}
+
+/** The vote of an agent that leaves goes back to the Original, or, when that one is gone, to whoever has most. */
+function returnVote(h: HiveRecord, leaving: HiveAgentRecord): void {
+  const rest = active(h).filter(a => a.id !== leaving.id);
+  const heir = rest.find(a => a.parent === null) ?? [...rest].sort((a, b) => b.vote - a.vote)[0];
+  if (!heir) return;
+  heir.vote = round6(heir.vote + leaving.vote);
+  leaving.vote = 0;
+}
+
+/** Hives saved before agents had a vote share (one equal vote each): the Original deals the slices out now. */
+function dealVotes(agents: HiveAgentRecord[]): void {
+  const team = agents.filter(a => a.removedAt === null && a.retiredAt === null);
+  if (!team.length || team.some(a => a.vote > 0)) return;
+  const first = team.find(a => a.parent === null) ?? team[0];
+  first.vote = TOTAL_VOTE;
+  for (const a of team) if (a !== first) giveSlice(first, a);
+}
+
+/** "Original 80, Checker 2 10": what the Original tells everyone. */
+const voteList = (h: HiveRecord): string => active(h).map(a => `${a.name} ${Math.round(a.vote * 10) / 10}`).join(", ");
+
 // ── Starting as one ────────────────────────────────────────────────────
 
 const agentIdFor = (projectId: string, n: number): string => `hive-${projectId.slice(0, 40)}-${n}`;
 
 function blankAgent(id: string, name: string, folder: string, parent: HiveAgentRecord | null): HiveAgentRecord {
   return {
-    id, name, folder, value: 0, accepted: 0, rejected: 0, reviewed: 0, helpers: 0, taught: 0,
+    id, name, folder, value: 0, vote: 0, accepted: 0, rejected: 0, reviewed: 0, helpers: 0, taught: 0,
     parent: parent?.id ?? null, generation: parent ? parent.generation + 1 : 0, clones: 0,
     lastMotionRound: 0, removedAt: null, removedReason: "", retiredAt: null,
   };
@@ -325,8 +368,9 @@ export function staffHive(projectId: string, deps: HiveDeps): HiveRecord {
   };
   const original = blankAgent(agentIdFor(projectId, 1), "Original", ANY_FOLDER, null);
   original.value = TOTAL_VALUE;
+  original.vote = TOTAL_VOTE;
   hive.agents.push(original);
-  log(hive, "staff", "The hive starts as one AI: the Original.", now);
+  log(hive, "staff", "The hive starts as one AI: the Original. It has the whole vote.", now);
   saveHive(hive, file, now);
   return hive;
 }
@@ -376,6 +420,7 @@ export async function growHive(projectId: string, deps: HiveDeps): Promise<HiveR
   const spawn = (name: string, folder: string): HiveAgentRecord => {
     const a = blankAgent(agentIdFor(projectId, nextNumber(hive)), name, folder, original);
     hive.agents.push(a);
+    giveSlice(original, a);
     deps.learner?.clone(original.id, a.id);
     born.push(a.name);
     return a;
@@ -397,7 +442,7 @@ export async function growHive(projectId: string, deps: HiveDeps): Promise<HiveR
     `The Original added ${born.length} variant${born.length === 1 ? "" : "s"} of itself: ${born.join(", ")}. Nobody can check their own work, so there are always at least ${MIN_COUNCIL}.` +
       (helpers ? ` It also summoned ${helpers} sub-AI helper${helpers === 1 ? "" : "s"}.` : ""),
     now);
-  log(hive, "note", "From here on every decision is a vote, and every agent has one vote.", now);
+  log(hive, "note", `From here on every decision is a vote. The Original tells everyone how much vote they have, out of ${TOTAL_VOTE}: ${voteList(hive)}.`, now);
   saveHive(hive, file, now);
   return hive;
 }
@@ -439,9 +484,10 @@ export function decide(votes: Array<"accept" | "reject" | null>): Decision {
   return accepts > rejects ? "accept" : "reject";
 }
 
-/** Whether a motion carries: a strict majority of ALL who may vote, not just of those who answered. */
-export function removalCarries(votes: Array<"yes" | "no" | null>): boolean {
-  return votes.filter(v => v === "yes").length * 2 > votes.length;
+/** Whether a motion carries: more than half of the vote of ALL who may vote, not just of those who answered. */
+export function motionCarries(votes: Array<"yes" | "no" | null>, power: number[]): boolean {
+  const total = power.reduce((n, p) => n + p, 0);
+  return votes.reduce((n, v, i) => n + (v === "yes" ? power[i] : 0), 0) * 2 > total;
 }
 
 // ── Running ────────────────────────────────────────────────────────────
@@ -605,27 +651,34 @@ async function doReviews(h: HiveRecord, deps: HiveDeps, now: number): Promise<nu
 
 export interface VoteResult {
   carried: boolean;
+  /** How much vote said yes, and how much said no. */
   yes: number;
   no: number;
-  /** How many were allowed to vote. */
+  /** All the vote that was allowed to be cast. */
+  total: number;
+  /** How many agents were allowed to vote. */
   voters: number;
 }
 
 /**
  * Puts a motion to every agent allowed to vote on it: all of them, except the
- * one it is about when it is about removing or retiring that agent. One vote
- * each. It carries only with a strict majority of ALL who may vote, so a
- * reply that is not clearly YES counts as no.
+ * one it is about when it is about removing or retiring that agent. Each vote
+ * counts for as much as the agent holds, and each agent is told how much that
+ * is. It carries only with more than half of the vote of ALL who may vote, so
+ * a reply that is not clearly YES counts as no.
  */
 export async function holdVote(h: HiveRecord, deps: HiveDeps, question: string, exclude: string | null, now: number): Promise<VoteResult> {
   const voters = active(h).filter(a => a.id !== exclude);
+  const power = voters.map(a => a.vote);
+  const total = round6(power.reduce((n, p) => n + p, 0));
   // Everyone is asked at once: a vote is not made better by waiting for the one before.
-  const votes = (await Promise.all(voters.map(v => safeThink(deps, v, `${question}\nStart your reply with YES or NO.`)))).map(parseYesNo);
-  const yes = votes.filter(x => x === "yes").length;
-  const no = votes.filter(x => x === "no").length;
-  const carried = removalCarries(votes);
-  log(h, "vote", `${question} ${yes} yes, ${no} no, of ${voters.length}: ${carried ? "carried" : "not carried"}.`, now);
-  return { carried, yes, no, voters: voters.length };
+  const votes = (await Promise.all(voters.map(v => safeThink(deps, v, `${question}\nYou hold ${v.vote} of the ${total} votes on this.\nStart your reply with YES or NO.`)))).map(parseYesNo);
+  const held = (said: "yes" | "no"): number => round6(votes.reduce((n, x, i) => n + (x === said ? power[i] : 0), 0));
+  const yes = held("yes");
+  const no = held("no");
+  const carried = motionCarries(votes, power);
+  log(h, "vote", `${question} ${yes} yes, ${no} no, of ${total} votes held by ${voters.length} agents: ${carried ? "carried" : "not carried"}.`, now);
+  return { carried, yes, no, total, voters: voters.length };
 }
 
 /** How well an agent's work has gone: the share of its hand-ins accepted, leaning towards the middle until there is evidence. */
@@ -635,6 +688,7 @@ export const scoreOf = (a: HiveAgentRecord): number => (a.accepted + 1) / (a.acc
 function addVariant(h: HiveRecord, parent: HiveAgentRecord, name: string, folder: string, deps: HiveDeps): HiveAgentRecord {
   const a = blankAgent(agentIdFor(h.projectId, nextNumber(h)), name, folder, parent);
   h.agents.push(a);
+  giveSlice(parent, a);
   deps.learner?.clone(parent.id, a.id);
   return a;
 }
@@ -663,8 +717,9 @@ async function evolve(h: HiveRecord, deps: HiveDeps, now: number): Promise<numbe
       if (t.assignee?.id === accused.id && t.status === "claimed") releaseTask(h.projectId, t.id, workerOf(accused, pctx), pctx);
     }
     adjustValue(h, { remove: accused.id });
+    returnVote(h, accused);
     accused.removedAt = now;
-    accused.removedReason = `voted out: ${result.yes} of ${result.voters}`;
+    accused.removedReason = `voted out: ${result.yes} of ${result.total} votes`;
     deps.learner?.forget(accused.id);
     log(h, "remove", `${accused.name} was deleted by the other agents. What it learned is discarded.`, now);
     changes++;
@@ -688,7 +743,7 @@ async function evolve(h: HiveRecord, deps: HiveDeps, now: number): Promise<numbe
         const half = round6(best.value / 2);
         best.value = half;
         copy.value = half; // the copy shares its parent's standing, so the total stays fixed
-        log(h, "clone", `${best.name} was cloned by vote: ${copy.name} is a new variant that starts from what it learned.`, now);
+        log(h, "clone", `${best.name} was cloned by vote: ${copy.name} is a new variant that starts from what it learned, with ${copy.vote} of its vote.`, now);
         changes++;
         grew = true;
       }
@@ -702,7 +757,7 @@ async function evolve(h: HiveRecord, deps: HiveDeps, now: number): Promise<numbe
     if (result.carried) {
       const fresh = addVariant(h, original, `Variant ${nextNumber(h)}`, ANY_FOLDER, deps);
       equalValues(h);
-      log(h, "add", `${fresh.name} joined by vote.`, now);
+      log(h, "add", `${fresh.name} joined by vote. The Original gave it ${fresh.vote} of its vote.`, now);
       changes++;
     }
   }
@@ -718,6 +773,7 @@ async function evolve(h: HiveRecord, deps: HiveDeps, now: number): Promise<numbe
           if (t.assignee?.id === leaving.id && t.status === "claimed") releaseTask(h.projectId, t.id, workerOf(leaving, pctx), pctx);
         }
         adjustValue(h, { remove: leaving.id });
+        returnVote(h, leaving);
         leaving.retiredAt = now;
         log(h, "retire", `${leaving.name} stepped down by vote. What it learned is kept.`, now);
         changes++;
