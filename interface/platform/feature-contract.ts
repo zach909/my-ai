@@ -694,6 +694,12 @@ export const FEATURES: Feature[] = [
     routes: ['GET /api/loop-plugins', 'POST /api/loop-plugins'],
     needs: ENGINE, tests: [n('test/platform/loop-plugins.test.mjs')],
   },
+  {
+    id: 'full-harness', title: 'The complete agent harness, with a review after every round', description: 'The /agent page and the terminal show every step of the agent as it happens; the person can stop it or add something while it works. Commands that come with it (/plan, /review, /undo, /compact and more), @file and @agent, SKILL.md skill folders, and sub-agents that work in the background. After every round of the AI, each part that took part (tool, plugin, agent, skill, answering step, address, job, hook and the AI\u2019s own parts) is reviewed: a failure becomes a short lesson that is tried and kept only when jobs go better with it, and a failure in the code becomes an open problem with its file and plugin. One switch for all of it, off by default: NEUROCLAW_HARNESS=full, /harness on, or the Setup tab of /agent.',
+    implementation: ['interface/workbench/full-harness.ts', 'interface/workbench/round-review.ts', 'interface/workbench/live-turns.ts', 'interface/workbench/slash.ts', 'interface/workbench/skill-files.ts', 'interface/workbench/background-agents.ts', 'interface/workbench/part-notes.ts', 'plugin_manager/observe.ts', 'src/part-watch.ts', 'interface/agent-page.ts', 'interface/route-plugins/agent-page.ts'],
+    routes: ['GET /agent', 'GET /api/rounds', 'POST /api/rounds', 'GET /api/workbench/commands', 'GET /api/workbench/live', 'GET /api/workbench/events', 'POST /api/workbench/stop', 'POST /api/workbench/steer', 'POST /api/workbench/harness'],
+    needs: ENGINE, tests: [n('test/platform/full-harness.test.mjs')],
+  },
 ];
 
 export type SupportVia = { status: Support; via: CapabilityId[] | null; reason: string };

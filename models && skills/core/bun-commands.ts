@@ -187,6 +187,7 @@ export const sharedBunCommands = (): BunCommandLog => (shared ??= new BunCommand
  */
 export const COMMAND_ICONS: Record<string, string> = {
   // Reading, navigation and discovery
+  skill: "📘", agent_start: "🛫", agent_result: "🛬", agent_stop: "🛑",
   work_in_places: "📍",
   read_file: "📖", read_files: "📚", open_file: "📖", list_dir: "📁", list_files: "🗂️",
   glob: "🔎", grep: "🔍", search: "🔍", find: "🧭", inspect: "🔬", explore: "🧭",
@@ -288,6 +289,7 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   compare_design: ["browser", "halves"], record_gif: ["browser", "record"], save_data: ["browser", "save"],
   // planning, memory, helpers
   todo_write: ["checklist"], remember: ["brain", "plus"], recall: ["brain", "out"], agent: ["robot"],
+  agent_start: ["robot", "play"], agent_result: ["robot", "eye"], agent_stop: ["robot", "stop"], skill: ["book"],
   use_plugin: ["puzzle", "play"], list_extensions: ["puzzle", "list"], add_connector: ["plug", "plus"],
   make_tool: ["wrench", "plus"], make_self_tool: ["wrench", "star"], make_prompt_skill: ["bulb", "plus"], improve_plugin: ["puzzle", "star"], make_plugin: ["puzzle", "plus"],
   // self-started tasks and quiet triggers (autonomy)

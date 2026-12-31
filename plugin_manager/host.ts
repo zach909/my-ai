@@ -101,6 +101,9 @@ export interface PluginEnabledStore {
 
 export type PluginHostEvent = { type: "state"; id: string; state: PluginState; error?: string };
 
+/** One route that answered, or threw. `error` is what it threw. */
+export interface PluginRouteRun { id: string; pathname: string; method: string; ms: number; error?: unknown }
+
 export interface PluginRefusal { ok: false; reason: string }
 export interface PluginOk { ok: true; changed: string[] }
 export type PluginResult = PluginOk | PluginRefusal;
@@ -121,6 +124,7 @@ export class PluginHost<C = unknown> {
   /** Stopped only because something they need was turned off; they restart with it. */
   private cascaded = new Set<string>();
   private listeners: Array<(e: PluginHostEvent) => void> = [];
+  private routeListeners: Array<(r: PluginRouteRun) => void> = [];
   private logger: (message: string) => void;
 
   private store?: PluginEnabledStore;
@@ -147,6 +151,16 @@ export class PluginHost<C = unknown> {
   onEvent(listener: (e: PluginHostEvent) => void): () => void {
     this.listeners.push(listener);
     return () => { this.listeners = this.listeners.filter(l => l !== listener); };
+  }
+
+  /** Hear how every answered request went (the round review listens; interface/server-plugins.ts). */
+  onRoute(listener: (r: PluginRouteRun) => void): () => void {
+    this.routeListeners.push(listener);
+    return () => { this.routeListeners = this.routeListeners.filter(l => l !== listener); };
+  }
+
+  private toldRoute(r: PluginRouteRun): void {
+    for (const l of this.routeListeners) { try { l(r); } catch { /* a listener never breaks a request */ } }
   }
 
   // ── starting and stopping ────────────────────────────────────────────
@@ -290,7 +304,10 @@ export class PluginHost<C = unknown> {
       let matched = false;
       try { matched = route.match(pathname, method); } catch { matched = false; }
       if (!matched) continue;
-      if (await route.handle(ctx)) return true;
+      const t0 = Date.now();
+      let answered = false;
+      try { answered = await route.handle(ctx); } catch (error) { this.toldRoute({ id: pluginId, pathname, method, ms: Date.now() - t0, error }); throw error; }
+      if (answered) { this.toldRoute({ id: pluginId, pathname, method, ms: Date.now() - t0 }); return true; }
       if (!route.passes) this.logger(`route of "${pluginId}" matched ${method} ${pathname} but did not answer`);
     }
     return false;

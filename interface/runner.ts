@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { applyHarness, onHarnessSwitch, roundReviewOn } from './workbench/full-harness.js';
+import { roundReview, useReviewModel } from './workbench/round-review.js';
 import { EncryptionManager } from './encryption.js';
 import { SystemAccess } from './system-access.js';
 import { MultiDesktopManager } from './multi-desktop.js';
@@ -7,7 +9,8 @@ import type { NeuroPipeline, PipelineResult } from "../models && skills/core/pip
 import type { PluginRegistry } from "../plugin_manager/registry.js";
 import { embedTranscript, formatTurn, type Speaker } from "../models && skills/core/neuro-lang.js";
 import type { Route } from "../models && skills/core/engine-router.js";
-import { chatToolTurn, pluginAccessFrom } from "./workbench/agent-executor.js";
+import { watchParts } from '../src/part-watch.js';
+import { chatToolTurn, openModelLoop, pluginAccessFrom } from "./workbench/agent-executor.js";
 import { PluginHub } from "../plugin_manager/kinds.js";
 import { LoopChain, loopOffFromEnv, setLoopLearner, type LoopTraceEntry } from "../plugin_manager/loop.js";
 import { loopLearner } from "./workbench/learnables.js";
@@ -103,6 +106,8 @@ export class NeuroclawRunner extends EventEmitter {
   readonly plugins: LoopChain<RunnerTurnState>;
   /** The hub both chains live in (kind "loop"). */
   readonly hub: PluginHub;
+  /** The tool plugins, for pages that list every part. */
+  get registry(): PluginRegistry { return this.pluginRegistry; }
   /** Which plugins ran for the last generate(), how long each took, and which one answered. */
   lastTrace: LoopTraceEntry[] = [];
 
@@ -145,7 +150,16 @@ export class NeuroclawRunner extends EventEmitter {
     // One hub for the whole runner. Switched-off plugins: NEUROCLAW_LOOP_OFF, then what a person saved.
     const off = [...loopOffFromEnv(), ...readSavedLoopOff()];
     // Self-learning (NEUROCLAW_SELF_LEARN=on): each optional step of the runner and the brain learns whether to run.
-    if (selfLearnOn()) setLoopLearner(loopLearner() as unknown as Parameters<typeof setLoopLearner>[0]);
+    // The one switch for the whole harness (full-harness.ts) is applied first, so what it turns on is on from here.
+    applyHarness();
+    const learning = () => {
+      setLoopLearner(selfLearnOn() ? loopLearner() as unknown as Parameters<typeof setLoopLearner>[0] : null);
+      useReviewModel(openModelLoop);
+      if (roundReviewOn()) roundReview().start(); else if (roundReview().listening) roundReview().stop();
+      watchParts(roundReviewOn());
+    };
+    learning();
+    onHarnessSwitch(learning);
     this.hub = new PluginHub();
     this.plugins = new LoopChain<RunnerTurnState>(this.hub, 'runner', off);
     addRunnerPlugins(this.plugins, {

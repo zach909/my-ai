@@ -185,6 +185,7 @@ export const USER_ACTIONS: UserAction[] = [
   change('yes-no.teach', 'POST /api/yes-no/teach', 'Teach a yes/no neuron', ['question! the question', 'text! an example', 'answer!:boolean yes or no']),
   look('improvement.see', 'GET /api/self-improvement', 'See the Self-improvement page', ['tab overview, skills, reasoning or history']),
   look('learned.see', 'GET /api/self-learn', 'See what the AI learned by itself'),
+  look('learned.rounds', 'GET /api/rounds', 'See the review after every round: what went wrong, the lessons on trial and the open problems'),
   // ── nets and the lab ──
   look('nets.list', 'GET /api/nets', 'See the nets made in the net maker'),
   look('nets.see', 'GET /api/nets/:id', 'Look at a net', ['id! from nets.list']),
@@ -264,7 +265,7 @@ export const OTHER_TOOLS: Record<string, string> = {
   '/api/wake-hooks': 'wake_me, list_wake_hooks, remove_wake_hook',
   '/api/chat/ideas': 'suggest_replies',
   '/api/chat-groups/': 'agent',
-  '/api/workbench/run': 'agent', '/api/workbench': 'the workbench itself', '/api/workbench/status': 'the workbench itself', '/api/workbench/harness': 'the workbench itself', '/api/workbench/mcp': 'the mcp__ tools',
+  '/api/workbench/run': 'agent', '/api/workbench': 'the workbench itself', '/api/workbench/status': 'the workbench itself', '/api/workbench/harness': 'the workbench itself', '/api/workbench/commands': 'the workbench itself', '/api/workbench/live': 'the workbench itself', '/api/workbench/events': 'the workbench itself', '/api/workbench/mcp': 'the mcp__ tools',
   '/api/ai-os/apps': 'kos_apps, kos_open', '/api/ai-os/layer': 'kos_layer',
   '/api/train': 'use_plugin', '/api/compile': 'use_plugin', '/api/neuri': 'use_plugin',
 };
@@ -292,6 +293,7 @@ export const PERSON_ONLY: Record<string, string> = {
   '/api/commons/members': 'it adds a person to the board', '/api/commons/members/:id/:what': 'it hires and pays people',
   '/api/commons/market/borrow': 'it sends a prompt to someone else\'s computer for points',
   '/api/memory-topics/summary': 'the app sums the notes up by itself',
+  '/api/workbench/stop': 'it is the person\'s stop button', '/api/workbench/steer': 'it is what the person adds while the AI works',
   '/api/workbench/rewind': 'it also takes the conversation back', '/api/workbench/shares/revoke': 'the share links are the person\'s',
   '/api/workbench/sessions/:id/share': 'it makes a link anyone can open', '/api/ai-os': 'it changes how the computer starts',
   '/api/updates/': 'it changes the app\'s own code', '/api/app-update': 'app.updates shows it', '/api/system/': 'it installs an operating system',
