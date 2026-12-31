@@ -15,6 +15,7 @@ import { PEOPLE_CLIENT_JS, PEOPLE_CSS, PEOPLE_HEADER_HTML, PEOPLE_HTML } from '.
 import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js';
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
+import { AVATAR_CLIENT_JS, AVATAR_CSS } from './avatar-character.js';
 import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
 import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
@@ -509,6 +510,21 @@ ${CHAT_LIST_CSS}
 ${HARNESS_CSS}
 ${HIVE_BAR_CSS}
 ${CODE_PANEL_CSS}
+${AVATAR_CSS}
+  /* The AI's face (interface/avatar-character.ts): live in the header, where a click opens its window, and still
+     beside each reply. */
+  #header h1 { display: flex; align-items: center; gap: 10px; }
+  #header h1 #status-dot { flex: none; margin: 0; }
+  @media (max-width: 1240px) { #header > div { gap: 9px !important; } }
+  #nc-face { display: block; flex: none; border-radius: 50%; transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+  #nc-face:hover { transform: scale(1.08); }
+  .message.ai.has-face { margin-left: 40px; max-width: calc(85% - 40px); }
+  .message.ai > .nc-av { position: absolute; left: -41px; top: 6px; }
+  @media (max-width: 520px) {
+    .message.ai.has-face { margin-left: 32px; max-width: calc(94% - 32px); }
+    .message.ai > .nc-av { left: -34px; width: 28px; height: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #nc-face { transition: none; } }
 ${PEOPLE_CSS}
 ${SHARE_CSS}
   /* A short window or screen (a phone on its side, an old small phone): the bars become one line each, swiped sideways,
@@ -530,7 +546,7 @@ ${SHARE_CSS}
 ${CHAT_LIST_HTML}
 ${CODE_PANEL_HTML}
 <div id="header">
-  <h1><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
+  <h1><a id="nc-face" href="/avatar" title="Talk to your AI face to face" aria-label="Open your AI's avatar"></a><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
     ${CHAT_LIST_HEADER_HTML}
     ${PEOPLE_HEADER_HTML}
@@ -603,9 +619,12 @@ ${TEAM_MODE_NOTE_HTML}
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
+<script>${AVATAR_CLIENT_JS}</script>
 <script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
+  const aiFace = ncAvatar(36, 'idle', true);
+  document.getElementById('nc-face').appendChild(aiFace);
   const input = document.getElementById('input');
   const sendBtn = document.getElementById('send-btn');
   // Neurons: how confident the AI acts (0-100), its own input beside the message. Kept in this browser only.
@@ -1417,6 +1436,8 @@ ${TEAM_MODE_CLIENT_JS}
     }
     let current = text;
     if (type === 'ai') {
+      div.classList.add('has-face');
+      div.appendChild(ncAvatar(32));
       const btn = document.createElement('button');
       btn.className = 'copy-btn';
       btn.textContent = 'Copy';
@@ -1592,6 +1613,7 @@ ${TEAM_MODE_CLIENT_JS}
     // The message box stays open, for the next message or /stop.
     input.placeholder = 'Type your next message, or /stop';
     chat.setAttribute('aria-busy', 'true');
+    aiFace.ncMood('thinking');
     const div = document.createElement('div');
     div.className = 'thinking nc-typing';
     div.id = 'thinking-indicator';
@@ -1656,6 +1678,7 @@ ${TEAM_MODE_CLIENT_JS}
   function removeThinking() {
     input.placeholder = boxHint;
     chat.removeAttribute('aria-busy');
+    aiFace.ncMood('idle');
     clearInterval(thinkTimer);
     clearInterval(hiveTimer);
     if (thinkCmds) { thinkCmds.stop(); thinkCmds = null; }
@@ -1940,15 +1963,17 @@ ${TEAM_MODE_CLIENT_JS}
         if (data.stopped) entry.stopped = mine.stopped ? true : 'next';
         if (tx && window.ncHarness) { const rt = ncHarness.replyFor(tx, userEntry); if (rt) entry.replyTo = rt; }
         placeReply(entry);
+        aiFace.ncMood('happy', 2500);
         ncSpeak.say(data.response, { where: 'chat' }).catch(() => {}); // only when reading aloud is on (/voices)
         save();
         if (window.ncHarness) ncHarness.afterReply(tx, userEntry);
         if (document.hidden) { unread++; document.title = '(' + unread + ') ' + baseTitle; }
       } else if (data.stopped) { setReceipt(userEntry, 'read');
-      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error, undefined, undefined, firstLater()); }
+      } else if (data.error) { setReceipt(userEntry, 'failed'); addMessage('error', 'Error: ' + data.error, undefined, undefined, firstLater()); aiFace.ncMood('sorry', 5000); }
     } catch (e) {
       removeThinking();
       setReceipt(userEntry, 'failed');
+      aiFace.ncMood('sorry', 5000);
       addMessage('error', e && e.upload ? 'Error: ' + e.message : 'Error: Unable to reach server', undefined, undefined, firstLater());
     }
     finally {
