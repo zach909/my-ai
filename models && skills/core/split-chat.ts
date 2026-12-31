@@ -283,7 +283,7 @@ export function readReply(reply: string, names: string[]): { text: string; notes
 
 // ── Running ─────────────────────────────────────────────────────────────
 
-export type SplitModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number }) => Promise<string>;
+export type SplitModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number; onText?: (t: string) => void }) => Promise<string>;
 /** What an agent with tools gets to reach the others while it works. */
 export interface Team { board: Board; ask(from: string, to: string, question: string): Promise<string>; names: string[] }
 /** Does one agent's part. Left out: one reply from the model. With the tool harness on: a tool loop (workbench/split-turn.ts). */
@@ -300,6 +300,8 @@ export interface SplitOptions {
   maxTokens?: number;
   /** The most the whole split may take, in ms (0: no limit). */
   totalMs?: number;
+  /** Hears the words that may be shown while they are written: the first mind's, of a hive (core/hive-chat.ts). */
+  onText?: (t: string) => void;
 }
 
 /** Agents working for a chat right now, for the background's spheres. Names only, never what they work on. */

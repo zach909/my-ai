@@ -11,9 +11,12 @@
  *   answers: the real small Kimi just picked whichever answer it was shown last (14 of 15 votes, Dec 23).
  * - No majority, or nothing to count (a poem, a plan): one more reply is written from all the answers.
  *
+ * On its own it goes only to questions (isQuestion), where it was measured to be right more often than one AI. The first
+ * mind's words are shown while it writes them, so the person has an answer to read while the others check it.
+ *
  * Like a split it lives in memory only, takes turns on the one model, and costs several replies' time.
  */
-import { runAsAi } from "./ai-lane.js";
+import { runAsAi, stopSignal } from "./ai-lane.js";
 import type { ChatTurn } from "./open-model/chat-format.js";
 import { Board, NOT_AN_ORDER, WORD_NUMBERS, cut, showAgent, splitMaxMs, splitWish, type HiveAnswer, type PartResult, type SplitOptions, type SplitResult, type SplitWish } from "./split-chat.js";
 import { modeWish } from "./team-modes.js";
@@ -36,7 +39,7 @@ const MINDS: Array<{ name: string; look: string }> = [
 
 // ── When ────────────────────────────────────────────────────────────────
 
-/** NEUROCLAW_HIVE_MIND=off: never. Otherwise when asked for, in words or with the Hive box. */
+/** NEUROCLAW_HIVE_MIND=off: never. Otherwise when asked for in words, and for questions while the Hive box is on. */
 export const hiveMindOn = (env: NodeJS.ProcessEnv = process.env): boolean => !/^(0|off|false|no)$/i.test((env.NEUROCLAW_HIVE_MIND ?? "").trim());
 
 const SIZE = "(?:\\s+of\\s+(\\d{1,2}|two|three|four|five|six|seven|eight))?";
@@ -66,25 +69,63 @@ export function askedForHive(text: string): { count?: number; question: string }
   return null;
 }
 
-/** Whether this message goes to the hive mind. `on` is the page's Hive box, which leaves greetings and one-word messages alone. */
+const ASKED_OF_IT = "(?:(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?|please\\s+)?";
+/** Something to make or do, also when it is put as a question: "can you write me a poem?". */
+const A_JOB = new RegExp(`^(?:and\\s+|so\\s+|then\\s+|now\\s+|ok(?:ay)?\\s+|hey\\s+|i\\s+(?:want|need)\\s+you\\s+to\\s+|let'?s\\s+)*${ASKED_OF_IT}(?:write|rewrite|make|create|draw|paint|build|generate|compose|design|draft|code|program|fix|change|edit|add|remove|delete|open|close|start|stop|run|install|download|send|email|text|call|play|turn|set|remind|schedule|save|remember|forget|translate|summari[sz]e|shorten|continue|go\\s+on|keep|find|search|look\\s+up|read|show|list|plan|help|act|pretend|tell\\s+me\\s+(?:a|another)\\s+(?:joke|story|poem))\\b`, "i");
+/** Any other "can you ..." is a job too, unless what it asks for is an answer. */
+const CAN_YOU = /^(?:can|could|would|will)\s+you\b(?!\s+(?:please\s+)?(?:tell|explain|say|answer|work\s+out|calculate|figure\s+out|solve|give\s+me\s+the\s+answer)\b)/i;
+/** Chat, not a question with an answer to get right. */
+const SMALL_TALK = /^(?:(?:hi|hey|hello|so|and|ok(?:ay)?|well|good\s+(?:morning|evening|afternoon))[\s,!.]+)*(?:how(?:\s+are|'?re|\s+r)\s+(?:you|u|things)|how(?:\s+is|'?s)\s+(?:it\s+going|life|everything|your)|how\s+(?:was|did)\s+your|how\s+have\s+you\s+been|how\s+do\s+you\s+(?:do|feel)|how\s+about|what(?:\s+is|'?s)\s+(?:up|new|going\s+on|your\s+name)|what\s+(?:about|are\s+you|do\s+you\s+(?:think\s+of\s+me|feel|want|like))|who\s+are\s+you|(?:are|do)\s+(?:you|u)\b(?!\s+know\s+(?:how|what|when|where|who|why|which|if|whether)\b)|did\s+you\b|have\s+you\b)/i;
+/** Messages are often spoken, without a question mark: "how many days are in a leap year". */
+const AUX = "(?:is|are|was|were|am|do|does|did|will|would|can|could|should|shall|has|have|had|might|must)";
+const NO_MARK = new RegExp(`^(?:(?:and|so|but|then|ok(?:ay)?|hey|well)[\\s,]+)*(?:(?:how|who|whom|whose|when|where|why)(?:'s|\\s+${AUX})\\b|how\\s+(?:many|much|long|far|old|often|big|tall|fast|deep|high|heavy)\\b|(?:which|whose)\\s+\\w+|who\\s+(?!(?:i|we|you|he|she|they|cares|knows)\\b)\\w+|what(?:'s|s)?\\s+(?!an?\\b|i\\b|we\\b|you\\b|if\\b)\\w+|(?:is|are|was|were|does|did|should)\\s+(?:it|he|she|they|there|the|a|an|this|that|these|those|my|i|we)\\b)`, "i");
+/** "if I have 3 apples and eat one how many are left" */
+const RIDDLE = /^(?:if|when|a|an|there|suppose|say|given)\b.*\b(?:how\s+(?:many|much|long|far|old)|what(?:\s+is|'?s|\s+are)|who\s+is|which)\b/i;
+
+/**
+ * Whether a message is a question that has an answer. The hive mind goes by itself only to these: it was measured on them
+ * (docs/HIVE_MIND.md), and not on writing, jobs or small talk, which stay with one AI.
+ */
+export function isQuestion(text: string): boolean {
+  const t = String(text ?? "").trim().replace(/’/g, "'");
+  if (t.split(/\s+/).length < 4 || /```/.test(t)) return false;
+  const parts = t.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+  // A job anywhere in it makes it a job: "Write a poem about bees. Can it rhyme?"
+  if (parts.some((p) => A_JOB.test(p) || CAN_YOU.test(p))) return false;
+  const last = parts.filter((p) => /\?[\s"')\]]*$/.test(p)).pop();
+  if (last) return !SMALL_TALK.test(last);
+  return parts.some((p) => (NO_MARK.test(p) || RIDDLE.test(p)) && !SMALL_TALK.test(p));
+}
+
+/** Whether this message goes to the hive mind: it asks for it, or `on` (the page's Hive box, on by default) and it is a question. */
 export function hiveWish(text: string, on = false, env: NodeJS.ProcessEnv = process.env): SplitWish | null {
   if (!hiveMindOn(env)) return null;
   const asked = askedForHive(text);
   if (asked) return { kind: "hive", inWords: true, ...(asked.count ? { count: asked.count } : {}) };
-  return on && String(text ?? "").trim().split(/\s+/).length >= 4 ? { kind: "hive" } : null;
+  return on && isQuestion(text) ? { kind: "hive" } : null;
 }
 
 /**
- * What to do with one message a person typed: several minds, a team mode, several agents, or (null) one AI. Their own
- * words come before what is picked on the page, and a picked mode before the boxes.
+ * What to do with one message a person typed: a team mode, several agents, several minds, or (null) one AI. Their own words
+ * come first, then what they picked on the page, and the hive mind that goes to questions by itself comes last.
  */
-export function chatWish(text: string, picked: { split?: boolean; hive?: boolean; mode?: unknown } = {}, env: NodeJS.ProcessEnv = process.env): SplitWish | null {
-  const minds = hiveWish(text, picked.hive === true, env);
-  if (minds?.inWords) return minds;
-  const mode = modeWish(text, picked.mode, env);
-  if (mode) return mode;
-  const agents = splitWish(text, picked.split === true, env);
-  return minds && agents?.kind !== "asked" ? minds : agents;
+export function chatWish(text: string, boxes: { split?: boolean; hive?: boolean; mode?: unknown } = {}, env: NodeJS.ProcessEnv = process.env): SplitWish | null {
+  const minds = hiveWish(text, boxes.hive === true, env);
+  return modeWish(text, undefined, env) ?? (minds?.inWords ? minds : null) ?? modeWish(text, boxes.mode, env) ?? splitWish(text, boxes.split === true, env) ?? minds;
+}
+
+/** An ordinary reply's time, times this, is about what the hive takes: three replies, and sometimes a fourth. */
+const TIMES_LONGER = MIN_MINDS + 1;
+/**
+ * Whether the hive mind has room before the person's own time limit ("Answer in"), going by what this computer has done.
+ * Three minds cut off halfway are worse than one that finishes. Not known yet: it does not.
+ */
+export function hiveFits(limitAt: number | null | undefined, past: ReadonlyArray<{ kind: string; ms: number; ok: boolean; mode?: string }>, now = Date.now()): boolean {
+  if (typeof limitAt !== "number") return true;
+  const times = (mode?: string): number[] => past.filter((r) => r.kind === "chat" && r.ok && r.mode === mode).slice(-20).map((r) => r.ms).sort((a, b) => a - b);
+  const own = times("hive"), plain = times();
+  const expect = own.length >= 3 ? own[own.length >> 1] : plain.length >= 3 ? plain[plain.length >> 1] * TIMES_LONGER : Infinity;
+  return expect <= limitAt - now;
 }
 
 // ── What each mind decided ──────────────────────────────────────────────
@@ -145,6 +186,20 @@ export function agreeing(answers: Array<string | null>): number[] {
   return best.length * 2 > answers.length ? best : [];
 }
 
+/**
+ * What a mind writes, as it can be shown: `hear` gets the words as they come, without the ANSWER line at the end, which is
+ * for counting. The start of a line is held back until it is clear that it is not that label.
+ */
+export function withoutLabel(hear: (t: string) => void): (t: string) => void {
+  let all = "", shown = 0;
+  return (more) => {
+    all += more;
+    const at = LABEL.exec(all);
+    const end = at ? at.index : all.length - (/(?:^|\s)[\s*_#>`-]*\b(?:A|AN|ANS|ANSW|ANSWE|ANSWER)?[\s*_`]*$/.exec(all)?.[0].length ?? 0);
+    if (end > shown) { hear(all.slice(shown, end)); shown = end; }
+  };
+}
+
 // ── Running ─────────────────────────────────────────────────────────────
 
 /** Ask the hive mind one message. Null when no mind answered, so the caller can answer the ordinary way. */
@@ -158,7 +213,7 @@ export async function hiveChat(wish: SplitWish, o: SplitOptions): Promise<SplitR
   // Every conversation starts with the same words, so the model reads the shared part only once.
   const turnsFor = (text: string): ChatTurn[] => [{ role: "system", content: o.system }, ...(o.history ?? []), { role: "user", content: `${question}\n\n----\n${text}` }];
   const left = (): number => totalMs - (Date.now() - started);
-  const over = (): boolean => totalMs > 0 && left() < 1000;
+  const over = (): boolean => stopSignal()?.aborted === true || (totalMs > 0 && left() < 1000);
   /** A fair share of the time that is left, with `more` rounds of replies still to come after this one. */
   const limit = (waves: number, more: number): { deadlineMs?: number } => (totalMs > 0 ? { deadlineMs: Math.max(1, Math.floor(left() / (waves + more))) } : {});
   /** Runs one job per item, at most `together` at once; `waves` is how many turns on the model are left. */
@@ -171,6 +226,9 @@ export async function hiveChat(wish: SplitWish, o: SplitOptions): Promise<SplitR
 
   // 1. Every mind answers alone.
   const short = new Map<number, string | null>();
+  // The first mind's words are shown as it writes them. The label is not, and what stood behind it comes when it is done.
+  let shown = "";
+  const show = o.onText && ((t: string): void => { shown += t; o.onText!(t); });
   const minds: PartResult[] = MINDS.slice(0, count).map((m, i) => ({ id: i + 1, role: "researcher", name: m.name, task: m.look, after: [], status: "failed", text: "", why: "the time for this ran out", ms: 0, tries: 0 }));
   await each(minds, async (m, waves) => {
     if (over()) return;
@@ -180,10 +238,11 @@ export async function hiveChat(wish: SplitWish, o: SplitOptions): Promise<SplitR
     m.tries = 1;
     try {
       const turns = turnsFor(`Answer the message above. ${m.task} If it asks for a fact, a number or a choice, end with a last line: ANSWER: and only that, in as few words as possible.`);
-      const out = await runAsAi(m.name, async () => (o.work ? o.work(m, turns, opts, { board: new Board(), ask: async () => "", names: [m.name] }) : { text: await o.model(turns, opts) } as { text: string; tools?: string[] }));
+      const out = await runAsAi(m.name, async () => (o.work ? o.work(m, turns, opts, { board: new Board(), ask: async () => "", names: [m.name] }) : { text: await o.model(turns, { ...opts, ...(m.id === 1 && show ? { onText: withoutLabel(show) } : {}) }) } as { text: string; tools?: string[] }));
       const read = readAnswer(out.text);
       m.text = read.text;
       short.set(m.id, read.answer);
+      if (m.id === 1 && show && read.text.startsWith(shown.trim())) show(read.text.slice(shown.trimEnd().length));
       if (out.tools?.length) m.tools = out.tools;
       if (m.text) { m.status = "done"; delete m.why; } else m.why = "it gave no answer";
       if (opts.deadlineMs !== undefined && Date.now() - t0 >= opts.deadlineMs) m.cut = true;

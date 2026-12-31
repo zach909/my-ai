@@ -34,7 +34,7 @@ chain of plugins, run in order.
 | 20 | `brain.embed` | the prompt's last byte as the input vector |
 | 30 | `brain.think` | one UnifiedBrain pass (net skills, mesh, hyperdimensional, quantum) |
 | 40 | `brain.rlm-pick` | RLM picks an action |
-| 45 | `brain.split` | several agents asked for, or the Split switch on: the open model answers as agents that each do a part (docs/SPLIT_CHAT.md); or a team mode was picked (docs/TEAM_MODES.md), or the hive mind was asked for (docs/HIVE_MIND.md) |
+| 45 | `brain.split` | several agents asked for, or the Split switch on: the open model answers as agents that each do a part (docs/SPLIT_CHAT.md); or a team mode was picked (docs/TEAM_MODES.md); or the hive mind answers (docs/HIVE_MIND.md) |
 | 50 | `brain.open-model` | the open model writes the reply when loaded; may answer |
 | 60 | `brain.zip-loop` | else OneBrain's Zip Loop writes it (required) |
 | after 100 | `brain.zip-watch` | open model answered: the Zip Loop still sees prompt and tool calls |
