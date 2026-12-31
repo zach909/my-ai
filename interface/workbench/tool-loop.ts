@@ -32,7 +32,7 @@ import {
 } from './harness-max.js';
 
 /** commands: the tools this reply may call (command-io.ts holds the model to them); none for a last answer. deadlineMs: what is left of the job's time; a model that can stop part way through a reply should stop by then. */
-export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number; commands?: string[] }) => Promise<string>;
+export type LoopModel = (turns: ChatTurn[], opts: { maxTokens: number; deadlineMs?: number; commands?: string[]; onText?: (t: string) => void }) => Promise<string>;
 
 export interface ToolStep {
   tool: string;

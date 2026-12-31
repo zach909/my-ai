@@ -77,7 +77,7 @@ export function openModelLoop(): LoopModel | null {
   const brain = openBrain();
   if (!brain.ready) return null;
   return async (turns, opts) => {
-    const r = await brain.chat(turns, { maxTokens: opts.maxTokens, ...(opts.commands ? { commands: opts.commands } : {}), ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}) });
+    const r = await brain.chat(turns, { maxTokens: opts.maxTokens, ...(opts.commands ? { commands: opts.commands } : {}), ...(typeof opts.deadlineMs === 'number' ? { deadlineMs: opts.deadlineMs } : {}), ...(opts.onText ? { onText: opts.onText } : {}) });
     return forToolLoop(r.text, r.calls);
   };
 }

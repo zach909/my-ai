@@ -211,6 +211,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/hive-tools.test.mjs')],
   },
   {
+    id: 'hive-chat', title: 'Hive mind in a chat', description: 'A question you ask is answered by 3 minds; writing, jobs and small talk stay with one AI (the Hive box on the chat page turns it off). "ask the hive mind ..." or "/hive ..." works for any message. The minds (3, up to 8) each answer alone, and you get the answer most of them reached; the words of the first show while it writes. With no majority, one more reply is written from all the answers. The three dots under the reply show what each mind said.',
+    implementation: ['models && skills/core/hive-chat.ts', 'interface/workbench/split-turn.ts', 'models && skills/llm.js', 'interface/runner.ts', 'interface/web-server.ts', 'docs/HIVE_MIND.md'],
+    routes: ['POST /api/chat', 'GET /api/hive-agents'],
+    needs: ENGINE, tests: [n('test/platform/hive-chat.test.mjs')],
+  },
+  {
     id: 'one-chat', title: 'One chat (groups, pinned, hidden, locked, incognito)', description: 'Every conversation is the same kind of chat. The AI files chats into groups and names them; a chat can be pinned, hidden (out of the list, search and everything the AI reads), locked (encrypted on disk with the chat lock code) or incognito (kept only in the page\'s memory, answered by the open model with nothing learned or saved). Each chat has an icon, chosen from its title or picked by its owner.',
     implementation: ['interface/chat-list.ts', 'interface/chat-icons.ts', 'models && skills/core/chat-history-store.ts', 'models && skills/core/chat-organizer.ts', 'interface/runner.ts'],
     routes: ['GET /api/chats', 'PUT /api/chats/:id', 'POST /api/chats/:id', 'POST /api/chats-lock'],
