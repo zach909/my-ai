@@ -4,7 +4,7 @@
  * sway, i3 or Hyprland, see interface/platform/desktop-shortcuts.ts). It pops up the LED-pill window (the engine's /pill page) in its own chromeless
  * window, on top of whatever you were doing, with a line around the edge of the screen while it is open. Press the shortcut again and it closes the popup.
  *
- * Run by hand with `npm run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default),
+ * Run by hand with `node --run popup` (or `node scripts/popup.mjs`). Flags: --open, --close, --toggle (the default),
  * --voice (what a spoken wake phrase runs: only the line around the screen, the window stays hidden).
  *
  * The window is NeuroClaw's own native window (native/host, the same program as the main window, run through
@@ -102,7 +102,7 @@ async function ensureEngine() {
   if (!existsSync(main)) {
     say('Building NeuroClaw first (one time)...');
     const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-backend.mjs')], { cwd: ROOT, stdio: 'inherit' });
-    if (r.status !== 0 || !existsSync(main)) return 'The build did not finish (is Bun installed?), so there is no engine to start. Run `node scripts/build-backend.mjs` and read its output.';
+    if (r.status !== 0 || !existsSync(main)) return 'The build did not finish so there is no engine to start. Run `node scripts/build-backend.mjs` and read its output.';
   }
   say(`Starting NeuroClaw on port ${PORT}...`);
   mkdirSync(path.join(DATA, 'logs'), { recursive: true });
@@ -121,7 +121,7 @@ async function ensureEngine() {
   return `The engine did not come up on port ${PORT} in 30 seconds. See ${logFile}.`;
 }
 
-const USAGE = `Usage: node scripts/popup.mjs [--open | --close | --toggle]    (or: bun run popup)
+const USAGE = `Usage: node scripts/popup.mjs [--open | --close | --toggle]    (or: node --run popup)
 
   (no flag), --toggle   open the popup, or close it if it is already up (what Ctrl+Alt+Space does)
   --open                open the popup; leave it alone if it is already up

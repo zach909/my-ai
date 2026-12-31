@@ -237,7 +237,7 @@ worse for it. Kimi's sums run in a thread of their own in the same program, beca
 ## What is still outside
 
 `node scripts/check-bun-loop.mjs --list` prints every place in the code that touches an AI directly, and why. It is part of
-`npm run lint` and of the tests, and fails when a new one is added. Outside the loop today:
+`node --run lint` and of the tests, and fails when a new one is added. Outside the loop today:
 
 | what | why it is still there |
 | --- | --- |

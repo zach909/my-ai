@@ -46,7 +46,7 @@ echo -e "${BLUE}Detected OS: ${OS}${NC}"
 check_prerequisites() {
     # Check if Node.js is installed
     if ! command -v node &> /dev/null; then
-        echo -e "    ${RED}✗ Node.js is not installed. Please install Node.js 18+ first.${NC}"
+        echo -e "    ${RED}✗ Node.js is not installed. Please install Node.js 22+ first.${NC}"
         echo "    Visit: https://nodejs.org/"
         exit 1
     fi
@@ -54,8 +54,8 @@ check_prerequisites() {
     # Check Node.js is new enough -- an old version passes the check above
     # but fails confusingly later, deep inside the build
     NODE_MAJOR="$(node -v | sed 's/^v//' | cut -d. -f1)"
-    if [ "$NODE_MAJOR" -lt 18 ]; then
-        echo -e "    ${RED}✗ Node.js 18+ required (found $(node -v)). Please upgrade.${NC}"
+    if [ "$NODE_MAJOR" -lt 22 ]; then
+        echo -e "    ${RED}✗ Node.js 22+ required (found $(node -v)). Please upgrade.${NC}"
         echo "    Visit: https://nodejs.org/"
         exit 1
     fi
@@ -103,13 +103,7 @@ install_dependencies() {
 
     check_prerequisites
 
-    # Bun compiles the backend (scripts/build-backend.mjs), so there are no
-    # packages to install and npm is not used.
-    if ! command -v bun &> /dev/null && [ ! -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ]; then
-        echo -e "    ${RED}✗ Bun is not installed. Please install it first.${NC}"
-        echo "    Visit: https://bun.sh/"
-        exit 1
-    fi
+    # Nothing to install for the app itself: Node builds and runs it (scripts/build-backend.mjs).
 
     # Install Python dependencies
     echo -e "    ${GRAY}→ Installing Python dependencies...${NC}"
@@ -234,9 +228,7 @@ install_model() {
     echo -e "    ${PURPLE}Kimi${NC} ${GRAY}Getting Kimi for this machine...${NC}"
     echo -e "    ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo ""
-    local runner="node"
-    if command -v bun &> /dev/null; then runner="bun"; fi
-    if "$runner" scripts/open-model.mjs get; then
+    if node scripts/open-model.mjs get; then
         echo -e "    ${GREEN}✓ Kimi is installed and is the AI you talk to${NC}"
     else
         echo -e "    ${YELLOW}Kimi could not be got now; the app gets it on its first start.${NC}"
@@ -472,7 +464,7 @@ show_completion() {
 #
 # This used to be a bare `git clone` on line 5 of this file: outside any
 # function, above `set -e`, and unconditional. That meant it ran merely
-# because the file was SOURCED -- so `bun run test`, which sources this script to
+# because the file was SOURCED -- so `node --run test`, which sources this script to
 # test its functions, printed a clone failure on every run -- it cloned into
 # whatever the current directory happened to be, it re-cloned for anyone
 # running the installer from inside the repository, and because it sat above

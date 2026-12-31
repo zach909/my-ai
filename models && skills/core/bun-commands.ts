@@ -220,7 +220,7 @@ export const COMMAND_ICONS: Record<string, string> = {
   // The runtime and file commands (workbench/runtime-tools.ts)
   load_executable: "💿", initialize_engine: "🔥", parse_and_transpile: "🔣", manage_memory: "🧮", handle_system_calls: "☎️", resolve_modules: "🕸️",
   // The code tools (workbench/code-tools.ts)
-  find_code: "🧭", replace_code: "🪄", rename_code: "🏷️", check_code: "🩺",
+  find_code: "🧭", replace_code: "🪄", rename_code: "🏷️", check_code: "🩺", project_scripts: "📜",
   open_binary_stream: "🎞️", render_viewport: "🔲", move_cursor: "🎯", scroll_page: "↕️", search_pattern: "🔦", toggle_view_mode: "🔁", overwrite_and_save: "🖊️",
   // The browser extension's tools (workbench/browser-bridge.ts)
   read_page: "📰", page_text: "📃", click: "👆", type: "⌨️", press_key: "🎹", scroll: "↕️", select_option: "🔽", fill_form: "🖊️", upload_file: "📤",
@@ -333,7 +333,7 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   context_status: ["stack", "eye"], compact_context: ["stack", "minus"], clean_context: ["broom"], drop_tool_results: ["stack", "x"],
   save_context: ["stack", "save"], pin_context: ["pin"], unpin_context: ["pin", "x"], zipped_context: ["zip", "eye"], unzip_context: ["zip", "out"],
   // the code tools (workbench/code-tools.ts)
-  find_code: ["map", "find"], replace_code: ["pencil", "code"], rename_code: ["pencil", "swap"], check_code: ["doc", "check"], run_tests: ["flask", "play"],
+  find_code: ["map", "find"], replace_code: ["pencil", "code"], rename_code: ["pencil", "swap"], check_code: ["doc", "check"], run_tests: ["flask", "play"], project_scripts: ["doc", "play"],
   // the runtime and file commands (workbench/runtime-tools.ts): a picture of its own for each
   load_executable: ["chip"], initialize_engine: ["power"], parse_and_transpile: ["convert"], manage_memory: ["ram"],
   handle_system_calls: ["syscall"], resolve_modules: ["modules"],

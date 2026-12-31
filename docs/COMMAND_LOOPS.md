@@ -45,14 +45,14 @@ begin and end in the job, and those bytes are copied. When "unsure" wins, when n
 a command could not be done, the loop stops.
 
 It has 141,000 weights, kept as text in `core/loop-net.txt`. A step takes about 10 ms. Its lessons are made by code from this
-repository's wiki (`core/loop-net-lessons.ts`). Teach it further with `bun scripts/loop-net.mjs teach --minutes 30`, score it
-with `bun scripts/loop-net.mjs measure`.
+repository's wiki (`core/loop-net-lessons.ts`). Teach it further with `node scripts/loop-net.mjs teach --minutes 30`, score it
+with `node scripts/loop-net.mjs measure`.
 
 **On Kimi** (`core/open-model/loop-neurons.ts`), when Kimi is chosen in Settings. Kimi reads the job, what the loop did and the
 document around its cursor, and its own answer is begun with the loop's seed. Its state at that point goes to 14 neurons, one a
 command, which start as Kimi's own word weights for that command. When the command needs words, Kimi writes them through the
 gate. Without taught neurons, or with "Command neurons" switched off on the Skills page, Kimi writes the whole command itself.
-Teach them on your own copy: `bun scripts/open-model.mjs loop-neurons`; the weights are saved in `net-skills/loops/neurons.txt`
+Teach them on your own copy: `node scripts/open-model.mjs loop-neurons`; the weights are saved in `net-skills/loops/neurons.txt`
 and are not in the repository.
 
 **On the mesh** (`plugins/command-neurons.ts`, `meshBrain` in `core/command-loop.ts`). Each of the 14 commands and each of the
@@ -68,8 +68,8 @@ that fires by itself is held for approval in Settings > Safety.
   parted by `;`, gets a loop and a seed of its own. The file is looked for in the workspace. You are asked once before it is
   written, and undo puts it back.
 - With `NEUROCLAW_COMMAND_LOOPS=on`, Kimi and the agent tools on, Kimi has the tool `work_in_places`, with a file and 1 to 6 jobs. Same permissions.
-- In a terminal, without the switch: `bun scripts/loop-net.mjs list.txt "Delete the line about milk." "Add \"salt\" at the end."`,
-  or `bun scripts/open-model.mjs loops ...` for Kimi.
+- In a terminal, without the switch: `node scripts/loop-net.mjs list.txt "Delete the line about milk." "Add \"salt\" at the end."`,
+  or `node scripts/open-model.mjs loops ...` for Kimi.
 
 ## Results
 

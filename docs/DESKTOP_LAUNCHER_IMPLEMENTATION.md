@@ -137,7 +137,7 @@ curl http://localhost:7861/api/apps/list
 ```
 
 To exercise the actual `/desktop` UI (not just the API directly), also run
-`vite`'s dev server (`npm run dev` / `bun run dev`, port 3000) with the
+`vite`'s dev server (`node --run dev`, port 3000) with the
 backend above already running -- `vite.config.ts`'s dev-server proxy forwards
 `/api/*` requests to `http://127.0.0.1:7861`. This proxy only applies to the
 dev server: a production `vite build` produces a purely static site (see

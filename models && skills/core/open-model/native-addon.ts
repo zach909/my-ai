@@ -1,6 +1,6 @@
 /**
  * Finds, builds when needed, and loads the Rust kernels (`native/addon/lib.rs`,
- * a Node-API addon that Node and Bun both load). Phase 1 of moving the hot
+ * a Node-API addon that Node loads). Phase 1 of moving the hot
  * paths from TypeScript to Rust: the 8-bit matmul. Standard-library Rust only,
  * compiled with plain `rustc` (no crates, no Cargo, nothing downloaded).
  *

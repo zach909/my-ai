@@ -12,21 +12,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { asked, backgroundArgs, slug } from '../../scripts/quiet.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const noFile = () => { throw new Error('none'); };
 
-test('--quiet and --stop on the command line, or what npm leaves of them', () => {
-  assert.deepEqual(asked(['--quiet'], {}, noFile), { quiet: true, stop: false });
-  assert.deepEqual(asked(['--stop'], {}, noFile), { quiet: false, stop: true });
-  assert.deepEqual(asked([], {}, noFile), { quiet: false, stop: false });
-  // `npm run app --quiet`: npm keeps the flag and sets its own loglevel to warn.
-  assert.equal(asked([], { npm_lifecycle_event: 'app', npm_config_loglevel: 'warn' }, noFile).quiet, true);
-  // ...but not when an .npmrc or NPM_CONFIG_LOGLEVEL set that loglevel.
-  assert.equal(asked([], { npm_lifecycle_event: 'app', npm_config_loglevel: 'warn', npm_config_userconfig: '/u/.npmrc' }, (f) => (f === '/u/.npmrc' ? 'loglevel=warn\n' : noFile())).quiet, false);
-  assert.equal(asked([], { npm_lifecycle_event: 'app', npm_config_loglevel: 'warn', NPM_CONFIG_LOGLEVEL: 'warn' }, noFile).quiet, false);
-  // Without npm, a loglevel variable means nothing.
-  assert.equal(asked([], { npm_config_loglevel: 'warn' }, noFile).quiet, false);
-  // `npm run app --stop`: npm turns it into npm_config_stop.
-  assert.equal(asked([], { npm_lifecycle_event: 'app', npm_config_stop: 'true' }, noFile).stop, true);
+test('--quiet and --stop on the command line', () => {
+  assert.deepEqual(asked(['--quiet']), { quiet: true, stop: false });
+  assert.deepEqual(asked(['--stop']), { quiet: false, stop: true });
+  assert.deepEqual(asked([]), { quiet: false, stop: false });
   assert.deepEqual(backgroundArgs(['--size', 'large', '--quiet']), ['--size', 'large']);
   assert.equal(slug('train:auto'), 'train-auto');
 });

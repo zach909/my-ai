@@ -3,7 +3,7 @@
  * directory it happened to be started from.
  *
  * Several stores used to resolve their file against `process.cwd()`. That is
- * the repo root when someone runs `npm run dev` in a checkout, and nothing
+ * the repo root when someone runs `node --run dev` in a checkout, and nothing
  * useful in any other launch: a desktop entry starts with the home folder as
  * the working directory, an installed app lives somewhere read-only, and a
  * service starts at `/`. Saving a setting then threw (`mkdir config` failed)

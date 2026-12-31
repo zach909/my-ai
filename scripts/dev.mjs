@@ -1,4 +1,4 @@
-// Development entry point: `npm run dev`.
+// Development entry point: `node --run dev`.
 //
 // Builds the backend and runs it in the foreground. The backend serves
 // everything itself, with Node built-ins only: the terminal page at `/`, the
@@ -10,8 +10,7 @@
 // NEUROCLAW_WEB_PORT picks the port (default 7861) and NEUROCLAW_WEB_HOST the
 // bind address (default 127.0.0.1; anything else needs a password, or the
 // backend serves only its setup page until one is set -- see
-// WebServer.start()). docker-compose.dev.yml sets the host to 0.0.0.0 and publishes the port as
-// both :7861 and :3000.
+// WebServer.start()).
 
 import { runQuietlyIfAsked } from './quiet.mjs';
 import { takeHardwareFlag } from './hardware-flag.mjs';
@@ -30,13 +29,13 @@ const BACKEND_PORT = Number(process.env.NEUROCLAW_WEB_PORT) || 7861;
 // (a pure CPU-bound tsc compile) don't depend on each other at all; they
 // only ever ran one after the other because this script called them as
 // sequential blocking steps. Running them concurrently removes that
-// dead time from every single `npm run dev`, not just a slow-network
+// dead time from every single `node --run dev`, not just a slow-network
 // edge case. (The update check itself is still read-only and never
 // blocks startup on failure -- see its own doc comment.)
 //
 // Always rebuild, not just when dist/interface/main.js is missing. It used
 // to only build once "if missing" -- fine the very first time, but on every
-// later `npm run dev` it silently ran whatever was already in dist/, even
+// later `node --run dev` it silently ran whatever was already in dist/, even
 // if that was a stale build from before the latest backend source changes
 // (a merge, a pull, a fix). Since the backend fails ENTIRELY closed on a
 // stale/broken build (nothing to fall back to but ECONNREFUSED forever),

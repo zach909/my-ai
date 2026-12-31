@@ -5,7 +5,7 @@
  * The Zip Loop's reply comes out of the output neurons as a gzip stream of the archive (zip-halt.ts packZip: a gzip
  * of {"files": {...}, "binary": {...}}). Until now it was read with unpackZip, which can only read a finished stream:
  * mid-reply it returns nothing. LiveUnzip reads it as it grows instead. Every push of new bytes inflates as far as
- * the bytes go (zlib with a sync flush, Node's and Bun's own), and a small resumable reader walks the archive's text
+ * the bytes go (zlib with a sync flush, Node's own), and a small resumable reader walks the archive's text
  * and hands out each file the moment its last byte has arrived, so Bun can act on plugins/stop, or on the first
  * answer file, while the rest is still coming.
  *

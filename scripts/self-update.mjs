@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * self-update.mjs -- the app keeps itself up to date (a git checkout on `main`, the way `bun run app` runs it).
+ * self-update.mjs -- the app keeps itself up to date (a git checkout on `main`, the way `node --run app` runs it).
  *
  * Two halves, so an update never slows a start and never moves code out from under a running engine:
  *
@@ -16,7 +16,7 @@
  * nothing changes. Commits of your own, or another branch than main, are left alone too.
  *
  * Off: Settings > Updates > "Update by itself", or NEUROCLAW_SELF_UPDATE=0. (NEUROCLAW_AUTO_UPDATE=0 is the older
- * switch for the pull that `bun run dev` and `bun run RSI` do at start; the app always sets it.)
+ * switch for the pull that `node --run dev` and `node --run RSI` do at start; the app always sets it.)
  * An installed package (.deb) has no checkout and is not touched: replacing it needs an administrator.
  *
  *   node scripts/self-update.mjs             check and prepare now, and say what happened
@@ -155,7 +155,7 @@ export async function prepare({ root, dataDir = defaultDataDir(), check = tryEng
     rmSync(tar, { force: true });
     // Not the version's fault (a full disk, say), so it is tried again at the next check.
     if (!packed.ok || unpacked.status !== 0) { rmSync(p.stage, { recursive: true, force: true }); return result('problem', `Could not unpack the new version: ${(packed.err || unpacked?.stderr || '').split('\n')[0] || 'tar failed'}`); }
-    // The same build tools the checkout uses, when it has any installed; without them Bun builds it.
+    // The same build tools the checkout uses, when it has any installed; without them the build gets the compiler itself.
     if (existsSync(path.join(root, 'node_modules')) && !existsSync(path.join(p.stage, 'node_modules'))) symlinkSync(path.join(root, 'node_modules'), path.join(p.stage, 'node_modules'));
     const built = spawnSync(process.execPath, ['scripts/build-backend.mjs'], { cwd: p.stage, encoding: 'utf8', timeout: 15 * 60_000 });
     if (built.status !== 0) return bad('it does not build');
@@ -200,7 +200,7 @@ export async function applyReady({ root, dataDir = defaultDataDir(), port = 7861
   if (head !== ready.commit && git(root, ['merge-base', '--is-ancestor', ready.commit, 'HEAD']).ok) { drop(); return false; }
   const busy = await inUse(dataDir, port);
   if (busy) {
-    if (busy === 'server') say(dataDir, { message: `A new version is ready (${count(ready.changes)}). It waits because NeuroClaw also runs in the background here (AI OS mode, or bun run RSI). Stop that, then open NeuroClaw again.` });
+    if (busy === 'server') say(dataDir, { message: `A new version is ready (${count(ready.changes)}). It waits because NeuroClaw also runs in the background here (AI OS mode, or node --run RSI). Stop that, then open NeuroClaw again.` });
     return false;
   }
 

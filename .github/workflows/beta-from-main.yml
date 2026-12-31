@@ -1,6 +1,6 @@
 name: Update beta from main
 
-# beta is where `npm run RSI` pushes its improvements (scripts/self-improve.mjs, skill-agent.mjs, skill-drill-agent.mjs).
+# beta is where `node --run RSI` pushes its improvements (scripts/self-improve.mjs, skill-agent.mjs, skill-drill-agent.mjs).
 # Every pull request that merges into main is merged into beta straight away, so RSI always builds on the current
 # code. This only ever adds main's commits to beta: it never rewrites beta, and never touches main.
 # The merge happens on GitHub's side (its "merge a branch" call), so nothing is checked out or run here.

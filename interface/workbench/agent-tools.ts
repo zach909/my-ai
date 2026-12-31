@@ -36,6 +36,7 @@ import type { SubagentResult } from './teams.js';
 import type { MemoryEntry, MemoryKind } from './instructions.js';
 import { foreverGuessOn } from '../../models && skills/core/forever-guess.js';
 import { jobOutput, jobStop, runWithForeverGuess } from './forever-jobs.js';
+import { bannedProgram } from '../../models && skills/core/banned-programs.js';
 
 /** What a tool can reach. The loop builds one per job; a test builds one with plain functions. */
 export interface ToolContext {
@@ -357,6 +358,8 @@ export const BASH: AgentTool = {
   async run(a, ctx) {
     const command = str(a.command).trim();
     if (!command) return '[not done] No command given.';
+    const banned = bannedProgram(command);
+    if (banned) return banned;
     const ms = Math.min(MAX_BASH_MS, Math.max(1000, Math.floor(num(a.timeout_ms, DEFAULT_BASH_MS))));
     // With the forever guesser on, a command that runs forever (a server, a watcher, tail -f) is left running as a job and the AI keeps going.
     if (foreverGuessOn()) return guarded(ctx, { tool: 'bash', target: command }, async () => (await runWithForeverGuess(command, ctx.root, ms)).text);

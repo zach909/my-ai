@@ -1,28 +1,18 @@
 /**
- * A small Bun engine of its own for the runtime commands (runtime-commands.ts): load a program into memory, convert
+ * A small JavaScript engine of its own (Node) for the runtime commands (runtime-commands.ts): load a program into memory, convert
  * TypeScript to bytecode, hold and free memory, find modules. It is a separate process (runtime-engine-host.ts), so what
  * it holds is given back when it stops and a crash in it never reaches the chat or Kimi. It starts at the first command
  * that needs it, stops after ten quiet minutes, and never runs the code it is given.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const CALL_MS = 60_000;
 const IDLE_MS = 10 * 60_000;
-
-let bunPath: string | null | undefined;
-/** Bun: the one running this, then PATH, then its own install folder. */
-function findBun(): string | null {
-  if (bunPath !== undefined) return bunPath;
-  if (process.versions.bun) return (bunPath = process.execPath);
-  const name = process.platform === "win32" ? "bun.exe" : "bun";
-  const places = ["bun", path.join(process.env.BUN_INSTALL || path.join(homedir(), ".bun"), "bin", name)];
-  return (bunPath = places.find((p) => spawnSync(p, ["--version"], { stdio: "ignore", windowsHide: true }).status === 0) ?? null);
-}
 
 interface Waiting { resolve(v: any): void; reject(e: Error): void; timer: NodeJS.Timeout }
 
@@ -34,19 +24,17 @@ export class RuntimeEngine {
   /** How long the last start took, until its first answer. */
   startMs = 0;
 
-  constructor(private readonly opts: { bun?: string | null; idleMs?: number; callMs?: number } = {}) {}
+  constructor(private readonly opts: { node?: string; idleMs?: number; callMs?: number } = {}) {}
 
   get running(): boolean { return this.child !== null; }
 
   private launch(): ChildProcess {
-    const bun = this.opts.bun === undefined ? findBun() : this.opts.bun;
-    if (!bun) throw new Error("Bun was not found on this computer, and the engine runs in it.");
     const here = path.dirname(fileURLToPath(import.meta.url));
     const host = ["runtime-engine-host.js", "runtime-engine-host.ts"].map((f) => path.join(here, f)).find((f) => existsSync(f));
     if (!host) throw new Error("The engine's own program file is missing; build NeuroClaw again.");
-    // In the temp folder and with a bare environment: no project settings, .env file or secret reaches it, and it may not install packages.
+    // In the temp folder and with a bare environment: no project settings, .env file or secret reaches it, and nothing is ever installed.
     const env = Object.fromEntries(["PATH", "HOME", "TMPDIR", "LANG", "SystemRoot", "TEMP"].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
-    const child = spawn(bun, ["--smol", "--no-install", host], { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(this.opts.node ?? process.execPath, ["--expose-gc", "--experimental-vm-modules", "--no-warnings", host], { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let errors = "";
     child.stderr!.on("data", (b: Buffer) => { errors = (errors + b.toString("utf8")).slice(-2000); });
     const gone = (why: string) => { if (this.child === child) this.drop(why); };

@@ -17,9 +17,9 @@ One app for every platform, built from this one codebase.
 <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-any.apk/NeuroClaw.apk"><img src="docs/media/btn-android-apk.svg" alt="Download for Android (.apk)" width="224"></a>
 </p>
 
-<sub>Older Android files: <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">website wrapper (.apk)</a>. Ready-made installers for Linux, Windows and macOS, and the Chrome extension, are not published yet: run it from source, or build the installer for your system with <code>bun run package</code>.</sub>
+<sub>Older Android files: <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-old.apk/old.apk">older build (.apk)</a> · <a href="https://github.com/zach909/my-ai/releases/download/neuroclaw-android-website.apk/website.apk">website wrapper (.apk)</a>. Ready-made installers for Linux, Windows and macOS, and the Chrome extension, are not published yet: run it from source, or build the installer for your system with <code>node --run package</code>.</sub>
 
-<p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>bun run app</code>)</p>
+<p>Source code: <a href="https://github.com/zach909/my-ai/archive/refs/heads/main.zip"><img src="docs/media/btn-source-zip.svg" alt="Source code .zip" width="224"></a> (the code, to run with <code>node --run app</code>)</p>
 
 iPhone and iPad: there is a real app that runs NeuroClaw on the phone, but Apple installs it only once it is signed with an Apple account: [docs/IPHONE.md](docs/IPHONE.md). All platforms and what each can do: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
@@ -142,22 +142,22 @@ Every page in the [wiki](wiki/Home.md) has its own animation. Click one to open 
 <!-- wiki-animations:end -->
 ## Run it from source
 
-You need [Bun](https://bun.sh). There is no npm and no install step: Bun compiles the app when it starts.
+You need [Node.js](https://nodejs.org) 22 or newer, and nothing else: no npm, no Docker. There is no install step. The app builds itself when it starts; the first time it downloads the TypeScript compiler (about 5 MB).
 
 ```bash
-bun run app          # build and open it in its own window (no browser; falls back to the terminal if no window can open)
-bun run app:terminal # build and use it right in the terminal: no window, no browser
-bun run app --quiet  # the same in the background: nothing in the terminal, close it; Quit from the top bar icon
-bun run chat         # the chat in this terminal (works over SSH); /help inside lists the commands
-bun run workbench    # the coding workbench in the terminal (agents, shell, undo)
-bun run package    # build the installer for your system into release-artifacts/
+node --run app          # build and open it in its own window (no browser; falls back to the terminal if no window can open)
+node --run app:terminal # build and use it right in the terminal: no window, no browser
+node --run app -- --quiet  # the same in the background: nothing in the terminal, close it; Quit from the top bar icon
+node --run chat         # the chat in this terminal (works over SSH); /help inside lists the commands
+node --run workbench    # the coding workbench in the terminal (agents, shell, undo)
+node --run package      # build the installer for your system into release-artifacts/
 ```
 
-`--quiet` works on every run command (`app`, `RSI`, `dev`, `launch`, the `train:*` runs, `bench:math`, `rate`, `watch:model`): it starts in the background, prints one line and frees the terminal, which you can then close. Output goes to `~/.neuroclaw/logs/<command>.log`. `bun run background` lists what is running that way, `bun run <command> --stop` stops one (with everything it started), and `bun run stop` stops them all. The app can also be quit from its top bar icon.
+`--quiet` works on every run command (`app`, `RSI`, `dev`, `launch`, the `train:*` runs, `bench:math`, `rate`, `watch:model`): it starts in the background, prints one line and frees the terminal, which you can then close. Output goes to `~/.neuroclaw/logs/<command>.log`. `node --run background` lists what is running that way, `node --run <command> -- --stop` stops one (with everything it started), and `node --run stop` stops them all. The app can also be quit from its top bar icon.
 
-The terminal chat talks to the same AI as the window and saves into the same Chat History. Replies show as they are written; `/chats`, `/open N`, `/search`, `/retry`, `/fix`, `/ideas` and `/save` do what they say. `echo "hi" | bun run --silent chat` answers once, in plain text.
+The terminal chat talks to the same AI as the window and saves into the same Chat History. Replies show as they are written; `/chats`, `/open N`, `/search`, `/retry`, `/fix`, `/ideas` and `/save` do what they say. `echo "hi" | node --run chat` answers once, in plain text.
 
-`sudo bun run app` works too: NeuroClaw switches back to you (your home, files and display) before it builds anything, so the AI never runs as root and nothing in your folder becomes root's. Commands that really need root go in Settings > Computer access > Administrator commands, and the system asks for your password each time one runs.
+`sudo node --run app` works too: NeuroClaw switches back to you (your home, files and display) before it builds anything, so the AI never runs as root and nothing in your folder becomes root's. Commands that really need root go in Settings > Computer access > Administrator commands, and the system asks for your password each time one runs.
 
 ## Project Structure
 
@@ -194,7 +194,7 @@ Tests: `python3 -m unittest discover -s tests/atlas`, `node --test test/platform
 ├── .bin/                    # Symlinks to the TypeScript compiler (tsc, tsserver) in node_modules
 ├── .claude/                 # Claude Code local permission settings
 ├── asi_core/                # Python reference implementation of the brain (stdlib only) + its unit tests
-├── benchmarks/              # Bun/TS performance benchmarks for the OneBrain engine
+├── benchmarks/              # TypeScript performance benchmarks for the OneBrain engine
 ├── config/                  # Runtime config: access grants, quantization, routing, optimization baselines
 ├── desktop-app/             # Electron desktop wrapper (macOS / Windows / Debian)
 ├── dist/                    # Compiled JavaScript output of the TypeScript backend (tsc → dist/)

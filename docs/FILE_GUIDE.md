@@ -37,7 +37,7 @@ Tests: `python3 -m unittest discover -s tests/atlas`, `node --test test/platform
 ├── .bin/                    # Symlinks to the TypeScript compiler (tsc, tsserver) in node_modules
 ├── .claude/                 # Claude Code local permission settings
 ├── asi_core/                # Python reference implementation of the brain (stdlib only) + its unit tests
-├── benchmarks/              # Bun/TS performance benchmarks for the OneBrain engine
+├── benchmarks/              # TypeScript performance benchmarks for the OneBrain engine
 ├── config/                  # Runtime config: access grants, quantization, routing, optimization baselines
 ├── desktop-app/             # Electron desktop wrapper (macOS / Windows / Debian)
 ├── dist/                    # Compiled JavaScript output of the TypeScript backend (tsc → dist/)
@@ -137,14 +137,13 @@ Every tracked file in the repository is listed below, grouped by folder. Paths a
 | `.gitconfig` | Marks `/home/user` as a git `safe.directory` so git works inside containers. |
 | `.gitignore` | Ignores build output, `node_modules`, logs, env files, archives, and runtime-generated state. |
 | `.stylelintrc.json` | Stylelint rules for `src/**/*.css`. It allows Tailwind v4 at-rules such as `@theme`, `@apply`, and `@utility`. |
-| `AGENTS.md` | Instructions for AI coding agents: how to run the Docker dev environment and how to check that it works. |
+| `AGENTS.md` | Instructions for AI coding agents: the rules, how to run the app and how to check that it works. |
 | `PRIVACY.md` | Short pointer to the full privacy policy in `wiki/Privacy-Policy.md` and `wiki/Privacy.md`. |
 | `README.md` | This file: project overview, quick start, and the complete file map. |
 | `STRUCTURE.md` | Older folder-level structure document and naming conventions. |
 | `TERMS.md` | Short pointer to the full terms of use in `wiki/Terms.md`. |
 | `bun.lock` | Bun lockfile for Node dependencies. |
 | `components.json` | shadcn/ui config: style, Tailwind CSS path, and the `@/` import aliases. |
-| `docker-compose.dev.yml` | One-service Docker Compose dev setup (`node:22-slim`). It runs `npm install && npm run dev` with the backend on 7861, published on the host as both 7861 and 3000. |
 | `eslint.config.js` | ESLint flat config, scoped to `src/` (React hooks and react-refresh rules). |
 | `package.json` | Node package manifest. It defines the scripts (`dev`, `server`, `build`, `lint`, `test`, `bench:*`) and the dependencies. |
 | `package-lock.json` | npm lockfile. |
@@ -162,7 +161,7 @@ Every tracked file in the repository is listed below, grouped by folder. Paths a
 
 | File | What it does |
 |---|---|
-| `.bin/tsc` | Symlink to `node_modules/typescript/bin/tsc`, used by the backend build. It only works after `npm install`. |
+| `.bin/tsc` | Symlink to `node_modules/typescript/bin/tsc`, used by the backend build. It only works after `node --run setup`. |
 | `.bin/tsserver` | Symlink to `node_modules/typescript/bin/tsserver` (the TypeScript language server). |
 
 #### `.claude/`
@@ -210,7 +209,7 @@ Pure-Python, stdlib-only implementation of the brain. Run the tests with `python
 
 | File | What it does |
 |---|---|
-| `benchmarks/README.md` | How to run each benchmark (`bun run bench`, `bench:*`). |
+| `benchmarks/README.md` | What each benchmark measures and how to run the ones that have a command. |
 | `benchmarks/hyper_benchmark.ts` | Times `HyperDimensionalEngine` propagation. |
 | `benchmarks/memory_benchmark.ts` | Times `LongTermMemory` recall over 1,000 stored items. |
 | `benchmarks/mesh_benchmark.ts` | Times serial `NeuronMesh.propagate()` on a 200-node mesh. |
@@ -574,11 +573,11 @@ Hand-written `.js` + `.d.ts` pairs are compiled or authored JavaScript with matc
 |---|---|
 | `live-usb/README.md` | How to build and use the NeuroClaw live USB, including the "install to disk" option with LUKS encryption. |
 | `live-usb/build.sh` | Builds the `.iso` with Debian live-build. It must run as root on a real Debian/Ubuntu machine. |
-| `live-usb/config/hooks/live/0100-neuroclaw-setup.hook.chroot` | Build-time hook that runs `npm install` and builds the backend inside the image. |
+| `live-usb/config/hooks/live/0100-neuroclaw-setup.hook.chroot` | Build-time hook that builds the backend inside the image. |
 | `live-usb/config/includes.chroot/etc/skel/.bash_profile` | Auto-runs `startx` on tty1, so the kiosk starts at login. |
 | `live-usb/config/includes.chroot/etc/skel/.xinitrc` | Starts an `openbox-session`. |
 | `live-usb/config/includes.chroot/etc/skel/.config/openbox/autostart` | Waits for port 3000, then opens Chromium fullscreen on the app. |
-| `live-usb/config/includes.chroot/etc/systemd/system/neuroclaw-dev.service` | systemd unit that runs `npm run dev` from `/opt/neuroclaw`. |
+| `live-usb/config/includes.chroot/etc/systemd/system/neuroclaw-dev.service` | systemd unit that runs `node --run dev` from `/opt/neuroclaw`. |
 | `live-usb/config/includes.chroot/etc/systemd/system/multi-user.target.wants/neuroclaw-dev.service` | Symlink that enables that unit at boot. |
 | `live-usb/config/package-lists/neuroclaw.list.chroot` | Debian packages baked into the image (Xorg, openbox, Chromium, Node, installer, …). |
 
@@ -873,14 +872,15 @@ TypeScript plugins (`*.ts`) run in the Node backend. Python plugins (`plugin_*.p
 
 | File | What it does |
 |---|---|
-| `scripts/dev.mjs` | `npm run dev`: builds the backend and runs it in the foreground on 7861 (`NEUROCLAW_WEB_PORT` / `NEUROCLAW_WEB_HOST` override). |
-| `scripts/server.mjs` | `npm run RSI`: production backend plus diagnostics, an update check, and the five autonomous agents. |
-| `scripts/launcher.mjs` | `npm run launch`: starts the server automatically when you open the web app, or shows a page with the command to run. |
+| `scripts/dev.mjs` | `node --run dev`: builds the backend and runs it in the foreground on 7861 (`NEUROCLAW_WEB_PORT` / `NEUROCLAW_WEB_HOST` override). |
+| `scripts/server.mjs` | `node --run RSI`: production backend plus diagnostics, an update check, and the five autonomous agents. |
+| `scripts/launcher.mjs` | `node --run launch`: starts the server automatically when you open the web app, or shows a page with the command to run. |
 | `scripts/build-backend.mjs` | Compiles the TypeScript backend into `dist/` and copies the hand-written `.js` files. |
 | `scripts/finalize-static-build.mjs` | Flattens the TanStack Start build into a static `dist/` for any static host. |
 | `scripts/stage-desktop-dist.mjs` | Builds the web app and stages it into `desktop-app/.staged-dist` for Electron packaging. |
 | `scripts/install.sh` | One-click installer: dependencies, build, and desktop shortcut. |
-| `scripts/setup.mjs` | Installs the build and test tools (`node scripts/setup.mjs` or `npm run setup`): clears lockfiles and a `node_modules` npm did not make, retries a crashed `npm install` from clean, falls back to `bun install`. |
+| `scripts/setup.mjs` | Gets the build and test tools with Node alone (`node --run setup`), turns on the git hooks, and clears lockfiles other package managers left. |
+| `scripts/get-tools.mjs` | Downloads the packages `scripts/tools.json` names, one fixed version each, checked by SHA-512. No npm, no Bun. |
 | `scripts/check-css-classes.js` | Flags misspelled Tailwind design-token classes. |
 | `scripts/check-css-variables.js` | Checks that every `var(--token)` used in `src/` is defined in `src/index.css`. |
 | `scripts/spawn-utils.mjs` | Promise wrapper around `child_process.spawn`. |
@@ -1012,7 +1012,7 @@ TanStack Start + Vite + Tailwind v4. A few files (`index.ts`, `lib/error-log.ts`
 
 #### `test/` — TypeScript test suites
 
-Run with `npm test` (smoke + Vitest + install test). Everything in `test/core/` is a Vitest suite.
+Run with `node --run test` (smoke + Vitest + install test). Everything in `test/core/` is a Vitest suite.
 
 | File | What it does |
 |---|---|
@@ -1189,7 +1189,7 @@ Run with `python3 -m unittest discover -s tests/security -v` from the repo root.
 | `wiki/Quantum-Net.md` | Wave-signature "quantum" neural net. |
 | `wiki/Quick-Start.md` | Quick-start guide. |
 | `wiki/RLM.md` | Reinforcement learning module. |
-| `wiki/Self-Improvement.md` | Autonomous self-improvement and peer sync from `npm run RSI`. |
+| `wiki/Self-Improvement.md` | Autonomous self-improvement and peer sync from `node --run RSI`. |
 | `wiki/Skills.md` | Skills as MoE experts. |
 | `wiki/Syntax.md` | NeuroLang syntax cheat sheet. |
 | `wiki/System-Access.md` | Terminal, file, and desktop access. |

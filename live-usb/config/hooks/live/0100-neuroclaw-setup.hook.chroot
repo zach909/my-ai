@@ -2,8 +2,8 @@
 # Runs INSIDE the chroot during `lb build`, after packages from
 # package-lists/ are installed. build.sh has already rsync'd a pruned copy
 # of the repo to /opt/neuroclaw (via includes.chroot) before this fires --
-# this only installs its dependencies and builds the backend, the same two
-# steps `npm run server` itself would otherwise do lazily on first request.
+# this only builds the backend, the same
+# step `node --run RSI` itself would otherwise do lazily on first request.
 # Doing it here (build time) instead of leaving it to first boot means the
 # live session's systemd unit starts against an already-built dist/,
 # instead of every fresh boot re-running a build no disk write from a live
@@ -11,15 +11,8 @@
 set -e
 cd /opt/neuroclaw
 
-# Install the build tools named in package.json (typescript, vitest; nothing
-# else) -- the same command CI runs. `npm ci` cannot be used: no lockfile is
-# committed, and `npm ci` refuses to run without one. They stay installed
-# because what runs at boot is `npm run dev` (scripts/dev.mjs), which rebuilds
-# the backend with typescript every time before starting it on :7861 -- see
-# live-usb/README.md. The backend itself uses Node built-ins only.
-echo "[neuroclaw-setup] installing the build tools..."
-npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund
-
+# The first build also gets the TypeScript compiler (scripts/get-tools.mjs), which
+# stays on the image for the rebuild at every boot (scripts/dev.mjs).
 echo "[neuroclaw-setup] building the backend once now, so first boot isn't the first compile..."
 node scripts/build-backend.mjs
 

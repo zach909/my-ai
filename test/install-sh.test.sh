@@ -106,19 +106,19 @@ version_check_would_fail() {
     local fake_version="$1"
     local major
     major="$(echo "$fake_version" | sed 's/^v//' | cut -d. -f1)"
-    [ "$major" -lt 18 ]
+    [ "$major" -lt 22 ]
 }
 
 if version_check_would_fail "v16.20.0"; then
-    check 0 "Node 16 is correctly identified as too old (< 18)"
+    check 0 "Node 16 is correctly identified as too old (< 22)"
 else
-    check 1 "Node 16 is correctly identified as too old (< 18)"
+    check 1 "Node 16 is correctly identified as too old (< 22)"
 fi
 
-if version_check_would_fail "v18.0.0"; then
-    check 1 "Node 18.0.0 is correctly identified as new enough"
+if version_check_would_fail "v22.0.0"; then
+    check 1 "Node 22.0.0 is correctly identified as new enough"
 else
-    check 0 "Node 18.0.0 is correctly identified as new enough"
+    check 0 "Node 22.0.0 is correctly identified as new enough"
 fi
 
 if version_check_would_fail "v22.22.2"; then

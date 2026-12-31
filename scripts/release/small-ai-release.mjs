@@ -62,7 +62,7 @@ const gh = releases({ log });
 const rel = await gh.ensure(RELEASE_TAG, {
   name: `The AI: ${KIMI_MODELS[ID].title} (${FORMAT} islands, text weights, zipped parts)`,
   body: [
-    `Weights for \`bun scripts/open-model.mjs get${ID === SMALL_KIMI_ID ? '' : ' --model ' + ID}\`, which downloads and unpacks these parts by itself.`,
+    `Weights for \`node scripts/open-model.mjs get${ID === SMALL_KIMI_ID ? '' : ' --model ' + ID}\`, which downloads and unpacks these parts by itself.`,
     '',
     `${KIMI_MODELS[ID].title}, licence ${KIMI_MODELS[ID].licence}.`,
     `Converted to NeuroClaw text weights by this repo\'s own code: islands (experts) as ${FORMAT}, everything else at 8 bits. \`get\` shrinks the islands to what each machine holds while it downloads.`,
