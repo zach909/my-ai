@@ -56,6 +56,8 @@ export interface AiSkill {
   off?: string;
   /** The setting that has to be on for it to be used at all, when it has one (off by default). */
   flag?: string;
+  /** Its setting is on unless it is switched off. */
+  onByDefault?: true;
   base?: true;
   locked?: string;
   /** Its answer neurons for a chat message (each about -1 to 1), or null when the message is not its business. */
@@ -218,7 +220,7 @@ export const AI_SKILLS: AiSkill[] = [
   { name: "command-loop", title: "Command neurons", hears: "own", flag: "NEUROCLAW_COMMAND_LOOPS", about: "Yes or no at each command of a loop that works in a document. Neurons on Kimi's own state.", code: [C + "open-model/loop-neurons.ts"], off: "Kimi writes each command itself." },
   { name: "loop-net", title: "Own command neurons", hears: "own", about: "Yes or no at each command of a loop that works in a document, from the raw bytes, without Kimi.", code: [C + "loop-net.ts", C + "loop-net-lessons.ts"], off: "Jobs in a file need Kimi." },
   { name: "loop", title: "Reply loop", hears: "own", flag: "NEUROCLAW_LOOP_SKILL", about: "When a reply is finished. Neurons on Kimi's own state.", code: [C + "open-model/loop-skill.ts"], off: "Kimi's own end mark stops the reply." },
-  { name: "byte-nets", title: "Byte ear and mouth", hears: "message", flag: "NEUROCLAW_KIMI_BYTE_NETS", about: "Kimi reads and writes single bytes: an ear turns bytes into what its first layer reads, a mouth writes bytes from its last state, in place of its word table.", code: [C + "open-model/byte-nets.ts"], off: "Kimi reads and writes with its word table." },
+  { name: "byte-nets", title: "Byte ear and mouth", hears: "message", flag: "NEUROCLAW_KIMI_BYTE_NETS", onByDefault: true, about: "Kimi reads and writes single bytes: an ear turns bytes into what its first layer reads, a mouth writes bytes from its last state, in place of its word table.", code: [C + "open-model/byte-nets.ts"], off: "Kimi reads and writes with its word table." },
   { name: "research", title: "Research", hears: "message", flag: "NEUROCLAW_RESEARCH_SKILL", about: "Whether a question needs looking up. A neuron on Kimi's own state.", code: [C + "open-model/research-skill.ts"], off: "Kimi answers without looking things up." },
   { name: "forever", title: "Forever guesser", hears: "message", flag: "NEUROCLAW_FOREVER_GUESS", about: "Whether a shell command ends by itself or keeps running.", code: [C + "forever-guess.ts"], off: "Only its rules and past runs guess.",
     read: (m) => { const c = commandIn(m); return c ? [signed(sharedForeverGuesser().guess(c).p)] : null; }, lessons: foreverLessons },
@@ -281,9 +283,10 @@ export type AiSkillState = "base" | "locked" | "by hand" | "off" | "asleep" | "o
 /** The list as a person sees it. `connected`: the AIs whose connection to Kimi is installed. */
 export function listAiSkills(connected: string[] = []): Array<{ name: string; title: string; about: string; state: AiSkillState; note: string; canSwitch: boolean; canConnect: boolean }> {
   return AI_SKILLS.map((s) => {
-    const on = aiSkillOn(s.name), asleep = !!s.flag && !/^(1|on|true|yes)$/i.test((process.env[s.flag] ?? "").trim());
+    const on = aiSkillOn(s.name), setting = s.flag ? (process.env[s.flag] ?? "").trim() : "";
+    const asleep = !!s.flag && (s.onByDefault ? /^(0|off|false|no)$/i.test(setting) : !/^(1|on|true|yes)$/i.test(setting));
     const state: AiSkillState = s.base ? "base" : s.locked ? "locked" : !s.off ? "by hand" : !on ? "off" : connected.includes(s.name) ? "connected" : asleep ? "asleep" : "on";
-    const note = s.locked ?? (state === "by hand" ? BY_HAND : state === "off" ? s.off! : state === "asleep" ? `Not used until ${s.flag}=on.` : "");
+    const note = s.locked ?? (state === "by hand" ? BY_HAND : state === "off" ? s.off! : state === "asleep" ? (s.onByDefault ? `Not used while ${s.flag}=off.` : `Not used until ${s.flag}=on.`) : "");
     return { name: s.name, title: s.title, about: s.about, state, note, canSwitch: !s.base && !s.locked && !!s.off, canConnect: !!s.lessons };
   });
 }

@@ -400,7 +400,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   if (commandIoOn()) {
     const { commands, ...rest } = o as typeof o & { commands?: string[] };
     const say = sayStream((text) => parentPort!.postMessage({ type: "text", id, text }));
-    // Kimi without its word table (byte-nets.ts, NEUROCLAW_KIMI_BYTE_NETS=on, off by default): the byte ear hears the
+    // Kimi without its word table (byte-nets.ts, on by default, NEUROCLAW_KIMI_BYTE_NETS=off for the word table): the byte ear hears the
     // command code and the byte mouth writes it, single bytes both ways. The command gate works on pieces, so it is not
     // used here; readProgram still reads only command code out of what was written.
     const asKimi = model as unknown;
