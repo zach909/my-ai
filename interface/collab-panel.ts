@@ -239,6 +239,7 @@ var ncCollab = (function () {
     keep('open');
     if (isOpen()) return;
     ncCodePanel.close(true);
+    if (window.ncStudioPanel) ncStudioPanel.close(true);
     ncPeople.closeForm();
     $('nco-form-slot').appendChild(form); // the one form for a person, where it is in sight
     panel.hidden = false;

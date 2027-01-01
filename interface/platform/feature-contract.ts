@@ -373,6 +373,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/database-plugin.test.mjs')],
   },
   {
+    id: 'studio', title: 'Studio', description: 'Writing, sheets with formulas and charts, slides, drawing boards, 3D models, calendars, tasks and forms, beside the chat or on a page. They use each other\'s values, every change can be taken back, and Word, Excel and PowerPoint files go in and out.',
+    implementation: ['models && skills/core/studio-core.ts', 'models && skills/core/studio.ts', 'models && skills/core/studio-files.ts', 'plugins/studio.ts', 'interface/workbench/studio-tool.ts', 'interface/route-plugins/studio.ts', 'interface/studio-client.ts', 'interface/studio-editors.ts', 'interface/studio-panel.ts', 'interface/studio-page.ts'],
+    routes: ['GET /studio', 'GET /studio.js', 'GET /studio.css', 'GET /api/studio', 'POST /api/studio', 'GET /api/studio/piece', 'GET /api/studio/file', 'POST /api/studio/file'],
+    needs: ENGINE, tests: [n('test/platform/studio.test.mjs')],
+  },
+  {
     id: 'code-files', title: 'Code', description: 'Write code, keep it and run it: on a page, from chat, or by the AI. It runs in the sandbox, once the owner turns running on. Running needs Linux; the files work everywhere.',
     implementation: ['interface/workbench/code-files.ts', 'plugins/code.ts', 'interface/workbench/code-tool.ts', 'interface/route-plugins/code.ts', 'interface/code-page.ts'],
     routes: ['GET /code', 'GET /api/code', 'POST /api/code'],

@@ -15,6 +15,7 @@ object Pages {
         Page("/", "Chat"),
         Page("/settings", "Settings"),
         Page("/accounts", "Accounts"),
+        Page("/studio", "Studio"),
         Page("/database", "Databases"),
         Page("/code", "Code"),
         Page("/binary", "Binary editor"),
