@@ -155,7 +155,7 @@ export const pagePlugins: ServerPlugin[] = [
     description: 'The Ctrl+Alt+Space popup.',
     order: 228,
     routes: [
-    // The popup that Ctrl+Alt+Space brings up on the desktop (scripts/popup.mjs): the LED pill and a box to ask.
+    // The popup that Ctrl+Alt+Space brings up on the desktop (scripts/popup.mjs): a chat box with nothing around it.
     {
       match: (pathname, method) => pathname === '/pill' && (method === 'GET' || method === 'HEAD'),
       handle: async ({ server, res }) => {

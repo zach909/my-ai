@@ -143,7 +143,7 @@ test('the timer shows in the chat bubble, the popup, the terminal chat and the a
   assert.match(readFileSync(path.join(ROOT, 'interface', 'chat-terminal.ts'), 'utf8'), /formatSpan\(ms\)/);
 });
 
-test('the popup has no browser in it: the pill asks for the main window, nothing opens inside it', () => {
+test('the popup has no browser in it: its list asks for the main window, nothing opens inside it', () => {
   const page = pillPage();
   assert.doesNotMatch(page, /window\.open\(/);
   assert.match(page, /\/api\/open-app/);

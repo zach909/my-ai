@@ -32,7 +32,7 @@ export const WAKE = 'wake';
 const DOES = /^(?:wake|type|send|undo|(?:entry|page|app):.{1,200})$/;
 export const SUGGESTED_WAKE = ['hey assistant', 'AI', 'agent'];
 const MAX_PHRASES = 60; const KEPT_HEARD = 20; const MAX_OTHERS = 20;
-const TEACH_MS = 8000; const WAKE_REST_MS = 3000; const RETRY_MS = [2000, 5000, 15_000, 60_000];
+const LEVEL_MS = 100; const LEVEL_WAIT_MS = 2000; const TEACH_MS = 8000; const WAKE_REST_MS = 3000; const RETRY_MS = [2000, 5000, 15_000, 60_000];
 
 export class VoiceSkillError extends Error {}
 
@@ -55,6 +55,7 @@ export function micCommand(env: NodeJS.ProcessEnv = process.env): string[] | nul
 export class VoiceSkill {
   private data: Data | null = null;
   private mic: ChildProcess | null = null;
+  private segmenter: Segmenter | null = null;
   private error = '';
   private retry: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
@@ -98,6 +99,21 @@ export class VoiceSkill {
   start(): void { this.stopped = false; if (this.d.on) this.openMic(); }
   stop(): void { this.stopped = true; this.closeMic(); this.look.clear(); this.teaching?.(null); }
 
+  /**
+   * How loud somebody talks, 0 to 9, for the rim around the screen: 100 ms from now while there is talk, or 0 after two
+   * quiet seconds. The page asks again at once, so nothing is sent while it is quiet. Only the number leaves.
+   */
+  async level(): Promise<number> {
+    const end = Date.now() + LEVEL_WAIT_MS;
+    if (this.segmenter) this.segmenter.peak = 0;
+    for (;;) {
+      await new Promise(r => setTimeout(r, LEVEL_MS));
+      const seg = this.segmenter, peak = this.mic && seg ? seg.peak : 0;
+      if (peak > 0) return Math.max(1, Math.round(peak * 9));
+      if (this.stopped || Date.now() >= end) return 0;
+    }
+  }
+
   /** Whether it looks around when woken. */
   setLook(look: boolean): void { this.d.look = look; this.save(); if (!look) this.look.clear(); }
 
@@ -107,6 +123,21 @@ export class VoiceSkill {
     this.save();
     this.failures = 0;
     if (on) this.openMic(); else { this.look.clear(); if (!this.teaching) this.closeMic(); }
+  }
+
+  /**
+   * Starts a spoken question by hand, with no wake phrase (owner, 2026-12-31: "Add voice start"). Turns listening on, and
+   * leaves it on. False when it knows no words yet: it understands only what it was taught, so that comes first.
+   * `here`: the popup asking is already on the screen, so none is opened.
+   */
+  begin(here: boolean): boolean {
+    if (!this.d.phrases.some(p => p.does !== WAKE && this.d.net?.ids.includes(p.id))) return false;
+    if (!this.d.on || !this.mic) this.setOn(true);
+    this.wokeAt = Date.now();
+    void this.look.take();
+    const problem = here ? null : this.o.onWake();
+    if (problem) throw new VoiceSkillError(problem);
+    return true;
   }
 
   /** Waits for one utterance and keeps it as a recording of `say`. */
@@ -189,7 +220,7 @@ export class VoiceSkill {
     if (this.retry) { clearTimeout(this.retry); this.retry = null; }
     const cmd = micCommand();
     if (!cmd) { this.error = 'No recorder found (parec, arecord or pw-record).'; this.teaching?.(null); return; }
-    const seg = new Segmenter(s => this.onUtterance(s));
+    const seg = this.segmenter = new Segmenter(s => this.onUtterance(s));
     const child = spawn(cmd[0], cmd.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] });
     this.mic = child;
     this.error = '';

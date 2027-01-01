@@ -11,7 +11,7 @@
 /** Goes first in the message row. `controls` are the dials and boxes that chat-page.ts and others already make. */
 export const plusHtml = (dials: string, boxes: string): string => `<button type="button" id="plus-btn" aria-label="Tools and options" title="Tools and options" aria-haspopup="dialog" aria-controls="plus-panel" aria-expanded="false"><span aria-hidden="true">+</span></button>
   <div id="plus-panel" role="dialog" aria-label="Tools and options" hidden>
-    <div class="plus-group" id="plus-tools" role="group" aria-label="Add to this message"><button type="button" class="upload-btn" id="plus-at" title="Add a file, a wiki page, an earlier chat or a message (or type @)">Context</button><button type="button" class="upload-btn" id="plus-pick" title="Pick tools for this message (or type +)">Tools</button></div>
+    <div class="plus-group" id="plus-tools" role="group" aria-label="Add to this message"><button type="button" class="upload-btn" id="plus-at" title="Add a file, a wiki page, an earlier chat or a message (or type @)">Context</button><button type="button" class="upload-btn" id="plus-pick" title="Pick tools for this message (or type +)">Tools</button><button type="button" class="upload-btn" id="plus-voice" title="Talk to the AI: a rim goes around the screen and it listens. It understands the words you taught it.">Start voice</button></div>
     <div class="plus-group" id="plus-dials" role="group" aria-label="How the AI answers">${dials}</div>
     <div class="plus-group" id="plus-boxes">${boxes}</div>
   </div>`;
@@ -46,6 +46,12 @@ var ncPlus = (function () {
     // These open something of their own, so the panel makes room. The dials and boxes leave it open.
     tools.addEventListener('click', function (e) { if (e.target.closest('button')) show(false); });
     $('plus-pick').onclick = function () { o.list('+'); };
+    // Voice without a wake phrase (voice-skill.ts begin). With no words taught yet it goes to the page that teaches them.
+    $('plus-voice').onclick = function () {
+      fetch('/api/voice-skill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start: true }) }).then(function (r) { return r.json(); }).then(function (r) {
+        if (r.error) ncChat.toast(r.error); else if (!r.started) ncChat.toast('Teach it the words you will say first', 'Open', function () { location.href = '/popup-database'; });
+      }).catch(function () { ncChat.toast('Could not start voice.'); });
+    };
     $('plus-at').onclick = function () { o.list('@'); };
     document.addEventListener('pointerdown', function (e) { if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) show(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); show(false, true); } });

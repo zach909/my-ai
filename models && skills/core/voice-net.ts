@@ -114,6 +114,8 @@ export class Segmenter {
   private before: Float32Array[] = [];
   private open: Float32Array[] | null = null;
   private loud = 0; private quiet = 0;
+  /** How far the loudest sound since the last look stood out from the room, 0 to 1. Nothing but talk-like sound counts. */
+  peak = 0;
 
   constructor(private readonly onUtterance: (samples: Float32Array) => void) {}
 
@@ -132,6 +134,7 @@ export class Segmenter {
     // The room's own level: down at once, up slowly (about 3 dB a second), so a fan does not count as speech for long.
     this.floor = this.floor === -1 ? Math.min(db, -30) : db < this.floor ? this.floor * 0.7 + db * 0.3 : this.floor + 0.03;
     const isLoud = db > Math.max(this.floor + 9, -62);
+    if (isLoud && (this.open || this.loud >= 3)) this.peak = Math.max(this.peak, Math.min(1, 0.3 + (db - this.floor - 9) / 40));
     if (!this.open) {
       this.before.push(part);
       if (this.before.length > 14) this.before.shift();
