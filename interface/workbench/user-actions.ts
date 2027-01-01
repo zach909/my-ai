@@ -259,6 +259,7 @@ export const USER_ACTIONS: UserAction[] = [
 export const OTHER_TOOLS: Record<string, string> = {
   '/api/databases': 'database', '/api/databases/': 'database',
   '/api/code': 'code',
+  '/api/avatar/live': 'body',
   '/api/editor/': 'read_file, edit_file, write_file',
   '/api/apps/launch': 'bash', '/api/apps/launch-package': 'bash',
   '/api/browser/': 'the browser tools',

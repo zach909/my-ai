@@ -349,6 +349,12 @@ Off by default: `NEUROCLAW_STORE_TOOLS=on` (with the harness on), or `NEUROCLAW_
 automation on with them or publish. A rule can let some through: `store(use prompting/*)`. Tests:
 `test/platform/store-automations.test.mjs`.
 
+## Its own body (`interface/workbench/body-tool.ts`)
+
+`body` moves the man or woman on the avatar page: a named move (`{"move":"wave"}`), joints in degrees, or a list of both.
+Offered only while a body is on the person's screen. It never asks, because it changes nothing but that picture. The same
+command works in a chat reply without the harness: [AVATAR.md](AVATAR.md).
+
 **The harness and the loop steps.** The harness learns its own settings the same way: extra guidance lines
 (`harness:guide`, the model adds a line from failed tasks), a note on each tool that has failed (`harness:note:<tool>`),
 how much of a tool result the model reads (`harness:result_chars`), and whether the feature skills pick the tools

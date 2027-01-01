@@ -28,6 +28,7 @@ import { openBrain, personTimeLeft, turnsFromHistory } from "./core/open-model/o
 import { HEAR, SAY, commandIoOn } from "./core/open-model/command-io.js";
 import { callsAsTree, meshCode, meshCodeOn, runMeshCode, speakParts, treeCode } from "./core/mesh-code.js";
 import { sharedBunCommands } from "./core/bun-commands.js";
+import { BODY, bodyOnScreen, bodyRules, runBodyCalls } from "./core/body-control.js";
 import { paceTarget } from "./core/open-model/pace.js";
 import { findingsNote, growNotes, researchGrowOn, researchSkillOn } from "./core/open-model/research-skill.js";
 import { installNativeKernels } from "./core/native-kernels.js";
@@ -623,8 +624,11 @@ export class NeuroclawLLM {
             catch { /* the plain reply answers */ }
         }
         try {
-            const run = await brain.chat([{ role: "system", content: system.join("\n") }, ...history, { role: "user", content: String(prompt) }], {
+            // With its body on the screen the model may move it: one more command beside say() (core/body-control.ts).
+            const body = commandIoOn() ? bodyOnScreen() : null;
+            const run = await brain.chat([{ role: "system", content: (body ? [...system, bodyRules(body)] : system).join("\n") }, ...history, { role: "user", content: String(prompt) }], {
                 maxTokens: effort >= 80 ? 1024 : effort <= 20 ? 192 : 512,
+                ...(body ? { commands: [BODY] } : {}),
                 // Instant: as fast as it goes. The Neurons dial is confidence only; time is the person's own limit (pace.ts).
                 paceMs: paceTarget(options.instant === true),
                 // The person's time limit: the AI shrinks as much as it needs to answer by then, and stops at it.
@@ -637,6 +641,12 @@ export class NeuroclawLLM {
                 ...(typeof options.onText === "function" ? { onText: options.onText } : {}),
             });
             this.lastOpenModelRun = { model: brain.getStatus().model, ...run };
+            // It moved and said nothing: the reply says what it did.
+            const moved = body ? runBodyCalls(run.calls) : [];
+            if (moved.length)
+                sharedBunCommands().record({ plugin: "kimi", command: BODY, input: { steps: moved }, output: "moving" });
+            if (moved.length && !run.text.trim())
+                return `(${moved.join(", ")})`;
             // Every turn may end up in a snapshot: memory grown into the weights, not kept in the context.
             if (run.text.trim()) brain.noticeTurn?.(asked, run.text.trim());
             if (!run.text.trim() && run.stoppedBy === "stopped")
