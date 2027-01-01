@@ -55,6 +55,8 @@ export class VoiceLook {
   private forget: ReturnType<typeof setTimeout> | null = null;
   /** Goes up when everything is forgotten, so a look still under way then keeps nothing. */
   private round = 0;
+  /** What was in use before NeuroClaw's own window took the keyboard, to be ready for typing. */
+  private inUse: { app: string; title: string } | null = null;
 
   constructor(private readonly parts: VoiceLookParts) {}
 
@@ -90,7 +92,8 @@ export class VoiceLook {
     }
     if (round !== this.round || !this.parts.allowed()) return;
     // A window manager's own nameless window can call itself active too.
-    const named = open.filter(w => w.title), active = named.find(w => w.active);
+    const named = open.filter(w => w.title), was = this.inUse, active = named.find(w => w.active) ?? (was ? named.find(w => w.app === was.app && w.title === was.title) : undefined);
+    this.inUse = active ? { app: active.app, title: active.title } : null;
     const facts = [
       `Date and time: ${new Date(this.parts.now()).toString()}.`,
       ...(named.length ? [`Open windows: ${named.map(called).slice(0, 12).join(" | ")}.`] : []),
@@ -130,6 +133,7 @@ export class VoiceLook {
   clear(): void {
     this.round++;
     this.last = null;
+    this.inUse = null;
     this.taking = null;
     if (this.forget) clearTimeout(this.forget);
     this.forget = null;

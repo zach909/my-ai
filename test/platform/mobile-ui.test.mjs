@@ -114,9 +114,10 @@ test('the popup fits its window at every size it can open at, with a full list o
     const pg = await open({ width, height }, '/pill');
     try {
       await settle(pg);
-      const out = `[...document.querySelectorAll('#row *, #hint, #pill, #list, #say')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1); }).map((e) => e.id || e.className)`;
+      const out = `[...document.querySelectorAll('#row *, #hint, #list, #say')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1); }).map((e) => e.id || e.className)`;
       assert.deepEqual(await pg.eval(out), [], `${width}x${height}`);
       await pg.type('#ask', 'set');
+      await pg.click('#more');
       await pg.waitFor('document.querySelectorAll("#list button").length > 0');
       assert.deepEqual(await pg.eval(out), [], `${width}x${height} with the list`);
     } finally { await pg.close(); }

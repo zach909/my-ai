@@ -19,6 +19,7 @@ import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
 import { AVATAR_CLIENT_JS, AVATAR_CSS } from './avatar-character.js';
 import { AVATAR_HEAD_CLIENT_JS, AVATAR_HEAD_CSS } from './avatar-head.js';
 import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
+import { COLLAB_CLIENT_JS, COLLAB_CSS, COLLAB_HEADER_HTML, COLLAB_HTML } from './collab-panel.js';
 import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
 
@@ -513,6 +514,7 @@ ${HARNESS_CSS}
 ${HIVE_BAR_CSS}
 ${PASSWORD_NOTICE_CSS}
 ${CODE_PANEL_CSS}
+${COLLAB_CSS}
 ${AVATAR_CSS}${AVATAR_HEAD_CSS}
   /* The AI's face (interface/avatar-head.ts): changing mood in the header, where a click opens its window, and still
      beside each reply. */
@@ -548,11 +550,13 @@ ${SHARE_CSS}
 <body>
 ${CHAT_LIST_HTML}
 ${CODE_PANEL_HTML}
+${COLLAB_HTML}
 <div id="header">
   <h1><a id="nc-face" href="/avatar" title="Talk to your AI face to face" aria-label="Open your AI's avatar"></a><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
     ${CHAT_LIST_HEADER_HTML}
     ${PEOPLE_HEADER_HTML}
+    ${COLLAB_HEADER_HTML}
     ${CODE_PANEL_HEADER_HTML}
     <a class="nc-pill" href="/agent" title="The agent: give it work, watch it, see what it learned">Agent</a>
     <a id="settings-link" href="/settings" aria-label="Open settings">Settings</a>
@@ -626,6 +630,7 @@ ${PASSWORD_NOTICE_HTML}
 <script>${PEOPLE_CLIENT_JS}</script>
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
+<script>${COLLAB_CLIENT_JS}</script>
 <script>${AVATAR_CLIENT_JS}${AVATAR_HEAD_CLIENT_JS}</script>
 <script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
@@ -2196,6 +2201,11 @@ ${TEAM_MODE_CLIENT_JS}
       const ideas = document.getElementById('nc-ideas-list');
       if (ideas) ideas.textContent = '';
     },
+  });
+  // The side panel for working together (interface/collab-panel.ts). Its buttons leave what is in the box alone.
+  ncCollab.install({
+    go: (who) => sendMessage('/go ' + who),
+    stop: () => { const typed = input.value; stopRun(); input.value = typed; fitInput(); saveDraft(); }
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>

@@ -50,7 +50,7 @@ const ENGINE: CapabilityId[][] = [['localEngine'], ['remoteEngine']];
 export const FEATURES: Feature[] = [
   {
     id: 'chat', title: 'Chat', description: 'Talk to the agent; the open model writes the replies on Bun commands (text in, commands run by Bun), and the OneBrain mesh runs on every message. The bit-level Zip Loop is behind NEUROCLAW_ZIP_LOOP=on.',
-    implementation: ['interface/web-server.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/os-buttons.ts', 'interface/route-plugins/pages.ts', 'interface/route-plugins/status.ts', 'interface/chat-page.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/led-pill.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
+    implementation: ['interface/web-server.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/os-buttons.ts', 'interface/route-plugins/pages.ts', 'interface/route-plugins/status.ts', 'interface/chat-page.ts', 'interface/runner.ts', 'interface/visuals.ts', 'interface/prompt-buttons.ts', 'interface/response-bundle.ts', 'interface/message-bundle.ts', 'interface/response-edits.ts', 'interface/response-audio.ts', 'interface/response-formats.ts', 'interface/response-prediction.ts', 'interface/voice-orb.ts', 'interface/pill-page.ts', 'scripts/popup.mjs', 'models && skills/core/os-buttons.ts', 'models && skills/core/visual-apps.ts', 'models && skills/llm.js'],
     routes: ['POST /api/chat', 'POST /api/chat/messages', 'GET /ask/:id', 'GET /api/os-buttons', 'POST /api/chat/correct', 'POST /api/chat/bundle', 'POST /api/chat/bundle/review', 'POST /api/chat/bundle/prediction', 'POST /api/chat/bundle/message', 'POST /api/chat/commands', 'POST /api/chat/orb', 'POST /api/orb/zip', 'GET /pill', 'GET /api/status'],
     needs: ENGINE, tests: [v('test/core/zip-loop-send.test.ts'), n('test/platform/engine.test.mjs'), n('test/platform/visuals.test.mjs'), n('test/platform/prompt-buttons.test.mjs'), v('test/core/response-bundle.test.ts'), n('test/platform/message-zip.test.mjs'), v('test/core/response-edits.test.ts'), v('test/core/response-audio.test.ts'), v('test/core/response-formats.test.ts'), v('test/core/voice-orb.test.ts'), v('test/core/response-prediction.test.ts'), n('test/platform/os-buttons.test.mjs'), n('test/platform/visual-apps.test.mjs')],
   },
@@ -147,7 +147,7 @@ export const FEATURES: Feature[] = [
   {
     id: 'popup-voice', title: 'Popup search actions, database and voice net skill', description: 'The Ctrl+Alt+Space popup lists actions as you type: your own answers, NeuroClaw pages, installed apps, and searches of your chats, the wiki and the web. The database holds questions and answers you write and edit on /popup-database; it answers without the AI, only in the popup and when the Neurons dial is low. A small neural net learns your phrases ("hey assistant", "AI", "agent" or any other) from at least 3 recordings each and when it hears one a line goes around the screen, with no window; taught phrases then type their words, send them, or run actions, and the answer is spoken. A spoken question carries one look at the computer: a screenshot, the open windows and their words, commands running, and how the computer is doing (its own switch, on when voice is on). It writes only words it was taught. Off until turned on; no recordings are kept.',
     implementation: ['models && skills/core/popup-database.ts', 'models && skills/core/voice-net.ts', 'models && skills/core/voice-look.ts', 'interface/voice-skill.ts', 'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts', 'interface/pill-page.ts', 'interface/route-plugins/popup.ts', 'interface/runner-plugins.ts', 'scripts/desktop-launcher.mjs'],
-    routes: ['GET /popup-database', 'GET /api/popup/search', 'POST /api/popup/run', 'GET /api/popup/database', 'POST /api/popup/database', 'DELETE /api/popup/database', 'GET /api/voice-skill', 'POST /api/voice-skill', 'GET /api/voice-skill/picture'],
+    routes: ['GET /popup-database', 'GET /api/popup/search', 'POST /api/popup/run', 'GET /api/popup/database', 'POST /api/popup/database', 'DELETE /api/popup/database', 'GET /api/voice-skill', 'POST /api/voice-skill', 'GET /api/voice-skill/picture', 'GET /api/voice-skill/level'],
     needs: ENGINE, tests: [n('test/platform/popup-voice.test.mjs')],
   },
   {
@@ -251,6 +251,12 @@ export const FEATURES: Feature[] = [
     implementation: ['interface/people-chat.ts', 'interface/chat-page.ts', 'interface/route-plugins/chat-people.ts', 'models && skills/core/people-chat.ts', 'models && skills/core/chat-stop.ts', 'models && skills/core/chat-history-store.ts', 'docs/PEOPLE_CHAT.md'],
     routes: ['POST /api/chat/go', 'POST /api/chat/stop', 'PUT /api/chats/:id'],
     needs: ENGINE, tests: [n('test/platform/people-chat.test.mjs'), n('test/platform/chat-stop.test.mjs')],
+  },
+  {
+    id: 'collab-panel', title: 'Collaborate panel', description: 'A side panel on the chat page for working together: the people in the chat, how many AIs work on a message, and the tools it can bring.',
+    implementation: ['interface/collab-panel.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/chat-context.ts', 'interface/chat-page.ts', 'docs/COLLAB_PANEL.md'],
+    routes: ['GET /api/chat/tools', 'GET /api/run-clock', 'POST /api/chat/go', 'POST /api/chat/stop'],
+    needs: ENGINE, tests: [n('test/platform/collab-panel.test.mjs')],
   },
   {
     id: 'memory', title: 'Memory', description: 'What the agent remembers, listed, forgotten one item or all at once.',

@@ -178,13 +178,14 @@ test('popup: the emoji button fits the little window, a pick lands in the box, E
   try {
     await pg.emulate({ width: 340, height: 210, mobile: false, scale: 1 });
     await pg.goto(srv.url + '/pill');
-    await pg.waitFor('document.querySelector(".nc-emoji-btn")');
-    await pg.click('.nc-emoji-btn');
+    await pg.waitFor('document.querySelector("#more")');
+    await pg.type('#ask', ' '); await pg.click('#more');
+    await pg.eval(`[...document.querySelectorAll('#list button')].find((b) => /^Emoji/.test(b.textContent)).click(); true`);
     await pg.waitFor('!document.querySelector(".nc-emoji-panel").hidden');
     const box = await pg.eval(`(() => { const r = document.querySelector('.nc-emoji-panel').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
     assert.ok(box[0] >= 0 && box[1] >= 0 && box[2] <= 340 && box[3] <= 210, `the picker stays inside the window: ${box}`);
     await pg.eval(`[...document.querySelectorAll('.nc-emoji-cells button')].find((b) => b.textContent === '🙂').click(); true`);
-    assert.equal(await pg.eval('document.getElementById("ask").value'), '🙂');
+    assert.equal(await pg.eval('document.getElementById("ask").value.trim()'), '🙂');
     await pg.eval(`document.querySelector('.nc-emoji-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
     await sleep(400);
     assert.equal(await pg.eval('document.querySelector(".nc-emoji-panel").hidden'), true);

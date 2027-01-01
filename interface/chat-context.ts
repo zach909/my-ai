@@ -262,6 +262,7 @@ export function pickedToolsNote(ids: string[]): string {
  * The page side. It never uses a backslash that is not doubled or a template placeholder: it is placed inside the page's
  * own template string.
  *
+ * toggle(sign, item) adds or removes one without the list (collab-panel.ts), has(sign, item) says whether it waits.
  * ncContext.install({ input, area, chatId, send, say, can, modelOff }) puts the list and the tray in place. can(where) says whether
  * a command works in the chat on screen, modelOff() whether Kimi is off. press(sign) opens a list as if the sign was typed.
  * pending() says what waits, take() hands it over and empties the tray: { context: [...], tools: [...] }.
@@ -359,6 +360,16 @@ var ncContext = (function () {
     if (t.sign === '/') { asked++; waiting = enter = false; items = commands(t.q); if (items.length || !t.q) draw(); else close(); return; }
     waiting = true; timer = setTimeout(look, 90);
   }
+  function room(sign) {
+    if (picked[sign].length < MAX[sign]) return true;
+    o.say('At most ' + MAX[sign] + (sign === '@' ? ' things' : ' tools') + ' go with one message.');
+    return false;
+  }
+  function toggle(sign, it) {
+    if (has(sign, it)) picked[sign] = picked[sign].filter(function (p) { return p.id !== it.id || p.kind !== it.kind; });
+    else if (room(sign)) picked[sign].push(it);
+    chips();
+  }
   function pick(i) {
     var it = items[i], t = token() || open;
     if (!it || !t) return;
@@ -371,7 +382,7 @@ var ncContext = (function () {
       o.input.dispatchEvent(new Event('input'));
       return;
     }
-    if (picked[t.sign].length >= MAX[t.sign]) { o.say('At most ' + MAX[t.sign] + (t.sign === '@' ? ' things' : ' tools') + ' go with one message.'); return; }
+    if (!room(t.sign)) return;
     picked[t.sign].push(it);
     var v = o.input.value;
     o.input.value = v.slice(0, t.from) + v.slice(t.to);
@@ -393,6 +404,7 @@ var ncContext = (function () {
       });
     });
     tray.hidden = !tray.firstChild;
+    if (window.ncCollab) ncCollab.draw();
   }
   function keys(e) {
     if (!open || e.isComposing) return;
@@ -441,7 +453,7 @@ var ncContext = (function () {
     if (e.tools && e.tools.length) parts.push('Tools: ' + e.tools.map(function (t) { return t.label; }).join(', '));
     return parts.join(' · ');
   }
-  return { install: install, press: press, take: take, line: line, pending: function () { return { context: picked['@'].length, tools: picked['+'].length }; } };
+  return { install: install, press: press, take: take, line: line, toggle: toggle, has: has, pending: function () { return { context: picked['@'].length, tools: picked['+'].length }; } };
 })();
 `;
 

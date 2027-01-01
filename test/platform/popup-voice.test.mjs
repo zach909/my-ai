@@ -154,6 +154,8 @@ test('over the server: taught by voice, a wake phrase puts only the line up; off
   const v = (body) => api(srv.url, '/api/voice-skill', body ? { method: 'POST', body } : {});
   await api(srv.url, '/api/popup/database', { method: 'POST', body: { asks: ['wifi password'], answer: 'blue-otter-42' } });
   assert.equal((await v()).json.on, false); assert.equal((await v()).json.listening, false, 'off to begin with');
+  assert.deepEqual((await v({ start: true })).json, { started: false }, 'nothing taught yet: nothing to listen for');
+  assert.equal((await v()).json.on, false);
   const teach = async (phrase, does, seed) => { const t = v({ teach: phrase, does }); await sleep(500); play(phrase, seed); return t; };
   for (let i = 0; i < 3; i++) { const r = await teach('hey assistant', 'wake', i); assert.equal(r.status, 200, r.text); }
   for (let i = 0; i < 3; i++) assert.equal((await teach('open settings', 'page:/settings', 40 + i)).status, 200);
@@ -174,15 +176,16 @@ test('over the server: taught by voice, a wake phrase puts only the line up; off
     const pg = await browser.newPage();
     try {
       await pg.emulate({ width: 360, height: 300, mobile: false, scale: 2 }); await pg.goto(`${srv.url}/pill`);
-      await pg.waitFor('/Heard "hey assistant"/.test(document.getElementById("hint").textContent)');
+      await pg.waitFor('document.getElementById("ask")'); await sleep(900);
       if (process.env.SHOTS) await pg.screenshot(path.join(process.env.SHOTS, 'woken.png'));
       const box = 'document.getElementById("ask").value';
       play('wifi password', 901); await pg.waitFor(`${box} === 'wifi password'`);
       if (process.env.SHOTS) { await sleep(400); await pg.screenshot(path.join(process.env.SHOTS, 'typed-by-voice.png')); }
       await sleep(900); play('wifi password', 902); await pg.waitFor(`${box} === 'wifi password wifi password'`);
       await sleep(900); play('banana', 903); await pg.waitFor(`${box} === 'wifi password'`);
-      await sleep(900); play('nothing', 904); await pg.waitFor('/From your database/.test(document.getElementById("hint").textContent)', 20_000);
+      await sleep(900); play('nothing', 904); await pg.waitFor('document.getElementById("say").textContent', 20_000);
       assert.equal(await pg.eval('document.getElementById("say").textContent'), 'blue-otter-42', 'asked by voice, answered');
+      assert.equal(await pg.eval('document.querySelector("#log .me").textContent'), 'wifi password');
       await sleep(900); play('open settings', 888);
       await pg.waitFor('document.getElementById("stage").classList.contains("bye")', 10_000);
       assert.deepEqual(pg.errors, []);
@@ -193,12 +196,36 @@ test('over the server: taught by voice, a wake phrase puts only the line up; off
     const pg = await browser.newPage();
     try {
       await pg.goto(`${srv.url}/pill?voice=1`);
-      await pg.eval(`window.sent = []; const f0 = window.fetch; window.fetch = (u, o) => { if (o && o.body) sent.push([String(u), JSON.parse(o.body)]); return f0(u, o); }; true`);
+      await pg.eval(`window.sent = []; window.told = []; window.ncWindow = (w) => { told.push(w); }; const f0 = window.fetch; window.fetch = (u, o) => { if (o && o.body) sent.push([String(u), JSON.parse(o.body)]); return f0(u, o); }; true`);
       await sleep(900); play('wifi password', 911); await pg.waitFor('document.getElementById("ask").value === "wifi password"');
       await sleep(900); play('nothing', 912); await pg.waitFor('sent.some((s) => s[0] === "/api/voices/say")', 20_000);
       const sent = await pg.eval('sent');
       assert.equal(sent.find((s) => s[0] === '/api/chat')[1].voice, true);
       assert.deepEqual(sent.find((s) => s[0] === '/api/voices/say')[1], { text: 'blue-otter-42' });
+      // The rim: orange while the person talked, then green for the answer; and still no box on the screen.
+      await pg.waitFor('told.some((t) => /^rim.ai=[0-9]{5,}$/.test(t))', 20_000);
+      const told = await pg.eval('told'), who = (n) => told.findIndex((t) => t.startsWith(`rim?${n}=`) && /[1-9]/.test(t));
+      assert.ok(who('me') >= 0 && who('me') < who('ai'), JSON.stringify(told));
+      assert.equal(told.some((t) => t.startsWith('shape')), false);
+      assert.equal(await pg.eval('document.getElementById("stage").classList.contains("away")'), true, 'nothing typed, nothing shown');
+    } finally { await pg.close(); }
+  }
+  // Started by hand, with no wake phrase: from the chat page or the menu bar icon it brings the rim up, in the popup it takes over there.
+  await v({ on: false });
+  const before = opened();
+  assert.deepEqual((await v({ start: true })).json, { started: true }); assert.equal((await v()).json.listening, true);
+  assert.ok(await until(() => opened() === before + 1));
+  await v({ on: false });
+  if (!skip) {
+    const pg = await browser.newPage();
+    try {
+      await pg.goto(`${srv.url}/pill?box=1`); await sleep(300);
+      await pg.click('#more'); await pg.eval(`[...document.querySelectorAll('#list button')].find((b) => /^Start voice/.test(b.textContent)).click(); true`);
+      await pg.waitFor('document.getElementById("stage").classList.contains("away")');
+      assert.equal(opened(), before + 1, 'no second popup');
+      await sleep(900); play('wifi password', 921); await pg.waitFor('document.getElementById("ask").value === "wifi password"');
+      assert.equal(await pg.eval('document.getElementById("stage").classList.contains("away")'), true);
+      assert.deepEqual(pg.errors, []);
     } finally { await pg.close(); }
   }
   assert.equal((await v()).json.look, true, 'it looks around unless told not to');
@@ -208,16 +235,22 @@ test('over the server: taught by voice, a wake phrase puts only the line up; off
   assert.equal((await v({ teach: 'x', does: 'rm -rf /' })).status, 400);
 });
 
-test('in the popup: the list fits, arrows pick, Escape goes back, an entry is shown', { skip, timeout: 60_000 }, async () => {
+test('in the popup: nothing until a key is pressed, then only the box; the + lists actions, arrows pick, Escape goes back', { skip, timeout: 60_000 }, async () => {
   for (const e of (await api(srv.url, '/api/popup/database')).json.entries) await api(srv.url, `/api/popup/database?id=${e.id}`, { method: 'DELETE' });
   await api(srv.url, '/api/popup/database', { method: 'POST', body: { asks: ['wifi password'], answer: '<b>blue-otter-42</b>' } });
   const pg = await browser.newPage();
   const key = (k) => pg.eval(`document.getElementById('ask').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true })); true`);
   try {
     await pg.emulate({ width: 360, height: 300, mobile: false, scale: 2 }); await pg.goto(`${srv.url}/pill`);
+    const see = '[...document.querySelectorAll("#stage > *")].filter((e) => e.offsetHeight && !document.getElementById("stage").classList.contains("away")).map((e) => e.id)';
+    await pg.eval('document.hasFocus = () => true; true');
+    assert.deepEqual(await pg.eval(see), []);
+    await sleep(800); await key('Shift'); assert.deepEqual(await pg.eval(see), [], 'a key that writes nothing');
+    await key('h'); assert.deepEqual(await pg.eval(see), ['row'], 'the box and nothing around it');
     if (process.env.SHOTS) { await sleep(700); await pg.screenshot(path.join(process.env.SHOTS, 'popup-idle.png')); }
     const typed = (t) => pg.eval(`(() => { const a = document.getElementById('ask'); a.value = ${JSON.stringify(t)}; a.dispatchEvent(new Event('input')); return true; })()`);
-    await typed('wif'); await pg.waitFor('document.querySelectorAll("#list button").length > 1');
+    await typed('wif'); await sleep(300); assert.deepEqual(await pg.eval(see), ['row'], 'typing opens no list');
+    await pg.click('#more'); await pg.waitFor('document.querySelectorAll("#list button").length > 1');
     if (process.env.SHOTS) await pg.screenshot(path.join(process.env.SHOTS, 'popup-list.png'));
     assert.equal(await pg.eval(`(() => { const r = document.getElementById('list').getBoundingClientRect(), a = document.getElementById('ask').getBoundingClientRect(); return r.bottom <= 300 && a.top >= 0 && r.left >= 0 && r.right <= 360; })()`), true, 'inside the window');
     assert.equal(await pg.eval('document.querySelector("#list [aria-selected=true]")'), null, 'nothing picked until asked');
@@ -229,7 +262,7 @@ test('in the popup: the list fits, arrows pick, Escape goes back, an entry is sh
     assert.equal(await pg.eval('document.getElementById("stage").classList.contains("bye")'), false);
     // Enter with nothing picked asks; the database answers without the AI.
     await pg.eval(`document.getElementById('ask').value = 'What is the wifi password?'; true`); await key('Enter');
-    await pg.waitFor('/From your database/.test(document.getElementById("hint").textContent)', 20_000);
+    await pg.waitFor('document.getElementById("say").textContent', 20_000);
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });
@@ -307,7 +340,7 @@ process.stdin.on('end', () => process.exit(0));`);
   try {
     assert.ok(await until(() => lines().includes(`main GO ${Buffer.from('/settings').toString('base64')}`), 60_000), lines());
     play('hey assistant', 777);
-    assert.ok(await until(() => /popup .*--page \/pill\?voice=1 --hidden --screen-line[^]*popup READY/.test(lines()), 15_000), lines());
+    assert.ok(await until(() => /popup .*--page \/pill\?voice=1 .*--screen-line --bare[^]*popup READY/.test(lines()), 15_000), lines());
     await sleep(3500); play('hey assistant', 778); await sleep(2500);
     assert.equal(lines().match(/^popup .*--page/gm).length, 1, 'an open popup is left alone');
   } finally { app.kill('SIGTERM'); await sleep(500); bus.kill(); removeDir(dir); }

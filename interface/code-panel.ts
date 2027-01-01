@@ -28,19 +28,20 @@ export const CODE_PANEL_CSS = `
     backdrop-filter: blur(26px) saturate(1.5); box-shadow: -8px 0 24px rgba(0,0,0,0.35), 1px 0 0 rgba(255,255,255,0.08) inset;
   }
   #nc-code[hidden] { display: none; }
+  /* The collaborate panel (collab-panel.ts) docks in the same place, so the chat makes room for either in one way. */
   @media (min-width: 1000px) {
-    body.nc-code-open:not(.ncc-open) { padding-right: 440px; }
-    body.nc-code-open:not(.ncc-open) #nc-code { box-shadow: none; }
+    body:is(.nc-code-open, .nc-collab-open):not(.ncc-open) { padding-right: 440px; }
+    body:is(.nc-code-open, .nc-collab-open):not(.ncc-open) :is(#nc-code, #nc-collab) { box-shadow: none; }
   }
   @media (min-width: 1280px) {
-    body.nc-code-open.ncc-open { padding-right: 440px; }
-    body.nc-code-open.ncc-open #nc-code { box-shadow: none; }
+    body:is(.nc-code-open, .nc-collab-open).ncc-open { padding-right: 440px; }
+    body:is(.nc-code-open, .nc-collab-open).ncc-open :is(#nc-code, #nc-collab) { box-shadow: none; }
   }
   /* Less room for the chat: its header goes onto a second row instead of running under the panels. */
   /* The messages keep to the width that is left, however long a command's line is. */
-  body.nc-code-open #chat-container { align-self: stretch; min-width: 0; max-width: 100%; }
-  body.nc-code-open #header { flex-wrap: wrap; gap: 8px; }
-  body.nc-code-open #header > div { flex-wrap: wrap; gap: 8px !important; }
+  body:is(.nc-code-open, .nc-collab-open) #chat-container { align-self: stretch; min-width: 0; max-width: 100%; }
+  body:is(.nc-code-open, .nc-collab-open) #header { flex-wrap: wrap; gap: 8px; }
+  body:is(.nc-code-open, .nc-collab-open) #header > div { flex-wrap: wrap; gap: 8px !important; }
   @media (max-width: 999px) {
     #nc-code { z-index: 31; }
     #header { flex-wrap: wrap; gap: 8px; }
@@ -239,8 +240,8 @@ var ncCodePanel = (function () {
       .catch(function () { if (isOpen()) empty(); /* the next look tries again */ })
       .then(function () { clearTimeout(cut); asking = false; if (again) { again = false; look(); } });
   }
-  // By itself it opens only beside the chat, never over it, and never after it was closed by hand.
-  function mayOpen() { return said() !== 'closed' && window.innerWidth >= 1000 && !(document.body.classList.contains('ncc-open') && window.innerWidth < 1280); }
+  // By itself it opens only beside the chat, never over it, in the place of the collaborate panel, or after it was closed by hand.
+  function mayOpen() { return said() !== 'closed' && !document.body.classList.contains('nc-collab-open') && window.innerWidth >= 1000 && !(document.body.classList.contains('ncc-open') && window.innerWidth < 1280); }
 
   function roll() {
     if (!turn || cursor || !isOpen()) return;
@@ -255,6 +256,7 @@ var ncCodePanel = (function () {
   }
   function unroll() { clearInterval(ending); ending = 0; if (cursor) { cursor.stop(); cursor = null; } }
   function show() {
+    if (window.ncCollab) ncCollab.close();
     panel.hidden = false;
     document.body.classList.add('nc-code-open');
     toggle.setAttribute('aria-expanded', 'true');
@@ -264,9 +266,10 @@ var ncCodePanel = (function () {
     toEnd();
   }
   function open() { say('open'); if (!isOpen()) show(); look(); }
-  function close() {
+  // quiet: another panel takes the place, which is not the same as being closed by hand.
+  function close(quiet) {
     var had = panel.contains(document.activeElement);
-    say('closed');
+    if (quiet !== true) say('closed');
     unroll();
     panel.hidden = true;
     document.body.classList.remove('nc-code-open');
