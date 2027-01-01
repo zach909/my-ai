@@ -11,8 +11,18 @@
  * so the notes are never resent: Kimi carries them the way it carries what
  * it already knows. The snapshot reloads bit-identical across restarts.
  *
- * Off unless NEUROCLAW_KIMI_SNAPSHOT=on, because it changes what Kimi says
- * and has not been measured against a blank start yet.
+ * On by default (Zach, 2027-01-01: "Make on"); NEUROCLAW_KIMI_SNAPSHOT=off
+ * starts every chat from blank. Only what a person typed in their own chat
+ * is noted (brain-worker.ts rememberAfterChat): the app's own questions to
+ * Kimi (Ideas, the hive's tools, naming a chat) and incognito chats are not.
+ *
+ * Real Moonlight 16B, 4 cloud cores, 8 messages (2027-01-01): in a new chat it
+ * knew who was visiting and what the sister cannot eat (off: did not know, and
+ * made up a gluten intolerance); two plain questions stayed right. The price:
+ * the snapshot is made again after every reply, which took 6 to 47 seconds,
+ * and the next message reads the instructions and the chat again ("hi": 40
+ * seconds, 7 with it off). Kimi's guess of the next message (bun-loop.ts) is
+ * not made either, because the conversation is no longer held.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -23,7 +33,7 @@ import { MemoryZipKimi } from "./zip-translator.js";
 export const MEMORY_PIECES = 256;
 const NOTE_CHARS = 160;
 
-export function kimiMemoryOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_KIMI_SNAPSHOT ?? ""); }
+export function kimiMemoryOn(): boolean { return !/^(0|off|false|no)$/i.test((process.env.NEUROCLAW_KIMI_SNAPSHOT ?? "").trim()); }
 export function memoryFolder(modelDir: string): string { return path.join(modelDir, "memory"); }
 function maxPieces(): number { return Math.max(16, Number(process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES) || MEMORY_PIECES); }
 
