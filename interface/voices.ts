@@ -68,19 +68,31 @@ export function sayWav(text: string, opts: { dials?: VoiceDials; sampleRate?: nu
 
 /**
  * The page side: ncSpeak.say(text, extra) plays a text (extra: { voice }, { dials } or { where } for the read-aloud
- * switches), a new one stops the last; stop(); on() is true while it speaks. Spliced into page templates, so it holds no
+ * switches), a new one stops the last; stop(); on() is true while it speaks. say() gives null when reading aloud is off.
+ * ncSpeak.loud, when set, is told how loud what plays is, a digit per 100 ms, and '' when it stops. Spliced into page templates, so it holds no
  * backticks, no backslashes and no dollar-brace.
  */
 export const SPEAK_CLIENT_JS = `
 var ncSpeak = (function () {
-  var audio = null, url = '', turn = 0, waiting = false, halt = null;
+  var audio = null, url = '', turn = 0, waiting = false, halt = null, heard = false;
+  function loud(digits) { heard = !!digits; if (api.loud) api.loud(digits); }
+  /* A WAV (16 bits, one channel, 44 bytes of header) as one digit per 100 ms. */
+  function loudness(bytes) {
+    var v = new DataView(bytes), step = Math.round(v.getUint32(24, true) / 10), n = Math.floor((bytes.byteLength - 44) / 2), out = [], top = 1;
+    for (var i = 0; i < n; i += step) {
+      var sum = 0, end = Math.min(n, i + step);
+      for (var k = i; k < end; k += 4) { var s = v.getInt16(44 + k * 2, true); sum += s * s; }
+      out.push(Math.sqrt(sum / ((end - i) / 4))); top = Math.max(top, out[out.length - 1]);
+    }
+    return out.map(function (x) { return Math.min(9, Math.round(9 * Math.sqrt(x / top))); }).join('');
+  }
   /* Over the chat, a button to stop it. */
   function button(on) {
     if (!on) { if (halt) halt.remove(); halt = null; return; }
     halt = document.createElement('button'); halt.type = 'button'; halt.className = 'nc-btn'; halt.id = 'nc-speak-stop'; halt.textContent = 'Stop reading'; halt.onclick = stop;
     halt.style.cssText = 'position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:50'; document.body.appendChild(halt);
   }
-  function stop() { turn++; button(false); waiting = false; if (audio) { audio.pause(); audio = null; } if (url) { URL.revokeObjectURL(url); url = ''; } }
+  function stop() { turn++; if (heard) loud(''); button(false); waiting = false; if (audio) { audio.pause(); audio = null; } if (url) { URL.revokeObjectURL(url); url = ''; } }
   function say(text, extra) {
     stop(); var mine = turn, body = { text: String(text || '') }; for (var k in extra || {}) body[k] = extra[k];
     waiting = true;
@@ -90,7 +102,7 @@ var ncSpeak = (function () {
       return r.blob();
     }).then(function (b) {
       if (mine !== turn) return false;
-      waiting = false; if (!b) return false;
+      waiting = false; if (!b) return null;
       url = URL.createObjectURL(b); audio = new Audio(url); if (body.where === 'chat') button(true);
       return new Promise(function (done, fail) {
         /* With no way to play sound (no device, no player) some windows neither start nor say so. */
@@ -99,6 +111,7 @@ var ncSpeak = (function () {
           if (audio.currentTime > at) { at = audio.currentTime; return; }
           clearInterval(stuck); stop(); fail(new Error('This window could not play the sound.'));
         }, 5000);
+        audio.onplaying = function () { audio && (audio.onplaying = null); if (api.loud) b.arrayBuffer().then(function (bytes) { if (mine === turn) loud(loudness(bytes)); }).catch(function () { /* it plays all the same */ }); };
         audio.onended = function () { if (mine === turn) stop(); done(true); };
         audio.onpause = function () { if (mine !== turn) done(false); };
         audio.onerror = function () { if (mine === turn) { stop(); fail(new Error('This window could not play the sound.')); } };
@@ -106,5 +119,6 @@ var ncSpeak = (function () {
       });
     }).catch(function (e) { if (mine === turn) waiting = false; throw e; });
   }
-  return { say: say, stop: stop, on: function () { return waiting || !!audio; } };
+  var api = { say: say, stop: stop, on: function () { return waiting || !!audio; }, loud: null };
+  return api;
 })();`;

@@ -145,7 +145,7 @@ test('on the page: click a voice, hear it, make one and keep it; the popup speak
   await api(srv.url, '/api/voices', { method: 'POST', body: { popup: true } });
   await page.goto(`${srv.url}/pill`);
   await page.eval(spy);
-  await page.eval("var a = document.getElementById('ask'); a.value = 'say good morning'; a.dispatchEvent(new Event('input'))");
+  await page.eval("var a = document.getElementById('ask'); a.value = 'say good morning'; a.dispatchEvent(new Event('input')); document.getElementById('more').click()");
   assert.ok(await until(() => page.eval("!!document.querySelector('#list button')")));
   await page.eval("document.querySelector('#list button').click()");
   assert.ok(await until(() => page.eval("window.played === 1 && document.getElementById('say').textContent === 'good morning'")));
