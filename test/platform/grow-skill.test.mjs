@@ -32,11 +32,20 @@ const next = '01234501234501234501';
 const spec = { name: 'next', train: [next, next, next], heldOut: ['1234501'], general: ['00', '00'] };
 const dir = () => mkdtempSync(path.join(tmpdir(), 'grow-'));
 
-test('off unless the switch is on', () => {
-  assert.equal(G.growSkillsOn({}), false);
-  assert.equal(G.growSkillsOn({ NEUROCLAW_GROW_SKILLS: 'on' }), true);
+test('on unless the switch is off', () => {
+  assert.equal(G.growSkillsOn({}), true);
+  for (const v of ['on', '1']) assert.equal(G.growSkillsOn({ NEUROCLAW_GROW_SKILLS: v }), true);
+  for (const v of ['off', '0', 'false', 'no', 'OFF']) assert.equal(G.growSkillsOn({ NEUROCLAW_GROW_SKILLS: v }), false);
   const d = dir();
-  const r = makeNetSkill(standIn(), d, spec, { rounds: 2, lr: 1e-2 });
+  const before = process.env.NEUROCLAW_GROW_SKILLS;
+  let grown, r;
+  try {
+    delete process.env.NEUROCLAW_GROW_SKILLS;
+    grown = makeNetSkill(standIn(), d, { ...spec, name: 'grown' }, { rounds: 2, lr: 1e-2 });
+    process.env.NEUROCLAW_GROW_SKILLS = 'off';
+    r = makeNetSkill(standIn(), d, spec, { rounds: 2, lr: 1e-2 });
+  } finally { if (before === undefined) delete process.env.NEUROCLAW_GROW_SKILLS; else process.env.NEUROCLAW_GROW_SKILLS = before; }
+  assert.equal(grown.growth[0].neurons, G.GROW_FROM, 'nothing set: it grows from a few neurons');
   assert.equal(r.trained.info.hidden, 64, 'the fixed size, as before');
   assert.equal(r.growth, undefined);
   rmSync(d, { recursive: true, force: true });
@@ -84,14 +93,14 @@ test('a growing skill learns, is pruned without losing, is saved, and the next l
 });
 
 test('a second skill of the same name does not lean on the first, and replaces it only when it is better', () => {
-  const d = dir(), m = standIn();
-  const first = makeNetSkill(m, d, spec, { lr: 1e-3, rounds: 4 });
+  const d = dir(), m = standIn(), fixed = { ...spec, grow: false };
+  const first = makeNetSkill(m, d, fixed, { lr: 1e-3, rounds: 4 });
   assert.ok(first.kept);
-  const worse = makeNetSkill(m, d, spec, { lr: 1e-5, rounds: 1, passes: 1 });
+  const worse = makeNetSkill(m, d, fixed, { lr: 1e-5, rounds: 1, passes: 1 });
   assert.equal(worse.kept, false);
   assert.deepEqual(m.netSkills, [first.skill], 'the better one stays');
   assert.ok(Math.abs(listNetSkills(d)[0].info.skillLoss - first.finalLoss) < 1e-6);
-  const better = makeNetSkill(m, d, { ...spec, train: [...spec.train, ...spec.train] }, { lr: 1e-3, rounds: 20 });
+  const better = makeNetSkill(m, d, { ...fixed, train: [...spec.train, ...spec.train] }, { lr: 1e-3, rounds: 20 });
   assert.ok(better.kept && better.finalLoss < first.finalLoss);
   assert.equal(better.baseLoss, first.baseLoss, 'measured against the model without the first one');
   assert.deepEqual(m.netSkills, [better.skill]);
@@ -110,14 +119,14 @@ test('a growing skill keeps its notes beside it and goes over them again when it
   const o = { lr: 1e-2, rounds: 6, minGain: -10 };
   const before = process.env.NEUROCLAW_GROW_SKILLS;
   try {
-    process.env.NEUROCLAW_GROW_SKILLS = 'on';
+    delete process.env.NEUROCLAW_GROW_SKILLS; // growing is the default
     assert.ok(makeSkillFromNotes(m, d, { name: 'pets', notes: ['the dog is Pickle'] }, o).kept);
     assert.deepEqual(skillNotes(d, 'pets'), ['the dog is Pickle']);
     setNetSkillEnabled(d, 'pets', false); setNetSkillEnabled(d, 'pets', true);
     const more = makeSkillFromNotes(m, d, { name: 'pets', notes: ['the cat is Olive', 'the dog is Pickle'] }, o);
     assert.deepEqual([...new Set(more.questions.map((q) => q.note))], ['the dog is Pickle', 'the cat is Olive']);
     assert.equal(more.growth[0].why, 'extended');
-    delete process.env.NEUROCLAW_GROW_SKILLS;
+    process.env.NEUROCLAW_GROW_SKILLS = 'off';
     const plain = makeSkillFromNotes(m, d, { name: 'other', notes: ['the dog is Pickle'] }, o);
     assert.equal(plain.trained.info.hidden, 64);
     assert.deepEqual(skillNotes(d, 'other'), [], 'off: nothing is written that was not before');

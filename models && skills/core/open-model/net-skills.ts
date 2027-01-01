@@ -392,7 +392,7 @@ function shuffle<T>(a: T[], seed: number): T[] {
  *
  * A skill of the same name is taken off while the new one learns (the new one
  * takes its place on disk, so it may not lean on it) and stays unless the new
- * one beats it too. With `grow` (NEUROCLAW_GROW_SKILLS=on) the skill starts
+ * one beats it too. With `grow` (on unless NEUROCLAW_GROW_SKILLS=off) the skill starts
  * from a few neurons, or from the installed skill of that name, and grows only
  * where it stops getting better: see grow-skill.ts.
  */
