@@ -36,7 +36,7 @@ answer it was shown last.
 
 If no mind answers, or the open model is not loaded, the message is answered the ordinary way.
 
-With the agent tool harness (`NEUROCLAW_AGENT_TOOLS=1`) the minds can look things up, but not change files or run commands.
+With the agent tool harness (`NEUROCLAW_AGENT_TOOLS`, on by default) the minds can look things up, but not change files or run commands.
 
 ## Cost
 

@@ -11,7 +11,7 @@ import { ensureBuilt, dist } from './helpers.mjs';
 
 ensureBuilt();
 process.env.CORONA_DATA_DIR = mkdtempSync(join(tmpdir(), 'mesh-code-'));
-for (const k of ['NEUROCLAW_ZIP_LOOP', 'NEUROCLAW_RUNTIME', 'NEUROCLAW_COMMAND_IO', 'NEUROCLAW_ONLY_BUN_LOOP', 'NEUROCLAW_KIMI_THINK', 'NEUROCLAW_KIMI_BYTES']) delete process.env[k];
+for (const k of ['NEUROCLAW_ZIP_LOOP', 'NEUROCLAW_RUNTIME', 'NEUROCLAW_COMMAND_IO', 'NEUROCLAW_ONLY_BUN_LOOP', 'NEUROCLAW_KIMI_BYTES']) delete process.env[k];
 const { meshCode, meshCodeOn, resultCode, wordsOf, callsAsTree, runMeshCode, speakParts, treeCode, codeTree, bytesCode, doorCommand, BytesReader, readBytesCode, reactionTo } = await import(dist('models && skills/core/mesh-code.js'));
 const { onlyBunLoop, zipLoopOn } = await import(dist('models && skills/core/runtime.js'));
 const { CommandGate, readProgram, commandIoOn, commandTurns, kimiBytesOn, SAY } = await import(dist('models && skills/core/open-model/command-io.js'));
@@ -108,7 +108,7 @@ test('the brain hears command code and an untaught mesh is silent, never noise',
 
 test('switches: nothing goes around the Bun loop, unless NEUROCLAW_ONLY_BUN_LOOP=off opens the old ways', () => {
   assert.equal(meshCodeOn({}), true);
-  for (const env of [{ NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_COMMAND_IO: 'off' }, { NEUROCLAW_KIMI_THINK: 'on' }]) {
+  for (const env of [{ NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_COMMAND_IO: 'off' }]) {
     assert.equal(zipLoopOn(env), false);
     assert.equal(meshCodeOn(env), true);
     assert.equal(commandIoOn(env), true);
@@ -117,7 +117,7 @@ test('switches: nothing goes around the Bun loop, unless NEUROCLAW_ONLY_BUN_LOOP
   assert.equal(meshCodeOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: 'on' }), false);
   assert.equal(meshCodeOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_COMMAND_IO: 'off' }), false);
   assert.equal(onlyBunLoop({}), false);
-  const only = { NEUROCLAW_ONLY_BUN_LOOP: 'on', NEUROCLAW_ZIP_LOOP: 'on', NEUROCLAW_COMMAND_IO: 'off', NEUROCLAW_KIMI_THINK: 'on' };
+  const only = { NEUROCLAW_ONLY_BUN_LOOP: 'on', NEUROCLAW_ZIP_LOOP: 'on', NEUROCLAW_COMMAND_IO: 'off' };
   assert.equal(zipLoopOn(only), false);
   assert.equal(meshCodeOn(only), true);
   assert.equal(commandIoOn(only), true);

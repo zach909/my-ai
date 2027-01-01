@@ -1,7 +1,7 @@
 /**
  * Kimi without its word table (core/open-model/byte-nets.ts): the hand-written gradients of the send neuron, ear and
  * mouth agree with small changes to each weight; the teacher turns piece chances into byte chances; the mouth can
- * learn to write what a teacher says; and ByteKimi passes only bytes and vectors. Off by default.
+ * learn to write what a teacher says; and ByteKimi passes only bytes and vectors. On by default.
  *
  * Needs the built dist/ (node scripts/build-backend.mjs).
  */
@@ -28,9 +28,10 @@ function gradientGap(net, loss) {
   return worst;
 }
 
-test('flag is off by default', () => {
-  assert.equal(B.byteNetsOn({}), false);
+test('on by default, and the setting switches it off', () => {
+  assert.equal(B.byteNetsOn({}), true);
   assert.equal(B.byteNetsOn({ NEUROCLAW_KIMI_BYTE_NETS: 'on' }), true);
+  for (const v of ['off', '0', 'false', 'no']) assert.equal(B.byteNetsOn({ NEUROCLAW_KIMI_BYTE_NETS: v }), false, v);
 });
 
 test('gradients of the mouth, ear and send neuron are right', () => {

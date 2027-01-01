@@ -81,8 +81,8 @@ describe('Architecture experiments', () => {
     expect(reach(mesh, 15, ids.get(3)!)).toBeGreaterThan(1e-9);
   });
 
-  it('E01d hubs are off unless asked for', () => {
-    expect(meshWiringFromEnv({})).toBe('all');
+  it('E01d the brain uses hubs unless they are switched off', () => {
+    expect(meshWiringFromEnv({})).toBe('hubs');
     expect(meshWiringFromEnv({ NEUROCLAW_MESH_HUBS: 'off' })).toBe('all');
     expect(meshWiringFromEnv({ NEUROCLAW_MESH_HUBS: 'on' })).toBe('hubs');
     expect(new NeuronMesh({ nodeCount: 5 }).getHubIds()).toEqual([]);

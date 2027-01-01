@@ -1,7 +1,7 @@
 /**
  * One chat split between several agents, joined to the open model and the tools (core/split-chat.ts does the splitting).
  *
- * With the agent tool harness off, each agent is one reply from the open model. With it on (NEUROCLAW_AGENT_TOOLS=1) each
+ * With the agent tool harness off, each agent is one reply from the open model. With it on (NEUROCLAW_AGENT_TOOLS, on by default) each
  * agent runs the ordinary tool loop with the tools its role needs: a researcher, writer or checker can only look things
  * up; a coder or helper can also change files and run commands. Every call still goes through the workbench's own
  * permissions, approvals, hooks and checkpoints, exactly as a tool call in an ordinary reply. Agents cannot start more

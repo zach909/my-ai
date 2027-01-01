@@ -177,7 +177,7 @@ export class NeuroclawRunner extends EventEmitter {
       lastRoute: () => this.lastRoute,
     });
     llm.useLoopHub?.(this.hub, off);
-    // The agent tool harness for chat replies (NEUROCLAW_AGENT_TOOLS=1; interface/workbench/agent-executor.ts). Off, it answers null and nothing changes.
+    // The agent tool harness for chat replies (NEUROCLAW_AGENT_TOOLS, on by default; interface/workbench/agent-executor.ts). Off, it answers null and nothing changes.
     // A saved password never goes into the Zip Loop with a tool call (core/tool-zip.ts), nor into the Bun command log.
     setToolZipRedactor((t) => redactSecrets(t));
     setBunCommandRedactor((t) => redactSecrets(t));
