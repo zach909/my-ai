@@ -8,8 +8,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CR = await import(pathToFileURL(resolve(ROOT, 'models && skills/core/connectivity-rounding.ts')).href);
 
-test('flag is off unless asked for', () => {
-  assert.equal(CR.connectivityRoundingFromEnv({}), null);
+test('on unless the flag switches it off', () => {
+  assert.equal(CR.connectivityRoundingFromEnv({}), 'connectivity');
+  assert.equal(CR.connectivityRoundingFromEnv({ NEUROCLAW_CONNECTIVITY_ROUNDING: 'nearest' }), null);
   assert.equal(CR.connectivityRoundingFromEnv({ NEUROCLAW_CONNECTIVITY_ROUNDING: 'off' }), null);
   assert.equal(CR.connectivityRoundingFromEnv({ NEUROCLAW_CONNECTIVITY_ROUNDING: 'on' }), 'connectivity');
   assert.equal(CR.connectivityRoundingFromEnv({ NEUROCLAW_CONNECTIVITY_ROUNDING: 'graded' }), 'connectivity-graded');

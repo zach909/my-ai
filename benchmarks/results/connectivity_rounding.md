@@ -18,7 +18,8 @@ The full 0.5 push (pure ceil/floor) was run once at 8..3 bits on the large model
 
 Full precision: large 2.060, small 2.432.
 
-Verdict: not a validated win, so it stays off (`NEUROCLAW_CONNECTIVITY_ROUNDING` unset).
+Verdict: not a validated win. It was off for that reason until 2027-01-01, when the owner chose to turn it on by default
+(`NEUROCLAW_CONNECTIVITY_ROUNDING=off` for plain rounding). No new measurement came with that change.
 - At 6 bits (the only width here that stays close to full precision) every variant is within about 0.01 of nearest,
   and so are the controls: noise.
 - The one large gain (large model, 4 bits, graded 0.25: 3.51 vs 3.78, better than all 8 shuffled seeds) does not
