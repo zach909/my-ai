@@ -207,7 +207,7 @@ parentPort!.on("message", (msg: { type: string; id?: number; [k: string]: unknow
       attachSkills();
       drawnOut = new DrawnOut();
       Object.assign(seen, { readMs: 0, writeMs: 0, rereads: 0, share: 0.3, covers: 0 });
-      // Kimi's built-in memory snapshot (kimi-memory.ts; only with NEUROCLAW_KIMI_SNAPSHOT=on).
+      // Kimi's built-in memory snapshot (kimi-memory.ts; NEUROCLAW_KIMI_SNAPSHOT=off for none).
       const remembered = (model as unknown) instanceof KimiLinearModel ? openKimiMemory(model as unknown as KimiLinearModel, modelDir) : 0;
       parentPort!.postMessage({
         type: "loaded",
@@ -398,7 +398,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
       const source = new TextDecoder().decode(bytes), program = readProgram(source), reply = edited(program.text);
       held = null; // nothing is held in pieces
       parentPort!.postMessage({ type: "done", id, result: { text: reply, source, calls: program.calls, cut: program.cut, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: read - t0, decodeMs: Date.now() - read, stoppedBy: "end" } });
-      if (remember) rememberAfterChat(turnsIn, reply);
+      if (remember) rememberAfterChat(options.asked, reply);
       return;
     }
     const result = model.generate(commandIds(withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn)), {
@@ -415,7 +415,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     held = remember && reply && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
     if (held) noticeCost(asItCame, short.covers, reply, result);
     parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply, source: result.text, calls: program.calls, cut: program.cut } });
-    if (remember) rememberAfterChat(turnsIn, reply);
+    if (remember) rememberAfterChat(options.asked, reply);
     return;
   }
   const heardTurns = withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn);
@@ -439,6 +439,8 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     const loop = ro.loop;
     const out = zk.reply(prompt, ro);
     const text = new TextDecoder().decode(out);
+    parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
+    if (remember) rememberAfterChat(options.asked, finish(text));
     parentPort!.postMessage({ type: "done", id, result: { text: finish(text), loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
     if (remember) rememberAfterChat(turnsIn, finish(text));
     return;
@@ -458,7 +460,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   held = remember && result.stoppedBy !== "stopped" ? { reply, pieces: model.heldPieces } : null;
   if (held) noticeCost(asItCame, short.covers, reply, result);
   parentPort!.postMessage({ type: "done", id, result: { ...result, text: reply } });
-  if (remember) rememberAfterChat(turnsIn, reply);
+  if (remember) rememberAfterChat(options.asked, reply);
 }
 
 /**
@@ -509,15 +511,18 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
     const program = code ? readProgram(r.text) : null;
     const text = program ? edited(program.text) : finish(r.text);
     parentPort!.postMessage({ type: "done", id: items[i].id, result: { ...r, text, ...(program ? { source: r.text, calls: program.calls, cut: program.cut } : {}), together: items.length } });
-    if (remember[i]) rememberAfterChat(items[i].turns, text);
+    if (remember[i]) rememberAfterChat(items[i].options?.asked, text);
   });
   parentPort!.postMessage({ type: "done", id: batchId, result: { together: items.length } });
 }
 
-/** After the reply is sent: Kimi folds this exchange into its memory snapshot (flag NEUROCLAW_KIMI_SNAPSHOT). */
-function rememberAfterChat(turns: ChatTurn[], reply: string): void {
+/**
+ * After the reply is sent: Kimi folds this exchange into its memory snapshot (NEUROCLAW_KIMI_SNAPSHOT=off for none).
+ * `asked` is what was said in a chat. The app's own questions to Kimi come without it and are not noted: Ideas and the
+ * hive's tools put the whole chat in theirs, an incognito one too.
+ */
+function rememberAfterChat(asked: unknown, reply: string): void {
   const kimi = model as unknown;
-  if (!(kimi instanceof KimiLinearModel)) return;
-  const said = [...turns].reverse().find((t) => t.role === "user")?.content ?? "";
-  try { rememberExchange(kimi, modelDir, said, reply); } catch { /* memory is a bonus; a failure never breaks chat */ }
+  if (!(kimi instanceof KimiLinearModel) || typeof asked !== "string") return;
+  try { rememberExchange(kimi, modelDir, asked, reply); } catch { /* memory is a bonus; a failure never breaks chat */ }
 }
