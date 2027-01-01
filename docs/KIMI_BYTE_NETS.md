@@ -2,8 +2,12 @@
 
 Owner's rule (2026-12-31): the AI talks only in Bun command loops, with no tokenizer and single bytes. Kimi was trained
 on word pieces, so with Kimi on the rule did not hold. This is a try at replacing Kimi's word table at both ends with
-networks of neurons, with Kimi's layers left as they are. It is behind `NEUROCLAW_KIMI_BYTE_NETS=on`, **off by default,
-and it stays off: it does not come close to the word table yet.**
+networks of neurons, with Kimi's layers left as they are. It is **on by default since 2027-01-01, by the owner's choice,
+although it does not come close to the word table yet: with it, Kimi's chat replies are garbled or empty.**
+`NEUROCLAW_KIMI_BYTE_NETS=off`, or the "Byte ear and mouth" switch on `/net-skills`, goes back to the word table.
+
+It works only where the taught nets are: `send.txt`, `ear.txt` and `mouth.txt` in `<model>/byte-nets/`. They are not in
+this repository or in its releases. Without all three files Kimi uses its word table as before.
 
 ## How it works
 
@@ -60,6 +64,16 @@ stopped when it stopped getting better on unseen states.
 "What is the capital of France?" through bytes only: "AAthis". More lessons help the mouth, slowly (five times the
 lessons took a fifth off its error), and the ear (2.15 on its own) is now what holds bytes-only back most.
 
+### In the app (2027-01-01, the nets of the second round)
+
+In the running app the chat shows no answer, not even a garbled one. The reply has to be command code
+(``say(`Paris`)``), and the mouth ended its turn without writing a byte:
+
+| Asked in the app | Nets on | Nets off |
+| --- | --- | --- |
+| What is the capital of France? | "one brain has nothing trained to say here yet." after 56 s | "Paris" after 42 s |
+| The same, hi, and How many legs does a spider have?, in an incognito chat | "(no reply)" to all three, 18 to 33 s each | "The capital of France is Paris." (only this one asked) |
+
 ## What it would take
 
 - **The mouth is short of lessons**, not of design: 0.88 on taught states, 1.78 on new ones. Kimi reads about 5,000
@@ -70,4 +84,5 @@ lessons took a fifth off its error), and the ear (2.15 on its own) is now what h
   Kimi's layers), which this framework has no code for, and which would be about one piece a second on a CPU.
 - Retraining Kimi's own layers on bytes would remove the problem at the root, but needs GPUs for weeks.
 
-Until then the rule "no tokenizer" holds with the own network (the default) and not with Kimi on.
+With the nets on, the rule "no tokenizer" holds for Kimi's chat replies too, at the price of their sense. Where the nets
+are missing or switched off, Kimi still uses its word table.

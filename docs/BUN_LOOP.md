@@ -17,7 +17,7 @@ The owner's design (project brief, 2026-12-30):
 | a neuron for each command, one at a time | on for jobs in a text file, on NeuroClaw's own network. The same on Kimi and in the mesh is off by default: `NEUROCLAW_COMMAND_LOOPS=on` (`COMMAND_LOOPS.md`) |
 | a neuron for each thing to write, not only a 0 and a 1 | off by default: `NEUROCLAW_WRITING_NEURONS=on` ("A neuron for everything there is to write" below). Not taught yet |
 | everything goes through it | true for NeuroClaw's own network, except the vector of numbers it gets next to a message. Kimi, when chosen, still has a few ways around it: "What is still outside" below |
-| no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, still uses its own word table: single bytes made its answers much worse. **So with Kimi switched on, this rule is not met yet** |
+| no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, reads and writes single bytes in chat replies where its byte ear and mouth are taught on that computer (on by default, `KIMI_BYTE_NETS.md`), and its replies are then garbled. **Without those nets Kimi still uses its word table, and this rule is not met** |
 | Kimi runs in the network, not beside it | when chosen, it is a part of the mesh with neurons of its own ("Kimi is a part of the network" below). The mesh does not learn yet when to call it |
 
 Two more goals (owner, 2026-12-31: "Add live stream. And no block for sending messages. Add to goals"):
@@ -247,7 +247,7 @@ worse for it. Kimi's sums run in a thread of their own in the same program, beca
 | numbers from the repo's other AIs that are connected to Kimi | numbers, not words |
 | the vector the mesh gets next to the bytes | numbers made from the letters; without them its learning has nothing to compare |
 | Prompt Memory's comparison | what goes in is command code; what comes out is compared bit by bit, also when it is no command, and never shown |
-| Kimi's word table | single bytes made its answers much worse (table above) |
+| Kimi's word table, where its byte ear and mouth are not taught or are switched off | the nets are not shipped with the app (`KIMI_BYTE_NETS.md`) |
 
 **`NEUROCLAW_ONLY_BUN_LOOP=on`** closes them too: the vector is all zeros, Prompt Memory counts only commands, the neurons and the
 questions go through command code, connected AIs are not asked, and Kimi reads and writes single bytes, so there is no
