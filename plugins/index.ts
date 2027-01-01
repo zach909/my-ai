@@ -41,6 +41,7 @@ import { HivePlugin } from "./hive.js";
 import { SchedulePlugin } from "./schedule.js";
 import { EegPlugin } from "./eeg.js";
 import { RealityPlugin } from "./reality.js";
+import { BodyPlugin } from "./body.js";
 import { ScriptsPlugin } from "./scripts.js";
 import { LinuxPermissionToolsPlugin } from "./linux-permission-plugin.js";
 import { OsCommandsPlugin } from "./os-commands.js";
@@ -150,6 +151,7 @@ export function createPluginInstance(
   if (lower === "hive") return new HivePlugin(definition);
   if (lower === "schedule") return new SchedulePlugin(definition);
   if (lower === "eeg") return new EegPlugin(definition);
+  if (lower === "body") return new BodyPlugin(definition);
   if (lower === "reality") return new RealityPlugin(definition);
   if (lower === "scripts") return new ScriptsPlugin(definition);
   if (lower === "linux permission tools" || lower === "linux-permission-tools") return new LinuxPermissionToolsPlugin(definition);
@@ -232,6 +234,7 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   // Decodes recorded or simulated EEG (band power, focus/relaxation/drowsiness, blinks, clenches) from the eeg drop folder. Reads nothing else.
   eeg: { id: "eeg", name: "EEG", type: "api-connection", capabilities: ["eeg", "brain-signals"] },
   // The mapper's map of every galaxy down to every particle, and simulations of any place on it (models && skills/core/reality.ts).
+  body: { id: "body", name: "Body", type: "api-connection", capabilities: ["body", "avatar"] },
   reality: { id: "reality", name: "Reality", type: "api-connection", capabilities: ["reality", "simulation"] },
   // A short script that runs several tools in one go (models && skills/core/script-runner.ts). It runs in a
   // locked-down child process and every tool call it makes goes through the same approval gate as chat.
