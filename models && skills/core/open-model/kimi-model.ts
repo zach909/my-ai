@@ -1180,6 +1180,21 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
+  /**
+   * For teaching and measuring the byte nets (byte-nets.ts): read `inputs` (piece ids or vectors) from blank and give,
+   * for every position, its final state and the scores for what comes next. Eight rows a pass, the batch the output
+   * layer has room for.
+   */
+  readEvery(inputs: Array<number | Float32Array>, each: (t: number, hidden: Float32Array, logits: Float32Array) => void): void {
+    this.resetCache();
+    try {
+      for (let i = 0; i < inputs.length; i += 8) {
+        const chunk = inputs.slice(i, i + 8);
+        this.forwardRows(chunk, i, chunk.map((_, k) => k), null).forEach((r, k) => each(i + k, r.hidden, r.logits));
+      }
+    } finally { this.resetCache(); }
+  }
+
   /** Kimi's state after a fixed opening (the chat format's start), kept so the next text with the same opening reads only its own pieces. */
   private opening: { ids: number[]; upTo: number; kda: Array<{ state: Float32Array; convHist: Float32Array } | null>; mla: Array<{ lat: Float32Array; rot: Float32Array } | null> } | null = null;
 

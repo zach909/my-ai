@@ -63,6 +63,7 @@ import { forgetAll, loadMemorySkill, memorySkillOn, MemorySkill, remember, remin
 import { loadThinkingSkill, saveThinkingSkill, thinkingChooses } from "./thinking-skill.js";
 import { connectAiSkill, hearAiSkills } from "./ai-connect.js";
 import { appendFileSync, mkdirSync } from "node:fs";
+import { ByteKimi, byteNetsOn, chatHeard, hasByteNets, loadByteNets } from "./byte-nets.js";
 import path from "node:path";
 
 const cancel = (workerData as { cancel: Int32Array }).cancel;
@@ -92,6 +93,8 @@ function commandIds(turns: ChatTurn[]): number[] {
 
 let model: OpenModel | null = null;
 let modelDir = "";
+/** Kimi through its byte ear and mouth, made once (byte-nets.ts). */
+let byteKimi: ByteKimi | null = null;
 /** The reply the held conversation ends with, and how many pieces were held then ("predict-next" reads on from it). */
 let held: { reply: string; pieces: number } | null = null;
 
@@ -397,6 +400,23 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   if (commandIoOn()) {
     const { commands, ...rest } = o as typeof o & { commands?: string[] };
     const say = sayStream((text) => parentPort!.postMessage({ type: "text", id, text }));
+    // Kimi without its word table (byte-nets.ts, NEUROCLAW_KIMI_BYTE_NETS=on, off by default): the byte ear hears the
+    // command code and the byte mouth writes it, single bytes both ways. The command gate works on pieces, so it is not
+    // used here; readProgram still reads only command code out of what was written.
+    const asKimi = model as unknown;
+    if (byteNetsOn() && aiSkillOn("byte-nets") && asKimi instanceof KimiLinearModel && hasByteNets(modelDir)) {
+      const t0 = Date.now(), dec = new TextDecoder();
+      byteKimi ??= new ByteKimi(asKimi, loadByteNets(modelDir, asKimi.config.dim));
+      byteKimi.read(chatHeard(commandTurns(withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn))));
+      const read = Date.now();
+      let chunks = 0;
+      const bytes = byteKimi.write({ maxBytes: (o.maxTokens ?? 512) * BYTES_A_PIECE, temperature: o.temperature, onBytes: (b) => { chunks++; say(dec.decode(b, { stream: true })); }, stop: () => Atomics.load(cancel, 0) === id || pastDue(id, o.deadline) });
+      const source = new TextDecoder().decode(bytes), program = readProgram(source), reply = edited(program.text);
+      held = null; // nothing is held in pieces
+      parentPort!.postMessage({ type: "done", id, result: { text: reply, source, calls: program.calls, cut: program.cut, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: read - t0, decodeMs: Date.now() - read, stoppedBy: "end" } });
+      if (remember) rememberAfterChat(turnsIn, reply);
+      return;
+    }
     const result = model.generate(commandIds(withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn)), {
       ...rest,
       maxTokens: inPieces(o.maxTokens ?? 512),
