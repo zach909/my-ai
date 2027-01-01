@@ -12,8 +12,8 @@
  * It has two output neurons, like the zip loop, and says a two-bit code
  * (Zach, Dec 13: "stop when 01, send is 11"):
  *   00  go on writing
- *   01  stop: this pass is done, nothing is sent (the end of the hidden
- *       thinking pass, kimi-thinking.ts)
+ *   01  stop: this pass is done, nothing is sent (the end of a pass that
+ *       starts with THINK_START; chat replies never have one)
  *   11  send: the reply is done, deliver it
  *   10  go on (more to think or write before it can be sent)
  * The first bit is the send neuron, the second the stop neuron.
@@ -29,6 +29,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { netSkillsDir } from "./net-skills.js";
 import { aiSkillOn } from "../ai-skill-switch.js";
+
+/** How a thinking pass starts. Only lessons for this skill use it: Kimi never thinks before a chat reply (owner, 2027-01-01). */
+export const THINK_START = "Let me think this through step by step before I answer.\n";
 
 export function loopSkillOn(): boolean { return /^(1|on|true|yes)$/i.test(process.env.NEUROCLAW_LOOP_SKILL ?? "") && aiSkillOn("loop"); }
 export function loopSkillFile(modelDir: string): string { return path.join(netSkillsDir(modelDir), "loop", "loop.txt"); }

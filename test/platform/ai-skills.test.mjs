@@ -48,6 +48,19 @@ test('every file that trains a network is in the list, and every listed file exi
   assert.equal(new Set(A.AI_SKILLS.map((s) => s.name)).size, A.AI_SKILLS.length);
 });
 
+test('the byte ear and mouth are on unless their setting is off; the others with a setting wait for it', () => {
+  const find = (n) => A.listAiSkills().find((s) => s.name === n);
+  const was = process.env.NEUROCLAW_KIMI_BYTE_NETS;
+  try {
+    delete process.env.NEUROCLAW_KIMI_BYTE_NETS;
+    assert.equal(find('byte-nets').state, 'on');
+    process.env.NEUROCLAW_KIMI_BYTE_NETS = 'off';
+    assert.equal(find('byte-nets').state, 'asleep');
+    assert.match(find('byte-nets').note, /Not used while NEUROCLAW_KIMI_BYTE_NETS=off/);
+  } finally { if (was === undefined) delete process.env.NEUROCLAW_KIMI_BYTE_NETS; else process.env.NEUROCLAW_KIMI_BYTE_NETS = was; }
+  assert.equal(find('sight').state, 'asleep');
+});
+
 test('switches: on by default, off and on again; Kimi, the mesh and the mind reader cannot be switched here', () => {
   assert.deepEqual(S.aiSkillsOff(), []);
   assert.ok(A.switchAiSkill('chooser', false).ok);

@@ -35,7 +35,6 @@ import { convertGgufToText, isModelFolder } from "./text-weights.js";
 import { KimiLinearModel } from "./kimi-model.js";
 import { CHAT_END, chatBytes, openZipKimi, translatorOn } from "./zip-translator.js";
 import { openKimiMemory, rememberExchange } from "./kimi-memory.js";
-import { thinkThenReply, thinkingOn } from "./kimi-thinking.js";
 import { loopFor } from "./loop-skill.js";
 import { kimiBrain, loadLoopNeurons } from "./loop-neurons.js";
 import { YES, type LoopView } from "../command-loop.js";
@@ -60,7 +59,6 @@ const withEditRules = (turns: ChatTurn[]): ChatTurn[] => {
 import { attachNetSkills, listNetSkills, makeSkillFromNotes, setNetSkillEnabled } from "./net-skills.js";
 import { featureSkillsFile, featureSkillsOn, loadFeatureSkills, requestFeatures, saveFeatureSkills, type StateModel } from "./feature-skills.js";
 import { forgetAll, loadMemorySkill, memorySkillOn, MemorySkill, remember, remindOf, saveMemorySkill } from "./memory-skill.js";
-import { loadThinkingSkill, saveThinkingSkill, thinkingChooses } from "./thinking-skill.js";
 import { connectAiSkill, hearAiSkills } from "./ai-connect.js";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { ByteKimi, byteNetsOn, chatHeard, hasByteNets, loadByteNets } from "./byte-nets.js";
@@ -179,29 +177,15 @@ function withMemory(turns: ChatTurn[], asked: unknown): ChatTurn[] {
   catch (err) { console.warn(`[memory skill] not asked: ${(err as Error).message}`); return turns; }
 }
 
-/** The memory and the thinking skill are switched in their own files. */
+/** The memory is switched in its own file. */
 function switchOwnSkill(name: string, on: boolean): boolean {
-  const s = name === "thinking" ? loadThinkingSkill(modelDir) : null;
-  if (s) { s.enabled = on; saveThinkingSkill(modelDir, s); return true; }
   const m = name === "memory" ? loadMemorySkill(modelDir, model!.config.dim) : null;
   if (m) { m.enabled = on; saveMemorySkill(modelDir, m); return true; }
   return false;
 }
 
-/** The thinking skill (NEUROCLAW_KIMI_THINK=auto): should Kimi think before it answers this? */
-function thinkFirst(kimi: KimiLinearModel, turns: ChatTurn[], id: number, deadline: number | undefined): boolean {
-  // Someone who set a time limit wants the answer by then; thinking would take about half of it.
-  if (!thinkingChooses() || typeof deadline === "number" || limitFor(id)() !== null) return false;
-  const skill = loadThinkingSkill(modelDir);
-  if (!skill?.enabled || skill.w.length !== kimi.config.dim) return false;
-  const h = kimi.stateAfter(kimi.chatIds(flattenToolTurns(turns)), () => Atomics.load(cancel, 0) === id);
-  return h !== null && skill.opens(h);
-}
-
 function skillList() {
-  const t = modelDir ? loadThinkingSkill(modelDir) : null;
-  const thinking: Array<{ name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string; opened: number }> = t ? [{ name: "thinking", enabled: t.enabled, about: t.about, baseLoss: 0, skillLoss: 0, made: "", opened: 0 }] : [];
-  const own = memory ? [...thinking, { ...memory.info, opened: memory.opened }] : thinking;
+  const own: Array<{ name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string; opened: number }> = memory ? [{ ...memory.info, opened: memory.opened }] : [];
   return model ? own.concat((model.netSkills as Array<{ info?: { name: string; enabled: boolean; about: string; baseLoss: number; skillLoss: number; made: string }; opened?: number }>).map((s) => ({ ...s.info!, opened: s.opened ?? 0 }))) : [];
 }
 
@@ -400,7 +384,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
   if (commandIoOn()) {
     const { commands, ...rest } = o as typeof o & { commands?: string[] };
     const say = sayStream((text) => parentPort!.postMessage({ type: "text", id, text }));
-    // Kimi without its word table (byte-nets.ts, NEUROCLAW_KIMI_BYTE_NETS=on, off by default): the byte ear hears the
+    // Kimi without its word table (byte-nets.ts, on by default, NEUROCLAW_KIMI_BYTE_NETS=off for the word table): the byte ear hears the
     // command code and the byte mouth writes it, single bytes both ways. The command gate works on pieces, so it is not
     // used here; readProgram still reads only command code out of what was written.
     const asKimi = model as unknown;
@@ -435,11 +419,10 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     return;
   }
   const heardTurns = withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn);
-  let choseToThink = false;
   // On the Zip Loop (NEUROCLAW_ZIP_LOOP=on, core/runtime.ts) Kimi hears bytes and answers in bytes through its
   // translator (zip-translator.ts), part of Kimi. With Bun commands, the default, Kimi gets its pieces directly
-  // below (the same answers); the thinking skill still takes this path, where its two passes are written.
-  if (model instanceof KimiLinearModel && (translatorOn(modelDir) || thinkingOn() || (choseToThink = thinkFirst(model, heardTurns, id, o.deadline)))) {
+  // below (the same answers).
+  if (model instanceof KimiLinearModel && translatorOn(modelDir)) {
     const t0 = Date.now(), dec = new TextDecoder();
     let chunks = 0;
     const zk = openZipKimi(model, modelDir);
@@ -453,15 +436,10 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
       // The loop skill (loop-skill.ts, NEUROCLAW_LOOP_SKILL=on): a learned neuron on Kimi's state says when the reply is done.
       loop: loopFor(modelDir),
     };
-    // The thinking skill (kimi-thinking.ts, NEUROCLAW_KIMI_THINK=on): a hidden thinking pass, then the answer.
-    let thoughts: string | undefined;
     const loop = ro.loop;
-    let out: Uint8Array;
-    if (translatorOn(modelDir) && !thinkingOn()) choseToThink = thinkFirst(model, heardTurns, id, o.deadline);
-    if (thinkingOn() || choseToThink) { const r = thinkThenReply((p, q) => zk.reply(p, { ...q, stop: [CHAT_END] }), prompt, ro); out = r.answer; thoughts = r.thoughts; }
-    else out = zk.reply(prompt, ro);
+    const out = zk.reply(prompt, ro);
     const text = new TextDecoder().decode(out);
-    parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
+    parentPort!.postMessage({ type: "done", id, result: { text: finish(text), loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
     if (remember) rememberAfterChat(turnsIn, finish(text));
     return;
   }

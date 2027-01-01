@@ -1240,11 +1240,11 @@ export function pulsedFromEnv(env?: Record<string, string | undefined>): boolean
   return /^(1|on|true|yes)$/i.test((e.NEUROCLAW_PULSED_NEURONS ?? '').trim());
 }
 
-/** NEUROCLAW_MESH_HUBS=on: the brain's settling mesh talks through hubs. Off by default. */
+/** The brain's settling mesh talks through hubs. NEUROCLAW_MESH_HUBS=off wires every neuron to every other instead. */
 export function meshWiringFromEnv(env?: Record<string, string | undefined>): MeshWiring {
   // `process` is read through globalThis so this file stays importable from browser code.
   const e = env ?? ((globalThis as any).process?.env as Record<string, string | undefined> | undefined) ?? {};
-  return /^(1|on|true|yes)$/i.test((e.NEUROCLAW_MESH_HUBS ?? '').trim()) ? 'hubs' : 'all';
+  return /^(0|off|false|no)$/i.test((e.NEUROCLAW_MESH_HUBS ?? '').trim()) ? 'all' : 'hubs';
 }
 
 /** Cap on a node's retained settle trace when recordHistory is on. Bounded so

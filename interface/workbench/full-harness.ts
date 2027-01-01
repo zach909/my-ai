@@ -18,6 +18,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic } from '../../models && skills/core/atomic-write.js';
+import { agentToolsOn } from '../../models && skills/core/tool-zip.js';
 import { harnessMaxOn } from './harness-max.js';
 import { workbenchRoot } from './paths.js';
 
@@ -76,6 +77,6 @@ export function harnessState(env: NodeJS.ProcessEnv = process.env, dataDir?: str
   const forced = env.NEUROCLAW_HARNESS?.trim();
   return {
     on: forced ? isOn(forced) : savedHarness(dataDir), forced: !!forced,
-    parts: PARTS.map(p => ({ env: p.env, what: p.what, on: p.env === 'NEUROCLAW_FULL_TOOLS' ? fullToolsOn(env) : isOn(env[p.env]), own: (env[p.env] ?? '').trim() !== '' && !applied.has(p.env) })),
+    parts: PARTS.map(p => ({ env: p.env, what: p.what, on: p.env === 'NEUROCLAW_AGENT_TOOLS' ? agentToolsOn(env) : p.env === 'NEUROCLAW_FULL_TOOLS' ? fullToolsOn(env) : isOn(env[p.env]), own: (env[p.env] ?? '').trim() !== '' && !applied.has(p.env) })),
   };
 }

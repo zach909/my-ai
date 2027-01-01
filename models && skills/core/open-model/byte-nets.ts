@@ -22,16 +22,16 @@
  * Why the Dec 9 translators failed (docs/KIMI_BYTE_NETS.md): the speller guessed all 32 letters at once without seeing
  * the ones before, and the encoder added up its letters without order. Both are recurrent here.
  *
- * NEUROCLAW_KIMI_BYTE_NETS=on uses them when they are taught (off by default; default only if they measure as good
- * as the word table). Weights are text, one line per matrix: name rows cols base64 floats, in <model>/byte-nets/.
+ * On by default since 2027-01-01, by the owner's choice: replies are garbled, because the nets measure far worse than the
+ * word table (docs/KIMI_BYTE_NETS.md). NEUROCLAW_KIMI_BYTE_NETS=off goes back to the word table. They are used only
+ * where taught nets are on this computer. Weights are text, one line per matrix: name rows cols base64 floats, in <model>/byte-nets/.
  * Node built-ins and this repository's own modules only.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const on = (v: string | undefined): boolean => /^(1|on|true|yes)$/i.test((v ?? "").trim());
-/** NEUROCLAW_KIMI_BYTE_NETS=on: Kimi reads and writes through the byte ear and mouth. Off by default. */
-export const byteNetsOn = (env: NodeJS.ProcessEnv = process.env): boolean => on(env.NEUROCLAW_KIMI_BYTE_NETS);
+/** Kimi reads and writes through the byte ear and mouth. On by default; NEUROCLAW_KIMI_BYTE_NETS=off for its word table. */
+export const byteNetsOn = (env: NodeJS.ProcessEnv = process.env): boolean => !/^(0|off|false|no)$/i.test((env.NEUROCLAW_KIMI_BYTE_NETS ?? "").trim());
 
 /** Longest chunk the ear reads and the mouth writes, in bytes. */
 export const MAX_CHUNK = 32;

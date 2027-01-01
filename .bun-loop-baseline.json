@@ -33,7 +33,7 @@
   },
   "models && skills/core/open-model/brain-worker.ts": {
     "ways": 6,
-    "why": "Part of the Bun loop: chat, the guess and the drawn-out chat are in command code. Plain only with NEUROCLAW_COMMAND_IO=off, the Zip Loop or always-think."
+    "why": "Part of the Bun loop: chat, the guess and the drawn-out chat are in command code. Plain only with NEUROCLAW_COMMAND_IO=off or the Zip Loop."
   },
   "models && skills/core/open-model/chat-format.ts": {
     "ways": 9,
