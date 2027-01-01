@@ -64,6 +64,16 @@ stopped when it stopped getting better on unseen states.
 "What is the capital of France?" through bytes only: "AAthis". More lessons help the mouth, slowly (five times the
 lessons took a fifth off its error), and the ear (2.15 on its own) is now what holds bytes-only back most.
 
+### In the app (2027-01-01, the nets of the second round)
+
+In the running app the chat shows no answer, not even a garbled one. The reply has to be command code
+(``say(`Paris`)``), and the mouth ended its turn without writing a byte:
+
+| Asked in the app | Nets on | Nets off |
+| --- | --- | --- |
+| What is the capital of France? | "one brain has nothing trained to say here yet." after 56 s | "Paris" after 42 s |
+| The same, hi, and How many legs does a spider have?, in an incognito chat | "(no reply)" to all three, 18 to 33 s each | "The capital of France is Paris." (only this one asked) |
+
 ## What it would take
 
 - **The mouth is short of lessons**, not of design: 0.88 on taught states, 1.78 on new ones. Kimi reads about 5,000
