@@ -27,6 +27,7 @@ import { ImageExtension, VideoExtension, GameExtension, SelfHealExtension, Skill
 import { ResearchPlugin } from "./research.js";
 import { WikiPlugin } from "./wiki.js";
 import { DatabasePlugin } from "./database.js";
+import { StudioPlugin } from "./studio.js";
 import { CodePlugin } from "./code.js";
 import { MemoryTopicsPlugin } from "./memory-topics.js";
 import { TerminalPlugin } from "./terminal.js";
@@ -77,6 +78,7 @@ export { ImageExtension, VideoExtension, GameExtension, SelfHealExtension, Skill
 export { ResearchPlugin } from "./research.js";
 export { WikiPlugin } from "./wiki.js";
 export { DatabasePlugin } from "./database.js";
+export { StudioPlugin } from "./studio.js";
 export { CodePlugin } from "./code.js";
 export { MemoryTopicsPlugin } from "./memory-topics.js";
 export { TerminalPlugin } from "./terminal.js";
@@ -140,6 +142,7 @@ export function createPluginInstance(
   if (lower === "research") return new ResearchPlugin(definition);
   if (lower === "wiki") return new WikiPlugin(definition);
   if (lower === "database") return new DatabasePlugin(definition);
+  if (lower === "studio") return new StudioPlugin(definition);
   if (lower === "code") return new CodePlugin(definition);
   if (lower === "memory-topics" || lower === "memory topics") return new MemoryTopicsPlugin(definition);
   if (lower === "terminal") return new TerminalPlugin(definition);
@@ -194,6 +197,8 @@ const pluginExtensions: Record<string, PluginDefinition> = {
   wiki: { id: "wiki", name: "Wiki", type: "api-connection", capabilities: ["wiki"] },
   // Tables of rows the person and the AI keep together, in SQLite files in the data folder (models && skills/core/databases.ts).
   database: { id: "database", name: "Database", type: "api-connection", capabilities: ["database", "tables", "sql"], description: 'Tables of data the person keeps. Request "database help" lists the commands.' },
+  // Writing, sheets, slides, boards, 3D models, calendars, tasks and forms, beside the chat (models && skills/core/studio.ts).
+  studio: { id: "studio", name: "Studio", type: "api-connection", capabilities: ["studio", "documents", "spreadsheets", "slides", "3d-modeling"], description: 'Writing, sheets, slides, boards, 3D models, calendars, tasks and forms. Request "studio help" lists the commands.' },
   // Code files the person and the AI keep together, run in the sandbox once the owner allows it (interface/workbench/code-files.ts).
   code: { id: "code", name: "Code", type: "api-connection", capabilities: ["code-files"], description: 'Code files the person keeps, and running them. Request "code help" lists the commands.' },
   // Memory as a tree of topic folders with notes in them, which the agent files into, updates and searches itself.

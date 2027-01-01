@@ -258,6 +258,7 @@ export const USER_ACTIONS: UserAction[] = [
 /** Routes the AI has a tool of its own for: `/api/x` is that route, `/api/x/` everything under it. */
 export const OTHER_TOOLS: Record<string, string> = {
   '/api/databases': 'database', '/api/databases/': 'database',
+  '/api/studio': 'studio', '/api/studio/': 'studio',
   '/api/code': 'code',
   '/api/editor/': 'read_file, edit_file, write_file',
   '/api/apps/launch': 'bash', '/api/apps/launch-package': 'bash',

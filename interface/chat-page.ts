@@ -19,6 +19,7 @@ import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
 import { AVATAR_CLIENT_JS, AVATAR_CSS } from './avatar-character.js';
 import { AVATAR_HEAD_CLIENT_JS, AVATAR_HEAD_CSS } from './avatar-head.js';
 import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
+import { STUDIO_PANEL_CLIENT_JS, STUDIO_PANEL_CSS, STUDIO_PANEL_HEADER_HTML, STUDIO_PANEL_HTML } from './studio-panel.js';
 import { COLLAB_CLIENT_JS, COLLAB_CSS, COLLAB_HEADER_HTML, COLLAB_HTML } from './collab-panel.js';
 import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
 import { VISUAL_CLIENT_JS, VISUAL_CSS } from './visuals.js';
@@ -515,6 +516,7 @@ ${HIVE_BAR_CSS}
 ${PASSWORD_NOTICE_CSS}
 ${CODE_PANEL_CSS}
 ${COLLAB_CSS}
+${STUDIO_PANEL_CSS}
 ${AVATAR_CSS}${AVATAR_HEAD_CSS}
   /* The AI's face (interface/avatar-head.ts): changing mood in the header, where a click opens its window, and still
      beside each reply. */
@@ -551,11 +553,13 @@ ${SHARE_CSS}
 ${CHAT_LIST_HTML}
 ${CODE_PANEL_HTML}
 ${COLLAB_HTML}
+${STUDIO_PANEL_HTML}
 <div id="header">
   <h1><a id="nc-face" href="/avatar" title="Talk to your AI face to face" aria-label="Open your AI's avatar"></a><span id="status-dot" class="offline" role="img" aria-label="System status: Offline"></span>Neuroclaw v__APP_VERSION__</h1>
   <div style="display:flex; align-items:center; gap:15px;">
     ${CHAT_LIST_HEADER_HTML}
     ${PEOPLE_HEADER_HTML}
+    ${STUDIO_PANEL_HEADER_HTML}
     ${COLLAB_HEADER_HTML}
     ${CODE_PANEL_HEADER_HTML}
     <a class="nc-pill" href="/agent" title="The agent: give it work, watch it, see what it learned">Agent</a>
@@ -631,6 +635,7 @@ ${PASSWORD_NOTICE_HTML}
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
 <script>${COLLAB_CLIENT_JS}</script>
+<script>${STUDIO_PANEL_CLIENT_JS}</script>
 <script>${AVATAR_CLIENT_JS}${AVATAR_HEAD_CLIENT_JS}</script>
 <script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
@@ -2206,6 +2211,11 @@ ${TEAM_MODE_CLIENT_JS}
   ncCollab.install({
     go: (who) => sendMessage('/go ' + who),
     stop: () => { const typed = input.value; stopRun(); input.value = typed; fitInput(); saveDraft(); }
+  });
+  // The Studio beside the chat (interface/studio-panel.ts): a piece goes with the next message, and a reply into a piece.
+  ncStudioPanel.install({
+    ask: (p) => { const it = { kind: 'studio', id: p.id, label: p.name }; if (!ncContext.has('@', it)) ncContext.toggle('@', it); input.focus(); },
+    lastReply: () => { const last = chatHistory.filter((m) => m.type === 'ai').pop(); return last ? ncVisuals.plain(last.content) : ''; }
   });
 </script>
 <script>${HARNESS_CLIENT_JS}</script>

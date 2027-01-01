@@ -241,7 +241,7 @@ var ncCodePanel = (function () {
       .then(function () { clearTimeout(cut); asking = false; if (again) { again = false; look(); } });
   }
   // By itself it opens only beside the chat, never over it, in the place of the collaborate panel, or after it was closed by hand.
-  function mayOpen() { return said() !== 'closed' && !document.body.classList.contains('nc-collab-open') && window.innerWidth >= 1000 && !(document.body.classList.contains('ncc-open') && window.innerWidth < 1280); }
+  function mayOpen() { return said() !== 'closed' && !document.body.classList.contains('nc-collab-open') && !document.body.classList.contains('nc-studio-open') && window.innerWidth >= 1000 && !(document.body.classList.contains('ncc-open') && window.innerWidth < 1280); }
 
   function roll() {
     if (!turn || cursor || !isOpen()) return;
@@ -257,6 +257,7 @@ var ncCodePanel = (function () {
   function unroll() { clearInterval(ending); ending = 0; if (cursor) { cursor.stop(); cursor = null; } }
   function show() {
     if (window.ncCollab) ncCollab.close();
+    if (window.ncStudioPanel) ncStudioPanel.close(true);
     panel.hidden = false;
     document.body.classList.add('nc-code-open');
     toggle.setAttribute('aria-expanded', 'true');
