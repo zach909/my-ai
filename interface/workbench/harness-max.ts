@@ -46,6 +46,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+import { agentToolsOn } from '../../models && skills/core/tool-zip.js';
 import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
 import { dataRoot } from '../platform/app-paths.js';
 import { assertEgress } from './netguard.js';
@@ -90,7 +91,7 @@ export function jobTimeLimitMs(env: NodeJS.ProcessEnv = process.env): number {
 /** Every switch of the harness and whether it is on now (GET /api/workbench/harness). */
 export function harnessSwitches(env: NodeJS.ProcessEnv = process.env): Array<{ name: string; on: boolean | number; what: string }> {
   return [
-    { name: 'NEUROCLAW_AGENT_TOOLS', on: /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AGENT_TOOLS ?? '').trim()), what: 'the agent tool harness itself' },
+    { name: 'NEUROCLAW_AGENT_TOOLS', on: agentToolsOn(env), what: 'the agent tool harness itself' },
     { name: 'NEUROCLAW_HARNESS_MAX', on: harnessMaxOn(env), what: 'every extra below at once' },
     { name: 'NEUROCLAW_MAX_TOOLS', on: maxToolsOn(env), what: 'multi_edit, apply_patch, notebook_edit, git, http_request, download_file, calc, now, think, wait, ask_user' },
     { name: 'NEUROCLAW_CODE_TOOLS', on: maxed('NEUROCLAW_CODE_TOOLS', env), what: 'find_code, replace_code, rename_code, check_code, run_tests, project_scripts (code-tools.ts)' },
