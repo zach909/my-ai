@@ -2,15 +2,15 @@
   "kind": "net-skills",
   "name": "conversation-learning",
   "title": "Conversation Learning",
-  "description": "A Net Skill grafted into the live mesh: 7 neurons, all-to-all with the rest of the network. Not installable as a file -- see the descriptor for what it means, and net-skill-graft.ts for how a mesh grows one.",
+  "description": "A Net Skill grafted into the live mesh: 3 neurons, all-to-all with the rest of the network. Not installable as a file -- see the descriptor for what it means, and net-skill-graft.ts for how a mesh grows one.",
   "author": "neuroclaw-agent",
   "publishedAt": "2026-09-02T21:17:22.345Z",
-  "updatedAt": "2027-01-01T17:48:00.887Z",
+  "updatedAt": "2027-01-01T17:50:58.964Z",
   "files": [
     {
       "filename": "conversation-learning.net-skill.json",
-      "bytes": 516,
-      "sha256": "ffc4f00c6cf22d8633f85b9bac0feb75b9bcadac67c76a9dfc33cd59c6bc4c8f"
+      "bytes": 293,
+      "sha256": "af97bf164e1072725fd7cc24fe322ccffd65f2a072eb18eb94578f3d849bbcde"
     }
   ]
 }
