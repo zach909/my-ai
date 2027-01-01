@@ -25,7 +25,7 @@ Welcome to the comprehensive wiki for NeuroClaw. NeuroClaw is the agent; it's po
 ### Foreground Systems (Processing & Reasoning)
 - [[Mixture of Experts|MoE]] - Efficient routing to specialized processing units
 - [[Auto Route|Auto-Route]] - Picks effort, where to answer and how many network islands run, per message; Instant and Optimize prompt
-- [[Hub System|Neuron-Mesh]] - Neurons linked through hubs that relay signals (the design; off by default, `NEUROCLAW_MESH_HUBS=on`)
+- [[Hub System|Neuron-Mesh]] - Neurons linked through hubs that relay signals (on by default; `NEUROCLAW_MESH_HUBS=off` turns them off)
 - [[Hyper-Dimensional Thinking|Hyperdimensional]] - Multi-ball neuron states
 - [Bun Loop](../docs/BUN_LOOP.md) - Bun commands, the one way in and out of the AI
 - [[Zip I/O Loop|Zip-IO]] - The older loop, off by default

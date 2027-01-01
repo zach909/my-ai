@@ -12,7 +12,7 @@
  * person's own click.
  *
  * Off by default: NEUROCLAW_STORE_TOOLS=on, or NEUROCLAW_HARNESS_MAX=on with everything else. Needs the agent tool
- * harness (NEUROCLAW_AGENT_TOOLS=1).
+ * harness (NEUROCLAW_AGENT_TOOLS, on by default).
  */
 import { applyMod, listAppliedMods, revertMod } from '../../models && skills/core/mod-apply.js';
 import { listPrivate, LIBRARY_KINDS, readPrivateFile, stopUsing, usePrivate } from '../../models && skills/core/private-library.js';

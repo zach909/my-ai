@@ -64,7 +64,7 @@ export function engineExecutor(engine: () => Engine | null): Executor {
     if (!e) throw new Error('The engine is not reachable from here.');
     const message = composeMessage(call);
     if (READ_ONLY(call.agent.tools)) return e.text(message);
-    // This path has no tools (the agent tool harness, NEUROCLAW_AGENT_TOOLS=1, is the one with tools), so the model is
+    // This path has no tools (the agent tool harness, NEUROCLAW_AGENT_TOOLS, is the one with tools), so the model is
     // told so: given "make the change and verify it" and no tools, it answered "hello" with a change it never made.
     const system = [NO_TOOLS_NOTE, call.system.trim().slice(0, SYSTEM_CAP)].filter(Boolean).join('\n\n');
     const history = call.history.filter(m => m.role === 'user' || m.role === 'assistant').slice(-HISTORY_MSGS)
@@ -91,7 +91,7 @@ export class WorkbenchService {
   /** The instance, created on first use so a server that never uses it pays nothing. */
   get(): Workbench {
     if (!this.wb) {
-      // With NEUROCLAW_AGENT_TOOLS=1 a turn runs the agent tool loop on the open model (agent-executor.ts); otherwise, or
+      // With NEUROCLAW_AGENT_TOOLS (on by default) a turn runs the agent tool loop on the open model (agent-executor.ts); otherwise, or
       // while the model is not ready, the engine answers as before. Held tools wait in the agent's own tool gate.
       const fallback = engineExecutor(() => this.als.getStore() ?? null);
       this.wb = new Workbench({

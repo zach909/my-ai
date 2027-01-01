@@ -8,16 +8,19 @@
  * A dot on the button says that a setting which changes the next reply is on, since it can no longer be seen.
  */
 
+import { NEURON_CLIENT_JS, NEURON_CSS, NEURON_HTML } from './chat-neuron.js';
+
 /** Goes first in the message row. `controls` are the dials and boxes that chat-page.ts and others already make. */
 export const plusHtml = (dials: string, boxes: string): string => `<button type="button" id="plus-btn" aria-label="Tools and options" title="Tools and options" aria-haspopup="dialog" aria-controls="plus-panel" aria-expanded="false"><span aria-hidden="true">+</span></button>
   <div id="plus-panel" role="dialog" aria-label="Tools and options" hidden>
     <div class="plus-group" id="plus-tools" role="group" aria-label="Add to this message"><button type="button" class="upload-btn" id="plus-at" title="Add a file, a wiki page, an earlier chat or a message (or type @)">Context</button><button type="button" class="upload-btn" id="plus-pick" title="Pick tools for this message (or type +)">Tools</button><button type="button" class="upload-btn" id="plus-voice" title="Talk to the AI: a rim goes around the screen and it listens. It understands the words you taught it.">Start voice</button></div>
     <div class="plus-group" id="plus-dials" role="group" aria-label="How the AI answers">${dials}</div>
     <div class="plus-group" id="plus-boxes">${boxes}</div>
+    ${NEURON_HTML}
   </div>`;
 
 /** Runs in the page, once the other controls are in place: ncPlus.install({ area, before, list }). list(sign) opens the @ or + list. */
-export const PLUS_CLIENT_JS = `
+export const PLUS_CLIENT_JS = `${NEURON_CLIENT_JS}
 var ncPlus = (function () {
   function $(id) { return document.getElementById(id); }
   function install(o) {
@@ -40,7 +43,7 @@ var ncPlus = (function () {
       if (on) { panel.hidden = false; panel.style.maxHeight = Math.max(160, o.area.getBoundingClientRect().top - 20) + 'px'; }
       else panel.hidden = true;
       btn.setAttribute('aria-expanded', String(on));
-      if (on) panel.querySelector('button').focus(); else if (back) btn.focus();
+      if (on) { panel.querySelector('button').focus(); ncNeuron.look(); } else if (back) btn.focus();
     }
     btn.onclick = function () { show(panel.hidden, true); };
     // These open something of their own, so the panel makes room. The dials and boxes leave it open.
@@ -71,12 +74,13 @@ var ncPlus = (function () {
     panel.addEventListener('change', later); panel.addEventListener('input', later);
     document.addEventListener('click', later);
     mark();
+    ncNeuron.install();
   }
   return { install: install };
 })();
 `;
 
-export const PLUS_CSS = `
+export const PLUS_CSS = `${NEURON_CSS}
   #plus-btn {
     position: relative; flex: 0 0 auto; width: 44px; height: 44px; padding: 0;
     background: rgba(242, 242, 242, 0.07); color: var(--text);

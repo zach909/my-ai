@@ -3,22 +3,25 @@
 NeuroClaw's agent can use tools the way big coding agents do: the model picks a tool, sees what it gave back, and keeps
 going until it can answer. Everything is this repository's own code (node built-ins only).
 
-## Turning it on
+## On by default
 
-It is **off by default** (AGENTS.md: anything that might make the AI worse waits behind an off switch until it is shown
-to help). Turn it on with:
+It is **on by default** (owner, 2027-01-01: "Agent tools on"). Turn it off with:
 
 ```
-NEUROCLAW_AGENT_TOOLS=1 node --run app
+NEUROCLAW_AGENT_TOOLS=0 node --run app
 ```
 
-With it on, and once the open model is loaded:
+It needs an open model: with only NeuroClaw's own network answering (the default, `OWN_NETWORK.md`) it changes nothing
+until Kimi is chosen in Settings > General > AI model. With it on, and once the open model is loaded:
 
 - **Chat** (`POST /api/chat`): the open model's reply comes from the tool loop. The mesh still runs around it as before.
   Plugins no longer take ordinary messages before the model sees them; the model reaches them through `use_plugin`.
 - **Workbench** (`neuroclaw run`, `neuroclaw tui`, `POST /api/workbench/run`) and its sub-agents run the tool loop.
 
-Until the model is ready, or with the switch off, everything answers exactly as it did before.
+Until the model is ready, or with the switch off, the app answers without it.
+
+What it costs: the list of tools is read with every chat, a Kimi reply is shown when it is finished instead of while it is
+written, and a message sent meanwhile is read after the reply instead of ending it (`BUN_LOOP.md`).
 
 ## The tools
 
@@ -86,7 +89,7 @@ another tool, or as the person's own with the reason. `test/platform/user-tools.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEUROCLAW_AGENT_TOOLS` | off | `1` turns the harness on |
+| `NEUROCLAW_AGENT_TOOLS` | on | `0` turns the harness off |
 | `NEUROCLAW_USER_TOOLS` | look | `on` lets the AI also change things in the app (it asks first), `off` takes both tools away |
 | `NEUROCLAW_AGENT_MAX_STEPS` | 12 | Rounds of tool calls before it must answer |
 | `NEUROCLAW_AGENT_RESULT_CHARS` | 6000 | Most characters of one tool result the model sees |
@@ -125,12 +128,19 @@ Ideas: **Ideas** behind the chat page's **+** button (or "Ideas after every repl
 might say next. Tap one to put it in the box; ✕ says it was not useful. Both teach the watcher.
 Code: `interface/workbench/chat-tools.ts`, `interface/harness-ui.ts`.
 
-## Autonomy (off by default: `NEUROCLAW_AUTONOMY=1`)
+## Autonomy (off by default: the Autonomous switch, or `NEUROCLAW_AUTONOMY=1`)
 
 - **The agenda.** The AI gives itself tasks (`add_task`, `list_tasks`, `finish_task`); a task can follow another
   (`after`, at most 5 deep) and carry its own dials. Anything that sends, buys, deletes or installs waits for the owner.
   Every few minutes the loop runs the next task as the agent acting on its own, so every risky tool still waits in the
   tool gate. With nothing to do it may pick one useful, safe task itself (`NEUROCLAW_AUTONOMY_SELF_TASK=0` stops that).
+- **The pulsing neuron** (chat page, **+**, **Show more**) decides when the AI acts by itself. A message, an event or its
+  Pulse button adds 25. The pulse fades all the time, half of it every 5 minutes. Above 100 the neuron fires and the loop
+  does one round; otherwise it keeps what it has. After firing it drops to -50 and rests: pulses only bring it back to 0,
+  and from there it has to go over 100 again. The Autonomous switch beside it is saved and wins over `NEUROCLAW_AUTONOMY`;
+  off, the neuron is gone, the rounds every few minutes stop too, and only wake hooks and tasks you accept still run.
+  With the stop switch on, pulses do nothing. Incognito messages give no pulse. Code: `interface/workbench/pulse-neuron.ts`,
+  `interface/chat-neuron.ts`. Tests: `test/platform/pulse-neuron.test.mjs`.
 - **Levels** (the dot's panel, or `POST /api/autonomy {action:"level"}`): **ask** (every task waits for Accept / Not now
   on the chat page), **auto** (the security model judges each one: genuine starts, not genuine is dropped, unsure asks
   "tell me more", and "shut it down" turns the stop switch on), **full** (every task starts; risky tools still ask).
@@ -152,14 +162,14 @@ Code: `interface/workbench/chat-tools.ts`, `interface/harness-ui.ts`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEUROCLAW_AUTONOMY` | off | `1` starts the loop |
+| `NEUROCLAW_AUTONOMY` | off | `1` makes the AI autonomous and also runs a round every few minutes (the switch on the page wins) |
 | `NEUROCLAW_AUTONOMY_LEVEL` | saved choice, else `ask` | Overrides the level |
 | `NEUROCLAW_AUTONOMY_TICK_MS` | 300000 | How often the loop looks |
 | `NEUROCLAW_AUTONOMY_PER_DAY` | 12 | Most tasks it starts a day |
 | `NEUROCLAW_AUTONOMY_SELF_TASK` | on | `0` stops it inventing tasks |
 
 Code: `interface/workbench/autonomy.ts`. API: `GET /api/autonomy[?log=1]`, `POST /api/autonomy` with action `add`,
-`accept`, `dismiss`, `level`, `event`, `remove-trigger`, `kill`, `resume`, `seen`, `feedback`.
+`accept`, `dismiss`, `level`, `event`, `pulse`, `autonomous`, `remove-trigger`, `kill`, `resume`, `seen`, `feedback`.
 
 ## Behaviour dials and profiles
 
@@ -232,7 +242,7 @@ written into the Zip Loop's archive the next time it runs, at the tool neurons' 
 `plugins/mcp-<server>/`). While the open model writes the replies, the Zip Loop gets a short run with the prompt and
 these files, so the network still sees its tool use. The last 16 calls at most, each cut to 2000 characters; argument
 values named like password, token or secret are left out, and saved passwords are blanked. It is on whenever the
-harness is (`NEUROCLAW_AGENT_TOOLS=1`); `NEUROCLAW_TOOL_ZIP=0` turns just this part off.
+harness is (`NEUROCLAW_AGENT_TOOLS`, on by default); `NEUROCLAW_TOOL_ZIP=0` turns just this part off.
 
 ## Sandbox and self-learning (off by default)
 

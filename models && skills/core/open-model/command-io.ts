@@ -39,12 +39,12 @@ const on = (v: string | undefined): boolean => /^(1|on|true|yes)$/i.test((v ?? "
 /**
  * Command code is how the model reads and writes by default (owner, 2026-12-26: "Use bun comamds"). The ways
  * around it work only with NEUROCLAW_ONLY_BUN_LOOP=off: then NEUROCLAW_COMMAND_IO=off goes back to plain text, and someone
- * who switched on the Zip Loop or always-think gets those, unless this is set to on: they write in ways of their own.
+ * who switched on the Zip Loop gets that, unless this is set to on: it writes in a way of its own.
  */
 export const commandIoOn = (env: NodeJS.ProcessEnv = process.env): boolean => {
   if (!otherWaysOpen(env)) return true;
   const set = (env.NEUROCLAW_COMMAND_IO ?? "").trim();
-  return set ? on(set) : !zipLoopOn(env) && !on(env.NEUROCLAW_KIMI_THINK);
+  return set ? on(set) : !zipLoopOn(env);
 };
 /**
  * NEUROCLAW_KIMI_BYTES=on: the model reads and writes single bytes, no piece table; =in or =out: only what it reads, or

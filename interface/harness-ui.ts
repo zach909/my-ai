@@ -332,7 +332,7 @@ export const HARNESS_CLIENT_JS = `
     panel.querySelectorAll('[data-level]').forEach((b) => b.setAttribute('aria-pressed', String(autonomy && autonomy.level === b.dataset.level)));
     const kill = $('nc-kill');
     kill.textContent = autonomy && autonomy.killed ? 'Turn back on' : 'Stop everything';
-    $('nc-auto-state').textContent = !autonomy ? '' : autonomy.killed ? 'Stopped: ' + (autonomy.killedWhy || '') : autonomy.on ? (autonomy.running ? 'Running' : 'On') : 'Off (NEUROCLAW_AUTONOMY=1 turns it on)';
+    $('nc-auto-state').textContent = !autonomy ? '' : autonomy.killed ? 'Stopped: ' + (autonomy.killedWhy || '') : autonomy.on ? (autonomy.running ? 'Running' : 'On') : 'Off (Autonomous, under + and Show more, turns it on)';
     // The two nets that prompt the AI by themselves: from what you said (task-maker.ts), from how its work ended (agent-prompter.ts).
     [['nc-task-net', autonomy && autonomy.taskNet, 'sentence', 'task', 'made'], ['nc-prompter', autonomy && autonomy.prompter, 'job', 'prompt', 'written']].forEach(([row, net, unit, thing, did]) => {
       $(row).hidden = !net || !net.allowed;
