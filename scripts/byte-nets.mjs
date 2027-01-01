@@ -8,6 +8,8 @@
  *   node scripts/byte-nets.mjs teach-send <work> [--minutes 20]        the send neuron, from where the word table cuts
  *   node scripts/byte-nets.mjs teach-ear <work> [--minutes 60]         the ear, from the word table's input rows
  *   node scripts/byte-nets.mjs teach-mouth <work> [--minutes 120]      the mouth, from what `read` wrote
+ *   node scripts/byte-nets.mjs teach-ear-deep <work> [--depth 1]       the ear again, through Kimi's first layers (kimi-backprop.ts)
+ *   node scripts/byte-nets.mjs measure <work> --ear-only [--ear-file f] [--tail 20]   only the ear, also on the teaching text's last paragraphs
  *   node scripts/byte-nets.mjs measure <work> [--texts 6]              nats per byte four ways on held-out text
  *   node scripts/byte-nets.mjs ask [--bytes] "question" ...            answers with the word table, or with --bytes through the nets
  *   node scripts/byte-nets.mjs bench [--bytes]                         the fixed questions (6 easy, 12 ordinary, 12 sums)
@@ -262,6 +264,45 @@ if (cmd === 'teach-mouth') {
   process.exit(0);
 }
 
+
+if (cmd === 'teach-ear-deep') {
+  // The way back through Kimi's first layers (kimi-backprop.ts): teach the ear so that Kimi's state after those layers
+  // is the same with the ear's vectors as with the word table's rows. test/platform/kimi-backprop-real.test.mjs checks
+  // those layers against the real model.
+  const { model, dir } = await kimi();
+  const { KimiBack } = await load('kimi-backprop');
+  const depth = Number(flag('--depth', 1)), kb = new KimiBack(model, depth), t = model.pieces, dim = model.config.dim;
+  const isMarker = (id) => t.isMarker(id), markerOf = (id) => B.MARKERS.find((m) => t.idOf(m) === id);
+  const rowsOf = (ids) => ids.map((id) => model.inputRow(id));
+  const ear = B.Ear.create(dim, 512, 1536, 48, 12, B.loadParams(path.join(B.byteNetsDir(dir), 'ear.txt')));
+  for (const m of B.MARKERS) ear.setMarker(m, model.inputRow(t.idOf(m)));
+  const learn = ear.params.filter((p) => p.name !== 'ear.marks'), opt = new B.Adam(learn, Number(flag('--lr', 3e-4)));
+  const paras = paragraphs(corpus()), maxLen = Number(flag('--len', 48)), until = Date.now() + Number(flag('--minutes', 60)) * 60000;
+  let step = 0, lossSum = 0, rowSum = 0, n = 0;
+  for (let i = Number(flag('--skip', 0)); Date.now() < until; i = (i + 1) % paras.length) {
+    const { ids } = chatPieces(model, PROMPTS[i % PROMPTS.length], paras[i].slice(0, 400));
+    const seq = ids.slice(0, maxLen), target = kb.forward(rowsOf(seq)).out;
+    let scale = 0; for (const v of target) for (const a of v) scale += a * a; scale /= seq.length * dim;
+    const bytes = seq.map((id) => (isMarker(id) ? null : new Uint8Array(t.decodeBytes([id]))));
+    const xs = seq.map((id, k) => (bytes[k] ? ear.hear(bytes[k]) : ear.marker(markerOf(id))));
+    const { out, caches } = kb.forward(xs);
+    let loss = 0;
+    const k2 = 2 / (seq.length * dim * scale);
+    const dOut = out.map((v, p) => v.map((a, j) => { const d = a - target[p][j]; loss += d * d; return k2 * d; }));
+    const dx = kb.backward(caches, dOut);
+    // how far the ear's vectors are from the rows, to see the two aims side by side
+    let rowErr = 0, rowN = 0;
+    seq.forEach((id, p) => { if (!bytes[p]) return; ear.learnFrom(bytes[p], dx[p]); const row = model.inputRow(id); let e = 0, s2 = 0; for (let j = 0; j < dim; j++) { e += (xs[p][j] - row[j]) ** 2; s2 += row[j] * row[j]; } rowErr += e / s2; rowN++; });
+    opt.step(1);
+    lossSum += loss / (seq.length * dim * scale); rowSum += rowErr / rowN; n++;
+    if (++step % 10 === 0) { log(`deep ear step ${step}: state error after layer ${depth} ${(lossSum / n).toFixed(4)}, row error ${(rowSum / n).toFixed(4)}`); lossSum = 0; rowSum = 0; n = 0; }
+    if (step % 100 === 0) B.saveByteNets(dir, { ear });
+  }
+  B.saveByteNets(dir, { ear });
+  log('deep ear saved');
+  process.exit(0);
+}
+
 /** Nats for bytes `b` (then end of chunk) from the mouth after `state`. */
 function mouthNats(mouth, state, b) {
   const w = mouth.writer(state);
@@ -274,7 +315,12 @@ if (cmd === 'measure') {
   const { model, dir } = await kimi();
   const nets = B.loadByteNets(dir, model.config.dim);
   const order = new B.ByteOrder(teacherOf(model));
-  const texts = paragraphs(corpus({ held: true }), 500).slice(0, Number(flag('--texts', 6)));
+  if (flag('--ear-file')) nets.ear = B.Ear.create(model.config.dim, 512, 1536, 48, 12, B.loadParams(flag('--ear-file')));
+  for (const m of B.MARKERS) nets.ear.setMarker(m, model.inputRow(model.pieces.idOf(m)));
+  // --tail N: also the last N paragraphs of the teaching text, which no teaching run reaches (they go from the front)
+  const tail = Number(flag('--tail', 0)), all = paragraphs(corpus(), 500);
+  const texts = [...paragraphs(corpus({ held: true }), 500).slice(0, Number(flag('--texts', 6))), ...(tail ? all.slice(-tail) : [])];
+  const earOnly = has('--ear-only');
   const sum = { pieces: 0, earIn: 0, mouthOut: 0, both: 0, bytes: 0, cutRight: 0, cutAll: 0 };
   for (const text of texts) {
     const { ids, from } = chatPieces(model, 'Tell me about this.', text);
@@ -285,7 +331,7 @@ if (cmd === 'measure') {
       if (t < from - 1 || t >= ids.length - 2) return;
       const next = ids[t + 1], p = B.softmax(logits);
       sum.pieces -= Math.log(Math.max(1e-12, p[next]));
-      sum.mouthOut += mouthNats(nets.mouth, model.finalNormed(hidden), order.bytes[next]);
+      if (!earOnly) sum.mouthOut += mouthNats(nets.mouth, model.finalNormed(hidden), order.bytes[next]);
     });
     // 2. the ear in (the word table's cuts), the word table out
     const opening = ids.slice(0, from).map((id) => (model.pieces.isMarker(id) ? nets.ear.marker(B.MARKERS.find((m) => model.pieces.idOf(m) === id)) : nets.ear.hear(new Uint8Array(model.pieces.decodeBytes([id])))));
@@ -296,6 +342,7 @@ if (cmd === 'measure') {
       sum.earIn -= Math.log(Math.max(1e-12, p[content[t - from + 1]]));
     });
     // 3. bytes only: the send neuron cuts, the ear hears, the mouth writes
+    if (earOnly) { log(`text ${texts.indexOf(text) + 1}/${texts.length} read`); continue; }
     const cuts = nets.send.cut(bytes), chunks = [];
     let at = 0; for (const e of cuts) { chunks.push(bytes.subarray(at, e)); at = e; }
     const real = new Set(); at = 0; for (const id of content) { at += model.pieces.decodeBytes([id]).length; real.add(at); }

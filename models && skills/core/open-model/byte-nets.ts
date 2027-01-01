@@ -263,6 +263,24 @@ export class Ear {
     }
     return loss / (scale * this.dim);
   }
+  /**
+   * Learn one chunk from a gradient that comes from elsewhere (the way back through Kimi, kimi-backprop.ts): dy is
+   * d(loss)/d(the vector this chunk gave Kimi).
+   */
+  learnFrom(chunk: Uint8Array, dy: Float32Array): void {
+    const caches: GruCache[] = [], { s, u } = this.run(chunk, caches);
+    const du = new Float32Array(u.length), ds = new Float32Array(s.length);
+    mvBack(this.B, u, dy, du, this.bB);
+    for (let i = 0; i < u.length; i++) du[i] *= 1 - u[i] * u[i];
+    mvBack(this.A, s, du, ds, this.bA);
+    let dh: Float32Array = ds;
+    const E = this.emb.cols;
+    for (let i = chunk.length - 1; i >= 0; i--) {
+      const dx = new Float32Array(E);
+      dh = this.gru.back(caches[i], dh, dx);
+      for (let j = 0; j < E; j++) this.emb.g[chunk[i] * E + j] += dx[j];
+    }
+  }
   /** Learn a marker's vector (copied straight, it is one row each). */
   setMarker(m: Marker, row: Float32Array): void { this.marks.v.set(row, MARKERS.indexOf(m) * this.dim); }
 }

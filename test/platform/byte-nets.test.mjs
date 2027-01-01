@@ -33,13 +33,15 @@ test('flag is off by default', () => {
   assert.equal(B.byteNetsOn({ NEUROCLAW_KIMI_BYTE_NETS: 'on' }), true);
 });
 
-test('gradients of the mouth, ear and send neuron are right', () => {
+test('gradients of the mouth, ear (both ways of learning) and send neuron are right', () => {
   const r = B.rnd(1), dim = 10;
   const mouth = B.Mouth.create(dim, 6, 5, 4, 3);
   const ex = { state: Float32Array.from({ length: dim }, () => r() * 2 - 1), prev: [256, 65, 66], want: [[[65, 0.7], [66, 0.3]], [[66, 1]], [[256, 0.5], [257, 0.5]]] };
   assert.ok(gradientGap(mouth, () => mouth.learn(ex).nats) < 1e-3);
   const ear = B.Ear.create(dim, 5, 7, 4, 2), target = Float32Array.from({ length: dim }, () => r() * 2 - 1);
   assert.ok(gradientGap(ear, () => ear.learn(Uint8Array.from([72, 105, 33]), target, 1, 1)) < 1e-3);
+  const chunk = Uint8Array.from([72, 105]);
+  assert.ok(gradientGap(ear, () => { const y = ear.hear(chunk); let l = 0; const dy = y.map((v, i) => { l += 0.5 * (v - target[i]) ** 2; return v - target[i]; }); ear.learnFrom(chunk, dy); return l; }) < 1e-3);
   const send = B.SendNeuron.create(8, 3, 4), bytes = Uint8Array.from([1, 2, 3, 4, 5, 6, 7]);
   assert.ok(gradientGap(send, () => send.learn(bytes, 3, true)) < 1e-3);
 });
@@ -83,4 +85,32 @@ test('ByteKimi gives the model only vectors and gets back only bytes', () => {
   assert.equal(typeof out, 'string');
   assert.ok(fed >= 8, 'the chat went in as vectors');
   assert.ok(Buffer.byteLength(out) <= 20 + 32);
+});
+
+test('the way back through Kimi-shaped layers (attention, dense and islands) agrees with small nudges', async () => {
+  const { KimiBack } = await import(dist('models && skills/core/open-model/kimi-backprop.js'));
+  const r = B.rnd(3), R = (n, s = 0.3) => Float32Array.from({ length: n }, () => (r() * 2 - 1) * s);
+  const cfg = { dim: 8, eps: 1e-5, heads: 2, qkNope: 4, qkRope: 2, vHead: 3, kvLora: 5, experts: 4, expertsUsed: 2, expertFfn: 6, routedScale: 2.4, renormalize: true, biasInWeight: false, ffnDim: 10 };
+  const D = cfg.dim, H = cfg.heads, rowLen = H * (cfg.qkNope + cfg.qkRope) + cfg.kvLora + cfg.qkRope;
+  const layer = (dense) => ({
+    inNorm: R(D, 1).map((v) => 1 + v), postNorm: R(D, 1).map((v) => 1 + v), inProj: R(rowLen * D), kvANorm: R(cfg.kvLora).map((v) => 1 + v),
+    kvB: R(H * (cfg.qkNope + cfg.vHead) * cfg.kvLora), o: R(D * H * cfg.vHead),
+    dense: dense ? { gateUp: R(2 * cfg.ffnDim * D), down: R(D * cfg.ffnDim) } : null,
+    router: dense ? null : R(cfg.experts * D, 1), routerBias: dense ? null : R(cfg.experts, 0.01),
+    shared: dense ? null : { gateUp: R(2 * 12 * D), down: R(D * 12) }, ropeFreq: Float32Array.from([1, 0.1]),
+  });
+  const layers = [layer(true), layer(false)], islands = Array.from({ length: 4 }, () => ({ gateUp: R(2 * 6 * D), down: R(D * 6) }));
+  const kb = new KimiBack({ config: cfg, floatLayer: (l) => layers[l], floatIsland: (_l, e) => islands[e] }, 2);
+  const xs = Array.from({ length: 4 }, () => R(D, 1)), target = Array.from({ length: 4 }, () => R(D, 1));
+  const loss = () => { let s = 0; kb.forward(xs).out.forEach((o, t) => o.forEach((v, i) => { s += 0.5 * (v - target[t][i]) ** 2; })); return s; };
+  const { out, caches } = kb.forward(xs);
+  const dx = kb.backward(caches, out.map((o, t) => o.map((v, i) => v - target[t][i])));
+  let worst = 0;
+  for (let t = 0; t < 4; t++) for (let i = 0; i < D; i++) {
+    const old = xs[t][i], h = 1e-3;
+    xs[t][i] = old + h; const a = loss(); xs[t][i] = old - h; const b = loss(); xs[t][i] = old;
+    const num = (a - b) / (2 * h);
+    worst = Math.max(worst, Math.abs(num - dx[t][i]) / Math.max(1e-3, Math.abs(num)));
+  }
+  assert.ok(worst < 0.02, `worst relative gap ${worst}`);
 });
