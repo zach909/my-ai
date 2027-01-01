@@ -1,8 +1,7 @@
 # Neuron Mesh (Hub System)
 
-> **Hubs are the design, and a switch today.** `NEUROCLAW_MESH_HUBS=on` wires the brain's settling mesh (`NeuronMesh` in
-> `onebrain.ts`) through hubs: about √N neurons are hubs, linked to each other, and every other neuron is linked to one hub.
-> It is off by default, so without it every neuron is connected to every other. It has only been compared on small tasks
+> **Hubs are on by default.** The brain's settling mesh (`NeuronMesh` in `onebrain.ts`) is wired through hubs: about √N neurons are hubs, linked to each other, and every other neuron is linked to one hub.
+> With `NEUROCLAW_MESH_HUBS=off` every neuron is connected to every other. It has only been compared on small tasks
 > (`benchmarks/README.md`, "Hubs or all-to-all"). The larger engine that hears and writes is all-to-all either way.
 
 The neuron mesh is the substrate that replaces a transformer's fixed layer structure: neurons are linked through a hub system, where hubs relay each signal between the neurons around them, and a "reasoning step" is many settle ticks of propagation rather than one attention pass — the design notes' neural communication.

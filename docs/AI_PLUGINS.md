@@ -34,5 +34,5 @@ app or use your login. A plugin that fails is skipped, so it cannot take the app
 - The AI can do the same with `switch_plugin` and `improve_plugin`.
 - `NEUROCLAW_AI_PLUGINS=0` turns all of it off.
 
-The AI calls these tools through its agent tools, which are off unless `NEUROCLAW_AGENT_TOOLS=on` (`docs/AGENT_TOOLS.md`).
+The AI calls these tools through its agent tools, which are on unless `NEUROCLAW_AGENT_TOOLS=0` (`docs/AGENT_TOOLS.md`).
 Plugins that are already installed work either way.

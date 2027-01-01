@@ -603,7 +603,7 @@ export class NeuroclawLLM {
             }
             catch { /* the ordinary reply answers */ }
         }
-        // With NEUROCLAW_AGENT_TOOLS=1 the reply comes from the agent tool loop: the same model, able to use tools.
+        // With NEUROCLAW_AGENT_TOOLS (on by default) the reply comes from the agent tool loop: the same model, able to use tools.
         // The hook answers null when the harness is off, and anything wrong falls through to the plain reply below.
         if (this.toolLoop) {
             try {

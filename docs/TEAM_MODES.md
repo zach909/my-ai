@@ -39,7 +39,7 @@ The spheres in the background and the thinking bubble show who is working. The t
 what it wrote and how long it took. If an agent fails it is tried once more, then named in the reply. If the open model is
 not ready, or nobody finishes, one AI answers and the page says the mode was not used.
 
-With the agent tool harness (`NEUROCLAW_AGENT_TOOLS=1`) agents can also use tools, under the ordinary permissions: coder and
+With the agent tool harness (`NEUROCLAW_AGENT_TOOLS`, on by default) agents can also use tools, under the ordinary permissions: coder and
 helper roles may change files, the others and the whole swarm only look things up.
 
 ## What is known about quality

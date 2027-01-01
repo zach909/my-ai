@@ -30,7 +30,7 @@ is a page of its own at `/studio` (Settings > More).
 - **Ask the AI about it** puts the piece with your next message. Typing `@` lists pieces too.
 - **Put the last reply in** adds what the AI last wrote to the open piece.
 - `studio help` lists the chat commands. They need no AI: `studio add Plan: [ ] Call the bank due 2027-02-01`.
-- With the AI's tools on (`NEUROCLAW_AGENT_TOOLS=1`) and Kimi ready, the AI has a `studio` tool: it reads, makes and changes
+- With the AI's tools on (`NEUROCLAW_AGENT_TOOLS`, on by default) and Kimi ready, the AI has a `studio` tool: it reads, makes and changes
   pieces, and you see it happen. Without Kimi the AI cannot write for you, but every editor works.
 
 ## Keeping
