@@ -15,7 +15,7 @@ Part of the one chat, both with a switch in Settings > General > Chat, and both 
 - Locked, hidden and several-people chats are never shown to the AI, so it neither names nor merges them. You can still
   rename them yourself; a locked chat's name is encrypted with the rest of it.
 - An incognito chat's name is kept only in the page's memory, like the chat. The server is asked for a name and saves
-  nothing.
+  nothing. Both are deleted 24 hours after the chat was made, or sooner when the page is closed or reloaded.
 
 ## What a merge does
 

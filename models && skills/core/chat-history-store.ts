@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { ChatOrganizer, type ChatGroupRecord } from "./chat-organizer.js";
 import { cleanPeople, type ChatPeople } from "./people-chat.js";
+import { hideLine, hideTyped } from "./password-detector.js";
 
 export type ChatSource = "chat" | "chat-group";
 
@@ -199,6 +200,9 @@ function tokenOverlap(a: string[], b: string[]): number {
   return overlap / Math.sqrt(a.length * b.length);
 }
 
+/** A chat as the AI may read it: passwords in it are hidden. The file, and what its owner opens, stay as they are. */
+const forTheAi = (t: ChatThread): ChatThread => ({ ...t, title: hideTyped(t.title ?? ""), messages: (t.messages ?? []).map(m => ({ ...m, content: hideLine(m.role, m.content) })) });
+
 export class ChatHistoryStore {
   private readonly rootDir: string;
   private readonly organizer: ChatOrganizer;
@@ -244,7 +248,7 @@ export class ChatHistoryStore {
    * this, so none of those chats ever reaches any of them.
    */
   listThreads(): ChatThread[] {
-    return this.listOwnThreads().filter(t => !t.people);
+    return this.listOwnThreads().filter(t => !t.people).map(forTheAi);
   }
 
   /** Every chat that is neither hidden nor locked, for the owner to list and export. */
@@ -258,7 +262,7 @@ export class ChatHistoryStore {
   /** The chats the AI may read (see listThreads) whose file was written after `since`. Only those are read. */
   changedSince(since: number): ChatThread[] {
     return this.fileTimes().filter(f => f.at > since).map(f => this.loadThread(f.id))
-      .filter((t): t is ChatThread => !!t && Array.isArray(t.messages) && t.hidden !== true && t.locked !== true && !t.people);
+      .filter((t): t is ChatThread => !!t && Array.isArray(t.messages) && t.hidden !== true && t.locked !== true && !t.people).map(forTheAi);
   }
 
   /** Each chat file and when it was written (milliseconds). */

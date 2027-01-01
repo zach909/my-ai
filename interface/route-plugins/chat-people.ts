@@ -1,4 +1,5 @@
 /** Plugin "chat-people-routes". A chat with several people: /go, the one thing that makes an AI in it write. */
+import { hideFound, hideTyped } from '../../models && skills/core/password-detector.js';
 import { runForPerson } from '../../models && skills/core/ai-lane.js';
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { openBrain, cleanAppLines, personTimeLeft } from '../../models && skills/core/open-model/open-brain.js';
@@ -46,7 +47,7 @@ export const chatPeopleRoutes: ServerPlugin = {
           }
           const withFiles = Array.isArray(body?.lines) ? body.lines.map((l: { text?: unknown; attachments?: { batch?: unknown; files?: unknown }; context?: unknown } | null) =>
             l && typeof l.text === 'string'
-              ? { ...l, text: plainText(l.text) + (isBatchId(l.attachments?.batch) ? buildAttachmentNote(dataDir(), l.attachments?.batch, l.attachments?.files) : '') + buildContextNote(l.context, { chats: server.chatHistory }) }
+              ? { ...l, text: hideTyped(plainText(l.text)) + hideFound((isBatchId(l.attachments?.batch) ? buildAttachmentNote(dataDir(), l.attachments?.batch, l.attachments?.files) : '') + buildContextNote(l.context, { chats: server.chatHistory })) }
               : l) : [];
           const turns = goTurns(state, as, cleanLines(withFiles));
           clock = sharedRunClock().begin({ kind: 'chat', label: `/go ${as.name}`, chars: turns.reduce((n, t) => n + t.content.length, 0), effort: null });

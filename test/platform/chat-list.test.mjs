@@ -169,3 +169,43 @@ test('one chat list: AI groups, pin, hide, lock with an encrypted file, incognit
     assert.deepEqual(pg.errors, []);
   } finally { await pg.close(); }
 });
+
+test('an incognito chat is deleted 24 hours after it was made, a saved chat is not, and nothing of it was written', { skip, timeout: 120_000 }, async () => {
+  const pg = await browser.newPage();
+  try {
+    await pg.goto(srv.url + '/');
+    await pg.waitFor('window.ncChats && ncChats.current()');
+    assert.equal(await pg.eval(seed('c-kept', ['the saved chat about kites', 'Kites it is.'])), 200);
+    await pg.eval(`ncChats.refresh(); window.realNow = Date.now; window.ahead = (ms) => { Date.now = () => realNow() + ms; }; window.asked = [];
+      const f = window.fetch; window.fetch = (u, o) => { asked.push(String(u) + ' ' + ((o && o.body) || '')); return f(u, o); }; true`);
+    const look = `document.dispatchEvent(new Event('visibilitychange')); true`;
+    // One incognito chat left behind in the list, and a newer one on screen.
+    await pg.eval(`ncChats.newChat(true); chatHistory.push({ role: 'user', content: 'zebra one', id: 'z1' }, { role: 'assistant', content: 'zebra answer', id: 'z2' }); renderAll(); save(); true`);
+    // Correcting an answer there is not written to memory.
+    await pg.eval(`[...document.querySelectorAll('.message')].find((m) => m.textContent.includes('zebra answer')).querySelector('.edit-btn, [aria-label^="Edit"]').click(); true`);
+    await pg.eval(`document.querySelector('.edit-area').value = 'zebra corrected'; document.querySelector('.edit-actions button').click(); true`);
+    assert.equal(await pg.eval('chatHistory[1].content'), 'zebra corrected');
+    await pg.eval(`ahead(3600e3); ncChats.newChat(true); chatHistory.push({ role: 'user', content: 'zebra two', id: 'z3' }); renderAll(); save(); true`);
+
+    await pg.eval(`ahead(24 * 3600e3 - 60e3); ${look}`);
+    assert.equal(await pg.eval(`!!${rowFor('zebra one')} && !!${rowFor('zebra two')}`), true, 'both are there a minute before');
+    // Nobody touches the page: its own check finds the first one, and the second, an hour younger, stays.
+    await pg.eval(`ahead(24 * 3600e3 + 1000); true`);
+    await pg.waitFor(`!${rowFor('zebra one')}`, 25_000);
+    assert.equal(await pg.eval(`!!${rowFor('zebra two')}`), true);
+    // The one on screen waits while words are being typed, then goes, with what was left in the box.
+    await pg.eval(`ahead(25 * 3600e3 + 5000); document.getElementById('input').value = 'zebra draft'; document.getElementById('input').dispatchEvent(new Event('input')); ${look}`);
+    assert.equal(await pg.eval(`!!${rowFor('zebra two')}`), true, 'not in the middle of typing');
+    await pg.eval(`ahead(25 * 3600e3 + 90e3); ${look}`);
+    assert.equal(await pg.eval(`!!${rowFor('zebra two')}`), false);
+    assert.equal(await pg.eval(`document.getElementById('input').value + chatHistory.length`), '0');
+    assert.equal(await pg.eval(`document.getElementById('chat-container').textContent.includes('zebra')`), false, 'off the screen');
+    assert.equal(await pg.eval('ncChats.incognito()'), true, 'a new, empty incognito chat takes its place');
+
+    await pg.waitFor(rowFor('kites'));
+    assert.equal(await pg.eval(`asked.some((a) => a.includes('zebra'))`), false, 'nothing of it was sent to be kept');
+    assert.ok(!chatFiles().some((f) => f.includes('zebra')));
+    assert.equal(await pg.eval(`JSON.stringify({ ...localStorage }).includes('zebra')`), false);
+    assert.deepEqual(pg.errors, []);
+  } finally { await pg.close(); }
+});

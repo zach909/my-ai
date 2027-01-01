@@ -1,4 +1,5 @@
 /** Plugin "chat-history-routes". Saved chats: list, search, pin, lock, export and import. */
+import { hideLine } from '../../models && skills/core/password-detector.js';
 import { ChatHistoryStore, ChatLockError, ChatRuleError, mergedNames, type ChatSource, type ChatThread } from '../../models && skills/core/chat-history-store.js';
 import { ZipError } from '../../models && skills/core/zip-archive.js';
 import { exportChats, importChats } from '../../models && skills/core/chat-archive.js';
@@ -286,7 +287,7 @@ export const chatHistoryRoutes: ServerPlugin = {
             return true;
           }
           const thread = server.chatHistory.appendMessage(
-            { role: body.role, content: body.content, timestamp: Date.now() },
+            { role: body.role, content: hideLine(body.role, body.content), timestamp: Date.now() },
             body.source,
             body.threadId
           );

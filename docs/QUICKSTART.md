@@ -23,13 +23,14 @@ node --run app
 
 ## Launch Methods
 
-After installation, you can start Neuroclaw in **3 ways**:
+After installation, you can start Neuroclaw in **4 ways**:
 
 | Method | Command | Description |
 |--------|---------|-------------|
 | **Desktop App** | Click the icon | Double-click from applications menu |
 | **Terminal** | `./start.sh` | Simple launcher script |
 | **Node** | `node --run app` | Builds it and opens its window |
+| **Python** | `python3 app.py` | The same, started from Python |
 
 ## Which hardware the AI uses
 
