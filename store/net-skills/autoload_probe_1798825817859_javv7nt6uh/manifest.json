@@ -5,12 +5,12 @@
   "description": "A Net Skill grafted into the live mesh: 1 neuron, all-to-all with the rest of the network. Not installable as a file -- see the descriptor for what it means, and net-skill-graft.ts for how a mesh grows one.",
   "author": "neuroclaw-agent",
   "publishedAt": "2027-01-01T17:50:22.576Z",
-  "updatedAt": "2027-01-01T17:50:22.576Z",
+  "updatedAt": "2027-01-01T17:50:40.789Z",
   "files": [
     {
       "filename": "autoload_probe_1798825817859_javv7nt6uh.net-skill.json",
       "bytes": 225,
-      "sha256": "98ec82a18146b44f110ec33dc358d6268307e7fa83603e47590a1bcf7a5e5bc3"
+      "sha256": "be7a626aefaa206c2812ababd4d1aa2163a3e36c67b0294aa28cb16f43245c38"
     }
   ]
 }
