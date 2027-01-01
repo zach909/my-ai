@@ -60,14 +60,36 @@ stopped when it stopped getting better on unseen states.
 "What is the capital of France?" through bytes only: "AAthis". More lessons help the mouth, slowly (five times the
 lessons took a fifth off its error), and the ear (2.15 on its own) is now what holds bytes-only back most.
 
+### Third round (option C, 2027-01-01): the ear learns through Kimi's first layer
+
+`kimi-backprop.ts` runs Kimi's first layers in plain floats (attention with its shared latent and rope, the dense
+feed-forward of layer 0, the routed and shared islands after it) and works out the way back from Kimi's state to the
+vectors it read. Kimi does not change. Checked against small nudges on a tiny Kimi-shaped model (worst gap 0.26%) and
+against the real Moonlight (lowest cosine 0.99994 after layer 1, 0.99849 after layer 2;
+test/platform/kimi-backprop-real.test.mjs). `teach-ear-deep` then taught the ear for 70 minutes (260 steps of 32
+pieces) so that Kimi's state after layer 1 is the same with the ear's vectors as with the word table's rows: the gap
+went from 0.67 to 0.17 and was still falling slowly. The ear's distance to the rows fell too (0.89 to 0.43).
+
+Same text for both ears: the held-out paragraph and the teaching text's last 10 paragraphs, which no teaching reached.
+
+| nats per byte (lower is better) | Old ear | New ear |
+| --- | --- | --- |
+| Word table in and out (today) | 0.62 | 0.62 |
+| Ear in (word table's cuts), word table out | 2.18 | 1.22 |
+| Word table in, mouth out | 1.74 | 1.74 |
+| Bytes only (send neuron, ear, mouth) | 3.05 | 2.17 |
+
+The gap between ear in and the word table shrank by about three fifths. It is still about twice the word table, so the
+nets stay off. One layer of the way back costs about 0.3 s a piece here; layer 2 adds routed islands and costs about
+twice that.
+
 ## What it would take
 
 - **The mouth is short of lessons**, not of design: 0.88 on taught states, 1.78 on new ones. Kimi reads about 5,000
   pieces an hour here, because the teacher needs Kimi's scores for all 163,840 pieces at every position. Some 20 times more
   lessons is days of reading on this machine.
-- **The ear levelled off at cosine 0.44.** Much of each piece's vector is not in its letters. Teaching it only against
-  the vectors does not get further; it would need to learn from what Kimi does with its vectors (gradients through
-  Kimi's layers), which this framework has no code for, and which would be about one piece a second on a CPU.
+- **The ear levelled off at cosine 0.44** when taught only against the vectors. Taught through Kimi's first layer (third
+  round) it got much closer, and was still improving when stopped. Next: longer runs, then two or more layers.
 - Retraining Kimi's own layers on bytes would remove the problem at the root, but needs GPUs for weeks.
 
 Until then the rule "no tokenizer" holds with the own network (the default) and not with Kimi on.
