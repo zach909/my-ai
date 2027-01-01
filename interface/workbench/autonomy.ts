@@ -17,7 +17,8 @@
  *                   they want. Its input is the raw bytes of the event, hashed in threes (no tokenizer, no words). It
  *                   learns from the owner: their own messages and kept tasks are "wanted", dismissed tasks are not. A
  *                   score over the line makes a task.
- *   4. The loop     with NEUROCLAW_AUTONOMY=1 (off by default), every few minutes the next task is run through the agent
+ *   4. The loop     when autonomous (off by default), each time the pulsing neuron fires (pulse-neuron.ts), and with
+ *                   NEUROCLAW_AUTONOMY=1 also every few minutes, the next task is run through the agent
  *                   tool loop, as the agent acting on its own (runAutonomously), so the danger protocol judges it and
  *                   every risky tool waits for the owner exactly as in chat. With the agenda empty it may ask the model
  *                   for one useful task (self-tasking). Bounded per day.
@@ -531,7 +532,12 @@ export function teachWatcher(text: string, wanted: boolean, deps: AutonomyDeps =
   deps.watcher.save();
 }
 
-export const autonomyOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AUTONOMY ?? '').trim());
+const flagOn = (env: NodeJS.ProcessEnv): boolean => /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AUTONOMY ?? '').trim());
+/** Autonomous or not: the Autonomous switch in the chat page's plus menu (pulse-neuron.ts) once it was used, else NEUROCLAW_AUTONOMY. */
+export const autonomyOn = (env: NodeJS.ProcessEnv = process.env, dataDir?: string): boolean => autonomyState(dataDir).autonomous ?? flagOn(env);
+/** Rounds every few minutes, besides the ones the pulsing neuron fires: only with NEUROCLAW_AUTONOMY, as before. */
+export const autonomyRounds = (env: NodeJS.ProcessEnv = process.env, dataDir?: string): boolean => flagOn(env) && autonomyOn(env, dataDir);
+export function setAutonomous(on: boolean, dataDir?: string): void { patchState({ autonomous: on }, dataDir); }
 
 /** A short stable id for an event text, so the same event is not taught twice. */
 export const eventKey = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 12);
@@ -555,7 +561,7 @@ export type AutonomyLevel = 'ask' | 'auto' | 'full';
 export const AUTONOMY_LEVELS: readonly AutonomyLevel[] = ['ask', 'auto', 'full'];
 
 /** The saved autonomy state: the level, the kill switch, when the owner last looked at the log, the last digest. */
-export interface AutonomyState { level?: AutonomyLevel; killed?: boolean; killedAt?: string; killedWhy?: string; seenAt?: string; digestDay?: string }
+export interface AutonomyState { autonomous?: boolean; level?: AutonomyLevel; killed?: boolean; killedAt?: string; killedWhy?: string; seenAt?: string; digestDay?: string }
 const stateFile = (dataDir?: string) => path.join(workbenchRoot(dataDir), 'autonomy.json');
 export function autonomyState(dataDir?: string): AutonomyState {
   try { const v = JSON.parse(readFileSync(stateFile(dataDir), 'utf8')); return v && typeof v === 'object' ? v : {}; } catch { return {}; }

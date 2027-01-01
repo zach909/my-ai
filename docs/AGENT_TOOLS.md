@@ -128,12 +128,19 @@ Ideas: **Ideas** behind the chat page's **+** button (or "Ideas after every repl
 might say next. Tap one to put it in the box; ✕ says it was not useful. Both teach the watcher.
 Code: `interface/workbench/chat-tools.ts`, `interface/harness-ui.ts`.
 
-## Autonomy (off by default: `NEUROCLAW_AUTONOMY=1`)
+## Autonomy (off by default: the Autonomous switch, or `NEUROCLAW_AUTONOMY=1`)
 
 - **The agenda.** The AI gives itself tasks (`add_task`, `list_tasks`, `finish_task`); a task can follow another
   (`after`, at most 5 deep) and carry its own dials. Anything that sends, buys, deletes or installs waits for the owner.
   Every few minutes the loop runs the next task as the agent acting on its own, so every risky tool still waits in the
   tool gate. With nothing to do it may pick one useful, safe task itself (`NEUROCLAW_AUTONOMY_SELF_TASK=0` stops that).
+- **The pulsing neuron** (chat page, **+**, **Show more**) decides when the AI acts by itself. A message, an event or its
+  Pulse button adds 25. The pulse fades all the time, half of it every 5 minutes. Above 100 the neuron fires and the loop
+  does one round; otherwise it keeps what it has. After firing it drops to -50 and rests: pulses only bring it back to 0,
+  and from there it has to go over 100 again. The Autonomous switch beside it is saved and wins over `NEUROCLAW_AUTONOMY`;
+  off, the neuron is gone, the rounds every few minutes stop too, and only wake hooks and tasks you accept still run.
+  With the stop switch on, pulses do nothing. Incognito messages give no pulse. Code: `interface/workbench/pulse-neuron.ts`,
+  `interface/chat-neuron.ts`. Tests: `test/platform/pulse-neuron.test.mjs`.
 - **Levels** (the dot's panel, or `POST /api/autonomy {action:"level"}`): **ask** (every task waits for Accept / Not now
   on the chat page), **auto** (the security model judges each one: genuine starts, not genuine is dropped, unsure asks
   "tell me more", and "shut it down" turns the stop switch on), **full** (every task starts; risky tools still ask).
@@ -155,14 +162,14 @@ Code: `interface/workbench/chat-tools.ts`, `interface/harness-ui.ts`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEUROCLAW_AUTONOMY` | off | `1` starts the loop |
+| `NEUROCLAW_AUTONOMY` | off | `1` makes the AI autonomous and also runs a round every few minutes (the switch on the page wins) |
 | `NEUROCLAW_AUTONOMY_LEVEL` | saved choice, else `ask` | Overrides the level |
 | `NEUROCLAW_AUTONOMY_TICK_MS` | 300000 | How often the loop looks |
 | `NEUROCLAW_AUTONOMY_PER_DAY` | 12 | Most tasks it starts a day |
 | `NEUROCLAW_AUTONOMY_SELF_TASK` | on | `0` stops it inventing tasks |
 
 Code: `interface/workbench/autonomy.ts`. API: `GET /api/autonomy[?log=1]`, `POST /api/autonomy` with action `add`,
-`accept`, `dismiss`, `level`, `event`, `remove-trigger`, `kill`, `resume`, `seen`, `feedback`.
+`accept`, `dismiss`, `level`, `event`, `pulse`, `autonomous`, `remove-trigger`, `kill`, `resume`, `seen`, `feedback`.
 
 ## Behaviour dials and profiles
 

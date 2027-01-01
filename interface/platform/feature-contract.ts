@@ -127,6 +127,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/agent-prompter.test.mjs')],
   },
   {
+    id: 'pulse-neuron', title: 'Pulsing neuron', description: 'Under Show more in the chat page\'s plus menu. A neuron that makes the AI act by itself: messages, events and its Pulse button add to its pulse, which fades all the time. Above 100 it fires and the AI does one round of its own work, with the usual level, daily cap and checks; otherwise it keeps what it has. After firing it drops to -50, has to get back to 0 and then over 100 again. Autonomous is off by default; off, the neuron is not there.',
+    implementation: ['interface/workbench/pulse-neuron.ts', 'interface/chat-neuron.ts', 'interface/workbench/autonomy.ts', 'interface/chat-plus.ts', 'interface/route-plugins/autonomy.ts', 'interface/route-plugins/chat.ts', 'interface/boot-plugins.ts'],
+    routes: ['GET /api/autonomy', 'POST /api/autonomy'],
+    needs: ENGINE, tests: [n('test/platform/pulse-neuron.test.mjs')],
+  },
+  {
     id: 'agent-autonomy', title: 'Ideas, texting and autonomy', description: 'The harness beyond answering: KOS tools (apps, AI OS layers, Agent Bridge plans, read-only kos commands); texting (the AI reacts, replies to a message, sends more than one message); Ideas (three things you might say next, tap to use, thumbs feed the watcher); an agenda the AI keeps for itself with chained follow-up tasks; a small watcher network that scores what happens (and the calendar and unread mail) against what you want; invisible triggers planted in the always-on mapper; three levels (ask, auto check by the security model, full control); a stop switch; an audit log behind a quiet dot (Ctrl+Alt+L) with a daily digest; behaviour profiles (work, chill) by time or app; and snapshots that grow a recent memory into the open model\'s weights. Autonomy is off by default: NEUROCLAW_AUTONOMY=1.',
     implementation: ['interface/workbench/kos-tools.ts', 'interface/workbench/chat-tools.ts', 'interface/workbench/autonomy.ts', 'interface/workbench/dial-profiles.ts', 'interface/harness-ui.ts', 'interface/web-server.ts', 'interface/route-plugins/autonomy.ts', 'interface/route-plugins/chat.ts', 'interface/route-plugins/harness-tuning.ts', 'models && skills/core/open-model/open-brain.ts'],
     routes: ['POST /api/chat/ideas', 'GET /api/autonomy', 'POST /api/autonomy', 'GET /api/dials/profiles', 'POST /api/dials/profiles'],
