@@ -1,7 +1,9 @@
 /** Every page that is only a page, one plugin each, so a page can be turned off or replaced by itself. */
 import { ACCOUNTS_PAGE } from '../accounts-page.js';
 import { AVATAR_HTML } from '../avatar.js';
-import { AVATAR_MOODS, avatarFile, type AvatarMood } from '../avatar-character.js';
+import { AVATAR_BODY_JS } from '../avatar-body.js';
+import { contentEtag, sendBody } from '../http-compress.js';
+import { watchBody } from '../../models && skills/core/body-control.js';
 import { COMMONS_PAGE } from '../commons-page.js';
 import { EDITOR_PAGE } from '../editor-page.js';
 import { HIVE_PAGE } from '../hive-page.js';
@@ -13,6 +15,9 @@ import { WEIGHTS_PAGE } from '../weights-page.js';
 import { appVersion } from '../platform/version.js';
 import { pillPage } from '../pill-page.js';
 import type { ServerPlugin } from '../server-plugins.js';
+
+/** The body's script is fixed, so its ETag is worked out once. */
+let bodyEtag: string | undefined;
 
 export const pagePlugins: ServerPlugin[] = [
   {
@@ -168,7 +173,7 @@ export const pagePlugins: ServerPlugin[] = [
   },
   {
     id: 'avatar-page',
-    description: 'The avatar.',
+    description: 'The avatar: no face, or a man or a woman whose body the AI moves.',
     order: 229,
     routes: [
     {
@@ -178,13 +183,27 @@ export const pagePlugins: ServerPlugin[] = [
         return true;
       },
     },
-    // The portrait as a picture: /avatar.svg, or another face with ?mood=happy.
+    // The body: its script, asked for only once a man or a woman is picked.
     {
-      match: (pathname, method) => pathname === '/avatar.svg' && (method === 'GET' || method === 'HEAD'),
+      match: (pathname, method) => pathname === '/avatar-body.js' && (method === 'GET' || method === 'HEAD'),
+      handle: async ({ server, res }) => {
+        server.setSecurityHeaders(res);
+        sendBody(res, 200, 'text/javascript; charset=utf-8', AVATAR_BODY_JS, { headers: { 'Cache-Control': 'no-cache' }, etag: (bodyEtag ??= contentEtag(AVATAR_BODY_JS)), cacheCompressed: true });
+        return true;
+      },
+    },
+    // The AI moving it (body-control.ts): a page with a body on it listens here.
+    {
+      match: (pathname, method) => pathname === '/api/avatar/live' && method === 'GET',
       handle: async ({ req, res }) => {
-        const asked = new URL(req.url || '/', 'http://localhost').searchParams.get('mood') as AvatarMood;
-        res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
-        res.end(req.method === 'HEAD' ? undefined : avatarFile(AVATAR_MOODS.includes(asked) ? asked : 'idle'));
+        const kind = new URL(req.url || '/', 'http://localhost').searchParams.get('body') === 'male' ? 'male' : 'female';
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+        res.write('retry: 2000\n\n');
+        const off = watchBody(kind, (steps, add) => { try { res.write(`data: ${JSON.stringify({ steps, add })}\n\n`); } catch { /* the page went away */ } });
+        const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* closed */ } }, 15_000);
+        const done = () => { clearInterval(ping); off(); };
+        req.on('close', done);
+        res.on('error', done);
         return true;
       },
     },

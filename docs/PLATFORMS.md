@@ -91,6 +91,7 @@ and the permissions each OS prompts for.
 | Extensions | yes | yes | yes | yes | yes | yes |
 | Store | yes | yes | yes | yes | yes | yes |
 | Store tools for the AI | yes | yes | yes | yes | yes | yes |
+| Avatar with a body | yes | yes | yes | yes | yes | yes |
 | Private library | yes | yes | yes | yes | yes | yes |
 | Wiki | yes | yes | yes | yes | yes | yes |
 | Reality | yes | yes | yes | yes | yes | yes |

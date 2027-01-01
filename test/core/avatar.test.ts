@@ -4,8 +4,10 @@
  */
 import { describe, it, expect } from 'vitest'
 import { pcmToBytes, bytesToPcm, AVATAR_HTML, VOICE_MAX_BYTES, VOICE_RATE } from '../../interface/avatar.js'
-import { AVATAR_CSS, AVATAR_MOODS, avatarFile, avatarSvg } from '../../interface/avatar-character.js'
-import { AVATAR_HEAD_CLIENT_JS, AVATAR_HEAD_SHADER, AVATAR_POSES } from '../../interface/avatar-head.js'
+import { AVATAR_BODY_JS } from '../../interface/avatar-body.js'
+import { bodyTools } from '../../interface/workbench/body-tool.js'
+import { BODY_JOINTS, BODY_MOVES, MAX_STEPS, bodyOnScreen, moveBody, readSteps, runBodyCalls, watchBody } from '../../models && skills/core/body-control.js'
+import { createPluginInstance } from '../../plugins/index.js'
 import { HTML_TEMPLATE } from '../../interface/chat-page.js'
 import { injectAmbient } from '../../interface/ambient.js'
 
@@ -56,9 +58,10 @@ describe('the avatar page', () => {
     expect(injectAmbient(page)).toBe(page)
   })
 
-  it('shows the one portrait, and changes its mood with what is going on', () => {
-    expect(AVATAR_HTML).toContain('id="portrait"')
-    expect(AVATAR_HTML).toContain('function ncAvatar(')
+  it('has no face until a man or a woman is picked, and then follows what is going on', () => {
+    for (const body of ['none', 'male', 'female']) expect(AVATAR_HTML).toContain(`data-body="${body}"`)
+    expect(AVATAR_HTML).toContain("else pick('none', true)")
+    expect(AVATAR_HTML).not.toContain('<script src')   // the body's script is asked for only when one is picked
     for (const mood of ['thinking', 'speaking', 'happy', 'sorry']) expect(AVATAR_HTML).toContain(`face.ncMood('${mood}'`)
     expect(AVATAR_HTML).toContain('prefers-reduced-motion: reduce')
   })
@@ -74,56 +77,116 @@ describe('the avatar page', () => {
   })
 })
 
-describe('the 3D head', () => {
-  it('has a pose for every mood, each different', () => {
-    expect(Object.keys(AVATAR_POSES).sort()).toEqual([...AVATAR_MOODS].sort())
-    expect(new Set(Object.values(AVATAR_POSES).map((p) => JSON.stringify(p))).size).toBe(AVATAR_MOODS.length)
+/** The page's own script, run here up to the drawing: shapes, skeleton and moves are plain arithmetic. */
+type Pose = Record<string, number>
+const page = new Function(`${AVATAR_BODY_JS.replace("(function () {", '').replace(/window\.ncBody = ncBody;\s*\}\)\(\);\s*$/, '')}; return { MOVES, LASTS, NAMES, PEOPLE, BONES, pose, skeleton, joints, build }`)() as {
+  MOVES: Record<string, unknown>; LASTS: Record<string, number>; NAMES: string[]; PEOPLE: Record<string, unknown>; BONES: number
+  pose(name: string, t: number, open?: number): Pose; skeleton(p: Pose, j: unknown): number[][]; joints(p: unknown): unknown
+  build(kind: string): () => null | Array<{ name: string; pos: Float32Array; nor: Float32Array; weight: Float32Array; bone: Float32Array; idx: Uint16Array }>
+}
+
+describe('the body', () => {
+  it('is made in code only', () => {
+    expect(AVATAR_BODY_JS).not.toMatch(/https?:|new Image|texImage|importScripts|<\/script/)
   })
 
-  it('is drawn in code only, sets every number its shader reads, and has the drawn face to fall back on', () => {
-    expect(AVATAR_HEAD_CLIENT_JS).not.toMatch(/https?:|new Image|texImage|importScripts|<\/script/)
-    const read = [...AVATAR_HEAD_SHADER.matchAll(/uniform \w+ ([^;]+);/g)].flatMap((m) => m[1].split(',').map((x) => x.trim()))
-    expect(read.length).toBeGreaterThan(5)
-    for (const name of read) expect(AVATAR_HEAD_CLIENT_JS).toContain(`at.${name}`)
-    for (const page of [AVATAR_HTML, HTML_TEMPLATE]) {
-      expect(page).toContain('function ncDrawnAvatar(')
-      expect(page).toContain('function ncAvatar(')
+  it('has every move the AI can ask for and every joint it can set', () => {
+    expect(Object.keys(page.LASTS).sort()).toEqual(Object.keys(BODY_MOVES).sort())
+    for (const m of Object.keys(BODY_MOVES)) expect(page.MOVES[m], m).toBeTypeOf('function')
+    for (const [name, j] of Object.entries(BODY_JOINTS)) expect(page.NAMES, name).toContain(j[0])
+    for (const mood of ['idle', 'listening', 'thinking', 'speaking', 'happy', 'sorry']) expect(page.MOVES[mood], mood).toBeTypeOf('function')
+  })
+
+  it.each(['male', 'female'])('builds a whole %s: no holes in the numbers, every point held by its bones', (kind) => {
+    const slice = page.build(kind)
+    let parts = slice()
+    while (!parts) parts = slice()
+    const names = new Set(parts.map((p) => p.name))
+    for (const n of ['head', 'hair', 'shirt', 'pants', 'skin', 'hand', 'shoe', 'eye', 'lid', 'teeth']) expect(names.has(n), n).toBe(true)
+    let top = 0, bottom = 9
+    for (const p of parts) {
+      const points = p.pos.length / 3
+      expect(p.pos.every(Number.isFinite) && p.nor.every(Number.isFinite), p.name).toBe(true)
+      expect(p.idx.every((i) => i < points), p.name).toBe(true)
+      for (let i = 0; i < points; i++) {
+        const w = p.weight[i * 4] + p.weight[i * 4 + 1] + p.weight[i * 4 + 2] + p.weight[i * 4 + 3]
+        if (Math.abs(w - 1) > 1e-4) throw new Error(`${p.name} point ${i} weighs ${w}`)
+        top = Math.max(top, p.pos[i * 3 + 1]); bottom = Math.min(bottom, p.pos[i * 3 + 1])
+      }
+      expect(p.bone.every((b) => b >= 0 && b < page.BONES), p.name).toBe(true)
+    }
+    expect(top).toBeGreaterThan(1.7)
+    expect(Math.abs(bottom)).toBeLessThan(0.01)
+  })
+
+  it('never goes through the floor or loses a limb in any move', () => {
+    const joints = page.joints(page.PEOPLE.male)
+    for (const name of Object.keys(page.MOVES)) for (let t = 0; t < 9; t += 0.13) {
+      const p = page.pose(name, t, 0.5)
+      for (const k of page.NAMES) expect(Number.isFinite(p[k]), `${name} ${k}`).toBe(true)
+      for (const m of page.skeleton(p, joints)) expect(m.every(Number.isFinite), name).toBe(true)
     }
   })
 })
 
-describe('the character', () => {
-  it('uses only greys, its green and the smiley yellow: no orange, no blue, nothing fetched', () => {
-    const all = AVATAR_MOODS.map((m) => avatarSvg(200, m)).join('') + AVATAR_CSS
-    const yellow = '#f6e878'
-    for (const hex of new Set(all.match(/#[0-9a-f]{6}\b/g))) {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
-      const grey = Math.max(r, g, b) - Math.min(r, g, b) <= 4
-      expect(grey || (g > r && g > b) || hex === yellow, hex).toBe(true)
-    }
-    expect(all).not.toMatch(/https?:|<image|url\((?!#)/)
+describe('the AI moving its body', () => {
+  it('reads a move, a pose in degrees, and a list of them', () => {
+    expect(readSteps({ move: 'Wave' })).toEqual([{ move: 'wave' }])
+    const [pose] = readSteps({ right_arm_out: 90, smile: 50, seconds: 3 })
+    expect(pose.seconds).toBe(3)
+    expect(pose.pose!.Rout).toBeCloseTo(Math.PI / 2)
+    expect(pose.pose!.smile).toBe(0.5)
+    expect(readSteps({ steps: [{ move: 'bow' }, 'wave', { left_knee: 20 }] }).length).toBe(3)
+    expect(readSteps({ steps: new Array(50).fill({ move: 'nod' }) }).length).toBe(MAX_STEPS)
   })
 
-  it('has a face for every mood', () => {
-    for (const mood of AVATAR_MOODS) expect(AVATAR_CSS).toMatch(new RegExp(`data-mood='${mood}'\\] \\.nc-av-m-`))
+  it('holds every joint to what a person can do, and says what to write instead of nonsense', () => {
+    expect(readSteps({ left_elbow: -400 })[0].pose!.Lelbow).toBeCloseTo(0)
+    expect(readSteps({ left_elbow: 999 })[0].pose!.Lelbow).toBeCloseTo((140 * Math.PI) / 180)
+    expect(readSteps({ move: 'nod', seconds: 1e9 })[0].seconds).toBe(20)
+    expect(() => readSteps({ move: 'fly' })).toThrow(/no move "fly".*wave/)
+    expect(() => readSteps({ tail: 3 })).toThrow(/no joint "tail"/)
+    expect(() => readSteps({ constructor: 3 } as never)).toThrow(/no joint/)
+    expect(() => readSteps({ left_elbow: 'up' })).toThrow(/needs a number/)
+    expect(() => readSteps({})).toThrow(/Say a move/)
   })
 
-  it('gives each copy its own ids, and can sit in a JavaScript string', () => {
-    const ids = (id: string) => [...avatarSvg(200, 'idle', id).matchAll(/ id='([^']+)'/g)].map((m) => m[1])
-    expect(ids('a').length).toBeGreaterThan(0)
-    expect(ids('a').some((x) => ids('b').includes(x))).toBe(false)
-    expect(avatarSvg(200) + avatarSvg(32)).not.toMatch(/["\n@]/)
+  it('reaches the page that shows a body, and is offered only then', async () => {
+    expect(bodyOnScreen()).toBeNull()
+    expect(bodyTools()).toEqual([])
+    expect(() => moveBody({ move: 'wave' })).toThrow(/no body on the screen/)
+    const got: unknown[] = []
+    const stop = watchBody('female', (steps, add) => got.push([steps, add]))
+    try {
+      expect(bodyOnScreen()).toBe('female')
+      expect(bodyTools().map((t) => t.name)).toEqual(['body'])
+      expect(await bodyTools()[0].run({ move: 'dance' }, {} as never)).toBe('Moving: dance.')
+      expect(await bodyTools()[0].run({ move: 'fly' }, {} as never)).toMatch(/^\[not done\]/)
+      // what Kimi writes beside say(): the moves that exist are done, the rest left out
+      expect(runBodyCalls([{ name: 'say', arguments: { text: 'hi' } }, { name: 'body', arguments: { move: 'wave' } }, { name: 'body', arguments: { move: 'fly' } }])).toEqual(['wave'])
+      expect(got).toEqual([[[{ move: 'dance' }], false], [[{ move: 'wave' }], false]])
+    } finally { stop() }
+    expect(bodyOnScreen()).toBeNull()
   })
 
-  it('is a picture file of its own too', () => {
-    const file = avatarFile('happy')
-    expect(file).toContain("xmlns='http://www.w3.org/2000/svg'")
-    expect(file).toContain("data-mood='happy'")
-    expect(file).toContain('<style>')
+  it('has a neuron-ready tool for every move, and answers "body wave" but not talk about bodies', async () => {
+    const body = createPluginInstance('body', { id: 'body', name: 'Body', type: 'api-connection', capabilities: [] } as never) as unknown as { getTools(): Array<{ name: string }>; wouldAct(m: string): boolean; onMessage(m: string): Promise<{ result: string } | null> }
+    expect(body.getTools().map((t) => t.name)).toEqual(Object.keys(BODY_MOVES))
+    for (const m of ['my body hurts', 'body', 'wave', 'body of water', 'body wave equations']) expect(body.wouldAct(m), m).toBe(false)
+    expect((await body.onMessage('body wave'))!.result).toMatch(/no body on the screen/)
+    const got: unknown[] = []
+    const stop = watchBody('male', (steps, add) => got.push([steps[0].move, add]))
+    try {
+      expect((await body.onMessage('body bow, then wave'))!.result).toBe('Moving: bow, then wave.')
+      expect(got).toEqual([['bow', false], ['wave', true]])
+    } finally { stop() }
   })
+})
 
-  it('is on the chat page: in the header, linking to its window, and beside each reply', () => {
+describe('the chat page', () => {
+  it('shows no face by default: a ring in the header that opens the avatar', () => {
     expect(HTML_TEMPLATE).toContain('id="nc-face" href="/avatar"')
-    expect(HTML_TEMPLATE).toContain('div.appendChild(ncAvatar(32))')
+    expect(HTML_TEMPLATE).toContain("localStorage.getItem('nc_avatar')")
+    expect(HTML_TEMPLATE).not.toContain('ncAvatar(')
   })
 })
