@@ -28,7 +28,7 @@ skills around it (`AI_SKILLS.md`). When it is chosen, the mesh has neurons for i
 
 With Kimi chosen it reads and writes Bun command code. It still has its own word table inside, so "no tokenizer" is true only
 without Kimi, or with `NEUROCLAW_ONLY_BUN_LOOP=on`, where its answers were noise. Kimi runs commands by
-itself only with `NEUROCLAW_AGENT_TOOLS=1`.
+itself unless `NEUROCLAW_AGENT_TOOLS=0`.
 
 ## Speed target
 

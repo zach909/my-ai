@@ -14,8 +14,8 @@
  * Every step is judged on held-out text. docs/GROWING_SKILLS.md says what was measured on the real model and what is
  * only an idea.
  *
- * Off unless NEUROCLAW_GROW_SKILLS=on: on the real Moonlight a new skill that grows ties with a fixed one, and
- * extending a skill does worse than learning it again.
+ * On unless NEUROCLAW_GROW_SKILLS=off (owner, 2027-01-01). That is his choice, not a win: on the real Moonlight a new
+ * skill that grows ties with a fixed one, and extending a skill does worse than learning it again.
  */
 import { NetSkill, type RepeatResult } from "./net-skills.js";
 
@@ -30,7 +30,7 @@ export const GROW_PATIENCE = 6;
 const BORN_AT = 2;
 
 export function growSkillsOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return /^(1|on|true|yes)$/i.test((env.NEUROCLAW_GROW_SKILLS ?? "").trim());
+  return !/^(0|off|false|no)$/i.test((env.NEUROCLAW_GROW_SKILLS ?? "").trim());
 }
 
 export interface GrowEvent { round: number; neurons: number; why: "born" | "extended" | "grew" | "pruned" }
