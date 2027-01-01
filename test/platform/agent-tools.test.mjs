@@ -200,11 +200,14 @@ test('approvals wait in the agent\'s own tool gate; approving one runs nothing t
   assert.equal(X.gateIdFor('mcp:github:create_issue'), 'agent-tools');
 });
 
-test('off by default: the executor and the chat hook leave everything as it was', async () => {
-  assert.equal(X.agentToolsOn({}), false); assert.equal(X.agentToolsOn({ NEUROCLAW_AGENT_TOOLS: '1' }), true);
+test('on by default; switched off, the executor and the chat hook leave everything as it was', async (t) => {
+  for (const v of [undefined, '', '1', 'on']) assert.equal(X.agentToolsOn({ NEUROCLAW_AGENT_TOOLS: v }), true, `${v}`);
+  for (const v of ['0', 'off', 'false', 'No']) assert.equal(X.agentToolsOn({ NEUROCLAW_AGENT_TOOLS: v }), false, v);
+  process.env.NEUROCLAW_AGENT_TOOLS = '0'; t.after(() => { delete process.env.NEUROCLAW_AGENT_TOOLS; });
   const exec = X.toolLoopExecutor(async (c) => `old: ${c.prompt}`, { workbench: () => null, model: () => async () => 'should not run' });
   assert.equal(await exec({ prompt: 'hi', system: '', history: [], agent: { name: 'build', tools: null }, route: { effort: 'medium' } }), 'old: hi');
   assert.equal(await X.chatToolTurn({ system: '', history: [], prompt: 'hi', maxTokens: 10 }, { workbench: () => null }), null);
+  delete process.env.NEUROCLAW_AGENT_TOOLS;
   // Switched on with a model: the loop answers, and the tools used are named beside the answer.
   const { wb, root } = make();
   writeFileSync(path.join(root, 'a.txt'), 'x');

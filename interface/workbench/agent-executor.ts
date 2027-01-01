@@ -2,9 +2,9 @@
  * The agent tool harness joined to the open model: what makes the workbench (and, with the switch on, the chat) an agent
  * that uses tools instead of a model that only talks.
  *
- * Switched on with NEUROCLAW_AGENT_TOOLS=1. It is off by default (AGENTS.md: a change that might make the AI worse waits
- * behind an off-by-default switch until it is shown to help): a small model offered tools can call one when a plain
- * answer was wanted, and every tool step costs a model turn. With it off, everything works exactly as before.
+ * On by default (owner, 2027-01-01: "Agent tools on"); NEUROCLAW_AGENT_TOOLS=0 switches it off. What it costs: a small
+ * model offered tools can call one when a plain answer was wanted, and every tool step costs a model turn. With it off,
+ * the model only talks.
  *
  * With it on:
  *   - workbench turns (`neuroclaw run`, the terminal interface, POST /api/workbench/run) and sub-agents run the tool loop
@@ -20,6 +20,7 @@
  * model is told so.
  */
 import { openBrain } from '../../models && skills/core/open-model/open-brain.js';
+import { agentToolsOn } from '../../models && skills/core/tool-zip.js';
 import { outsideLimit, stopSignal } from '../../models && skills/core/ai-lane.js';
 import { forToolLoop } from '../../models && skills/core/open-model/command-io.js';
 import type { ChatTurn } from '../../models && skills/core/open-model/chat-format.js';
@@ -70,9 +71,7 @@ import type { LoopEvent } from './tool-loop.js';
 import { partNote, partsWithNotes, scoredBy } from './part-notes.js';
 import { skillFiles, skillFileTools } from './skill-files.js';
 
-export function agentToolsOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AGENT_TOOLS ?? '').trim());
-}
+export { agentToolsOn };
 
 export const approvalWaitMs = (env: NodeJS.ProcessEnv = process.env): number => {
   const n = Number(env.NEUROCLAW_AGENT_APPROVAL_WAIT_MS);

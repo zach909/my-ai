@@ -8,7 +8,7 @@ picked is only written in the box, for you to finish and send.
 | Type | Offers |
 | --- | --- |
 | `@` | files of the workspace folder, files you attached before, wiki pages, pieces from the Studio ([STUDIO.md](STUDIO.md)), earlier chats, and single messages (from three letters on) |
-| `+` | every switched-on plugin that answers a request, and the AI's own tools while it has them (`NEUROCLAW_AGENT_TOOLS=1` with the open model ready) |
+| `+` | every switched-on plugin that answers a request, and the AI's own tools while it has them (`NEUROCLAW_AGENT_TOOLS`, on by default, with the open model ready) |
 | `/` | `/stop`, `/go`, `/split`, the team modes (`/subagents`, `/boost`, `/workflows`, `/swarm`, `/teamwork`) and the hive's `/suggest`, `/vote`, `/submit`; only those that work in the chat on screen |
 
 "me@home", "C++", "2 + 2", "+1", "and/or" and "/home/me" are ordinary text. A command typed in full runs on the first Enter.

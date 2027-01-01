@@ -9,7 +9,7 @@
  * the action and its arguments, so a rule can name one: `app(chats.rename*)`.
  *
  * NEUROCLAW_USER_TOOLS: `look` (the default) offers only what looks, `on` offers the changes too, `off` neither. All of it
- * needs the agent tool harness (NEUROCLAW_AGENT_TOOLS=1) and the app's server.
+ * needs the agent tool harness (NEUROCLAW_AGENT_TOOLS, on by default) and the app's server.
  */
 import { USER_ACTIONS, whoUses, type ActionArg, type UserAction } from './user-actions.js';
 import { ToolError, guarded, type AgentTool } from './agent-tools.js';

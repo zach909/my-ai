@@ -8,7 +8,7 @@
  * response, plugins/error/<plugin>/<tool>.json for one that failed. So the network sees its tool use come in through
  * the one doorway, as bytes, like everything else, and can learn from it.
  *
- * Part of the agent tool harness on the Zip Loop runtime: on with it (NEUROCLAW_AGENT_TOOLS=1 and NEUROCLAW_ZIP_LOOP=on), see toolZipOn. What goes in is bounded (the last MAX_ENTRIES calls, each cut to
+ * Part of the agent tool harness on the Zip Loop runtime: on with it (NEUROCLAW_AGENT_TOOLS, on by default, and NEUROCLAW_ZIP_LOOP=on), see toolZipOn. What goes in is bounded (the last MAX_ENTRIES calls, each cut to
  * ENTRY_CHARS), argument values under names like password, token or secret are dropped, and the text passes through
  * the redactor the server sets (the password keeper's: a saved password never goes in).
  *
@@ -29,9 +29,11 @@ export interface ToolZipEntry {
 
 export const MAX_ENTRIES = 16;
 export const ENTRY_CHARS = 2000;
+/** The agent tool harness: on by default (owner, 2027-01-01: "Agent tools on"); NEUROCLAW_AGENT_TOOLS=0 turns it off. */
+export const agentToolsOn = (env: NodeJS.ProcessEnv = process.env): boolean => !/^(0|off|false|no)$/i.test((env.NEUROCLAW_AGENT_TOOLS ?? "").trim());
 /**
  * Part of the agent tool harness (owner, 2026-12-13: "make it part of harness") on the Zip Loop runtime: on whenever
- * the harness is on (NEUROCLAW_AGENT_TOOLS=1) AND the Zip Loop is (NEUROCLAW_ZIP_LOOP=on, runtime.ts). With Bun
+ * the harness is on (NEUROCLAW_AGENT_TOOLS, on by default) AND the Zip Loop is (NEUROCLAW_ZIP_LOOP=on, runtime.ts). With Bun
  * commands, the default runtime (owner, 2026-12-18), tool calls go to the Bun command log (bun-commands.ts) as text
  * instead. NEUROCLAW_TOOL_ZIP=0 turns just this off; NEUROCLAW_TOOL_ZIP=1 turns it on without the harness or the
  * Zip Loop flag (for plugins that answer a message by themselves).
@@ -40,7 +42,7 @@ export function toolZipOn(env: NodeJS.ProcessEnv = process.env): boolean {
   const own = (env.NEUROCLAW_TOOL_ZIP ?? "").trim();
   if (/^(0|off|false|no)$/i.test(own)) return false;
   if (/^(1|on|true|yes)$/i.test(own)) return true;
-  return zipLoopOn(env) && /^(1|on|true|yes)$/i.test((env.NEUROCLAW_AGENT_TOOLS ?? "").trim());
+  return zipLoopOn(env) && agentToolsOn(env);
 }
 
 let redactor: (text: string) => string = (t) => t;

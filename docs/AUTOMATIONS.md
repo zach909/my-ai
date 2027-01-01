@@ -47,7 +47,7 @@ yourself: rename or remove yours first. Removing it on either page takes it off 
 ## Safety
 
 - A file does nothing until you turn it on. If its text changes after that, it stops until you turn it on again.
-- The AI can write one (`make_automation`, a tool that needs `NEUROCLAW_AGENT_TOOLS=1`) and cannot turn one on. Its names
+- The AI can write one (`make_automation`, a tool that needs `NEUROCLAW_AGENT_TOOLS`, on by default) and cannot turn one on. Its names
   start with `ai-`.
 - Once on, it is your program with your rights: it can change files, run commands and use the network. It is not in the
   sandbox. It does not get NeuroClaw's own environment, so no keys or settings leak into it.

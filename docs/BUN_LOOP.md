@@ -17,12 +17,13 @@ The owner's design (project brief, 2026-12-30):
 | a neuron for each command, one at a time | on for jobs in a text file, on NeuroClaw's own network. The same on Kimi and in the mesh is off by default: `NEUROCLAW_COMMAND_LOOPS=on` (`COMMAND_LOOPS.md`) |
 | a neuron for each thing to write, not only a 0 and a 1 | off by default: `NEUROCLAW_WRITING_NEURONS=on` ("A neuron for everything there is to write" below). Not taught yet |
 | everything goes through it | true for NeuroClaw's own network, except the vector of numbers it gets next to a message. Kimi, when chosen, still has a few ways around it: "What is still outside" below |
-| no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, still uses its own word table: single bytes made its answers much worse. **So with Kimi switched on, this rule is not met yet** |
+| no tokenizer | true for NeuroClaw's own network, which is the default. Kimi, when chosen, reads and writes single bytes in chat replies where its byte ear and mouth are taught on that computer (on by default, `KIMI_BYTE_NETS.md`), and its replies are then garbled. **Without those nets Kimi still uses its word table, and this rule is not met** |
 | Kimi runs in the network, not beside it | when chosen, it is a part of the mesh with neurons of its own ("Kimi is a part of the network" below). The mesh does not learn yet when to call it |
 
 Two more goals (owner, 2026-12-31: "Add live stream. And no block for sending messages. Add to goals"):
 
-- **A reply is always live.** Its words are shown while they are written. Not yet: replies that use the agent's tools.
+- **A reply is always live.** Its words are shown while they are written. Not yet: replies written with the agent's tools on,
+  which is the default when Kimi answers (since 2027-01-01).
 - **Sending is never blocked.** The box takes a message at any time, and it is read as soon as the work allows. Not yet:
   a tool, a job in a file or a team is finished first ("Live, and heard at once" below).
 
@@ -87,7 +88,7 @@ What it writes:
   with backticks of its own; where it would not be clear which backtick ends it, its own get a backslash. So nothing
   they said can pass for a command.
 - **Running.** `say` speaks to the person. Every other command runs through the agent tool loop, with its approvals, so
-  Kimi has others only with `NEUROCLAW_AGENT_TOOLS=1`. The code is read by our own parser and never given to an interpreter.
+  Kimi has others unless `NEUROCLAW_AGENT_TOOLS=0`. The code is read by our own parser and never given to an interpreter.
 - **Seeing it.** `response/commands.txt` in the turn's folders holds the code as the model wrote it, and `say` is in the
   command log with the rest.
 - With it on, the loop skill and the zip translator's own path are not used for chat replies.
@@ -182,10 +183,10 @@ A conversation the app froze with the switch the other way starts fresh in the n
 Owner, 2026-12-31: "Add live stream. And no block for sending messages".
 
 - **Live.** The words of a `say` are shown while they are written, in the chat and in the popup (`GET /api/chat/live`). When
-  the agent's tools are on, the words come when the last step is done, as before.
-- **Heard at once.** What you send while Kimi writes ends that reply after its first 60 characters or so, and Kimi goes on with your new message, the
+  the agent's tools are on (the default), the words come when the last step is done. `NEUROCLAW_AGENT_TOOLS=0` shows them live.
+- **Heard at once.** With the agent's tools off, what you send while Kimi writes ends that reply after its first 60 characters or so, and Kimi goes on with your new message, the
   half reply and your earlier message in front of it (`POST /api/chat/hear`). While the AI does something that must not be cut
-  off (a tool, a job in a file, several agents), or your own network answers, the message is read right after.
+  off (a tool, a job in a file, several agents), or your own network answers, the message is read right after. The same goes for every Kimi reply while the agent's tools are on.
 
 ## The mesh talks in command code too
 
@@ -246,7 +247,7 @@ worse for it. Kimi's sums run in a thread of their own in the same program, beca
 | numbers from the repo's other AIs that are connected to Kimi | numbers, not words |
 | the vector the mesh gets next to the bytes | numbers made from the letters; without them its learning has nothing to compare |
 | Prompt Memory's comparison | what goes in is command code; what comes out is compared bit by bit, also when it is no command, and never shown |
-| Kimi's word table | single bytes made its answers much worse (table above) |
+| Kimi's word table, where its byte ear and mouth are not taught or are switched off | the nets are not shipped with the app (`KIMI_BYTE_NETS.md`) |
 
 **`NEUROCLAW_ONLY_BUN_LOOP=on`** closes them too: the vector is all zeros, Prompt Memory counts only commands, the neurons and the
 questions go through command code, connected AIs are not asked, and Kimi reads and writes single bytes, so there is no
@@ -273,7 +274,7 @@ the turn is gone. The AI's own background thinking is not kept.
 
 ## What it does not do
 
-- Kimi runs commands by itself only with `NEUROCLAW_AGENT_TOOLS=1`. Without it, `plugins/in` and `plugins/out` hold what
+- Kimi runs commands by itself unless `NEUROCLAW_AGENT_TOOLS=0`. With them off, `plugins/in` and `plugins/out` hold what
   the app's own plugins ran for the message.
 - The built-in prompting skills are not put in: they describe steps of the agent's own loop, not something to tell a model.
 - With `NEUROCLAW_ZIP_LOOP=on` and `NEUROCLAW_ONLY_BUN_LOOP=off` the Zip Loop packs its own archive and makes its own prediction, as before.
