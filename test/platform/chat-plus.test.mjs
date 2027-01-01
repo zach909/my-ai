@@ -9,7 +9,7 @@ import { browserSkip, ensureBuilt, removeDir, startServer, tempDir } from './hel
 
 ensureBuilt();
 const skip = browserSkip();
-const IDS = ['plus-at', 'plus-pick', 'upload-wrap', 'nc-visual-btn', 'nc-skills-open', 'nc-ideas-btn', 'nc-hive-suggest', 'neurons', 'questions', 'persistence', 'time-limit', 'dial-profile', 'route-auto', 'route-instant', 'route-optimize', 'route-split', 'team-mode', 'nc-ideas-auto'];
+const IDS = ['plus-at', 'plus-pick', 'plus-voice', 'upload-wrap', 'nc-visual-btn', 'nc-skills-open', 'nc-ideas-btn', 'nc-hive-suggest', 'neurons', 'questions', 'persistence', 'time-limit', 'dial-profile', 'route-auto', 'route-instant', 'route-optimize', 'route-split', 'team-mode', 'nc-ideas-auto'];
 let srv, browser, dir;
 before(async () => {
   if (skip) return;

@@ -25,11 +25,13 @@ pub struct WindowOptions {
     pub undecorated: bool,
     /// Start hidden: only the top bar icon shows until the launcher sends SHOW (the "Start at login" entry).
     pub hidden: bool,
-    /// Draw a line around the edge of the screen while this window is open (the popup; screen_line.rs).
+    /// Draw a rim around the edge of the screen while this window is open (the popup; screen_line.rs).
     pub screen_line: bool,
+    /// Only what the page draws is there: no frame, no background, and clicks beside it go through (the popup).
+    pub bare: bool,
 }
 
-/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated --hidden --screen-line`; anything odd falls back to the
+/// `--title <t> --page </path> --size <W>x<H> --keep-above --fullscreen --undecorated --hidden --screen-line --bare`; anything odd falls back to the
 /// main window's defaults. A page has to be a path of this app (it starts with one `/`), so it can never point the
 /// window somewhere else.
 pub fn window_options(args: &[String]) -> WindowOptions {
@@ -52,6 +54,7 @@ pub fn window_options(args: &[String]) -> WindowOptions {
         undecorated: args.iter().any(|a| a == "--undecorated"),
         hidden: args.iter().any(|a| a == "--hidden"),
         screen_line: args.iter().any(|a| a == "--screen-line"),
+        bare: args.iter().any(|a| a == "--bare"),
     }
 }
 
@@ -226,6 +229,26 @@ pub fn page_window_allows(page: &str, uri: &str) -> bool {
     path == page.split('?').next().unwrap_or("")
 }
 
+/// What a bare window's page asks of the window itself. These addresses never reach the engine.
+#[derive(Debug, PartialEq)]
+pub enum Ask {
+    /// The part of the window that is drawn, in thousandths of its size: x, y, width, height. Clicks beside it go through.
+    Shape([i32; 4]),
+    /// A line for the rim (screen_line.rs `parse`).
+    Rim(String),
+}
+
+/// `/__window/shape?x,y,w,h` and `/__window/rim?ai=0369`; None for anything else.
+pub fn window_ask(target: &str) -> Option<Ask> {
+    let (what, with) = target.strip_prefix("/__window/")?.split_once('?')?;
+    if what == "shape" {
+        let n: Vec<i32> = with.split(',').map(|v| v.parse().ok().filter(|n| (0..=1000).contains(n))).collect::<Option<_>>()?;
+        return Some(Ask::Shape(n.try_into().ok()?));
+    }
+    let (who, digits) = with.split_once('=')?;
+    (what == "rim" && matches!(who, "ai" | "me") && digits.len() <= 20_000 && digits.bytes().all(|b| b.is_ascii_digit())).then(|| Ask::Rim(format!("{who} {digits}")))
+}
+
 /// Only these request headers are passed on: the engine's rules need Content-Type (CSRF guard) and Accept (page or API).
 pub const FORWARDED_HEADERS: [&str; 2] = ["Content-Type", "Accept"];
 
@@ -250,6 +273,16 @@ mod tests {
         assert!(!page_window_allows("/", "https://example.com/"));
     }
 
+    #[test]
+    fn a_bare_window_takes_only_its_own_two_asks() {
+        assert_eq!(window_ask("/__window/shape?0,10,1000,500"), Some(Ask::Shape([0, 10, 1000, 500])));
+        assert_eq!(window_ask("/__window/rim?ai=059"), Some(Ask::Rim("ai 059".into())));
+        assert_eq!(window_ask("/__window/rim?me="), Some(Ask::Rim("me ".into())));
+        for bad in ["/pill", "/__window/shape?1,2,3", "/__window/shape?0,0,1001,5", "/__window/rim?ai=5%0Ame", "/__window/rim?you=5", "/__window/quit?1"] {
+            assert_eq!(window_ask(bad), None, "{bad}");
+        }
+    }
+
     fn opts(a: &[&str]) -> WindowOptions {
         let mut v = vec!["neuroclaw-window".to_string()];
         v.extend(a.iter().map(|s| s.to_string()));
@@ -260,14 +293,14 @@ mod tests {
     fn window_options_default_to_the_main_window() {
         let o = opts(&[]);
         assert_eq!((o.title.as_str(), o.page.as_str(), o.size), ("NeuroClaw", "/", None));
-        assert!(!o.keep_above && !o.fullscreen && !o.undecorated && !o.hidden && !o.screen_line);
+        assert!(!o.keep_above && !o.fullscreen && !o.undecorated && !o.hidden && !o.screen_line && !o.bare);
         assert!(opts(&["--hidden"]).hidden, "the sign-in entry starts the window hidden");
     }
 
     #[test]
     fn window_options_open_the_popup_page() {
-        let o = opts(&["--title", "NeuroClaw Popup", "--page", "/pill", "--size", "340x210", "--keep-above", "--screen-line"]);
-        assert!(o.screen_line);
+        let o = opts(&["--title", "NeuroClaw Popup", "--page", "/pill", "--size", "340x210", "--keep-above", "--screen-line", "--bare"]);
+        assert!(o.screen_line && o.bare);
         assert_eq!((o.title.as_str(), o.page.as_str(), o.size, o.keep_above), ("NeuroClaw Popup", "/pill", Some((340, 210)), true));
     }
 

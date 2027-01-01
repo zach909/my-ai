@@ -62,10 +62,13 @@ export const popupRoutes: ServerPlugin = {
         return database();
       }),
     },
-    // The voice net skill: GET says what it knows and last heard; POST { on } | { look } | { teach, does } | { forget } |
+    // The voice net skill: GET says what it knows and last heard; POST { on } | { look } | { start: true, here? } (voice without a
+    // wake phrase; started: false when no words are taught yet) | { teach, does } | { forget } |
     // { notThat: true } | { show: text } (a desktop notification, for an answer that could not be played).
     // Teaching answers once the phrase was heard and learned, or after 8 quiet seconds.
     { match: (p, m) => p === '/api/voice-skill' && m === 'GET', handle: owned(() => voice().status()) },
+    // GET /api/voice-skill/level: how loud somebody talks now, held until there is talk (voice-skill.ts level).
+    { match: (p, m) => p === '/api/voice-skill/level' && m === 'GET', handle: owned(async () => ({ level: await voice().level() })) },
     // GET /api/voice-skill/picture: the screenshot of the last look around (core/voice-look.ts).
     {
       match: (p, m) => p === '/api/voice-skill/picture' && m === 'GET',
@@ -85,10 +88,11 @@ export const popupRoutes: ServerPlugin = {
         if (typeof b.on === 'boolean') v.setOn(b.on);
         else if (typeof b.look === 'boolean') v.setLook(b.look);
         else if (typeof b.show === 'string') { if (b.show.trim()) execFile('notify-send', ['--', 'NeuroClaw', b.show.slice(0, 1000)], { timeout: 3000 }, () => { /* no notifier */ }); }
+        else if (b.start === true) return { started: v.begin(b.here === true) };
         else if (b.teach !== undefined) await v.teach(b.teach, b.does);
         else if (typeof b.forget === 'string') await v.forget(b.forget);
         else if (b.notThat === true) await v.notThat();
-        else throw new VoiceSkillError('Send { on }, { look }, { teach, does }, { forget }, { notThat } or { show }.');
+        else throw new VoiceSkillError('Send { on }, { look }, { start }, { teach, does }, { forget }, { notThat } or { show }.');
         return v.status();
       }),
     },

@@ -50,17 +50,17 @@ test('the popup is NeuroClaw\'s own window on /pill, not a browser', () => {
   assert.equal(shape.instance, 'launcher-pill', 'the popup does not count as the main window being open');
 });
 
-test('a line goes around the screen while the popup is open, and can be turned off', () => {
+test('a rim goes around the screen while the popup is open, and can be turned off', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'nc-line-'));
   try {
     const flags = (env = {}) => L.windowShape(L.popupArgs(dir, env)).hostArgs;
-    const plain = ['--title', 'NeuroClaw Popup', '--page', '/pill', '--size', '360x300', '--keep-above'];
-    assert.deepEqual(flags(), [...plain, '--screen-line'], 'on by default');
-    assert.deepEqual(flags({ NEUROCLAW_POPUP_LINE: '0' }), plain);
+    const plain = (page, title = 'NeuroClaw Popup') => ['--title', title, '--page', page, '--size', '440x420', '--keep-above'];
+    assert.deepEqual(flags(), [...plain('/pill'), '--screen-line', '--bare'], 'on by default');
+    assert.deepEqual(flags({ NEUROCLAW_POPUP_LINE: '0' }), [...plain('/pill?box=1'), '--bare'], 'no rim: the box is there at once');
     writeFileSync(path.join(dir, 'tray.json'), '{"popupLine":false}');
-    assert.deepEqual(flags(), plain, 'the switch in the menu bar icon');
+    assert.deepEqual(flags(), [...plain('/pill?box=1'), '--bare'], 'the switch in the menu bar icon');
     const voice = L.windowShape(L.popupArgs(dir, { NEUROCLAW_POPUP_LINE: '0' }, true));
-    assert.deepEqual([voice.hostArgs, voice.hidden], [['--title', 'NeuroClaw Voice', '--page', '/pill?voice=1', '--hidden', '--screen-line'], true], 'woken by voice: the line and no window');
+    assert.deepEqual(voice.hostArgs, [...plain('/pill?voice=1', 'NeuroClaw Voice'), '--screen-line', '--bare'], 'woken by voice: always the rim');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

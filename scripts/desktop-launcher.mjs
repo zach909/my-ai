@@ -35,7 +35,7 @@
  * window program, or Windows, which has none yet), use the terminal interface instead of a browser or an error.
  *        Window shape (the native window only): --page </path> (open on another of the app's pages, e.g. /pill for
  *        the Ctrl+Alt+Space popup; it runs as its own instance next to the main window), --size <W>x<H>,
- *        --keep-above, --screen-line (a line around the edge of the screen while the window is open), --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>,
+ *        --keep-above, --screen-line (a rim around the edge of the screen while the window is open), --bare (only what the page draws: no frame, no background), --fullscreen, --undecorated (the live USB's one full-screen window), --title <t>,
  *        --hidden (Linux: start with the window hidden and only the top bar icon showing; what the "Start at login"
  *        sign-in entry runs, scripts/tray/autostart.mjs. Opening NeuroClaw again shows the hidden window.)
  * Node built-ins only.
@@ -188,7 +188,7 @@ export function windowShape(args) {
   if (okPage !== '/') hostArgs.push('--page', okPage);
   const size = value('--size');
   if (size && /^\d+x\d+$/.test(size)) hostArgs.push('--size', size);
-  for (const f of ['--keep-above', '--fullscreen', '--undecorated', '--hidden', '--screen-line']) if (args.includes(f)) hostArgs.push(f);
+  for (const f of ['--keep-above', '--fullscreen', '--undecorated', '--hidden', '--screen-line', '--bare']) if (args.includes(f)) hostArgs.push(f);
   // A window on another page (the popup) is its own instance: it must not count as "NeuroClaw is already open".
   const instance = okPage === '/' ? 'launcher' : `launcher-${okPage.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page'}`;
   return { hostArgs, instance, hidden: args.includes('--hidden') };
@@ -203,13 +203,14 @@ function ownRequests(T, send) {
   const SELF = 2 ** 32; const POPUP = 2 ** 33;
   let next = SELF; const waiting = new Map(); let popupOut = null;
   return {
-    ask(target) {
+    /** A GET, or a POST when there is something to send. */
+    ask(target, body) {
       const id = next++;
       if (next >= POPUP) next = SELF;
       return new Promise((resolve) => {
         const timer = setTimeout(() => { waiting.delete(id); resolve(null); }, 8000);
         waiting.set(id, (body) => { clearTimeout(timer); resolve(body); });
-        send(T.encodeRequestLine(id, { method: 'GET', target, headers: { Accept: 'application/json' }, body: Buffer.alloc(0) }));
+        send(T.encodeRequestLine(id, body ? { method: 'POST', target, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: Buffer.from(JSON.stringify(body)) } : { method: 'GET', target, headers: { Accept: 'application/json' }, body: Buffer.alloc(0) }));
       });
     },
     /** A popup window's request line: shift its id and pass it on. */
@@ -239,14 +240,16 @@ function ownRequests(T, send) {
 
 /**
  * The Ctrl+Alt+Space popup's window flags, the same from the shortcut (scripts/popup.mjs) and the menu bar icon. While
- * it is open a line goes around the edge of the screen (native/host/screen_line.rs). The icon's menu turns the line
- * off (popupLine: false in tray.json), and so does NEUROCLAW_POPUP_LINE=0.
+ * it is open an orange and green rim goes around the edge of the screen (native/host/screen_line.rs). The icon's menu
+ * turns the rim off (popupLine: false in tray.json), and so does NEUROCLAW_POPUP_LINE=0; the typing box is then there
+ * from the start.
  */
 export function popupArgs(dataDir, env = process.env, voice = false) {
-  // Woken by voice: the window never shows. The line is all there is to see, so its switch does not count here.
-  if (voice) return ['--page', '/pill?voice=1', '--title', 'NeuroClaw Voice', '--hidden', '--screen-line'];
-  const args = ['--page', '/pill', '--title', 'NeuroClaw Popup', '--size', '360x300', '--keep-above'];
-  if (env.NEUROCLAW_POPUP_LINE !== '0' && traySettings(dataDir).read().popupLine !== false) args.push('--screen-line');
+  // The window is see-through and empty until a key is pressed (interface/pill-page.ts). Woken by voice the rim is all
+  // there is to see, so its switch does not count here.
+  const line = voice || (env.NEUROCLAW_POPUP_LINE !== '0' && traySettings(dataDir).read().popupLine !== false);
+  const args = ['--page', voice ? '/pill?voice=1' : line ? '/pill' : '/pill?box=1', '--title', voice ? 'NeuroClaw Voice' : 'NeuroClaw Popup', '--size', '440x420', '--keep-above', '--bare'];
+  if (line) args.push('--screen-line');
   return args;
 }
 
@@ -310,6 +313,12 @@ async function menuBarIcon({ dataDir, own, toWindow, stopAll, isReady, startedHi
       if (action === 'open') { hidden = false; toWindow('SHOW'); refresh(); }
       else if (action === 'activity') { hidden = false; toWindow(`GO ${b64('/#autonomy')}`); refresh(); }
       else if (action === 'popup') openPopup();
+      // Voice without a wake phrase. The popup is closed by it being asked for; with no words taught yet, or no way to
+      // listen, the page that teaches them and says what is wrong comes up.
+      else if (action === 'voice') {
+        if (popupUp() && !popupVoice) openPopup();
+        own.ask('/api/voice-skill', { start: true }).then((r) => { if (!r?.started) { hidden = false; toWindow(`GO ${b64('/popup-database')}`); refresh(); } });
+      }
       else if (action === 'keep') { keepRunning = !keepRunning; settings.write({ ...settings.read(), keepRunning }); toWindow(`CLOSE_TO_TRAY ${keepRunning ? 1 : 0}`); refresh(); }
       else if (action === 'login') { const want = !startAtLogin; settings.write({ ...settings.read(), startAtLogin: want }); startAtLogin = syncLogin(want); refresh(); }
       else if (action === 'desktop') {
@@ -439,9 +448,8 @@ async function runWindow({ home, dataDir, logFile, port, hostIsParent, shape = w
   const tray = (process.platform === 'linux' && !hostIsParent && host && shape.instance === 'launcher')
     ? await menuBarIcon({ dataDir, own, toWindow, stopAll: () => { try { hostIn.end(); } catch { /* gone */ } }, isReady: () => engineReady || !!serveAttached, startedHidden: shape.hidden })
     : { failed() {}, hidden() {}, close() {}, ok: false };
-  // Started hidden (at sign-in) with no icon to reach it by: nothing would ever show, so do not run unseen. The voice page
-  // is meant to be hidden: its line around the screen shows that it is there.
-  if (shape.hidden && !tray.ok && !shape.hostArgs.includes('--screen-line')) {
+  // Started hidden (at sign-in) with no icon to reach it by: nothing would ever show, so do not run unseen.
+  if (shape.hidden && !tray.ok) {
     log('started hidden, but there is no top bar icon here to open it from: not starting.');
     try { hostIn.end(); } catch { /* gone */ }
     try { host?.kill(); } catch { /* gone */ }
