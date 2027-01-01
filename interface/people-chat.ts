@@ -55,6 +55,8 @@ export const PEOPLE_CSS = `
   body.ncp-on #nc-ideas, body.ncp-on #neurons-wrap, body.ncp-on #questions-wrap, body.ncp-on #persistence-wrap, body.ncp-on #route-wrap, body.ncp-on #dial-profile { display: none; }
   /* A sideways swipe is ours: without these the browser goes a page back. */
   html:has(body.ncp-on) { overscroll-behavior-x: none; }
+  /* The chat slides in from the side: without this a phone makes the page wider for it, and keeps it so. */
+  html:has(body.ncp-on), body.ncp-on { overflow-x: clip; }
   body.ncp-on #chat-container { overscroll-behavior-x: contain; overflow-x: hidden; touch-action: pan-y; width: 100%; }
   @media (max-width: 520px) { #ncp-bar { padding: 8px 16px 2px; } }
   @media (prefers-reduced-motion: reduce) { .ncp-side, .ncp-btn { transition: none; } }
@@ -198,6 +200,7 @@ window.ncPeople = (function () {
       + ' Sending only adds to the chat. ' + (next ? '/go makes ' + next.name + ' write, /stop ends it.' : 'There is no AI here for /go.');
     api.hint(!on() ? null : you ? 'Type a message, or /go' : 'Write as ' + s.name + ', or /go');
     api.relook();
+    if (window.ncCollab) ncCollab.draw();
   }
   function slide(way) {
     var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -247,15 +250,22 @@ window.ncPeople = (function () {
     $('ncp-name').focus();
   }
   function showLink() { $('ncp-link').hidden = kind() !== 'linked' || $('ncp-kinds').hidden; }
-  function closeForm() { $('ncp-form').hidden = true; editing = null; }
+  function closeForm() {
+    var form = $('ncp-form'), had = form.contains(document.activeElement);
+    form.hidden = true; editing = null;
+    // The keyboard stays by the form's button, in the panel (collab-panel.ts) or in the row.
+    if (had) { var b = form.parentNode.querySelector('[data-k="add"]') || $('ncp-add'); b.focus(); }
+  }
   function saveForm() {
-    if (api.busy()) return;
+    if (api.busy()) { $('ncp-err').textContent = 'Wait until the answer being written is there, then try again.'; return; }
     var name = $('ncp-name').value.replace(/\\s+/g, ' ').trim();
     var err = $('ncp-err');
     if (!name) { err.textContent = 'Give them a name.'; return; }
     // /go picks an AI by its name, so no two people share one, and nobody is called "all".
-    if (name.toLowerCase() === 'all' || state().people.some(function (q) { return q !== editing && q.name.toLowerCase() === name.toLowerCase(); })) { err.textContent = 'That name is taken.'; return; }
+    if (name.toLowerCase() === 'all' || state().people.some(function (q) { return !(editing && q.id === editing.id) && q.name.toLowerCase() === name.toLowerCase(); })) { err.textContent = 'That name is taken.'; return; }
     var p = editing;
+    // From the collaborate panel the form also opens in an ordinary chat. Saving it makes it a chat with several people.
+    if (!on()) { st = st || fresh(true); st.on = true; p = p && find(p.id); }
     if (!p) { p = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; st.people.push(p); }
     p.name = name;
     p.ai = p.id === '${ME}' ? 'none' : kind();
@@ -268,7 +278,7 @@ window.ncPeople = (function () {
     if (added) go(p.id);
   }
   function removePerson() {
-    if (!editing || editing.id === '${ME}' || api.busy()) return;
+    if (!editing || editing.id === '${ME}' || !on() || api.busy()) return;
     var gone = editing.id;
     st.people = st.people.filter(function (p) { return p.id !== gone; });
     st.people.forEach(function (p) { if (p.link === gone) { p.ai = 'own'; delete p.link; } });
@@ -344,6 +354,11 @@ window.ncPeople = (function () {
     all: state,
     on: on,
     side: side,
+    /** For the collaborate panel: go to a side, open the form (an id: to edit them), close it, and whose AI somebody is. */
+    go: go,
+    form: function (id) { openForm(id ? find(id) : null); },
+    closeForm: closeForm,
+    tag: tag,
     writer: writer,
     from: function () { return { id: side().id, name: side().name, hand: true }; },
     role: function () { return side().ai === 'none' ? 'user' : 'assistant'; },

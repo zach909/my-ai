@@ -7,6 +7,8 @@
  *   ncTeamMode.draw()      the page's other boxes changed
  *   ncTeamMode.refresh()   ask for the times again (after a reply) and draw the line
  *   ncTeamMode.nameOf(id)  "Swarm"
+ *   ncTeamMode.pick(id)    pick a mode ('' for one AI)
+ *   ncTeamMode.list()      every mode with what it does and the time to expect, for the collaborate panel
  */
 import { TEAM_MODES } from '../models && skills/core/team-modes.js';
 
@@ -50,6 +52,7 @@ window.ncTeamMode = (function () {
     // The mode decides who does what, so Split and Hive have nothing to do.
     split.disabled = hive.disabled = instant.checked || !!m;
     note.hidden = !m;
+    if (window.ncCollab) ncCollab.draw();
     if (!m) return;
     var text = note.firstChild, name = document.createElement('b');
     name.textContent = m.name;
@@ -64,6 +67,8 @@ window.ncTeamMode = (function () {
   pick.addEventListener('change', keep);
   document.getElementById('team-mode-off').addEventListener('click', function () { pick.value = ''; keep(); pick.focus(); });
   draw(); refresh();
-  return { now: now, draw: draw, refresh: refresh, modelOff: function () { return modelOff; }, nameOf: function (id) { var m = find(id); return m ? m.name : ''; } };
+  function set(id) { pick.value = find(id) ? id : ''; keep(); }
+  function list() { return MODES.map(function (m) { return { id: m.id, name: m.name, what: m.what, time: modelOff ? '' : howLong(m) }; }); }
+  return { now: now, pick: set, list: list, draw: draw, refresh: refresh, modelOff: function () { return modelOff; }, nameOf: function (id) { var m = find(id); return m ? m.name : ''; } };
 })();
 `;
