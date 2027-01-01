@@ -522,6 +522,15 @@ export const CATALOGUE = [
     ],
   },
   {
+    id: 'studio',
+    what: 'The Studio: writing, sheets, slides, boards, 3D models, calendars, tasks and forms beside the chat, linked to each other.',
+    off: 'plugin registry: /api/plugins (the plugin and the tool); studio-routes in /api/plugin-host (the panel and the page)',
+    files: [
+      'models && skills/core/studio-core.ts', 'models && skills/core/studio.ts', 'models && skills/core/studio-files.ts', 'plugins/studio.ts',
+      'interface/workbench/studio-tool.ts', 'interface/studio-client.ts', 'interface/studio-editors.ts', 'interface/studio-panel.ts', 'interface/studio-page.ts',
+    ],
+  },
+  {
     id: 'terminal-page',
     what: 'The Terminal page: shells on this computer for the person, not the AI.',
     off: 'off until turned on on /terminal; terminal-page-routes in /api/plugin-host (the page)',

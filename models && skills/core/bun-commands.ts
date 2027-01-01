@@ -327,6 +327,8 @@ export const COMMAND_GLYPHS: Record<string, [string, string?]> = {
   password_fill: ["key", "play"], password_list: ["key", "list"], password_new: ["key", "plus"], music: ["note"],
   // the databases
   database: ["database"],
+  // the Studio
+  studio: ["grid", "type"],
   // the code files
   code: ["doc", "code"],
   // chat (AI texting)
