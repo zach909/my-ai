@@ -66,7 +66,7 @@ back exactly as it was, so the next reply is the same with or without it. A gues
 Owner, 2026-12-25: "bun command code is the only out or in put from ai", and the day after: "Use bun comamds". The open
 model reads and writes nothing but command code (`models && skills/core/open-model/command-io.ts`). This is the default.
 The switches that go around it do nothing any more (owner, 2026-12-31: only in Bun loops, "stop everything else"): plain text
-(`NEUROCLAW_COMMAND_IO=off`), the Zip Loop (`NEUROCLAW_ZIP_LOOP=on`) and always-think (`NEUROCLAW_KIMI_THINK=on`) work only
+(`NEUROCLAW_COMMAND_IO=off`) and the Zip Loop (`NEUROCLAW_ZIP_LOOP=on`) work only
 together with `NEUROCLAW_ONLY_BUN_LOOP=off`. That is there to compare the old ways with this one.
 
 What it reads:
@@ -90,7 +90,7 @@ What it writes:
   Kimi has others only with `NEUROCLAW_AGENT_TOOLS=1`. The code is read by our own parser and never given to an interpreter.
 - **Seeing it.** `response/commands.txt` in the turn's folders holds the code as the model wrote it, and `say` is in the
   command log with the rest.
-- With it on, the thinking skill that chooses for itself, the loop skill and the zip translator's own path are not used for chat replies.
+- With it on, the loop skill and the zip translator's own path are not used for chat replies.
 
 **No tokenizer.** `NEUROCLAW_KIMI_BYTES=on` (with the switch above) lets the model read and write only single bytes. Its
 word table has a row for each of the 256 bytes, and only those rows are used. Nothing cuts text into words. The turn

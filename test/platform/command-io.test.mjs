@@ -192,7 +192,7 @@ test('no tool can be made under the names the AI and the person speak with', asy
 test('on unless switched off or another way of writing was chosen; single bytes only together with command code', () => {
   assert.equal(C.commandIoOn({}), true);
   assert.equal(C.commandIoOn({ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_COMMAND_IO: 'off' }), false);
-  for (const other of [{ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_RUNTIME: 'zip' }, { NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_KIMI_THINK: 'on' }]) {
+  for (const other of [{ NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_ZIP_LOOP: 'on' }, { NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_RUNTIME: 'zip' }]) {
     assert.equal(C.commandIoOn(other), false);
     assert.equal(C.commandIoOn({ ...other, NEUROCLAW_COMMAND_IO: 'on' }), true);
   }
