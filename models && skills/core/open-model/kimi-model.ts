@@ -1180,6 +1180,37 @@ export class KimiLinearModel implements BatchModel<KimiSequence> {
     }
   }
 
+  /** A weight matrix as plain floats, rows x cols (the way back through Kimi, kimi-backprop.ts, reads these). */
+  private floatMat(m: Mat): Float32Array {
+    const out = new Float32Array(m.rows * m.cols), ng = m.cols / GROUP, I8 = this.I8, F = this.F, s0 = m.s / 4;
+    for (let r = 0; r < m.rows; r++) {
+      const w = m.w + r * m.cols, s = s0 + r * ng, o = r * m.cols;
+      for (let i = 0; i < m.cols; i++) out[o + i] = I8[w + i] * F[s + ((i / GROUP) | 0)];
+    }
+    return out;
+  }
+  /**
+   * Layer l's weights as plain floats, for the way back through Kimi (kimi-backprop.ts): teaching only, never used to
+   * answer. Only MLA layers (Moonlight); islands come one at a time from floatIsland.
+   */
+  floatLayer(l: number): { inNorm: Float32Array; postNorm: Float32Array; inProj: Float32Array; kvANorm: Float32Array; kvB: Float32Array; o: Float32Array;
+    dense: { gateUp: Float32Array; down: Float32Array } | null; router: Float32Array | null; routerBias: Float32Array | null; shared: { gateUp: Float32Array; down: Float32Array } | null; ropeFreq: Float32Array | null } {
+    const L = this.layers[l];
+    if (L.attn.kind !== "mla") throw new Error("the way back is written for MLA layers only");
+    return {
+      inNorm: L.inNorm, postNorm: L.postNorm, inProj: this.floatMat(L.attn.inProj), kvANorm: L.attn.kvANorm, kvB: L.attn.kvB, o: this.floatMat(L.attn.o),
+      dense: L.dense ? { gateUp: this.floatMat(L.dense.gateUp), down: this.floatMat(L.dense.down) } : null,
+      router: L.router, routerBias: L.routerBias,
+      shared: L.shared ? { gateUp: this.floatMat(L.shared.gateUp), down: this.floatMat(L.shared.down) } : null,
+      ropeFreq: this.ropeFreq,
+    };
+  }
+  /** Island e of layer l as plain floats (gate and up rows, then down), read in from the disk or memory tier if needed. */
+  floatIsland(l: number, e: number): { gateUp: Float32Array; down: Float32Array } {
+    const s = this.islandsReady(l, [e])[0];
+    return { gateUp: this.floatMat(s.gateUp), down: this.floatMat(s.down) };
+  }
+
   /**
    * For teaching and measuring the byte nets (byte-nets.ts): read `inputs` (piece ids or vectors) from blank and give,
    * for every position, its final state and the scores for what comes next. Eight rows a pass, the batch the output
