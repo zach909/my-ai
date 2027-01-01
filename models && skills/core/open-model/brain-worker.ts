@@ -404,7 +404,7 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     // command code and the byte mouth writes it, single bytes both ways. The command gate works on pieces, so it is not
     // used here; readProgram still reads only command code out of what was written.
     const asKimi = model as unknown;
-    if (byteNetsOn() && asKimi instanceof KimiLinearModel && hasByteNets(modelDir)) {
+    if (byteNetsOn() && aiSkillOn("byte-nets") && asKimi instanceof KimiLinearModel && hasByteNets(modelDir)) {
       const t0 = Date.now(), dec = new TextDecoder();
       byteKimi ??= new ByteKimi(asKimi, loadByteNets(modelDir, asKimi.config.dim));
       byteKimi.read(chatHeard(commandTurns(withEditRules(remember ? withMemory(turnsIn, options.asked) : turnsIn))));
