@@ -46,6 +46,20 @@ Nats per byte on unseen text (504 bytes, lower is better):
 "What is the capital of France?" and "How many legs does a spider have?" through bytes only: empty answers (the mouth
 ends the turn at once).
 
+### Second round (option B, 2027-01-01): more lessons for the mouth
+
+Kimi read about 4 more hours of text: 48,000 mouth lessons instead of 10,000. The mouth was taught 90 more minutes and
+stopped when it stopped getting better on unseen states.
+
+| | First round | Second round |
+| --- | --- | --- |
+| Mouth on unseen states (Kimi's own spread 0.49) | 1.78 nats a step | 1.48 |
+| Word table in, mouth out (nats per byte; word table 0.45) | 2.74 | 2.23 |
+| Bytes only (nats per byte) | 4.09 | 3.46 |
+
+"What is the capital of France?" through bytes only: "AAthis". More lessons help the mouth, slowly (five times the
+lessons took a fifth off its error), and the ear (2.15 on its own) is now what holds bytes-only back most.
+
 ## What it would take
 
 - **The mouth is short of lessons**, not of design: 0.88 on taught states, 1.78 on new ones. Kimi reads about 5,000
