@@ -45,14 +45,17 @@ There are already several builders. They stay, and this joins the last step to t
 | Notice something worth learning | `self-extend.ts` after a hard task, `self-learn.ts` after a good one | Built, off by default |
 | Choose what to make | a tool or plugin when code is missing, guidance when it is about how to work, a net skill when there are 12 or more good examples | Built, off by default |
 | Try it | plugins in the sandbox, guidance on trial for 5 uses, net skills on held-out text | Built |
-| **Extend it when more examples come** | **`grow-skill.ts`: the same skill carries on with the neurons it has and grows** | **New, off by default** |
+| **Extend it when more examples come** | **`grow-skill.ts`: the same skill carries on with the neurons it has and grows** | **Built, on by default since 2027-01-01** |
 | Join two skills that learned the same thing | nothing yet | Idea |
 
 The mesh's Extension Builder at `/builder` makes networks by hand for the mesh and is not changed.
 
 ## Growing
 
-`NEUROCLAW_GROW_SKILLS=on` changes how every net skill is made:
+On by default since 2027-01-01, because Zach chose it, not because it won (see Measured). `NEUROCLAW_GROW_SKILLS=off`
+goes back to fixed skills of 64 neurons. It changes how every net skill is made, except the ones that
+connect the repo's own AIs to Kimi (`ai-connect.ts`): grown, one of those let an AI that only flips coins through, so
+they keep their fixed 16 neurons:
 
 1. **Starts small.** 4 neurons instead of 64, or the installed skill of the same name.
 2. **Doubles while it pays.** After every pass over the lessons that helps on the check text the neurons double: 4, 8, 16,
@@ -66,8 +69,8 @@ It gets no more passes over the lessons than a skill of fixed size (18), and it 
 text it never learned from gets better and ordinary text does not get worse.
 
 ```
-NEUROCLAW_GROW_SKILLS=on node scripts/open-model.mjs skill pets "Your dog is called Pickle." "Your cat is called Olive."
-NEUROCLAW_GROW_SKILLS=on node scripts/open-model.mjs skill pets "Your cat is afraid of the vacuum."   # extends it
+node scripts/open-model.mjs skill pets "Your dog is called Pickle." "Your cat is called Olive."
+node scripts/open-model.mjs skill pets "Your cat is afraid of the vacuum."   # extends it
 node scripts/open-model.mjs skills
 ```
 
@@ -91,19 +94,19 @@ use. The learning step (3e-4) and the way of growing were chosen on a fourth dea
 | --- | --- | --- |
 | Moonlight alone | 15.9% | 5.669 |
 | before the fix, after a restart | 14.8% | 4.896 |
-| **now: learned again from the start, 64 neurons** | **66.7%** | **0.612** |
-| growing: the first skill extended | 54.1% | 0.983 |
+| **fixed: learned again from the start, 64 neurons** | **66.7%** | **0.612** |
+| growing (the default now): the first skill extended | 54.1% | 0.983 |
 
 **A new skill** (96 lessons):
 
 | | right on the exam | exam loss |
 | --- | --- | --- |
-| fixed, 64 neurons (what the app does) | 53.7% | 0.881 |
+| fixed, 64 neurons (what the app did until 2027-01-01) | 53.7% | 0.881 |
 | growing from 4, ended at 128 | 57.4% | 0.854 |
 
 - **The fix is clear:** it was better on every deal, by 47, 42 and 51 answers out of 90.
 - **Growing a new skill is a tie.** It is 0.027 better with a standard error of 0.076, better on two deals and worse on
-  one, and it ends twice as large. That is not a win, so it stays off.
+  one, and it ends twice as large. That is not a win.
 - **Extending a skill by growing is worse** than learning it again, on all three deals. Every extension was refused, so
   the first skill stayed as it was. The refusals came from the rule that ordinary text may not get
   worse: the first skill had already used up what the rule allows.

@@ -173,7 +173,7 @@ export declare class ExtensionBuilder {
     /** Does NOT train -- call train() yourself first if you want the definitions/scripts trained before deploying. */
     installWithQuantization(projectId: string, options: {
         bits: number;
-        /** Connectivity-aware rounding (few connections round up, many round down). Default: NEUROCLAW_CONNECTIVITY_ROUNDING, else off. */
+        /** Connectivity-aware rounding (few connections round up, many round down). Default: NEUROCLAW_CONNECTIVITY_ROUNDING, else 'connectivity'. */
         rounding?: 'nearest' | 'connectivity' | 'connectivity-graded' | 'reverse' | 'random' | 'shuffled';
         /** Largest rounding push in grid levels, 0..0.5 (default 0.5). */
         roundingAmount?: number;

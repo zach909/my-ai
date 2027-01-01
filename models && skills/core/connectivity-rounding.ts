@@ -23,9 +23,9 @@
  *
  * Pure math, no Node built-ins (this file is imported by onebrain.ts, which must stay browser-safe).
  *
- * Off by default everywhere: NEUROCLAW_CONNECTIVITY_ROUNDING=on (or graded) turns it on for the places that read the
- * flag. It did not beat plain rounding in benchmarks/connectivity_rounding_benchmark.mjs (see that file's report), so
- * the project rule ("only validated wins become default") keeps it off.
+ * On by default (owner, 2027-01-01) for the places that read the flag: NEUROCLAW_CONNECTIVITY_ROUNDING=off goes back to
+ * plain rounding, =graded is the soft strength. That is his choice, not a win: it did not beat plain rounding in
+ * benchmarks/connectivity_rounding_benchmark.mjs (see that file's report).
  */
 
 export type RoundingMode = 'nearest' | 'connectivity' | 'connectivity-graded' | 'reverse' | 'random' | 'shuffled';
@@ -45,13 +45,13 @@ export interface ConnectivityRoundingOptions {
   seed?: number;
 }
 
-/** Read the feature flag. Returns null when the feature is off (the default). */
+/** Read the feature flag: 'connectivity' unless it says otherwise, null when it is switched off. */
 export function connectivityRoundingFromEnv(env?: Record<string, string | undefined>): RoundingMode | null {
   const e = env ?? (typeof process !== 'undefined' && process.env ? process.env : {});
   const v = String(e.NEUROCLAW_CONNECTIVITY_ROUNDING ?? '').trim().toLowerCase();
-  if (v === 'on' || v === '1' || v === 'true' || v === 'connectivity') return 'connectivity';
+  if (v === 'off' || v === '0' || v === 'false' || v === 'no' || v === 'nearest') return null;
   if (v === 'graded' || v === 'connectivity-graded') return 'connectivity-graded';
-  return null;
+  return 'connectivity';
 }
 
 function median(xs: ArrayLike<number>): number {
