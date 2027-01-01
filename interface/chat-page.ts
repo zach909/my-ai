@@ -516,9 +516,6 @@ ${PASSWORD_NOTICE_CSS}
 ${CODE_PANEL_CSS}
 ${COLLAB_CSS}
 ${STUDIO_PANEL_CSS}
-${AVATAR_CSS}${AVATAR_HEAD_CSS}
-  /* The AI's face (interface/avatar-head.ts): changing mood in the header, where a click opens its window, and still
-     beside each reply. */
 ${AVATAR_BODY_CSS}  /* No face by default: a small ring in the header opens the avatar's window. With a body picked there, it stands in the
      corner of a wide window, where the AI can move it while you talk. */
   #header h1 { display: flex; align-items: center; gap: 10px; }
@@ -633,7 +630,6 @@ ${PASSWORD_NOTICE_HTML}
 <script>${CODE_PANEL_CLIENT_JS}</script>
 <script>${COLLAB_CLIENT_JS}</script>
 <script>${STUDIO_PANEL_CLIENT_JS}</script>
-<script>${AVATAR_CLIENT_JS}${AVATAR_HEAD_CLIENT_JS}</script>
 <script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
