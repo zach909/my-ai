@@ -1940,6 +1940,25 @@ async function testExtensionBuilderFlow() {
   const conn2 = badBits.connections[0];
   check(Number.isFinite(conn2.weight) && Number.isFinite(conn2.bias), 'Install with a non-numeric bits value falls back to a safe default instead of quantizing every weight to NaN');
 
+  // Connectivity rounding is on by default (owner, 2027-01-01): a link between two lightly connected neurons rounds up,
+  // one between two hubs rounds down, and NEUROCLAW_CONNECTIVITY_ROUNDING=off is plain rounding again.
+  const pr = B.createProject('rounding', 'Two hubs and their leaves').id;
+  const [h1, h2, l1, l2, x1, x2, big] = ['h1', 'h2', 'l1', 'l2', 'x1', 'x2', 'big'].map((n) => B.addNeuron(pr, n, 0.5).id);
+  B.connectNeurons(pr, h1, h2, 0.4, 0);
+  B.connectNeurons(pr, l1, l2, 0.4, 0);
+  for (const h of [h1, h2]) for (const o of [x1, x2, big]) B.connectNeurons(pr, h, o, 1, 0);
+  const roundedWith = async (flag) => {
+    const was = process.env.NEUROCLAW_CONNECTIVITY_ROUNDING;
+    if (flag === undefined) delete process.env.NEUROCLAW_CONNECTIVITY_ROUNDING; else process.env.NEUROCLAW_CONNECTIVITY_ROUNDING = flag;
+    try {
+      const cs = JSON.parse(await B.installWithQuantization(pr, { bits: 3 })).connections;
+      return [cs.find((c) => c.fromId === h1 && c.toId === h2).weight, cs.find((c) => c.fromId === l1 && c.toId === l2).weight];
+    } finally { if (was === undefined) delete process.env.NEUROCLAW_CONNECTIVITY_ROUNDING; else process.env.NEUROCLAW_CONNECTIVITY_ROUNDING = was; }
+  };
+  const [hubLink, leafLink] = await roundedWith(undefined), [hubPlain, leafPlain] = await roundedWith('off');
+  check(hubLink < 0.4 && leafLink > 0.4, 'Install rounds by connectivity by default: few connections up, many down');
+  check(hubPlain === leafPlain, 'NEUROCLAW_CONNECTIVITY_ROUNDING=off gives plain rounding');
+
   // installWithQuantization() itself must not throw when called with no
   // options at all -- NeuroclawLLM.quantize() (models && skills/llm.js) did
   // exactly this, so options.bits threw TypeError: Cannot read properties

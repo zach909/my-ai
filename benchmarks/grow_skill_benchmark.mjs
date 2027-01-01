@@ -13,7 +13,7 @@
  *          a page    paragraphs of a wiki page, split as in the daily improvement
  * train: one way learns one job. A seed deals the lessons into train (--lessons), check (40, picks rounds and sizes) and
  *        exam (the rest, scored once at the end). At most 18 passes over the lessons for all of them.
- *          fixed        64 neurons, checked every 3 passes (what the app does today)
+ *          fixed        64 neurons, checked every 3 passes (what the app does with NEUROCLAW_GROW_SKILLS=off)
  *          fixed-often  64 neurons, checked after every pass, as often as growing is
  *          small        4 neurons, checked after every pass, never grown
  *          grow         4 neurons, doubled after every pass that helps, pruned at the end
@@ -164,8 +164,8 @@ const examOf = (skills) => {
   return { loss: losses.reduce((a, b) => a + b, 0) / losses.length, right };
 };
 const WAYS = {
-  fixed: [{}, { rounds: 6, passes: 3 }], 'fixed-often': [{}, { rounds: 18, passes: 1, patience: 6 }], small: [{ hidden: 4 }, { rounds: 18, passes: 1, patience: 6 }],
-  grow: [{ grow: true }, { rounds: 18, passes: 1 }], 'grow-wrong': [{ grow: true }, { rounds: 18, passes: 1, born: 'wrong' }], 'grow-64': [{ grow: true, hidden: 64 }, { rounds: 18, passes: 1 }], leaning: [{}, { rounds: 6, passes: 3 }],
+  fixed: [{ grow: false }, { rounds: 6, passes: 3 }], 'fixed-often': [{ grow: false }, { rounds: 18, passes: 1, patience: 6 }], small: [{ grow: false, hidden: 4 }, { rounds: 18, passes: 1, patience: 6 }],
+  grow: [{ grow: true }, { rounds: 18, passes: 1 }], 'grow-wrong': [{ grow: true }, { rounds: 18, passes: 1, born: 'wrong' }], 'grow-64': [{ grow: true, hidden: 64 }, { rounds: 18, passes: 1 }], leaning: [{ grow: false }, { rounds: 6, passes: 3 }],
 };
 const out = mkdtempSync(path.join(tmpdir(), 'grow-bench-')), at = Date.now(), lines = [];
 const make = (name, from) => ns.makeNetSkill(model, out, { name, train: from.map(({ ids, from }) => ({ ids, from })), heldOut: check, ...WAYS[way][0] }, { ...WAYS[way][1], lr, minGain: 0, log: (l) => { lines.push(l); console.log(l); } });

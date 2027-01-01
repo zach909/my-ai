@@ -776,8 +776,10 @@ test("Kimi's built-in memory: a snapshot of its own state, not context; exact af
   assert.deepEqual(m2.memoryIds, []);
   m2.close();
   // the flag-gated notes: memory.txt a person can read, snapshot.txt beside it
-  assert.equal(km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!'), null, 'off by default');
-  process.env.NEUROCLAW_KIMI_SNAPSHOT = 'on';
+  process.env.NEUROCLAW_KIMI_SNAPSHOT = 'off';
+  assert.equal(km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!'), null, 'off when told so');
+  delete process.env.NEUROCLAW_KIMI_SNAPSHOT;
+  assert.equal(km.kimiMemoryOn(), true, 'on by default');
   process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES = '120';
   try {
     km.forgetMemory(model, dir);
@@ -788,6 +790,8 @@ test("Kimi's built-in memory: a snapshot of its own state, not context; exact af
     for (let i = 0; i < 6; i++) km.rememberExchange(model, dir, `note number ${i} about the garden and the beans`, 'ok');
     const notes = km.readNotes(dir);
     assert.ok(notes.length < 7 && /note number 5/.test(notes.at(-1)), 'oldest notes drop out to keep it small');
+    assert.deepEqual(model.memoryIds, [], 'a note is only written down while the app runs');
+    assert.ok(km.openKimiMemory(model, dir) > 0, 'the next start reads it');
     assert.ok(model.memoryIds.length <= 120);
     const m3 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
     assert.equal(km.openKimiMemory(m3, dir), model.memoryIds.length);
@@ -804,27 +808,13 @@ test("Kimi's built-in memory: a snapshot of its own state, not context; exact af
   model.close();
 });
 
-test('Kimi writes a whole reply in a loop (each word fed back in), and the thinking skill thinks first', async () => {
-  const th = await import(dist('models && skills/core/open-model/kimi-thinking.js'));
-  const zt = await import(dist('models && skills/core/open-model/zip-translator.js'));
+test('Kimi writes a whole reply in a loop (each word fed back in)', async () => {
   // the loop: on the real runner, many pieces come out, one after another, each fed back in
   const model = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
   const steps = [];
   const r = model.generate([17, 44, 102, 8], { maxTokens: 10, temperature: 0, onText: (t) => steps.push(t) });
   assert.ok(r.newTokens > 1 || r.stoppedBy === 'end', `only ${r.newTokens} piece(s), stopped by ${r.stoppedBy}`);
   model.close();
-  // the thinking skill: a hidden pass, then the answer with the thinking in front of Kimi
-  const seen = [];
-  const replies = ['the person greets me; I should greet back<|im_end|>', 'Hello there!'];
-  const streamed = [];
-  const out = th.thinkThenReply((p) => { seen.push(new TextDecoder().decode(p)); return new TextEncoder().encode(replies.shift()); },
-    zt.chatBytes([{ role: 'user', content: 'hi' }]), { onBytes: (b) => streamed.push(b) });
-  assert.equal(new TextDecoder().decode(out.answer), 'Hello there!');
-  assert.equal(out.thoughts, 'the person greets me; I should greet back');
-  assert.ok(seen[0].endsWith(th.THINK_START), 'the first pass is Kimi thinking');
-  assert.match(seen[1], /my thinking<\|im_middle\|>the person greets me/);
-  assert.ok(seen[1].endsWith('<|im_assistant|>assistant<|im_middle|>'), 'the second pass is the answer');
-  assert.equal(th.thinkingOn(), false, 'off by default');
 });
 
 test('the loop skill: a learned neuron on Kimi’s state decides when the reply is done; saved as text', async () => {
@@ -1276,7 +1266,7 @@ test('the app\'s own path with NEUROCLAW_COMMAND_IO=on: the reply, the words sho
   if (saved === undefined) delete process.env.CORONA_DATA_DIR; else process.env.CORONA_DATA_DIR = saved;
 });
 
-// ── memory, the thinking loop and the translators as net skills (memory-skill.ts, thinking-skill.ts, translator-skills.ts) ──
+// ── memory and the translators as net skills (memory-skill.ts, translator-skills.ts) ──
 
 const chatOf = (model, q, a) => { const ask = model.chatIds([{ role: 'user', content: q }]); return { ask, ids: [...ask, ...model.pieces.encode(a), model.config.eosIds[0]] }; };
 
@@ -1386,40 +1376,81 @@ test('a chat in the app is reminded of what the memory skill opened, and an inco
   } finally { await worker.terminate(); }
 });
 
-test('the thinking skill: one neuron learns which questions thinking helps with, and is installed only when that pays', async () => {
-  const T = await import(dist('models && skills/core/open-model/thinking-skill.js'));
-  const dir = path.join(work, 'linear');
-  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
-  const g = rng(3), word = () => String.fromCharCode(97 + Math.floor(g() * 26));
-  const lessons = Array.from({ length: 40 }, (_, i) => {
-    const hard = i % 2 === 0, q = `${word()}${word()} ${hard ? '17 x 24 =' : 'hello the'}`;
-    return { q, state: model.stateAfter(model.chatIds(T.oneTurn(q))), plainRight: !hard, thoughtRight: true };
+test("Kimi's memory snapshot is on in the app, and keeps only what was said in a chat that may be kept", async () => {
+  const { Worker } = await import('node:worker_threads');
+  const dir = path.join(work, 'snapshot-app'), file = path.join(dir, 'memory', 'memory.txt');
+  cpSync(path.join(work, 'linear'), dir, { recursive: true });
+  rmSync(path.join(dir, 'memory'), { recursive: true, force: true });
+  const worker = new Worker(new URL(dist('models && skills/core/open-model/brain-worker.js')), { workerData: { cancel: new Int32Array(new SharedArrayBuffer(4)) } });
+  const answer = (msg, type) => new Promise((resolve, reject) => {
+    const hear = (m) => { if (m.type === type || m.type === 'error') { worker.off('message', hear); m.type === 'error' ? reject(new Error(m.message)) : resolve(m); } };
+    worker.on('message', hear);
+    worker.postMessage(msg);
   });
-  const skill = T.teachThinking(lessons.slice(0, 28));
-  const s = T.scoreThinking(skill, lessons.slice(28));
-  assert.deepEqual([s.never, s.chosen, s.thoughts], [6, 12, 6]);
-  assert.ok(T.thinkingWorthIt(s));
-  assert.equal(T.thinkingWorthIt({ n: 12, never: 9, always: 9, chosen: 9, thoughts: 3 }), false, 'no more right answers: not installed');
-  assert.throws(() => T.teachThinking(lessons.filter((l) => l.plainRight)), /helped/);
-  T.saveThinkingSkill(dir, skill);
-  const back = T.loadThinkingSkill(dir);
-  for (const l of lessons) assert.equal(back.opens(l.state), skill.opens(l.state));
-  // Reading the message for the skill does not change the reply that follows.
-  const ids = model.chatIds(T.oneTurn(lessons[1].q));
-  model.resetCache();
+  // The list of skills is answered only once the note after the reply is written.
+  const chat = async (id, content, options) => {
+    await answer({ type: 'chat', id, turns: [{ role: 'user', content }], options: { maxTokens: 2, temperature: 0, ...options } }, 'done');
+    await answer({ type: 'netskills', id: id + 100 }, 'done');
+  };
+  try {
+    await answer({ type: 'load', dir, threads: 1 }, 'loaded');
+    await chat(1, 'secret', { asked: 'secret', incognito: true });
+    // Ideas and the hive's tools on an incognito chat: a question of the app's own, with the chat inside it.
+    await chat(2, 'The chat so far: Person: secret', {});
+    assert.ok(!existsSync(file), 'nothing of an incognito chat is written down');
+    await chat(3, 'my dog is Rex', { asked: 'my dog is Rex' });
+    assert.match(readFileSync(file, 'utf8'), /They said: my dog is Rex/);
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /secret/);
+    // Writing the note leaves the conversation held: Kimi can still guess the next message, and reads only what is new.
+    const turns = [{ role: 'system', content: 'be kind and short in the answer' }, { role: 'user', content: 'the inner one' }];
+    const talk = async (id, t, asked) => (await answer({ type: 'chat', id, turns: t, options: { maxTokens: 20, temperature: 0, asked } }, 'done')).result;
+    const first = await talk(4, turns, 'the inner one');
+    assert.ok((await answer({ type: 'predict-next', id: 5, reply: first.text, options: {} }, 'done')).result, 'the next message is guessed');
+    const second = await talk(6, [...turns, { role: 'assistant', content: first.text }, { role: 'user', content: 'and another' }], 'and another');
+    assert.ok(second.reusedTokens > first.promptTokens / 2, `read again: ${second.promptTokens - second.reusedTokens} of ${second.promptTokens}`);
+  } finally { await worker.terminate(); }
+});
+
+test('Kimi never thinks before it answers: the old switch and a thinking skill left in the model folder do nothing', async () => {
+  const { Worker } = await import('node:worker_threads');
+  const dir = path.join(work, 'no-thinking');
+  cpSync(path.join(work, 'linear'), dir, { recursive: true });
+  const dim = JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8')).hidden_size;
+  const ask = async (think) => {
+    const env = { ...process.env, NEUROCLAW_ONLY_BUN_LOOP: 'off', NEUROCLAW_COMMAND_IO: 'off' };
+    delete env.NEUROCLAW_KIMI_THINK;
+    if (think) env.NEUROCLAW_KIMI_THINK = think;
+    const worker = new Worker(new URL(dist('models && skills/core/open-model/brain-worker.js')), { env, workerData: { cancel: new Int32Array(new SharedArrayBuffer(4)) } });
+    const answer = (msg, type) => new Promise((resolve, reject) => {
+      const hear = (m) => { if (m.type === type || m.type === 'error') { worker.off('message', hear); m.type === 'error' ? reject(new Error(m.message)) : resolve(m); } };
+      worker.on('message', hear);
+      worker.postMessage(msg);
+    });
+    try {
+      await answer({ type: 'load', dir, threads: 1 }, 'loaded');
+      const { result } = await answer({ type: 'chat', id: 1, turns: [{ role: 'user', content: 'hi' }], options: { maxTokens: 4, temperature: 0 } }, 'done');
+      assert.equal('thoughts' in result, false);
+      return [result.text, result.promptTokens, result.newTokens];
+    } finally { await worker.terminate(); }
+  };
+  const plain = await ask();
+  assert.ok(plain[1] > 0, 'the plain path, which counts the pieces it read');
+  // The neuron that used to choose, wide open.
+  const zeros = Array(dim).fill(0).join(' ');
+  mkdirSync(path.join(dir, 'net-skills', 'thinking'), { recursive: true });
+  writeFileSync(path.join(dir, 'net-skills', 'thinking', 'thinking.txt'), `about old\nenabled true\ndim ${dim}\nbias 50\nmean ${zeros}\nweights ${zeros}\n`);
+  for (const think of [undefined, 'auto', 'on']) assert.deepEqual(await ask(think), plain, String(think));
+});
+
+test('reading a message for a skill does not change the reply that follows', () => {
+  const model = new KimiLinearModel(path.join(work, 'linear'), { threads: 1, cacheMB: 0 });
+  const ids = model.chatIds([{ role: 'user', content: 'hello the' }]);
   const plain = model.generate(ids, { maxTokens: 8, temperature: 0 }).text;
   model.resetCache();
   model.stateAfter(ids);
   assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
-  assert.equal(model.stateAfter(model.chatIds(T.oneTurn('another question')), () => true), null, 'stopped while reading');
+  assert.equal(model.stateAfter(model.chatIds([{ role: 'user', content: 'another question' }]), () => true), null, 'stopped while reading');
   assert.equal(model.generate(ids, { maxTokens: 8, temperature: 0 }).text, plain);
-  const oldThinkingSwitch = process.env.NEUROCLAW_KIMI_THINK;
-  delete process.env.NEUROCLAW_KIMI_THINK;
-  assert.equal(T.thinkingChooses(), true, 'automatic selection is on by default');
-  process.env.NEUROCLAW_KIMI_THINK = 'off';
-  assert.equal(T.thinkingChooses(), false, 'can be explicitly disabled');
-  if (oldThinkingSwitch === undefined) delete process.env.NEUROCLAW_KIMI_THINK; else process.env.NEUROCLAW_KIMI_THINK = oldThinkingSwitch;
-  rmSync(path.dirname(T.thinkingSkillFile(dir)), { recursive: true, force: true });
   model.close();
 });
 

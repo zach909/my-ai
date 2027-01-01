@@ -1,7 +1,7 @@
 # Runtime and file commands
 
 Thirteen commands the AI can run, each with an icon of its own and neurons of its own. Off by default; switch them on
-with `NEUROCLAW_RUNTIME_COMMANDS=on` (the AI also needs its tools: `NEUROCLAW_AGENT_TOOLS=1`).
+with `NEUROCLAW_RUNTIME_COMMANDS=on` (the AI also needs its tools: `NEUROCLAW_AGENT_TOOLS`, on by default).
 
 | Command | What it does here | Asks first |
 | --- | --- | --- |

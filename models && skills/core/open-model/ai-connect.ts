@@ -74,7 +74,9 @@ export async function connectAiSkill(model: OpenModel, modelDir: string, name: s
   hearAiSkills(model, null);
   try {
     const r = makeNetSkill(model, modelDir, {
-      name: aiSkillName(name), about: ai.about, own, hidden: o.hidden ?? 16,
+      // Fixed size even though skills grow by default: grown, one failed the check that an AI that only flips coins is
+      // not connected (test/platform/ai-skills.test.mjs).
+      name: aiSkillName(name), about: ai.about, own, hidden: o.hidden ?? 16, grow: false,
       train: [...learn, ...learn.map((l) => ({ ...l, answer: average }))].map((l) => example(l)) as Example[], heldOut: held.map((l) => example(l)), general: leave.map((l) => example(l)),
     }, { passes: 2, ...o, states });
     const counts = { learn: learn.length, held: held.length, leave: leave.length };

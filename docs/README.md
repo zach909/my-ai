@@ -32,6 +32,7 @@ This directory contains all project documentation organized by category.
 - DEPLOYMENT.md - Deployment instructions
 - INSTALL.md - Installation guide
 - QUICKSTART.md - Quick start guide
+- API.md - Use NeuroClaw from your own program (Python, JavaScript), with a small example AI in `examples/my_ai.py`
 
 ### Development & Status
 - IMPLEMENTATION_STATUS.md - Current implementation status

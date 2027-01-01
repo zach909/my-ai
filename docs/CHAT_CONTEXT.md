@@ -8,7 +8,7 @@ picked is only written in the box, for you to finish and send.
 | Type | Offers |
 | --- | --- |
 | `@` | files of the workspace folder, files you attached before, wiki pages, pieces from the Studio ([STUDIO.md](STUDIO.md)), earlier chats, and single messages (from three letters on) |
-| `+` | every switched-on plugin that answers a request, and the AI's own tools while it has them (`NEUROCLAW_AGENT_TOOLS=1` with the open model ready) |
+| `+` | every switched-on plugin that answers a request, and the AI's own tools while it has them (`NEUROCLAW_AGENT_TOOLS`, on by default, with the open model ready) |
 | `/` | `/stop`, `/go`, `/split`, the team modes (`/subagents`, `/boost`, `/workflows`, `/swarm`, `/teamwork`) and the hive's `/suggest`, `/vote`, `/submit`; only those that work in the chat on screen |
 
 "me@home", "C++", "2 + 2", "+1", "and/or" and "/home/me" are ordinary text. A command typed in full runs on the first Enter.
@@ -36,7 +36,7 @@ Code: `interface/chat-context.ts`, `interface/route-plugins/chat-context.ts`, th
 
 The **+** button left of the message box opens a panel with everything else that adds to a message or shapes the reply:
 Context, Tools, File, Folder, Visual, Skills, Ideas, Suggest a message, Share screen and Devices, then the Neurons, Questions and Persistence dials, the time limit and the profile,
-then Auto, Instant, Optimize prompt, Split, the team mode and Ideas after every reply. Emoji and Send stay in the row, and so does a sharing button for as long as something is shared. A dot on **+**
+then Auto, Instant, Optimize prompt, Split, the team mode and Ideas after every reply. **+ Show more** at the bottom opens the pulsing neuron and the Autonomous switch ([AGENT_TOOLS.md](AGENT_TOOLS.md#autonomy-off-by-default-the-autonomous-switch-or-neuroclaw_autonomy1)). Emoji and Send stay in the row, and so does a sharing button for as long as something is shared. A dot on **+**
 means a time limit, Instant, Optimize prompt, Split or a team mode is on. Escape or a tap beside the panel closes it.
 Ideas and the hive's messages show above the box once there are some.
 

@@ -2,8 +2,8 @@ name: Teach Kimi's loop skill
 
 # Gets the real Moonlight 16B (the small Kimi) from this repo's release the way
 # the app does, talks to it, teaches the loop skill (loop-skill.ts) on Kimi's
-# own replies and thinking passes, then talks to it again with the skill on and
-# with the thinking skill on. The taught skill is uploaded as a build artifact
+# own replies and thinking passes, then talks to it again with the skill on.
+# The taught skill is uploaded as a build artifact
 # (kimi-loop-skill), with REPORT.txt, so it can be checked before it ships.
 on:
   workflow_dispatch:
@@ -41,13 +41,11 @@ jobs:
         run: |
           node --max-old-space-size=8192 scripts/open-model.mjs loop-skill | tee -a /mnt/out/REPORT.txt
           cp -r "$CORONA_DATA_DIR/open-models/moonlight-16b/net-skills/loop" /mnt/out/
-      - name: Talk to it (loop skill on, then thinking skill on)
+      - name: Talk to it (loop skill on)
         run: |
           for q in "What is the capital of France?" "What is 12 times 13? Reply with the number." "I have 3 apples, eat one, then buy 5 more. How many apples do I have?"; do
             echo "== loop skill on" | tee -a /mnt/out/REPORT.txt
             NEUROCLAW_LOOP_SKILL=on node scripts/open-model.mjs chat "$q" | tee -a /mnt/out/REPORT.txt
-            echo "== thinking skill on" | tee -a /mnt/out/REPORT.txt
-            NEUROCLAW_ONLY_BUN_LOOP=off NEUROCLAW_KIMI_THINK=on NEUROCLAW_LOOP_SKILL=on node scripts/open-model.mjs chat "$q" | tee -a /mnt/out/REPORT.txt
           done
       - if: always()
         uses: actions/upload-artifact@v4
