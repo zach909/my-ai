@@ -9,20 +9,30 @@
  *     whose title names the site, so a look-alike window gets nothing) and password_new (makes a strong password and
  *     saves it). No tool returns a password. Any saved password that turns up in text the model would see (a tool
  *     result, a page it fetched) is blanked out (redactSecrets), wherever it came from.
+ *   - What the detector finds in the owner's own messages is kept here too (keepTyped). While the keeper is locked it
+ *     waits in <keeper>.inbox, encrypted so that only the unlocked keeper can read it.
  *   - Filling types into another program, so it goes through the tool gate as a risky tool and waits for the owner,
  *     unless they allowed it.
  *
  * Node built-ins and this repository's own modules only.
  */
-import { randomBytes, randomInt } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, randomInt, type KeyObject } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { hideFound } from '../../models && skills/core/password-detector.js';
+import { findSecrets, hideFound, hideSecrets, passwordDetectorOn } from '../../models && skills/core/password-detector.js';
+import { writeFileAtomic } from '../../models && skills/core/atomic-write.js';
+import { isOwnerOrAdmin } from '../../models && skills/core/user-context.js';
 import { Vault, VaultError } from '../../models && skills/core/vault.js';
 import { dataRoot } from '../platform/app-paths.js';
 import type { AgentTool, ToolContext } from './agent-tools.js';
 
 export interface Login { id: string; site: string; username: string; password: string; notes?: string; created: string; updated: string }
-interface Store { logins: Login[] }
+/** `inboxKey`: opens what was found while the keeper was locked. It is only ever inside the encrypted file. */
+interface Store { logins: Login[]; inboxKey?: string }
+/** A password the detector found in what the owner typed, on its way into the keeper. */
+export interface FoundLogin { id: string; site: string; username: string; password: string; found: string }
+/** saved: in the keeper. sealed: the keeper is locked, so it waits encrypted beside it. setup: there is no keeper yet, nothing was kept. */
+export interface KeptResult { state: 'none' | 'saved' | 'sealed' | 'setup'; kept: Array<{ id: string; site: string }> }
 
 export const LOCK_AFTER_MS = 15 * 60_000;
 export const MAX_LOGINS = 2000;
@@ -48,6 +58,23 @@ export function makePassword(length = 20, symbols = true): string {
   return out.join('');
 }
 
+const INBOX_INFO = Buffer.from('neuroclaw-passwords-inbox');
+const inboxAesKey = (mine: KeyObject, theirs: KeyObject): Buffer => Buffer.from(hkdfSync('sha256', diffieHellman({ privateKey: mine, publicKey: theirs }), Buffer.alloc(0), INBOX_INFO, 32));
+/** Locked with the inbox's public key: only the key inside the encrypted keeper opens it again. */
+function sealFor(publicKey: string, item: FoundLogin): string {
+  const once = generateKeyPairSync('x25519'), iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', inboxAesKey(once.privateKey, createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' })), iv);
+  // Padded, so its length says nothing about the password's.
+  const text = JSON.stringify(item), data = Buffer.concat([c.update(text.padEnd(Math.ceil((text.length + 1) / 512) * 512), 'utf8'), c.final()]);
+  return [once.publicKey.export({ format: 'der', type: 'spki' }), iv, c.getAuthTag(), data].map(b => b.toString('base64')).join('.');
+}
+function openSealed(privateKey: string, line: string): FoundLogin {
+  const [from, iv, tag, data] = line.split('.').map(b => Buffer.from(b, 'base64'));
+  const d = createDecipheriv('aes-256-gcm', inboxAesKey(createPrivateKey({ key: Buffer.from(privateKey, 'base64'), format: 'der', type: 'pkcs8' }), createPublicKey({ key: from, format: 'der', type: 'spki' })), iv);
+  d.setAuthTag(tag);
+  return JSON.parse(Buffer.concat([d.update(data), d.final()]).toString('utf8')) as FoundLogin;
+}
+
 export class PasswordKeeper {
   private vault: Vault<Store> | null = null;
   private cache: Store | null = null;
@@ -64,7 +91,54 @@ export class PasswordKeeper {
     if (!Array.isArray(store.logins)) throw new VaultError('The password file is not a password file.');
     this.vault = v;
     this.cache = store;
+    this.takeInbox();
     this.touch();
+  }
+
+  // ── What was found while it was locked: <keeper>.inbox, a public key on the first line and one sealed login on each other line. ──
+  private inboxFile(): string { return `${this.file()}.inbox`; }
+  private inbox(): { key: string; lines: string[] } | null {
+    if (!existsSync(this.inboxFile())) return null;
+    const [key, ...lines] = readFileSync(this.inboxFile(), 'utf8').split('\n').filter(Boolean);
+    return key ? { key, lines } : null;
+  }
+  private writeInbox(key: string, lines: string[]): void { writeFileAtomic(this.inboxFile(), [key, ...lines].join('\n') + '\n'); }
+  /** On unlocking: what waited goes into the keeper. A line that does not open stays where it is. */
+  private takeInbox(): void {
+    const s = this.cache!;
+    let key = s.inboxKey;
+    const box = this.inbox();
+    if (!key) key = generateKeyPairSync('x25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+    const pub = createPublicKey(createPrivateKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'pkcs8' })).export({ format: 'der', type: 'spki' }).toString('base64');
+    let logins = s.logins;
+    const left: string[] = [];
+    for (const line of box?.lines ?? []) { try { logins = this.withFound(logins, openSealed(key, line)); } catch { left.push(line); } }
+    if (key !== s.inboxKey || logins !== s.logins) this.save({ ...s, logins, inboxKey: key });
+    // Emptied only after the keeper has them.
+    if (!box || box.key !== pub || left.length !== box.lines.length) this.writeInbox(pub, left);
+  }
+  /** Never writes over a login: another password under the same name gets a name of its own ("wifi-2"). */
+  private withFound(logins: Login[], f: FoundLogin): Login[] {
+    if (logins.some(l => l.password === f.password) || logins.length >= MAX_LOGINS) return logins;
+    let site = f.site;
+    for (let n = 2; logins.some(l => l.site === site && l.username === f.username); n++) site = `${f.site}-${n}`;
+    return [...logins, { id: f.id, site, username: f.username, password: f.password, notes: 'Found in a message you typed.', created: f.found, updated: f.found }];
+  }
+  /** Keep what was found in the owner's words. Needs no passphrase once there is a keeper: while it is locked they wait sealed. */
+  keepFound(found: FoundLogin[]): KeptResult {
+    if (!found.length) return { state: 'none', kept: [] };
+    if (!this.unlocked && process.env.NEUROCLAW_PASSWORDS_PASSPHRASE) this.store();
+    if (this.unlocked) {
+      const s = this.store();
+      const logins = found.reduce((all, f) => this.withFound(all, f), s.logins);
+      if (logins !== s.logins) this.save({ ...s, logins });
+      return { state: 'saved', kept: found.flatMap(f => logins.filter(l => l.id === f.id || l.password === f.password).slice(0, 1).map(l => ({ id: l.id, site: l.site }))) };
+    }
+    const box = this.inbox();
+    if (!box) return { state: 'setup', kept: [] };
+    if (box.lines.length + found.length > MAX_LOGINS) throw new Error('Too many passwords are waiting. Unlock the password keeper first.');
+    this.writeInbox(box.key, [...box.lines, ...found.map(f => sealFor(box.key, f))]);
+    return { state: 'sealed', kept: found.map(f => ({ id: f.id, site: f.site })) };
   }
   lock(): void {
     this.vault = null;
@@ -101,14 +175,14 @@ export class PasswordKeeper {
     const login: Login = { id: old?.id ?? randomBytes(6).toString('hex'), site, username, password, ...(raw.notes ? { notes: String(raw.notes).slice(0, 1000) } : {}), created: old?.created ?? now, updated: now };
     const logins = [...s.logins.filter(l => l !== old), login];
     if (logins.length > MAX_LOGINS) throw new Error(`The keeper holds at most ${MAX_LOGINS} logins.`);
-    this.save({ logins });
+    this.save({ ...s, logins });
     return { id: login.id, site, username };
   }
   remove(id: string): boolean {
     const s = this.store();
     const logins = s.logins.filter(l => l.id !== id);
     if (logins.length === s.logins.length) return false;
-    this.save({ logins });
+    this.save({ ...s, logins });
     return true;
   }
   /** The one place a password leaves the keeper: to be typed or copied for the owner. Never to the model. */
@@ -123,6 +197,40 @@ export class PasswordKeeper {
 
 let shared: PasswordKeeper | null = null;
 export const sharedKeeper = (): PasswordKeeper => (shared ??= new PasswordKeeper());
+
+/** NEUROCLAW_PASSWORD_SAVE=off: passwords found in what the owner types are hidden and not kept. */
+export const savesFound = (env: NodeJS.ProcessEnv = process.env): boolean => passwordDetectorOn(env) && !/^(0|off|false|no)$/i.test((env.NEUROCLAW_PASSWORD_SAVE ?? '').trim());
+
+const NOT_A_NAME = new Set('my the a an our your his her their new old is was for to on of and or use this that it here with as in at password passwords passcode passphrase pin code key token secret api access login'.split(' '));
+/**
+ * The passwords in what the owner typed, each with a name to find it by: "my wifi password is ..." is wifi, "password for
+ * github.com: ..." is github.com, DB_PASSWORD is db. One-time codes are left out: they are worth nothing a minute later.
+ */
+export function loginsIn(text: string, now = new Date()): FoundLogin[] {
+  const found = findSecrets(text);
+  // Names are taken from the text without its passwords, so a password never becomes a name.
+  const clean = (t: string): string => hideSecrets(t, findSecrets(t)).text.replace(/\[\w+ hidden\]/g, ' ');
+  const who = /\b(?:user ?name|user|login|e-?mail|account)(?: name)?\s*(?:is|:|=)\s*([^\s,;]{2,100})/i.exec(clean(text))?.[1] ?? /[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+/.exec(clean(text))?.[0] ?? '';
+  return found.flatMap((f, i) => {
+    const line = text.slice(Math.max(found[i - 1]?.end ?? 0, f.start - 200), f.start), before = line.slice(line.lastIndexOf('\n', line.length - 5) + 1);
+    const after = text.slice(f.end, Math.min(found[i + 1]?.start ?? text.length, f.end + 80)).split('\n')[0];
+    if (f.kind === 'code' && /verif|log-?in|sign-?in|auth|one[- ]time|2fa|otp|confirm|cv[vc]|security/i.test(`${before} ${after}`)) return [];
+    const url = /:\/\/([^\s:@/]*):$/.exec(before), host = url ? /^@([^\s/:?#]+)/.exec(after)?.[1] : undefined;
+    const named = host
+      ?? /\b(?:for|to|on|of)\s+((?:(?:my|the|our)\s+)?[\w.-]+)/i.exec(before)?.[1]
+      ?? /([\w.-]+?)[ _-]+(?:api[ _-]?key|access[ _-]?(?:key|token|code)|secret|token|code|pass[ _-]?\w*|pwd|pin)\b[^\w]*(?:(?:is|was)\b)?[^\w]*$/i.exec(before)?.[1]
+      ?? /\b(?:is|as)\s+(?:my|the|our)\s+(?:new\s+|old\s+)?([\w.-]+)\s+(?:pass|pin|code|login)/i.exec(after)?.[1]
+      ?? /^\s+(?:for|on|to)\s+((?:(?:my|the|our)\s+)?[\w.-]+)/i.exec(after)?.[1] ?? '';
+    const name = siteOf(clean(named).trim().replace(/^(?:my|the|our)\s+/i, '')).replace(/^[.-]+|[.-]+$/g, '');
+    return [{ id: randomBytes(6).toString('hex'), site: name && !NOT_A_NAME.has(name) ? name : `${f.kind.toLowerCase()}-${now.toISOString().slice(0, 10)}`, username: (url?.[1] || who).slice(0, 200), password: text.slice(f.start, f.end), found: now.toISOString() }];
+  });
+}
+
+/** Keeps the passwords in what the owner typed. Never throws, and never for anybody but the owner. */
+export function keepTyped(text: string, keeper: PasswordKeeper = sharedKeeper()): KeptResult {
+  if (!text || !savesFound() || !isOwnerOrAdmin()) return { state: 'none', kept: [] };
+  try { return keeper.keepFound(loginsIn(text)); } catch { return { state: 'none', kept: [] }; }
+}
 
 /** Blanks every saved password, and what is surely another password or key (core/password-detector.ts), out of a text the model is about to see. */
 export function redactSecrets(text: string, keeper: PasswordKeeper | null = shared): string {

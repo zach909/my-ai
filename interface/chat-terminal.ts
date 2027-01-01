@@ -22,6 +22,7 @@
  * Everything but the loop at the bottom (formatting, the line editor, wrapping, command parsing) is a pure function, so
  * test/platform/chat-terminal.test.mjs tests it without a terminal.
  */
+import { keepTyped } from './workbench/passwords.js';
 import { hideTyped } from '../models && skills/core/password-detector.js';
 import { createInterface } from 'node:readline';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -369,6 +370,7 @@ export class ChatSession {
 
   /** One turn. The person's message is kept and saved first; the reply after it. */
   async send(text: string, onText: (t: string) => void, opts: { keepUser?: boolean; cancelled?: () => boolean } = {}): Promise<{ text: string; texting?: Texting | null; ok: boolean }> {
+    keepTyped(text); // into the password keeper
     text = hideTyped(text); // before it is shown again, saved or read by the AI
     const history = this.lines.slice(-12);
     if (!opts.keepUser) { const u: ChatLine = { role: 'user', content: text, timestamp: Date.now() }; this.lines.push(u); this.save(u); }
