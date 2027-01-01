@@ -31,7 +31,7 @@ export type Runtime = "bun" | "zip";
 const ON = /^(1|on|true|yes|zip)$/i;
 
 /**
- * May the switches that go around Bun command code work: the Zip Loop, plain text, Kimi's always-think? Only with
+ * May the switches that go around Bun command code work: the Zip Loop, plain text? Only with
  * NEUROCLAW_ONLY_BUN_LOOP=off. Owner, 2026-12-31: only in Bun loops, "stop everything else". So by default they do nothing.
  */
 export const otherWaysOpen = (env: NodeJS.ProcessEnv = process.env): boolean => /^(0|off|false|no)$/i.test((env.NEUROCLAW_ONLY_BUN_LOOP ?? "").trim());
