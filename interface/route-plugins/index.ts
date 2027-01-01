@@ -49,6 +49,7 @@ import { pluginListsRoutes } from './plugin-lists.js';
 import { wikiRoutes } from './wiki.js';
 import { realityRoutes } from './reality.js';
 import { databasesRoutes } from './databases.js';
+import { studioRoutes } from './studio.js';
 import { codeRoutes } from './code.js';
 import { binaryRoutes } from './binary.js';
 import { sharedChatRoutes } from './shared-chat.js';
@@ -122,6 +123,7 @@ export const routePlugins: ServerPlugin[] = [
   wikiRoutes,
   realityRoutes,
   databasesRoutes,
+  studioRoutes,
   codeRoutes,
   binaryRoutes,
   sharedChatRoutes,

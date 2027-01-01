@@ -18,6 +18,7 @@ import path from 'node:path';
 import { BasePlugin } from '../plugin_manager/sdk.js';
 import type { ChatHistoryStore, ChatThread } from '../models && skills/core/chat-history-store.js';
 import { listWikiPages, readWikiPage } from '../models && skills/core/wiki-store.js';
+import { S, Studio } from '../models && skills/core/studio.js';
 import { splitMode } from '../models && skills/core/split-chat.js';
 import { TEAM_MODES, teamModesOn } from '../models && skills/core/team-modes.js';
 import { dataDir, isOwnerOrAdmin } from '../models && skills/core/user-context.js';
@@ -26,7 +27,7 @@ import { confine } from './workbench/paths.js';
 import { defaultWorkspace } from './workbench/service.js';
 import { listFiles } from './workbench/tui.js';
 
-export type ContextKind = 'file' | 'wiki' | 'chat' | 'message';
+export type ContextKind = 'file' | 'wiki' | 'chat' | 'message' | 'studio';
 /** One thing to read with a message, as the page names it. */
 export interface ContextRef { kind: ContextKind; id: string; label: string }
 export interface ContextItem extends ContextRef { hint: string }
@@ -39,7 +40,7 @@ export const TOOLS_MAX = 4;
 export const CONTEXT_ITEM_CHARS = 32_000;
 export const CONTEXT_TOTAL_CHARS = 96_000;
 
-const KINDS: ContextKind[] = ['file', 'wiki', 'chat', 'message'];
+const KINDS: ContextKind[] = ['file', 'wiki', 'chat', 'message', 'studio'];
 /** Keys and passwords are not something to hand to a chat by a slip of the finger. */
 const SECRET = /(^|\/)(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|[^/]*\.(pem|key|p12|pfx|keystore|jks))$/i;
 
@@ -140,7 +141,8 @@ export function contextItems(query: string, places: ContextPlaces, current = '')
       if (messages.length >= 4) break;
     }
   }
-  return [files, wiki, chats, messages].filter(g => g.length).sort((a, b) => b[0].score - a[0].score).flat().map(({ score: _score, ...item }) => item);
+  const studio = best(new Studio().list().map((p): Scored => ({ kind: 'studio', id: p.id, label: p.name, hint: S.KINDS[p.kind].name, score: fit(q, p.name, S.KINDS[p.kind].name) })), q ? 5 : 4);
+  return [files, studio, wiki, chats, messages].filter(g => g.length).sort((a, b) => b[0].score - a[0].score).flat().map(({ score: _score, ...item }) => item);
 }
 
 const human = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -178,6 +180,10 @@ const readable = (t: ChatThread | null): ChatThread | null => (t && !t.hidden &&
 function readRef(ref: ContextRef, places: ContextPlaces): Read | string {
   try {
     if (ref.kind === 'file') return readFileRef(ref.id, places);
+    if (ref.kind === 'studio') {
+      const store = new Studio(), p = store.get(ref.id);
+      return { text: store.readOut(p) };
+    }
     if (ref.kind === 'wiki') {
       const page = readWikiPage(ref.id);
       return page ? { text: page.content } : 'not found';
@@ -193,7 +199,7 @@ function readRef(ref: ContextRef, places: ContextPlaces): Read | string {
   } catch { return 'not found'; }
 }
 
-const KIND_NAME: Record<ContextKind, string> = { file: 'File', wiki: 'Wiki page', chat: 'Earlier chat', message: 'Earlier message' };
+const KIND_NAME: Record<ContextKind, string> = { file: 'File', wiki: 'Wiki page', chat: 'Earlier chat', message: 'Earlier message', studio: 'From the Studio' };
 
 /** The text added to a message for what was picked with @. A long chat keeps its end, anything else its start. */
 export function buildContextNote(raw: unknown, places: ContextPlaces): string {
@@ -270,8 +276,8 @@ export function pickedToolsNote(ids: string[]): string {
 export const CONTEXT_CLIENT_JS = `
 var ncContext = (function () {
   var MAX = { '@': ${CONTEXT_MAX}, '+': ${TOOLS_MAX} };
-  var KIND = { file: 'File', wiki: 'Wiki', chat: 'Chat', message: 'Message' };
-  var GROUP = { file: 'Files', wiki: 'Wiki pages', chat: 'Earlier chats', message: 'Messages' };
+  var KIND = { file: 'File', wiki: 'Wiki', chat: 'Chat', message: 'Message', studio: 'Studio' };
+  var GROUP = { file: 'Files', wiki: 'Wiki pages', chat: 'Earlier chats', message: 'Messages', studio: 'Your Studio' };
   // @ or + at the start of a word, then what is typed after it. "me@home", "C++" and "2 + 2" are ordinary text.
   var COMMANDS = ${JSON.stringify(slashCommands())};
   // A command is only read at the start of a message, so "and/or" and "/home/me" open nothing.

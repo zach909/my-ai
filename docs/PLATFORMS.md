@@ -97,6 +97,7 @@ and the permissions each OS prompts for.
 | Reality | yes | yes | yes | yes | yes | yes |
 | The AI uses the app | yes | yes | yes | yes | yes | yes |
 | Databases | yes | yes | yes | yes | yes | yes |
+| Studio | yes | yes | yes | yes | yes | yes |
 | Code | yes | yes | yes | yes | yes | yes |
 | Binary editor | yes | yes | yes | yes | yes | yes |
 | Web search | yes | yes | yes | yes | yes | yes |
