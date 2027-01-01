@@ -42,7 +42,7 @@ Checked by reading the code on 2026-12-30 (commit 26512d4). Of this table, only 
 
 | Part | The design | Today |
 | --- | --- | --- |
-| Neural mesh | Neurons talk through hubs, not each one wired to every other. The network settles into one overall state instead of only going layer by layer. The AI connects new neurons and separates old ones. | It settles. **Hubs are built, off by default**: `NEUROCLAW_MESH_HUBS=on` wires the brain's settling mesh (`NeuronMesh`) through about √N hubs. On small learning tasks hubs did better than all-to-all on most and worse on one (`benchmarks/README.md`, "Hubs or all-to-all"), which is not yet proof for the whole AI. The large engine that hears and writes (`HyperDimensionalEngine`) is still **all-to-all** either way. |
+| Neural mesh | Neurons talk through hubs, not each one wired to every other. The network settles into one overall state instead of only going layer by layer. The AI connects new neurons and separates old ones. | It settles. **Hubs are on by default**: the brain's settling mesh (`NeuronMesh`) is wired through about √N hubs (`NEUROCLAW_MESH_HUBS=off` goes back to all-to-all). On small learning tasks hubs did better than all-to-all on most and worse on one (`benchmarks/README.md`, "Hubs or all-to-all"), which is not yet proof for the whole AI. The large engine that hears and writes (`HyperDimensionalEngine`) is still **all-to-all** either way. |
 | Rounding | When quantized, a neuron with many connections is rounded down and one with few is rounded up. | Built, off by default: `NEUROCLAW_CONNECTIVITY_ROUNDING=on` or `graded`. It did not beat plain rounding (`connectivity-rounding.ts`). |
 | Pulsed neurons | Each neuron has a threshold. Over it, it fires. Under it, it holds. Held too long, the signal is gone; the neuron stays (owner, 2026-12-31). | Built, off by default: `NEUROCLAW_PULSED_NEURONS=on` for the brain's settling mesh (`pulsed` in `onebrain.ts`; threshold 0.5, held for 8 steps at most, both guesses). Compared on small tasks in `benchmarks/README.md`. Not in the large engine that hears and writes. |
 | Elastic core | All of the AI is elastic. Every connection and every neuron has a value: a high value changes slowly, a low one quickly. | A zero-sum value per neuron (`value-range.ts`, `onebrain.ts`; wiki/Elastic-Value-Budget.md). |
@@ -167,7 +167,7 @@ Not decided or not confirmed. **Do not fill these in by guessing, and do not bui
 - **Integration**: `NeuroclawSystem.processQuery` routes each query — summarize → compressed context, recall → chat-history retrieval, heal → self-heal + health report — and otherwise falls through to grounded neural generation. Verified by the `Capability routing / IntentRouter (Section 6)` smoke suite.
 
 #### 1.5 All-to-All Connectivity (NeuronMesh)
-> The design has moved to hubs. This section describes the live mesh, which is all-to-all unless `NEUROCLAW_MESH_HUBS=on` (see the table above).
+> The design has moved to hubs. The live mesh uses them by default; this section describes the all-to-all wiring that `NEUROCLAW_MESH_HUBS=off` brings back (see the table above).
 
 - **Purpose**: Non-linear, autonomous computation with infinite context
 - **Mechanism**: Each neuron connects to every other neuron

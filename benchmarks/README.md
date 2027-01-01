@@ -117,7 +117,7 @@ It is not hooked into git commits or pushes: `.githooks/` and `.claude/settings.
 ## Hubs or all-to-all (2026-12-30)
 
 `node benchmarks/connection_ops_benchmark.mjs --compare wiring --seeds 8 --budget 10000` asks whether neurons that talk
-through hubs (the owner's design, `NEUROCLAW_MESH_HUBS=on`) learn as well as neurons all wired to each other. Same
+through hubs (the owner's design, `NEUROCLAW_MESH_HUBS`) learn as well as neurons all wired to each other. Same
 training for each (keep a random weight change if it helps), 64 examples to learn from, scored on 256 unseen ones. Middle
 result of 8 seeds, lower is better:
 
@@ -133,7 +133,8 @@ result of 8 seeds, lower is better:
 
 Hubs were better on 6 of 7 tasks, with 85% fewer connections and about half the time. On the last one, the hardest, they were much
 worse. Part of the win comes from simply having fewer connections: 7 neurons with about as many connections as the hubs come
-close on most tasks. These are toy tasks on a tiny mesh, not the whole AI, so hubs stay **off by default**.
+close on most tasks. These are toy tasks on a tiny mesh, not the whole AI. Hubs were off by default until
+the owner turned them on (2027-01-01); `NEUROCLAW_MESH_HUBS=off` goes back to all-to-all.
 With 2,000 tries and 12 seeds the picture was the same, except that sine was a tie.
 
 ## Plain or pulsed neurons (2026-12-31)
