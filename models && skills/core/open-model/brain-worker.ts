@@ -439,10 +439,8 @@ function writeReply(model: OpenModel, id: number, turnsIn: ChatTurn[], options: 
     const loop = ro.loop;
     const out = zk.reply(prompt, ro);
     const text = new TextDecoder().decode(out);
-    parentPort!.postMessage({ type: "done", id, result: { text: finish(text), thoughts, loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
-    if (remember) rememberAfterChat(options.asked, finish(text));
     parentPort!.postMessage({ type: "done", id, result: { text: finish(text), loopCode: loop?.last, promptTokens: 0, reusedTokens: 0, newTokens: chunks, prefillMs: 0, decodeMs: Date.now() - t0, stoppedBy: "end" } });
-    if (remember) rememberAfterChat(turnsIn, finish(text));
+    if (remember) rememberAfterChat(options.asked, finish(text));
     return;
   }
   const own = (model as unknown as { chatIds?: (t: ChatTurn[]) => number[] }).chatIds;

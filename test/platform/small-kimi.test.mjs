@@ -1402,27 +1402,6 @@ test("Kimi's memory snapshot is on in the app, and keeps only what was said in a
   } finally { await worker.terminate(); }
 });
 
-test('the thinking skill: one neuron learns which questions thinking helps with, and is installed only when that pays', async () => {
-  const T = await import(dist('models && skills/core/open-model/thinking-skill.js'));
-  const dir = path.join(work, 'linear');
-  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
-  const g = rng(3), word = () => String.fromCharCode(97 + Math.floor(g() * 26));
-  const lessons = Array.from({ length: 40 }, (_, i) => {
-    const hard = i % 2 === 0, q = `${word()}${word()} ${hard ? '17 x 24 =' : 'hello the'}`;
-    return { q, state: model.stateAfter(model.chatIds(T.oneTurn(q))), plainRight: !hard, thoughtRight: true };
-  });
-  const skill = T.teachThinking(lessons.slice(0, 28));
-  const s = T.scoreThinking(skill, lessons.slice(28));
-  assert.deepEqual([s.never, s.chosen, s.thoughts], [6, 12, 6]);
-  assert.ok(T.thinkingWorthIt(s));
-  assert.equal(T.thinkingWorthIt({ n: 12, never: 9, always: 9, chosen: 9, thoughts: 3 }), false, 'no more right answers: not installed');
-  assert.throws(() => T.teachThinking(lessons.filter((l) => l.plainRight)), /helped/);
-  T.saveThinkingSkill(dir, skill);
-  const back = T.loadThinkingSkill(dir);
-  for (const l of lessons) assert.equal(back.opens(l.state), skill.opens(l.state));
-  // Reading the message for the skill does not change the reply that follows.
-  const ids = model.chatIds(T.oneTurn(lessons[1].q));
-  model.resetCache();
 test('Kimi never thinks before it answers: the old switch and a thinking skill left in the model folder do nothing', async () => {
   const { Worker } = await import('node:worker_threads');
   const dir = path.join(work, 'no-thinking');
