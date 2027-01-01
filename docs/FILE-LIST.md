@@ -328,6 +328,7 @@ Pure-Python, stdlib-only implementation of the brain. Run the tests with `python
 | `docs/PERFORMANCE_OPTIMIZATION_PLAN.md` | Benchmark numbers before and after optimizations, and the optimizations applied. |
 | `docs/PORT_SYSTEM.md` | Design for the Port System, a many-stream I/O layer between the world and the neural core. |
 | `docs/QUICKSTART.md` | One-minute install-and-run guide. |
+| `docs/API.md` | Use the HTTP API from your own program; the example AI is `docs/examples/my_ai.py`. |
 | `docs/SECURITY.md` | Security policy and how to report vulnerabilities. |
 | `docs/SELF_IMPROVEMENT_IMPLEMENTATION_PLAN.md` | Maps a 306-step self-improvement framework onto the codebase. |
 | `docs/SELF_IMPROVEMENT_PROGRESS.md` | Progress tracker for that 306-step plan. |
