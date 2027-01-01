@@ -250,6 +250,30 @@ test('a whole chat: the reply is read from the folders, the guess lands in predi
   } finally { delete process.env.NEUROCLAW_PREDICT_NEXT; await runner.stop(); }
 });
 
+test('with its body on the screen the model may move it, and only then (core/body-control.ts)', async () => {
+  const { watchBody } = await import(dist('models && skills/core/body-control.js'));
+  const brain = openBrain(), asked = [], moved = [];
+  brain.status = { state: 'ready', model: 'Kimi', detail: 'ready' };
+  let answer = { text: 'hello', calls: [] };
+  brain.call = async (msg) => { brain.nextId++; if (msg.type === 'chat') { asked.push(msg); return { stoppedBy: 'end', ...answer }; } return msg.type === 'netskills' ? [] : null; };
+  const runner = mkRunner(), say = (text) => runForPerson(() => runner.generate(text, [], [], null, null, null, null, {}));
+  const system = () => asked.at(-1).turns.find((t) => t.role === 'system').content;
+  let off = () => {};
+  try {
+    assert.match(await say('wave at me please'), /^hello/);
+    assert.doesNotMatch(system(), /body\(/);
+    assert.equal(asked.at(-1).options?.commands, undefined);
+    off = watchBody('male', (steps) => moved.push(steps));
+    answer = { text: 'Hi there!', calls: [{ name: 'say', arguments: { text: 'Hi there!' } }, { name: 'body', arguments: { move: 'wave' } }] };
+    assert.match(await say('wave at me again please'), /^Hi there!/);
+    assert.match(system(), /body\(\{"move":"wave"\}\)/);
+    assert.deepEqual(asked.at(-1).options?.commands, ['body']);
+    answer = { text: '', calls: [{ name: 'body', arguments: { right_arm_out: 90 } }, { name: 'body', arguments: { move: 'bow' } }] };
+    assert.match(await say('now show me a bow please'), /^\(a pose, bow\)/);
+    assert.deepEqual(moved.map((m) => m.map((x) => x.move ?? Object.keys(x.pose)[0])), [['wave'], ['Rout', 'bow']]);
+  } finally { off(); await runner.stop(); }
+});
+
 test('the reply\'s zip has the folders, and drops a path that is not one of them', () => {
   const details = {
     folders: [{ path: 'prompting-skills/page/SKILL.txt', text: 'Be short.' }, { path: 'prompt/prompt.txt', text: 'hi' }, { path: 'plugins/last/in/01-agent.list_dir', text: '{}' },

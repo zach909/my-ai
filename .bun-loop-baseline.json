@@ -119,6 +119,10 @@
     "ways": 5,
     "why": "Part of the Bun loop: the mesh answers through runMeshCode. The two zip runs are for NEUROCLAW_ZIP_LOOP=on."
   },
+  "scripts/byte-nets.mjs": {
+    "ways": 1,
+    "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model. Kimi's word table is the byte nets' teacher only (docs/KIMI_BYTE_NETS.md); the byte nets themselves read and write bytes."
+  },
   "scripts/cores-bench.mjs": {
     "ways": 1,
     "why": "A tool someone runs on purpose, or teaching: a command that measures, checks or teaches a model."

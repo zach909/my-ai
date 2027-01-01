@@ -16,8 +16,7 @@ import { PEOPLE_CLIENT_JS, PEOPLE_CSS, PEOPLE_HEADER_HTML, PEOPLE_HTML } from '.
 import { PROMPT_BUTTON_CLIENT_JS, PROMPT_BUTTON_CSS } from './prompt-buttons.js';
 import { SOURCE_CLIENT_JS, SOURCE_CSS } from './sources.js';
 import { UPLOAD_CLIENT_JS, UPLOAD_CSS } from './uploads.js';
-import { AVATAR_CLIENT_JS, AVATAR_CSS } from './avatar-character.js';
-import { AVATAR_HEAD_CLIENT_JS, AVATAR_HEAD_CSS } from './avatar-head.js';
+import { AVATAR_BODY_CSS } from './avatar-body.js';
 import { CONTEXT_CLIENT_JS, CONTEXT_CSS } from './chat-context.js';
 import { COLLAB_CLIENT_JS, COLLAB_CSS, COLLAB_HEADER_HTML, COLLAB_HTML } from './collab-panel.js';
 import { PLUS_CLIENT_JS, PLUS_CSS, plusHtml } from './chat-plus.js';
@@ -515,20 +514,15 @@ ${HIVE_BAR_CSS}
 ${PASSWORD_NOTICE_CSS}
 ${CODE_PANEL_CSS}
 ${COLLAB_CSS}
-${AVATAR_CSS}${AVATAR_HEAD_CSS}
-  /* The AI's face (interface/avatar-head.ts): changing mood in the header, where a click opens its window, and still
-     beside each reply. */
+${AVATAR_BODY_CSS}  /* No face by default: a small ring in the header opens the avatar's window. With a body picked there, it stands in the
+     corner of a wide window, where the AI can move it while you talk. */
   #header h1 { display: flex; align-items: center; gap: 10px; }
   #header h1 #status-dot { flex: none; margin: 0; }
   @media (max-width: 1240px) { #header > div { gap: 9px !important; } }
-  #nc-face { display: block; flex: none; border-radius: 50%; transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+  #nc-face { display: block; flex: none; width: 36px; height: 36px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--nc-line, rgba(235,235,235,.35)); box-shadow: inset 0 0 8px rgba(240,240,240,.18); transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
   #nc-face:hover { transform: scale(1.08); }
-  .message.ai.has-face { margin-left: 40px; max-width: calc(85% - 40px); }
-  .message.ai > .nc-av { position: absolute; left: -41px; top: 6px; }
-  @media (max-width: 520px) {
-    .message.ai.has-face { margin-left: 32px; max-width: calc(94% - 32px); }
-    .message.ai > .nc-av { left: -34px; --nc-av-size: 28px !important; }
-  }
+  #nc-figure { position: fixed; z-index: 1; right: 8px; bottom: 150px; width: 210px; height: 400px; pointer-events: none; }
+  @media (max-width: 1240px), (max-height: 700px) { #nc-figure { display: none; } }
   @media (prefers-reduced-motion: reduce) { #nc-face { transition: none; } }
 ${PEOPLE_CSS}
 ${SHARE_CSS}
@@ -631,12 +625,22 @@ ${PASSWORD_NOTICE_HTML}
 <script>${CHAT_LIST_CLIENT_JS}</script>
 <script>${CODE_PANEL_CLIENT_JS}</script>
 <script>${COLLAB_CLIENT_JS}</script>
-<script>${AVATAR_CLIENT_JS}${AVATAR_HEAD_CLIENT_JS}</script>
 <script>${CODE_BLOCKS_CLIENT_JS}</script>
 <script>
   const chat = document.getElementById('chat-container');
-  const aiFace = ncAvatar(36, 'idle', true);
-  document.getElementById('nc-face').appendChild(aiFace);
+  // The AI's body, if one was picked in the avatar's window (localStorage nc_avatar) and there is room for it; otherwise nothing.
+  let aiFace = { ncMood() {} };
+  (() => {
+    let kind = null; try { kind = localStorage.getItem('nc_avatar'); } catch (e) {}
+    if ((kind !== 'male' && kind !== 'female') || !matchMedia('(min-width: 1241px) and (min-height: 701px)').matches) return;
+    const s = document.createElement('script'); s.src = '/avatar-body.js';
+    s.onload = () => {
+      const el = ncBody(kind, { ready: () => { ncBody.follow(el, kind); aiFace = el; }, fail: () => el.parentNode.remove() });
+      if (!el) return;
+      const box = document.createElement('div'); box.id = 'nc-figure'; box.appendChild(el); document.body.appendChild(box);
+    };
+    document.head.appendChild(s);
+  })();
   const input = document.getElementById('input');
   const sendBtn = document.getElementById('send-btn');
   // Neurons: how confident the AI acts (0-100), its own input beside the message. Kept in this browser only.
@@ -1464,8 +1468,6 @@ ${TEAM_MODE_CLIENT_JS}
     }
     let current = text;
     if (type === 'ai') {
-      div.classList.add('has-face');
-      div.appendChild(ncAvatar(32));
       const btn = document.createElement('button');
       btn.className = 'copy-btn';
       btn.textContent = 'Copy';

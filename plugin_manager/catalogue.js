@@ -146,7 +146,7 @@ export const CATALOGUE = [
     what: 'The chat page, popup and what is drawn in them.',
     files: [
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
-      'interface/ambient.ts', 'interface/depth.ts', 'interface/avatar.ts', 'interface/avatar-character.ts', 'interface/avatar-head.ts', 'interface/thinking-icon.ts',
+      'interface/ambient.ts', 'interface/depth.ts', 'interface/avatar.ts', 'interface/avatar-body.ts', 'models && skills/core/body-control.ts', 'plugins/body.ts', 'interface/thinking-icon.ts',
       'interface/popup-actions.ts', 'interface/popup-window.ts', 'interface/popup-database-page.ts',
       'models && skills/core/popup-database.ts',
       'interface/chat-page.ts', 'interface/chat-kit.ts', 'interface/chat-list.ts', 'interface/people-chat.ts', 'interface/team-mode-picker.ts', 'interface/hive-tools-bar.ts', 'interface/password-notice.ts', 'interface/chat-icons.ts', 'interface/pill-page.ts',
@@ -205,7 +205,7 @@ export const CATALOGUE = [
       'interface/workbench/extensions.ts', 'interface/workbench/forever-jobs.ts', 'interface/workbench/gate-bridge.ts',
       'interface/workbench/harness-config.ts', 'interface/workbench/harness-max.ts', 'interface/workbench/headless.ts',
       'interface/workbench/hooks.ts', 'interface/workbench/instructions.ts', 'interface/workbench/jsonrpc.ts',
-      'interface/workbench/kos-tools.ts', 'interface/workbench/mcp.ts', 'interface/workbench/music-tool.ts',
+      'interface/workbench/kos-tools.ts', 'interface/workbench/mcp.ts', 'interface/workbench/music-tool.ts', 'interface/workbench/body-tool.ts',
       'interface/workbench/netguard.ts', 'interface/workbench/observers.ts', 'interface/workbench/passwords.ts',
       'interface/workbench/paths.ts', 'interface/workbench/permissions.ts', 'interface/workbench/routes.ts',
       'interface/workbench/routing.ts', 'interface/workbench/runtime-tools.ts', 'interface/workbench/code-lookup.ts', 'interface/workbench/code-tools.ts', 'interface/workbench/loop-tools.ts', 'interface/workbench/self-improve.ts', 'interface/workbench/service.ts',
