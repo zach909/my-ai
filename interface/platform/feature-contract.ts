@@ -337,6 +337,12 @@ export const FEATURES: Feature[] = [
     needs: ENGINE, tests: [n('test/platform/store-automations.test.mjs')],
   },
   {
+    id: 'avatar-body', title: 'Avatar with a body', description: 'No face by default. On the avatar page a man or a woman can be picked instead: a whole 3D body that walks, waves, dances and talks with its hands, and that the AI moves itself, by named moves or joint by joint.',
+    implementation: ['interface/avatar.ts', 'interface/avatar-body.ts', 'models && skills/core/body-control.ts', 'interface/workbench/body-tool.ts', 'plugins/body.ts', 'docs/AVATAR.md'],
+    routes: ['GET /avatar', 'GET /avatar-body.js', 'GET /api/avatar/live'],
+    needs: ENGINE, tests: [v('test/core/avatar.test.ts')],
+  },
+  {
     id: 'private-library', title: 'Private library', description: 'Keep anything the Store can hold to yourself, use it here, and publish it when you choose.',
     implementation: ['models && skills/core/private-library.ts', 'models && skills/core/private-shelf.ts', 'interface/private-library-routes.ts', 'interface/platform/store-page.ts'],
     routes: ['GET /api/private-library', 'POST /api/private-library', 'POST /api/private-library/copy'],
