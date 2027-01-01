@@ -23,13 +23,14 @@ import { isOwnerOrAdmin, setLearnPolicy } from '../models && skills/core/user-co
 import { sharedToolGate } from '../models && skills/core/tool-safety.js';
 import { startExperts } from '../models && skills/core/experts.js';
 import { startBackgroundHives } from '../models && skills/core/hive-background.js';
-import { autonomyLevel, autonomyOn, sharedAutonomy, triggerFired } from './workbench/autonomy.js';
+import { autonomyLevel, autonomyOn, autonomyRounds, sharedAutonomy, triggerFired } from './workbench/autonomy.js';
 import { autonomyLoop, pluginAccessFrom, pluginSenses, startAutonomy } from './workbench/agent-executor.js';
 import { startTaskMaker, taskMaker, taskNetAllowed } from './workbench/task-maker.js';
 import { agentPrompter, prompterAllowed, startAgentPrompter } from './workbench/agent-prompter.js';
 import { sharedWorkbenchService } from './workbench/service.js';
 import { automationInstaller, automationsOn, sharedAutomations } from './workbench/automations.js';
 import { setKindInstaller } from '../models && skills/core/store-install.js';
+import { pulseNeuron } from './workbench/pulse-neuron.js';
 import { sharedWakeHub, wakeHooksOn, wakeNotice } from './workbench/wake-hooks.js';
 import { openBrain } from '../models && skills/core/open-model/open-brain.js';
 import { pullSkillUploadCatalog } from '../models && skills/core/skill-upload-store.js';
@@ -271,7 +272,8 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
       description: 'The agent\'s own agenda and the wake hooks.',
       order: 130,
       start: async () => {
-        // Autonomy (interface/workbench/autonomy.ts): with NEUROCLAW_AUTONOMY=1 (off by default) the agent works through
+        // Autonomy (interface/workbench/autonomy.ts): with NEUROCLAW_AUTONOMY=1 (off by default), or each time the pulsing
+        // neuron fires (pulse-neuron.ts, the Autonomous switch in the chat page's plus menu), the agent works through
         // its own agenda every few minutes, as the agent acting on its own; risky tools still wait in the tool gate.
         // Wake hooks (interface/workbench/wake-hooks.ts): on unless NEUROCLAW_WAKE_HOOKS=0. They need the loop to run what
         // they wake it for, so the loop is made for them too; with autonomy off it runs no rounds by itself.
@@ -288,7 +290,7 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
             checker: () => sharedSecurityModel(),
             notify,
             senses: async () => pluginSenses(id => registryNow?.getPluginInstance(id))(),
-          }, { timer: autonomyOn() });
+          }, { timer: autonomyRounds() });
           if (autonomyOn()) console.log(`[autonomy] on, level ${autonomyLevel()}`);
           if (wakeHooksOn()) {
             const hub = sharedWakeHub({
@@ -515,7 +517,7 @@ export function bootPlugins(server: WebServer): ServerPlugin[] {
           stops.stopMapPrompts = startMapPrompts({
             each: run => server.eachPerson(async () => { if (isOwnerOrAdmin()) await run(); }),
             // Every fire is written to the autonomy log; one the agent planted is dropped while the kill switch is on.
-            deps: async () => ({ act: async m => { wakeNotice(m); return triggerFired(m) ? withTimeout(server.runner.generate(m)) : 'Dropped: the kill switch is on.'; } }),
+            deps: async () => ({ act: async m => { wakeNotice(m); pulseNeuron().pulse('event'); return triggerFired(m) ? withTimeout(server.runner.generate(m)) : 'Dropped: the kill switch is on.'; } }),
           });
         }
       },
