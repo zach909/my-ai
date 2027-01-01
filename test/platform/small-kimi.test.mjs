@@ -790,6 +790,8 @@ test("Kimi's built-in memory: a snapshot of its own state, not context; exact af
     for (let i = 0; i < 6; i++) km.rememberExchange(model, dir, `note number ${i} about the garden and the beans`, 'ok');
     const notes = km.readNotes(dir);
     assert.ok(notes.length < 7 && /note number 5/.test(notes.at(-1)), 'oldest notes drop out to keep it small');
+    assert.deepEqual(model.memoryIds, [], 'a note is only written down while the app runs');
+    assert.ok(km.openKimiMemory(model, dir) > 0, 'the next start reads it');
     assert.ok(model.memoryIds.length <= 120);
     const m3 = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
     assert.equal(km.openKimiMemory(m3, dir), model.memoryIds.length);
@@ -1399,6 +1401,13 @@ test("Kimi's memory snapshot is on in the app, and keeps only what was said in a
     await chat(3, 'my dog is Rex', { asked: 'my dog is Rex' });
     assert.match(readFileSync(file, 'utf8'), /They said: my dog is Rex/);
     assert.doesNotMatch(readFileSync(file, 'utf8'), /secret/);
+    // Writing the note leaves the conversation held: Kimi can still guess the next message, and reads only what is new.
+    const turns = [{ role: 'system', content: 'be kind and short in the answer' }, { role: 'user', content: 'the inner one' }];
+    const talk = async (id, t, asked) => (await answer({ type: 'chat', id, turns: t, options: { maxTokens: 20, temperature: 0, asked } }, 'done')).result;
+    const first = await talk(4, turns, 'the inner one');
+    assert.ok((await answer({ type: 'predict-next', id: 5, reply: first.text, options: {} }, 'done')).result, 'the next message is guessed');
+    const second = await talk(6, [...turns, { role: 'assistant', content: first.text }, { role: 'user', content: 'and another' }], 'and another');
+    assert.ok(second.reusedTokens > first.promptTokens / 2, `read again: ${second.promptTokens - second.reusedTokens} of ${second.promptTokens}`);
   } finally { await worker.terminate(); }
 });
 
