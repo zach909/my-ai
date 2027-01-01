@@ -776,8 +776,10 @@ test("Kimi's built-in memory: a snapshot of its own state, not context; exact af
   assert.deepEqual(m2.memoryIds, []);
   m2.close();
   // the flag-gated notes: memory.txt a person can read, snapshot.txt beside it
-  assert.equal(km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!'), null, 'off by default');
-  process.env.NEUROCLAW_KIMI_SNAPSHOT = 'on';
+  process.env.NEUROCLAW_KIMI_SNAPSHOT = 'off';
+  assert.equal(km.rememberExchange(model, dir, 'my dog is called Rex', 'Nice name!'), null, 'off when told so');
+  delete process.env.NEUROCLAW_KIMI_SNAPSHOT;
+  assert.equal(km.kimiMemoryOn(), true, 'on by default');
   process.env.NEUROCLAW_KIMI_SNAPSHOT_PIECES = '120';
   try {
     km.forgetMemory(model, dir);
@@ -1372,6 +1374,55 @@ test('a chat in the app is reminded of what the memory skill opened, and an inco
   } finally { await worker.terminate(); }
 });
 
+test("Kimi's memory snapshot is on in the app, and keeps only what was said in a chat that may be kept", async () => {
+  const { Worker } = await import('node:worker_threads');
+  const dir = path.join(work, 'snapshot-app'), file = path.join(dir, 'memory', 'memory.txt');
+  cpSync(path.join(work, 'linear'), dir, { recursive: true });
+  rmSync(path.join(dir, 'memory'), { recursive: true, force: true });
+  const worker = new Worker(new URL(dist('models && skills/core/open-model/brain-worker.js')), { workerData: { cancel: new Int32Array(new SharedArrayBuffer(4)) } });
+  const answer = (msg, type) => new Promise((resolve, reject) => {
+    const hear = (m) => { if (m.type === type || m.type === 'error') { worker.off('message', hear); m.type === 'error' ? reject(new Error(m.message)) : resolve(m); } };
+    worker.on('message', hear);
+    worker.postMessage(msg);
+  });
+  // The list of skills is answered only once the note after the reply is written.
+  const chat = async (id, content, options) => {
+    await answer({ type: 'chat', id, turns: [{ role: 'user', content }], options: { maxTokens: 2, temperature: 0, ...options } }, 'done');
+    await answer({ type: 'netskills', id: id + 100 }, 'done');
+  };
+  try {
+    await answer({ type: 'load', dir, threads: 1 }, 'loaded');
+    await chat(1, 'secret', { asked: 'secret', incognito: true });
+    // Ideas and the hive's tools on an incognito chat: a question of the app's own, with the chat inside it.
+    await chat(2, 'The chat so far: Person: secret', {});
+    assert.ok(!existsSync(file), 'nothing of an incognito chat is written down');
+    await chat(3, 'my dog is Rex', { asked: 'my dog is Rex' });
+    assert.match(readFileSync(file, 'utf8'), /They said: my dog is Rex/);
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /secret/);
+  } finally { await worker.terminate(); }
+});
+
+test('the thinking skill: one neuron learns which questions thinking helps with, and is installed only when that pays', async () => {
+  const T = await import(dist('models && skills/core/open-model/thinking-skill.js'));
+  const dir = path.join(work, 'linear');
+  const model = new KimiLinearModel(dir, { threads: 1, cacheMB: 0 });
+  const g = rng(3), word = () => String.fromCharCode(97 + Math.floor(g() * 26));
+  const lessons = Array.from({ length: 40 }, (_, i) => {
+    const hard = i % 2 === 0, q = `${word()}${word()} ${hard ? '17 x 24 =' : 'hello the'}`;
+    return { q, state: model.stateAfter(model.chatIds(T.oneTurn(q))), plainRight: !hard, thoughtRight: true };
+  });
+  const skill = T.teachThinking(lessons.slice(0, 28));
+  const s = T.scoreThinking(skill, lessons.slice(28));
+  assert.deepEqual([s.never, s.chosen, s.thoughts], [6, 12, 6]);
+  assert.ok(T.thinkingWorthIt(s));
+  assert.equal(T.thinkingWorthIt({ n: 12, never: 9, always: 9, chosen: 9, thoughts: 3 }), false, 'no more right answers: not installed');
+  assert.throws(() => T.teachThinking(lessons.filter((l) => l.plainRight)), /helped/);
+  T.saveThinkingSkill(dir, skill);
+  const back = T.loadThinkingSkill(dir);
+  for (const l of lessons) assert.equal(back.opens(l.state), skill.opens(l.state));
+  // Reading the message for the skill does not change the reply that follows.
+  const ids = model.chatIds(T.oneTurn(lessons[1].q));
+  model.resetCache();
 test('Kimi never thinks before it answers: the old switch and a thinking skill left in the model folder do nothing', async () => {
   const { Worker } = await import('node:worker_threads');
   const dir = path.join(work, 'no-thinking');
