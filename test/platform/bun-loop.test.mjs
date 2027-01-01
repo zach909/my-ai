@@ -250,7 +250,9 @@ test('a whole chat: the reply is read from the folders, the guess lands in predi
   } finally { delete process.env.NEUROCLAW_PREDICT_NEXT; await runner.stop(); }
 });
 
-test('with its body on the screen the model may move it, and only then (core/body-control.ts)', async () => {
+test('with its body on the screen the model may move it, and only then (core/body-control.ts)', async (t) => {
+  // The reply without the agent's tools; with them on, body is one of the tools (workbench/body-tool.ts).
+  process.env.NEUROCLAW_AGENT_TOOLS = '0'; t.after(() => { delete process.env.NEUROCLAW_AGENT_TOOLS; });
   const { watchBody } = await import(dist('models && skills/core/body-control.js'));
   const brain = openBrain(), asked = [], moved = [];
   brain.status = { state: 'ready', model: 'Kimi', detail: 'ready' };

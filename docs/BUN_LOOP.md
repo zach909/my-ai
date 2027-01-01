@@ -22,7 +22,8 @@ The owner's design (project brief, 2026-12-30):
 
 Two more goals (owner, 2026-12-31: "Add live stream. And no block for sending messages. Add to goals"):
 
-- **A reply is always live.** Its words are shown while they are written. Not yet: replies that use the agent's tools.
+- **A reply is always live.** Its words are shown while they are written. Not yet: replies written with the agent's tools on,
+  which is the default when Kimi answers (since 2027-01-01).
 - **Sending is never blocked.** The box takes a message at any time, and it is read as soon as the work allows. Not yet:
   a tool, a job in a file or a team is finished first ("Live, and heard at once" below).
 
@@ -87,7 +88,7 @@ What it writes:
   with backticks of its own; where it would not be clear which backtick ends it, its own get a backslash. So nothing
   they said can pass for a command.
 - **Running.** `say` speaks to the person. Every other command runs through the agent tool loop, with its approvals, so
-  Kimi has others only with `NEUROCLAW_AGENT_TOOLS=1`. The code is read by our own parser and never given to an interpreter.
+  Kimi has others unless `NEUROCLAW_AGENT_TOOLS=0`. The code is read by our own parser and never given to an interpreter.
 - **Seeing it.** `response/commands.txt` in the turn's folders holds the code as the model wrote it, and `say` is in the
   command log with the rest.
 - With it on, the thinking skill that chooses for itself, the loop skill and the zip translator's own path are not used for chat replies.
@@ -182,10 +183,10 @@ A conversation the app froze with the switch the other way starts fresh in the n
 Owner, 2026-12-31: "Add live stream. And no block for sending messages".
 
 - **Live.** The words of a `say` are shown while they are written, in the chat and in the popup (`GET /api/chat/live`). When
-  the agent's tools are on, the words come when the last step is done, as before.
-- **Heard at once.** What you send while Kimi writes ends that reply after its first 60 characters or so, and Kimi goes on with your new message, the
+  the agent's tools are on (the default), the words come when the last step is done. `NEUROCLAW_AGENT_TOOLS=0` shows them live.
+- **Heard at once.** With the agent's tools off, what you send while Kimi writes ends that reply after its first 60 characters or so, and Kimi goes on with your new message, the
   half reply and your earlier message in front of it (`POST /api/chat/hear`). While the AI does something that must not be cut
-  off (a tool, a job in a file, several agents), or your own network answers, the message is read right after.
+  off (a tool, a job in a file, several agents), or your own network answers, the message is read right after. The same goes for every Kimi reply while the agent's tools are on.
 
 ## The mesh talks in command code too
 
@@ -273,7 +274,7 @@ the turn is gone. The AI's own background thinking is not kept.
 
 ## What it does not do
 
-- Kimi runs commands by itself only with `NEUROCLAW_AGENT_TOOLS=1`. Without it, `plugins/in` and `plugins/out` hold what
+- Kimi runs commands by itself unless `NEUROCLAW_AGENT_TOOLS=0`. With them off, `plugins/in` and `plugins/out` hold what
   the app's own plugins ran for the message.
 - The built-in prompting skills are not put in: they describe steps of the agent's own loop, not something to tell a model.
 - With `NEUROCLAW_ZIP_LOOP=on` and `NEUROCLAW_ONLY_BUN_LOOP=off` the Zip Loop packs its own archive and makes its own prediction, as before.

@@ -29,7 +29,7 @@ If no agent finishes, or the open model is not loaded, the message is answered t
 
 ## Tools
 
-Without the agent tool harness (`NEUROCLAW_AGENT_TOOLS=1`) agents only think and write: they cannot search, open files or
+Without the agent tool harness (`NEUROCLAW_AGENT_TOOLS=0`) agents only think and write: they cannot search, open files or
 run commands. With it, researcher, writer and checker can look things up; coder and helper can also change files and run
 commands. Permissions, approvals and undo are the ordinary ones. Agents cannot start more agents.
 
