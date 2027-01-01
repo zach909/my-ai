@@ -495,6 +495,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       ['/sharing', 'Sharing', 'Data donation, lending compute, apps.'],
       ['/app/store', 'Store', 'The wiki, skills, plugins, mods, uploads, planning and a shared chat.'],
       ['/reality', 'Reality', 'A map of every galaxy down to every particle, that you can run.'],
+      ['/studio', 'Studio', 'Writing, sheets, slides, boards, 3D models, calendars, tasks and forms. It also sits beside the chat.'],
       ['/database', 'Databases', 'Tables of your own data, kept on this computer. The AI can use them too.'],
       ['/terminal', 'Terminal', 'A terminal on this computer, for you. Off until you turn it on.'],
       ['/code', 'Code', 'Write code, keep it and run it. The AI can use it too.'],
