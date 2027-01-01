@@ -515,7 +515,7 @@ function chatMany(batchId: number, items: Array<{ id: number; turns: ChatTurn[];
 }
 
 /**
- * After the reply is sent: Kimi folds this exchange into its memory snapshot (NEUROCLAW_KIMI_SNAPSHOT=off for none).
+ * After the reply is sent: a note of this exchange for Kimi's memory snapshot, read at the next start (NEUROCLAW_KIMI_SNAPSHOT=off for none).
  * `asked` is what was said in a chat. The app's own questions to Kimi come without it and are not noted: Ideas and the
  * hive's tools put the whole chat in theirs, an incognito one too.
  */
