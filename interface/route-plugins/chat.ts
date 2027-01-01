@@ -5,6 +5,7 @@ import { ZipError, readZip, writeZip } from '../../models && skills/core/zip-arc
 import { activityEnd, activityStart, clip, profileWithMemory } from '../server-kit.js';
 import { agentAlive } from '../../models && skills/core/agent-profile.js';
 import { autonomyOn, teachWatcher } from '../workbench/autonomy.js';
+import { pulseNeuron } from '../workbench/pulse-neuron.js';
 import { attachedFiles, buildAttachmentNote, isBatchId } from '../uploads.js';
 import { buildContextNote, parsePickedTools } from '../chat-context.js';
 import { buildResponseBundle, bundleEntries, bundleView, reviewStep } from '../response-bundle.js';
@@ -73,7 +74,7 @@ export const chatRoutes: ServerPlugin = {
       handle: async ({ server, req, res, method, fromThisMachine }) => {
         server.thinkingTurns++; // the top bar icon shows the thinking frames while this is above 0 (/api/thinking)
         // The run clock (core/run-clock.ts): how long this turn takes, for the pop-ups' timer and time-left guess.
-        let clockRun: number | undefined; let clockOk = false; let found = false; let modeUsed = false;
+        let clockRun: number | undefined; let clockOk = false; let found = false; let modeUsed = false; let pulses = false;
         let turn = beginTurn(null); // the person can stop it with /stop (POST /api/chat/stop)
         try {
           const body = await server.parseBody(req) as
@@ -130,7 +131,7 @@ export const chatRoutes: ServerPlugin = {
             clockRun = sharedRunClock().begin({ kind: 'chat', label: clip(message, 80), chars: message.length, effort: (body as { effort?: unknown } | null)?.effort ?? null, ...(split?.mode || split?.kind === 'hive' ? { mode: split.mode ?? 'hive' } : {}) });
           } catch { /* the clock never fails a turn */ }
           // The owner is here and said something: idle and "message" wake hooks (not for incognito chats).
-          if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
+          if ((body as { incognito?: unknown } | null)?.incognito !== true && !visualEvent && isOwnerOrAdmin()) { pulses = true; try { sharedWakeHub()?.message(message); } catch { /* best effort */ } }
           // Incognito (the chat list's "Incognito" switch): the chat lives in the page's memory only. The reply comes
           // from the open model alone (runner.generateIncognito): no mesh, no learning, no memory, no tools, no
           // activity log, no next-message guess, nothing written. Attachments are refused because uploading writes them.
@@ -264,6 +265,8 @@ export const chatRoutes: ServerPlugin = {
           turn.end();
           server.thinkingTurns = Math.max(0, server.thinkingTurns - 1);
           if (clockRun !== undefined) { try { const clock = sharedRunClock(); if (found) clock.forget(clockRun); else if (!modeUsed) clock.end(clockRun, clockOk, undefined, null); else clock.end(clockRun, clockOk); } catch { /* best effort */ } }
+          // After the reply, so that what the neuron may start does not slow it down.
+          if (pulses) { try { pulseNeuron().pulse('message'); } catch { /* best effort */ } }
         }
         return true;
       },

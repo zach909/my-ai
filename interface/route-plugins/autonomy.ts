@@ -1,5 +1,6 @@
 /** Plugin "autonomy-routes". Autonomy: the agenda, the levels and the kill switch. */
-import { answerTask, autonomyLevel, autonomyOn, autonomyState, giveFeedback, killAutonomy, markSeen, noticeEvent, resumeAutonomy, setAutonomyLevel, sharedAutonomy, unseenCount } from '../workbench/autonomy.js';
+import { answerTask, autonomyLevel, autonomyOn, autonomyRounds, autonomyState, giveFeedback, killAutonomy, markSeen, noticeEvent, resumeAutonomy, setAutonomyLevel, sharedAutonomy, unseenCount } from '../workbench/autonomy.js';
+import { pulseNeuron } from '../workbench/pulse-neuron.js';
 import { taskMaker } from '../workbench/task-maker.js';
 import { agentPrompter } from '../workbench/agent-prompter.js';
 import { autonomyLoop } from '../workbench/agent-executor.js';
@@ -22,6 +23,9 @@ export const autonomyRoutes: ServerPlugin = {
     //   POST { action: "event", text }        something happened: the watcher scores it, and over the line makes a task
     //   POST { action: "task-net", on }       make tasks from what you say in chats (task-maker.ts): on or off
     //   POST { action: "prompter", on }       write the agent's next prompt from how its work ended (agent-prompter.ts): on or off
+    //   GET ?neuron=1                         the pulsing neuron (pulse-neuron.ts) and whether the AI is autonomous
+    //   POST { action: "pulse" }             one pulse by hand
+    //   POST { action: "autonomous", on }    autonomous on or off; off takes the neuron away
     //   POST { action: "remove-trigger", id } remove a trigger the agent planted
     {
       match: (pathname) => pathname === '/api/autonomy',
@@ -29,6 +33,7 @@ export const autonomyRoutes: ServerPlugin = {
         try {
           if (!isOwnerOrAdmin()) { server.sendJson(res, { error: 'Only the owner or an admin can manage autonomy.' }, 403); return true; }
           const a = sharedAutonomy();
+          if (method === 'GET' && parsedUrl.searchParams.get('neuron') === '1') { server.sendJson(res, pulseNeuron().status()); return true; }
           if (method === 'GET') {
             const st = autonomyState();
             const wantLog = parsedUrl.searchParams.get('log') === '1';
@@ -74,9 +79,16 @@ export const autonomyRoutes: ServerPlugin = {
               server.sendJson(res, t ? { task: t } : { error: 'No waiting task with that id.' }, t ? 200 : 404); return true;
             }
             case 'level': { try { server.sendJson(res, { level: setAutonomyLevel(body.level) }); } catch (e) { server.sendJson(res, { error: (e as Error).message }, 400); } return true; }
-            case 'event': wakeNotice(String(body.text ?? '')); server.sendJson(res, noticeEvent(String(body.text ?? ''))); return true;
+            case 'pulse': pulseNeuron().pulse('hand'); server.sendJson(res, pulseNeuron().status()); return true;
+            case 'autonomous': {
+              if (typeof body.on !== 'boolean') { server.sendJson(res, { error: 'on must be true or false.' }, 400); return true; }
+              const now = pulseNeuron().setAutonomous(body.on);
+              if (!body.on) autonomyLoop()?.stop(); else if (autonomyRounds()) autonomyLoop()?.start();
+              server.sendJson(res, now); return true;
+            }
+            case 'event': wakeNotice(String(body.text ?? '')); pulseNeuron().pulse('event'); server.sendJson(res, noticeEvent(String(body.text ?? ''))); return true;
             case 'remove-trigger': { const removed = a.triggers.remove(id); if (removed) a.log.add('removed', id, { id, from: 'owner' }); server.sendJson(res, { removed }); return true; }
-            default: server.sendJson(res, { error: 'action must be add, accept, dismiss, level, event, remove-trigger, kill, resume, seen, task-net, prompter or feedback.' }, 400); return true;
+            default: server.sendJson(res, { error: 'action must be add, accept, dismiss, level, event, remove-trigger, kill, resume, seen, task-net, prompter, pulse, autonomous or feedback.' }, 400); return true;
           }
         } catch (err) {
           server.sendError(res, err);
