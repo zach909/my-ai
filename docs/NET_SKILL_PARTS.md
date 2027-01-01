@@ -1,11 +1,10 @@
-# Memory, thinking and the translators as net skills
+# Memory and the translators as net skills
 
-The memory and thinking capabilities are enabled by default. Each can be disabled explicitly with its environment switch. The input and output translators are net skills: once trained and accepted on held-out examples, they are attached enabled by default and can be switched off individually.
+The memory is enabled by default and can be disabled with its environment switch. The input and output translators are net skills: once trained and accepted on held-out examples, they are attached enabled by default and can be switched off individually.
 
 | Skill | Where it sits | Default behavior | Disable or manage |
 | --- | --- | --- | --- |
 | `memory` | reads the state a third of the way up; reminds Kimi beside the message | on; writes notes as neurons without training | `NEUROCLAW_MEMORY_SKILL=off` |
-| `thinking` | reads the last state after your message | automatic selection when a trained skill is present | `NEUROCLAW_KIMI_THINK=off` |
 | `input-translator` | after the word table, before the first layer | enabled after training is accepted | `node scripts/open-model.mjs skill-switch input-translator off` |
 | `output-translator` | after the last layer | enabled after training is accepted | `node scripts/open-model.mjs skill-switch output-translator off` |
 
@@ -27,7 +26,7 @@ Of 12 messages about something else, 4 opened no note. The other 8 opened one or
 
 ## Thinking
 
-`open-model/thinking-skill.ts` provides a learned decision about whether a thinking pass should run before answering. The capability is enabled by default, but it only makes a learned decision when a trained thinking-skill file is present. Explicit time limits continue to skip the extra pass so the response can meet the requested deadline.
+Kimi always answers straight away. Owner, 2027-01-01: "No option always off". There was a hidden thinking pass before the answer, with a switch for it and a neuron that chose when to use it; all three are gone. A thinking skill file left in a model folder is not read.
 
 Measured on the real Moonlight 16B, December 26, 48 questions with checkable answers:
 
@@ -37,7 +36,7 @@ Measured on the real Moonlight 16B, December 26, 48 questions with checkable ans
 | Always thinking first | 46 of 48 | 48 |
 | The neuron choosing (each question scored by a neuron that never saw it) | 38 of 48 | 12 |
 
-Thinking put 11 answers right (arithmetic and small puzzles) and one wrong. The neuron did not learn when it is needed: letting it open more often gained about what picking questions at random would. So no thinking skill ships, and by default Kimi still answers straight away. `NEUROCLAW_KIMI_THINK=on` thinks before every reply. It writes up to 1200 more characters first, so a reply takes several times as long.
+Thinking put 11 answers right (arithmetic and small puzzles) and one wrong. The neuron did not learn when it is needed: letting it open more often gained about what picking questions at random would. Thinking first also wrote up to 1200 more characters, so a reply took several times as long.
 
 ## Input and output translators
 
@@ -60,7 +59,6 @@ The Bun command loop is the default command/tool execution path. It replaces the
 
 ```
 node scripts/open-model.mjs memory [add "note" | forget "note" | forget-all]
-node scripts/open-model.mjs thinking-skill
 node scripts/open-model.mjs translator-skills [in|out]
 node scripts/open-model.mjs skills
 node scripts/open-model.mjs skill-switch <name> on|off

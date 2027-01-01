@@ -5,8 +5,8 @@
  *   - Value system (ValueRangeAllocator): zero-sum elastic plasticity budget.
  *   - Net-skill routing (NetSkillRouter): which skill regions run, chosen by
  *     what each region means -- no separate gating network.
- *   - Nonlinear mesh (NeuronMesh; NEUROCLAW_MESH_HUBS=on: through hubs): every neuron connected to every other
- *     neuron, moving away from linear computing.
+ *   - Nonlinear mesh (NeuronMesh): neurons linked through hubs (NEUROCLAW_MESH_HUBS=off:
+ *     every neuron connected to every other), moving away from linear computing.
  *   - Hyperdimensional thinking (HyperDimensionalEngine): multi-ball-state
  *     memory and novelty detection.
  *   - Quantum net (QuantumNeuralNet): simulated quantum interference --
@@ -162,7 +162,7 @@ export class UnifiedBrain {
 
     this.mesh = new NeuronMesh({
       nodeCount: this.config.meshNodes,
-      connectionDensity: 1.0, // every neuron connected to every other neuron, unless NEUROCLAW_MESH_HUBS=on
+      connectionDensity: 1.0, // only used with NEUROCLAW_MESH_HUBS=off: every neuron connected to every other neuron
       wiring: meshWiringFromEnv(),
       pulsed: pulsedFromEnv(),
       connectionFormula: connectionFormulaFromEnv(),
