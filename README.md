@@ -296,6 +296,8 @@ The full per-file list is in [docs/FILE-LIST.md](docs/FILE-LIST.md).
 - [Platforms, install and update](docs/PLATFORMS.md)
 - [More documentation](docs/) and the [wiki](wiki/)
 
+##lost? Live visit this YouTuber's great channel to understand the basics of neural networks.(https://youtu.be/aircAruvnKk?si=vCKxEjJeKRwEWXhI)
+
 ## License
 
 See the LICENSE file in subdirectories for specific licensing information.
