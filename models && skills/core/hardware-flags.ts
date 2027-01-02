@@ -13,7 +13,7 @@
  *   --hardware=amd,cpu=6      the same with 6 threads; a later part wins over an earlier one
  *
  *   cpu     auto | how many CPU threads the AI's math uses (1-16, never more than the computer has)
- *   gpu     auto | off | amd | a card's number. See "GPU" below. "auto" never picks an AMD card by itself.
+ *   gpu     auto | off | amd | intel | a card's number. See "GPU" below. "auto" never picks an AMD or Intel card by itself.
  *   npu     auto | off | a number. An AI chip inside the processor. Nothing here can use one yet.
  *   tpu     auto | off | a number. A Google AI chip. Nothing here can use one yet.
  *   ram     auto | off | MB of memory for keeping Kimi's islands loaded, on top of what the model itself needs
@@ -29,6 +29,9 @@
  * which sizes a model for an NVIDIA card's memory: gpu=off makes it plan for normal memory, a number picks the card.
  * gpu=amd makes it look at the AMD card instead: a separate card's own free memory, or normal memory when the graphics
  * are built into the processor, because those two share it. An engine written for AMD must ask for gpu === "amd".
+ * gpu=intel is the same plan for an Intel card (the i915/xe driver): its own memory when it has some, normal memory
+ * when the graphics are built into the processor. The Settings Hardware page shows the name of each card it finds and
+ * offers "Intel graphics" as a choice when one is there.
  *
  * NPU and TPU: found and reported, and the switch is read and kept, but no code in this repo runs on either, so today
  * the switch changes nothing. An engine written for one must ask hardwareFlags().npu / .tpu before using it.
@@ -43,8 +46,8 @@ export type HardwareSwitch = (typeof HARDWARE_SWITCHES)[number];
 export interface HardwareFlags {
   /** CPU threads, or null for automatic. */
   cpu: number | null;
-  /** null automatic, "off", "amd" for the AMD graphics, or the number of the card. */
-  gpu: number | "off" | "amd" | null;
+  /** null automatic, "off", "amd" or "intel" for that maker's graphics, or the number of the card. */
+  gpu: number | "off" | "amd" | "intel" | null;
   /** Like gpu, for AI chips. Read and reported; nothing runs on one yet. */
   npu: number | "off" | null;
   tpu: number | "off" | null;
@@ -69,7 +72,7 @@ function readValue(name: HardwareSwitch, raw: string, cores: number): HardwareFl
   const n = /^\d+$/.test(v) ? Number(v) : NaN;
   switch (name) {
     case "cpu": return n >= 1 ? Math.min(n, cores, MAX_THREADS) : undefined;
-    case "gpu": if (v === "amd") return "amd"; // then as the other two
+    case "gpu": if (v === "amd" || v === "intel") return v; // then as the other two
     // falls through
     case "npu": case "tpu": return OFF.test(v) ? "off" : Number.isInteger(n) ? n : undefined;
     case "ram": return OFF.test(v) ? 0 : Number.isInteger(n) ? n : undefined;
@@ -153,9 +156,9 @@ export function nativeOff(env: NodeJS.ProcessEnv = process.env): string {
   return hardwareFlags().native === false ? "hardware switch native=off" : "";
 }
 
+/** AMD and Intel: true when the graphics are built into the processor and share normal memory, null when the driver does not say. */
 export interface GpuCard {
   name: string; driver: string; vramMB: number | null;
-  /** AMD only: true when it is built into the processor and shares normal memory, null when the driver does not say. */
   builtIn?: boolean | null;
 }
 
@@ -169,6 +172,15 @@ function amdBuiltIn(dir: string): boolean | null {
   } catch { return null; }
 }
 
+/** Intel's drivers have no gpu_metrics. A card whose driver says nothing about dedicated memory that can be read
+ * (BAR1) is the processor's own graphics, sharing normal memory; one with some may still share it too, so this says null. */
+function intelBuiltIn(dir: string, vramMB: number | null): boolean | null {
+  if (vramMB !== null) return null; // its own memory is known: could be a separate card
+  let resizable = "";
+  try { resizable = readdirSync(`${dir}/resizable_bar1`).join(""); } catch { /* no such file */ }
+  return resizable === "" ? true : null;
+}
+
 /** The graphics cards Linux lists. Files only: no program is run and no driver is loaded. */
 export function findGpus(sys = "/sys/class/drm"): GpuCard[] {
   const read = (f: string): string => { try { return readFileSync(f, "utf8").trim(); } catch { return ""; } };
@@ -180,11 +192,13 @@ export function findGpus(sys = "/sys/class/drm"): GpuCard[] {
     const vendor = read(`${dir}/vendor`);
     if (!vendor) return []; // a virtual screen, not a card
     const vram = Number(read(`${dir}/mem_info_vram_total`)); // only AMD's driver gives this
+    const bar1 = Number(read(`${dir}/resource0_bar1_length`)); // Intel's driver: the card's own memory window, when it has one
     return [{
       name: `${VENDORS[vendor] ?? `vendor ${vendor}`} graphics (${read(`${dir}/device`) || "unknown model"})`,
       driver: /^DRIVER=(.+)$/m.exec(read(`${dir}/uevent`))?.[1] ?? "none",
       vramMB: vram > 0 ? Math.round(vram / 2 ** 20) : null,
       ...(vendor === "0x1002" ? { builtIn: amdBuiltIn(dir) } : {}),
+      ...(vendor === "0x8086" ? { builtIn: intelBuiltIn(dir, bar1 > 0 ? Math.round(bar1 / 2 ** 20) : null) } : {}),
     }];
   });
 }
@@ -203,18 +217,23 @@ export function findChips(kind: "npu" | "tpu", sys = "/sys/class"): AiChip[] {
   });
 }
 
+/** The maker's word a gpu switch takes for that card ("amd", "intel"), or "" for a card no switch names. */
+const gpuWord = (name: string): string => name.startsWith("AMD ") ? "amd" : name.startsWith("Intel ") ? "intel" : "";
+
 /** Everything about the switches for a page or a terminal: what is set, by what, and what this computer has. */
 export function hardwareReport(): ReadFlags & { cpu: { model: string; threads: number }; gpus: GpuCard[]; npus: AiChip[]; tpus: AiChip[]; note: string } {
   const read = readHardware(), gpus = findGpus();
-  const amd = read.flags.gpu !== "amd" ? "" : gpus.some((g) => g.name.startsWith("AMD "))
-    ? " gpu=amd is set and an AMD card was found, but the AI's math still runs on the CPU."
-    : " gpu=amd is set, but no AMD card was found.";
+  const want = typeof read.flags.gpu === "string" && read.flags.gpu !== "off" ? read.flags.gpu : "";
+  const found = want ? gpus.some((g) => gpuWord(g.name) === want) : false;
+  const said = !want ? "" : found
+    ? ` gpu=${want} is set and an ${want === "amd" ? "AMD" : "Intel"} card was found, but the AI's math still runs on the CPU.`
+    : ` gpu=${want} is set, but no ${want} card was found.`;
   return {
     ...read,
     cpu: { model: cpus()[0]?.model.trim() || "unknown", threads: logical() },
     gpus,
     npus: findChips("npu"),
     tpus: findChips("tpu"),
-    note: "The AI runs on the CPU: it has no GPU, NPU or TPU code yet, so the npu and tpu switches change nothing today. The gpu switch only changes how the Python quantizer sizes a model." + amd,
+    note: "The AI runs on the CPU: it has no GPU, NPU or TPU code yet, so the npu and tpu switches change nothing today. The gpu switch only changes how the Python quantizer sizes a model." + said,
   };
 }
