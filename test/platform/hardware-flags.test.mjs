@@ -36,6 +36,15 @@ test('"amd" is the AMD processor and graphics in one; a later part wins; it is n
   assert.equal(readHardware({}, { gpu: 'amd' }, 12).flags.gpu, 'amd', 'from Settings');
 });
 
+test('gpu=intel is the Intel card on its own; like amd it is never picked by itself, and "intel" alone is not a switch', () => {
+  assert.deepEqual(parseHardware('gpu=intel', 12), { flags: { gpu: 'intel' }, problems: [] });
+  assert.deepEqual(parseHardware('GPU=Intel', 12).flags, { gpu: 'intel' });
+  assert.deepEqual(parseHardware('amd,gpu=intel', 12).flags, { cpu: null, gpu: 'intel' }, 'a later part wins');
+  assert.deepEqual(parseHardware('intel', 12), { flags: {}, problems: ['"intel": the switches are cpu, gpu, npu, tpu, ram, native, or amd'] });
+  assert.deepEqual(readHardware({ NEUROCLAW_HARDWARE: 'gpu=intel' }, { cpu: '4', gpu: 'amd' }, 12).flags, { ...AUTO, cpu: 4, gpu: 'intel' });
+  assert.equal(readHardware({}, { gpu: 'intel' }, 12).flags.gpu, 'intel', 'from Settings');
+});
+
 test('a part that makes no sense is named and left out, and the rest still counts', () => {
   const r = parseHardware('cpu=0,gpu=on,xpu=1,ram,native=off', 12);
   assert.deepEqual(r.flags, { native: false });
@@ -79,6 +88,15 @@ test('graphics cards are read from Linux\'s own files; a virtual screen is not a
       writeFileSync(path.join(dir, 'card1', 'device', 'gpu_metrics'), Buffer.from([128, 0, format, 2]));
       assert.equal(findGpus(dir)[0].builtIn, builtIn);
     }
+    // an Intel card: the i915 driver gives no memory file; a bar1 window means its own memory, none means built in
+    mkdirSync(path.join(dir, 'card2', 'device'), { recursive: true });
+    writeFileSync(path.join(dir, 'card2', 'device', 'vendor'), '0x8086\n');
+    writeFileSync(path.join(dir, 'card2', 'device', 'device'), '0x46a6\n');
+    writeFileSync(path.join(dir, 'card2', 'device', 'uevent'), 'DRIVER=i915\n');
+    const intel = () => findGpus(dir).find((g) => g.name.startsWith('Intel'));
+    assert.deepEqual(intel(), { name: 'Intel graphics (0x46a6)', driver: 'i915', vramMB: null, builtIn: true });
+    writeFileSync(path.join(dir, 'card2', 'device', 'resource0_bar1_length'), String(4 * 2 ** 30) + '\n');
+    assert.equal(intel().builtIn, null, 'a bar1 window: may be a separate card');
     assert.deepEqual(findGpus(path.join(dir, 'missing')), []);
   } finally { removeDir(dir); }
 });

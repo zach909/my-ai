@@ -54,7 +54,7 @@ export interface AppSettings {
     /** CPU threads for the AI's math. */
     cpu: 'auto' | '1' | '2' | '3' | '4' | '6' | '8' | '10' | '12' | '16';
     /** Only the Python quantizer looks at a GPU; the AI itself runs on the CPU. */
-    gpu: 'auto' | 'off' | 'amd';
+    gpu: 'auto' | 'off' | 'amd' | 'intel';
     /** MB of memory for keeping Kimi's islands loaded. */
     ram: 'auto' | 'off' | '1024' | '2048' | '4096' | '8192';
     /** The Rust kernels made for this CPU. */
@@ -104,7 +104,7 @@ export const SETTINGS_FIELDS = [
   { path: 'model.store', type: 'enum', values: ['auto', 'ssd', 'ram'], label: 'Where the AI is downloaded to', help: 'RAM keeps nothing on the SSD: the AI is downloaded again each time the app starts. Automatic uses the SSD, and RAM when the SSD is full.', effect: 'models && skills/core/open-model/open-brain.ts: modelStore' },
   { path: 'plugins.apps', type: 'boolean', label: 'Apps plugin', help: 'The AI can open the apps installed on this computer by name, and type and click in the ones it opened. It asks before each step. Takes effect the next time the app starts.', effect: 'models && skills/core/installed-apps.ts: appsPluginOn' },
   { path: 'hardware.cpu', type: 'enum', values: ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], label: 'CPU threads', help: 'How many CPU threads the AI uses. Automatic: all of them, at most 8.', effect: 'models && skills/core/hardware-flags.ts: modelThreads, meshThreads' },
-  { path: 'hardware.gpu', type: 'enum', values: ['auto', 'off', 'amd'], label: 'GPU', help: 'The AI has no GPU code yet and runs on the CPU. Off makes the Python quantizer ignore an NVIDIA card too; AMD makes it plan for an AMD card.', effect: 'quantize/hardware.py: detect_hardware' },
+  { path: 'hardware.gpu', type: 'enum', values: ['auto', 'off', 'amd', 'intel'], label: 'GPU', help: 'The AI has no GPU code yet and runs on the CPU. Off makes the Python quantizer ignore an NVIDIA card too; AMD and Intel make it plan for that maker\'s card.', effect: 'quantize/hardware.py: detect_hardware' },
   { path: 'hardware.ram', type: 'enum', values: ['auto', 'off', '1024', '2048', '4096', '8192'], label: 'Memory for loaded parts', help: 'Memory (MB) for keeping parts of the AI loaded, on top of what the AI itself needs.', effect: 'models && skills/core/hardware-flags.ts: islandRamMB' },
   { path: 'hardware.native', type: 'enum', values: ['auto', 'off'], label: 'Fast CPU code', help: 'The Rust code made for this CPU. Off uses the slower general code, with the same answers.', effect: 'models && skills/core/hardware-flags.ts: nativeOff' },
   { path: 'terminal.on', type: 'boolean', label: 'Terminal', help: 'A terminal in NeuroClaw, on this computer only. Off until you turn it on on the Terminal page.', effect: 'interface/route-plugins/terminal-page.ts: opens shells only when on' },

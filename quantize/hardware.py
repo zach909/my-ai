@@ -91,8 +91,8 @@ def _simd():
 
 
 def _gpu_switch():
-    """The gpu switch of the one hardware setting (models && skills/core/hardware-flags.ts): "off", "amd", a card's number, or
-    None for automatic. NEUROCLAW_HARDWARE="gpu=off" wins over the app's Settings."""
+    """The gpu switch of the one hardware setting (models && skills/core/hardware-flags.ts): "off", "amd", "intel",
+    a card's number, or None for automatic. NEUROCLAW_HARDWARE="gpu=off" wins over the app's Settings."""
     value = None
     for part in re.split(r"[,\s]+", os.environ.get("NEUROCLAW_HARDWARE", "")):
         key, _, v = ("gpu", "=", "amd") if part.lower() == "amd" else part.partition("=")  # "amd" alone: CPU and GPU in one
@@ -109,8 +109,8 @@ def _gpu_switch():
     value = str(value).strip().lower()
     if value in ("off", "no", "none", "false"):
         return "off"
-    if value == "amd":
-        return "amd"
+    if value in ("amd", "intel"):
+        return value
     return int(value) if re.fullmatch(r"[0-9]+", value) else None
 
 
@@ -138,6 +138,16 @@ def _nvidia(switch=None):
 def _amd(sys_dir="/sys/class/drm"):
     """Name, free memory in MB and a note for the AMD card with the most free memory, from the amdgpu driver's own files.
     Free memory is 0 when the graphics share normal memory with the processor, or when the driver does not say."""
+    return _vendor_cards("0x1002", "AMD graphics", sys_dir)
+
+
+def _intel(sys_dir="/sys/class/drm"):
+    """The same for an Intel card (i915/xe). Those drivers give no memory-use file, so a separate card's memory is
+    unknown and planning falls back to normal memory; built-in graphics share it anyway."""
+    return _vendor_cards("0x8086", "Intel graphics", sys_dir)
+
+
+def _vendor_cards(vendor_id, label, sys_dir):
     def read(file):
         with open(file, encoding="utf-8") as f:
             return f.read().strip()
@@ -149,9 +159,9 @@ def _amd(sys_dir="/sys/class/drm"):
     for card in cards:
         d = os.path.join(sys_dir, card, "device")
         try:
-            if read(os.path.join(d, "vendor")) != "0x1002":
+            if read(os.path.join(d, "vendor")) != vendor_id:
                 continue
-            name = f"AMD graphics ({read(os.path.join(d, 'device'))})"
+            name = f"{label} ({read(os.path.join(d, 'device'))})"
         except OSError:
             continue
         free, separate = 0, False
@@ -162,10 +172,10 @@ def _amd(sys_dir="/sys/class/drm"):
                 free = (int(read(os.path.join(d, "mem_info_vram_total"))) - int(read(os.path.join(d, "mem_info_vram_used")))) // MB
         except (OSError, ValueError):
             pass
-        note = None if free > 0 else "AMD graphics: planning for normal memory (shared with the processor, or its own memory is unknown)"
+        note = None if free > 0 else f"{label}: planning for normal memory (shared with the processor, or its own memory is unknown)"
         if best is None or free > best[1]:
             best = (name, max(free, 0), note)
-    return best or (None, 0, "no AMD card found")
+    return best or (None, 0, f"no {label.split()[0]} card found")
 
 
 def detect_hardware() -> Hardware:
@@ -186,8 +196,8 @@ def detect_hardware() -> Hardware:
     mobile = "ANDROID_ROOT" in os.environ or "ANDROID_DATA" in os.environ or hasattr(sys, "getandroidapilevel")
     unified = system == "Darwin" and arch in ("arm64", "aarch64")
     switch = _gpu_switch()
-    if switch == "amd":
-        gpu, vram, note = _amd()
+    if switch in ("amd", "intel"):
+        gpu, vram, note = _amd() if switch == "amd" else _intel()
         if note:
             notes.append(note)
     else:

@@ -188,7 +188,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
     store.addEventListener('change', async function () { var prev = st.model.store; try { await save({ model: { store: store.value } }); } catch (e) { store.value = prev; say(e.message, 'err'); } });
     // One place for what of this computer the AI may use (models && skills/core/hardware-flags.ts).
     var hw = await api('/api/hardware').catch(function () { return null; });
-    var hwNames = { auto: 'Automatic', off: 'Off', amd: 'AMD graphics' };
+    var hwNames = { auto: 'Automatic', off: 'Off', amd: 'AMD graphics', intel: 'Intel graphics' };
     function hwRow(name, label, help, options, unit) {
       var sel = h('select', { class: 'nc-input', id: 'hw-' + name, 'aria-label': label }, options.map(function (v) { return h('option', { value: v, text: hwNames[v] || v + unit }); }));
       sel.value = st.hardware[name];
@@ -196,7 +196,9 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       if (hw && hw.from[name] === 'NEUROCLAW_HARDWARE') help += ' Right now the --hardware flag or NEUROCLAW_HARDWARE decides this, not the choice here.';
       return setting(label, help, sel, 'hw-' + name);
     }
-    var hwFound = !hw ? '' : 'This computer: ' + hw.cpu.model + ', ' + hw.cpu.threads + ' CPU threads. ' + (hw.gpus.length ? 'GPU: ' + hw.gpus.map(function (g) { return g.name; }).join(', ') + '.' : 'No GPU found.') + (hw.npus.length ? ' NPU found.' : ' No NPU found.') + (hw.tpus.length ? ' TPU found.' : ' No TPU found.');
+    var hwFound = !hw ? '' : 'This computer: ' + hw.cpu.model + ', ' + hw.cpu.threads + ' CPU threads. ' + (hw.gpus.length ? 'GPU: ' + hw.gpus.map(function (g) { return g.name + (g.builtIn ? ', built into the processor' : ''); }).join('; ') + '.' : 'No GPU found.') + (hw.npus.length ? ' NPU found.' : ' No NPU found.') + (hw.tpus.length ? ' TPU found.' : ' No TPU found.');
+    // The maker's word a card answers to, so the choice below can be offered only when such a card is here.
+    var hwMaker = function (word) { return hw && hw.gpus.some(function (g) { return g.name.indexOf(word.charAt(0).toUpperCase() + word.slice(1) + ' ') === 0; }); };
     panel.replaceChildren(
       h('h2', { text: 'General' }),
       h('p', { class: 'nc-dim', text: 'These apply to every device that uses this server.' }),
@@ -216,7 +218,7 @@ export const SETTINGS_PAGE = String.raw`<!DOCTYPE html>
       h('h3', { text: 'Hardware' }),
       h('p', { class: 'nc-dim', id: 'hw-found', text: hwFound + ' Changes here take effect the next time the app starts.' }),
       hwRow('cpu', 'CPU threads', 'How many CPU threads the AI uses. Automatic: all of them, at most 8. Fewer leaves more for your other programs.', ['auto', '1', '2', '3', '4', '6', '8', '10', '12', '16'], ''),
-      hwRow('gpu', 'GPU', 'The AI has no GPU, NPU or TPU code yet, so it runs on the CPU either way. Off makes the Python quantizer ignore an NVIDIA card too. AMD graphics makes it plan for an AMD card.', ['auto', 'off', 'amd'], ''),
+      hwRow('gpu', 'GPU', 'The AI has no GPU, NPU or TPU code yet, so it runs on the CPU either way. Off makes the Python quantizer ignore an NVIDIA card too. AMD graphics and Intel graphics make it plan for that maker\'s card.', ['auto', 'off'].concat(hwMaker('amd') ? ['amd'] : st.hardware.gpu === 'amd' ? ['amd'] : [], hwMaker('intel') ? ['intel'] : st.hardware.gpu === 'intel' ? ['intel'] : []), ''),
       hwRow('ram', 'Memory for loaded parts', 'Keeps parts of the AI in memory so they are not read from the SSD again. This is on top of what the AI itself needs.', ['auto', 'off', '1024', '2048', '4096', '8192'], ' MB'),
       hwRow('native', 'Fast CPU code', 'The code made for this kind of CPU. Off uses slower general code with the same answers.', ['auto', 'off'], '')
     );
